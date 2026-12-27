@@ -4,15 +4,17 @@
 // 64 px and rewrites its children's colours and spacing, which the 48 px bar and IconAction do not want.
 import React, { type ReactNode, type Ref } from "react";
 import { Pressable, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { Badge, useTheme } from "react-native-paper";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing } from "../../../theme/tokens.generated";
 import { useFocusRing } from "../../../platform/focusRing";
+import { AppText } from "../../../ui/AppText";
 import { IconAction } from "../../../ui/IconAction";
 import { MicoldMark } from "../../../ui/MicoldMark";
 
 export interface TopAppBarProps {
-  navigation: { label: string; onPress(): void; expanded?: boolean; ref?: Ref<React.ComponentRef<typeof View>> };
+  /** `mark`: a small dot on the icon, whose reason the label says (#3030). */
+  navigation: { label: string; mark?: boolean; onPress(): void; expanded?: boolean; ref?: Ref<React.ComponentRef<typeof View>> };
   title: string;
   /** The Micold mark and the title as one link home (BUG-2231); `label` is its accessible name. */
   home: { label: string; onPress(): void };
@@ -22,6 +24,7 @@ export interface TopAppBarProps {
 }
 
 export const TOP_APP_BAR_HEIGHT = 48;
+const MARK_SIZE = 8;
 
 export function TopAppBar({ navigation, title, home, children, scrolled = false }: TopAppBarProps) {
   const theme = useTheme() as AppTheme;
@@ -40,7 +43,14 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false 
         backgroundColor: scrolled ? theme.extraColors.surfaceContainer : theme.colors.surface,
       }}
     >
-      <IconAction ref={navigation.ref} icon="menu" label={navigation.label} onPress={navigation.onPress} expanded={navigation.expanded} testID="nav-toggle" />
+      <View>
+        <IconAction ref={navigation.ref} icon="menu" label={navigation.label} onPress={navigation.onPress} expanded={navigation.expanded} testID="nav-toggle" />
+        {navigation.mark ? (
+          <View pointerEvents="none" aria-hidden style={{ position: "absolute", top: spacing.sm, end: spacing.sm }}>
+            <Badge testID="nav-toggle-mark" size={MARK_SIZE} />
+          </View>
+        ) : null}
+      </View>
       <View style={{ flex: 1, minWidth: 0, flexDirection: "row" }}>
         <Pressable
           testID="home-link"
@@ -50,15 +60,17 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false 
           onFocus={ring.onFocus}
           onBlur={ring.onBlur}
           style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-            { height: TOP_APP_BAR_HEIGHT, minWidth: 0, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: 8 },
+            { height: TOP_APP_BAR_HEIGHT, minWidth: 0, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: shape.medium },
             pressed || hovered ? { backgroundColor: theme.colors.surfaceVariant } : null,
             ring.style,
           ]}
         >
           <MicoldMark />
-          <Text variant="titleLarge" numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.onSurface }}>
-            {title}
-          </Text>
+          <View style={{ flexShrink: 1, minWidth: 0 }}>
+            <AppText role="bodyStrong" numberOfLines={1}>
+              {title}
+            </AppText>
+          </View>
         </Pressable>
       </View>
       {children}

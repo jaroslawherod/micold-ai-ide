@@ -1,10 +1,12 @@
 // The navigation drawer's contents for a page that shows it (2174 FR-021, #2232 FR-005): the New session
-// FAB, the Overview destination with the tree's filter, and the sidebar. The home page and Settings build
+// FAB, the way to the coordinators (#2989), the Overview destination with the tree's filter, and the sidebar. The home page and Settings build
 // it here, so the drawer behaves the same on both.
 import React, { useState } from "react";
 import type { LocationId, SessionId } from "@micold/protocol";
 import { View } from "react-native";
 import { Drawer } from "react-native-paper";
+import { useRouter } from "expo-router";
+import { windowDesk } from "../../coordination/desk/address";
 import { NewSessionFab } from "./NewSessionFab";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import { useT } from "../../../i18n/IntlProvider";
@@ -35,6 +37,9 @@ export interface ShellDrawerInput {
 
 export function useShellDrawer(input: ShellDrawerInput): ShellDrawer {
   const t = useT();
+  const router = useRouter();
+  // The way back to the coordinator desk (#2989 FR-013), on this window's coordinator.
+  const toDesk = () => router.push(windowDesk() as never);
   // The sidebar tree's filter (2174 FR-020): its box is in the drawer's header, which stays while the tree scrolls.
   const [filter, setFilter] = useState("");
   // A viewer has no New session entry point (#1736 FR-004): the FAB is not mounted.
@@ -51,9 +56,13 @@ export function useShellDrawer(input: ShellDrawerInput): ShellDrawer {
   return {
     fab: fab("extended"),
     railFab: fab("icon"),
-    destinations: [{ id: "overview", icon: "view-dashboard-outline", label: t("overview.title"), selected: input.onList, onPress: input.onOverview }],
+    destinations: [
+      { id: "coordinators", icon: "account-tie-outline", label: t("coordinator.section.title"), onPress: toDesk },
+      { id: "overview", icon: "view-dashboard-outline", label: t("overview.title"), selected: input.onList, onPress: input.onOverview },
+    ],
     header: (
       <>
+        <Drawer.Item testID="coordinators-destination" icon="account-tie-outline" label={t("coordinator.section.title")} accessibilityLabel={t("coordinator.section.title")} onPress={toDesk} style={{ marginHorizontal: 0 }} />
         <Drawer.Item
           testID="overview-destination"
           icon="view-dashboard-outline"

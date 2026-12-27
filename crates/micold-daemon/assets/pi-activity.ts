@@ -13,9 +13,6 @@
 // writes to no destination but that one file. It registers no tool, command, shortcut or flag.
 // The session service maps the lines to the session's activity badge
 // (`crates/micold-daemon/src/sessions/activity.rs`, `pi_event`).
-//
-// To decline it, turn off "Show activity for Pi sessions" in Settings → Environment. Pi then
-// starts without this file and the badge reads unknown.
 
 import { appendFileSync } from "node:fs";
 

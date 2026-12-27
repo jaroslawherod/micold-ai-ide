@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use micold_core::access::enroll::EnrollmentService;
-use micold_core::coordination::briefing::{AreaFate, Briefing};
+use micold_core::coordination::briefing::{AreaFate, Briefing, RunningUnit};
 use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::coordinator_pod::{
     Bounds, BriefingKind, InstanceSeen, PodCause, PodRecord, PodState, SessionAnswer, StartFailure,
@@ -634,10 +634,27 @@ impl Ports {
         units_in(tokens, coordinator, on, state).await
     }
 
-    /// `coordinator`'s running units, wherever they are.
-    async fn running(&self, coordinator: &str) -> Vec<UnitRecord> {
-        let units = self.units_in(coordinator, None, UnitState::Running).await;
-        units.into_iter().map(|(unit, _)| unit).collect()
+    /// `coordinator`'s running units, wherever they are, each with whether a restart cut its worker
+    /// off (#2995 FR-037).
+    async fn running(&self, coordinator: &str) -> Vec<RunningUnit> {
+        let Ok(tokens) = self.tokens() else {
+            return Vec::new();
+        };
+        let units = stored_units(tokens).await;
+        let cut_off: HashSet<String> = match self.directory() {
+            Ok(directory) => {
+                let sessions = directory.list().await.sessions.into_iter();
+                let cut_off = sessions.filter(|session| session.interrupted_at.is_some());
+                cut_off.map(|session| session.id).collect()
+            }
+            Err(_) => HashSet::new(),
+        };
+        picked(units, coordinator, None, UnitState::Running)
+            .map(|unit| RunningUnit {
+                interrupted: unit.session_id.is_some_and(|id| cut_off.contains(&id)),
+                unit: unit.record,
+            })
+            .collect()
     }
 
     /// Retire lost instance `id` (FR-010, FR-012): its row removed, a start in flight on it
@@ -679,38 +696,38 @@ async fn units_in(
     on: Option<&str>,
     state: UnitState,
 ) -> Vec<(UnitRecord, String)> {
-    let (coordinator, on) = (coordinator.to_owned(), on.map(str::to_owned));
-    tokio::task::spawn_blocking(move || {
-        let units = tokens.units.units().unwrap_or_else(|error| {
-            tracing::warn!(%error, "coordinator pod: the units were not read");
-            Vec::new()
-        });
-        units_of(units, &coordinator, on.as_deref(), state)
-    })
-    .await
-    .unwrap_or_default()
-}
-
-/// The units among `units` of `coordinator` in `state` on daemon `on` (on any: `None`), with
-/// their ids.
-fn units_of(
-    units: Vec<StoredUnit>,
-    coordinator: &str,
-    on: Option<&str>,
-    state: UnitState,
-) -> Vec<(UnitRecord, String)> {
-    units
-        .into_iter()
-        .filter(|unit| {
-            on.is_none_or(|daemon| unit.daemon == daemon)
-                && unit.record.coordinator.as_str() == coordinator
-                && unit.record.state == state
-        })
+    picked(stored_units(tokens).await, coordinator, on, state)
         .map(|unit| {
             let id = unit.record.id.to_string();
             (unit.record, id)
         })
         .collect()
+}
+
+/// Every stored unit; none when they are not read.
+async fn stored_units(tokens: Arc<TokenService>) -> Vec<StoredUnit> {
+    tokio::task::spawn_blocking(move || {
+        tokens.units.units().unwrap_or_else(|error| {
+            tracing::warn!(%error, "coordinator pod: the units were not read");
+            Vec::new()
+        })
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// The units among `units` of `coordinator` in `state` on daemon `on` (on any: `None`).
+fn picked<'a>(
+    units: Vec<StoredUnit>,
+    coordinator: &'a str,
+    on: Option<&'a str>,
+    state: UnitState,
+) -> impl Iterator<Item = StoredUnit> + 'a {
+    units.into_iter().filter(move |unit| {
+        on.is_none_or(|daemon| unit.daemon == daemon)
+            && unit.record.coordinator.as_str() == coordinator
+            && unit.record.state == state
+    })
 }
 
 /// Set `coordinator`'s running units on `daemon` `stopped`, the daemon kept as their last
@@ -1017,8 +1034,8 @@ mod tests {
         }
     }
 
-    fn ids(units: Vec<(UnitRecord, String)>) -> Vec<String> {
-        units.into_iter().map(|(_, id)| id).collect()
+    fn ids(units: impl Iterator<Item = StoredUnit>) -> Vec<String> {
+        units.map(|unit| unit.record.id.to_string()).collect()
     }
 
     /// Review A2 M3 F5: the briefing after a session end names the coordinator's running units on
@@ -1035,15 +1052,15 @@ mod tests {
             ]
         };
         assert_eq!(
-            ids(units_of(units(), "c1", None, UnitState::Running)),
+            ids(picked(units(), "c1", None, UnitState::Running)),
             ["u1", "u2"]
         );
         assert_eq!(
-            ids(units_of(units(), "c1", Some("pod"), UnitState::Running)),
+            ids(picked(units(), "c1", Some("pod"), UnitState::Running)),
             ["u1"]
         );
         assert_eq!(
-            ids(units_of(units(), "c1", Some("pod"), UnitState::Stopped)),
+            ids(picked(units(), "c1", Some("pod"), UnitState::Stopped)),
             ["u4"]
         );
     }

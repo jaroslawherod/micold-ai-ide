@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 /// The daemon binary Cargo built for this test run.
 const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
-/// Not a socket address, so the sandbox listener cannot bind and startup fails.
-const UNBINDABLE_ADDR: &str = "not-an-addr";
+/// A removed runtime, which this build refuses to start (#2492, FR-003).
+const REMOVED_RUNTIME: &str = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n";
 
 /// How long a failing daemon gets to exit.
 const EXIT_BUDGET: Duration = Duration::from_secs(20);
@@ -33,16 +33,17 @@ fn fatal_startup_error_reaches_the_log_file() {
     let log_path =
         micold_daemon::platform::logging::default_log_path().expect("a data dir for the log");
 
+    let config = home.path().join("daemon.toml");
+    std::fs::write(&config, REMOVED_RUNTIME).expect("write the configuration");
+
     let mut child = Command::new(DAEMON_BIN)
         .env("MICOLD_LOG", "info")
         .env("HOME", home.path())
         .env("XDG_DATA_HOME", &data)
         .env("XDG_RUNTIME_DIR", home.path().join("run"))
-        .env(
-            micold_daemon::platform::server::LISTEN_ADDR_ENV,
-            UNBINDABLE_ADDR,
-        )
-        // Neither journald nor a sandbox token: the detached file-sink placement.
+        .arg("--config")
+        .arg(&config)
+        // Neither journald nor a client token: the detached file-sink placement.
         .env_remove("JOURNAL_STREAM")
         .env_remove(micold_core::platform::protocol::auth::TOKEN_PATH_ENV)
         .stdin(Stdio::null())
@@ -59,18 +60,15 @@ fn fatal_startup_error_reaches_the_log_file() {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("a daemon that cannot bind {UNBINDABLE_ADDR:?} was still running after {EXIT_BUDGET:?}");
+            panic!("a daemon of a removed runtime was still running after {EXIT_BUDGET:?}");
         }
         std::thread::sleep(POLL_INTERVAL);
     };
 
-    assert!(
-        !status.success(),
-        "a failed startup must exit non-zero, got {status:?}"
-    );
+    assert_eq!(status.code(), Some(2), "an unsupported runtime exits 2");
     let log = std::fs::read_to_string(&log_path).unwrap_or_default();
     assert!(
-        log.contains("fatal:"),
+        log.contains("fatal:") && log.contains("unsupported runtime \"host\""),
         "the log at {} must record the fatal startup error; it holds:\n{log}",
         log_path.display()
     );

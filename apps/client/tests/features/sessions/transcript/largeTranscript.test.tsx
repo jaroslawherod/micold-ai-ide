@@ -92,10 +92,12 @@ describe("a long transcript (#2249)", () => {
     expect(screen.queryByTestId("transcript-jump")).toBeNull();
     await act(async () => fireEvent.scroll(scroll, metrics(200, 3000)));
     expect(screen.getByTestId("transcript-jump")).toBeTruthy();
-    expect(screen.queryByTestId("transcript-jump-unread")).toBeNull();
+    // The mark is an icon: hidden from assistive technology, which reads the count in the label.
+    const unread = () => screen.queryByTestId("transcript-jump-unread", { includeHiddenElements: true });
+    expect(unread()).toBeNull();
     await send({ type: "entries", entries: [{ seq: 41, role: "assistant", kind: "text", text: "late news" }] });
     await act(async () => fireEvent(scroll, "contentSizeChange", 300, 3100));
-    expect(screen.getByTestId("transcript-jump-unread")).toBeTruthy();
+    expect(unread()).toBeTruthy();
     expect(screen.getByTestId("transcript-jump")).toHaveTextContent(/1 new message/);
     await send({ type: "entries", entries: [{ seq: 42, role: "assistant", kind: "text", text: "more news" }] });
     expect(screen.getByTestId("transcript-jump")).toHaveTextContent(/2 new messages/);

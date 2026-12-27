@@ -5,6 +5,7 @@
 //! removal, session start on a daemon) is [`StartOps`], so the flow is tested without daemons.
 //! No refusal names a daemon (FR-013).
 
+use micold_core::coordination::coordinator::WorkerSession;
 use micold_core::coordination::placement::{
     choose_daemon, Candidate, NoCandidate, PlacedRepository,
 };
@@ -27,6 +28,8 @@ pub trait StartOps {
     fn stop_session(&self, daemon: &str, session: &str);
     /// Start the session over the workspace's worktrees: its session id.
     fn start_session(&self, daemon: &str, worktrees: &[String]) -> Result<String, String>;
+    /// Before every start: how its session starts (#2811 FR-004).
+    fn prepare_session(&self, session: &WorkerSession);
     /// Before a start over several repositories: the unit's key, the repositories' labels in
     /// label order (the order of the worktrees `start_session` gets) and the harness label, so
     /// the session starts at a workspace root (FR-090). Ops with no link keep the default.
@@ -38,6 +41,9 @@ pub trait StartOps {
         None
     }
 }
+
+/// The cause when every host that could take the work is full.
+pub const NO_HOST_ROOM: &str = "no host has room for another session";
 
 /// What a caller reads of an internal failure; the detail goes to the log (FR-013).
 pub const INTERNAL_CAUSE: &str = "the orchestrator could not complete the call";
@@ -96,9 +102,7 @@ impl StartRefusal {
             StartRefusal::NoCapacity {
                 repository: Some(r),
             } => format!("repository {r} cannot be reached by any host with room"),
-            StartRefusal::NoCapacity { repository: None } => {
-                "no host has room for another session".to_owned()
-            }
+            StartRefusal::NoCapacity { repository: None } => NO_HOST_ROOM.to_owned(),
             StartRefusal::InFlight => "a start of this unit is already in flight".to_owned(),
             // The detail is logged where the refusal is made; a store message may carry anything.
             StartRefusal::Store(_) => INTERNAL_CAUSE.to_owned(),

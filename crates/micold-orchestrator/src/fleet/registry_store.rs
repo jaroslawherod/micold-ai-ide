@@ -6,9 +6,8 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use micold_core::access::auth::UserId;
-use micold_core::fleet::record::{DaemonRecord, Health, OwnerId, TenantId, UNOWNED};
+use micold_core::fleet::record::{DaemonRecord, Health, OwnerId, RecordKind, TenantId, UNOWNED};
 use micold_core::fleet::store::{RegistryStore, StoreError};
-use micold_core::platform::daemon_config::Kind;
 use micold_core::platform::protocol::routing::WireDaemonId;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row as _};
@@ -87,7 +86,7 @@ fn record_of(row: &AnyRow) -> Result<DaemonRecord, String> {
     let id = text("id")?;
     let capabilities: BTreeSet<String> =
         serde_json::from_str(&text("capabilities")?).map_err(|e| format!("capabilities: {e}"))?;
-    let kind: Kind = from_name(&text("kind")?)?;
+    let kind = RecordKind::from(text("kind")?);
     let mut record = DaemonRecord::new(
         WireDaemonId::new(&id).map_err(|e| format!("id {id:?}: {e}"))?,
         kind,

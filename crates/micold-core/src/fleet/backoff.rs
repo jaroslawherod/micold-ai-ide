@@ -1,5 +1,5 @@
-//! The delay between automatic reconnect attempts of a remote daemon (feature 489, FR-007).
-//! Moved out of `ssh::reconnect` (feature 2492, K2): the orchestrator link's dial keeps it.
+//! The delay between automatic reconnect attempts (feature 489, FR-007).
+//! The orchestrator link's dial uses it.
 //!
 //! Pure and deterministic: no clock and no randomness, so the 30 s recovery bound of SC-002 (at
 //! most the cap, then one dial) is exact and a test can assert the whole sequence.

@@ -6,7 +6,6 @@ import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, daemonId, projectId, sessionId, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
-import { revealChips } from "../../../support/composerMenu";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
@@ -102,9 +101,9 @@ describe("model chip", () => {
   it("drops a shown failure once the model changes from elsewhere (US3-2, FR-006)", async () => {
     const { rerender } = await show(undefined, { refuse: new ApiError("refused", "refused") });
     await pick("opus");
-    expect(screen.getByText("The model was not changed.")).toBeTruthy();
+    expect(screen.getByText(/The model was not changed\./)).toBeTruthy();
     await rerender("haiku");
-    expect(screen.queryByText("The model was not changed.")).toBeNull();
+    expect(screen.queryByText(/The model was not changed\./)).toBeNull();
     expect(screen.getByRole("button", { name: "Model: Haiku" })).toBeTruthy();
   });
 
@@ -122,7 +121,6 @@ describe("model chip", () => {
     await show(undefined, { hold: true });
     await pick("opus");
     expect(screen.getByTestId("model-chip")).toBeDisabled();
-    await revealChips();
     expect(screen.getByTestId("effort-chip")).not.toBeDisabled();
     expect(screen.getByTestId("mode-chip")).not.toBeDisabled();
   });

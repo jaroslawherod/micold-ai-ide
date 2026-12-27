@@ -239,20 +239,14 @@ mod tests {
         assert!(!text.to_lowercase().contains("gpgsign"), "{text}");
     }
 
-    /// The sanitizer keeps `filter.lfs.*` (`required = true`), so a basic image without `git-lfs`
-    /// fails every checkout of an LFS-tracked file in the sandbox.
+    /// The sanitizer keeps `filter.lfs.*`: a checkout of an LFS-tracked file needs it.
     #[test]
-    fn the_basic_image_ships_git_lfs_because_the_shared_lfs_filter_is_kept() {
+    fn the_shared_lfs_filter_is_kept() {
         let out = sanitize_gitconfig(&[
             e("filter.lfs.clean", "git-lfs clean -- %f"),
             e("filter.lfs.required", "true"),
         ]);
         assert!(out.contains("[filter \"lfs\"]"), "{out}");
-        let containerfile = include_str!("../../../../../packaging/basic/Containerfile");
-        assert!(
-            containerfile.split_whitespace().any(|w| w == "git-lfs"),
-            "packaging/basic/Containerfile must apt-get install git-lfs"
-        );
     }
 
     #[test]

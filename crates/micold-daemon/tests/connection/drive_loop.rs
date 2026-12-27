@@ -118,7 +118,7 @@ fn input_for_an_unknown_session_is_a_no_op() {
     let state = DaemonState::new(Catalog::ephemeral());
     state.session_input(SessionId::new(), 0, b"nowhere\n");
     assert!(
-        state.live_session(SessionId::new()).is_none(),
+        state.primary_pty(SessionId::new()).is_none(),
         "no session was registered"
     );
 }

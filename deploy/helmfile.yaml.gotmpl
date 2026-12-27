@@ -26,6 +26,8 @@
 #   bootstrapCodeFile  orchestrator.auth.bootstrapCodeFile
 #   orchestratorStopped  no orchestrator pod (before a database restore)  relinkSeconds  provisioner.crd.relinkSeconds
 #   webPort            the local stack's web port when not 8731: its origins are allowed
+#   daemonPolicy       limit what the daemon pods can reach (networkPolicy.daemons, #3015); `local` has it on in its values
+#   networkPolicyFile  a file with the owner's networkPolicy.daemons for `local` (<data directory>/network-policy.yaml)
 environments:
   local:
     values:
@@ -56,6 +58,8 @@ environments:
         cluster: [calico]
         timeout: 300
         secrets: [auth]
+        sessions: true
+        daemonPolicy: true
         values: [policy/micold.yaml]
   {{- /* name, values after e2e/micold.yaml, and what differs from: ready within 180 s */}}
   {{- $e2e := list
@@ -67,7 +71,7 @@ environments:
     (dict "name" "e2e-provisioner" "values" (list "auth" "provisioner") "sessions" true "secrets" (list "ca") "timeout" 300)
     (dict "name" "e2e-listener" "values" (list "auth" "listener") "sessions" true "templates" true "crds" true "forceConflicts" true "secrets" (list "ca") "timeout" 300)
     (dict "name" "e2e-coordinator" "values" (list "auth" "listener" "coordinator") "sessions" true "templates" true "crds" true "forceConflicts" true "secrets" (list "ca") "timeout" 300)
-    (dict "name" "e2e-workers" "values" (list "auth" "listener" "workers") "sessions" true "templates" true "crds" true "fakes" true "secrets" (list "ca") "timeout" 300)
+    (dict "name" "e2e-workers" "values" (list "auth" "listener" "workers") "sessions" true "templates" true "crds" true "fakes" true "daemonPolicy" true "secrets" (list "ca") "timeout" 300)
     (dict "name" "e2e-refusal" "values" (list "corrupt-registry") "wait" false "timeout" 60)
   }}
   {{- range $e2e }}
@@ -92,6 +96,22 @@ environments:
 {{- $secretsDir := $v | get "secretsDir" "" }}
 {{- $fakes := $v | get "fakes" false }}
 {{- $fakeIdp := $v | get "fakeIdp" false }}
+{{- /* What daemon pods can reach (#3015): the owner's choice for the local stack, then the fake GitHub, which is a pod of the release's
+       namespace on a port the policy closes. A list in a later values file would replace the owner's, so it is one list from here. */}}
+{{- $daemonPolicy := dict }}
+{{- with $v | get "networkPolicyFile" "" }}
+{{- $daemonPolicy = readFile . | fromYaml | default dict }}
+{{- end }}
+{{- if $v | get "daemonPolicy" false }}
+{{- $daemonPolicy = merge (dict "enabled" true) $daemonPolicy }}
+{{- end }}
+{{- if and $fakes (or (eq .Environment.Name "local") ($v | get "daemonPolicy" false)) }}
+{{- $entries := $daemonPolicy | get "exceptions" list | default list }}
+{{- if kindIs "slice" $entries }}
+{{- $fake := dict "podLabels" (dict "app.kubernetes.io/name" "fake-github") "namespace" $ns "ports" (list 8080) }}
+{{- $daemonPolicy = merge (dict "exceptions" (append $entries $fake)) $daemonPolicy }}
+{{- end }}
+{{- end }}
 {{- /* The pinned charts and manifests that scripts/dev/install-kube-tools.sh verified and saved, named with their version. */}}
 {{- $charts := env "KUBE_MANIFESTS_DEST" | default (printf "%s/.local/share/micold-kube" (requiredEnv "HOME")) }}
 helmDefaults:
@@ -218,10 +238,14 @@ releases:
       - orchestrator: {auth: {bootstrapCodeFile: {{ . }}}}
       {{- end }}
       {{- if $v | get "sessions" false }}
-      # The database of the release instead of an external one, and no address to advertise outside the cluster.
-      - database: {existingSecret: null}
+      # The database of the release instead of an external one, and no address to advertise outside the cluster. Empty and not
+      # null: Helm stores a null, and the chart's schema refuses it in an upgrade with --reuse-values.
+      - database: {existingSecret: ""}
         postgres: {enabled: true}
         provisioner: {namespace: {{ $sessions }}, advertiseUrl: ""}
+      {{- end }}
+      {{- with $daemonPolicy }}
+      - networkPolicy: {daemons: {{ . | toJson }}}
       {{- end }}
       {{- if $v | get "templates" false }}
       - daemonTemplates:

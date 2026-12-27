@@ -1,8 +1,10 @@
 // Renaming a session (#2061 FR-013): the typed name becomes its display name; an empty field clears
 // it, back to the session's own label. Cancel renames nothing.
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Dialog, Text, TextInput } from "react-native-paper";
+import { AppButton } from "../../ui/AppButton";
 import { AppDialog } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
+import { AppTextField } from "../../ui/AppTextField";
 import type { DaemonId, SessionId } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
@@ -53,34 +55,25 @@ export function RenameDialog({ visible, daemon, session, current, onDismiss, onR
     );
   };
   return (
-    <AppDialog visible={visible} onDismiss={dismiss} busy={busy} testID="rename-session-dialog">
-      <Dialog.Title>{t("session.rename.title")}</Dialog.Title>
-      <Dialog.Content>
-        <TextInput
-          testID="rename-session-field"
-          label={t("session.rename.field")}
-          accessibilityLabel={t("session.rename.field")}
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={confirm}
-          disabled={busy}
-          autoFocus
-        />
-        <Text variant="bodySmall">{t("session.rename.hint")}</Text>
-        {failure ? (
-          <Text accessibilityRole="alert" variant="bodySmall">
-            {t(failure)}
-          </Text>
-        ) : null}
-      </Dialog.Content>
-      <Dialog.Actions>
-        <Button onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
-          {t("common.cancel")}
-        </Button>
-        <Button onPress={confirm} disabled={busy} accessibilityLabel={t("session.rename.action")}>
-          {t("session.rename.action")}
-        </Button>
-      </Dialog.Actions>
-      </AppDialog>
+    <AppDialog
+      visible={visible}
+      onDismiss={dismiss}
+      busy={busy}
+      title={t("session.rename.title")}
+      testID="rename-session-dialog"
+      actions={
+        <>
+          <AppButton label={t("common.cancel")} onPress={dismiss} disabled={busy} />
+          <AppButton label={t("session.rename.action")} emphasis="primary" onPress={confirm} disabled={busy} />
+        </>
+      }
+    >
+      <AppTextField testID="rename-session-field" label={t("session.rename.field")} helper={t("session.rename.hint")} value={name} onChangeText={setName} onSubmitEditing={confirm} disabled={busy} autoFocus />
+      {failure ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
+          {t(failure)}
+        </AppText>
+      ) : null}
+    </AppDialog>
   );
 }

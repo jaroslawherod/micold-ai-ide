@@ -266,7 +266,7 @@ impl Window {
                     .expect("a frame")
                 {
                     Frame::Control(msg) => return msg,
-                    Frame::Grid(_) | Frame::Routed(_) => {}
+                    Frame::Routed(_) => {}
                 }
             }
         })

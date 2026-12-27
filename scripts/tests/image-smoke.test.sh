@@ -97,13 +97,12 @@ check "a sonnet missing effort levels fails (#2981)" '[ "$rc" -eq 1 ] && grep -q
 run STUB_HAS="$ALL" STUB_SILENT=1
 check "a claude that answers nothing fails (#2981)" '[ "$rc" -eq 1 ] && grep -q "FAILED" <<<"$out"'
 
-# #2981: the three places that pin Claude Code ship one version.
+# #2981: the two images that pin Claude Code ship one version.
 pins="$({
   sed -n 's/^ARG CLAUDE_CODE_VERSION=//p' "$ROOT/packaging/orchestrator/Dockerfile" "$ROOT/packaging/sandbox/Containerfile"
-  sed -n 's/.*"@anthropic-ai\/claude-code", "\([0-9.]*\)".*/\1/p' "$ROOT/crates/micold-core/src/fleet/provision/ai_cli.rs" | head -n 1
 })"
 out="$pins" rc=0
-check "both images and the on-demand install pin the same Claude Code (#2981)" '[ "$(wc -l <<<"$pins")" -eq 3 ] && [ "$(sort -u <<<"$pins" | wc -l)" -eq 1 ]'
+check "both images pin the same Claude Code (#2981)" '[ "$(wc -l <<<"$pins")" -eq 2 ] && [ "$(sort -u <<<"$pins" | wc -l)" -eq 1 ]'
 
 echo "$cases cases, $failures failed"
 [ "$failures" -eq 0 ]

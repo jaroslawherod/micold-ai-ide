@@ -203,7 +203,8 @@ pub fn open_gate_config(
 pub fn host_config(
     session_tables: &str,
 ) -> Arc<micold_daemon::platform::config_watch::ConfigRuntime> {
-    let text = format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n{session_tables}");
+    let text =
+        format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n{session_tables}");
     let config =
         micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");
     Arc::new(micold_daemon::platform::config_watch::ConfigRuntime::new(
@@ -274,15 +275,7 @@ pub fn fake_window(
         micold_core::platform::protocol::messages::DaemonMsg,
     >,
 > {
-    let (_id, rx) = state.register(
-        micold_core::platform::protocol::messages::ClientIdentity::new(
-            "test-window",
-            micold_core::platform::protocol::messages::ClientInstance {
-                pid: 0,
-                nonce: "window".into(),
-            },
-        ),
-    );
+    let (_id, rx) = state.register();
     rx
 }
 

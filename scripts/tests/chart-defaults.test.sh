@@ -11,8 +11,8 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
 golden="$ROOT/scripts/tests/fixtures/chart-default.golden.yaml"
 
-if render default -f "$CHART/ci/default.yaml"; then
-  # The golden is `helm template micold ... --namespace micold` over the defaults.
+if render default --skip-tests -f "$CHART/ci/default.yaml"; then
+  # The golden is `helm template micold ... --namespace micold` over the defaults, without the hooks of `helm test` (#3015).
   if diff <(grep -v 'checksum/config:' "$work/default.yaml") "$golden" >"$work/diff.txt"; then
     ok "defaults render as the golden copy, apart from checksum/config"
   else

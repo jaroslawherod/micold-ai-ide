@@ -108,6 +108,11 @@ workspace = true
 name = "worktree_processes"
 path = "tests/worktree_processes.rs"
 
+# #2999: sets HOME and PATH in the process environment, so it is a target of its own.
+[[test]]
+name = "settings_fixed_values"
+path = "tests/settings_fixed_values.rs"
+
 # #2175: sets a variable in the process environment, so it is a target of its own.
 [[test]]
 name = "session_env"
@@ -129,13 +134,8 @@ path = "tests/main.rs"
 
 # #1537: installs the process-wide settings (one `OnceLock` per process), so a target of its own.
 [[test]]
-name = "container_over_ssh_without_data_dir"
-path = "tests/container_over_ssh_without_data_dir.rs"
-
-# #1726: runs the built binary's `remote hold-link` with a private HOME.
-[[test]]
-name = "remote_hold_link"
-path = "tests/remote_hold_link.rs"
+name = "pod_git_setup_without_data_dir"
+path = "tests/pod_git_setup_without_data_dir.rs"
 
 [[test]]
 name = "activity_pipeline"
@@ -166,20 +166,12 @@ name = "claude_state_start"
 path = "tests/claude_state_start.rs"
 
 [[test]]
-name = "attach_apply"
-path = "tests/attach_apply.rs"
-
-[[test]]
 name = "change_reads"
 path = "tests/change_reads.rs"
 
 [[test]]
 name = "attach_mcp"
 path = "tests/attach_mcp.rs"
-
-[[test]]
-name = "attention_error_notice"
-path = "tests/attention_error_notice.rs"
 
 [[test]]
 name = "autospawn"
@@ -224,10 +216,6 @@ path = "tests/cleared_session_restart.rs"
 [[test]]
 name = "daemon_stop"
 path = "tests/daemon_stop.rs"
-
-[[test]]
-name = "exclusivity"
-path = "tests/exclusivity.rs"
 
 [[test]]
 name = "fatal_startup_is_logged"
@@ -366,14 +354,6 @@ name = "review_send"
 path = "tests/review_send.rs"
 
 [[test]]
-name = "run_group_create"
-path = "tests/run_group_create.rs"
-
-[[test]]
-name = "run_group_pick"
-path = "tests/run_group_pick.rs"
-
-[[test]]
 name = "session_archive_durable_marker"
 path = "tests/session_archive_durable_marker.rs"
 
@@ -400,10 +380,6 @@ path = "tests/session_survival.rs"
 [[test]]
 name = "set_wide_provider_decisions"
 path = "tests/set_wide_provider_decisions.rs"
-
-[[test]]
-name = "settings_notification_kinds"
-path = "tests/settings_notification_kinds.rs"
 
 [[test]]
 name = "spawn_fd_hygiene"
@@ -470,14 +446,6 @@ name = "structured_session"
 path = "tests/structured_session.rs"
 
 [[test]]
-name = "structured_single_view"
-path = "tests/structured_single_view.rs"
-
-[[test]]
-name = "structured_switch"
-path = "tests/structured_switch.rs"
-
-[[test]]
 name = "supervision_conversation_gone"
 path = "tests/supervision_conversation_gone.rs"
 
@@ -526,6 +494,16 @@ path = "tests/stateless_order.rs"
 [[test]]
 name = "sampler"
 path = "tests/sampler.rs"
+
+# #2996: puts the stand-in CLI on PATH, so it is a target of its own.
+[[test]]
+name = "hold_resume"
+path = "tests/hold_resume.rs"
+
+# #2996: puts another stand-in CLI on PATH, so it is a target of its own.
+[[test]]
+name = "hold_terminal"
+path = "tests/hold_terminal.rs"
 
 [[test]]
 name = "respawn_backoff_ladder"

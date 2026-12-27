@@ -147,7 +147,7 @@ fn state_with_cli(
     );
     let state = DaemonState::new(catalog);
     let text = format!(
-        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\n{entry}"
+        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n[[ai.cli]]\nid = \"claude_code\"\n{entry}"
     );
     let config =
         micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");
@@ -203,7 +203,7 @@ fn launch_env_of(entry: &str, file: &Path, cli: AiCli, bin_name: &str) -> String
         state
             .start_session(id, LaunchMode::Fresh)
             .expect("start the session");
-        let live = state.live_session(id).expect("registered");
+        let live = state.primary_pty(id).expect("registered");
         assert!(
             wait_for(&bin.join(format!("{bin_name}.env"))),
             "the stand-in must run"

@@ -7,6 +7,7 @@
 use super::messages::{
     ChangeKind, ChildRow, CoordinatorView, Daemon, Entity, EntityRef, Location, PrRow, Project,
     ProjectBoard, ProjectRepositories, ProvisionedSummary, QuestionRow, Session, Snapshot, TaskRow,
+    WorkerSettingsMark,
 };
 
 /// A row of one of the snapshot's lists.
@@ -80,6 +81,8 @@ impl Row for Session {
         (Session {
             state: old.state,
             process: old.process,
+            interrupted_at: old.interrupted_at,
+            paused_on_user: old.paused_on_user,
             ..self.clone()
         } == *old)
             .then(|| ChangeKind::SessionState {
@@ -185,6 +188,18 @@ impl Row for ProjectBoard {
     }
 }
 
+impl Row for WorkerSettingsMark {
+    fn id(&self) -> &str {
+        &self.project
+    }
+    fn entity(self) -> Entity {
+        Entity::WorkerSettings(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::WorkerSettings(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -276,6 +291,19 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
         &mut removes,
         &mut upserts,
     );
+    list(
+        &old.worker_settings,
+        &new.worker_settings,
+        &mut removes,
+        &mut upserts,
+    );
+    if let Some(pair) = &new.default_models {
+        if old.default_models.as_ref() != Some(pair) {
+            upserts.push(ChangeKind::DefaultModels {
+                default_models: pair.clone(),
+            });
+        }
+    }
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -307,6 +335,9 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     d.status = status;
                 }
             }
+            ChangeKind::DefaultModels { default_models } => {
+                out.default_models = Some(default_models);
+            }
             ChangeKind::Upsert { entity, after_key } => {
                 let after = after_key.as_deref();
                 match *entity {
@@ -324,6 +355,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     Entity::Task(r) => upsert(&mut out.tasks, r, after),
                     Entity::Pr(r) => upsert(&mut out.prs, r, after),
                     Entity::ProjectBoard(r) => upsert(&mut out.project_boards, r, after),
+                    Entity::WorkerSettings(r) => upsert(&mut out.worker_settings, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -341,6 +373,9 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 EntityRef::Task(id) => out.tasks.retain(|r| r.id != id),
                 EntityRef::Pr(id) => out.prs.retain(|r| r.key != id),
                 EntityRef::ProjectBoard(id) => out.project_boards.retain(|r| r.project != id),
+                EntityRef::WorkerSettings(id) => {
+                    out.worker_settings.retain(|r| r.project != id);
+                }
             },
         }
     }
@@ -384,8 +419,34 @@ mod tests {
             waiting_for_memory: false,
             env_received: Vec::new(),
             binding_notice: None,
+            reported_model: None,
             start_failure: None,
+            interrupted_at: None,
+            paused_on_user: false,
             process: Default::default(),
+        }
+    }
+
+    /// #2996: a window hears of changed settings of a project's workers, and of a project that is
+    /// gone.
+    #[test]
+    fn a_change_of_the_workers_settings_reaches_a_follower() {
+        let with = |marks: &[(&str, &str)]| Snapshot {
+            worker_settings: marks
+                .iter()
+                .map(|(project, revision)| WorkerSettingsMark {
+                    project: (*project).into(),
+                    revision: (*revision).into(),
+                })
+                .collect(),
+            ..Snapshot::default()
+        };
+        let mut old = with(&[("a", "1"), ("b", "1")]);
+        for next in [with(&[("a", "2"), ("b", "1")]), with(&[("a", "2")])] {
+            let changes = diff(&old, &next);
+            assert_eq!(changes.len(), 1, "{changes:?}");
+            old = apply(&old, &changes);
+            assert_eq!(old.worker_settings, next.worker_settings);
         }
     }
 
@@ -601,5 +662,35 @@ mod tests {
             }]
         );
         assert_eq!(apply(&changed, &diff(&changed, &empty)), empty);
+    }
+
+    /// #2992 FR-012: the pair is sent whole and only when it differs, and applying it rebuilds it.
+    #[test]
+    fn default_models_are_sent_only_when_the_pair_differs() {
+        use crate::platform::client_api::messages::DefaultModelsWire;
+        let with = |coordinator: Option<&str>, worker: Option<&str>| Snapshot {
+            default_models: Some(DefaultModelsWire {
+                coordinator: coordinator.map(str::to_owned),
+                worker: worker.map(str::to_owned),
+            }),
+            ..Snapshot::default()
+        };
+        let unread = Snapshot::default();
+        let both = with(Some("opus"), Some("haiku"));
+        assert!(diff(&both, &both.clone()).is_empty());
+        for (old, new) in [
+            (&unread, &both),
+            (&both, &with(Some("opus"), None)),
+            (&both, &with(None, Some("haiku"))),
+        ] {
+            let changes = diff(old, new);
+            let pair = new.default_models.clone().unwrap();
+            let want = ChangeKind::DefaultModels {
+                default_models: pair,
+            };
+            assert_eq!(changes, [want]);
+            assert_eq!(&apply(old, &changes), new);
+        }
+        assert!(diff(&both, &unread).is_empty(), "a pair is never unread");
     }
 }

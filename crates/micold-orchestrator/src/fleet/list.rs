@@ -510,7 +510,6 @@ mod hosts_tests {
                 github_repo: None,
                 clone: None,
                 area: None,
-                pane_layout: None,
             };
             let mut area = user.clone();
             area.path = "/areas/c1".into();
@@ -577,5 +576,42 @@ mod hosts_tests {
         ] {
             assert!(hosts(&live), "{live:?}");
         }
+    }
+
+    /// #2999 (P4.2): what only an older daemon still sends is skipped, and the conversation goes on.
+    #[tokio::test]
+    async fn a_notice_only_an_older_daemon_sends_is_skipped() {
+        let (shared, _dir) = crate::sessions::terminal::tests::shared();
+        let daemon: WireDaemonId = "old".parse().unwrap();
+        let (link, _to_daemon) = mpsc::channel(WRITER_QUEUE);
+        shared.hub().register_link(&daemon, link);
+        let mut conversation = Conversation::open(&shared, &daemon).expect("the daemon is linked");
+        for (seq, sent) in [
+            r#"{"SettingsChanged":{"settings":{"a_setting_nobody_knows":1}}}"#,
+            r#"{"AttentionGranted":{"session":"00000000-0000-0000-0000-000000000001","seq":3,"kind":"TurnFinished"}}"#,
+            r#"{"SessionErrorNotice":{"session":"00000000-0000-0000-0000-000000000001","kind":"UsageLimit","text":"limit"}}"#,
+            r#"{"Pong":{"nonce":7}}"#,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let value: serde_json::Value = serde_json::from_str(sent).unwrap();
+            let inner = control_payload(&value).unwrap();
+            shared.hub().from_daemon(
+                &daemon,
+                conversation.link_conn,
+                seq as u64 + 1,
+                None,
+                &inner,
+            );
+        }
+        let known = async {
+            while conversation.recv().await.expect("the conversation goes on")
+                != (DaemonMsg::Pong { nonce: 7 })
+            {}
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), known)
+            .await
+            .expect("the known message is read");
     }
 }

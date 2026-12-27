@@ -257,25 +257,6 @@ pub fn resolve_ssh_alias_url_with(url: &str, resolve: &dyn Fn(&str) -> Option<St
         .unwrap_or_else(|| url.to_string())
 }
 
-/// What resolves an SSH host to its real host name, as `ssh -G` does.
-pub type HostResolver<'a> = &'a dyn Fn(&str) -> Option<String>;
-
-/// A resolver for [`resolve_ssh_aliases_with`] that knows `github_aliases` (lower-cased hosts the
-/// user's machine resolved to github.com, #1475) and asks `fallback`, when there is one, about any
-/// other host.
-pub fn known_github_aliases<'a>(
-    github_aliases: &'a std::collections::BTreeSet<String>,
-    fallback: Option<HostResolver<'a>>,
-) -> impl Fn(&str) -> Option<String> + 'a {
-    move |host: &str| {
-        if github_aliases.contains(host) {
-            Some("github.com".to_string())
-        } else {
-            fallback.and_then(|f| f(host))
-        }
-    }
-}
-
 fn alias_to_github(
     url: &str,
     seen: &mut std::collections::HashMap<String, Option<String>>,

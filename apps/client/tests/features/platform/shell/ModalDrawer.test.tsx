@@ -4,7 +4,7 @@
 import React, { createRef } from "react";
 import { StyleSheet } from "react-native";
 import { Text } from "react-native-paper";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ModalDrawer } from "../../../../src/features/platform/shell/ModalDrawer";
 import { isEmpty } from "../../../../src/platform/dialogStack";
 import { pressEscape } from "../../../support/escape";
@@ -61,5 +61,17 @@ describe("ModalDrawer", () => {
     await set(false);
     expect(focus).toHaveBeenCalledTimes(1);
     expect(isEmpty()).toBe(true);
+  });
+
+  it("pins its footer under the scrolling body (#2989 FR-012)", async () => {
+    const returnFocusTo = createRef<unknown>();
+    await renderWithApi(
+      <ModalDrawer open onClose={() => {}} returnFocusTo={returnFocusTo} label="Navigation" footer={<Text>foot</Text>}>
+        <Text>inside</Text>
+      </ModalDrawer>,
+    ).view;
+    expect(within(screen.getByTestId("modal-drawer")).getByText("foot")).toBeTruthy();
+    expect(within(screen.getByTestId("modal-drawer-body")).queryByText("foot")).toBeNull();
+    expect(within(screen.getByTestId("modal-drawer-body")).getByText("inside")).toBeTruthy();
   });
 });

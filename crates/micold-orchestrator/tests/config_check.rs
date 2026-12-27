@@ -27,51 +27,35 @@ fn text(bytes: &[u8]) -> String {
 
 #[test]
 fn a_valid_file_exits_zero_and_prints_the_resolved_view() {
-    let expected = [
-        (
-            "host.toml",
-            ["daemon: This computer (host)", "listen: socket auto"],
-        ),
-        (
-            "ssh.toml",
-            [
-                "daemon: build-box (ssh)",
-                "storage.clone_root: /home/jaro/src",
-            ],
-        ),
-        (
-            "container.toml",
-            [
-                "daemon: podman-sandbox (container)",
-                "session.env: RUST_LOG=info",
-            ],
-        ),
-        (
-            "kubernetes.toml",
-            [
-                "daemon: k8s-dev (kubernetes)",
-                "storage.clone_root: /data/repos",
-            ],
-        ),
-    ];
-    for (name, lines) in expected {
-        let file = fixture(name);
-        let output = check(&[file.to_str().unwrap()]);
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "{name}: {}",
-            text(&output.stderr)
-        );
-        let stdout = text(&output.stdout);
-        assert!(stdout.contains("schema: 1"), "{name}: {stdout}");
-        for line in lines {
-            assert!(
-                stdout.contains(line),
-                "{name}: missing `{line}` in {stdout}"
-            );
-        }
+    let output = check(&[fixture("kubernetes.toml").to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let stdout = text(&output.stdout);
+    for line in [
+        "schema: 1",
+        "daemon: k8s-dev (kubernetes)",
+        "storage.clone_root: /data/repos",
+    ] {
+        assert!(stdout.contains(line), "missing `{line}` in {stdout}");
     }
+}
+
+/// #2492, FR-003: `config check` refuses a removed runtime with the words start-up uses.
+#[test]
+fn a_removed_runtime_exits_two_naming_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("daemon.toml");
+    std::fs::write(
+        &file,
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"ssh\"\n",
+    )
+    .unwrap();
+    let output = check(&[file.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("unsupported runtime \"ssh\": Kubernetes is the only runtime"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -80,23 +64,22 @@ fn a_warning_only_file_exits_zero_and_prints_the_resolved_view() {
     let file = dir.path().join("daemon.toml");
     std::fs::write(
         &file,
-        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n\
-         [[ai.cli]]\nid = \"pi\"\nversion = \"1.2.3\"\n",
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\nimage = \"x/y:1\"\n",
     )
     .unwrap();
     let output = check(&[file.to_str().unwrap()]);
     let stderr = text(&output.stderr);
     assert!(stderr.contains("warning: "), "{stderr}");
     assert_eq!(output.status.code(), Some(0), "{stderr}");
-    assert!(text(&output.stdout).contains("daemon: t (host)"));
+    assert!(text(&output.stdout).contains("daemon: t (kubernetes)"));
 }
 
 #[test]
 fn the_resolved_view_fills_defaults_and_marks_missing_secrets() {
-    let file = fixture("container.toml");
+    let file = fixture("kubernetes.toml");
     let output = check(&[file.to_str().unwrap()]);
     let stdout = text(&output.stdout);
-    assert!(stdout.contains("idle_stop: default"), "{stdout}");
+    assert!(stdout.contains("idle_stop: off"), "{stdout}");
     assert!(stdout.contains("(missing)"), "{stdout}");
     assert!(
         stdout.contains("github.token acme-org: host github.com"),
@@ -110,7 +93,7 @@ fn an_invalid_file_exits_two_with_a_positioned_error_and_prints_no_view() {
     let file = dir.path().join("daemon.toml");
     std::fs::write(
         &file,
-        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\nlistne = 1\n",
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\nlistne = 1\n",
     )
     .unwrap();
     let output = check(&[file.to_str().unwrap()]);
@@ -134,7 +117,7 @@ fn the_resolved_view_prints_the_max_depth() {
     for (rest, shown) in [("", "3"), ("[session]\nmax_depth = 2\n", "2")] {
         std::fs::write(
             &file,
-            format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n{rest}"),
+            format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n{rest}"),
         )
         .unwrap();
         let output = check(&[file.to_str().unwrap()]);
@@ -153,7 +136,7 @@ fn every_semantic_error_is_printed() {
     let file = dir.path().join("daemon.toml");
     std::fs::write(
         &file,
-        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[session.env]\nPATH = \"x\"\n\
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n[session.env]\nPATH = \"x\"\n\
          [[projects]]\npath = \"rel\"\n",
     )
     .unwrap();
@@ -179,18 +162,18 @@ fn a_newer_schema_exits_two_naming_both_versions() {
 }
 
 #[test]
-fn a_kind_that_differs_from_the_file_is_an_error() {
-    let file = fixture("host.toml");
+fn asking_for_a_removed_kind_is_an_error() {
+    let file = fixture("kubernetes.toml");
     let output = check(&[file.to_str().unwrap(), "--kind", "container"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(text(&output.stderr).contains("daemon.kind"));
-    let output = check(&[file.to_str().unwrap(), "--kind", "host"]);
+    assert!(text(&output.stderr).contains("unsupported runtime \"container\""));
+    let output = check(&[file.to_str().unwrap(), "--kind", "kubernetes"]);
     assert_eq!(output.status.code(), Some(0));
 }
 
 #[test]
 fn files_flag_refuses_a_missing_required_file() {
-    let file = fixture("host.toml");
+    let file = fixture("kubernetes.toml");
     let output = check(&[file.to_str().unwrap(), "--files"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("startup.sh does not exist"));
@@ -215,7 +198,7 @@ fn a_secrets_content_is_never_printed() {
     std::fs::write(
         &file,
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
              [[github.tokens]]\nname = \"a\"\ntoken_file = \"{}\"\n",
             secret.display()
         ),
@@ -243,14 +226,9 @@ fn a_bad_command_prints_usage_and_exits_two() {
 
 #[test]
 fn bad_arguments_print_a_usage_message_and_exit_two() {
-    let file = fixture("host.toml");
+    let file = fixture("kubernetes.toml");
     let file = file.to_str().unwrap();
-    let cases: [&[&str]; 4] = [
-        &[file, "--kind", "bogus"],
-        &[file, "--kind"],
-        &[file, "--bogus"],
-        &[file, file],
-    ];
+    let cases: [&[&str]; 3] = [&[file, "--kind"], &[file, "--bogus"], &[file, file]];
     for args in cases {
         let output = check(args);
         let stderr = text(&output.stderr);
@@ -265,7 +243,7 @@ fn check_text(body: &str) -> Output {
     let file = dir.path().join("daemon.toml");
     std::fs::write(
         &file,
-        format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n{body}"),
+        format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n{body}"),
     )
     .unwrap();
     check(&[file.to_str().unwrap()])
@@ -298,7 +276,7 @@ fn orchestrator_files_missing_file_exits_two_and_no_secret_is_printed() {
     let file = dir.path().join("daemon.toml");
     let body = |ca: &str| {
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
              [orchestrator]\nurl = \"https://o\"\nca_file = \"{ca}\"\n\
              enrollment_token_file = \"{}\"\n",
             token.display()
@@ -389,7 +367,7 @@ fn the_resolved_view_shows_a_claude_provider_and_its_file_path_without_content()
     std::fs::write(
         &file,
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
              [[ai.cli]]\nid = \"claude_code\"\nprovider = \"foundry\"\nprovider_file = '{}'\n",
             key.display()
         ),

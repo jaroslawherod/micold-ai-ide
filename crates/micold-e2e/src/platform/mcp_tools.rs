@@ -23,10 +23,11 @@ pub fn on_daemon(cluster: &Cluster, daemon: &str, script: &str) -> String {
 
 /// The processes started with an MCP binding file (the AI CLIs), as `sh` for a `for` loop over
 /// `/proc`: `$p` is one of them. The wrapper above each (`session-exec`) has its CLI's arguments
-/// too and is left out.
+/// too and is left out. A process that ended since the list was made is no error: `2>` comes before `<`,
+/// so that the shell's own message about the missing file goes there too.
 pub const EACH_SESSION_CLI: &str = "for p in /proc/[0-9]*; do \
-    if tr '\\0' '\\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config' && \
-    ! tr '\\0' '\\n' <$p/cmdline 2>/dev/null | grep -qx -e session-exec; then ";
+    if tr '\\0' '\\n' 2>/dev/null <$p/cmdline | grep -qx -e '--mcp-config' && \
+    ! tr '\\0' '\\n' 2>/dev/null <$p/cmdline | grep -qx -e session-exec; then ";
 
 /// The binding file paths the AI CLIs of the first daemon were given.
 pub fn binding_files(cluster: &Cluster) -> Vec<String> {
@@ -153,5 +154,22 @@ impl Tools {
         .expect("the tool server");
         assert_eq!(reply.status, 200, "{tool}: {reply:?}");
         rpc_body(&reply.body)["result"].clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The error of a redirect goes where the errors go at that moment, and a caller may have sent them to the output.
+    #[test]
+    fn a_process_that_ends_during_the_look_says_nothing() {
+        let gone = EACH_SESSION_CLI.replace("/proc/[0-9]*", "/nonexistent/1");
+        assert_ne!(gone, EACH_SESSION_CLI);
+        let out = std::process::Command::new("sh")
+            .args(["-c", &format!("{gone}echo $p; fi; done 2>&1")])
+            .output()
+            .expect("sh");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "");
     }
 }

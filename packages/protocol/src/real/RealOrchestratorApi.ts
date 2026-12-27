@@ -14,9 +14,14 @@ import {
   type TaskPlan,
   type DecidedHead, type TaskDecision, type TaskRow, type FirstRoom,
   type PrRow,
-  type CoordinatorRow,
+  type CoordinatorChoicesWire,
+  type DefaultModelRole, CoordinatorRow,
+  type ProposalAnswer,
+  type ProposalOutcome,
   type QuestionAnswer,
   type QuestionRow,
+  type RevertOutcome,
+  type WorkerSettingsView,
   type CoordinatorView,
   type ProjectWarning,
   type PendingConfirmation,
@@ -83,6 +88,8 @@ import {
   type OrchestratorApi,
   type PermissionChoice,
   type PromptImage,
+  type QueuedEdit,
+  type TakenMessage,
   type ReviewReading,
   type TicketListing,
   type TicketRow,
@@ -106,7 +113,7 @@ import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "../connection/backoff";
 import type * as Wire from "../generated/client-api";
 import { applyChanges } from "../order";
 import { decodeBase64, encodeBase64 } from "../terminalBytes";
-import { daemonId, locationId, projectId, sessionId, type PermissionMode, type Change, type ConnectionState, type DaemonId, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
+import { daemonId, locationId, projectId, sessionId, type PermissionMode, type Change, type ConnectionState, type DaemonId, type DefaultModels, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
 import { changeFromWire, snapshotFromWire } from "../wire";
 
 export interface RealOptions extends ConnectionOptions {
@@ -137,6 +144,8 @@ const MAX_TRACKED_TERMINAL_REQUESTS = 1024;
 const ADD_PROJECT_TIMEOUT_MS = 70_000;
 /** `create_worktree` has 5 minutes on the server (setup scripts, submodules); wait a little longer. */
 const CREATE_WORKTREE_TIMEOUT_MS = 310_000;
+/** A message taken back comes with its pictures: 30 s on the orchestrator; wait a little longer. */
+const TAKE_QUEUED_TIMEOUT_MS = 35_000;
 /** GitHub reads have 30 s on the orchestrator (contracts/projects-ws.md); wait a little longer. */
 const GITHUB_READ_TIMEOUT_MS = 35_000;
 
@@ -485,6 +494,44 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void> {
     const reply = await this.request({ type: "answer_permission", daemon: ref.daemon, session: ref.session, prompt, choice });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  stopTurn(ref: TerminalRef, turn: number): Promise<void> {
+    return this.drive(ref, { type: "stop_turn", turn });
+  }
+
+  stopSession(ref: TerminalRef): Promise<void> {
+    return this.drive(ref, { type: "stop_session" });
+  }
+
+  editQueued(ref: TerminalRef, entry: number, edit: QueuedEdit): Promise<void> {
+    return this.drive(ref, { type: "edit_queued", entry, ...edit });
+  }
+
+  removeQueued(ref: TerminalRef, entry: number): Promise<void> {
+    return this.drive(ref, { type: "remove_queued", entry });
+  }
+
+  releaseQueue(ref: TerminalRef): Promise<void> {
+    return this.drive(ref, { type: "release_queue" });
+  }
+
+  async takeQueued(ref: TerminalRef, entry: number): Promise<TakenMessage> {
+    const reply = await this.request({ type: "take_queued", daemon: ref.daemon, session: ref.session, entry }, TAKE_QUEUED_TIMEOUT_MS);
+    if (reply.type !== "queued_taken") throw new ApiError("internal");
+    return { text: reply.text, images: reply.images };
+  }
+
+  async readPermissionInput(ref: TerminalRef, prompt: number): Promise<string> {
+    const reply = await this.request({ type: "read_permission_input", daemon: ref.daemon, session: ref.session, prompt });
+    if (reply.type !== "permission_input") throw new ApiError("internal");
+    return reply.text;
+  }
+
+  /** One request about a session that is answered `ok`. */
+  private async drive(ref: TerminalRef, body: { type: string } & Record<string, unknown>): Promise<void> {
+    const reply = await this.request({ ...body, daemon: ref.daemon, session: ref.session });
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
@@ -893,7 +940,6 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (change.githubIssues !== undefined) ask.github_issues = change.githubIssues;
     if (change.jira !== undefined) ask.jira = change.jira;
     if (change.worktreeGuard !== undefined) ask.worktree_guard = change.worktreeGuard;
-    if (change.notifications !== undefined) ask.notifications = change.notifications;
     if (change.saveTerminalHistory !== undefined) ask.save_terminal_history = change.saveTerminalHistory;
     if (change.defaultPromptTemplate !== undefined) ask.default_prompt_template = change.defaultPromptTemplate;
     if (change.envIncludeEnabled !== undefined) ask.env_include_enabled = change.envIncludeEnabled;
@@ -1089,8 +1135,18 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.coordinators;
   }
 
-  async createCoordinator(name: string, projects: string[]): Promise<CoordinatorRow> {
-    return this.coordinatorRow({ type: "create_coordinator", name, projects: [...projects] });
+  async createCoordinator(name: string, projects: string[], choices?: CoordinatorChoicesWire): Promise<CoordinatorRow> {
+    return this.coordinatorRow({ type: "create_coordinator", name, projects: [...projects], ...(choices ? { choices } : {}) });
+  }
+
+  async setCoordinatorChoices(coordinator: string, choices: CoordinatorChoicesWire): Promise<CoordinatorRow> {
+    return this.coordinatorRow({ type: "set_coordinator_choices", coordinator, choices });
+  }
+
+  async setDefaultModel(role: DefaultModelRole, model: string | null): Promise<DefaultModels> {
+    const reply = await this.request({ type: "set_default_model", role, model: model ?? "default" });
+    if (reply.type !== "default_models") throw new ApiError("internal");
+    return reply.default_models;
   }
 
   async setCoordinatorProjects(coordinator: string, projects: string[]): Promise<CoordinatorRow> {
@@ -1208,6 +1264,24 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async dismissQuestion(requestId: string): Promise<QuestionRow> {
     return this.questionRow({ type: "dismiss_question", request_id: requestId });
+  }
+
+  async answerWorkerProposal(proposal: string, answer: ProposalAnswer, note?: string): Promise<{ outcome: ProposalOutcome; question: QuestionRow }> {
+    const reply = await this.request({ type: "answer_worker_proposal", proposal, answer, ...(note === undefined ? {} : { note }) });
+    if (reply.type !== "worker_proposal_answered") throw new ApiError("internal");
+    return { outcome: reply.outcome, question: reply.question };
+  }
+
+  async workerSettings(project: string, before?: string): Promise<WorkerSettingsView> {
+    const reply = await this.request({ type: "worker_settings", project, ...(before === undefined ? {} : { before }) });
+    if (reply.type !== "worker_settings") throw new ApiError("internal");
+    return reply.settings;
+  }
+
+  async revertWorkerChange(change: string): Promise<RevertOutcome> {
+    const reply = await this.request({ type: "revert_worker_change", change });
+    if (reply.type !== "worker_change_reverted") throw new ApiError("internal");
+    return reply.outcome;
   }
 
   private async questionRow(ask: Record<string, unknown>): Promise<QuestionRow> {
@@ -1411,9 +1485,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
           ...(message.prompts?.length ? { prompts: message.prompts } : {}),
           ...(message.models?.length ? { models: message.models.map(reportedModel) } : {}),
           ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}),
+          ...(message.stream ? { stream: message.stream } : {}),
+          ...(message.input ? { input: message.input } : {}),
         });
         return;
       }
+      case "session_input":
+        this.toTranscript(message.session, { type: "input", stream: message.stream, input: message.input });
+        return;
       case "transcript_models":
         if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "models", models: (message.models ?? []).map(reportedModel), ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}) });
@@ -1673,7 +1752,6 @@ function settingsFromWire(s: Wire.Settings): DaemonSettings {
     githubIssues: s.github_issues,
     jira: s.jira,
     worktreeGuard: s.worktree_guard,
-    notifications: s.notifications,
     saveTerminalHistory: s.save_terminal_history,
     defaultProvider: s.default_provider,
     defaultPromptTemplate: s.default_prompt_template,

@@ -5,7 +5,7 @@
 #
 # Reads each covered job's result from the environment (names in ci.yml's `ci-complete` step),
 # prints one line per job, appends a markdown table to $GITHUB_STEP_SUMMARY when set, and exits 1
-# when anything blocks. A skipped job satisfies the gate, except a Rust job (lint, linux-daemons,
+# when anything blocks. A skipped job satisfies the gate, except a Rust job (lint,
 # test): it may only be skipped when this run really has nothing for it, i.e. the change is
 # documentation-only, or (lint) a proven main push, or a pull request or main push not forced by `full-ci` whose
 # `rust` output is false or whose build plan selects no crate (#2463). A Rust job skipped while `rust` is true (or unset, as when
@@ -19,10 +19,8 @@
 #
 # Diff coverage (#2845) is a step of the `test` job and comes here as that step's own result; on a pull request
 # whose tests ran green it may not be skipped.
-# `real-runtime-build` (#2623) archives the tests `sandbox-runtime` runs; when it fails that job is
-# skipped, so its own failure is what blocks.
-# E2E jobs (#2826): `e2e-images` (the images the kind jobs load), `kube-e2e`, `kube-prod-e2e`, `kube-policy`,
-# `compose-example` and `sandbox-runtime` run when the plan selects them (scripts/ci/ci-plan.sh, scripts/ci/ci-e2e-map.txt):
+# E2E jobs (#2826): `e2e-images` (the images the kind jobs load), `kube-e2e`, `kube-prod-e2e`, `kube-policy` and
+# `compose-example` run when the plan selects them (scripts/ci/ci-plan.sh, scripts/ci/ci-e2e-map.txt):
 # a pull request runs the ones its changed paths map to, a push to main, the nightly, a dispatch and the
 # `run-e2e` label run all of them. A skip of a job the plan selects is BLOCKED, and so is any skip when the plan
 # is missing or unusable (a doubt selects everything). A skip of a job the plan does not select is fine, and the
@@ -148,8 +146,6 @@ rust_check test "${TEST:-}"
 # #2633: the uninstrumented extras (build, timed and doc tests, release checks), a job of their own.
 rust_check test-extras "${TESTEXTRAS:-}"
 printf 'info     %-18s %s\n' fail-fast "${FAILFAST:-}"
-check real-runtime-build "${REALRUNTIMEBUILD:-}"
-e2e_check sandbox-runtime "${SANDBOX:-}" sandbox
 check kube-chart "${KUBECHART:-}"
 e2e_check e2e-images "${E2EIMAGES:-}" images
 e2e_check kube-e2e "${KUBEE2E:-}"
@@ -172,7 +168,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     if [ "${FAST_LANE:-}" = true ]; then
       echo "### draft checks"
       echo
-      echo "A draft's fast lane: no kind, image, browser or sandbox job. This is not \`ci complete\`: mark the pull request ready for the full run."
+      echo "A draft's fast lane: no kind, image or browser job. This is not \`ci complete\`: mark the pull request ready for the full run."
     else
       echo "### ci complete"
     fi
@@ -188,7 +184,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| --- | --- | --- |"
     for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "shell suites:${SHELLSUITES:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
       "test:${TEST:-}" "test-extras:${TESTEXTRAS:-}" \
-      "real-runtime-build:${REALRUNTIMEBUILD:-}" "sandbox-runtime:${SANDBOX:-}" "kube-chart:${KUBECHART:-}" \
+      "kube-chart:${KUBECHART:-}" \
       "e2e-images:${E2EIMAGES:-}" "kube-e2e:${KUBEE2E:-}" "kube-prod-e2e:${KUBEPRODE2E:-}" "kube-policy:${KUBEPOLICY:-}" "compose-example:${COMPOSEEXAMPLE:-}" "docs:${DOCS:-}" \
       "assertions:${ASSERTIONS:-}"; do
       echo "| ${row%%:*} | \`${row#*:}\` | yes |"

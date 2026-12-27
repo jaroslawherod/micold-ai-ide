@@ -34,7 +34,7 @@ async fn a_session_survives_the_orchestrator_and_the_link_redials() {
         )
         .await;
     within("the session is live", async {
-        while state.live_session(session).is_none() {
+        while state.primary_pty(session).is_none() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
@@ -42,13 +42,10 @@ async fn a_session_survives_the_orchestrator_and_the_link_redials() {
 
     // The orchestrator goes away and comes back.
     let orchestrator = orchestrator.restart().await;
-    assert!(
-        state.live_session(session).is_some(),
-        "the session was lost"
-    );
+    assert!(state.primary_pty(session).is_some(), "the session was lost");
     // The daemon's link redials by itself.
     daemon.listed_online(&orchestrator).await;
-    assert!(state.live_session(session).is_some());
+    assert!(state.primary_pty(session).is_some());
 
     // A new client sees the daemon's own state through the new orchestrator.
     let mut again = Client::connect(&orchestrator).await;

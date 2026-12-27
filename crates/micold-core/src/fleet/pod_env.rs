@@ -1,6 +1,4 @@
 //! What a pod's daemon and the client agree on about the pod's own layout (feature 686, T065).
-//! Moved out of `kube::credentials` (feature 2492, K2) so it outlives `kube`; the old path
-//! re-exports it.
 
 use crate::sessions::session::AiCli;
 

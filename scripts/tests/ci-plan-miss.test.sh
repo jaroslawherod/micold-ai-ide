@@ -26,9 +26,9 @@ esac
 STANDIN
 chmod +x "$work/bin/gh"
 
-plan_core='{"rust":{"crates":["micold-core"]},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
-plan_none='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
-plan_full='{"rust":{"crates":["*"]},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"docs_only":false,"reason":"workflow changed","full":true,"e2e":{"full":true,"images":true,"kube":["base"],"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}}'
+plan_core='{"rust":{"crates":["micold-core"]},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}}'
+plan_none='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}}'
+plan_full='{"rust":{"crates":["*"]},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"docs_only":false,"reason":"workflow changed","full":true,"e2e":{"full":true,"images":true,"kube":["base"],"prod":true,"policy":true,"compose":true,"local":true,"browsers":["chromium","firefox","webkit"]}}'
 
 # jobs <name>=<conclusion>...: the run's jobs file.
 jobs() {
@@ -93,10 +93,10 @@ run "$plan_none"
 filed "a job that always runs is never a miss" none
 
 reset
-jobs "orchestrator end to end on kind (linux)=failure" "sandbox against a real runtime (linux)=timed_out" "web client=cancelled"
+jobs "orchestrator end to end on kind (linux)=failure" "production path end to end on kind (linux)=timed_out" "web client=cancelled"
 run "$plan_core"
-filed "kube and sandbox failures the plan skips are misses" create "orchestrator end to end on kind (linux)"
-grep -qF 'sandbox against a real runtime' "$work/filed" && pass "timed_out counts as a failure" || fail "timed_out counts as a failure" "$(cat "$work/filed")"
+filed "kube and prod failures the plan skips are misses" create "orchestrator end to end on kind (linux)"
+grep -qF 'production path end to end on kind' "$work/filed" && pass "timed_out counts as a failure" || fail "timed_out counts as a failure" "$(cat "$work/filed")"
 grep -qF -- '- `web client` ' "$work/filed" && fail "cancelled is not a failure" "$(cat "$work/filed")" || pass "cancelled is not a failure"
 
 # #2657: the production-path job is a per-shard matrix: its legs are named "production path end to end on kind (linux) (<shard>)".
@@ -114,9 +114,9 @@ run "$plan_core"
 filed "a web client e2e browser leg the plan skipped is a miss, not unknown" create "web client e2e (webkit)"
 
 reset
-jobs "build + test (ubuntu-latest)=failure" "build the real-runtime test archive=failure"
+jobs "build + test (ubuntu-latest)=failure" "orchestrator end to end on kind (linux)=failure"
 run "$plan_none"
-filed "the test job and the real-runtime archive, both skipped by the plan" create "build + test (ubuntu-latest)"
+filed "the test job and a kind job, both skipped by the plan" create "build + test (ubuntu-latest)"
 
 reset
 jobs "shell suites=failure"

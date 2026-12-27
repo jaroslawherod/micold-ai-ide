@@ -147,54 +147,7 @@ impl ProviderStores {
 fn the_set_wide_decisions_are_made_per_session() {
     let stores = ProviderStores::new();
 
-    // --- The prune, which archives what it judges empty (FR-007a) ---
-    {
-        let claude_busy = session(0x1, SessionLocation::Default, AiCli::ClaudeCode);
-        let claude_empty = session(
-            0x2,
-            SessionLocation::Worktree("feat-a".into()),
-            AiCli::ClaudeCode,
-        );
-        let copilot_busy = session(
-            0x3,
-            SessionLocation::Worktree("feat-b".into()),
-            AiCli::Copilot,
-        );
-        let copilot_empty = session(
-            0x4,
-            SessionLocation::Worktree("feat-c".into()),
-            AiCli::Copilot,
-        );
-        stores.record_conversation(&claude_busy);
-        stores.record_conversation(&copilot_busy);
-
-        let data_dir = tempfile::tempdir().unwrap();
-        let state = DaemonState::new(catalog_with(
-            data_dir.path(),
-            vec![
-                claude_busy.clone(),
-                claude_empty.clone(),
-                copilot_busy.clone(),
-                copilot_empty.clone(),
-            ],
-        ));
-
-        let mut archived = state.prune_empty_sessions(Path::new(PROJECT)).unwrap();
-        archived.sort();
-        let mut expected = vec![claude_empty.id, copilot_empty.id];
-        expected.sort();
-
-        assert_eq!(
-            archived,
-            expected,
-            "each session was judged by its own CLI: the two with a recorded conversation survive \
-             and the two without are archived. A hoisted `claude` would have archived \
-             {copilot_busy_id} as well, and nothing else in the suite would have said so",
-            copilot_busy_id = copilot_busy.id
-        );
-    }
-
-    // --- Startup presentation, the same decision pointed the other way (FR-006a/b) ---
+    // --- Startup presentation (FR-006a/b) ---
     {
         let claude_busy = session(0x11, SessionLocation::Default, AiCli::ClaudeCode);
         let copilot_busy = session(

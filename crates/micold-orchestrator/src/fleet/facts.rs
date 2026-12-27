@@ -81,6 +81,12 @@ impl FactsBook {
         self.held_map().remove(daemon);
     }
 
+    /// What `daemon` reported last; also of one that is away, until it links again.
+    #[must_use]
+    pub fn of(&self, daemon: &str) -> Option<StoredFacts> {
+        self.held_map().get(daemon).copied()
+    }
+
     /// The ids that hold a report.
     #[must_use]
     pub fn held(&self) -> Vec<String> {
@@ -175,6 +181,7 @@ mod tests {
             load1: Some(0.5),
             cores: 4,
             git_author: false,
+            measured: Default::default(),
         }
     }
 
@@ -182,7 +189,7 @@ mod tests {
         LinkAnnouncement {
             format: 1,
             id: WireDaemonId::new(id).unwrap(),
-            kind: Kind::Host,
+            kind: Kind::Kubernetes.into(),
             name: id.to_owned(),
             protocol_version: PROTOCOL_VERSION,
             capabilities: if facts_cap {

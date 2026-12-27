@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use micold_core::platform::clock::Uptime;
-use micold_core::platform::protocol::messages::WireLifecycle;
+use micold_core::platform::protocol::messages::{ActivitySignal, WireLifecycle};
 use micold_core::platform::settings::FakeSettingsStore;
 use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLocation, TerminalMode, RESTART_STABLE_AFTER,
@@ -94,7 +94,7 @@ fn an_unattended_clean_exit_stops_and_drops_the_session() {
         "a clean exit leaves the session stopped (Idle), never restarted"
     );
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "a cleanly-exited session's process is dropped"
     );
 }
@@ -117,7 +117,7 @@ fn an_unattended_crash_triggers_a_restart() {
         "a crash advances the crash-loop counter"
     );
     assert!(
-        state.live_session(id).is_some(),
+        state.primary_pty(id).is_some(),
         "a crashed session is respawned (a fresh live process exists)"
     );
 }
@@ -142,7 +142,7 @@ fn a_restart_that_survives_the_stability_window_resets_to_running() {
         Some(WireLifecycle::Restarting { attempts: 1 }),
         "the tick that respawns does not itself reset"
     );
-    assert!(state.live_session(id).is_some_and(|p| p.is_alive()));
+    assert!(state.primary_pty(id).is_some_and(|p| p.is_alive()));
 
     // One tick later it is alive, and not yet proven.
     state.supervise_exited_sessions_at(later(respawned_at, Duration::from_millis(250)));
@@ -160,9 +160,29 @@ fn a_restart_that_survives_the_stability_window_resets_to_running() {
         "a restart that survives the stability window is healthy again"
     );
 
-    if let Some(live) = state.live_session(id) {
+    if let Some(live) = state.primary_pty(id) {
         live.kill().expect("kill");
     }
+}
+
+/// BUG-2995: a CLI that crashes in a turn is started again by the daemon and stands idle, as after
+/// a restart of the daemon.
+#[test]
+fn a_respawn_after_a_crash_in_a_turn_marks_the_session() {
+    use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = state_with_regular_session(project.path());
+    let handle = state.register_session(PtySession::spawn(id, sh("exit 1"), 100, None).unwrap());
+    state.note_activity(id, ActivityEvent::Hook(HookKind::UserPromptSubmit));
+    wait_dead(&handle);
+    state.supervise_exited_sessions();
+
+    let session = state.sessions_for(project.path()).remove(0);
+    assert!(session.interrupted_at.is_some(), "its turn was cut off");
+    let mut listed = state.catalog_snapshot().projects.remove(0).sessions;
+    let activity = listed.remove(0).activity;
+    assert_eq!(activity, ActivitySignal::Unknown, "it is in no turn");
+    state.primary_pty(id).unwrap().kill().expect("kill");
 }
 
 fn later(reading: Uptime, by: Duration) -> Uptime {
@@ -187,7 +207,7 @@ fn a_respawn_comes_back_at_the_sessions_recorded_size() {
 
     state.supervise_exited_sessions();
 
-    let respawned = state.live_session(id).expect("a crash is respawned");
+    let respawned = state.primary_pty(id).expect("a crash is respawned");
     let (cols, rows) = {
         let term = respawned.term().lock();
         (term.grid().columns(), term.grid().screen_lines())

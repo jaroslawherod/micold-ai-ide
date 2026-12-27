@@ -1,13 +1,13 @@
-// Inline markdown tokens as nested, selectable Paper `Text` (#2377 FR-001 to FR-004, FR-011). Raw
+// Inline markdown tokens as nested, selectable `AppSpan`s (#2377 FR-001 to FR-004, FR-011). Raw
 // HTML and any token this file does not know show as their source text; nothing builds an element
 // from agent text.
 import React from "react";
 import type { Token, Tokens } from "marked";
-import { Text, type MD3Theme } from "react-native-paper";
+import type { MD3Theme } from "react-native-paper";
 import type { Translator } from "../../../../i18n/translator";
-import { monoFamily } from "../../../../platform/fonts";
 import { openExternalLink } from "../../../../platform/openLink";
 import { safeLinkTarget } from "../../../../platform/linkPolicy";
+import { AppSpan } from "../../../../ui";
 
 export interface InlineContext {
   theme: MD3Theme;
@@ -62,42 +62,25 @@ function isPartialDestination(token: Token, before: Token | undefined): boolean 
   return token.type === "link" && !/^[[<]/.test(token.raw) && before?.type === "text" && /\]\(<?$/.test(before.raw);
 }
 
-function span(key: string, style: object, children: React.ReactNode) {
-  return (
-    <Text key={key} selectable style={style}>
-      {children}
-    </Text>
-  );
-}
-
 /** A safe link: no `href`, opened only by `openExternalLink` (FR-005). */
-function linkText(key: string, target: string, ctx: InlineContext, children: React.ReactNode, label?: string) {
-  const open = () => openExternalLink(target);
-  // A focused link opens on Enter too: react-native-web makes it focusable, but a span with no
-  // `href` gets no click from the keyboard.
-  const onKeyDown = (e: { key: string; preventDefault: () => void }) => {
-    if (e.key !== "Enter") return;
-    e.preventDefault();
-    open();
-  };
+function linkText(key: string, target: string, children: React.ReactNode, label?: string) {
   return (
-    <Text key={key} testID="md-link" accessibilityRole="link" accessibilityLabel={label} selectable style={{ color: ctx.theme.colors.primary, textDecorationLine: "underline" }} onPress={open} {...{ onKeyDown }}>
+    <AppSpan key={key} testID="md-link" link={{ onPress: () => openExternalLink(target), ...(label ? { label } : {}) }}>
       {children}
-    </Text>
+    </AppSpan>
   );
 }
 
 function inlineNode(token: Token, ctx: InlineContext, key: string): React.ReactNode | React.ReactNode[] {
-  const { theme } = ctx;
   switch (token.type) {
     case "strong":
-      return span(key, { fontWeight: "bold" }, inlineNodes((token as Tokens.Strong).tokens, ctx, `${key}.`));
+      return <AppSpan key={key} bold>{inlineNodes((token as Tokens.Strong).tokens, ctx, `${key}.`)}</AppSpan>;
     case "em":
-      return span(key, { fontStyle: "italic" }, inlineNodes((token as Tokens.Em).tokens, ctx, `${key}.`));
+      return <AppSpan key={key} italic>{inlineNodes((token as Tokens.Em).tokens, ctx, `${key}.`)}</AppSpan>;
     case "del":
-      return span(key, { textDecorationLine: "line-through" }, inlineNodes((token as Tokens.Del).tokens, ctx, `${key}.`));
+      return <AppSpan key={key} strike>{inlineNodes((token as Tokens.Del).tokens, ctx, `${key}.`)}</AppSpan>;
     case "codespan":
-      return span(key, { fontFamily: monoFamily, backgroundColor: theme.colors.surfaceVariant }, (token as Tokens.Codespan).text);
+      return <AppSpan key={key} code>{(token as Tokens.Codespan).text}</AppSpan>;
     case "br":
       return "\n";
     case "text": {
@@ -113,7 +96,7 @@ function inlineNode(token: Token, ctx: InlineContext, key: string): React.ReactN
       const label = inlineNodes(link.tokens, { ...ctx, inLink: true }, `${key}.`);
       // `marked` leaves character references in a destination; decode before the policy checks it.
       const target = safeLinkTarget(decodeEntities(link.href));
-      return target === null ? label : linkText(key, target, ctx, label);
+      return target === null ? label : linkText(key, target, label);
     }
     case "image": {
       // Never an `Image`: loading it would send a request (FR-006, Principle IV). The alt text,
@@ -122,7 +105,7 @@ function inlineNode(token: Token, ctx: InlineContext, key: string): React.ReactN
       const shown = plainText(image.tokens) || ctx.t("markdown.image");
       const target = safeLinkTarget(decodeEntities(image.href));
       if (ctx.inLink || target === null || !/^https?:/i.test(target)) return shown;
-      return [`${shown} `, linkText(key, target, ctx, target, ctx.t("markdown.imageLink", { alt: shown }))];
+      return [`${shown} `, linkText(key, target, target, ctx.t("markdown.imageLink", { alt: shown }))];
     }
     default:
       // `html` and anything unknown: the source as written.

@@ -88,6 +88,7 @@ export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodVi
           body={t("coordinator.worker.discardBody", { project, branch: asked.branch })}
           notice={changed ? t("coordinator.worker.changed") : null}
           confirmLabel={t("coordinator.worker.discardConfirm")}
+          destructive
           cancelLabel={t("common.cancel")}
           busy={busy}
           failure={failure ? t(failure) : null}

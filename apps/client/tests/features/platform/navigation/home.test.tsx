@@ -3,7 +3,7 @@
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import Index from "../../../../app/(app)/index";
+import Index from "../../../../app/(app)/sessions";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { createMockApi } from "@micold/protocol/mock";
 import { resetSidebarState, seenSessions, usePickedWorktree } from "../../../../src/features/platform/sidebar/sidebarState";

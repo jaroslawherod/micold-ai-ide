@@ -136,14 +136,8 @@ pub fn validate_rename(raw: &str) -> Result<String, RenameError> {
 /// resolves to a real `\\?\D:\a`, silently rewriting it). Lexical normalization still dedupes
 /// equivalent spellings (trailing separators, `.`/`..`) reliably on every platform; it does not
 /// resolve symlinks (an acceptable trade-off for a stable, testable identity).
-///
-/// A remote identity (`micold-remote://<daemon><path>`, feature 489) is returned verbatim: the walk
-/// below would collapse its `//` and use the local separator, and its path is the host's to judge.
 pub fn canonicalize_best_effort(path: &Path) -> PathBuf {
     use std::path::Component;
-    if crate::fleet::ssh::RemoteLocation::parse(path).is_some() {
-        return path.to_path_buf();
-    }
     let mut out = PathBuf::new();
     for component in path.components() {
         match component {
@@ -162,49 +156,4 @@ pub fn canonicalize_best_effort(path: &Path) -> PathBuf {
         out.push(".");
     }
     out
-}
-
-#[cfg(test)]
-mod remote_identity_tests {
-    use super::*;
-
-    #[test]
-    fn a_remote_identity_is_kept_verbatim() {
-        let id = Path::new("micold-remote://3/home/u/repo");
-        assert_eq!(canonicalize_best_effort(id), id);
-        let dotted = Path::new("micold-remote://3/home/u/../repo");
-        assert_eq!(
-            canonicalize_best_effort(dotted),
-            dotted,
-            "the host's path is not ours to normalise"
-        );
-    }
-
-    /// A remote identity is never resolved against the local filesystem: even when the same
-    /// relative path exists here, it comes back as typed, not as an absolute local path.
-    #[test]
-    fn a_remote_identity_is_not_resolved_on_the_local_filesystem() {
-        struct Cleanup;
-        impl Drop for Cleanup {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all("micold-remote:/987654");
-                let _ = std::fs::remove_dir("micold-remote:");
-            }
-        }
-        let _cleanup = Cleanup;
-        // Windows forbids ':' in a directory name, so the local twin cannot exist there and the
-        // identity cannot be resolved against it either.
-        let twin = std::fs::create_dir_all("micold-remote:/987654/srv");
-        twin.unwrap();
-        let id = Path::new("micold-remote://987654/srv");
-        assert_eq!(canonicalize_best_effort(id), id);
-    }
-
-    #[test]
-    fn a_local_path_is_still_normalised() {
-        assert_eq!(
-            canonicalize_best_effort(Path::new("/a/./b/../c")),
-            PathBuf::from("/a/c")
-        );
-    }
 }

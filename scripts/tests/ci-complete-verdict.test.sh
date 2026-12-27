@@ -8,18 +8,18 @@ failures=0
 cases=0
 
 # The build plans (#2382): a Rust change with no client change, and a change that selects nothing.
-plan_rust='{"rust":{"crates":["micold-core"]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
-plan_none='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
-plan_client='{"rust":{"crates":[]},"client":{"jest":["apps/client/src/a.ts"],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
-plan_full='{"rust":{"crates":["*"]},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"full":true,"e2e":{"full":true,"images":true,"kube":["base"],"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}}'
-all_ran=(CLIENT=success CLIENTE2E=success E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success REALRUNTIMEBUILD=success SANDBOX=success)
+plan_rust='{"rust":{"crates":["micold-core"]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}}'
+plan_none='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}}'
+plan_client='{"rust":{"crates":[]},"client":{"jest":["apps/client/src/a.ts"],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}}'
+plan_full='{"rust":{"crates":["*"]},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"full":true,"e2e":{"full":true,"images":true,"kube":["base"],"prod":true,"policy":true,"compose":true,"local":true,"browsers":["chromium","firefox","webkit"]}}'
+all_ran=(CLIENT=success CLIENTE2E=success E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success)
 
 # run <name> <want-exit> <KEY=VAL>... : every job succeeded unless overridden.
 run() {
   local name="$1" want="$2"; shift 2
   local out got
   out="$(env CLASSIFY=success LINT=success SHELLSUITES=success CLIENT=skipped CLIENTE2E=skipped \
-    TEST=success TESTEXTRAS=success FAILFAST=skipped REALRUNTIMEBUILD=skipped SANDBOX=skipped KUBECHART=skipped \
+    TEST=success TESTEXTRAS=success FAILFAST=skipped KUBECHART=skipped \
     E2EIMAGES=skipped KUBEE2E=skipped KUBEPRODE2E=skipped KUBEPOLICY=skipped COMPOSEEXAMPLE=skipped DOCS=success ASSERTIONS=success DIFFCOVERAGE=success \
     MUTANTS=success EVENT=pull_request RUST=true DOCS_ONLY=false FULL_CI=false PR_PROVEN=false \
     PLAN="$plan_rust" GITHUB_STEP_SUMMARY=/dev/null "$@" "$V" 2>&1)"
@@ -38,8 +38,6 @@ run "a failed job blocks" 1 TEST=failure
 run "a failed test-extras blocks" 1 TESTEXTRAS=failure
 run "test-extras skipped while the plan needs Rust blocks" 1 TESTEXTRAS=skipped DOCS_ONLY=false RUST=false
 run "a cancelled job blocks" 1 CLIENT=cancelled
-run "a failed real-runtime archive blocks (the job it feeds is skipped)" 1 REALRUNTIMEBUILD=failure SANDBOX=skipped
-run "the real-runtime archive and its job ran" 0 REALRUNTIMEBUILD=success SANDBOX=success
 
 # rust=false on a pull request: the Rust jobs are legitimately skipped.
 rust_off=(PLAN="$plan_none" EVENT=pull_request RUST=false LINT=skipped TEST=skipped MUTANTS=skipped DIFFCOVERAGE=skipped)
@@ -101,7 +99,7 @@ run "proven push, full plan, lint skipped" 0 EVENT=push PR_PROVEN=true PLAN="$pl
 
 # #2463: the plan, not the `rust` attribute, decides. A path only the shell suites read (rust=true)
 # skips the Rust jobs when the plan selects no crate; the `shell suites` job is checked like a Rust job.
-plan_shell='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":["a.test.sh"],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
+plan_shell='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":["a.test.sh"],"full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}}'
 shell_only=(PLAN="$plan_shell" RUST=true LINT=skipped TEST=skipped)
 run "plan selects no crate, rust=true, Rust jobs skipped" 0 "${shell_only[@]}"
 run "plan selects no crate, ci:full, lint skipped" 1 "${shell_only[@]}" FULL_CI=true
@@ -115,21 +113,19 @@ run "push, suites skipped" 1 EVENT=push PLAN="$plan_full" SHELLSUITES=skipped "$
 
 # #2826: the e2e jobs run when the plan selects them. A pull request's plan selects the ones its paths map to;
 # a skip of a selected job blocks, and a skip of one the plan does not select is fine.
-plan_kube='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":true,"kube":["auth","auth2"],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
+plan_kube='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"full":false,"e2e":{"full":false,"images":true,"kube":["auth","auth2"],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}}'
 kube_pr=(PLAN="$plan_kube" RUST=false LINT=skipped TEST=skipped MUTANTS=skipped DIFFCOVERAGE=skipped)
 run "pr, no e2e selected, e2e skipped" 0
 run "pr, kube selected, the selected jobs ran" 0 "${kube_pr[@]}" E2EIMAGES=success KUBEE2E=success
-run "pr, kube selected, the others skipped" 0 "${kube_pr[@]}" E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=skipped KUBEPOLICY=skipped COMPOSEEXAMPLE=skipped SANDBOX=skipped
+run "pr, kube selected, the others skipped" 0 "${kube_pr[@]}" E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=skipped KUBEPOLICY=skipped COMPOSEEXAMPLE=skipped
 run "pr, kube selected, e2e-images skipped" 1 "${kube_pr[@]}" E2EIMAGES=skipped KUBEE2E=success
 run "pr, kube selected, kube-e2e skipped" 1 "${kube_pr[@]}" E2EIMAGES=success KUBEE2E=skipped
 run "pr, kube selected, kube-e2e failed" 1 "${kube_pr[@]}" E2EIMAGES=success KUBEE2E=failure
 run "pr, kube selected, e2e-images failed (the jobs that load it are skipped)" 1 "${kube_pr[@]}" E2EIMAGES=failure KUBEE2E=skipped
 run "pr, kube selected, kube-prod-e2e ran though not selected" 0 "${kube_pr[@]}" E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success
-run "pr, the sandbox selected, its job skipped" 1 PLAN="${plan_full/\"sandbox\":true/\"sandbox\":true}" "${all_ran[@]}" SANDBOX=skipped
 run "pr, the full plan (run-e2e label), everything ran" 0 PLAN="$plan_full" "${all_ran[@]}"
 run "main, e2e-images skipped" 1 EVENT=push PLAN="$plan_full" "${all_ran[@]}" E2EIMAGES=skipped
 run "main, e2e skipped" 1 EVENT=push PLAN="$plan_full" CLIENT=success CLIENTE2E=success
-run "main, the sandbox job skipped" 1 EVENT=push PLAN="$plan_full" "${all_ran[@]}" SANDBOX=skipped
 run "main, docs only, e2e skipped" 0 EVENT=push DOCS_ONLY=true RUST=false PLAN= LINT=skipped TEST=skipped
 run "nightly, e2e ran" 0 EVENT=schedule PLAN="$plan_full" "${all_ran[@]}"
 # #2849: a draft's fast lane skips the heavy jobs; the cheap checks still block. Its gate is named `draft checks`

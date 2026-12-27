@@ -36,6 +36,10 @@ pub const MESSAGE_TOOLS: &[&str] = &[
 /// (#2814 FR-035): only the user answers it.
 pub const BOUNCE_QUESTION: &str = "bounce_limit";
 
+/// The `event_type` of a coordinator's proposal to change how the workers of a project run (#2996
+/// FR-008): only the user answers it, and only by `answer_worker_proposal`.
+pub const WORKER_SETTING: &str = "worker_setting";
+
 /// The answer the user picks when the worker goes on; free text is an answer too (BUG-2936).
 pub const BOUNCE_GO_ON: &str = "Go on";
 
@@ -48,7 +52,12 @@ pub const USER_ANSWERS_AT: &str =
 
 /// Whether only the user answers `question`.
 fn user_only(question: &NewMessage) -> bool {
-    question.event_type.as_deref() == Some(BOUNCE_QUESTION)
+    question.event_type.as_deref() == Some(BOUNCE_QUESTION) || is_proposal(question)
+}
+
+/// Whether `question` is a proposal to change a worker setting.
+fn is_proposal(question: &NewMessage) -> bool {
+    question.event_type.as_deref() == Some(WORKER_SETTING)
 }
 
 /// Who calls.
@@ -172,22 +181,48 @@ fn store(
             ))
         }
     };
-    let pointer = pointer_of(env, &stored)?;
+    let pointer = pointers_of(env, std::slice::from_ref(&stored))?.pop();
     Ok((stored, pointer))
 }
 
-/// The pointer that tells the reader of the new message `stored`, marked outstanding; none while
-/// the reader has another one outstanding.
-pub(super) fn pointer_of(
+/// Stores `event`, which asks for no reaction: it is in the inbox, and no pointer tells of it.
+pub(super) fn store_quiet(
+    env: &MessageEnv<'_>,
+    event: NewMessage,
+) -> Result<(), CoordinatorCallError> {
+    validate(&event).map_err(message_error)?;
+    env.messages.insert(event, env.now).map_err(internal)?;
+    Ok(())
+}
+
+/// The pointers that tell of the messages `new`, which one transaction stored: one for each reader,
+/// marked outstanding, and none for a reader that has one outstanding for an earlier message.
+pub(super) fn pointers_of(
+    env: &MessageEnv<'_>,
+    new: &[StoredMessage],
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let mut pointers = Vec::new();
+    let reader = |m: &StoredMessage| (m.message.coordinator.clone(), m.message.to_session.clone());
+    for (n, stored) in new.iter().enumerate() {
+        if !new[..n].iter().any(|m| reader(m) == reader(stored)) {
+            pointers.extend(pointer_of(env, stored, new)?);
+        }
+    }
+    Ok(pointers)
+}
+
+/// The pointer for `stored` and the others of `new` to its reader.
+fn pointer_of(
     env: &MessageEnv<'_>,
     stored: &StoredMessage,
+    new: &[StoredMessage],
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
     let coordinator = stored.message.coordinator.clone();
     let reader = stored.message.to_session.clone();
     let all = env.messages.list(&coordinator).map_err(internal)?;
     let others: Vec<&MessageState> = all
         .iter()
-        .filter(|(m, _)| m.id != stored.id && m.message.to_session == reader)
+        .filter(|(m, _)| m.message.to_session == reader && new.iter().all(|n| n.id != m.id))
         .map(|(_, s)| s)
         .collect();
     if !needs_pointer(others) {
@@ -204,6 +239,18 @@ pub(super) fn pointer_of(
         session: reader,
         text: pointer_text(count),
     }))
+}
+
+/// The pointer that the event `stored` before still lacks while it is unread, as when the step that
+/// makes it failed after the event was stored.
+pub(super) fn pointer_again(
+    env: &MessageEnv<'_>,
+    (stored, state): &(StoredMessage, MessageState),
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    if state.pointer_pending || state.acked_at.is_some() {
+        return Ok(None);
+    }
+    pointer_of(env, stored, std::slice::from_ref(stored))
 }
 
 /// Store a runtime `event` of `event_type` for `coordinator`'s own session under `request_id` (its
@@ -631,6 +678,13 @@ const EXIT_EVERY: u32 = 5;
 /// pull or a rollout of the whole stack (#2823).
 const AWAY_SECS: i64 = micold_core::fleet::resume::RESUME_WINDOW.as_secs() as i64;
 
+/// How long an offline daemon that holds several workers may stay away before their coordinator is
+/// told, in seconds (#2995 FR-038): as long as a worker in a pod of its own.
+const UNREACHABLE_SECS: i64 = 180;
+
+/// For how long after such a message its pointer is made again when that failed, in seconds.
+const POINT_AGAIN_SECS: i64 = 60;
+
 /// The sessions each daemon that was asked and answered holds, by daemon id.
 pub type Answers = std::collections::BTreeMap<String, std::collections::BTreeSet<String>>;
 
@@ -716,6 +770,117 @@ impl LostWatch {
     }
 }
 
+/// Tells each coordinator of its workers on a daemon that `watch` saw away for over
+/// [`UNREACHABLE_SECS`], and of those that are back after they were told of (#2995 FR-038). By the
+/// last such message of each unit, so a new process tells nothing twice. `told_elsewhere` are the
+/// units that are not told here: those in pods of their own, whose driver tells, and those on their
+/// coordinator's own daemon. A unit that cannot be told of is logged and left to the next look. The
+/// pointers to deliver. **Blocking.**
+pub fn tell_away(
+    env: &MessageEnv<'_>,
+    watch: &LostWatch,
+    snapshot: &micold_core::platform::client_api::messages::Snapshot,
+    units: &[StoredUnit],
+    told_elsewhere: &dyn Fn(&StoredUnit) -> bool,
+    about: &dyn Fn(&StoredUnit) -> Option<super::unit_supervision::About>,
+) -> Vec<Pointer> {
+    let mut pointers = Vec::new();
+    let running = |u: &&StoredUnit| u.record.state == UnitState::Running && !u.is_parked();
+    for unit in units.iter().filter(running) {
+        let Some(session) = unit.session_id.as_deref() else {
+            continue;
+        };
+        let answers = snapshot
+            .sessions
+            .iter()
+            .any(|s| s.reachable && s.id == session);
+        let away = watch
+            .away
+            .get(&unit.daemon)
+            .copied()
+            .filter(|since| env.now.saturating_sub(*since) > UNREACHABLE_SECS);
+        if (away.is_none() && !answers) || told_elsewhere(unit) {
+            continue;
+        }
+        match tell_away_or_back(env, unit, away, about) {
+            Ok(pointer) => pointers.extend(pointer),
+            Err(error) => {
+                tracing::warn!(unit = %unit.record.id, code = %error.code, "a worker that is away was not told of: {}", error.message);
+            }
+        }
+    }
+    pointers
+}
+
+/// [`tell_away`] for one `unit`, whose daemon is `away` since then, or answers.
+fn tell_away_or_back(
+    env: &MessageEnv<'_>,
+    unit: &StoredUnit,
+    away: Option<i64>,
+    about: &dyn Fn(&StoredUnit) -> Option<super::unit_supervision::About>,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    use super::worker_pods::{BACK_EVENT, UNREACHABLE_EVENT};
+    let coordinator = unit.record.coordinator.as_str();
+    let id = unit.record.id.as_str();
+    let all = env.messages.list(coordinator).map_err(internal)?;
+    let last = all
+        .iter()
+        .filter(|(m, _)| m.message.unit.as_deref() == Some(id))
+        .rfind(|(m, _)| {
+            matches!(
+                m.message.event_type.as_deref(),
+                Some(UNREACHABLE_EVENT | BACK_EVENT)
+            )
+        });
+    if let Some(told) =
+        last.filter(|(m, _)| env.now.saturating_sub(m.created_at) < POINT_AGAIN_SECS)
+    {
+        if let Some(pointer) = pointer_again(env, told)? {
+            return Ok(Some(pointer));
+        }
+    }
+    let last = last
+        .map(|(m, _)| m)
+        .filter(|m| m.message.event_type.as_deref() == Some(UNREACHABLE_EVENT));
+    let (key, kind, subject, cause, next) = match (last, away) {
+        (None, Some(since)) => (
+            format!("{id}:away:{since}"),
+            UNREACHABLE_EVENT,
+            "a worker cannot be reached",
+            "the machine it runs on does not answer",
+            "wait: you are told when it is back, or that it stopped. Do not start its work again",
+        ),
+        (Some(told), None) => (
+            format!("{}:back", told.message.request_id),
+            BACK_EVENT,
+            "a worker is back",
+            "the machine it runs on answers again",
+            "its conversation goes on where it was; you are told when its turn was cut off",
+        ),
+        _ => return Ok(None),
+    };
+    // A board that cannot be read is asked again on the next look.
+    let Some(about) = about(unit) else {
+        return Ok(None);
+    };
+    let body = json!({
+        "task": about.task, "ref": about.reference, "cause": cause, "next": next,
+    });
+    let body = body.to_string();
+    let (_, pointer) =
+        store_event_for(env, coordinator, None, Some(id), &key, kind, subject, &body)?;
+    Ok(pointer)
+}
+
+/// Whether a question of `unit` waits for its answer.
+pub(super) fn asks(all: &[(StoredMessage, MessageState)], unit: &str) -> bool {
+    all.iter().any(|(m, s)| {
+        m.message.kind == MessageKind::Question
+            && m.message.unit.as_deref() == Some(unit)
+            && question_status(s) == QuestionStatus::Pending
+    })
+}
+
 /// Ask daemons at once, each under `deadline`: what those that answered in time said. One that
 /// hangs delays the others by no more than that.
 pub async fn ask_each<T>(
@@ -756,11 +921,11 @@ async fn answers(
 }
 
 /// What the capacity watch compares between ticks: the running coordinators, each coordinator's
-/// selection, the online daemons and whether one has room for a worker (`slot_free`). **Blocking.**
+/// selection, the online daemons and which have room for a worker (`roomy`). **Blocking.**
 fn capacity_fingerprint(
     tokens: &crate::trackers::tokens::TokenService,
     online: &[String],
-    slot_free: bool,
+    roomy: &[&String],
 ) -> Option<String> {
     let running = super::queue::running_coordinators(tokens).ok()?;
     let selections: Vec<(String, Vec<String>)> = tokens
@@ -770,7 +935,7 @@ fn capacity_fingerprint(
         .into_iter()
         .map(|c| (c.id.as_str().to_owned(), c.projects))
         .collect();
-    Some(format!("{running:?}|{selections:?}|{online:?}|{slot_free}"))
+    Some(format!("{running:?}|{selections:?}|{online:?}|{roomy:?}"))
 }
 
 /// Watch for workers whose session exited by itself or was ended from a window (#2778 M3,
@@ -823,9 +988,13 @@ pub(crate) fn watch_worker_exits(
             let own_pods = tokens.worker_service().cloned();
             let by_daemon = own_pods.is_none();
             let (print, any, free, has_first) = tokio::task::spawn_blocking(move || {
-                let free = by_daemon && super::coordinator_calls::slot_free(&gate, &store);
+                // Which daemons have room, not only whether one does: a coordinator hears of room on
+                // the hosts that can take its project (#2937).
+                let room = |d: &&String| super::coordinator_calls::room_on(&gate, &store, Some(d));
+                let roomy: Vec<&String> = online.iter().filter(|d| by_daemon && room(d)).collect();
+                let free = !roomy.is_empty();
                 let print = by_daemon
-                    .then(|| capacity_fingerprint(&store, &online, free))
+                    .then(|| capacity_fingerprint(&store, &online, &roomy))
                     .flatten();
                 let any = store.units.units().is_ok_and(|units| {
                     units
@@ -921,6 +1090,15 @@ pub(crate) fn watch_worker_exits(
             lost.retain(|session| !away.contains(session.as_str()));
             stopped.extend(lost.iter().cloned());
             tokens.set_lost(lost);
+            let store = std::sync::Arc::clone(&tokens);
+            let dir = std::sync::Arc::clone(&directory);
+            let handle = tokio::runtime::Handle::current();
+            let looked = tokio::task::spawn_blocking(move || {
+                workers_away(&store, &*dir, &handle, &watch, &snapshot, &units, &pods);
+                watch
+            });
+            // A look that panicked starts the clocks again.
+            watch = looked.await.unwrap_or_default();
             if stopped.is_empty() {
                 continue;
             }
@@ -946,6 +1124,42 @@ pub(crate) fn watch_worker_exits(
             }
         }
     })
+}
+
+/// [`tell_away`] over the stores, its pointers typed or parked. **Blocking.**
+fn workers_away(
+    tokens: &crate::trackers::tokens::TokenService,
+    directory: &dyn crate::fleet::directory::LinkDirectory,
+    handle: &tokio::runtime::Handle,
+    watch: &LostWatch,
+    snapshot: &micold_core::platform::client_api::messages::Snapshot,
+    units: &[StoredUnit],
+    pods: &[micold_core::coordination::worker_pod::WorkerRecord],
+) {
+    let env = MessageEnv {
+        messages: &*tokens.messages,
+        units: &*tokens.units,
+        now: tokens.now(),
+    };
+    let own_pod = |u: &StoredUnit| pods.iter().any(|row| row.unit == u.record.id.as_str());
+    // Where the coordinator runs is its row's `instance`, not where a state area of it is: a failed first
+    // start leaves one elsewhere. A row that is not read tells nothing.
+    let with_its_coordinator = |u: &StoredUnit| {
+        let row = tokens
+            .coordinator_runtime
+            .get(u.record.coordinator.as_str());
+        row.map_or(true, |row| {
+            row.and_then(|row| row.instance)
+                .is_some_and(|instance| instance == u.daemon)
+        })
+    };
+    let elsewhere = |u: &StoredUnit| own_pod(u) || with_its_coordinator(u);
+    let about = |u: &StoredUnit| super::queue::about(tokens, u, None);
+    let pointers = tell_away(&env, watch, snapshot, units, &elsewhere, &about);
+    if !pointers.is_empty() {
+        tokens.messages_changed();
+        super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
+    }
 }
 
 /// Close every open question of `unit`, whose worker is gone.
@@ -1215,12 +1429,14 @@ pub fn serve(
             };
             let (question, _) = find_question(env, id, request_id)?;
             if user_only(&question.message) {
+                let what = if is_proposal(&question.message) {
+                    "whether your proposal is confirmed"
+                } else {
+                    "whether a worker goes on after its checks failed this often"
+                };
                 return Err(refusal(
                     "user_only",
-                    format!(
-                        "whether a worker goes on after its checks failed this often is the \
-                         user's question: {USER_ANSWERS_AT}"
-                    ),
+                    format!("{what} is the user's question: {USER_ANSWERS_AT}"),
                 ));
             }
             let pointer = answer(
@@ -1311,6 +1527,8 @@ pub fn question_row(
             },
         }),
         answer: answer_text(all, &question.id),
+        // `with_proposals` adds it.
+        proposal: None,
     }
 }
 
@@ -1538,6 +1756,12 @@ pub fn user_answer(
         _ => return Err(invalid()),
     };
     let coordinator = locate_question(env, coordinators, request_id)?;
+    if is_proposal(&find_question(env, &coordinator, request_id)?.0.message) {
+        return Err(refusal(
+            "use_the_proposal",
+            "a proposal is confirmed or declined with its own buttons; nothing was answered",
+        ));
+    }
     let pointer = answer(
         env,
         &coordinator,
@@ -1617,7 +1841,9 @@ impl crate::trackers::tokens::TokenService {
             }
             ids = vec![only.to_owned()];
         }
-        question_rows(&self.message_env(0), &ids, status)
+        let mut rows = question_rows(&self.message_env(0), &ids, status)?;
+        self.with_proposals(&mut rows)?;
+        Ok(rows)
     }
 
     /// The sessions of `running` units the exit watch found lost on its last look (#2823).

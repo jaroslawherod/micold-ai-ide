@@ -1,6 +1,7 @@
 // The transcript view and composer (#2061 T052): history and live entries with rich text, tool calls
 // and results collapsed, status lines; the composer sends on Enter (Alt/Shift+Enter add a line) and not while disconnected.
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type PermissionChoice, type PermissionPrompt, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
@@ -9,7 +10,6 @@ import { CLAUDE_SETUP_DOCS_URL } from "../../../../src/platform/docs";
 import { openExternalLink } from "../../../../src/platform/openLink";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { enterSends } from "../../../../src/platform/composerKeys";
-import { revealChips } from "../../../support/composerMenu";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 // Components run as native, where Enter is a new line; the web rule is the default under test.
@@ -170,7 +170,7 @@ describe("TranscriptView", () => {
     const { mock, state, send } = scripted();
     await show(mock);
     await send({ type: "refused", code: "timeout" });
-    expect(screen.getByText("The orchestrator took too long to answer.")).toBeTruthy();
+    expect(screen.getByText("The transcript could not be opened. The orchestrator took too long to answer.")).toBeTruthy();
     await act(async () => mock.control.dropConnection());
     await act(async () => mock.control.restoreConnection());
     expect(state.opens).toBe(2);
@@ -211,6 +211,60 @@ describe("TranscriptView", () => {
     expect(screen.getByRole("button", { name: "Tool result, Failed" })).toBeTruthy();
   });
 
+  // #2381 M5.3 (US4 scenario 3): what works is folded, what failed is open.
+  it("folds the tool cards and leaves only a failed one open", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({
+      type: "opened",
+      entries: [
+        { ...e(1, "tool_call", 'Bash {"command":"a"}'), tool_use_id: "t1" },
+        { ...e(2, "tool_result", "fine", "system"), tool_use_id: "t1" },
+        { ...e(3, "tool_call", 'Bash {"command":"b"}'), tool_use_id: "t2" },
+        { ...e(4, "tool_result", "broken", "system"), tool_use_id: "t2", is_error: true },
+      ],
+    });
+    expect(screen.queryByText("fine")).toBeNull();
+    expect(screen.getByText("broken")).toBeTruthy();
+  });
+
+  it("centres the conversation at a readable width and gives the composer the whole width", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "hello")] });
+    const column = { width: "100%", maxWidth: 720, alignSelf: "center" };
+    expect(StyleSheet.flatten(screen.getByTestId("transcript-scroll").props.contentContainerStyle)).toMatchObject(column);
+    for (const id of ["composer", "composer-notes", "composer-scroll", "composer-box"]) {
+      const style = StyleSheet.flatten(screen.getByTestId(id).props.style) as Record<string, unknown>;
+      expect(style.maxWidth).toBeUndefined();
+      expect(style.alignSelf).toBeUndefined();
+      expect(style.width ?? "100%").toBe("100%");
+    }
+  });
+
+  it("says a lost connection in a banner above the conversation", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "hello")] });
+    expect(screen.queryByTestId("transcript-banner")).toBeNull();
+    await send({ type: "disconnected" });
+    const banner = screen.getByTestId("transcript-banner");
+    expect(banner.props.accessibilityRole).toBe("alert");
+    expect(banner).toHaveTextContent(/Connection lost\. The transcript continues when it is back\./);
+    expect(within(screen.getByTestId("transcript-scroll")).queryByTestId("transcript-banner")).toBeNull();
+    const order = screen.getAllByTestId(/^transcript-(header|banner|scroll)$/).map((n) => n.props.testID);
+    expect(order).toEqual(["transcript-header", "transcript-banner", "transcript-scroll"]);
+    expect(screen.getByText("hello")).toBeTruthy();
+  });
+
+  it("an empty session says so and what to do next", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [] });
+    expect(screen.getByText("This session has no content yet.")).toBeTruthy();
+    expect(screen.getByText("Write a prompt below to start.")).toBeTruthy();
+  });
+
   it("draws one avatar per run of assistant entries", async () => {
     const { mock, send } = scripted();
     await show(mock);
@@ -231,11 +285,11 @@ describe("TranscriptView", () => {
     const { mock, send } = scripted();
     await show(mock);
     await send({ type: "refused", code: "refused", reason: "not_authorized" });
-    expect(screen.getByText("The transcript could not be opened.")).toBeTruthy();
+    expect(screen.getByTestId("transcript-banner")).toHaveTextContent(/The transcript could not be opened\./);
     await send({ type: "refused", code: "daemon_unreachable" });
-    expect(screen.getByText("The daemon holding this session cannot be reached.")).toBeTruthy();
+    expect(screen.getByText("The transcript could not be opened. The daemon holding this session cannot be reached.")).toBeTruthy();
     await send({ type: "refused", code: "from_a_newer_orchestrator" as never });
-    expect(screen.getByText("The request was refused.")).toBeTruthy();
+    expect(screen.getByText("The transcript could not be opened. The request was refused.")).toBeTruthy();
     await send({ type: "closed" });
     expect(screen.getByText("This transcript has ended.")).toBeTruthy();
   });
@@ -317,7 +371,7 @@ describe("TranscriptView", () => {
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "late"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
     await settle();
-    expect(screen.getByText("The prompt was not sent.")).toBeTruthy();
+    expect(screen.getByText(/^The prompt was not sent\. /)).toBeTruthy();
     expect(screen.getByLabelText("Prompt").props.value).toBe("late");
   });
 
@@ -331,7 +385,7 @@ describe("TranscriptView", () => {
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "after the restart"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
     await settle();
-    expect(screen.getByText("The session did not start, so the prompt was not sent. The session shows why.")).toBeTruthy();
+    expect(screen.getByText(/The session did not start, so the prompt was not sent\. The session shows why\./)).toBeTruthy();
     expect(screen.queryByText("The daemon refused the request.")).toBeNull();
   });
 
@@ -579,7 +633,7 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Allow" })));
     await settle();
-    expect(screen.getByText("The answer was not delivered.")).toBeTruthy();
+    expect(screen.getByTestId("permission-failure")).toHaveTextContent(/The answer was not delivered\. \S/);
   });
 
   it("switches the effort, and back to the default", async () => {
@@ -588,7 +642,6 @@ describe("TranscriptView", () => {
     await view;
     await act(async () => {});
     await send({ type: "opened", entries: [] });
-    await revealChips();
     // The effort chip opens the levels (2174 FR-028).
     const pick = async (level: string) => {
       await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
@@ -670,7 +723,6 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
     expect(screen.getByRole("button", { name: "Zezwól" })).toBeTruthy();
     expect(screen.getByText("Bash prosi o pozwolenie")).toBeTruthy();
-    await revealChips();
     expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
   });
 });

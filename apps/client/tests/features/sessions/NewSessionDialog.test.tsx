@@ -315,7 +315,7 @@ describe("NewSessionDialog defaults and search", () => {
   it("makes Start the one filled button", async () => {
     await open();
     const filled = buildTheme("light").colors.primary;
-    const fill = (id: string) => StyleSheet.flatten(screen.getByTestId(`${id}-container`).props.style).backgroundColor;
+    const fill = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style).backgroundColor;
     expect(fill("new-session-start")).toBe(filled);
     expect(fill("new-session-cancel")).not.toBe(filled);
   });

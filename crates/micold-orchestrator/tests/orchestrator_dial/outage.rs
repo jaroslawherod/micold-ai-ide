@@ -6,14 +6,13 @@
 //! The clock is paused, so the 30 s outage and the reconnect delays cost nothing; the session is a
 //! real PTY writing in real time, and every wait is bounded in real time by `within`.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use micold_core::fleet::dial::LinkStatus;
 use micold_core::platform::protocol::codec::Frame;
-use micold_core::platform::protocol::messages::ClientMsg;
+use micold_core::platform::protocol::messages::{DaemonMsg, SessionProcess};
 use micold_core::sessions::session::SessionId;
 use micold_daemon::fleet::orchestrator_link::spawn;
 use micold_daemon::platform::catalog::Catalog;
@@ -21,7 +20,7 @@ use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
-use crate::conn::{connect_as, Client};
+use crate::conn::{connect_as, open_log, Client};
 use crate::support::{record_when, within, Orchestrator};
 use crate::{link_to, status_is, Captured};
 
@@ -40,23 +39,22 @@ fn counting() -> CommandBuilder {
     cmd
 }
 
-/// The highest `tick_<n>` on a grid frame's lines.
-fn highest_tick(frame: &micold_core::platform::protocol::grid::GridFrame) -> Option<u64> {
-    frame
-        .lines
-        .iter()
-        .filter_map(|line| line.text.trim().strip_prefix("tick_")?.parse().ok())
+/// The highest `tick_<n>` in a piece of output.
+fn highest_tick(bytes: &[u8]) -> Option<u64> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("tick_")?.parse().ok())
         .max()
 }
 
-/// Read grid frames until one shows a tick above `above`; its tick. Panics if the client's
+/// Read the session's output until it shows a tick above `above`; its tick. Panics if the client's
 /// connection closes or nothing new arrives in real time.
 async fn tick_above(client: &mut Client, above: u64) -> u64 {
     within("the session's output reaches the client", async {
         loop {
             match client.next().await {
-                Some(Ok(Frame::Grid(frame))) => {
-                    if let Some(tick) = highest_tick(&frame).filter(|&t| t > above) {
+                Some(Ok(Frame::Control(DaemonMsg::TerminalLogBytes { bytes, .. }))) => {
+                    if let Some(tick) = highest_tick(&bytes).filter(|&t| t > above) {
                         return tick;
                     }
                 }
@@ -79,13 +77,7 @@ async fn an_orchestrator_outage_changes_nothing_for_a_session_or_its_client() {
     let session = PtySession::spawn(sid, counting(), 1_000, Some((80, 24))).expect("spawn");
     let pty = state.register_session(session);
     let mut client = connect_as(&state, "outage-client").await;
-    client
-        .send(Frame::Control(ClientMsg::SetViewedSession {
-            project: PathBuf::from("/repo/demo"),
-            session: Some(sid),
-        }))
-        .await
-        .expect("viewed");
+    open_log(&mut client, sid, SessionProcess::Primary).await;
     let before = tick_above(&mut client, 0).await;
 
     let orchestrator = Orchestrator::start().await;

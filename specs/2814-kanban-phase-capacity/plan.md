@@ -302,6 +302,16 @@ dismissed in the same transaction. The question is marked `user_only` in the coo
 `QuestionRow`; the client shows it on the Chat tab as well as under "Needs you". `report_pr` answers from the board after
 the move. Design and files: [bugs/BUG-2936.md](bugs/BUG-2936.md).
 
+BUG-2995 (FR-037): a restart is no return, so nothing above resumes a worker that it cut off in a turn. The daemon stores that
+a turn is open and, when the session's next process starts, `interrupted_at`; the next turn clears it. The orchestrator reads
+it from the session summary, stores one `worker_interrupted` event for the coordinator, keyed by unit and time, and parks its
+pointer in the outbox. `list_queue` answers `worker` from the board, the snapshot of the daemons and the rows of the worker
+pods; the briefing of a new coordinator session names the interrupted units. FR-038 uses the same path: `observe`, which reads every
+live unit's summary every 5 seconds, also stores `worker_idle` and `worker_waiting`; the exit watch stores `worker_unreachable` and
+`worker_back` for shared daemons; and every pointer to a coordinator that is made is typed or parked, without expiry, and parked again when
+the coordinator's own restart may have swallowed it. An idle or waiting spell is told by when it began (`state_since` of the summary). Design and files:
+[bugs/BUG-2995.md](bugs/BUG-2995.md).
+
 ### The approval gate (M3, R7)
 
 - `DecideTask` carries the decision, a note, and the head of each PR the user saw. In the board transaction it is
@@ -434,6 +444,8 @@ dependents can already keep their dependency out.
 | FR-034 | the poller of `pr_watch.rs` | built |
 | FR-035 | `bounces`, `failure_log`, the user-only question | M2 |
 | FR-036 | `task_blocks`: question, dependency, project; every other cause | M1; M2 |
+| FR-038, SC-013 (BUG-2995) | `worker_idle`, `worker_waiting` from `observe`; `state_since`; `deliver_or_park` for every pointer, the outbox without expiry and `board_tick` for a coordinator that is back; the exit watch for shared daemons | M6 |
+| FR-037, SC-012 (BUG-2995) | `in_turn`, `interrupted_at` of the stored session, `worker_interrupted` from `observe`, `worker` of `list_queue` | M6 |
 | FR-040 to 043 | `DecideTask`, `authz::may_approve`, `task_decisions`, claim, hold and outcome in `merge_gate.rs` | M3 |
 | FR-044, 045 | merge refusal classes, GitHub's rules, `RetryMerge`; close and `attempt` | M3 |
 | FR-046, 047 | `review_reminded_at`; `merged_without_approval` against the results on the decisions; "Needs you" | M3 |
@@ -493,3 +505,4 @@ dependents can already keep their dependency out.
 | `queue_tasks.state` stays, written from the phase and read by nothing | The column is `NOT NULL` and an index uses it; removing it in SQLite rebuilds the table in the same release that changes its meaning | Dropping it in 0026 |
 
 **Bugfix**: 2026-12-24 — BUG-2936 Updated from bugfix patch (*Parking and resuming*).
+**Bugfix**: 2026-12-25 — BUG-2995 Updated from bugfix patch (*Parking and resuming*).

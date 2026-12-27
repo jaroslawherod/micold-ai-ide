@@ -13,8 +13,7 @@ use std::io::Write;
 
 use micold_core::platform::daemon_config::{self, ConfigError, Severity};
 
-const USAGE: &str =
-    "usage: micold-daemon config check <file> [--kind host|ssh|container|kubernetes] [--files]";
+const USAGE: &str = "usage: micold-daemon config check <file> [--kind kubernetes] [--files]";
 
 /// Runs `config <args>` (the arguments after `config`) and returns the exit status.
 pub fn main(args: &[OsString]) -> i32 {
@@ -37,13 +36,13 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         return 2;
     }
     let mut file = None;
-    let mut kind = None;
     let mut files = false;
     let mut rest = args[1..].iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--kind" => match rest.next().map(|k| k.parse::<daemon_config::Kind>()) {
-                Some(Ok(k)) => kind = Some(k),
+                // One kind is left, and `diagnose` refuses a file of any other.
+                Some(Ok(_)) => {}
                 Some(Err(message)) => {
                     let _ = writeln!(err, "micold-daemon: {message}");
                     return 2;
@@ -74,21 +73,6 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     };
     let (config, mut findings) = daemon_config::diagnose(&text, &file);
     if let Some(config) = &config {
-        if let Some(expected) = kind.filter(|k| *k != config.daemon.kind) {
-            findings.push(ConfigError {
-                origin: file.clone(),
-                line: 1,
-                column: 1,
-                rule: "kind",
-                key: "daemon.kind".to_string(),
-                message: format!(
-                    "`daemon.kind` is \"{}\" but the file is checked as \"{}\"",
-                    config.daemon.kind.as_str(),
-                    expected.as_str()
-                ),
-                severity: Severity::Error,
-            });
-        }
         if files {
             findings.extend(daemon_config::check_files(&text, &file, config));
         }

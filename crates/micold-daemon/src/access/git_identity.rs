@@ -86,11 +86,12 @@ pub fn missing_for(
             .home
             .clone()
             .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from));
-        // The shared copy is the global file of a container or pod session only (as
+        // The shared copy is the global file of a pod session only (as
         // `supervisor::container_git_edits`).
-        let global = settings.git_config_file.as_deref().filter(|f| {
-            f.is_file() && matches!(settings.kind, Some(Kind::Container | Kind::Kubernetes))
-        });
+        let global = settings
+            .git_config_file
+            .as_deref()
+            .filter(|f| f.is_file() && matches!(settings.kind, Some(Kind::Kubernetes)));
         probe(home.as_deref(), global, cwd)
     });
     if missing {
@@ -120,12 +121,11 @@ impl OwnAuthor {
     /// How long an answer stands for an unchanged file.
     const KEPT: std::time::Duration = std::time::Duration::from_secs(10);
 
-    /// Whether `config` gives sessions here an author. Only a container's or a pod's sessions read
-    /// the shared copy (as `supervisor::container_git_edits`), so any other kind has none.
+    /// Whether `config` gives sessions here an author. A pod's sessions read the shared
+    /// copy (as `supervisor::container_git_edits`).
     pub fn complete(&self, config: &micold_core::platform::daemon_config::DaemonConfig) -> bool {
-        let file = match (config.daemon.kind, &config.git.config_file) {
-            (Kind::Container | Kind::Kubernetes, Some(file)) => file,
-            _ => return false,
+        let Some(file) = &config.git.config_file else {
+            return false;
         };
         let stamp = std::fs::metadata(file)
             .and_then(|m| Ok((m.modified()?, m.len())))

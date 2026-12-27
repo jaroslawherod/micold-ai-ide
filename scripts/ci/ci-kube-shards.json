@@ -58,8 +58,15 @@
       "shard": "workers",
       "suites": "workers",
       "matrix": "0",
-      "set": "full",
-      "about": "#2915: a pod for each worker, W1 to W8 (crates/micold-e2e/tests/workers) on a release with three places and the fake GitHub (scripts/e2e/e2e-kind-workers.sh)."
+      "workers_args": "--skip tuning::",
+      "about": "#2915: a pod for each worker, W1 to W9, and #3015: what these pods reach, R1 to R3 (crates/micold-e2e/tests/workers), on a release with three places and the fake GitHub (scripts/e2e/e2e-kind-workers.sh). All of the suite is in the full set (scripts/ci/ci-kind-checks.txt)."
+    },
+    {
+      "shard": "workers2",
+      "suites": "workers",
+      "matrix": "0",
+      "workers_args": "tuning::",
+      "about": "#2996: the values of a project, T1 to T6 of the same suite on a cluster of their own: together they do not fit the job's time."
     }
   ],
   "kube-prod-e2e": [

@@ -196,7 +196,9 @@ describe("Markdown theme and selection", () => {
     await show("plain words\n\n> quote\n\n---\n\n```\ncode\n```");
     expect(styleOf(screen.getByText("plain words")).color).toBe(theme.colors.onSurface);
     const code = screen.getByTestId("md-code-block");
-    expect(styleOf(code).backgroundColor).toBe(theme.colors.surfaceVariant);
+    // The block's surface is the scroller around it: it spans the row, not only the text (#2381 M5.3).
+    expect(within(screen.getByTestId("md-code-surface")).getByTestId("md-code-block")).toBe(code);
+    expect(styleOf(screen.getByTestId("md-code-surface")).backgroundColor).toBe(theme.colors.surfaceVariant);
     expect(styleOf(code).fontFamily).toBe(monoFamily);
     expect(styleOf(screen.getByTestId("md-blockquote")).borderStartColor).toBe(theme.colors.outlineVariant);
     expect(styleOf(screen.getByTestId("md-hr")).backgroundColor).toBe(theme.colors.outlineVariant);

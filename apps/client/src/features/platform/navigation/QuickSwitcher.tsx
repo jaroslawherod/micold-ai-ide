@@ -3,10 +3,13 @@
 // (shortcuts.ts).
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import { Dialog, List, Text, TextInput, useTheme } from "react-native-paper";
 import { AppDialog } from "../../../ui/AppDialog";
+import { AppListRow } from "../../../ui/AppListRow";
+import { AppText } from "../../../ui/AppText";
+import { AppTextField } from "../../../ui/AppTextField";
 import type { SessionId } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
+import { spacing } from "../../../theme/tokens.generated";
 import { sessionLabel } from "../../sessions/label";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { locationTitle } from "../../workspaces/worktreeLabel";
@@ -23,7 +26,6 @@ export interface QuickSwitcherProps {
 
 export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps) {
   const t = useT();
-  const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
@@ -51,13 +53,11 @@ export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps
     else if (key === "ArrowUp") setPicked(Math.max(pick - 1, 0));
   };
   return (
-    <AppDialog visible={visible} onDismiss={onDismiss} testID="quick-switcher" style={{ maxWidth: 640 }}>
-      <Dialog.Title>{t("switcher.title")}</Dialog.Title>
-      <Dialog.Content>
-        <TextInput
+    <AppDialog visible={visible} onDismiss={onDismiss} testID="quick-switcher" title={t("switcher.title")} style={{ maxWidth: 640 }}>
+      <View style={{ paddingBottom: spacing.lg, gap: spacing.sm }}>
+        <AppTextField
           testID="quick-switcher-field"
           label={t("switcher.field")}
-          accessibilityLabel={t("switcher.field")}
           value={query}
           onChangeText={(text) => {
             setQuery(text);
@@ -69,34 +69,20 @@ export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps
         />
         <View accessibilityRole="list">
           {shown.length === 0 ? (
-            <Text testID="quick-switcher-empty" variant="bodyMedium">
-              {t("switcher.none")}
-            </Text>
+            <AppText testID="quick-switcher-empty">{t("switcher.none")}</AppText>
           ) : (
             shown.slice(first, first + VISIBLE).map((entry, j) => {
               const i = first + j;
-              return (
-              <List.Item
-                key={entry.session.id}
-                testID={`quick-switcher-row-${i}`}
-                title={entry.label}
-                titleNumberOfLines={1}
-                onPress={() => open(i)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: i === pick }}
-                accessibilityLabel={entry.label}
-                style={i === pick ? { backgroundColor: theme.colors.secondaryContainer } : undefined}
-              />
-              );
+              return <AppListRow key={entry.session.id} testID={`quick-switcher-row-${i}`} title={entry.label} onPress={() => open(i)} selected={i === pick} />;
             })
           )}
         </View>
         {shown.length > VISIBLE ? (
-          <Text testID="quick-switcher-count" variant="bodySmall">
+          <AppText testID="quick-switcher-count" role="caption" tone="muted">
             {t("switcher.count", { shown: VISIBLE, total: shown.length })}
-          </Text>
+          </AppText>
         ) : null}
-      </Dialog.Content>
-      </AppDialog>
+      </View>
+    </AppDialog>
   );
 }

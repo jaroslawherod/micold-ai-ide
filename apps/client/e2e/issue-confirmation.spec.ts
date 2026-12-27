@@ -2,13 +2,22 @@
 // on a small window, and however long it is, the answer buttons stay on screen.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { createCoordinator, provisionMock, signIn } from "./helpers";
+import { createCoordinator, openAllSessions, provisionMock, signIn, signInToDesk } from "./helpers";
 
 const DELETE = { daemon: "d1", operation: "delete_session", target: "old", requester: "Planner" };
 
 /** A coordinator's request arrives, as the orchestrator sends it. */
 async function request(page: Page, confirmation: Record<string, unknown>): Promise<void> {
   await page.evaluate((c) => (globalThis as unknown as { __micoldMock: { requestConfirmation(c: unknown): number } }).__micoldMock.requestConfirmation(c), confirmation);
+}
+
+/** From "All sessions": a coordinator's desk with "All sessions" right before it in the browser's history. */
+async function openDesk(page: Page): Promise<void> {
+  await page.getByTestId("coordinators-destination").click();
+  await createCoordinator(page, "Planner");
+  await openAllSessions(page);
+  await page.getByTestId("coordinators-destination").click();
+  await expect(page.getByTestId("desk-header")).toBeVisible();
 }
 
 const answers = (page: Page) => page.evaluate(() => (globalThis as unknown as { __micoldMock: { confirmationAnswers(): unknown } }).__micoldMock.confirmationAnswers());
@@ -50,10 +59,10 @@ for (const [name, size] of [["wide", { width: 1280, height: 800 }], ["phone", { 
 }
 
 // The request shows on whichever page is open (FR-007, US4.3), not on the overview only.
-for (const where of ["overview", "coordinator page", "Settings"] as const) {
+for (const where of ["overview", "desk", "Settings"] as const) {
   test(`a request that comes on the ${where} shows its dialog there, once, and the answer counts`, async ({ page }) => {
     await signIn(page);
-    if (where === "coordinator page") await createCoordinator(page, "Planner");
+    if (where === "desk") await openDesk(page);
     if (where === "Settings") {
       await page.getByTestId("settings-open").click();
       await expect(page.getByTestId("settings-page")).toBeVisible();
@@ -70,10 +79,10 @@ for (const where of ["overview", "coordinator page", "Settings"] as const) {
 }
 
 // The dialog covers the page, so the user moves by the browser's history.
-for (const [where, pageId] of [["coordinator page", "coordinator-page"], ["Settings", "settings-page"]] as const) {
+for (const [where, pageId] of [["desk", "desk-header"], ["Settings", "settings-page"]] as const) {
   test(`a request open on the ${where} stays on screen, once, while the user goes to the overview and back`, async ({ page }) => {
     await signIn(page);
-    if (where === "coordinator page") await createCoordinator(page, "Planner");
+    if (where === "desk") await openDesk(page);
     else await page.getByTestId("settings-open").click();
     await expect(page.getByTestId(pageId)).toBeVisible();
     await request(page, DELETE);
@@ -94,7 +103,7 @@ for (const [where, pageId] of [["coordinator page", "coordinator-page"], ["Setti
 
 test("a viewer is asked on no page", async ({ page }) => {
   await signIn(page);
-  await createCoordinator(page, "Planner");
+  await openDesk(page);
   await provisionMock(page, "setRole", "viewer");
   await request(page, DELETE);
   const dialog = page.getByTestId("confirmation-dialog");
@@ -109,7 +118,7 @@ test("a viewer is asked on no page", async ({ page }) => {
 
 // A request that arrives over another dialog leaves what the user typed there alone.
 test("a dialog of another kind keeps what was typed in it", async ({ page }) => {
-  await signIn(page);
+  await signInToDesk(page);
   await page.getByTestId("new-coordinator-action").click();
   const other = page.getByTestId("new-coordinator-dialog");
   const name = other.getByRole("textbox").first();

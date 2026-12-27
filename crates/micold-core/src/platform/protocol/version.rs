@@ -401,10 +401,32 @@
 /// And 129 → 130 for #2915's check of a worker's pod: `ClientMsg::CheckUnsavedWork` (sent only to a
 /// daemon announcing `unsaved-work/1`) and `OperationResult::UnsavedWork`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 130;
+/// And 130 → 131 for #2995's cut-off turn: `SessionSummary::{interrupted_at, state_since}`
+/// (defaulted fields; an older peer reads them as absent, so `MIN_COMPATIBLE_PROTOCOL_VERSION`
+/// stays at 97).
+/// And 131 → 132 for #2811's session picks: `SessionCreate.effort`, `CoordinatorSessionStart` and
+/// `WorkspaceProvision` `{model, effort}` (other than Default only to a daemon announcing
+/// `session-picks/1`) and `SessionSummary.reported_model` (defaulted fields;
+/// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 132 → 133 for #2999, which removes what only a desktop window used: the messages nothing sends
+/// and their answers, eleven fields of `ClientMsg::SettingsSet` and eight of `DaemonSettings`. An
+/// older daemon reads an absent field as "leave it", and a notice it still sends is skipped
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+///
+/// And 133 → 134 for #3001's checked queue edit: `QueueEdit.pictures` (a defaulted field: an older
+/// daemon ignores it, so the orchestrator refuses an edit of a message with pictures there, see
+/// [`QUEUE_EDIT_CHECK_PROTOCOL_VERSION`]; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+///
+/// And 134 → 135 for #2996's held worker: `ClientMsg::{WorkerResume, WorkerHold}` (sent only to a
+/// daemon announcing `worker-hold/1`), `OperationResult::WorkerHold` and the fact `resume_held`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 135;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;
+
+/// The first protocol version whose daemon checks `QueueEdit.pictures` (#3001 R4).
+pub const QUEUE_EDIT_CHECK_PROTOCOL_VERSION: u32 = 134;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside
@@ -425,7 +447,7 @@ include!(concat!(env!("OUT_DIR"), "/schema_hash.rs"));
 // daemon rebuilt yesterday and a client built today present identical values for all of them, so the
 // handshake accepts a `:dev` image that is behind the tree and the daemon then misbehaves in ways
 // that look like bugs in the new code (feature 027, FR-024d, research R8). The comparison is
-// deliberately asymmetric — see `sandbox::image::ImageSource::refuses_fingerprint_mismatch`.
+// deliberately asymmetric.
 include!(concat!(env!("OUT_DIR"), "/build_fingerprint.rs"));
 
 /// This build's package version (`CARGO_PKG_VERSION` of *this* crate). Every workspace member

@@ -1,5 +1,5 @@
-//! Feature 491 (FR-013, R5): a pre-feature settings document becomes a registry of one daemon,
-//! once, and a document that already has a registry is left alone.
+//! Feature 491 (FR-013, R5): a stored registry is authoritative, and an entry this build cannot run
+//! is kept as it was saved.
 
 use std::path::Path;
 
@@ -7,8 +7,6 @@ use micold_core::fleet::daemons::{DaemonId, DaemonRuntime};
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use tempfile::TempDir;
 
-const HOST: &str = include_str!("fixtures/daemons/settings_host.json");
-const CONTAINER: &str = include_str!("fixtures/daemons/settings_container.json");
 const UNSUPPORTED: &str = include_str!("fixtures/daemons/settings_unsupported_kind.json");
 
 fn load(document: &str) -> (TempDir, JsonFileSettingsStore, Settings) {
@@ -22,43 +20,6 @@ fn load(document: &str) -> (TempDir, JsonFileSettingsStore, Settings) {
 
 fn saved_json(dir: &Path) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap()).unwrap()
-}
-
-#[test]
-fn a_host_document_yields_one_host_daemon_that_is_the_legacy_default() {
-    let (_dir, _store, s) = load(HOST);
-    assert_eq!(s.daemons.len(), 1, "one daemon");
-    let e = &s.daemons[0];
-    assert_eq!(
-        e.runtime,
-        DaemonRuntime::Host,
-        "placement host_process is Host"
-    );
-    assert_eq!(e.id, DaemonId(1), "the migrated daemon is id 1");
-    assert_eq!(s.legacy_default_daemon, Some(DaemonId(1)), "legacy default");
-    assert_eq!(
-        s.next_daemon_id, 2,
-        "the counter moves past the migrated daemon"
-    );
-}
-
-#[test]
-fn a_container_document_yields_one_container_daemon_with_the_legacy_name_port_and_profile() {
-    let (_dir, _store, s) = load(CONTAINER);
-    assert_eq!(s.daemons.len(), 1, "one daemon");
-    let DaemonRuntime::Container(c) = &s.daemons[0].runtime else {
-        panic!("placement local_sandbox is a container daemon");
-    };
-    assert_eq!(
-        c.container_name, "micold-sandbox",
-        "the legacy container is adopted"
-    );
-    assert_eq!(c.port, 7727, "the legacy port");
-    assert!(
-        c.profile.survive_logout,
-        "the profile is carried, not reset"
-    );
-    assert_eq!(s.daemons[0].id, DaemonId(1));
 }
 
 #[test]
@@ -83,26 +44,6 @@ fn a_document_with_a_registry_is_never_migrated_again() {
 }
 
 #[test]
-fn migration_leaves_the_version_alone_and_keeps_writing_the_daemon_key() {
-    let (dir, store, s) = load(CONTAINER);
-    store.save(&s).unwrap();
-    let json = saved_json(dir.path());
-    let before: serde_json::Value = serde_json::from_str(CONTAINER).unwrap();
-    assert_eq!(
-        json["settings_version"], before["settings_version"],
-        "settings_version does not move for additive fields"
-    );
-    assert_eq!(
-        json["daemon"]["placement"], "local_sandbox",
-        "the legacy key mirrors the first entry for one release"
-    );
-    assert_eq!(json["daemons"][0]["runtime"]["kind"], "container");
-    assert_eq!(json["daemons"][0]["runtime"]["port"], 7727);
-    assert_eq!(json["legacy_default_daemon"], 1);
-    assert_eq!(json["next_daemon_id"], 2);
-}
-
-#[test]
 fn an_unknown_runtime_kind_is_unsupported_and_survives_a_save_verbatim() {
     let (dir, store, s) = load(UNSUPPORTED);
     assert!(
@@ -118,11 +59,10 @@ fn an_unknown_runtime_kind_is_unsupported_and_survives_a_save_verbatim() {
     );
 }
 
-/// A settings document holding a container daemon whose profile names the SSH agent and the git
-/// credential store, and a Kubernetes daemon whose `allowed` names git credentials and an SSH key
-/// (#1002 removed all four), each beside an item that is kept.
+/// A settings document holding a Kubernetes daemon whose `allowed` names git credentials and an SSH
+/// key (#1002 removed both).
 fn document_naming_removed_git_credentials() -> String {
-    use micold_core::fleet::daemons::{ContainerSettings, DaemonEntry, DaemonName, DaemonRegistry};
+    use micold_core::fleet::daemons::{DaemonEntry, DaemonName, DaemonRegistry};
     use micold_core::fleet::kube_settings::KubeSettings;
     let entry = |id, name: &str, runtime| DaemonEntry {
         id: DaemonId(id),
@@ -132,22 +72,11 @@ fn document_naming_removed_git_credentials() -> String {
         notice: None,
         file: Default::default(),
     };
-    let container = DaemonRuntime::Container(ContainerSettings {
-        profile: Default::default(),
-        container_name: "micold-box".to_string(),
-        port: 7730,
-        migration: None,
-    });
     let kube = DaemonRuntime::Kubernetes(KubeSettings::new("dev", "micold", &[]));
     let mut settings = Settings::default();
-    settings.set_registry(DaemonRegistry::new(
-        vec![entry(1, "Box", container), entry(2, "Cluster", kube)],
-        3,
-    ));
+    settings.set_registry(DaemonRegistry::new(vec![entry(1, "Cluster", kube)], 2));
     let mut json = serde_json::to_value(&settings).unwrap();
-    json["daemons"][0]["runtime"]["profile"]["credentials"] =
-        serde_json::json!(["ssh_agent", "git_config", "git_credentials"]);
-    json["daemons"][1]["runtime"]["allowed"] = serde_json::json!([
+    json["daemons"][0]["runtime"]["allowed"] = serde_json::json!([
         { "kind": "git_credentials" },
         { "kind": "git_config" },
         { "kind": "git_ssh_key", "key": "/home/u/.ssh/id_ed25519" }
@@ -170,12 +99,7 @@ fn a_daemon_whose_settings_named_a_removed_git_credential_item_stores_the_notice
     store.save(&s).unwrap();
     let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
     // Quoted: the stored notice's own name, `removed_git_credentials`, contains `git_credentials`.
-    for removed in [
-        "\"ssh_agent\"",
-        "\"git_credentials\"",
-        "\"git_ssh_key\"",
-        "id_ed25519",
-    ] {
+    for removed in ["\"git_credentials\"", "\"git_ssh_key\"", "id_ed25519"] {
         assert!(
             !saved.contains(removed),
             "{removed} is dropped on save: {saved}"
@@ -190,16 +114,14 @@ fn a_daemon_whose_settings_named_a_removed_git_credential_item_stores_the_notice
     );
 
     let mut registry = s.registry();
-    for id in [DaemonId(1), DaemonId(2)] {
-        assert!(
-            registry.dismiss_notice(id),
-            "the notice was there to dismiss"
-        );
-        assert!(
-            !registry.dismiss_notice(id),
-            "dismissing twice changes nothing"
-        );
-    }
+    assert!(
+        registry.dismiss_notice(DaemonId(1)),
+        "the notice was there to dismiss"
+    );
+    assert!(
+        !registry.dismiss_notice(DaemonId(1)),
+        "dismissing twice changes nothing"
+    );
     s.set_registry(registry);
     store.save(&s).unwrap();
     let reloaded = store.load().settings;

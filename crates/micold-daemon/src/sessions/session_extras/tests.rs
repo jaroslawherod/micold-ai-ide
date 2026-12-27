@@ -7,17 +7,9 @@ use micold_core::platform::process::no_window;
 
 use super::*;
 
-/// A configuration of `kind` with `tail` after the `[daemon]` table; `dir` holds the files.
-fn config(dir: &Path, kind: &str, tail: &str) -> DaemonConfig {
-    let mut text = format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"{kind}\"\n");
-    if kind == "container" {
-        let client = dir.join("client");
-        write(&client, "x", 0o600);
-        text.push_str(&format!(
-            "image = \"img\"\n[listen]\ntcp = \"127.0.0.1:7000\"\n[auth]\nclient_token_file = '{}'\n",
-            client.display()
-        ));
-    }
+/// A configuration with `tail` after the `[daemon]` table.
+fn config(tail: &str) -> DaemonConfig {
+    let mut text = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n".to_string();
     text.push_str(tail);
     crate::platform::config_load::validate_text(&text, "daemon.toml")
         .unwrap_or_else(|e| panic!("{e:?}"))
@@ -68,8 +60,8 @@ fn shell_args(command: &str) -> Vec<String> {
 }
 
 #[cfg(unix)]
-fn ssh_command(dir: &Path, git_tail: &str) -> Option<String> {
-    let cfg = config(dir, "container", git_tail);
+fn ssh_command(git_tail: &str) -> Option<String> {
+    let cfg = config(git_tail);
     extras(&cfg)
         .env
         .into_iter()
@@ -81,7 +73,7 @@ fn ssh_command(dir: &Path, git_tail: &str) -> Option<String> {
 #[test]
 fn a_sandbox_session_ssh_command_names_the_key_and_the_known_hosts() {
     let dir = tempfile::tempdir().unwrap();
-    let cmd = ssh_command(dir.path(), &git_section(dir.path())).unwrap();
+    let cmd = ssh_command(&git_section(dir.path())).unwrap();
     let (key, hosts) = (dir.path().join("id"), dir.path().join("known"));
     assert_eq!(
         shell_args(&cmd),
@@ -103,7 +95,7 @@ fn a_key_path_with_a_space_stays_one_argument() {
     let dir = tempfile::tempdir().unwrap();
     let spaced = dir.path().join("my keys");
     std::fs::create_dir(&spaced).unwrap();
-    let cmd = ssh_command(dir.path(), &git_section(&spaced)).unwrap();
+    let cmd = ssh_command(&git_section(&spaced)).unwrap();
     let args = shell_args(&cmd);
     assert_eq!(args.len(), 7, "{args:?}");
     assert_eq!(args[2], spaced.join("id").display().to_string());
@@ -117,7 +109,7 @@ fn a_key_path_with_a_space_stays_one_argument() {
 fn the_ssh_command_needs_both_the_key_and_the_known_hosts() {
     // V18 refuses one without the other, so the half-set configurations are built by hand.
     let dir = tempfile::tempdir().unwrap();
-    let full = config(dir.path(), "container", &git_section(dir.path()));
+    let full = config(&git_section(dir.path()));
     assert!(extras(&full)
         .env
         .iter()
@@ -132,25 +124,17 @@ fn the_ssh_command_needs_both_the_key_and_the_known_hosts() {
 }
 
 #[test]
-fn a_host_daemon_leaves_the_users_git_and_keys_alone() {
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = config(dir.path(), "host", "");
-    assert_eq!(extras(&cfg), Extras::default());
-}
-
-#[test]
 fn signing_follows_the_key_and_is_off_without_it() {
     let dir = tempfile::tempdir().unwrap();
-    let off = extras(&config(dir.path(), "container", ""));
+    let off = extras(&config(""));
     assert!(off.git.contains(&("commit.gpgsign".into(), "false".into())));
     assert!(off.git.contains(&("tag.gpgsign".into(), "false".into())));
     let key = dir.path().join("sign");
     write(&key, "k", 0o600);
-    let on = extras(&config(
-        dir.path(),
-        "container",
-        &format!("[git]\nsigning_key_file = '{}'\n", key.display()),
-    ));
+    let on = extras(&config(&format!(
+        "[git]\nsigning_key_file = '{}'\n",
+        key.display()
+    )));
     assert_eq!(
         on.git,
         vec![("user.signingkey".to_string(), key.to_string_lossy().into())]
@@ -237,8 +221,8 @@ fn ssh_keygen(path: &Path) {
     assert!(status.success(), "ssh-keygen");
 }
 
-fn extras_edits(dir: &Path, tail: &str) -> Vec<EnvEdit> {
-    add_extras(Vec::new(), extras(&config(dir, "container", tail)))
+fn extras_edits(tail: &str) -> Vec<EnvEdit> {
+    add_extras(Vec::new(), extras(&config(tail)))
 }
 
 #[test]
@@ -250,10 +234,7 @@ fn a_signed_commit_succeeds_with_the_delivered_key() {
     let dir = tempfile::tempdir().unwrap();
     let key = dir.path().join("sign");
     ssh_keygen(&key);
-    let edits = extras_edits(
-        dir.path(),
-        &format!("[git]\nsigning_key_file = '{}'\n", key.display()),
-    );
+    let edits = extras_edits(&format!("[git]\nsigning_key_file = '{}'\n", key.display()));
     assert!(
         commit_with(dir.path(), &edits),
         "a commit signed with the key"
@@ -269,7 +250,7 @@ fn a_signed_commit_succeeds_with_the_delivered_key() {
 #[test]
 fn an_unsigned_commit_succeeds_with_the_extras_when_no_key_arrived() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(commit_with(dir.path(), &extras_edits(dir.path(), "")));
+    assert!(commit_with(dir.path(), &extras_edits("")));
 }
 
 #[test]
@@ -283,11 +264,7 @@ fn the_ca_file_reaches_every_tool_that_reads_one() {
     let dir = tempfile::tempdir().unwrap();
     let ca = dir.path().join("ca.pem");
     write(&ca, "pem", 0o644);
-    let cfg = config(
-        dir.path(),
-        "host",
-        &format!("[network]\nca_file = '{}'\n", ca.display()),
-    );
+    let cfg = config(&format!("[network]\nca_file = '{}'\n", ca.display()));
     let env = extras(&cfg).env.into_iter().collect::<BTreeMap<_, _>>();
     for name in CA_VARIABLES {
         assert_eq!(env[name], ca.to_string_lossy(), "{name}");
@@ -309,14 +286,10 @@ fn the_daemon_takes_its_proxy_from_session_env_or_a_secret_file() {
     let dir = tempfile::tempdir().unwrap();
     let secret = dir.path().join("proxy");
     write(&secret, "http://user:pw@proxy.corp:3128\n", 0o600);
-    let cfg = config(
-        dir.path(),
-        "host",
-        &format!(
-            "[session.env]\nNO_PROXY = \"localhost,.corp\"\n[session.secret_env]\nHTTPS_PROXY = '{}'\n",
-            secret.display()
-        ),
-    );
+    let cfg = config(&format!(
+        "[session.env]\nNO_PROXY = \"localhost,.corp\"\n[session.secret_env]\nHTTPS_PROXY = '{}'\n",
+        secret.display()
+    ));
     let egress = Egress::of(&cfg);
     assert_eq!(
         egress.https_proxy.as_deref(),
@@ -327,7 +300,7 @@ fn the_daemon_takes_its_proxy_from_session_env_or_a_secret_file() {
     assert!(!egress.bypasses_proxy("api.github.com"));
     // I16-12: a host that merely ends with the entry's text is not under that domain.
     assert!(!egress.bypasses_proxy("notcorp"));
-    let none = Egress::of(&config(dir.path(), "host", ""));
+    let none = Egress::of(&config(""));
     assert_eq!(none, Egress::default());
 }
 
@@ -392,7 +365,7 @@ fn a_secret_env_file_that_cannot_be_read_gives_no_proxy() {
     let secret = dir.path().join("proxy");
     write(&secret, "http://proxy.corp:3128\n", 0o600);
     let toml = format!(
-        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[session.secret_env]\nHTTPS_PROXY = '{}'\n",
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n[session.secret_env]\nHTTPS_PROXY = '{}'\n",
         secret.display()
     );
     let path = dir.path().join("daemon.toml");
@@ -401,7 +374,7 @@ fn a_secret_env_file_that_cannot_be_read_gives_no_proxy() {
         Egress::load(Some(&path)).https_proxy.as_deref(),
         Some("http://proxy.corp:3128")
     );
-    let cfg = config(dir.path(), "host", &toml[toml.find("[session").unwrap()..]);
+    let cfg = config(&toml[toml.find("[session").unwrap()..]);
     std::fs::remove_file(&secret).unwrap();
     assert_eq!(Egress::of(&cfg), Egress::default());
     assert_eq!(Egress::load(Some(&path)), Egress::default());
@@ -458,14 +431,10 @@ fn the_secret_env_proxy_value_is_trimmed() {
     let dir = tempfile::tempdir().unwrap();
     let secret = dir.path().join("proxy");
     write(&secret, "http://proxy.corp:3128 \r\n", 0o600);
-    let cfg = config(
-        dir.path(),
-        "host",
-        &format!(
-            "[session.secret_env]\nHTTPS_PROXY = \"{}\"\n",
-            secret.display()
-        ),
-    );
+    let cfg = config(&format!(
+        "[session.secret_env]\nHTTPS_PROXY = \"{}\"\n",
+        secret.display()
+    ));
     assert_eq!(
         Egress::of(&cfg).https_proxy.as_deref(),
         Some("http://proxy.corp:3128")

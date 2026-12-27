@@ -84,6 +84,20 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     ]);
   });
 
+  // #3001 T012: the turn, the hold and the queue, with the number of the open that sent them.
+  it("carries the session's input on open and in a push, each with its open's number (#3001)", async () => {
+    const { transport, lastId, events } = await opened();
+    const waits = { turn: { phase: "busy", turn: 7, stop: "none" }, hold: false, queue: [{ id: 1, text: "next", pictures: [{ name: "a.png", size: 3 }] }] };
+    const held = { turn: { phase: "idle" }, hold: true, queue: [] };
+    transport.deliver({ id: lastId(), type: "transcript_opened", session: "s9", entries: [], stream: 4, input: waits });
+    transport.deliver({ type: "session_input", session: "s9", stream: 4, input: held });
+    transport.deliver({ type: "session_input", session: "other", stream: 4, input: held });
+    expect(events).toEqual([
+      { type: "opened", entries: [], stream: 4, input: waits },
+      { type: "input", stream: 4, input: held },
+    ]);
+  });
+
   it("passes a refusal on with its reason", async () => {
     const { transport, lastId, events } = await opened();
     transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "not_authorized", message: "no" });
@@ -216,6 +230,64 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     expect(transport.sent.at(-1)).not.toHaveProperty("model");
     transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "invalid_model", message: "x" });
     await expect(cleared).rejects.toEqual(new ApiError("refused", "invalid_model"));
+  });
+});
+
+describe("RealOrchestratorApi turn and queue (#3001)", () => {
+  const at = { daemon: d1, session: s9 };
+  type Api = Awaited<ReturnType<typeof connected>>["api"];
+  const cases: [string, (api: Api) => Promise<void>, object][] = [
+    ["stop_turn", (api) => api.stopTurn(at, 7), { turn: 7 }],
+    ["stop_session", (api) => api.stopSession(at), {}],
+    ["edit_queued", (api) => api.editQueued(at, 4, { text: "new", keep: [1], pictures: 2 }), { entry: 4, text: "new", keep: [1], pictures: 2 }],
+    ["remove_queued", (api) => api.removeQueued(at, 4), { entry: 4 }],
+    ["release_queue", (api) => api.releaseQueue(at), {}],
+  ];
+
+  it.each(cases)("%s resolves on ok and rejects with the refusal", async (type, ask, fields) => {
+    const { api, transport, lastId } = await connected();
+    const done = ask(api);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type, daemon: "d1", session: "s9", ...fields });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(done).resolves.toBeUndefined();
+    const refused = ask(api);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "queue_gone", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "queue_gone"));
+    const odd = ask(api);
+    transport.deliver({ id: lastId(), type: "queued_taken", text: "", images: [] });
+    await expect(odd).rejects.toEqual(new ApiError("internal"));
+  });
+
+  it("takes a message back with its pictures", async () => {
+    const { api, transport, lastId } = await connected();
+    const taken = api.takeQueued(at, 4);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "take_queued", daemon: "d1", session: "s9", entry: 4 });
+    const images = [{ name: "a.png", data: "iVBORw==" }];
+    transport.deliver({ id: lastId(), type: "queued_taken", text: "later", images });
+    await expect(taken).resolves.toEqual({ text: "later", images });
+    const refused = api.takeQueued(at, 4);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "queue_gone", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "queue_gone"));
+  });
+
+  it("waits longer for a message with its pictures than for another answer", async () => {
+    const { api, transport, clock, lastId } = await connected();
+    const taken = api.takeQueued(at, 4);
+    const id = lastId();
+    clock.advance(30_000);
+    transport.deliver({ id, type: "queued_taken", text: "later", images: [] });
+    await expect(taken).resolves.toEqual({ text: "later", images: [] });
+  });
+
+  it("reads a permission request's whole input", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.readPermissionInput(at, 7);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "read_permission_input", daemon: "d1", session: "s9", prompt: 7 });
+    transport.deliver({ id: lastId(), type: "permission_input", text: "{}" });
+    await expect(read).resolves.toBe("{}");
+    const closed = api.readPermissionInput(at, 7);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "prompt_closed", message: "x" });
+    await expect(closed).rejects.toEqual(new ApiError("refused", "prompt_closed"));
   });
 });
 

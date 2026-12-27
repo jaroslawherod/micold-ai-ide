@@ -2,14 +2,15 @@
 // typeahead over the project's branches (a branch checked out elsewhere is listed but cannot be
 // picked), or on a new branch named from a GitHub issue (M4c2) or a Jira ticket (M4c3b). Creating can take minutes (setup scripts), so the dialog says so while it waits.
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, View } from "react-native";
-import { Button, Dialog, Text, TextInput } from "react-native-paper";
-import { AppDialog } from "../../ui/AppDialog";
+import { View } from "react-native";
+import { AppButton } from "../../ui/AppButton";
+import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
+import { AppTextField } from "../../ui/AppTextField";
 import type { BranchRow, IssueRow, LabelType, TicketRow, LocationId, Project, WorktreeSource } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { Choice } from "../../ui/Choice";
 import { useT } from "../../i18n/IntlProvider";
-import { spacing } from "../../theme/tokens.generated";
 import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../../platform/api/errors";
 import { DEFAULT_LABEL_TYPES, issueBranch, ticketBranch } from "../trackers/issueBranch";
@@ -107,10 +108,9 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
   };
   // The branch name field, typed for a new branch or prefilled from an issue.
   const branchName = (autoFocus: boolean) => (
-    <TextInput
+    <AppTextField
       testID="worktree-branch-name"
       label={t("worktree.new.branch")}
-      accessibilityLabel={t("worktree.new.branch")}
       value={name}
       onChangeText={setName}
       onSubmitEditing={create}
@@ -125,123 +125,124 @@ export function NewWorktreeDialog({ project, onDismiss, onCreated }: { project: 
     key !== undefined ? (
       <>
         {branchName(false)}
-        <Text variant="bodySmall">{t(hint)}</Text>
+        <AppText role="caption">{t(hint)}</AppText>
       </>
     ) : null;
   return (
-    <AppDialog visible onDismiss={dismiss} busy={busy} testID="new-worktree-dialog">
-      <Dialog.Title>{t("worktree.new.title", { project: project.name })}</Dialog.Title>
-      <Dialog.ScrollArea>
-        <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
-          <Text variant="labelLarge">{t("worktree.new.source")}</Text>
-          <View accessibilityRole="radiogroup">
-            <Choice checked={source === "new"} onPress={() => setSource("new")} label={t("worktree.new.fromNew")} />
-            <Choice checked={existing} onPress={() => setSource("existing")} label={t("worktree.new.fromExisting")} />
-            {(["issue", "ticket"] as const).map((from) => (
-              <Choice
-                key={from}
-                checked={source === from}
-                onPress={() => {
-                  if (source === from) return;
-                  setSource(from);
-                  setIssue(undefined);
-                  pickedRow.current = undefined;
-                  setName("");
-                }}
-                label={t(from === "issue" ? "worktree.new.fromIssue" : "worktree.new.fromTicket")}
-              />
-            ))}
-          </View>
-          {existing ? (
-            <>
-              <TextInput
-                testID="worktree-branch-search"
-                label={t("worktree.new.search")}
-                accessibilityLabel={t("worktree.new.search")}
-                value={query}
-                onChangeText={(next) => {
-                  setQuery(next);
-                  if (picked && !matchBranches([picked], next).length) setPicked(undefined);
-                }}
-                disabled={busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <View accessibilityRole="radiogroup">
-                {shown.map((b) => {
-                  const label = b.remote ? t("worktree.new.remoteOption", { remote: b.remote, name: b.name }) : b.name;
-                  return (
-                    <Choice
-                      key={branchKey(b)}
-                      checked={chosen !== undefined && branchKey(chosen) === branchKey(b)}
-                      disabled={b.blocked || busy}
-                      onPress={() => setPicked(b)}
-                      label={b.blocked ? t("worktree.new.blocked", { name: label }) : label}
-                    />
-                  );
-                })}
-              </View>
-              {listFailure ? (
-                <Text accessibilityRole="alert" variant="bodySmall">
-                  {t(listFailure)}
-                </Text>
-              ) : shown.length === 0 ? (
-                <Text variant="bodySmall">{t("worktree.new.noMatch")}</Text>
-              ) : null}
-            </>
-          ) : source === "issue" ? (
-            <>
-              <ListingPicker
-                key="issue"
-                t={t}
-                source={issues}
-                picked={issue}
-                disabled={busy}
-                onPick={(i) => {
-                  setIssue(String(i.number));
-                  pickedRow.current = { kind: "issue", row: i };
-                  autoName.current = issueBranch(i, mapping);
-                  setName(autoName.current);
-                }}
-              />
-              {pickedBranch(issue, "worktree.new.issueBranchHint")}
-            </>
-          ) : source === "ticket" ? (
-            <>
-              <ListingPicker
-                key="ticket"
-                t={t}
-                source={tickets}
-                picked={issue}
-                disabled={busy}
-                onPick={(r) => {
-                  setIssue(r.key);
-                  pickedRow.current = { kind: "ticket", row: r };
-                  autoName.current = ticketBranch(r, mapping);
-                  setName(autoName.current);
-                }}
-              />
-              {pickedBranch(issue, "worktree.new.ticketBranchHint")}
-            </>
-          ) : (
-            branchName(true)
-          )}
-          {busy ? <Text variant="bodySmall">{t("worktree.new.creating")}</Text> : null}
-          {failure ? (
-            <Text accessibilityRole="alert" variant="bodySmall">
-              {t(failure)}
-            </Text>
-          ) : null}
-        </ScrollView>
-      </Dialog.ScrollArea>
-      <Dialog.Actions>
-        <Button testID="new-worktree-cancel" onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
-          {t("common.cancel")}
-        </Button>
-        <Button onPress={create} disabled={busy || !ready} accessibilityLabel={t("worktree.new.create")}>
-          {t("worktree.new.create")}
-        </Button>
-      </Dialog.Actions>
-      </AppDialog>
+    <AppDialog
+      size="large"
+      visible
+      onDismiss={dismiss}
+      busy={busy}
+      title={t("worktree.new.title", { project: project.name })}
+      testID="new-worktree-dialog"
+      actions={
+        <>
+          <AppButton testID="new-worktree-cancel" label={t("common.cancel")} onPress={dismiss} disabled={busy} />
+          <AppButton label={t("worktree.new.create")} emphasis="primary" onPress={create} disabled={busy || !ready} />
+        </>
+      }
+    >
+      <AppDialogScroll maxHeight={420}>
+        <AppText role="label">{t("worktree.new.source")}</AppText>
+        <View accessibilityRole="radiogroup">
+          <Choice checked={source === "new"} onPress={() => setSource("new")} label={t("worktree.new.fromNew")} />
+          <Choice checked={existing} onPress={() => setSource("existing")} label={t("worktree.new.fromExisting")} />
+          {(["issue", "ticket"] as const).map((from) => (
+            <Choice
+              key={from}
+              checked={source === from}
+              onPress={() => {
+                if (source === from) return;
+                setSource(from);
+                setIssue(undefined);
+                pickedRow.current = undefined;
+                setName("");
+              }}
+              label={t(from === "issue" ? "worktree.new.fromIssue" : "worktree.new.fromTicket")}
+            />
+          ))}
+        </View>
+        {existing ? (
+          <>
+            <AppTextField
+              testID="worktree-branch-search"
+              label={t("worktree.new.search")}
+              value={query}
+              onChangeText={(next) => {
+                setQuery(next);
+                if (picked && !matchBranches([picked], next).length) setPicked(undefined);
+              }}
+              disabled={busy}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <View accessibilityRole="radiogroup">
+              {shown.map((b) => {
+                const label = b.remote ? t("worktree.new.remoteOption", { remote: b.remote, name: b.name }) : b.name;
+                return (
+                  <Choice
+                    key={branchKey(b)}
+                    checked={chosen !== undefined && branchKey(chosen) === branchKey(b)}
+                    disabled={b.blocked || busy}
+                    onPress={() => setPicked(b)}
+                    label={b.blocked ? t("worktree.new.blocked", { name: label }) : label}
+                  />
+                );
+              })}
+            </View>
+            {listFailure ? (
+              <AppText role="caption" tone="danger" accessibilityRole="alert">
+                {t(listFailure)}
+              </AppText>
+            ) : shown.length === 0 ? (
+              <AppText role="caption">{t("worktree.new.noMatch")}</AppText>
+            ) : null}
+          </>
+        ) : source === "issue" ? (
+          <>
+            <ListingPicker
+              key="issue"
+              t={t}
+              source={issues}
+              picked={issue}
+              disabled={busy}
+              onPick={(i) => {
+                setIssue(String(i.number));
+                pickedRow.current = { kind: "issue", row: i };
+                autoName.current = issueBranch(i, mapping);
+                setName(autoName.current);
+              }}
+            />
+            {pickedBranch(issue, "worktree.new.issueBranchHint")}
+          </>
+        ) : source === "ticket" ? (
+          <>
+            <ListingPicker
+              key="ticket"
+              t={t}
+              source={tickets}
+              picked={issue}
+              disabled={busy}
+              onPick={(r) => {
+                setIssue(r.key);
+                pickedRow.current = { kind: "ticket", row: r };
+                autoName.current = ticketBranch(r, mapping);
+                setName(autoName.current);
+              }}
+            />
+            {pickedBranch(issue, "worktree.new.ticketBranchHint")}
+          </>
+        ) : (
+          branchName(true)
+        )}
+        {busy ? <AppText role="caption">{t("worktree.new.creating")}</AppText> : null}
+        {failure ? (
+          <AppText role="caption" tone="danger" accessibilityRole="alert">
+            {t(failure)}
+          </AppText>
+        ) : null}
+      </AppDialogScroll>
+    </AppDialog>
   );
 }

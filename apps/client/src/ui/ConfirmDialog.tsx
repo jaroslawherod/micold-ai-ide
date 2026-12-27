@@ -3,11 +3,11 @@
 // outside the caller's providers; `children` get the translator again. While `busy` it stays open and both buttons are disabled; a refusal
 // from the request shows in words in `failure`. Closed, it gives the focus back to what opened it.
 import React, { type ReactNode } from "react";
-import { ScrollView } from "react-native";
-import { Button, Dialog, Text } from "react-native-paper";
 import { IntlProvider } from "../i18n/IntlProvider";
 import { useReturnFocus } from "../platform/returnFocus";
-import { AppDialog } from "./AppDialog";
+import { AppButton } from "./AppButton";
+import { AppDialog, AppDialogScroll } from "./AppDialog";
+import { AppText } from "./AppText";
 
 export interface ConfirmDialogProps {
   title: string;
@@ -18,6 +18,8 @@ export interface ConfirmDialogProps {
   /** A sentence that says why the user is asked again. */
   notice?: string | null;
   confirmLabel: string;
+  /** What it confirms removes or stops something for good. */
+  destructive?: boolean;
   cancelLabel: string;
   onConfirm(): void;
   /** Cancel, Escape or a press outside; never while `busy`. */
@@ -28,39 +30,38 @@ export interface ConfirmDialogProps {
   testID?: string;
 }
 
-export function ConfirmDialog({ title, body, children, notice = null, confirmLabel, cancelLabel, onConfirm, onDismiss, busy = false, failure = null, testID = "confirm-dialog" }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, body, children, notice = null, confirmLabel, destructive = false, cancelLabel, onConfirm, onDismiss, busy = false, failure = null, testID = "confirm-dialog" }: ConfirmDialogProps) {
   useReturnFocus();
   return (
-    <AppDialog visible onDismiss={onDismiss} busy={busy} testID={testID}>
-      <Dialog.Title>{title}</Dialog.Title>
-      <Dialog.Content style={{ gap: 8 }}>
-        <Text variant="bodyMedium" testID={`${testID}-body`}>
-          {body}
-        </Text>
-        {children ? (
-          <ScrollView tabIndex={0} style={{ maxHeight: 280 }}>
-            <IntlProvider>{children}</IntlProvider>
-          </ScrollView>
-        ) : null}
-        {notice ? (
-          <Text accessibilityRole="alert" variant="bodySmall" testID={`${testID}-notice`}>
-            {notice}
-          </Text>
-        ) : null}
-        {failure ? (
-          <Text accessibilityRole="alert" variant="bodySmall" testID={`${testID}-failure`}>
-            {failure}
-          </Text>
-        ) : null}
-      </Dialog.Content>
-      <Dialog.Actions>
-        <Button testID={`${testID}-cancel`} onPress={onDismiss} disabled={busy} accessibilityLabel={cancelLabel}>
-          {cancelLabel}
-        </Button>
-        <Button testID={`${testID}-confirm`} onPress={onConfirm} disabled={busy} accessibilityLabel={confirmLabel}>
-          {confirmLabel}
-        </Button>
-      </Dialog.Actions>
+    <AppDialog
+      visible
+      onDismiss={onDismiss}
+      busy={busy}
+      title={title}
+      testID={testID}
+      actions={
+        <>
+          <AppButton testID={`${testID}-cancel`} label={cancelLabel} onPress={onDismiss} disabled={busy} />
+          <AppButton testID={`${testID}-confirm`} label={confirmLabel} emphasis={destructive ? "destructive" : "primary"} onPress={onConfirm} disabled={busy} />
+        </>
+      }
+    >
+      <AppText testID={`${testID}-body`}>{body}</AppText>
+      {children ? (
+        <AppDialogScroll tabStop maxHeight={280}>
+          <IntlProvider>{children}</IntlProvider>
+        </AppDialogScroll>
+      ) : null}
+      {notice ? (
+        <AppText role="caption" accessibilityRole="alert" testID={`${testID}-notice`}>
+          {notice}
+        </AppText>
+      ) : null}
+      {failure ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID={`${testID}-failure`}>
+          {failure}
+        </AppText>
+      ) : null}
     </AppDialog>
   );
 }

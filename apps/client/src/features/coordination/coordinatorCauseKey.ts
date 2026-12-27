@@ -8,6 +8,7 @@ import {
   type Project,
 } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
+import type { StateTone } from "../../ui/StateMark";
 
 const CAUSES: Readonly<Record<CoordinatorCause, MessageId>> = {
   start_failed: "coordinator.cause.startFailed",
@@ -47,6 +48,21 @@ export function coordinatorStateKey(state: string): MessageId {
   return Object.hasOwn(STATES, state)
     ? STATES[state]!
     : "coordinator.state.unknown";
+}
+
+const MARKS: Readonly<Record<string, { glyph: string; tone: StateTone; pulse?: true }>> = {
+  running: { glyph: "●", tone: "success" },
+  starting: { glyph: "●", tone: "muted", pulse: true },
+  recovering: { glyph: "●", tone: "attention", pulse: true },
+  failed: { glyph: "✕", tone: "error" },
+  removing: { glyph: "■", tone: "muted" },
+  removed: { glyph: "■", tone: "muted" },
+};
+
+/** The dot and word of a runtime state, for `StateMark`; the word is a catalog key. */
+export function coordinatorMark(state: string): { glyph: string; tone: StateTone; pulse: boolean; label: MessageId } {
+  const mark = Object.hasOwn(MARKS, state) ? MARKS[state]! : { glyph: "○", tone: "muted" as const };
+  return { glyph: mark.glyph, tone: mark.tone, pulse: "pulse" in mark, label: coordinatorStateKey(state) };
 }
 
 /** What the coordinator's chat offers in a runtime state (FR-006, US2 s2). */

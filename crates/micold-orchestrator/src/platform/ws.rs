@@ -19,10 +19,11 @@ use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{
-    clone_refusal, Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
-    SignedInUser,
+    clone_refusal, Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody,
+    ServerMessage, SignedInUser,
 };
 use micold_core::platform::client_api::origin::OriginAllowList;
+use micold_core::platform::client_api::session_input::QueueChange;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -46,6 +47,7 @@ use crate::fleet::directory::{
     ReviewedFile,
 };
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
+use crate::platform::runtime;
 use crate::sessions::lifecycle::{
     self, record, LifecycleAudit, LifecycleCommand, Outcome, Refusal,
 };
@@ -1251,6 +1253,7 @@ impl Connection {
                             prompt: prompt.as_deref(),
                             permission_mode,
                             model: model.as_deref(),
+                            picks: None,
                         },
                     )
                     .await;
@@ -1362,7 +1365,101 @@ impl Connection {
                     .send_prompt(&daemon, &session, &text, images)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
+                if let Ok(store) = self.coordinator_tokens(id) {
+                    // A coordinator may say that a user asked for something (#2996 FR-014).
+                    let _ = tokio::task::spawn_blocking(move || store.user_wrote(&session)).await;
+                }
                 ServerBody::Ok
+            }
+            RequestBody::StopTurn {
+                daemon,
+                session,
+                turn,
+            } => {
+                self.directory
+                    .stop_turn(&daemon, &session, turn)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::StopSession { daemon, session } => {
+                let halted = self.directory.halt_session(&daemon, &session).await;
+                record(&lifecycle, None, Outcome::of(&halted)).await;
+                halted.map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::EditQueued {
+                daemon,
+                session,
+                entry,
+                text,
+                keep,
+                pictures,
+            } => {
+                self.directory
+                    .change_queue(
+                        &daemon,
+                        &session,
+                        QueueChange::Edit {
+                            entry,
+                            text,
+                            keep,
+                            pictures,
+                        },
+                    )
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::RemoveQueued {
+                daemon,
+                session,
+                entry,
+            } => {
+                self.directory
+                    .change_queue(&daemon, &session, QueueChange::Remove(entry))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::ReleaseQueue { daemon, session } => {
+                self.directory
+                    .change_queue(&daemon, &session, QueueChange::Release)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::TakeQueued {
+                daemon,
+                session,
+                entry,
+            } => {
+                let taken = self
+                    .directory
+                    .change_queue(&daemon, &session, QueueChange::Take(entry))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                match taken {
+                    Some(taken) => ServerBody::QueuedTaken(taken),
+                    None => {
+                        let why = "the daemon took no message";
+                        return Err(Box::new(
+                            ApiError::new(ErrorCode::Internal, why).to_message(id),
+                        ));
+                    }
+                }
+            }
+            RequestBody::ReadPermissionInput {
+                daemon,
+                session,
+                prompt,
+            } => {
+                let input = self
+                    .directory
+                    .permission_input(&daemon, &session, prompt)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::PermissionInput(input)
             }
             RequestBody::AnswerPermission {
                 daemon,
@@ -1964,6 +2061,50 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::AnswerWorkerProposal {
+                proposal,
+                answer,
+                note,
+            } => {
+                let user = self.named_user();
+                let confirmed = match answer {
+                    ProposalAnswer::Decline => None,
+                    ProposalAnswer::Confirm => {
+                        let (tokens, id) = (self.coordinator_tokens(id)?, proposal.clone());
+                        Some(
+                            runtime::confirm_proposal(tokens, user.clone(), id, note.as_deref())
+                                .await,
+                        )
+                    }
+                };
+                self.messages(id, move |s| {
+                    let answered = match confirmed {
+                        Some(came) => s.answered(&proposal, came?),
+                        None => s.decline_proposal(&user, &proposal, note.as_deref()),
+                    };
+                    answered.map(|(outcome, question, pointer)| {
+                        (
+                            ServerBody::WorkerProposalAnswered { outcome, question },
+                            pointer,
+                        )
+                    })
+                })
+                .await?
+            }
+            RequestBody::WorkerSettings { project, before } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let shown = runtime::worker_settings(&tokens, project, before).await;
+                let body = shown.map(|settings| ServerBody::WorkerSettings {
+                    settings: Box::new(settings),
+                });
+                body.map_err(|error| refused_call(id, error))?
+            }
+            RequestBody::RevertWorkerChange { change } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let came = runtime::revert_worker_change(tokens, self.named_user(), change).await;
+                let body = came.map(|outcome| ServerBody::WorkerChangeReverted { outcome });
+                body.map_err(|error| refused_call(id, error))?
+            }
             RequestBody::DismissQuestion { request_id } => {
                 let now = unix_now();
                 self.messages(id, move |s| {
@@ -2016,10 +2157,15 @@ impl Connection {
             }
             // User-only coordinator requests (#2451): the role check is `classify`'s above; the
             // registry check and the audit entry are the service's.
-            RequestBody::CreateCoordinator { name, projects, .. } => {
+            RequestBody::CreateCoordinator {
+                name,
+                projects,
+                choices,
+                ..
+            } => {
                 let actor = self.actor();
                 self.token_store(id, move |s| {
-                    s.create_coordinator(&actor, &name, projects)
+                    s.create_coordinator(&actor, &name, projects, &choices.unwrap_or_default())
                         .map(|coordinator| ServerBody::Coordinator { coordinator })
                 })
                 .await?
@@ -2032,6 +2178,25 @@ impl Connection {
                 self.token_store(id, move |s| {
                     s.set_coordinator_projects(&actor, &coordinator, projects)
                         .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            RequestBody::SetCoordinatorChoices {
+                coordinator,
+                choices,
+            } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_coordinator_choices(&actor, &coordinator, &choices)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            RequestBody::SetDefaultModel { role, model } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_default_model(&actor, role, &model)
+                        .map(|default_models| ServerBody::DefaultModels { default_models })
                 })
                 .await?
             }
@@ -2563,6 +2728,15 @@ impl Connection {
         (user, name)
     }
 
+    /// [`Self::decider`], whose name is that of the role where the user has none.
+    fn named_user(&self) -> (String, String) {
+        let mut user = self.decider();
+        if user.1.trim().is_empty() {
+            self.role().as_str().clone_into(&mut user.1);
+        }
+        user
+    }
+
     /// Carries a decision out now rather than at the next tick; the answer does not wait for GitHub.
     fn run_merge_gate(&self, id: u64) {
         if let Ok(tokens) = self.coordinator_tokens(id) {
@@ -2719,7 +2893,7 @@ impl Connection {
         let done = tokio::task::spawn_blocking(move || {
             let (body, pointer) = call(&store)?;
             if let Some(pointer) = pointer {
-                crate::coordination::coordinator_calls::deliver_pointers(
+                crate::coordination::coordinator_calls::deliver_or_park(
                     &store,
                     &*directory,
                     &handle,
@@ -2736,15 +2910,7 @@ impl Connection {
                 "the message store failed",
             ))
         })?;
-        done.map_err(
-            |e: micold_core::platform::protocol::messages::CoordinatorCallError| {
-                Box::new(if e.code == "internal" {
-                    ServerMessage::error(Some(id), ErrorCode::Internal, e.message)
-                } else {
-                    ServerMessage::refused(id, e.code, e.message)
-                })
-            },
-        )
+        done.map_err(|error| refused_call(id, error))
     }
 
     /// The directory's list, on its own task so a panic there is an internal failure.
@@ -2801,6 +2967,18 @@ impl Connection {
             }
         }
     }
+}
+
+/// The answer to request `id` that `error` refuses.
+fn refused_call(
+    id: u64,
+    error: micold_core::platform::protocol::messages::CoordinatorCallError,
+) -> Box<ServerMessage> {
+    Box::new(if error.code == "internal" {
+        ServerMessage::error(Some(id), ErrorCode::Internal, error.message)
+    } else {
+        ServerMessage::refused(id, error.code, error.message)
+    })
 }
 
 /// The terminal key of a session named on the wire; `None` for a string that is no session id.

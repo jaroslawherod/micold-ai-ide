@@ -1,17 +1,19 @@
 // The sidebar (FR-010, FR-011, FR-013): every daemon's projects, worktrees and sessions, grouped
 // by daemon and project in the orchestrator's order. An offline daemon stays listed, marked stale.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CoordinatorsSection } from "../../coordination/CoordinatorsSection";
 import { View } from "react-native";
-import { Button, Text, TextInput, useTheme } from "react-native-paper";
+import { AppButton } from "../../../ui/AppButton";
+import { AppText } from "../../../ui/AppText";
+import { AppTextField } from "../../../ui/AppTextField";
 import { type CloneReason, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
 import { SessionRowContent, WorktreeRowContent, sessionRowLabel, worktreeLabel } from "./LocationRow";
 import { IconAction } from "../../../ui/IconAction";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import { OverflowMenu } from "../../../ui/OverflowMenu";
+import { LevelBadge } from "./LevelBadge";
 import { TreeView } from "./TreeView";
 import { sessionLabel } from "../../sessions/label";
-import { SetupTag } from "../../workspaces/setup/SetupTag";
+import { SetupNotifier } from "../../workspaces/setup/SetupNotifier";
 import { useT, useTranslator } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
 import { useNow } from "../../../platform/useNow";
@@ -57,7 +59,6 @@ const CLONE_REASON: Record<CloneReason, MessageId> = {
 /** A project cloning by URL, or whose clone failed, with Retry and Remove (#2081 FR-005, FR-008). */
 function CloneRow({ project, live, onDialog }: { project: Project; live: boolean; onDialog?: (dialog: OpenDialog) => void }) {
   const t = useT();
-  const theme = useTheme();
   const { orchestrator } = useApi();
   const { busy, failure, run, clear } = useRequest();
   const clone = project.clone!;
@@ -69,29 +70,31 @@ function CloneRow({ project, live, onDialog }: { project: Project; live: boolean
   const reason = clone.state === "failed" ? t(CLONE_REASON[clone.reason] ?? "project.clone.reason.other") : "";
   return (
     <View style={{ gap: spacing.xs }}>
-      <Text testID="clone-status" accessibilityRole={clone.state === "failed" ? "alert" : "text"} variant="bodySmall" style={{ color: clone.state === "failed" ? theme.colors.error : theme.colors.onSurfaceVariant }}>
-        {clone.state === "cloning" ? t("project.clone.cloning", { repo: clone.repo }) : t("project.clone.failed", { repo: clone.repo, reason })}
-      </Text>
+      <View testID="clone-status" accessible accessibilityRole={clone.state === "failed" ? "alert" : "text"}>
+        <AppText role="caption" tone={clone.state === "failed" ? "danger" : "muted"}>
+          {clone.state === "cloning" ? t("project.clone.cloning", { repo: clone.repo }) : t("project.clone.failed", { repo: clone.repo, reason })}
+        </AppText>
+      </View>
       {onDialog && live ? (
         <View style={{ flexDirection: "row", gap: spacing.xs }}>
           {/* In a tree row: out of the tab order, reached with Shift+F10 (2174 SC-003). */}
           {clone.state === "failed" ? (
             <IconAction
               icon="refresh"
-              testID="retry-clone-action"
+              testID="retry-clone-action" compact
               disabled={busy}
               tabbable={false}
               onPress={() => run(() => orchestrator.addProjectByUrl(project.daemonId, `https://github.com/${clone.repo}`), () => {})}
               label={t("project.clone.retryLabel", { name: project.name })}
             />
           ) : null}
-          <IconAction icon="delete-outline" testID="remove-project-action" disabled={busy} tabbable={false} onPress={() => onDialog({ kind: "forget-project", project })} label={t("project.clone.removeLabel", { name: project.name })} />
+          <IconAction icon="delete-outline" testID="remove-project-action" compact disabled={busy} tabbable={false} onPress={() => onDialog({ kind: "forget-project", project })} label={t("project.clone.removeLabel", { name: project.name })} />
         </View>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
-          {t(failure)}
-        </Text>
+        <View accessible accessibilityRole="alert">
+          <AppText role="caption">{t(failure)}</AppText>
+        </View>
       ) : null}
     </View>
   );
@@ -102,7 +105,7 @@ export function Notice({ id, alert = false }: { id: MessageId; alert?: boolean }
   const t = useT();
   return (
     <View accessible accessibilityRole={alert ? "alert" : "text"} style={{ padding: spacing.md }}>
-      <Text variant="bodyMedium">{t(id)}</Text>
+      <AppText>{t(id)}</AppText>
     </View>
   );
 }
@@ -123,32 +126,36 @@ function readingOf(review: ReviewState | undefined) {
 
 function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }) {
   const { t, formatSince } = useTranslator();
-  const theme = useTheme();
   const updatedAt = useSnapshot((s) => s.updatedAt);
   const now = useNow();
   const memory = useDaemonMemory(row.daemon.id, row.daemon.status);
   return (
     <View style={{ flex: 1, minWidth: 0, paddingVertical: spacing.xs }}>
       <View testID="daemon-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="titleSmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-          {row.daemon.name}
-        </Text>
-        <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, flexShrink: 0 }}>
-          {STATUS_GLYPH[row.daemon.status]} {t(statusLabel(row.daemon.status))}
-        </Text>
+        <LevelBadge level="daemon" />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText role="bodyStrong" tone="muted" numberOfLines={1}>
+            {row.daemon.name}
+          </AppText>
+        </View>
+        <View style={{ flexShrink: 0 }}>
+          <AppText role="caption" tone="muted">
+            {STATUS_GLYPH[row.daemon.status]} {t(statusLabel(row.daemon.status))}
+          </AppText>
+        </View>
       </View>
       <MemoryBanner daemonName={row.daemon.name} memory={memory} />
       {stale && updatedAt !== null ? (
-        <Text testID="stale-note" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+        <AppText testID="stale-note" role="caption" tone="muted">
           {t("sidebar.stale", {
             when: formatSince(updatedAt, Math.max(now, updatedAt)),
           })}
-        </Text>
+        </AppText>
       ) : null}
       {row.children.length === 0 ? (
-        <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+        <AppText role="caption" tone="muted">
           {t("sidebar.noProjects")}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );
@@ -157,22 +164,24 @@ function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }
 /** A project row (2174 FR-023): its full name wraps; New worktree is an icon button, Setup and Forget an overflow menu. */
 function ProjectRowContent({ row, live, review, onDialog, onSetup }: { row: ProjectTreeRow; live: boolean; review: ReviewState | undefined; onDialog?: (dialog: OpenDialog) => void; onSetup: (project: string) => void }) {
   const t = useT();
-  const theme = useTheme();
   const { project } = row;
   const reading = readingOf(review);
   return (
     <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-        <Text testID="project-header" variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant, flex: 1, minWidth: 0 }}>
-          {project.name}
-        </Text>
+        <LevelBadge level="project" />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText testID="project-header" role="bodyStrong">
+            {project.name}
+          </AppText>
+        </View>
         {onDialog && live && !project.clone ? (
           <>
-            <IconAction icon="source-branch-plus" label={t("worktree.new.label", { project: project.name })} onPress={() => onDialog({ kind: "new-worktree", project })} tabbable={false} testID="new-worktree-action" />
+            <IconAction icon="source-branch-plus" label={t("worktree.new.label", { project: project.name })} onPress={() => onDialog({ kind: "new-worktree", project })} tabbable={false} testID="new-worktree-action" compact />
             <OverflowMenu
               label={t("sidebar.projectActions", { name: project.name })}
               tabbable={false}
-              testID="project-actions"
+              testID="project-actions" compact
               items={[
                 // The project's worktrees are read when Setup is pressed: the row may be a memoised one.
                 { id: "project-setup-action", label: t("setup.open"), icon: "cog-play-outline", onPress: () => onSetup(project.id) },
@@ -191,14 +200,16 @@ function ProjectRowContent({ row, live, review, onDialog, onSetup }: { row: Proj
       {project.clone ? <CloneRow project={project} live={live} onDialog={onDialog} /> : null}
       {reading && !reading.pullRequests ? (
         // Off is not "no pull request": the daemon did not look (pull request status is off by default).
-        <Text testID="review-off" variant="labelSmall" accessibilityLabel={t("review.prOffHint")} style={{ color: theme.colors.onSurfaceVariant }}>
-          {t("review.prOff")}
-        </Text>
+        <View testID="review-off" accessibilityLabel={t("review.prOffHint")}>
+          <AppText role="caption" tone="muted">
+            {t("review.prOff")}
+          </AppText>
+        </View>
       ) : null}
       {live && review?.kind === "failed" ? (
-        <Text testID="review-failed" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+        <AppText testID="review-failed" role="caption" tone="muted">
           {t("review.failed", { reason: t(review.reason) })}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );
@@ -208,15 +219,14 @@ function ProjectRowContent({ row, live, review, onDialog, onSetup }: { row: Proj
 export function SidebarFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const t = useT();
   return (
-    <TextInput
+    <AppTextField
       testID="sidebar-filter"
-      mode="outlined"
       dense
       value={value}
       onChangeText={onChange}
+      label={t("sidebar.filter")}
       placeholder={t("sidebar.filter")}
-      accessibilityLabel={t("sidebar.filter")}
-      right={value ? <TextInput.Icon icon="close" accessibilityLabel={t("sidebar.filterClear")} onPress={() => onChange("")} /> : undefined}
+      trailing={value ? { icon: "close", label: t("sidebar.filterClear"), onPress: () => onChange("") } : undefined}
     />
   );
 }
@@ -310,7 +320,6 @@ export function Sidebar({
   // New session opens on the selected worktree, else the open session's (2174 FR-010).
   const selectedLocation = pickedLocation;
   const selected = snapshot && pickedLocation ? worktreesInOrder(snapshot).find((w) => w.row.location.id === pickedLocation)?.row.key : undefined;
-  const shownKeys = new Set(items.map((i) => i.key));
   const openSessionKey = open === undefined ? undefined : items.find((i) => i.row.kind === "session" && i.row.session.id === open)?.key;
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);
   // A memoised row renders again when its own entity changes, or when one of these does.
@@ -408,7 +417,6 @@ export function Sidebar({
   return (
     <View testID="sidebar" accessibilityLabel={t("sidebar.label")} role="navigation" style={{ gap: spacing.md, padding: spacing.md }}>
       <AttentionList open={open} onOpenSession={onOpenSession} />
-      {snapshot ? <CoordinatorsSection /> : null}
       {snapshot
         ? tree.flatMap((d) =>
             d.children.map((p) =>
@@ -457,30 +465,18 @@ export function Sidebar({
         {dialog?.kind === "setup" ? <ProjectSetupDialog project={dialog.project.project} locations={dialog.project.locations.map((l) => l.location)} onDismiss={close} /> : null}
       </WhenMayChange>
       {body}
-      {snapshot && mayChange ? (
-        // A closed or filtered-out worktree still follows its setup runs, so a failure still notifies (#2061 M6a2b).
-        <View style={{ display: "none" }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          {worktreesInOrder(snapshot)
-            .filter((w) => !shownKeys.has(w.row.key) && liveOf(w.row.key) && !w.project.clone && groups.has(w.project.id))
-            .map((w) => (
-              <SetupTag
-                key={w.row.key}
-                row={locationModel(w.row)}
-                onOpen={() =>
-                  setDialog({
-                    kind: "setup",
-                    project: groups.get(w.project.id)!,
-                  })
-                }
-              />
-            ))}
-        </View>
-      ) : null}
+      {/* Every worktree's setup runs are followed, also a closed or filtered-out one's (#2061 M6a2b). */}
+      <SetupNotifier onOpen={(project) => setDialog({ kind: "setup", project })} />
       {/* Add project at the tree's end (2174 FR-021); New session is the drawer's FAB. */}
       {snapshot && mayChange ? (
-        <Button mode="text" icon="folder-plus-outline" testID="add-project-action" onPress={() => setDialog({ kind: "add-project" })} accessibilityLabel={t("project.add.action")} style={{ alignSelf: "flex-start" }}>
-          {t("project.add.action")}
-        </Button>
+        <View style={{ alignSelf: "flex-start" }}>
+          <AppButton compact icon="folder-plus-outline" testID="add-project-action" label={t("project.add.action")} onPress={() => setDialog({ kind: "add-project" })} />
+        </View>
+      ) : null}
+      {items.length > 0 ? (
+        <AppText testID="sidebar-legend" role="caption" tone="muted">
+          {t("sidebar.legend")}
+        </AppText>
       ) : null}
     </View>
   );

@@ -238,11 +238,41 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   in its place and do not close its unit. Tell the user when it stays away: only they can discard it. `worker_lost`: what was not
   pushed is gone. See what is on the `branch` it names, `close_unit`, then queue the rest again. A first prompt that lists units as
   running means that those workers go on: start none of them again.
+- **What a worker does (#2995).** `worker` of a task in `list_queue` has the `state` (`working`, `waiting`, `idle`, `starting`,
+  `unreachable`, `waiting_for_room`, `stopped`, `lost`), `parked` and `interrupted`. Each change that needs you comes as one event in `read_inbox`,
+  whose `next` says what to do. `worker_interrupted`: a restart cut off its turn and it does nothing: send it on with
+  `send_session_input`. A `reason` in it says what its pod failed of, in place of a `worker_failed`. `worker_idle`: it ended its turn with the task unfinished and no question: read its last output, then
+  answer or send it on. `worker_waiting`: it stands at a permission prompt or a question for the user: tell the user. On the first
+  `list_queue` after your own restart, send on every worker with `interrupted` true. A `parked` worker needs nothing.
+- **Why a worker failed (#2996).** The event `worker_failed` (not the cause of the same name in `item_blocked`) names the `reason`:
+  `out_of_memory`, `error`, `evicted` or `could_not_start`; the worker comes back by itself, so do not restart or replace it.
+  `get_worker_diagnostics {unit}` then says how it is: its `status`, `last_failure`, `restarts`, its memory, processor use and
+  free disk with their limits, and each setting it runs with. `unknown` was never measured, `unavailable` cannot be told here;
+  neither means zero. A `waiting_value` is what its next pod gets: do not restart a worker for it.
+  One that was killed for want of memory gets a new pod by itself, after its turn, once a larger value is confirmed: you hear
+  `worker_back`. `worker_waiting_for_room` instead: the cluster has no room for the larger pod; wait and tell the user. `list_worker_settings
+  {project}` says what the next workers of a project get, the administrator's limits, and the evidence of 30 days. Tell the user
+  the reason with the numbers (peak and limit) when a worker fails again for the same one. Refused `not_found`: the worker is
+  another coordinator's, or its pod is released.
+- **A change of the workers' settings (#2996).** `propose_worker_setting {project, setting, value | remove, reason, evidence,
+  user_asked}` puts `memory`, `cpu`, `model` or `effort` of a project's workers before the user as a question on your page. Nothing
+  changes before they confirm it there; their words in the chat are no answer, and you cannot answer it. More memory or cpu needs
+  `evidence` ids from `list_worker_settings` of a worker that had the value in force (`needs_evidence`) and is at most double that
+  value (`out_of_range`); after a decline it has to be newer (`declined_before`). `user_asked` stands for it only when the user
+  asked you for this change since. A newer proposal for the setting replaces the open one. Do not wait: `worker_proposal_answered`
+  tells you `confirmed` (the next pod has it; do nothing), `declined` with a `note` (follow it, do not propose it again), `outdated`
+  with why (read `list_worker_settings` before you propose another), or `replaced`. `withdraw_worker_proposal {proposal}` takes back your own.
+  Give the numbers in `reason`: what failed, the peak and the limit. A value above the administrator's largest is allowed and marked;
+  below the smallest it is `out_of_range`. Tell the user in one line that a proposal waits under **Needs you**; never ask it with
+  `AskUserQuestion`. A user can take a change back in the project's settings, and you get no event: the list has it.
+- **`project_value` at a start (#2996).** The project has a confirmed model or effort and your `create_worktree` or `create_session` names
+  another. Start again without `model` and `effort`, so that the worker gets the project's; the labels of the issue give way to it.
+  When the work needs another one, propose the change and start once it is confirmed.
 - **Phases (#2814).** A started task goes PLAN, IMPLEMENT, CI, REVIEW/SHIP by what its worker and
   GitHub report; you move none, and no tool changes a limit (the user does, in Settings). In PLAN the
   worker calls `record_plan`; before that `report_pr` is refused `wrong_phase`. A task without a free
   place ahead is paused and goes on by itself: do not start a second worker for it, and do not tell
-  its worker to go on. `list_queue` shows each task's `phase`, `blocks` and `waiting`, and each
+  its worker to go on unless it is `interrupted` or a `worker_idle` names it. `list_queue` shows each task's `phase`, `blocks` and `waiting`, and each
   board's `n` and `limit`. `no_checks` names a pull request that has no check after 10 minutes: find
   out why its workflow did not run.
 - **Returns and blocked items (#2814 M2).** A task whose checks fail, or whose review asks for changes,

@@ -80,12 +80,12 @@ async fn no_log_line_contains_terminal_content_or_input() {
         .unwrap();
     let _welcome = client.next().await.unwrap().unwrap();
 
-    // Attach (logs the project path — identity, allowed), then push input whose bytes carry the
-    // sentinel (the redaction-sensitive path — must be dropped from any log line).
+    // Report a view (logs identities, allowed), then push input whose bytes carry the sentinel (the
+    // redaction-sensitive path: must be dropped from any log line).
     client
-        .send(Frame::Control(ClientMsg::Attach {
-            project: "/proj".into(),
-            force: false,
+        .send(Frame::Control(ClientMsg::WindowView {
+            focused: true,
+            in_view: Some(SessionId::new()),
         }))
         .await
         .unwrap();

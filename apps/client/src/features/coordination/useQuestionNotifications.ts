@@ -6,7 +6,9 @@ import { useT } from "../../i18n/IntlProvider";
 import { pageHidden, showNotification } from "../../platform/notify";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { needsYouQuestions, questionsToNotify } from "./child";
-import { openCoordinator } from "./CoordinatorsSection";
+import { projectLabel } from "./coordinatorCauseKey";
+import { openCoordinator } from "./desk/address";
+import { questionTitle } from "./workerTuning";
 
 export function useQuestionNotifications(): void {
   const t = useT();
@@ -25,7 +27,7 @@ export function useQuestionNotifications(): void {
             t("needsYou.notifyTitle"),
             t("needsYou.notifyBody", {
               coordinator: coordinator?.name ?? "",
-              subject: q.subject,
+              subject: questionTitle(t, q, (identity) => projectLabel(identity, snapshot.projects)),
             }),
             () => openCoordinator(q.coordinator),
           );

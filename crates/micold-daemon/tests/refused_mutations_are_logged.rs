@@ -78,13 +78,12 @@ async fn a_refused_mutation_says_so_in_the_log() {
         .unwrap();
     let _welcome = client.next().await.unwrap().unwrap();
 
-    // A mutation this daemon refuses, decided on the connection loop so the answer is deterministic:
-    // the project is not one it knows, so no git command runs and no worktree is touched.
+    // A mutation this daemon refuses, and answers before anything else: the session is not one
+    // it knows, so nothing is touched.
     client
-        .send(Frame::Control(ClientMsg::WorktreeInclude {
+        .send(Frame::Control(ClientMsg::SessionDelete {
             req: 7,
-            project: "/no/such/project".into(),
-            path: "/no/such/project/wt".into(),
+            session: micold_core::sessions::session::SessionId::new(),
         }))
         .await
         .unwrap();
@@ -108,7 +107,7 @@ async fn a_refused_mutation_says_so_in_the_log() {
          only from a dialog they have already dismissed (S13):\n{logs}"
     );
     assert!(
-        logs.contains("unknown project"),
+        logs.contains("unknown session"),
         "the line has to name the cause, not merely that something was refused:\n{logs}"
     );
 

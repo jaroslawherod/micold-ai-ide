@@ -146,10 +146,12 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   invalid_name: "refusal.coordinator.invalidName",
   invalid_project: "refusal.coordinator.invalidProject",
   too_many_projects: "refusal.coordinator.tooManyProjects",
+  invalid_choice: "refusal.coordinator.invalidChoice",
   // A question's answer (#2778 M3, FR-033, FR-036).
   already_answered: "refusal.question.alreadyAnswered",
   question_closed: "refusal.question.closed",
   invalid_answer: "refusal.question.invalidAnswer",
+  use_the_proposal: "refusal.question.useTheProposal",
   too_large: "refusal.question.tooLarge",
   no_capacity: "refusal.coordinator.noCapacity",
   // Workers in pods of their own (#2915 FR-019, FR-020, FR-028).
@@ -169,6 +171,12 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   task_running: "refusal.queue.taskRunning",
   task_finished: "refusal.queue.taskFinished",
   not_blocked: "refusal.queue.notBlocked",
+  // A session's waiting messages and a cut permission request (#3001).
+  coordinator_session: "refusal.coordinatorSession",
+  queue_gone: "queue.gone",
+  queue_pictures_changed: "refusal.queue.picturesChanged",
+  queue_edit_outdated: "refusal.queue.editOutdated",
+  prompt_closed: "permission.closed",
   // Tasks on hold and first tasks (#2956).
   on_hold: "refusal.hold.onHold",
   waits_for_room: "refusal.hold.waitsForRoom",

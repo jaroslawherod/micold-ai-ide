@@ -363,24 +363,18 @@ async fn each_refusal_names_the_token_and_never_its_value() {
     assert_eq!(ambiguous["reason"], "github_token_ambiguous", "{ambiguous}");
 }
 
-/// A repository's remotes, its `micold.projectId` and an SSH alias of github.com the daemon knows.
-type Case<'a> = (&'a [(&'a str, &'a str)], Option<&'a str>, Option<&'a str>);
+/// A repository's remotes and its `micold.projectId`.
+type Case<'a> = (&'a [(&'a str, &'a str)], Option<&'a str>);
 
 /// #2126 review A F1: the orchestrator reads the repository the daemon would read, not one parsed
-/// from the project's identity: a `micold.projectId` override, an SSH alias of github.com, and an
-/// `origin` off GitHub beside a GitHub remote all read `octo/repo`.
+/// from the project's identity: a `micold.projectId` override and an `origin` off GitHub
+/// beside a GitHub remote both read `octo/repo`.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_repository_is_the_one_the_daemon_chose_not_the_identity() {
-    let cases: [Case; 3] = [
+    let cases: [Case; 2] = [
         (
             &[("origin", "https://github.com/octo/repo.git")],
             Some("team-x"),
-            None,
-        ),
-        (
-            &[("origin", "git@gh-work:octo/repo.git")],
-            None,
-            Some("gh-work"),
         ),
         (
             &[
@@ -388,22 +382,16 @@ async fn the_repository_is_the_one_the_daemon_chose_not_the_identity() {
                 ("upstream", "https://github.com/octo/repo.git"),
             ],
             None,
-            None,
         ),
     ];
-    for (remotes, project_id, alias) in cases {
+    for (remotes, project_id) in cases {
         let fake = FakeGithub::start();
         let dir = tempfile::tempdir().unwrap();
         if let Some(id) = project_id {
             init_repo(dir.path());
             git(dir.path(), &["config", "--local", "micold.projectId", id]);
         }
-        let (api, _daemon) = linked_with(dir.path(), &fake, remotes, |state| {
-            if let Some(alias) = alias {
-                state.remember_ssh_github_aliases(vec![alias.to_owned()]);
-            }
-        })
-        .await;
+        let (api, _daemon) = linked_with(dir.path(), &fake, remotes, |_| {}).await;
         let mut ws = api.client().await;
         add_token(&mut ws, 1, "work", GOOD, "octo").await;
         let (project, _root) = project_and_root(&mut ws).await;

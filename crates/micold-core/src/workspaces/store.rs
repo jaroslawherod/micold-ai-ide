@@ -17,10 +17,8 @@
 //! new-style state file does not exist yet; the next `save` writes that data out to the
 //! project's own state file and stops carrying it in the catalog.
 
-use crate::coordination::runs::store::RunsFile;
 use crate::fleet::daemons::DaemonId;
 use crate::review::store::ReviewFile;
-use crate::sessions::pane_layout::PaneLayout;
 use crate::sessions::session::{
     AiCli, PermissionMode, Session, SessionId, SessionKind, SessionLabel, SessionLocation,
     TerminalMode,
@@ -158,24 +156,6 @@ pub trait ProjectStore {
     /// Delete a project's review comments when the project is forgotten (feature 482, W11). The
     /// default, for stores that persist nothing, has nothing to delete and succeeds.
     fn remove_reviews(&self, _project_path: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    /// A project's run groups (feature 483, FR-008). The default, for stores that persist
-    /// nothing, is no groups.
-    fn load_runs(&self, _project_path: &Path) -> RunsFile {
-        RunsFile::default()
-    }
-
-    /// Persist a project's run groups. The default, for stores that persist nothing, keeps
-    /// nothing and succeeds.
-    fn save_runs(&self, _project_path: &Path, _file: &RunsFile) -> io::Result<()> {
-        Ok(())
-    }
-
-    /// Delete a project's run groups when the project is forgotten (feature 483, W5). The
-    /// default, for stores that persist nothing, has nothing to delete and succeeds.
-    fn remove_runs(&self, _project_path: &Path) -> io::Result<()> {
         Ok(())
     }
 
@@ -375,6 +355,13 @@ pub struct StoredSession {
     /// defaulted, not written when false.
     #[serde(default, skip_serializing_if = "is_false")]
     lost_to_oom: bool,
+    /// A turn of the session was open (BUG-2995). Additive and defaulted, not written when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    in_turn: bool,
+    /// When its open turn was cut off, in Unix seconds (BUG-2995). Additive and defaulted, not
+    /// written when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interrupted_at: Option<i64>,
     /// The location the session's task was shared from (BUG-2626). Additive and defaulted, not
     /// written when absent: a record from before it reads as it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -524,6 +511,8 @@ impl StoredSession {
             was_running: session.was_running,
             resume_attempts: session.resume_attempts,
             lost_to_oom: session.lost_to_oom,
+            in_turn: session.in_turn,
+            interrupted_at: session.interrupted_at,
             task_from: session.task_from.clone(),
         }
     }
@@ -567,7 +556,9 @@ impl StoredSession {
         session.agents = self.agents;
         // The daemon that recorded a run as running is gone, so its stop report cannot arrive
         // (feature 552, FR-005).
-        crate::sessions::agent_run::stop_running(&mut session.agents);
+        session.in_turn = self.in_turn;
+        session.interrupted_at = self.interrupted_at;
+        session.stop_agent_runs();
         session.main = self.main;
         session.permission_mode = self.permission_mode;
         session.auto_unavailable = self.auto_unavailable;
@@ -659,16 +650,11 @@ impl StoredCatalog {
             active,
             sessions,
             worktree_names,
-            // 016 BUG-002: same as `foreground_by_project` below — per project, never in the
+            // 016 BUG-002: per project, never in the
             // catalog, filled in by `load` from each project's own state file.
             included_worktrees: BTreeMap::new(),
-            // Feature 025: never carried by the catalog itself. It lives in each project's own
-            // state file and is filled in by `load` after this, alongside that project's sessions.
-            foreground_by_project: BTreeMap::new(),
             // Never persisted at all — it describes this run's reading of the disk (FR-011).
             unreadable_projects: BTreeSet::new(),
-            // Feature 484: per project, filled in by `load` from each project's own state file.
-            pane_layouts: BTreeMap::new(),
             // Feature 491: per project, filled in by `load` from each project's own state file.
             bindings: BTreeMap::new(),
             // Feature 533: per project, filled in by `load` from each project's own state file.
@@ -698,17 +684,9 @@ struct StoredProjectState {
     sessions: Vec<StoredSession>,
     #[serde(default)]
     worktree_display_names: BTreeMap<String, String>,
-    /// The session this project was last showing (feature 025, FR-001).
-    ///
-    /// `#[serde(default)]` and no `schema_version` bump, for the reason recorded above for the
-    /// BUG-001 split: a file written before this field existed loads with `None`, which means "no
-    /// memory" and is exactly today's behaviour; a file carrying it, read by an older build, has
-    /// one unknown field that `serde` ignores.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    last_session: Option<SessionId>,
     /// Worktrees outside `.claude/worktrees/` this project shows anyway (016 BUG-002, FR-030).
     ///
-    /// `#[serde(default)]` and no `schema_version` bump, for the reason `last_session` records: a
+    /// `#[serde(default)]` and no `schema_version` bump, for the reason `worktree_display_names` records: a
     /// file written before this field existed loads with none, which is exactly today's behaviour,
     /// and an older build reading one that carries it ignores an unknown field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -722,19 +700,10 @@ struct StoredProjectState {
     #[serde(default, skip_serializing)]
     #[allow(dead_code)]
     provenance_migrated: bool,
-    /// The project's terminal-pane layout (feature 484, FR-013), in the form of
-    /// contracts/pane-layout-file.md.
-    ///
-    /// `#[serde(default)]` and no `schema_version` bump, for the reason `last_session` records. It
-    /// is held as a raw JSON value, not a typed one, so that a layout from a newer build, or one
-    /// that is malformed, fails *this field only* when it is read (FR-014): typed, one bad shape
-    /// would fail the whole file and mark the project unreadable.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pane_layout: Option<serde_json::Value>,
     /// Which daemon each worktree runs on (feature 491, FR-003, FR-006): worktree `dir_name` to
     /// daemon id, with the reserved key `""` for the Default location.
     ///
-    /// `#[serde(default)]` and no `schema_version` bump, for the reason `last_session` records;
+    /// `#[serde(default)]` and no `schema_version` bump, for the reason `worktree_display_names` records;
     /// omitted when empty so a file nobody bound anything in stays byte-for-byte what it was.
     /// Entries naming an id the registry no longer holds are kept: they read as "no daemon" and are
     /// never rewritten (FR-014).
@@ -742,7 +711,7 @@ struct StoredProjectState {
     bindings: BTreeMap<String, DaemonId>,
     /// The issue source the add-worktree dialog last used in this project (feature 533, FR-016).
     ///
-    /// `#[serde(default)]` and no `schema_version` bump, for the reason `last_session` records:
+    /// `#[serde(default)]` and no `schema_version` bump, for the reason `worktree_display_names` records:
     /// `None` reads as GitHub, which is the dialog before the field existed, and an older build
     /// reading a file that carries it ignores one unknown field. Written by the client alone
     /// ([`ProjectStore::save_issue_source`]), like `bindings`.
@@ -755,7 +724,7 @@ struct StoredProjectState {
     /// The stable id of each worktree (spec 1857, FR-014): `dir_name` to id.
     ///
     /// `#[serde(default)]`, omitted when empty and no `schema_version` bump, for the reason
-    /// `last_session` records; a file without it loads with none and ids are minted lazily on the
+    /// `worktree_display_names` records; a file without it loads with none and ids are minted lazily on the
     /// first worktree refresh (`contracts/storage-parent.md`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     worktree_ids: BTreeMap<String, WorktreeId>,
@@ -795,7 +764,6 @@ impl StoredProjectState {
                 .get(project_path)
                 .cloned()
                 .unwrap_or_default(),
-            last_session: ws.foreground_by_project.get(project_path).copied(),
             included_worktrees: ws
                 .included_worktrees
                 .get(project_path)
@@ -803,10 +771,6 @@ impl StoredProjectState {
                 .unwrap_or_default(),
             created_worktrees: Vec::new(),
             provenance_migrated: false,
-            pane_layout: ws
-                .pane_layouts
-                .get(project_path)
-                .map(PaneLayout::to_json_value),
             bindings: ws.bindings.get(project_path).cloned().unwrap_or_default(),
             issue_source: ws.issue_sources.get(project_path).copied(),
             worktree_ids: ws
@@ -1231,11 +1195,6 @@ impl JsonFileStore {
         }
     }
 
-    /// Directory holding every project's run groups (feature 483): `runs/` beside `reviews/`.
-    fn runs_dir(&self) -> PathBuf {
-        self.sibling_dir("runs")
-    }
-
     /// The directory `name` beside the catalog file, where the per-project files of one kind live.
     fn sibling_dir(&self, name: &str) -> PathBuf {
         match self.path.parent() {
@@ -1244,29 +1203,7 @@ impl JsonFileStore {
         }
     }
 
-    /// A project's runs file, addressed by [`project_id`]. `pub` so tests can find it.
-    pub fn runs_path(&self, project_path: &Path) -> PathBuf {
-        self.runs_dir()
-            .join(format!("{}.json", project_id(project_path)))
-    }
-
-    /// Load a project's run groups (feature 483). Never fails: a missing file is no groups; an
-    /// unparseable one is kept aside as `<name>.corrupt` and no groups load.
-    pub fn load_runs(&self, project_path: &Path) -> RunsFile {
-        let path = self.runs_path(project_path);
-        read_or_quarantine(&path, RunsFile::from_json)
-    }
-
-    /// Write a project's run groups atomically (temp file, then rename).
-    pub fn save_runs(&self, project_path: &Path, file: &RunsFile) -> io::Result<()> {
-        let path = self.runs_path(project_path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        write_atomic(&path, &file.to_json())
-    }
-
-    /// A project's sidebar layout file (feature 1786): `layouts/<project id>.json` beside `runs/`,
+    /// A project's sidebar layout file (feature 1786): `layouts/<project id>.json`,
     /// written by the retired desktop app (#1959) and only deleted now.
     /// `pub` so tests can find it.
     pub fn layouts_path(&self, project_path: &Path) -> PathBuf {
@@ -1283,16 +1220,8 @@ impl JsonFileStore {
         }
     }
 
-    /// Delete a project's runs file (feature 483, W5). An already-absent file is success.
-    pub fn remove_runs(&self, project_path: &Path) -> io::Result<()> {
-        match std::fs::remove_file(self.runs_path(project_path)) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
-            _ => Ok(()),
-        }
-    }
-
     /// Directory holding every project's setup records and logs, and the run id counter
-    /// (feature 1289): `setup/` beside `runs/`.
+    /// (feature 1289): `setup/`.
     pub fn setup_dir(&self) -> PathBuf {
         self.sibling_dir("setup")
     }
@@ -1476,18 +1405,6 @@ impl ProjectStore for JsonFileStore {
         JsonFileStore::remove_reviews(self, project_path)
     }
 
-    fn load_runs(&self, project_path: &Path) -> RunsFile {
-        JsonFileStore::load_runs(self, project_path)
-    }
-
-    fn save_runs(&self, project_path: &Path, file: &RunsFile) -> io::Result<()> {
-        JsonFileStore::save_runs(self, project_path, file)
-    }
-
-    fn remove_runs(&self, project_path: &Path) -> io::Result<()> {
-        JsonFileStore::remove_runs(self, project_path)
-    }
-
     fn remove_layout(&self, project_path: &Path) -> io::Result<()> {
         JsonFileStore::remove_layout(self, project_path)
     }
@@ -1606,25 +1523,6 @@ impl ProjectStore for JsonFileStore {
                             .included_worktrees
                             .insert(project.path.clone(), state.included_worktrees);
                     }
-                    // Feature 025. Absent in a file written before this field existed, which is
-                    // "no memory" — the behaviour this application had until now.
-                    // Feature 484 (FR-014): a layout this build cannot honour is absent, and the
-                    // rest of the file has already loaded.
-                    match state.pane_layout.map(PaneLayout::from_json_value) {
-                        Some(Some(layout)) => {
-                            workspace.pane_layouts.insert(project.path.clone(), layout);
-                        }
-                        Some(None) => {
-                            eprintln!(
-                                "micold: ignoring the pane layout of {}: unreadable or from a newer version",
-                                project.path.display()
-                            );
-                            workspace.pane_layouts.remove(&project.path);
-                        }
-                        None => {
-                            workspace.pane_layouts.remove(&project.path);
-                        }
-                    }
                     if state.bindings.is_empty() {
                         workspace.bindings.remove(&project.path);
                     } else {
@@ -1663,16 +1561,6 @@ impl ProjectStore for JsonFileStore {
                             workspace.issue_sources.remove(&project.path);
                         }
                     }
-                    match state.last_session {
-                        Some(id) => {
-                            workspace
-                                .foreground_by_project
-                                .insert(project.path.clone(), id);
-                        }
-                        None => {
-                            workspace.foreground_by_project.remove(&project.path);
-                        }
-                    }
                 }
                 ProjectStateLoad::Missing => {
                     // Keep whatever the legacy catalog fallback already populated (possibly
@@ -1685,11 +1573,6 @@ impl ProjectStore for JsonFileStore {
                     workspace.worktree_names.remove(&project.path);
                     // …and shows no worktree it could only have learned about from that file.
                     workspace.included_worktrees.remove(&project.path);
-                    // A project whose state cannot be read has no memory either — a launch must
-                    // start normally rather than restore against sessions it could not load
-                    // (feature 025, FR-010).
-                    workspace.foreground_by_project.remove(&project.path);
-                    workspace.pane_layouts.remove(&project.path);
                     workspace.bindings.remove(&project.path);
                     workspace.issue_sources.remove(&project.path);
                     workspace.worktree_ids.remove(&project.path);
@@ -1824,8 +1707,6 @@ struct FakeStoreState {
     fail_next_save: Option<io::ErrorKind>,
     /// Review comments per project, as `save_reviews` left them.
     reviews: BTreeMap<PathBuf, ReviewFile>,
-    /// Run groups per project, as `save_runs` left them.
-    runs: BTreeMap<PathBuf, RunsFile>,
 }
 
 impl FakeProjectStore {
@@ -1967,34 +1848,6 @@ impl ProjectStore for FakeProjectStore {
             .remove(project_path);
         Ok(())
     }
-
-    fn load_runs(&self, project_path: &Path) -> RunsFile {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .runs
-            .get(project_path)
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    fn save_runs(&self, project_path: &Path, file: &RunsFile) -> io::Result<()> {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .runs
-            .insert(project_path.to_path_buf(), file.clone());
-        Ok(())
-    }
-
-    fn remove_runs(&self, project_path: &Path) -> io::Result<()> {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .runs
-            .remove(project_path);
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -2091,6 +1944,39 @@ mod attention_seq_tests {
             0,
             "a session stored before the feature has had no attention event"
         );
+    }
+
+    /// BUG-2995: a record without the fields was cut off in nothing, and one with an open turn or
+    /// a running agent run loads with the turn open.
+    #[test]
+    fn an_open_turn_is_read_back_and_an_older_record_has_none() {
+        let read = |fields: &str| {
+            let json = format!(r#"{{ "id": "00000000-0000-0000-0000-000000000039"{fields} }}"#);
+            serde_json::from_str::<StoredSession>(&json)
+                .expect("the record loads")
+                .into_session()
+        };
+        let old = read("");
+        assert_eq!((old.in_turn, old.interrupted_at), (false, None));
+
+        let mut session = session_with(0);
+        let plain = serde_json::to_value(StoredSession::from_session(&session)).unwrap();
+        assert!(plain.get("in_turn").is_none() && plain.get("interrupted_at").is_none());
+        session.in_turn = true;
+        session.interrupted_at = Some(7);
+        let back = StoredSession::from_session(&session).into_session();
+        assert_eq!((back.in_turn, back.interrupted_at), (true, Some(7)));
+
+        let run = crate::sessions::agent_run::AgentRun {
+            agent_id: "one".into(),
+            agent_type: None,
+            transcript: None,
+            state: crate::sessions::agent_run::AgentRunState::Running,
+            provider: AiCli::ClaudeCode,
+        };
+        session.in_turn = false;
+        session.agents = vec![run];
+        assert!(StoredSession::from_session(&session).into_session().in_turn);
     }
 
     #[test]

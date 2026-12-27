@@ -147,7 +147,7 @@ impl Sandbox {
     fn kill_all(&self) {
         for project in self.state.catalog_snapshot().projects {
             for s in project.sessions {
-                if let Some(pty) = self.state.live_session(s.id) {
+                if let Some(pty) = self.state.primary_pty(s.id) {
                     let _ = pty.kill();
                 }
             }
@@ -378,6 +378,7 @@ async fn wire_create(s: &Sandbox, dir: &str, first_prompt: Option<&str>) {
         permission_mode: Default::default(),
         first_prompt: first_prompt.map(str::to_owned),
         model: Default::default(),
+        effort: Default::default(),
     };
     client.send(Frame::Control(create)).await.unwrap();
     let answer = conn::answer(&mut client, 7).await;

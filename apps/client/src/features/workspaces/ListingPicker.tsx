@@ -3,7 +3,8 @@
 // the service, after a short pause in typing.
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import { Text, TextInput } from "react-native-paper";
+import { AppText } from "../../ui/AppText";
+import { AppTextField } from "../../ui/AppTextField";
 import { Choice } from "../../ui/Choice";
 import type { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -85,10 +86,9 @@ export function ListingPicker<R>({
   const shown = useMemo(() => (listing.kind === "ready" ? source.match(listing.rows, remote ? "" : query) : []), [listing, query, remote, source]);
   return (
     <>
-      <TextInput
+      <AppTextField
         testID={source.testID}
         label={t(source.messages.search)}
-        accessibilityLabel={t(source.messages.search)}
         value={query}
         onChangeText={setQuery}
         disabled={disabled || all.kind === "failed"}
@@ -101,13 +101,13 @@ export function ListingPicker<R>({
         ))}
       </View>
       {listing.kind === "loading" ? (
-        <Text variant="bodySmall">{t(source.messages.loading)}</Text>
+        <AppText role="caption">{t(source.messages.loading)}</AppText>
       ) : listing.kind === "failed" ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(listing.reason)}
-        </Text>
+        </AppText>
       ) : shown.length === 0 ? (
-        <Text variant="bodySmall">{t(source.messages.none)}</Text>
+        <AppText role="caption">{t(source.messages.none)}</AppText>
       ) : null}
     </>
   );

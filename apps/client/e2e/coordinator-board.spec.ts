@@ -4,13 +4,13 @@
 // the moves of TODO by keyboard, the plan, a phone, a viewer, a second window, limits from Settings.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardColumn, boardTask, BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, seedBoard, signIn } from "./helpers";
+import { boardColumn, boardTask, BOARD_PROJECT, createCoordinator, openAllSessions, openSettings, provisionMock, pushChange, seedBoard, signInToDesk } from "./helpers";
 
 /** Signs in and creates the coordinator; `kanban` opens its Kanban tab (the page opens on Chat, #2890). */
 async function open(page: Page, kanban = true): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signIn(page);
+  await signInToDesk(page);
   await createCoordinator(page, "board-c");
   if (kanban) await page.getByTestId("coordinator-tab-kanban").click();
 }
@@ -105,7 +105,6 @@ test("a start refused for the project's access says what is missing and where to
 test("on a phone one column shows at a time, behind a selector with the counts", async ({ page }) => {
   await open(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId("coordinator-tab-kanban").click();
   await seedBoard(page);
   await expect(page.getByTestId(boardColumn("todo"))).toBeVisible();
   await expect(page.getByTestId(boardColumn("ci"))).toHaveCount(0);
@@ -132,7 +131,6 @@ test("a limit set in Settings holds on the board, and the default comes back", a
   await open(page);
   await pushChange(page, boardTask("a", "implement", 0));
   await pushChange(page, boardTask("b", "implement", 1));
-  await page.getByRole("button", { name: "Back" }).click();
   await openSettings(page, "projects");
   const field = page.getByTestId(`kanban-implement-${BOARD_PROJECT}`);
   await field.fill("0");
@@ -151,14 +149,14 @@ test("a limit set in Settings holds on the board, and the default comes back", a
   await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Over the limit");
 });
 
-test("Chat and Kanban are tabs at every width, and the page keeps the one chosen (#2890)", async ({ page }) => {
+test("Chat and Board are tabs from 600 px, and the desk keeps the one chosen (#2890)", async ({ page }) => {
   await open(page, false);
   await expect(page.getByTestId("coordinator-chat")).toBeVisible();
   await expect(page.getByTestId("coordinator-board")).toHaveCount(0);
   await page.getByTestId("coordinator-tab-kanban").click();
   await expect(page.getByTestId("coordinator-board")).toBeVisible();
   await expect(page.getByTestId("coordinator-chat")).toHaveCount(0);
-  await page.getByRole("button", { name: "Back" }).click();
-  await page.getByTestId("coordinator-row-board-c").click();
+  await openAllSessions(page);
+  await page.getByTestId("coordinators-destination").click();
   await expect(page.getByTestId("coordinator-board")).toBeVisible();
 });

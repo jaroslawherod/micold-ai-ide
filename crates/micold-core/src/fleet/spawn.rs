@@ -26,9 +26,8 @@ pub const DAEMON_BIN_ENV: &str = "MICOLD_DAEMON_BIN";
 
 /// Environment variable naming the idle rule a daemon should run (feature 028, FR-019/FR-022).
 ///
-/// Here rather than in the daemon, which is where it is *read*, because the two places that
-/// **write** it are both outside the daemon: the sandbox's `create` argv (`sandbox::argv`) and the
-/// test harnesses that shorten the window. A constant owned by the reader would have to be spelled
+/// Here rather than in the daemon, which is where it is *read*, because what **writes** it is
+/// outside the daemon: the test harnesses that shorten the window. A constant owned by the reader would have to be spelled
 /// by hand at every writer, and a variable whose name is spelled in four places is a variable that
 /// eventually disagrees with itself.
 ///

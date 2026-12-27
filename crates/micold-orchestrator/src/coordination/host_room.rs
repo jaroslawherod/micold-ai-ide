@@ -9,7 +9,7 @@ use std::sync::Arc;
 use micold_core::coordination::board::{wants_session, Item, Judged};
 use micold_core::coordination::board::{HostNeed, Outside, Pool, PoolRoom, Rooms};
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
-use micold_core::coordination::placement::choose_daemon;
+use micold_core::coordination::placement::{choose_daemon, room};
 use micold_core::coordination::places::Book;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
@@ -101,6 +101,26 @@ fn has_process(unit: &StoredUnit) -> bool {
 }
 
 impl SqlQueueStore {
+    /// Whether a host that could take work on `project` had room at the last look, beside the running
+    /// `units`; none when no look tells (#2937).
+    pub(super) fn host_room_for(&self, project: &str, units: &[StoredUnit]) -> Option<bool> {
+        let look = self
+            .look
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
+        if look.own_pods {
+            return None;
+        }
+        Some(look.takes.get(project)?.iter().any(|daemon| {
+            look.machines.get(daemon).is_some_and(|m| {
+                let here = units.iter().filter(|u| u.daemon == *daemon);
+                let recorded = here.filter(|u| has_process(u)).count() as u64;
+                room(m.facts.as_ref(), recorded, m.held).headroom
+            })
+        }))
+    }
+
     /// Keeps what the daemons were just seen to have.
     pub fn saw(&self, look: Look) {
         let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());

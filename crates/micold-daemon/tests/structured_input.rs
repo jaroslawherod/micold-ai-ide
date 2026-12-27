@@ -576,6 +576,37 @@ async fn the_sessions_activity_follows_the_turn() {
     state.stop_session(id);
 }
 
+/// BUG-2995: the CLI begins a turn by itself, as when a background command ends. Its tools set the
+/// session to Working, and its `result`, which ends no turn of the daemon's, ends that too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_the_cli_began_itself_ends_with_its_result() {
+    let project = tempfile::tempdir().unwrap();
+    let turn = fixture("text-turn.jsonl");
+    let turn = turn.display();
+    let script =
+        format!("await-stdin\nreplay {turn}\nawait-file own\nreplay {turn}\nawait-stdin\n");
+    let (state, id) = started(project.path(), &script);
+    let mut window = Window::viewing(&state, project.path(), id).await;
+    window.sees(id, "idle", idle).await;
+    let sent = window.request(message(1, id, "work", vec![]), 1).await;
+    assert_ack(&sent, "the send");
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "from the result").await;
+    let since = |state: &DaemonState| {
+        let projects = state.catalog_snapshot().projects;
+        let mut all = projects.into_iter().flat_map(|p| p.sessions);
+        all.find(|s| s.id == id).unwrap().state_since.unwrap()
+    };
+    let before = since(&state);
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+
+    state.note_activity(id, ActivityEvent::Hook(HookKind::PreToolUse));
+    assert_eq!(activity(&state, id), ActivitySignal::Working);
+    std::fs::write(project.path().join("own"), "").unwrap();
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "from its result").await;
+    assert!(since(&state) > before, "a new spell");
+    state.stop_session(id);
+}
+
 /// FR-005: a write that fails is answered `IoFailed`, and nothing is queued.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_write_is_answered_io_failed_and_queues_nothing() {
@@ -714,6 +745,73 @@ async fn a_busy_send_is_queued_and_each_result_delivers_one() {
     state.stop_session(id);
 }
 
+/// #3001 (contracts/client-api.md): a refused queue change names why in `detail`, for a client to
+/// word it; an edit made against other pictures changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_queue_change_names_why() {
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = started(project.path(), &gated());
+    let mut window = Window::connect(&state).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(&window.request(message(1, id, "m1", vec![]), 1).await, "m1");
+    let pictures = vec![png("a.png", 5), png("b.png", 6)];
+    assert_ack(
+        &window.request(message(2, id, "q1", pictures), 2).await,
+        "q1",
+    );
+    let seen = window.sees(id, "queued", |s| s.queue.len() == 1).await;
+    let entry = seen.queue[0].id;
+    let missing = QueueEntryId(entry.0 + 1);
+    let edit = |entry, text: &str, pictures| ClientMsg::QueueEdit {
+        req: 0,
+        session: id,
+        entry,
+        text: text.into(),
+        keep: vec![],
+        pictures,
+    };
+    let remove = ClientMsg::QueueRemove {
+        req: 0,
+        session: id,
+        entry: missing,
+    };
+    let take = ClientMsg::QueueTake {
+        req: 0,
+        session: id,
+        entry: missing,
+    };
+    for (n, (change, name)) in [
+        (edit(missing, "/model", None), "gone"),
+        (edit(entry, "/model", Some(1)), "app_handled"),
+        (edit(entry, "q1b", Some(1)), "pictures_changed"),
+        (edit(entry, "  ", Some(2)), "blank"),
+        (remove, "gone"),
+        (take, "gone"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let req = 10 + n as u64;
+        let mut change = change;
+        match &mut change {
+            ClientMsg::QueueEdit { req: r, .. }
+            | ClientMsg::QueueRemove { req: r, .. }
+            | ClientMsg::QueueTake { req: r, .. } => *r = req,
+            _ => unreachable!(),
+        }
+        match window.request(change, req).await {
+            DaemonMsg::OperationError { detail, .. } => {
+                assert_eq!(detail.as_deref(), Some(name), "change {n}");
+            }
+            other => panic!("change {n}: not refused: {other:?}"),
+        }
+    }
+    let seen = window.last(id).cloned().expect("seen");
+    assert_eq!(seen.texts(), ["q1"]);
+    assert_eq!(seen.queue[0].attachments.len(), 2);
+    state.stop_session(id);
+}
+
 /// R2: a send that opened the next turn before the driver handled the last one's end leaves the
 /// queue for that turn's result; nothing is written during it.
 #[tokio::test(flavor = "multi_thread")]
@@ -772,6 +870,7 @@ async fn queue_edits_name_their_entry() {
         entry,
         text: text.into(),
         keep,
+        pictures: None,
     };
     assert_ack(
         &one.request(edit(5, ids[1], "q2 edited", vec![0]), 5).await,
@@ -844,6 +943,12 @@ async fn queue_edits_name_their_entry() {
         &two.request(edit(9, ids[1], "late", vec![]), 9).await,
         gone,
         "an edit of a delivered entry",
+    );
+    // #3001: the entry is looked for before its new text is judged.
+    assert_refused(
+        &two.request(edit(90, ids[1], "/model", vec![]), 90).await,
+        gone,
+        "an edit of a delivered entry to a command",
     );
     assert_refused(
         &two.request(remove(10, ids[1]), 10).await,
@@ -1200,8 +1305,7 @@ async fn an_ignored_interrupt_goes_overdue_and_may_be_asked_again() {
 }
 
 /// FR-016, FR-017, US3 AS3: an interrupt of an idle, a not-running or an unknown session, or
-/// naming a turn that is not the open one, writes nothing and answers nothing; `SessionInterrupt`
-/// on a structured primary is still refused.
+/// naming a turn that is not the open one, writes nothing and answers nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_interrupt_that_names_no_open_turn_writes_nothing() {
     let project = tempfile::tempdir().unwrap();
@@ -1237,14 +1341,6 @@ async fn an_interrupt_that_names_no_open_turn_writes_nothing() {
         window.answers
     );
     assert!(!window.last(id).unwrap().hold, "no queue, nothing held");
-
-    assert!(
-        state.refuses_terminal_request(id, None),
-        "SessionInterrupt on the structured primary is refused (FR-017)"
-    );
-    window
-        .send(ClientMsg::SessionInterrupt { session: id })
-        .await;
     state.stop_session(id);
     window
         .sees(id, "not running", |s| s.phase == TurnPhase::NotRunning)
@@ -1265,15 +1361,7 @@ async fn an_interrupt_asked_before_its_message_is_written_follows_it() {
     let (state, id) = started(dir, &honouring());
     let mut window = Window::connect(&state).await;
     window.sees(id, "idle", idle).await;
-    let (client, _rx) = state.register(
-        micold_core::platform::protocol::messages::ClientIdentity::new(
-            "test",
-            micold_core::platform::protocol::messages::ClientInstance {
-                pid: 0,
-                nonce: "test".into(),
-            },
-        ),
-    );
+    let (client, _rx) = state.register();
     let delivery = state
         .submit_user_message(
             client,

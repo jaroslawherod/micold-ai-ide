@@ -13,7 +13,7 @@ stacks:
     watch: null # no cargo-watch, no bacon
     coverage: 'mise run coverage-diff' # cargo-llvm-cov nextest on core + daemon, then scripts/ci/diff-coverage.py on the changed lines (#1931); `BASE=<ref>` overrides origin/main
     mutation: 'mise run mutants-diff' # cargo mutants --in-diff on the branch diff, scoped by scripts/ci/guardrails-scope.conf (#1931); minutes, opt-in
-    acceptance: 'scripts/dev/build-lock.sh cargo test -p micold-core --features sandbox-real-runtime sandbox_real_ -- --test-threads=1'
+    acceptance: 'mise run e2e-kind' # the micold-e2e suites on a throwaway kind cluster (docs/development/kube-e2e.md)
     property: null # no proptest, no quickcheck in Cargo.lock
     approval: homegrown env-gated snapshots (UPDATE_LAYOUT_SNAPSHOT, UPDATE_STYLE_SNAPSHOT)
     contract: null
@@ -21,7 +21,7 @@ stacks:
     exemplar: # one per test kind, each opened and confirmed
       unit_src: crates/micold-core/src/workspaces/git.rs # `#[cfg(test)] mod failure_message_tests`, line 409
       unit: crates/micold-core/tests/workspace_lookup.rs
-      acceptance: crates/micold-core/tests/sandbox_real_basic_image.rs
+      acceptance: crates/micold-e2e/tests/restart/pod_recovery.rs
     helpers: # reuse these instead of hand-rolling doubles or scaffolding
       - crates/micold-core/tests/support/mod.rs
       - crates/micold-daemon/tests/support/mod.rs
@@ -70,10 +70,8 @@ all — see "Missing capabilities" below for what that costs.
   `crates/micold-daemon/tests/support/mod.rs` provides `DrivenTerm`, a VT `Term`
   wired exactly like a real session but fed bytes directly (`feed()`,
   `feed_lines()`; the parser persists across calls).
-- **Acceptance tests run against the real container runtime**, are named
-  `sandbox_real_*`, and are gated behind the `sandbox-real-runtime` feature so the
-  default suite needs no runtime installed. Exemplar:
-  `crates/micold-core/tests/sandbox_real_basic_image.rs`.
+- **Acceptance tests run on a kind cluster** (`crates/micold-e2e`, `mise run e2e-kind`), so the
+  default suite needs no container runtime. Exemplar: `crates/micold-e2e/tests/restart/pod_recovery.rs`.
 - **Snapshots are homegrown, not `insta`.** The gates compare against committed
   fixtures and print their own regeneration command; regeneration is opt-in via
   `UPDATE_LAYOUT_SNAPSHOT=1` / `UPDATE_STYLE_SNAPSHOT=1`. Regenerating rewrites
@@ -108,8 +106,6 @@ all — see "Missing capabilities" below for what that costs.
   `failed to write … .fingerprint/…: No such file or directory` is a full disk,
   not a test failure. `mise run sweep` with `SWEEP_ARGS='--maxsize 50GB'`
   reclaims; at zero bytes free, delete `target-shared/debug/incremental` first.
-- **The acceptance suite needs a freshly built image.** `mise run test-sandbox` starts from
-  `micold-basic:dev`, built from the current tree with `mise run image`.
 - **The two ignored tests** in the full suite are doctests:
   `crates/micold-client/src/ui/material/form_field.rs:78` and
   `crates/micold-client/src/ui/material/ripple.rs:133`.
@@ -118,12 +114,10 @@ all — see "Missing capabilities" below for what that costs.
   core subset, then a 35-target client/architecture-gate run on all three
   platforms (Windows/macOS/Linux — those gates report findings *by path*, so a
   `\` vs `/` slip only shows up there), then the full workspace on Linux, then the
-  two sandbox jobs. A green local suite is not a green CI.
+  kind jobs. A green local suite is not a green CI.
 - **No secrets are needed** by any test. Nothing in the suite reads credentials,
   migrates a shared database, or calls a live service; the only state it touches
-  outside the repo is Docker containers, and only under the
-  `sandbox-real-runtime` feature. The acceptance run observed here created and
-  cleaned up its containers (41 before, 41 after).
+  outside the repo is the throwaway kind cluster of `mise run e2e-kind`.
 - **No area is without a runner.** Every crate has tests.
 
 ## Missing capabilities

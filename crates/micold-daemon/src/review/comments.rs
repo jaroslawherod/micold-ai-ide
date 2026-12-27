@@ -86,20 +86,6 @@ impl Reviews {
             })
     }
 
-    /// One `ReviewChanged` per entry of `project` that has comments or marks (RM3), for a client
-    /// that has just attached to it.
-    pub fn pushes_on_attach(&mut self, catalog: &Catalog, project: &Path) -> Vec<DaemonMsg> {
-        let mut entries: Vec<_> = self
-            .project(catalog, project)
-            .iter()
-            .filter(|(_, review)| !review.is_empty())
-            .map(|(dir, review)| changed(project, dir, review))
-            .collect();
-        // A stable order, so a window applies them the same way every time.
-        entries.sort_by(|a, b| entry_dir(a).cmp(entry_dir(b)));
-        entries
-    }
-
     /// Entry `dir` of `project` as a client reads it (#2061 M5e): its comments, whether a send is
     /// open and its marks, all empty for an entry with nothing. Reads the review file on first use
     /// and changes nothing.
@@ -541,13 +527,6 @@ fn changed(project: &Path, dir: &str, review: &EntryReview) -> DaemonMsg {
         comments: review.comments().to_vec(),
         sending: review.sending(),
         marks: review.marks().to_vec(),
-    }
-}
-
-fn entry_dir(msg: &DaemonMsg) -> &str {
-    match msg {
-        DaemonMsg::ReviewChanged { worktree_dir, .. } => worktree_dir,
-        _ => "",
     }
 }
 

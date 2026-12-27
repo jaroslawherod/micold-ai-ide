@@ -265,7 +265,7 @@ pub fn announcement(id: &str) -> LinkAnnouncement {
     LinkAnnouncement {
         format: 1,
         id: WireDaemonId::new(id).expect("a valid id"),
-        kind: Kind::Kubernetes,
+        kind: Kind::Kubernetes.into(),
         name: format!("Daemon {id}"),
         protocol_version: PROTOCOL_VERSION,
         capabilities: BTreeSet::from(["sessions".to_owned(), "git".to_owned()]),

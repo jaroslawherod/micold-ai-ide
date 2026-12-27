@@ -132,6 +132,17 @@ describe("coordinators and repositories on the real client (#2778)", () => {
         { type: "coordinator", coordinator: row },
       ),
     ).toEqual(row);
+    const choices = { model: "opus", worker_effort: "low" };
+    await ask(
+      () => api.createCoordinator("payments", [P], choices),
+      { type: "create_coordinator", name: "payments", projects: [P], choices },
+      { type: "coordinator", coordinator: row },
+    );
+    await ask(
+      () => api.setCoordinatorChoices("c1", choices),
+      { type: "set_coordinator_choices", coordinator: "c1", choices },
+      { type: "coordinator", coordinator: row },
+    );
     await ask(
       () => api.startCoordinatorSession("c1"),
       { type: "start_coordinator_session", coordinator: "c1" },

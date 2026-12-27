@@ -17,6 +17,12 @@ jobs = 4
 # See docs/development/shared-build.md.
 target-dir = "target-shared"
 
+# Test executables run without the variables a Micold session hands its programs, so a test run
+# inside a session gives CI's result and never sees a live token (#2395). Other programs (`cargo run`)
+# pass through unchanged. See docs/development/ci-pipeline.md.
+[target.'cfg(unix)']
+runner = ["scripts/dev/test-env.sh"]
+
 [env]
 RUST_TEST_THREADS = "4"
 
@@ -41,11 +47,3 @@ RUST_TEST_THREADS = "4"
 # about 150 (docs/development/shared-build.md).
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-Wl,--threads=4"]
-
-# rustc passes `-Wl,-O1` to every GNU-style linker, and `zig cc` (cargo-zigbuild, `mise run
-# remote-daemons`) answers "ignoring deprecated linker optimization setting '1'". zig warns on any
-# `-O` value, so the message cannot be argued away: allow the lint for the zig-linked musl targets.
-[target.x86_64-unknown-linux-musl]
-rustflags = ["-A", "linker-messages"]
-[target.aarch64-unknown-linux-musl]
-rustflags = ["-A", "linker-messages"]

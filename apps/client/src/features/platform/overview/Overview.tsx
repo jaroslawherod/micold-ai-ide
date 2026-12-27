@@ -13,9 +13,11 @@ import type { MessageId } from "../../../i18n/catalog";
 import { CARD_GAP, gridColumns } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { needsYouQuestions } from "../../coordination/child";
-import { openCoordinator } from "../../coordination/CoordinatorsSection";
+import { projectLabel } from "../../coordination/coordinatorCauseKey";
+import { openCoordinator } from "../../coordination/desk/address";
 import { Notice } from "../sidebar/Sidebar";
 import { parallelCount } from "../../coordination/runs/runs";
+import { questionTitle } from "../../coordination/workerTuning";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import type { LocationRowModel } from "../sidebar/store";
 import { TRIAGE_ORDER, triage, type TriageGroup } from "./triage";
@@ -197,7 +199,7 @@ function QuestionsGroup() {
               coordinator:
                 snapshot?.coordinators?.find((c) => c.id === q.coordinator)
                   ?.name ?? "",
-              subject: q.subject,
+              subject: questionTitle(t, q, (identity) => projectLabel(identity, snapshot?.projects)),
             })}
           </Text>
         </Pressable>

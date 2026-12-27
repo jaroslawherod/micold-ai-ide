@@ -9,6 +9,7 @@
 //! overwriting discards a branch, and no create is among the operations FR-014 confirms
 //! (research R9).
 
+use crate::sessions::naming::ROOT_NOT_RENAMABLE;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
@@ -270,10 +271,10 @@ pub enum Operation {
 }
 
 /// The session `create_worktree` defines at the worktree's start (feature 776, FR-006): given when
-/// the call names `ai_cli` or `prompt`. A `prompt` alone takes the user's default AI CLI.
+/// the call names `ai_cli` or `prompt`. A `prompt` alone runs Claude Code.
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StartSession {
-    /// The session's AI CLI; `None` takes the default from Settings.
+    /// The session's AI CLI; `None` runs Claude Code.
     pub ai_cli: Option<AiCli>,
     /// The session's first input, typed once its CLI is ready.
     pub prompt: Option<String>,
@@ -380,7 +381,7 @@ fn parse_permission_mode(name: &str) -> Result<PermissionMode, OpError> {
 
 /// `model`, `effort`, `permission_mode` and `confirm_bypass` of a create call (#2226,
 /// FR-002..FR-005). A refusal comes before anything is created.
-fn session_parameters(args: &Map<String, Value>) -> Result<SessionParameters, OpError> {
+pub fn session_parameters(args: &Map<String, Value>) -> Result<SessionParameters, OpError> {
     let model = optional_string(args, "model")?
         .map(|name| {
             if name == "default" {
@@ -777,8 +778,7 @@ const TOOLS: &[Tool] = &[
         description: "Read the most recent lines another session of the project showed in its \
             terminal, as plain text: lines (default 200, at most 2000) counts from the end, and \
             truncated says whether older lines exist. Reads the session's AI CLI, not a shell \
-            opened beside it. A session cannot read itself. Refused when the user has turned \
-            \"Let agents read and type into other sessions\" off in Settings.",
+            opened beside it. A session cannot read itself.",
         properties: || {
             json!({
                 "session": {"type": "string", "format": "uuid",
@@ -828,6 +828,8 @@ const TOOLS: &[Tool] = &[
             work on it. admit is that verdict, reason the refusal's code (access_missing, \
             several_repositories, no_capacity) and message its text; access has the GitHub token of \
             each of its repositories and the git author, each present, missing or not_verified. \
+            Where workers share hosts, sessions has the workers the hosts that could take it hold \
+            together (limit) and how many run (taken). \
             Where each worker has a pod of its own, places has the limit of pods and how many are \
             taken, and hold says why workers wait although there are places.",
         properties: start_capacity_properties,
@@ -840,7 +842,12 @@ const TOOLS: &[Tool] = &[
         name: "create_worktree",
         description: "Create a worktree exactly as the app's create-worktree dialog does: under \
             the project's .claude/worktrees/, recorded as created by the app, shown in every \
-            window. Two alternatives. (1) A literal branch: branch, with mode new_branch (default, \
+            window. A coordinator's worker starts on its workers' default model and effort \
+            unless the call names its own; with no such model, on the default model of Settings. \
+            Where a user confirmed a model or an effort for the project, the one that the user \
+            confirmed for the project goes before those defaults, and a call that names another one \
+            is refused project_value. Two alternatives. (1) A literal branch: branch, with \
+            mode new_branch (default, \
             starts a new branch at HEAD), existing_local (checks out a local branch no worktree \
             holds) or track_remote (starts a local branch from <remote>/<branch>), and name as the \
             directory name (default: derived from the branch). (2) The form's inputs: type (feat, \
@@ -903,8 +910,8 @@ const TOOLS: &[Tool] = &[
                 "ai_cli": {"type": "string",
                     "enum": AiCli::ALL.map(AiCli::tool_name),
                     "description": "The AI CLI of the worktree's session; with it or prompt the \
-                        worktree and its one session are created together (default CLI: the \
-                        user's default from Settings)."},
+                        worktree and its one session are created together (default CLI: \
+                        Claude Code)."},
                 "prompt": {"type": "string",
                     "description": "The session's first input, typed once its CLI is ready. Without \
                         one, the user's default prompt template from Settings is typed, if \
@@ -979,7 +986,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "create_session",
         description: "Create and start a session in a worktree (or \"default\", the project \
-            root) running an AI CLI (default: the user's default from Settings). With prompt, \
+            root) running an AI CLI (default: Claude Code). With prompt, \
             the prompt is typed as the session's first input once its CLI is ready, and the call \
             returns once it is (prompt_delivered: true) or 60 s after the request \
             (prompt_delivered: false). Without a prompt, the user's default prompt template from \
@@ -1062,9 +1069,7 @@ const TOOLS: &[Tool] = &[
         description: "Type text into another running session of the project and submit it once, \
             exactly as if the user had typed it and pressed Enter; a multi-line text is one \
             submission. Check get_session first: the session should be awaiting input. A session \
-            cannot type into itself. Depending on the user's \"Let agents read and type into \
-            other sessions\" setting, the send goes through, waits for the user's confirmation \
-            in an app window, or is refused.",
+            cannot type into itself.",
         properties: || {
             json!({
                 "session": {"type": "string", "format": "uuid",
@@ -1112,9 +1117,7 @@ const TOOLS: &[Tool] = &[
             \"default\", the project root, as its parent. The result names the session reached \
             and parent_worktree. Refused with nothing typed for a session in \"default\" (it \
             has no parent), when the parent worktree was removed, or when it has no running \
-            session. Depending on the user's \"Let agents read and type into other sessions\" \
-            setting, the send goes through, waits for the user's confirmation in an app window, \
-            or is refused.",
+            session.",
         properties: || {
             json!({
                 "text": {"type": "string", "minLength": 1,
@@ -1268,11 +1271,89 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "list_queue",
         description: "List your queue in position order (coordinators only): each task's phase, \
-            why it is blocked or waits, whether it is on hold or runs first, after, project and unit; and \
+            why it is blocked or waits, whether it is on hold or runs first, after, project and unit; \
+            worker, what its worker does now (working, waiting, idle, starting, unreachable, stopped \
+            or lost) and whether a restart cut off its turn (interrupted: send it on); and \
             boards: per project the places taken and the limit of every phase. The order is a priority hint; nothing starts by itself.",
         properties: || json!({}),
         required: &[],
         read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "get_worker_diagnostics",
+        description: "Read how a worker you started is doing (coordinators only), also one that ended \
+            or does not answer, until its pod is released: its status, why it failed last, its \
+            restarts, its memory, processor use and free disk with their limits and the time of the \
+            measurement, and each setting it runs with (its value, where that comes from, the value \
+            that waits for its next pod, the range the administrator allows). While it changes to a \
+            pod of another size: that size, whether that pod waits for room, and why its session \
+            does not resume yet. unit is the unit or \
+            project / worktree. unknown means never measured, unavailable that this installation \
+            cannot tell. Call it after a worker_failed event.",
+        properties: || json!({"unit": {"type": "string", "minLength": 1}}),
+        required: &["unit"],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "list_worker_settings",
+        description: "Read what the next workers of a project run with (coordinators only): each \
+            setting with where its value comes from, the administrator's limits, the open proposals, the evidence of \
+            the last 30 days that workers there failed or used nearly all of a limit, and the \
+            changes that users confirmed or took back, the newest first.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "before": {"type": "string", "minLength": 1,
+                    "description": "The id of the last change you have, when more_changes is true: \
+                        the 50 changes before it."},
+            })
+        },
+        required: &["project"],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "propose_worker_setting",
+        description: "Propose to the user a change of what the workers of a project run with \
+            (coordinators only): setting memory, cpu, model or effort, and either value or remove: \
+            true, which goes back to the default. Nothing changes before the user confirms it on \
+            your page, under Chat or Needs you; what they write to you is no answer. More memory \
+            or cpu needs evidence: ids from list_worker_settings of a worker that had the value in \
+            force; at most double that value. A declined change needs newer evidence. user_asked \
+            stands for evidence when a user asked you for this change in the chat. A newer proposal \
+            for the setting takes the place of the open one. A worker_proposal_answered event in \
+            your inbox tells you the answer; do not wait for it.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "setting": {"type": "string", "minLength": 1},
+                "value": {"type": "string", "minLength": 1,
+                    "description": "A quantity like 8Gi or 500m, a model (sonnet, opus or haiku) or an \
+                        effort level."},
+                "remove": {"type": "boolean"},
+                "reason": {"type": "string", "minLength": 1,
+                    "description": "Why, for the user; up to 2,000 characters."},
+                "evidence": {"type": "array", "items": {"type": "string"}},
+                "user_asked": {"type": "boolean"},
+            })
+        },
+        required: &["project", "setting", "reason"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "withdraw_worker_proposal",
+        description: "Take back a proposal of yours that the user has not answered (coordinators \
+            only), by the id that propose_worker_setting and list_worker_settings give.",
+        properties: || json!({"proposal": {"type": "string", "minLength": 1}}),
+        required: &["proposal"],
+        read_only: false,
         destructive: false,
         shipped: true,
     },
@@ -1285,7 +1366,10 @@ const TOOLS: &[Tool] = &[
             your inbox tells you when to try again, so do not poll. An answer with state starting \
             comes before the worker runs: a worker_started, worker_start_failed or worker_no_room \
             event tells you how the start went, so go on with other work and do not start the \
-            task again before it.",
+            task again before it. The worker starts on the model and effort you were given as your \
+            workers' default; with no such model, on the default model of Settings. Where \
+            a user confirmed a model or an effort for the project, the one that the user confirmed \
+            for the project goes before those defaults.",
         properties: || json!({"task": {"type": "string", "minLength": 1}}),
         required: &["task"],
         read_only: false,
@@ -1617,14 +1701,12 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
 
 /// The tools whose operation asks the user first; they take an optional `confirmation_id`
 /// (spec 2349 FR-004).
-pub const CONFIRMING_TOOLS: [&str; 9] = [
+pub const CONFIRMING_TOOLS: [&str; 7] = [
     "adopt_worktree",
     "delete_worktree",
     "stop_session",
     "delete_session",
     "interrupt_session",
-    "send_session_input",
-    "send_parent_input",
     "create_issue",
     "comment_on_issue",
 ];
@@ -1828,6 +1910,10 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         | "close_unit"
         | "enqueue_task"
         | "list_queue"
+        | "get_worker_diagnostics"
+        | "list_worker_settings"
+        | "propose_worker_setting"
+        | "withdraw_worker_proposal"
         | "start_task"
         | "reorder_task"
         | "set_task_after"
@@ -2041,9 +2127,10 @@ fn named_worktree(
 ) -> Result<WorktreeRef, OpError> {
     match optional_worktree(args, key)? {
         Some(WorktreeRef::Named(name)) => Ok(WorktreeRef::Named(name)),
-        Some(WorktreeRef::Default) => Err(OpError::invalid_input(format!(
-            "\"default\" is the project root, not a worktree; it cannot be {verb}"
-        ))),
+        Some(WorktreeRef::Default) => Err(OpError::invalid_input(match verb {
+            "renamed" => ROOT_NOT_RENAMABLE.to_owned(),
+            _ => format!("\"default\" is the project root, not a worktree; it cannot be {verb}"),
+        })),
         None => Err(OpError::invalid_input(format!(
             "{key} must be a worktree ref from list_worktrees"
         ))),
@@ -2189,7 +2276,7 @@ mod tests {
     const SESSION: &str = "5f0c3e1a-8b7d-4c2e-9a61-0d4b2f6e7a90";
 
     /// The confirming tools, each with arguments that parse.
-    fn confirming_calls() -> [(&'static str, Value); 9] {
+    fn confirming_calls() -> [(&'static str, Value); 7] {
         [
             (
                 "adopt_worktree",
@@ -2199,11 +2286,6 @@ mod tests {
             ("stop_session", json!({"session": SESSION})),
             ("delete_session", json!({})),
             ("interrupt_session", json!({"session": SESSION})),
-            (
-                "send_session_input",
-                json!({"session": SESSION, "text": "hello"}),
-            ),
-            ("send_parent_input", json!({"text": "hello"})),
             (
                 "create_issue",
                 json!({"project": "app", "title": "Broken", "body": "It fails"}),
@@ -2381,6 +2463,64 @@ mod tests {
         }
     }
 
+    /// #2999 FR-006: what an agent reads about a tool names no setting that is gone, and typing
+    /// into a session is never said to wait for the user.
+    #[test]
+    fn no_tool_names_a_removed_setting() {
+        let removed = [
+            "let agents",
+            "read and type into other",
+            "default ai cli",
+            "user's default from settings",
+            "desktop notifications",
+            "scrollback",
+            "tool server",
+            "long task",
+            "plan usage",
+        ];
+        for tool in list_result()["tools"].as_array().unwrap() {
+            let text = tool.to_string().to_lowercase();
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            for name in removed {
+                assert!(!text.contains(name), "{} names {name:?}", tool["name"]);
+            }
+        }
+        for name in ["send_session_input", "send_parent_input"] {
+            let tool = listed(name);
+            let text = tool["description"].as_str().unwrap();
+            assert!(!text.contains("confirm"), "{name}: {text}");
+        }
+    }
+
+    /// #2992 FR-015: both tools that start a coordinator's worker say which model it runs on when
+    /// nothing names one.
+    #[test]
+    fn default_models_are_named_by_the_tools_that_start_a_worker() {
+        for name in ["create_worktree", "start_task"] {
+            let tool = TOOLS.iter().find(|t| t.name == name).unwrap();
+            let words: Vec<_> = tool.description.split_whitespace().collect();
+            let text = words.join(" ");
+            assert!(
+                text.contains("the default model of Settings"),
+                "{name}: {text}"
+            );
+        }
+    }
+
+    /// #2996 FR-020: both say that a value confirmed for the project goes before the defaults.
+    #[test]
+    fn a_confirmed_project_value_is_named_by_the_tools_that_start_a_worker() {
+        for name in ["create_worktree", "start_task"] {
+            let tool = TOOLS.iter().find(|t| t.name == name).unwrap();
+            let words: Vec<_> = tool.description.split_whitespace().collect();
+            let text = words.join(" ");
+            assert!(
+                text.contains("the one that the user confirmed for the project goes before"),
+                "{name}: {text}"
+            );
+        }
+    }
+
     /// #2451 (FR-006, SC-004) and #2460: the coordinator requests are user-only. No tool carries
     /// them, so the catalog lists none and a call by any of their names is the unknown-tool answer.
     #[test]
@@ -2392,6 +2532,7 @@ mod tests {
             "start_coordinator_session",
             "remove_coordinator",
             "get_coordinator_runtime",
+            "set_default_model",
         ] {
             assert!(!listed.contains(name), "{name} is in the catalog");
             for parsed in [

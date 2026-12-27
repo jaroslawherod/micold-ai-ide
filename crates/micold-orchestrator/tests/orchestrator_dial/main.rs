@@ -7,6 +7,8 @@ mod support;
 
 #[path = "../../../micold-daemon/tests/support/conn.rs"]
 mod conn;
+#[path = "../support/daemon_process.rs"]
+mod daemon_process;
 
 mod facts;
 mod host;
@@ -46,10 +48,10 @@ pub async fn status_is(
     .await;
 }
 
-/// A host daemon's configuration with an `[orchestrator_link]` table, or none.
+/// A daemon's configuration with an `[orchestrator_link]` table, or none.
 pub fn config(link: Option<&str>) -> Arc<DaemonConfig> {
     let text = format!(
-        "schema = 1\n[daemon]\nname = \"Test Host\"\nid = \"hostbox\"\nkind = \"host\"\n{}",
+        "schema = 1\n[daemon]\nname = \"Test Host\"\nid = \"hostbox\"\nkind = \"kubernetes\"\n{}",
         link.unwrap_or_default()
     );
     Arc::new(

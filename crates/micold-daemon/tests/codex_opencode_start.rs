@@ -175,7 +175,7 @@ impl Fixture {
     fn kill_all(&self) {
         for project in self.state.catalog_snapshot().projects {
             for s in project.sessions {
-                if let Some(pty) = self.state.live_session(s.id) {
+                if let Some(pty) = self.state.primary_pty(s.id) {
                     let _ = pty.kill();
                 }
             }
@@ -209,19 +209,6 @@ async fn mcp_create_session_starts_each_provider_in_its_worktree() {
             "{command} started in {ran_in:?}, not the worktree b"
         );
         assert_eq!(f.get(id).await["ai_cli"], command);
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_settings_default_applies_without_an_override() {
-    let _guard = ENV.lock().await;
-    for (cli, command) in PROVIDERS {
-        let f = Fixture::new().await;
-        f.state.set_default_ai_cli(cli).unwrap();
-        let out = f.create(json!({"worktree": "b"})).await;
-        let id = created(&out);
-        assert_eq!(f.get(id).await["ai_cli"], command);
-        f.started_in(command).await;
     }
 }
 
@@ -327,7 +314,7 @@ async fn the_app_start_of_a_session_whose_provider_is_unavailable_fails_naming_i
         .await
         .unwrap();
         assert!(!started, "{cli:?} started with nothing on PATH");
-        assert!(f.state.live_session(sid(n)).is_none(), "{command} is live");
+        assert!(f.state.primary_pty(sid(n)).is_none(), "{command} is live");
         let lifecycle = f
             .state
             .catalog_snapshot()

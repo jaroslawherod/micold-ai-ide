@@ -3,10 +3,10 @@
 // runs, "No answer" once its turn ended) and the result text once there is one.
 import React from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
 import type { PromptQuestion, ToolStatus } from "./toolCards";
 import { useT } from "../../../i18n/IntlProvider";
-import { shape, spacing } from "../../../theme/tokens.generated";
+import { spacing } from "../../../theme/tokens.generated";
+import { AppCard, AppPill, AppText } from "../../../ui";
 import { QuestionList } from "./QuestionList";
 
 export interface AskCardProps {
@@ -20,20 +20,21 @@ const NONE: readonly string[][] = [];
 
 export function AskCard({ name, questions, status, results }: AskCardProps) {
   const t = useT();
-  const theme = useTheme();
   const word = t(status === "running" ? "toolCard.awaitingAnswer" : status === "noResult" ? "toolCard.noAnswer" : `toolCard.${status}`);
   return (
-    <View testID="transcript-entry" role="group" accessibilityLabel={`${name}, ${word}`} style={{ gap: spacing.sm, padding: spacing.sm, borderRadius: shape.medium, borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
-      <Text variant="labelLarge">{name}</Text>
+    <AppCard testID="transcript-entry" label={`${name}, ${word}`} gap="sm">
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText role="label">{name}</AppText>
+        </View>
+        <AppPill textTestID="ask-status" label={word} tone={status === "failed" ? "error" : status === "running" ? "warning" : "neutral"} />
+      </View>
       <QuestionList questions={questions} chosen={NONE} disabled onToggle={() => {}} />
-      <Text testID="ask-status" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-        {word}
-      </Text>
       {results.map((text, i) => (
-        <Text key={i} variant="bodyMedium" selectable>
+        <AppText key={i} selectable>
           {text}
-        </Text>
+        </AppText>
       ))}
-    </View>
+    </AppCard>
   );
 }

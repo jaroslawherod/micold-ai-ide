@@ -93,7 +93,7 @@ async fn messages_before_pong(client: &mut Client) -> Vec<DaemonMsg> {
             match client.next().await.expect("stream open").expect("a frame") {
                 Frame::Control(DaemonMsg::Pong { nonce: 7 }) => return,
                 Frame::Control(message) => got.push(message),
-                Frame::Grid(_) | Frame::Routed(_) => {}
+                Frame::Routed(_) => {}
             }
         }
     })

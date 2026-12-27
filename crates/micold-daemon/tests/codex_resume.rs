@@ -253,7 +253,7 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         for n in 0..8 {
-            if let Some(pty) = self.state.live_session(sid(n)) {
+            if let Some(pty) = self.state.primary_pty(sid(n)) {
                 let _ = pty.kill();
             }
         }

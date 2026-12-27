@@ -19,7 +19,7 @@ jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter
 jest.setTimeout(20_000);
 
 const SWITCH_NAMES = {
-  daemons: ["Worktree guard", "Notifications", "Save terminal history"],
+  daemons: ["Worktree guard", "Save terminal history"],
   integrations: ["Pull request status", "GitHub issues", "Jira"],
 } as const;
 
@@ -60,9 +60,9 @@ describe("Settings page", () => {
   it("indexes the sections in order (Users for an owner), shows each as a titled card and marks the address's", async () => {
     await open("appearance");
     expect(screen.getByTestId("settings-page")).toBeOnTheScreen();
-    expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "projects", "daemons", "integrations", "tokens", "users"]);
+    expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "projects", "coordinators", "daemons", "integrations", "tokens", "users"]);
     const names = SETTINGS_SECTIONS.map((id) => screen.getByTestId(`settings-section-${id}`).props.accessibilityLabel);
-    expect(names).toEqual(["Account", "Appearance", "Projects", "Daemons", "Integrations", "Tokens", "Users"]);
+    expect(names).toEqual(["Account", "Appearance", "Projects", "Coordinators", "Daemons", "Integrations", "Tokens", "Users"]);
     for (const [i, id] of SETTINGS_SECTIONS.entries()) expect(body(id).getByRole("header", { name: names[i] })).toBeOnTheScreen();
     expect(screen.getByTestId("settings-section-appearance").props["aria-current"]).toBe("location");
     expect(screen.getByTestId("settings-section-account").props["aria-current"]).toBeUndefined();
@@ -121,6 +121,17 @@ describe("Settings page", () => {
     expect(seen.tokens).toEqual([]);
     expect(seen.projects).toEqual([]);
     expect(read.mock.calls.map(([id]) => id).sort()).toEqual(online.map((d) => d.id).sort());
+  });
+
+  it.each([
+    ["en", ["Worktree guard", "Save terminal history"], "Notifications"],
+    ["pl", ["Ochrona worktree", "Zapisuj historię terminala"], "Powiadomienia"],
+  ] as const)("offers each daemon only the switches that have an effect (%s)", async (locale, names, gone) => {
+    localeStore.getState().setLocale(locale);
+    const { mock } = await open("daemons");
+    const online = await onlineDaemons(mock);
+    for (const name of names) expect(body("daemons").getAllByRole("switch", { name })).toHaveLength(online.length);
+    expect(body("daemons").queryAllByLabelText(gone)).toEqual([]);
   });
 
   it("puts the connections, provider, prompt template, environment include and startup script under Daemons", async () => {

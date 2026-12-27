@@ -7,7 +7,6 @@
 //! leaks it.
 
 use micold_core::fleet::connect::Credentials;
-use micold_core::fleet::sandbox::image::{ImageSource, ImageSourceKind};
 use micold_core::platform::protocol::auth::{host_token_path, Token, TOKEN_PATH_ENV};
 use micold_core::platform::protocol::handshake::{
     evaluate_introduction, Expectation, Introduction,
@@ -81,11 +80,9 @@ fn an_absent_token_is_refused_indistinguishably_from_a_wrong_one() {
 
 /// P-3: the token must not be reconstructible from anything the system writes down.
 ///
-/// The three places it could leak are the `Debug` form (which reaches logs), the settings document
-/// (which users copy between machines and paste into bug reports), and the container's argument
-/// vector (which `docker inspect` shows to anyone). The first is checked here; the second is
-/// checked in `settings_roundtrip.rs`; the third in `sandbox::argv`'s mount-set test, because the
-/// token reaches the container as a *file*, not an argument.
+/// The two places it could leak are the `Debug` form (which reaches logs) and the settings document
+/// (which users copy between machines and paste into bug reports). The first is checked here; the
+/// second in `settings_roundtrip.rs`.
 #[test]
 fn the_token_is_not_recoverable_from_its_debug_form() {
     let t = Token::generate();
@@ -95,27 +92,19 @@ fn the_token_is_not_recoverable_from_its_debug_form() {
     assert!(!shown.contains(&t.as_str()[..8]));
 }
 
-/// P-4: the asymmetry. Only a locally built image refuses on a fingerprint mismatch.
+/// P-4: a mismatched build is refused only when the peer asked for a fingerprint match.
 #[test]
-fn a_fingerprint_mismatch_refuses_a_local_build_and_accepts_a_released_one() {
-    let local = ImageSource {
-        kind: ImageSourceKind::LocalBuild,
-        reference: "micold-daemon:dev".to_string(),
-        path: None,
-    };
-    let released = ImageSource::default();
-
-    // The client decides, because the client is what knows where the image came from.
+fn a_fingerprint_mismatch_is_refused_only_when_a_match_is_required() {
     let mut intro = introduction(None);
     intro.fingerprint = "0000000000000000".to_string();
 
-    intro.require_fingerprint_match = released.refuses_fingerprint_mismatch();
+    intro.require_fingerprint_match = false;
     assert!(
         evaluate_introduction(&intro, &expecting(None)).is_ok(),
         "a released client and daemon are built separately and legitimately differ"
     );
 
-    intro.require_fingerprint_match = local.refuses_fingerprint_mismatch();
+    intro.require_fingerprint_match = true;
     match evaluate_introduction(&intro, &expecting(None)) {
         Err(RefusalReason::StaleDevImage { image, .. }) => assert_eq!(image, "micold-daemon:dev"),
         other => panic!("expected StaleDevImage, got {other:?}"),
@@ -123,7 +112,7 @@ fn a_fingerprint_mismatch_refuses_a_local_build_and_accepts_a_released_one() {
 }
 
 /// P-4: a matching fingerprint is accepted even under the strict policy — the check must not refuse
-/// a correctly rebuilt image, or `mise run image` would never produce a usable one.
+/// a correctly rebuilt image, or building one would never help.
 #[test]
 fn a_matching_fingerprint_is_accepted_under_the_strict_policy() {
     let mut intro = introduction(None);

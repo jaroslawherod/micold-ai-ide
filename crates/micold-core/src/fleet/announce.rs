@@ -7,7 +7,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::platform::daemon_config::Kind;
+use crate::fleet::record::RecordKind;
 use crate::platform::protocol::routing::WireDaemonId;
 
 /// The largest preamble frame, in bytes.
@@ -28,8 +28,8 @@ pub struct LinkAnnouncement {
     pub format: u32,
     /// The daemon's id, validated at decode.
     pub id: WireDaemonId,
-    /// Host, ssh, container or kubernetes.
-    pub kind: Kind,
+    /// The runtime the daemon runs on.
+    pub kind: RecordKind,
     /// Display name; blank falls back to the id in the record.
     #[serde(default)]
     pub name: String,
@@ -343,7 +343,7 @@ mod tests {
     fn an_old_announcement_still_decodes() {
         let a = announcement(OLD).unwrap();
         assert_eq!(a.id.as_str(), "box");
-        assert_eq!(a.kind, Kind::Container);
+        assert_eq!(a.kind, RecordKind::Unsupported("container".into()));
         assert_eq!(a.protocol_version, 70);
         assert_eq!(a.capabilities.iter().collect::<Vec<_>>(), ["a", "b"]);
         assert_eq!(a.tenant.as_deref(), Some("acme"));

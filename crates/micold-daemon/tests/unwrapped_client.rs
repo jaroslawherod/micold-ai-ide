@@ -79,8 +79,7 @@ fn rows_carry_local_when_no_id_is_configured() {
 #[test]
 fn rows_carry_the_configured_daemon_id() {
     let dir = tempfile::tempdir().unwrap();
-    let config = "schema = 1\n[daemon]\nname = \"t\"\nid = \"dev-box\"\nkind = \"host\"\n\
-                  [listen]\nsocket = \"auto\"\n";
+    let config = "schema = 1\n[daemon]\nname = \"t\"\nid = \"dev-box\"\nkind = \"kubernetes\"\n";
     let (sessions, worktrees) = ids(&state(dir.path(), Some(config)));
     assert_eq!(sessions, ["dev-box"]);
     assert_eq!(worktrees, ["dev-box"]);

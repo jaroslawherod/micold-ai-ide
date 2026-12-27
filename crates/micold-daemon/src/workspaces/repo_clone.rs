@@ -1,4 +1,4 @@
-//! `ClientMsg::RepoClone` (feature 686, FR-007): make sure a clone of a remote is in place on the
+//! Make sure (feature 686, FR-007) a clone of a remote is in place on the
 //! daemon's volume, atomically. A new clone is made in `.partial-<name>-<rand>` beside its
 //! destination and renamed on success, so a failure leaves nothing half-cloned; an existing one is
 //! fetched. Two requests for one destination are serialised, so the second finds the first's clone

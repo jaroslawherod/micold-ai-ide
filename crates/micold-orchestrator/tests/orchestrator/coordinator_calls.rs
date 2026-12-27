@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::access::worker_access::{AuthorAccess, ProjectAccess};
-use micold_core::coordination::coordinator::NewCoordinator;
+use micold_core::coordination::coordinator::{CoordinatorChoices, NewCoordinator, SessionPicks};
 use micold_core::coordination::placement::{Candidate, PlacedRepository};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitState, UnitWorkspace};
 use micold_core::fleet::record::TenantId;
@@ -15,9 +15,11 @@ use micold_core::fleet::store::{
     CoordinatorStore, MemoryCoordinatorStore, MemoryUnitStore, UnitStore,
 };
 use micold_core::platform::client_api::messages::{
-    BranchSource, ContentEntry, ErrorCode, Location, NewSessionKind, Project, Snapshot,
+    BranchSource, ContentEntry, CoordinatorChoicesWire, ErrorCode, Location, NewSessionKind,
+    Project, Snapshot,
 };
 use micold_core::platform::protocol::messages::{ClientMsg, CoordinatorCallError, OperationResult};
+use micold_core::sessions::structured::model::ModelChoice;
 use micold_core::workspaces::multi_repository::{Warning, WorkspacePlan};
 use micold_orchestrator::coordination::coordinator_calls::{
     apply_room, create_worktree, serve_tool, CallEnv, CallerRole, ProjectFacts, ProjectKey, ToolEnv,
@@ -50,6 +52,8 @@ struct Fake {
     lifecycle: Mutex<&'static str>,
     /// `provision_workspace` answers `Ack` instead of a provisioned session.
     ack_provision: Mutex<bool>,
+    /// What `end_session` refuses with.
+    end_refusal: Mutex<Option<ApiError>>,
 }
 
 impl Fake {
@@ -157,8 +161,19 @@ impl LinkDirectory for Fake {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.note(format!("end_session {daemon} {session}"));
-        let out = self.check("end_session");
+        let refused = self.end_refusal.lock().unwrap().clone();
+        let out = refused.map_or_else(|| self.check("end_session"), Err);
         async move { out }.boxed()
+    }
+
+    fn set_effort<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        effort: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.note(format!("set_effort {daemon} {session} {effort:?}"));
+        async { Ok(()) }.boxed()
     }
 
     fn set_model<'a>(
@@ -223,6 +238,8 @@ pub(crate) struct World {
     coordinator: CoordinatorId,
     /// The sessions the exit watch found lost (#2823).
     lost: Mutex<BTreeSet<String>>,
+    /// The workers' default model of Settings (#2992).
+    worker_model: ModelChoice,
     _tmp: tempfile::TempDir,
 }
 
@@ -279,6 +296,7 @@ impl World {
         Self {
             rt: Runtime::new().unwrap(),
             lost: Mutex::default(),
+            worker_model: ModelChoice::Default,
             dir,
             coordinators,
             units: MemoryUnitStore::default(),
@@ -381,6 +399,7 @@ impl World {
             harness: &harness,
             access: &access,
             warnings: Some(&self.warnings),
+            worker_model: self.worker_model.clone(),
             now: 1_000,
         };
         create_worktree(&env, caller, args)
@@ -622,6 +641,7 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
         first_prompt: "hi".to_owned(),
         worktrees: vec![("api".to_owned(), "/w/api".to_owned())],
         harness: "api".to_owned(),
+        picks: Default::default(),
     };
     let ClientMsg::WorkspaceProvision {
         req,
@@ -1063,6 +1083,24 @@ fn a_directory_failure_in_a_tool_reaches_the_coordinator_without_its_detail() {
     assert!(unit.is_some(), "a failed delete leaves the unit running");
 }
 
+/// #3000: a daemon that refuses to end a session gives `delete_worktree` the reason the web
+/// client's `end_session` is answered with, which is `ApiError::to_message`; the daemon's sentence,
+/// which can name a path, is not passed on, and nothing is removed.
+#[test]
+fn delete_worktree_refuses_an_end_with_the_reason_the_web_client_is_given() {
+    let w = World::new();
+    w.running_unit();
+    let refused = ApiError::refused("busy", "/srv/work is in use");
+    let web = serde_json::to_value(refused.to_message(1)).unwrap();
+    *w.dir.end_refusal.lock().unwrap() = Some(refused);
+    let agent = w.tool(&w.caller(), "delete_worktree", r#"{"ref":"shop / feat"}"#);
+    let agent = agent.unwrap_err();
+    assert_eq!(web["reason"], agent.code.as_str(), "{web}");
+    assert!(!agent.message.contains("/srv/work"), "{}", agent.message);
+    assert_eq!(w.dir.log(), ["end_session d1 s1"]);
+    assert!(w.units.live_unit(IDENTITY, "feat").unwrap().is_some());
+}
+
 /// #2823: a unit whose session is not there ended, or its machine does not answer now; never "no
 /// such unit" while it is listed.
 #[test]
@@ -1219,5 +1257,76 @@ fn deleting_a_workspace_unit_removes_each_of_its_worktrees() {
             "remove_worktree d1 p-web loc-w"
         ],
         "a source the directory no longer lists is skipped"
+    );
+}
+
+/// #2811 FR-004: per value, what the call names wins over the coordinator's worker default.
+#[test]
+fn a_worker_starts_on_the_default_for_what_its_call_does_not_name() {
+    let w = World::new();
+    let wire = CoordinatorChoicesWire {
+        worker_model: Some("sonnet".to_owned()),
+        worker_effort: Some("low".to_owned()),
+        ..Default::default()
+    };
+    let choices = CoordinatorChoices::parse(&wire).unwrap();
+    w.coordinators.set_choices(&w.coordinator, choices).unwrap();
+    w.create(
+        &w.caller(),
+        r#"{"project":"shop","branch":"feat","model":"opus"}"#,
+        vec![web(), api()],
+    )
+    .unwrap();
+    let asks = w.dir.asks.lock().unwrap();
+    let (model, effort) = asks[0].picks.to_stored();
+    assert_eq!(model.as_deref(), Some("opus"));
+    assert_eq!(effort.as_deref(), Some("low"));
+}
+
+/// #2992 FR-005: Settings' default is the last level before the CLI's own; a session that takes no
+/// model takes none, and the effort is never touched.
+#[test]
+fn default_models_are_what_neither_the_call_nor_the_coordinator_names() {
+    let on = |choices: CoordinatorChoicesWire, more: &str| {
+        let mut w = World::new();
+        w.worker_model = SessionPicks::stored(Some("haiku".to_owned()), None).model;
+        let choices = CoordinatorChoices::parse(&choices).unwrap();
+        w.coordinators.set_choices(&w.coordinator, choices).unwrap();
+        let args = format!(r#"{{"project":"shop","branch":"feat"{more}}}"#);
+        w.create(&w.caller(), &args, vec![web(), api()]).unwrap();
+        let asks = w.dir.asks.lock().unwrap();
+        let (model, effort) = asks[0].picks.to_stored();
+        format!(
+            "{} {}",
+            model.unwrap_or_default(),
+            effort.unwrap_or_default()
+        )
+    };
+    let own = |model: Option<&str>| CoordinatorChoicesWire {
+        worker_model: model.map(str::to_owned),
+        worker_effort: Some("low".to_owned()),
+        ..Default::default()
+    };
+    assert_eq!(on(own(None), ""), "haiku low");
+    assert_eq!(on(own(Some("sonnet")), ""), "sonnet low");
+    assert_eq!(on(own(None), r#","model":"opus""#), "opus low");
+    assert_eq!(on(own(None), r#","model":"default""#), " low");
+    assert_eq!(on(own(None), r#","structured":false"#), " ");
+}
+
+/// #2811 US2.2: an effort named for an existing worker's session is applied, not dropped.
+#[test]
+fn a_new_prompt_with_an_effort_reaches_the_units_session() {
+    let w = World::new();
+    w.running_unit();
+    w.tool(
+        &w.caller(),
+        "create_session",
+        r#"{"ref":"shop / feat","prompt":"next","effort":"high"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        w.dir.log(),
+        ["set_effort d1 s1 Some(\"high\")", "send_prompt d1 s1 next"]
     );
 }

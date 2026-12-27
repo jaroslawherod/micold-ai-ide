@@ -1,5 +1,9 @@
 # Installing the orchestrator in a Kubernetes cluster
 
+The chart needs **Kubernetes 1.30** or newer: a worker's pod waits at a scheduling gate until it matches the values of its
+project. Apply the CRDs before each install and upgrade
+([Install and upgrade](daemon-templates.md#install-and-upgrade)); Helm does not upgrade them.
+
 The Helm chart `deploy/helm/micold` runs the orchestrator in a cluster. This page covers the
 parts that handle secrets and daemon links; the chart's `README.md` lists every value.
 
@@ -85,8 +89,8 @@ enrollment reply carries no link address.
 The chart runs no fixed daemons. Each daemon is a pod the orchestrator provisions when you add it
 (see [Daemon templates](daemon-templates.md) and [Kubernetes daemons](kubernetes-daemons.md)): it
 has its own volume and dials `<release>-orchestrator-link` over mTLS. Provisioning needs
-`link.enabled`, `orchestrator.enroll.enabled` and `daemons.image` (a shell and git), or an `image`
-on every template. The values `daemons.mode`, `count`, `storage`, `enroll`, `demo`, `resources`,
+`link.enabled`, `orchestrator.enroll.enabled`, `state.mode: postgres`, `daemons.image` (a shell and
+git) or an `image` on every template, and, with the default `crd` backend, the CA Secret. The values `daemons.mode`, `count`, `storage`, `enroll`, `demo`, `resources`,
 `seedImage`, `startGateMode`, `startGateMaxLoad` and `envByIndex` are gone; an upgrade that still
 sets one fails the values check.
 
@@ -112,6 +116,24 @@ The room must be there per node: a worker needs one node with 4 CPU and 6 GiB fr
 the board says so; nothing fails. For a smaller cluster lower `daemonTemplates.default.roles.worker`, or
 `daemonTemplates.default.maxInstances` to the number of pods that fit. A worker that builds large projects may need more
 memory: raise the limit, not the number. A `ResourceQuota` of the sessions namespace must cover the same sum, and the volumes.
+
+**Limits of a project's own value.** A user can confirm more or less memory and CPU for the workers of one project
+([When a worker needs more](coordinators.md#when-a-worker-needs-more)). `workerLimits` says how far that may go, by default 1 to
+12 GiB and 0.5 to 8 CPU:
+
+```yaml
+workerLimits:
+  memory: {min: 1Gi, max: 12Gi}
+  cpu: {min: 500m, max: "8"}
+```
+
+A user can confirm a value above the largest one, after a warning; when you lower the limit later, that value is cut to it. A
+changed limit restarts no pod. Count the larger size in the table above, and in the `ResourceQuota`. A worker whose
+larger pod finds no room waits for it and is shown as such; its files stay on its volume.
+
+**While the listener is down** a worker's new pod is not scheduled: it stays `Pending` at its gate, since nobody can say
+that it has the project's values. Workers that run go on. The pods start by themselves when a listener is back;
+`listener.replicas: 2` keeps one there during a node's restart.
 
 The Kanban limits of a project ([Board](coordinators.md#board)) say how many tasks may run at once; keep them at or below the
 workers that fit.
@@ -203,10 +225,11 @@ default; use `v1` when your Gateway API release serves `TLSRoute` there.
 
 ## Restrict the network
 
-Set `networkPolicy.enabled=true` on a cluster whose CNI enforces NetworkPolicy (Calico, Cilium; kind's
-default does not). The orchestrator may then reach DNS, its database and TCP 443 outside the cluster,
+Set `networkPolicy.enabled=true` on a cluster whose CNI enforces NetworkPolicy (Calico, Cilium, and kind's own
+since kind 0.24). The orchestrator may then reach DNS, its database and TCP 443 outside the cluster,
 and nothing else; only the gateway namespace reaches the API and web, anyone reaches the link port,
-and only the monitoring namespace reaches the ops port. Name those namespaces and your cluster's real
+and only the monitoring namespace reaches the ops port. `networkPolicy.daemons.enabled=true` is a policy of its own, for
+the pods that agents work in ([below](#limit-coordinator-and-worker-pods)). Name those namespaces and your cluster's real
 pod and service ranges:
 
 ```yaml
@@ -219,11 +242,101 @@ networkPolicy:
   monitoring:
     namespaceSelector:
       matchLabels: {kubernetes.io/metadata.name: monitoring}
+  daemons:
+    enabled: true
 ```
 
 `clusterCIDRs` defaults to the three private ranges. If your cluster uses other ranges, set them:
 otherwise pods in those ranges stay reachable on port 443. With `database.existingSecret`, also set
 `networkPolicy.database` (`cidr` or `podSelector`), because the chart cannot read the Secret's URL.
+
+### Limit coordinator and worker pods
+
+An agent reads issues, web pages and code that other people wrote, and a text in them can try to make it act against you. With
+`networkPolicy.daemons.enabled=true` such an agent cannot get from its pod to your private network, the cluster or the cloud's
+metadata address. The setting is off until you choose it, and while it is off and the chart makes daemon pods (the
+provisioner is on), the notes after an install or upgrade warn. It does
+not need `networkPolicy.enabled`, and turning it on or off, or changing its exceptions, restarts no pod.
+
+It covers every daemon pod the orchestrator makes: coordinators, workers and daemons you add in the web client. All follow
+the same rules:
+
+| A daemon pod may connect to | On |
+|---|---|
+| the cluster's DNS (`networkPolicy.dns`) | port 53, UDP and TCP |
+| the orchestrator | its daemon link and enrollment ports only |
+| public IPv4 addresses | TCP port 443 |
+| what an exception names | the ports it names |
+
+Everything else is blocked, among it:
+
+- the private and shared ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` and `169.254.0.0/16`, on every
+  port. No setting takes one off this list. The ranges in `networkPolicy.clusterCIDRs` are blocked besides: if your cluster gives its
+  pods or services addresses that look public, name them there. So the database, other pods, the client API, machines in your
+  network and the cloud's metadata address are out of reach;
+- every other port of a public address: Git over SSH (use HTTPS), plain HTTP on port 80, HTTP/3 (UDP 443);
+- DNS servers outside the cluster;
+- IPv6, on every port;
+- connections from other pods **to** a daemon pod, those of another worker included.
+
+#### Name a service that they need
+
+A Git server or a package registry in your network needs an exception:
+
+```yaml
+networkPolicy:
+  daemons:
+    enabled: true
+    exceptions:
+      - podLabels: {app.kubernetes.io/name: gitea}   # pods in the cluster, by their own labels
+        namespace: tools                             # left out: the namespace of the daemon pods
+        ports: [3000]                                # TCP
+      - cidr: 192.168.1.20/32                        # an address, or a range of them; IPv6 works too
+        ports: [443, {port: 53, protocol: UDP}, {port: 8000, endPort: 8010}]
+```
+
+- For pods, give the port **the pods listen on**. It can differ from the port of the Service in front of them.
+- An entry that is not valid stops the install or upgrade with a message that names it, counted from 0:
+  `networkPolicy.daemons.exceptions[0]: …`.
+- An exception is for all daemon pods. A wide one is your choice: every address on every port is accepted.
+
+Two setups do not work without one:
+
+- **DNS on an address of the node** (NodeLocal DNSCache, often `169.254.20.10`): name that address with port 53, once as
+  `53` and once as `{port: 53, protocol: UDP}`.
+- **An orchestrator that daemon pods reach from outside the cluster**, at a private address or on a port other than 443: name that address
+  and port. A public name that leads to a private address counts as private.
+
+#### Check that it works
+
+A cluster whose network does not enforce NetworkPolicy accepts the policy and ignores it. So check it after you turned it on, and after a change to the
+cluster's network. This needs Helm 3.18 or newer; put your release and namespace in the place of the two `micold`:
+
+```sh
+out=$(helm test micold -n micold --timeout 1m 2>&1); rc=$?; printf '%s\n' "$out"; [ $rc = 0 ] || case $out in *"NOT RESTRICTED"": a daemon pod"*) ;; *) echo "THE TEST DID NOT WORK";; esac; (exit $rc)
+```
+
+It starts a few small pods in the namespace of the daemon pods, for up to three minutes, and removes them. It tries to connect to another pod
+on port 8080: an ordinary pod must get through, and a pod with the label of the daemon pods must not. No daemon is touched.
+
+| It ends with | It means |
+|---|---|
+| exit status 0 | daemon pods are restricted |
+| a line that starts with `NOT RESTRICTED: a daemon pod` | they are not: the policy is off or was deleted, the cluster's network does not enforce it, or an exception opens port 8080 of the pods |
+| a line that starts with `THE TEST DID NOT WORK` | nothing is known: a test pod did not start or did not finish, or the pod they connect to did not answer |
+
+The check does not try the blocked ranges on port 443.
+
+#### What it does not stop
+
+- **Public sites.** An agent can still send data to any public address on port 443, GitHub among them, and in DNS lookups.
+  The policy filters addresses, not names: it cannot allow one site and block another.
+- **The pod's node.** Kubernetes promises nothing about a pod and the node it runs on. In our tests, on Calico and on
+  kind's own network, a daemon pod cannot connect to its node, but a process on the node can connect to a port of the pod. Another
+  network may let the pod through to its node.
+- **Connections that are already open** when you turn the policy on. They can last until they close; new ones are refused.
+- **The first moments of a pod.** On some networks the policy reaches a new pod a little after it starts.
+- **Daemons outside the namespace of the daemon pods**: those you run yourself, in other pods or on other machines.
 
 ## Monitor it
 
@@ -253,6 +366,9 @@ sees is in [Orchestrator mode](orchestrator-mode.md#stopping-it-sigterm).
 ```bash
 helm upgrade <release> deploy/helm/micold -n <namespace> -f values.yaml --set image.tag=<version>
 ```
+
+A pinned `daemons.image` or template `image` has to be changed to the new version in the same
+upgrade, or the daemons keep the old one.
 
 The orchestrator is one replica with the `Recreate` strategy: Kubernetes stops the old pod before it
 starts the new one, so the web UI and the daemon links are down for the length of the restart (a

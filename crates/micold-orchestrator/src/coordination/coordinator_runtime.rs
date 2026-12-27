@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use micold_core::coordination::briefing::{ledger_mirror, Briefing};
-use micold_core::coordination::coordinator::CoordinatorRecord;
+use micold_core::coordination::coordinator::{CoordinatorRecord, SessionPicks};
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::{CoordinatorStore as _, UnitStore as _};
@@ -46,6 +46,8 @@ pub enum AreaAsk {
         first_prompt: String,
         /// Refuse `area_missing` instead of creating the area.
         require_existing_area: bool,
+        /// What the session starts on (#2811).
+        picks: SessionPicks,
     },
     /// Replace the area's `ledger.md`.
     Ledger {
@@ -70,6 +72,7 @@ impl AreaAsk {
                 name,
                 first_prompt,
                 require_existing_area,
+                picks,
             } => ClientMsg::CoordinatorSessionStart {
                 req,
                 coordinator,
@@ -77,6 +80,8 @@ impl AreaAsk {
                 provider: AiCli::ClaudeCode,
                 first_prompt,
                 require_existing_area,
+                model: picks.model,
+                effort: picks.effort,
             },
             Self::Ledger {
                 coordinator,
@@ -224,7 +229,7 @@ pub async fn start_in_area(
     briefing: Option<String>,
 ) -> Result<AreaSession, ApiError> {
     let coordinator = record.id.to_string();
-    let orders = blocking({
+    let (orders, defaults) = blocking({
         let (coordinator, daemon) = (coordinator.clone(), daemon.to_owned());
         move || {
             let store = &tokens.coordinator_runtime;
@@ -239,8 +244,9 @@ pub async fn start_in_area(
                     })
                     .map_err(internal)?;
             }
-            super::holds::briefed_orders(&tokens.queue_env(), &coordinator)
-                .map_err(|e| ApiError::new(ErrorCode::Internal, e.message))
+            let orders = super::holds::briefed_orders(&tokens.queue_env(), &coordinator)
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.message))?;
+            Ok((orders, tokens.default_models_for_start()))
         }
     })
     .await?;
@@ -255,6 +261,8 @@ pub async fn start_in_area(
                 name: record.name.clone(),
                 first_prompt: briefing.clone(),
                 require_existing_area,
+                // Its own model, else Settings' as it is now (#2992 FR-004).
+                picks: record.choices.own.clone().or_model(&defaults.coordinator),
             },
         )
         .await
@@ -494,6 +502,7 @@ pub async fn remove(
             units: &*tokens.units,
             now: tokens.now(),
         };
+        tokens.withdraw_lost(&coordinator, |_| false);
         if let Err(error) = super::messages::close_coordinator(&env, &coordinator) {
             tracing::warn!(error = %error.message, "coordinator removal: messages not closed");
         }
@@ -715,12 +724,12 @@ fn offline_refused(error: ApiError) -> ApiError {
     }
 }
 
-pub(super) fn internal(error: micold_core::fleet::store::StoreError) -> ApiError {
+pub(crate) fn internal(error: micold_core::fleet::store::StoreError) -> ApiError {
     ApiError::new(ErrorCode::Internal, error.to_string())
 }
 
 /// `work` on a blocking thread: the store blocks.
-pub(super) async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(work)

@@ -423,6 +423,115 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      /**
+       * The turn, from the session's input.
+       */
+      turn: number;
+      type: "stop_turn";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "stop_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The indexes of the pictures that stay.
+       */
+      keep: number[];
+      /**
+       * How many pictures it had when the edit began.
+       */
+      pictures: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      /**
+       * Its new text.
+       */
+      text: string;
+      type: "edit_queued";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "remove_queued";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "take_queued";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "release_queue";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The prompt's id, from `permission_requested`.
+       */
+      prompt: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "read_permission_input";
+    }
+  | {
+      /**
        * The answer.
        */
       choice: PermissionChoice;
@@ -826,10 +935,6 @@ export type ClientRequest1 =
        * See [`Settings::jira`].
        */
       jira?: boolean | null;
-      /**
-       * See [`Settings::notifications`].
-       */
-      notifications?: boolean | null;
       /**
        * See [`Settings::pull_requests`].
        */
@@ -1284,6 +1389,39 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The user's decision.
+       */
+      answer: ProposalAnswer;
+      /**
+       * A note to the coordinator, up to 2,000 characters.
+       */
+      note?: string | null;
+      /**
+       * The proposal's id.
+       */
+      proposal: string;
+      type: "answer_worker_proposal";
+    }
+  | {
+      /**
+       * The id of the last change that is shown already: the changes before it.
+       */
+      before?: string | null;
+      /**
+       * The project's registry identity.
+       */
+      project: string;
+      type: "worker_settings";
+    }
+  | {
+      /**
+       * The change's id.
+       */
+      change: string;
+      type: "revert_worker_change";
+    }
+  | {
+      /**
        * The question's request id.
        */
       request_id: string;
@@ -1324,6 +1462,11 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * What its session and its workers start on (#2811); absent, all "Default". Refused
+       * `invalid_choice` naming the field.
+       */
+      choices?: CoordinatorChoicesWire | null;
+      /**
        * The coordinator's name, unique per tenant; `implicit` is reserved.
        */
       name: string;
@@ -1347,6 +1490,28 @@ export type ClientRequest1 =
        */
       projects: string[];
       type: "set_coordinator_projects";
+    }
+  | {
+      /**
+       * The values.
+       */
+      choices: CoordinatorChoicesWire;
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "set_coordinator_choices";
+    }
+  | {
+      /**
+       * `default`, or one of the offered models.
+       */
+      model: string;
+      /**
+       * Whose default.
+       */
+      role: DefaultModelRole;
+      type: "set_default_model";
     }
   | {
       /**
@@ -1731,6 +1896,10 @@ export type QuestionStatus = "pending" | "answered" | "asker_gone" | "dismissed"
  */
 export type TaskDecision = "approve" | "request_changes" | "reject_close" | "reject_todo";
 /**
+ * A user's answer to a proposal (#2996 FR-010).
+ */
+export type ProposalAnswer = "confirm" | "decline";
+/**
  * Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
  */
 export type TrackerKind = "githubIssues" | "jira" | "none";
@@ -1742,6 +1911,10 @@ export type TrackerNotice = "githubIssuesTurnedOff";
  * Who decided a project's tracker (data-model.md).
  */
 export type TrackerOrigin = "default" | "migrated" | "user";
+/**
+ * Whose default model a `set_default_model` changes (#2992, FR-001).
+ */
+export type DefaultModelRole = "coordinator" | "worker";
 /**
  * The Conventional-Commits type vocabulary offered by the add-worktree form (FR-005a).
  *
@@ -2099,6 +2272,11 @@ export type ServerMessage1 =
        */
       entries: ContentEntry[];
       /**
+       * Its turn, hold and waiting messages (#3001); absent when the daemon holds none, which
+       * is an agent that is not running and nothing that waits.
+       */
+      input?: SessionInputView | null;
+      /**
        * The models the agent reported it accepts, when it has (#1737 FR-002); absent means
        * the client offers its fixed shortcuts.
        */
@@ -2121,8 +2299,34 @@ export type ServerMessage1 =
        * The session.
        */
       session: string;
+      /**
+       * This open's number, as its `session_input` pushes carry it: a client drops one of an
+       * earlier open (#3001 R2). `0`, from an orchestrator that sends none, is left out.
+       */
+      stream?: number;
       type: "transcript_opened";
     }
+  | {
+      /**
+       * The state.
+       */
+      input: SessionInputView;
+      /**
+       * The session.
+       */
+      session: string;
+      /**
+       * The `stream` of the open whose relay sent it.
+       */
+      stream: number;
+      type: "session_input";
+    }
+  | (TakenMessage & {
+      type: "queued_taken";
+    })
+  | (WholeInput & {
+      type: "permission_input";
+    })
   | {
       /**
        * The entries, oldest first.
@@ -2420,6 +2624,13 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The pair as stored.
+       */
+      default_models: DefaultModelsWire;
+      type: "default_models";
+    }
+  | {
+      /**
        * The coordinators.
        */
       coordinators: CoordinatorView[];
@@ -2499,6 +2710,31 @@ export type ServerMessage1 =
        */
       question: QuestionRow;
       type: "question";
+    }
+  | {
+      /**
+       * What came of it.
+       */
+      outcome: ProposalOutcome;
+      /**
+       * The proposal's question as stored now.
+       */
+      question: QuestionRow;
+      type: "worker_proposal_answered";
+    }
+  | {
+      /**
+       * How the project's workers run.
+       */
+      settings: WorkerSettingsView;
+      type: "worker_settings";
+    }
+  | {
+      /**
+       * What came of it.
+       */
+      outcome: RevertOutcome;
+      type: "worker_change_reverted";
     }
   | {
       /**
@@ -2832,6 +3068,24 @@ export type PrReview = "none" | "approved" | "changes_requested";
  */
 export type PrState = "open" | "merged" | "closed";
 /**
+ * What a record is evidence of.
+ */
+export type EvidenceKind =
+  | "out_of_memory"
+  | "error"
+  | "evicted"
+  | "no_room"
+  | "script_failed"
+  | "could_not_start"
+  | "unknown"
+  | "memory_use"
+  | "cpu_use";
+/**
+ * How far a proposal is. Only an open one takes an answer, a withdrawal or a replacement; all but
+ * `Open` and `Applying` are final.
+ */
+export type ProposalState = "open" | "applying" | "confirmed" | "declined" | "withdrawn" | "outdated" | "replaced";
+/**
  * Why an item is BLOCKED (FR-036). A mark, never a phase: the item keeps its phase and its slot.
  */
 export type BlockCause =
@@ -2844,7 +3098,8 @@ export type BlockCause =
   | "worker_stopped"
   | "workspace_lost"
   | "pr_closed"
-  | "unreachable";
+  | "unreachable"
+  | "waiting_for_room";
 /**
  * What was decided about an item in REVIEW/SHIP.
  */
@@ -3066,6 +3321,13 @@ export type Change1 =
     }
   | {
       /**
+       * The pair as stored.
+       */
+      default_models: DefaultModelsWire;
+      kind: "default_models";
+    }
+  | {
+      /**
        * Which.
        */
       entity: EntityRef;
@@ -3122,6 +3384,10 @@ export type Entity =
   | {
       type: "project_board";
       value: ProjectBoard;
+    }
+  | {
+      type: "worker_settings";
+      value: WorkerSettingsMark;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -3174,6 +3440,10 @@ export type EntityRef =
   | {
       id: string;
       type: "project_board";
+    }
+  | {
+      id: string;
+      type: "worker_settings";
     };
 /**
  * Why a resume cannot be served.
@@ -3187,6 +3457,31 @@ export type CommandKindName = "skill" | "custom" | "built_in" | "app";
  * Why a command needs the terminal, by identity: the client words it (FR-003).
  */
 export type TerminalReason = "config" | "mcp" | "agents" | "login" | "logout" | "cli";
+/**
+ * Where a session's turn stands.
+ */
+export type TurnView =
+  | {
+      phase: "not_running";
+    }
+  | {
+      phase: "idle";
+    }
+  | {
+      phase: "busy";
+      /**
+       * Whether a stop was asked for it.
+       */
+      stop: StopView;
+      /**
+       * The turn, as `stop_turn` names it.
+       */
+      turn: number;
+    };
+/**
+ * Where a stop of a turn stands.
+ */
+export type StopView = "none" | "asked" | "overdue";
 /**
  * What a [`PermissionPrompt`] asks.
  */
@@ -3301,6 +3596,82 @@ export type StartupRunOutcome = "ok" | "skipped" | "warned" | "failed";
  * See [`StartupRunReason::kind`].
  */
 export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "file_missing";
+/**
+ * What came of a user's answer to a proposal (#2996 FR-016).
+ */
+export type ProposalOutcome =
+  | {
+      outcome: "confirmed";
+    }
+  | {
+      outcome: "declined";
+    }
+  | {
+      /**
+       * How.
+       */
+      answer: ProposalState;
+      /**
+       * Who.
+       */
+      by: string;
+      outcome: "already_answered";
+    }
+  | {
+      /**
+       * The newer one's id.
+       */
+      by_proposal: string;
+      outcome: "replaced";
+    }
+  | {
+      outcome: "withdrawn";
+    }
+  | {
+      outcome: "outdated";
+      /**
+       * What is different now.
+       */
+      why: string;
+    }
+  | {
+      outcome: "not_written";
+      /**
+       * Why not.
+       */
+      why: string;
+    }
+  | {
+      outcome: "settling";
+    };
+/**
+ * How the project's value stands to what is allowed.
+ */
+export type Mark = "cut_to_limit" | "above_limit" | "not_in_effect";
+/**
+ * Where the value in force comes from.
+ */
+export type Source = "template" | "default" | "chosen_at_start" | "project" | "cluster";
+/**
+ * What came of a user's revert of a change (#2996 FR-032).
+ */
+export type RevertOutcome =
+  | {
+      outcome: "reverted";
+    }
+  | {
+      outcome: "not_in_force";
+    }
+  | {
+      outcome: "not_written";
+      /**
+       * Why not.
+       */
+      why: string;
+    }
+  | {
+      outcome: "settling";
+    };
 /**
  * Where a project's setup run is (#2061 M6a2).
  */
@@ -3761,6 +4132,28 @@ export interface GithubIssuesLink {
 export interface GithubRepo {
   name: string;
   owner: string;
+}
+/**
+ * The model and effort a coordinator's own session starts on, and the default of its workers
+ * (#2811). Absent or `null` is "Default".
+ */
+export interface CoordinatorChoicesWire {
+  /**
+   * Its own effort level.
+   */
+  effort?: string | null;
+  /**
+   * Its own model, one of the session pickers' names.
+   */
+  model?: string | null;
+  /**
+   * The effort level of a worker whose start names none.
+   */
+  worker_effort?: string | null;
+  /**
+   * The model of a worker whose start names none.
+   */
+  worker_model?: string | null;
 }
 /**
  * One mapping entry: an issue label and the worktree type it selects. Stored as
@@ -4400,6 +4793,10 @@ export interface Session {
    */
   reachable: boolean;
   /**
+   * The model its CLI last reported (#2811); absent before it has. `model` stays the choice.
+   */
+  reported_model?: string | null;
+  /**
    * Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not
    * installed, its folder gone, the spawn refused. Without it a failed start showed only
    * "Error" (#2205).
@@ -4441,6 +4838,11 @@ export interface ContentEntry {
    * started, a background one included, ended with it (#2198 FR-010).
    */
   cli_exited?: boolean;
+  /**
+   * The turn ended because it was stopped (#3001 FR-004): `text` is empty, the client says so
+   * in its user's language. Only with `turn_end`.
+   */
+  interrupted?: boolean;
   /**
    * A tool result the agent marked as an error, such as a refused call: the client ends the
    * call's subagent run as failed (#2232 FR-002).
@@ -4521,13 +4923,17 @@ export interface Snapshot {
    */
   children?: ChildRow[];
   /**
-   * Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
+   * Coordinators but `implicit` and the removed ones, by name (#2778, FR-001); never a daemon.
    */
   coordinators?: CoordinatorView[];
   /**
    * Daemons.
    */
   daemons: Daemon[];
+  /**
+   * The default models of Settings (#2992, FR-012, FR-013); absent until they were read once.
+   */
+  default_models?: DefaultModelsWire | null;
   /**
    * The feed's epoch.
    */
@@ -4572,6 +4978,10 @@ export interface Snapshot {
    * The coordinators' queued tasks, each queue in position order (#2778 M5, FR-064).
    */
   tasks?: TaskRow[];
+  /**
+   * The projects whose workers' settings were changed or looked at (#2996).
+   */
+  worker_settings?: WorkerSettingsMark[];
 }
 /**
  * A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
@@ -4670,6 +5080,10 @@ export interface ChildPr {
  */
 export interface CoordinatorView {
   /**
+   * What its session and its workers start on (#2811).
+   */
+  choices?: CoordinatorChoicesWire;
+  /**
    * Its id.
    */
   id: string;
@@ -4708,6 +5122,19 @@ export interface CoordinatorRuntime {
    * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
    */
   state: string;
+}
+/**
+ * The two default models of Settings (#2992): a model's name, or `null` for "Default".
+ */
+export interface DefaultModelsWire {
+  /**
+   * The coordinators'.
+   */
+  coordinator?: string | null;
+  /**
+   * The workers'.
+   */
+  worker?: string | null;
 }
 /**
  * A place sessions run in: the project root or a worktree.
@@ -5023,6 +5450,11 @@ export interface QuestionRow {
    */
   options: string[];
   /**
+   * What a coordinator proposes to change, when that is the question (#2996):
+   * `answer_worker_proposal` answers it.
+   */
+  proposal?: WorkerProposal | null;
+  /**
    * The question's request id.
    */
   request_id: string;
@@ -5051,6 +5483,125 @@ export interface Answerer {
    * The user's name; absent for the coordinator.
    */
   name?: string | null;
+}
+/**
+ * A coordinator's proposal to change one setting of a project's workers (#2996 FR-009).
+ */
+export interface WorkerProposal {
+  /**
+   * The administrator's largest limit, when the new value is above it.
+   */
+  above_limit?: string | null;
+  /**
+   * Whom it reaches; nobody once it is not open.
+   */
+  affects: ProposalAffects;
+  /**
+   * The coordinator that made it.
+   */
+  coordinator: string;
+  /**
+   * Unix seconds.
+   */
+  created_at: number;
+  /**
+   * The measurements it rests on, as they were then.
+   */
+  evidence: Cited[];
+  /**
+   * Its id, which is its question's request id.
+   */
+  id: string;
+  /**
+   * The new value; absent to go back to the default.
+   */
+  new_value?: string | null;
+  /**
+   * The user's note; of an outdated one, why it is.
+   */
+  note?: string | null;
+  /**
+   * The value in force when it was made; absent for the default of the CLI.
+   */
+  old_value?: string | null;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Why, in the coordinator's words: plain text.
+   */
+  reason: string;
+  /**
+   * The new value of the open proposal whose place it took; `default` when that removed one.
+   */
+  replaces_value?: string | null;
+  /**
+   * `memory`, `cpu`, `model` or `effort`.
+   */
+  setting: string;
+  /**
+   * How far it is.
+   */
+  state: ProposalState;
+  /**
+   * No measurement supports it: the coordinator says that a user asked for it.
+   */
+  user_asked: boolean;
+}
+/**
+ * The workers that a proposed change reaches (#2996 FR-009).
+ */
+export interface ProposalAffects {
+  /**
+   * How many of them ran out of memory and are started again for it.
+   */
+  restarts: number;
+  /**
+   * The workers of the project now: each has the new value from its next pod on.
+   */
+  workers: number;
+}
+/**
+ * A record of evidence as a proposal keeps it: a copy, which outlives the record.
+ */
+export interface Cited {
+  /**
+   * How often it was seen.
+   */
+  count: number;
+  /**
+   * The exit code, when there is one.
+   */
+  exit_code?: number | null;
+  /**
+   * When it was seen first, in Unix seconds.
+   */
+  first_at: number;
+  /**
+   * The record's id.
+   */
+  id: string;
+  /**
+   * What it is evidence of.
+   */
+  kind: EvidenceKind;
+  /**
+   * When it was seen last, in Unix seconds.
+   */
+  last_at: number;
+  /**
+   * What was measured last.
+   */
+  measured: string;
+  /**
+   * The queue task of the worker, when there was one.
+   */
+  task?: string | null;
+  /**
+   * The limit that the worker had; empty when nobody said.
+   */
+  value_in_force: string;
 }
 /**
  * A coordinator's task as the client sees it (#2778 M5, FR-064; #2814): an item of its project's
@@ -5382,6 +5933,20 @@ export interface AccessRefusal {
   project: string;
 }
 /**
+ * That how a project's workers run is not what it was (#2996): a window that shows it asks for
+ * `worker_settings` again. Keyed by `project`.
+ */
+export interface WorkerSettingsMark {
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Another one for other values, limits or changes; it says nothing else.
+   */
+  revision: string;
+}
+/**
  * One command of a session's own list, as the web menu gets it (FR-003).
  */
 export interface SessionCommand {
@@ -5409,6 +5974,53 @@ export interface SessionCommand {
    * Why it needs the terminal; absent for a command that can be sent.
    */
   terminal_only?: TerminalReason | null;
+}
+/**
+ * What a structured session's windows show of its input.
+ */
+export interface SessionInputView {
+  /**
+   * The daemon holds the queue: none of it is sent until it is released.
+   */
+  hold: boolean;
+  /**
+   * The messages that wait, in delivery order.
+   */
+  queue: QueuedView[];
+  /**
+   * The turn in progress, if any.
+   */
+  turn: TurnView;
+}
+/**
+ * One message that waits.
+ */
+export interface QueuedView {
+  /**
+   * The entry, as the queue requests name it.
+   */
+  id: number;
+  /**
+   * Its pictures, in order, without their bytes.
+   */
+  pictures: QueuedPicture[];
+  /**
+   * Its whole text.
+   */
+  text: string;
+}
+/**
+ * A picture of a message that waits.
+ */
+export interface QueuedPicture {
+  /**
+   * Its file name.
+   */
+  name: string;
+  /**
+   * Its size in bytes.
+   */
+  size: number;
 }
 /**
  * One model the agent reported it accepts. No effort support: the effort chip has its own.
@@ -5493,6 +6105,28 @@ export interface PromptOption {
    * The label, sent back as the answer.
    */
   label: string;
+}
+/**
+ * A waiting message taken back into the prompt: its text and pictures, no longer in the queue.
+ */
+export interface TakenMessage {
+  /**
+   * Its pictures, in order, as `send_prompt` takes them.
+   */
+  images: PromptImage[];
+  /**
+   * Its whole text.
+   */
+  text: string;
+}
+/**
+ * The whole input of a permission request that waits, its JSON as text.
+ */
+export interface WholeInput {
+  /**
+   * The input.
+   */
+  text: string;
 }
 /**
  * One branch a worktree can be created on (#2061 M4a).
@@ -5860,10 +6494,6 @@ export interface Settings {
    */
   jira: boolean;
   /**
-   * A session that needs attention raises a notification (`desktop_notifications`).
-   */
-  notifications: boolean;
-  /**
    * Pull request status is read and shown (`pr_status_enabled`).
    */
   pull_requests: boolean;
@@ -5982,6 +6612,10 @@ export interface StartupRunReason {
  */
 export interface CoordinatorRow {
   /**
+   * What its session and its workers start on (#2811).
+   */
+  choices?: CoordinatorChoicesWire;
+  /**
    * Its id.
    */
   id: string;
@@ -6049,6 +6683,128 @@ export interface TaskName {
    * Its title.
    */
   title: string;
+}
+/**
+ * How the workers of a project run, and how that came about (#2996 FR-031).
+ */
+export interface WorkerSettingsView {
+  /**
+   * The changes, the newest first: at most [`WORKER_CHANGES_PAGE`].
+   */
+  changes: WorkerChangeRow[];
+  /**
+   * There are older ones: ask with the last one's id as `before`.
+   */
+  more_changes: boolean;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * The open proposals, the oldest first.
+   */
+  proposals: WorkerProposal[];
+  /**
+   * What its next worker gets: memory, cpu, model, effort.
+   */
+  settings: WorkerSettingRow[];
+}
+/**
+ * A change of how a project's workers run, which a user confirmed or made by a revert (#2996
+ * FR-031).
+ */
+export interface WorkerChangeRow {
+  /**
+   * Unix seconds.
+   */
+  at: number;
+  /**
+   * The user who confirmed or reverted.
+   */
+  by: string;
+  /**
+   * The coordinator that proposed it; absent for a revert.
+   */
+  coordinator?: string | null;
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its value is still in force: `revert_worker_change` takes it.
+   */
+  in_force: boolean;
+  /**
+   * The limit that `new_value` was confirmed above.
+   */
+  new_above_limit?: string | null;
+  /**
+   * The project's value after it; absent when it removed the value.
+   */
+  new_value?: string | null;
+  /**
+   * The limit that `old_value` was confirmed above.
+   */
+  old_above_limit?: string | null;
+  /**
+   * The project's value before it; absent when it had none.
+   */
+  old_value?: string | null;
+  /**
+   * Why, in the coordinator's words: plain text. Of a revert, what it took back.
+   */
+  reason: string;
+  /**
+   * The change that this one took back.
+   */
+  reverts?: string | null;
+  /**
+   * `memory`, `cpu`, `model` or `effort`.
+   */
+  setting: string;
+}
+/**
+ * One setting of a project's workers as the client shows it (#2996 FR-031).
+ */
+export interface WorkerSettingRow {
+  /**
+   * The administrator's limits, of a size.
+   */
+  allowed?: SizeRange | null;
+  /**
+   * Why the project's value is not in effect.
+   */
+  because?: string | null;
+  /**
+   * How the project's value stands to the administrator's limits.
+   */
+  mark?: Mark | null;
+  /**
+   * `memory`, `cpu`, `model` or `effort`.
+   */
+  setting: string;
+  /**
+   * Where it comes from; `cluster` when it was changed there. Absent when that is not known.
+   */
+  source?: Source | null;
+  /**
+   * The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot
+   * be read now; `unavailable`: this installation makes no pods for workers.
+   */
+  value: string;
+}
+/**
+ * The smallest and the largest size a project may give its workers.
+ */
+export interface SizeRange {
+  /**
+   * The largest, a Kubernetes quantity.
+   */
+  max: string;
+  /**
+   * The smallest, a Kubernetes quantity.
+   */
+  min: string;
 }
 /**
  * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon

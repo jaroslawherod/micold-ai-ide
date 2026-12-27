@@ -154,10 +154,10 @@ async fn an_unrelated_save_keeps_the_jira_fields() {
         None,
     )
     .await;
-    set(&mut client, 2, None, None, None, Some(4321)).await;
+    set(&mut client, 2, None, None, None, Some(false)).await;
 
     let settings = stored(store.path());
-    assert_eq!(settings.scrollback_lines, 4321);
+    assert!(!settings.save_terminal_history);
     assert!(settings.jira_enabled);
     assert_eq!(settings.jira_connections["/work/a"], connection("ABC"));
 }

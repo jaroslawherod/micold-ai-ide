@@ -33,3 +33,12 @@ export function browserStorage(): KeyValueStorage | undefined {
     return undefined;
   }
 }
+
+/** This window's `sessionStorage`, kept over a reload; undefined where there is none or reaching it throws. */
+export function windowStorage(): KeyValueStorage | undefined {
+  try {
+    return typeof window !== "undefined" ? window.sessionStorage : undefined;
+  } catch {
+    return undefined;
+  }
+}

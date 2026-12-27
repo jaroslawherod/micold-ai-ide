@@ -4,10 +4,13 @@
 // Enter in the search box is Next, "+ New worktree…" starts the new-worktree flow. The dialog owns the pick
 // and the Next button; the list logic is `pickerModel`.
 import React, { useMemo, useState } from "react";
-import { ScrollView, View } from "react-native";
-import { Button, Dialog, Searchbar, Text, useTheme } from "react-native-paper";
+import { View } from "react-native";
 import type { Daemon, LocationId } from "@micold/protocol";
 import { PickerRow } from "./PickerRow";
+import { AppButton } from "../../ui/AppButton";
+import { AppDialogScroll } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
+import { AppTextField } from "../../ui/AppTextField";
 import type { Translator } from "../../i18n/translator";
 import { spacing } from "../../theme/tokens.generated";
 import { locationTitle } from "../workspaces/worktreeLabel";
@@ -38,14 +41,13 @@ export interface NewSessionPickerProps {
 type KeyEvent = { nativeEvent: { key: string }; preventDefault?: () => void };
 
 function Heading({ children, hint }: { children: string; hint?: string }) {
-  const theme = useTheme();
   return (
     <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm, paddingTop: spacing.sm, paddingHorizontal: spacing.md }}>
-      <Text variant="labelLarge">{children}</Text>
+      <AppText role="label">{children}</AppText>
       {hint !== undefined ? (
-        <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+        <AppText role="caption" tone="muted">
           {hint}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );
@@ -81,45 +83,39 @@ export function NewSessionPicker({ t, choices, daemons, picked, preferred, open,
   const newWorktreeLabel = t("session.new.newWorktree", { project: newWorktreeProject ?? "" });
   return (
     <>
-      <Dialog.Content>
-        {note ? <Text variant="bodyMedium">{note}</Text> : null}
-        {model.empty !== "none" ? (
-          <Searchbar
-            testID="new-session-location-search"
-            placeholder={t("session.new.search")}
-            accessibilityLabel={t("session.new.search")}
-            value={query}
-            onChangeText={setQuery}
-            onSubmitEditing={onSubmit}
-            onKeyPress={onKeyPress}
-            style={{ marginVertical: spacing.xs }}
-          />
-        ) : null}
-        {model.empty === "no-match" ? <Text variant="bodyMedium">{t("session.new.noMatch")}</Text> : null}
-      </Dialog.Content>
-      <Dialog.ScrollArea style={{ maxHeight: 320 }}>
-        <ScrollView>
-          <View role="radiogroup" accessibilityRole="radiogroup" testID="new-session-picker">
-            {model.recent ? (
-              <>
-                <Heading>{t("session.new.recent")}</Heading>
-                {row(model.recent, true)}
-              </>
-            ) : null}
-            {model.groups.map((g) => (
-              <View key={g.project.id}>
-                <Heading hint={g.daemonName}>{g.project.name}</Heading>
-                {g.rows.map((e) => row(e))}
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      </Dialog.ScrollArea>
+      {note ? <AppText>{note}</AppText> : null}
+      {model.empty !== "none" ? (
+        <AppTextField
+          testID="new-session-location-search"
+          label={t("session.new.search")}
+          placeholder={t("session.new.search")}
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={onSubmit}
+          onKeyPress={onKeyPress}
+          trailing={query ? { icon: "close", label: t("sidebar.filterClear"), onPress: () => setQuery("") } : undefined}
+        />
+      ) : null}
+      {model.empty === "no-match" ? <AppText>{t("session.new.noMatch")}</AppText> : null}
+      <AppDialogScroll maxHeight={320}>
+        <View role="radiogroup" accessibilityRole="radiogroup" testID="new-session-picker">
+          {model.recent ? (
+            <>
+              <Heading>{t("session.new.recent")}</Heading>
+              {row(model.recent, true)}
+            </>
+          ) : null}
+          {model.groups.map((g) => (
+            <View key={g.project.id}>
+              <Heading hint={g.daemonName}>{g.project.name}</Heading>
+              {g.rows.map((e) => row(e))}
+            </View>
+          ))}
+        </View>
+      </AppDialogScroll>
       {onNewWorktree ? (
-        <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>
-          <Button testID="new-session-new-worktree" mode="text" onPress={onNewWorktree} accessibilityLabel={newWorktreeLabel} style={{ alignSelf: "flex-start" }}>
-            {newWorktreeLabel}
-          </Button>
+        <View style={{ alignItems: "flex-start" }}>
+          <AppButton testID="new-session-new-worktree" label={newWorktreeLabel} onPress={onNewWorktree} />
         </View>
       ) : null}
     </>

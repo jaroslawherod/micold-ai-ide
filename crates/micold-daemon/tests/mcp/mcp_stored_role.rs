@@ -8,7 +8,6 @@
 use crate::mcp_depth_limit::{at, placed, set_max_depth, Fixture, DEFAULT, IN_A};
 use crate::mcp_support::*;
 
-use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::sessions::session::{AiCli, TerminalMode};
 use micold_core::workspaces::depth::{Depth, Role, Standing};
 use micold_core::workspaces::worktree::CreateMode;
@@ -226,9 +225,6 @@ async fn neighbourhood_reports_the_role_and_depth_as_stored() {
         vec![(project.path().to_path_buf(), true, vec![caller])],
         store.path(),
     );
-    state
-        .set_cross_session_access(CrossSessionAccess::Auto)
-        .unwrap();
     let addr = serve_tool_server(&state, store.path().join("mcp")).await;
     let out: Value = call_ok(
         addr,
@@ -262,9 +258,6 @@ async fn a_stored_coordinator_appears_in_a_session_row_as_a_coordinator() {
         vec![(project.path().to_path_buf(), true, vec![caller, lead])],
         store.path(),
     );
-    state
-        .set_cross_session_access(CrossSessionAccess::Auto)
-        .unwrap();
     let addr = serve_tool_server(&state, store.path().join("mcp")).await;
     let out: Value = call_ok(
         addr,

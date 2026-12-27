@@ -5,7 +5,7 @@
 #
 # Prints, on stdout:
 #   {rust:{crates,run_lint,run_mutants}, client:{jest,e2e}, shell, kube,
-#    e2e:{full,images,kube,breakage,prod,policy,compose,local,sandbox,browsers}, docs_only, reason, full}
+#    e2e:{full,images,kube,breakage,prod,policy,compose,local,browsers}, docs_only, reason, full}
 # and the reason for every decision on stderr. ci.yml's `classify` job runs it and exposes the JSON as
 # its `plan` output; the jobs read it through scripts/ci/ci-plan-select.sh.
 #
@@ -47,7 +47,7 @@
 #   kube         the existing micold-kube attribute.
 #   e2e          #2826: which e2e jobs the change needs. `full` (every target, all three browsers) for a push, the nightly, a
 #                dispatch, `CI_PLAN_E2E_FULL` (the `run-e2e` label) and every doubt; else the targets scripts/ci/ci-e2e-map.txt
-#                names for the changed paths (kube-e2e shards, prod, policy, compose, local, sandbox) and chromium alone.
+#                names for the changed paths (kube-e2e shards, prod, policy, compose, local) and chromium alone.
 #                A changed twin of a full-set check (scripts/ci/ci-kind-checks.txt) also selects the check's full-set shard (#2943).
 #                `breakage` (#2852) is no job: the `core` shard also runs the seeded chart breakages.
 #   full         forced, an event that is neither a pull request nor a push, a .github/workflows or .github/actions
@@ -65,8 +65,8 @@ crates_json='["*"]'
 # and a dispatch run. `full` alone selects every leg, so an unreadable file still leaves nothing out.
 KUBE_SHARDS="$(jq -r '."kube-e2e"[].shard' "$here/ci-kube-shards.json" 2>/dev/null | tr '\n' ' ')"
 kube_all="$(jq -c '[."kube-e2e"[].shard]' "$here/ci-kube-shards.json" 2>/dev/null)" || kube_all=""
-E2E_ALL='{"full":true,"images":true,"kube":'"${kube_all:-[]}"',"breakage":true,"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}'
-E2E_NONE='{"full":false,"images":false,"kube":[],"breakage":false,"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}'
+E2E_ALL='{"full":true,"images":true,"kube":'"${kube_all:-[]}"',"breakage":true,"prod":true,"policy":true,"compose":true,"local":true,"browsers":["chromium","firefox","webkit"]}'
+E2E_NONE='{"full":false,"images":false,"kube":[],"breakage":false,"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}'
 suites_json='[]'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -138,7 +138,7 @@ is() { [ "${attrs["$1|$2"]:-}" = "set" ]; }
 # Booleans the existing classifier already owns.
 cls="$("$here/classify-change.sh" "$base" "$head" 2>/dev/null)" || full_plan "classify-change.sh failed"
 cval() { printf '%s\n' "$cls" | sed -n "s/^$1=//p" | head -n1; }
-for k in docs_only daemon_runtime kube_paths; do
+for k in docs_only kube_paths; do
   case "$(cval "$k")" in true | false) ;; *) full_plan "classify-change.sh gave no $k" ;; esac
 done
 
@@ -365,15 +365,15 @@ else
   [ -z "${e2e_target[breakage]:-}" ] || e2e_target[core]=1
   # A target no job has (a shard renamed or never added) would select nothing: a doubt, so everything (#2845).
   for t in "${!e2e_target[@]}"; do
-    case " $KUBE_SHARDS breakage prod policy compose local sandbox " in *" $t "*) ;; *) full_plan "unknown e2e target in ci-e2e-map.txt: $t" ;; esac
+    case " $KUBE_SHARDS breakage prod policy compose local " in *" $t "*) ;; *) full_plan "unknown e2e target in ci-e2e-map.txt: $t" ;; esac
   done
   kube_json="$(for t in $KUBE_SHARDS; do if [ -n "${e2e_target[$t]:-}" ]; then echo "$t"; fi; done | jq -R . | jq -sc .)" || fail "cannot list the kube shards"
   flag() { if [ -n "${e2e_target[$1]:-}" ]; then echo true; else echo false; fi; }
   e2e_plan="$(jq -nc --argjson kube "$kube_json" --argjson breakage "$(flag breakage)" --argjson prod "$(flag prod)" --argjson policy "$(flag policy)" \
-    --argjson compose "$(flag compose)" --argjson local "$(flag local)" --argjson sandbox "$(flag sandbox)" '{
+    --argjson compose "$(flag compose)" --argjson local "$(flag local)" '{
       full: false,
       images: (($kube | length > 0) or $prod or $policy or $compose or $local),
-      kube: $kube, breakage: $breakage, prod: $prod, policy: $policy, compose: $compose, local: $local, sandbox: $sandbox,
+      kube: $kube, breakage: $breakage, prod: $prod, policy: $policy, compose: $compose, local: $local,
       browsers: ["chromium"]}')" || fail "cannot assemble the e2e plan"
 fi
 
@@ -384,7 +384,7 @@ reason="${reason%; }"
 plan_json="$(jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson jest "$jest_json" \
   --argjson e2e_specs "$e2e_json" --argjson shell "$shell_json" --arg reason "$reason" \
   --argjson rust_src "$rust_src" --argjson e2e "$e2e_plan" \
-  --argjson kube "$(cval kube_paths)" --argjson runtime "$(cval daemon_runtime)" '{
+  --argjson kube "$(cval kube_paths)" '{
     rust: {crates: $crates, run_lint: ($n > 0), run_mutants: $rust_src},
     client: {jest: $jest, e2e: $e2e_specs},
     shell: $shell, kube: $kube, e2e: $e2e, docs_only: false, reason: $reason, full: false}')" || fail "cannot assemble the plan"

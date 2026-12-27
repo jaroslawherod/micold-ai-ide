@@ -77,14 +77,17 @@ impl Fixture {
         JsonFileStore::at(self.store.path().join("projects.json"))
     }
 
-    /// A service over the store directory. Called twice, the second is the first restarted.
+    /// A service over the store directory. Called twice, the second is the first restarted. The
+    /// project's worktrees are listed already.
     fn service(&self) -> Arc<DaemonState> {
-        Arc::new(DaemonState::new(Catalog::load(
+        let state = Arc::new(DaemonState::new(Catalog::load(
             Box::new(self.files()),
             Box::new(JsonFileSettingsStore::at(
                 self.store.path().join("settings.json"),
             )),
-        )))
+        )));
+        state.refresh_worktrees(&self.project());
+        state
     }
 
     /// What the review file holds now.
@@ -122,35 +125,42 @@ fn pushed(msg: &DaemonMsg) -> Option<Pushed> {
     }
 }
 
-/// Attach to `project` and return the `ReviewChanged` pushes that arrive with it.
-async fn attach(client: &mut Client, project: &Path) -> Vec<Pushed> {
-    client
-        .send(Frame::Control(ClientMsg::Attach {
-            project: project.to_path_buf(),
-            force: true,
-        }))
-        .await
-        .unwrap();
+/// The review entries of `project` that hold anything, read as the web client's page does.
+async fn entries(client: &mut Client, project: &Path) -> Vec<Pushed> {
+    let mut dirs = vec![String::new()];
+    if let Ok(found) = std::fs::read_dir(project.join(".claude/worktrees")) {
+        dirs.extend(found.map(|d| d.unwrap().file_name().into_string().unwrap()));
+    }
     let mut seen = Vec::new();
-    let attached = async {
-        loop {
-            if let Frame::Control(msg) = client.next().await.expect("stream open").unwrap() {
-                if let Some(p) = pushed(&msg) {
-                    seen.push(p);
-                }
-                if matches!(msg, DaemonMsg::CatalogChanged { .. }) {
-                    return;
-                }
+    for (i, worktree_dir) in dirs.into_iter().enumerate() {
+        let req = 0x7ead_0000 + i as u64;
+        client
+            .send(Frame::Control(ClientMsg::ReviewRead {
+                req,
+                project: project.to_path_buf(),
+                worktree_dir: worktree_dir.clone(),
+            }))
+            .await
+            .unwrap();
+        if let DaemonMsg::OperationOk {
+            result:
+                OperationResult::Review {
+                    comments,
+                    sending,
+                    marks,
+                },
+            ..
+        } = conn::answer(client, req).await
+        {
+            if !comments.is_empty() || !marks.is_empty() {
+                seen.push(Pushed {
+                    project: project.to_path_buf(),
+                    worktree_dir,
+                    comments,
+                    sending,
+                    marks,
+                });
             }
-        }
-    };
-    tokio::time::timeout(BOUND, attached)
-        .await
-        .expect("attach completes with its catalog");
-    // Anything still in flight right after.
-    while let Ok(Some(Ok(Frame::Control(msg)))) = tokio::time::timeout(QUIET, client.next()).await {
-        if let Some(p) = pushed(&msg) {
-            seen.push(p);
         }
     }
     seen
@@ -274,7 +284,6 @@ async fn w1_an_invalid_add_is_invalid_input_and_nothing_is_stored() {
     let f = Fixture::new();
     let state = f.service();
     let mut client = connect(&state).await;
-    attach(&mut client, &f.project()).await;
 
     let refused = [
         (
@@ -310,7 +319,6 @@ async fn w2_an_entry_that_is_not_in_the_catalog_is_not_found_and_nothing_is_stor
     let f = Fixture::new();
     let state = f.service();
     let mut client = connect(&state).await;
-    attach(&mut client, &f.project()).await;
 
     let op = || add("a.rs", Side::New, 1, 1, &["x"], "t");
     let (result, _) = edit(&mut client, 1, &f.project(), "nope", op()).await;
@@ -334,7 +342,6 @@ async fn w3_set_text_and_delete_reach_only_their_own_entrys_comments() {
     let f = Fixture::new();
     let state = f.service();
     let mut client = connect(&state).await;
-    attach(&mut client, &f.project()).await;
     let comment = add_one(&mut client, 1, &f.project(), "keep me").await;
 
     let cases = [
@@ -387,7 +394,6 @@ async fn w5_each_edit_is_on_disk_before_its_answer_and_reaches_every_window() {
     let f = Fixture::new();
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     let mut b = connect(&state).await;
 
     let comment = add_one(&mut a, 1, &f.project(), "  Why clone here?  ").await;
@@ -459,7 +465,7 @@ async fn w5_each_edit_is_on_disk_before_its_answer_and_reaches_every_window() {
 }
 
 #[tokio::test]
-async fn us4_s4_comments_and_their_states_are_back_after_a_restart_and_pushed_on_attach() {
+async fn us4_s4_comments_and_their_states_are_back_after_a_restart() {
     let f = Fixture::new();
     // A sent comment from an earlier run, as the file holds it.
     let sent = ReviewComment {
@@ -477,12 +483,12 @@ async fn us4_s4_comments_and_their_states_are_back_after_a_restart_and_pushed_on
 
     let first = f.service();
     let mut client = connect(&first).await;
-    let on_attach = attach(&mut client, &f.project()).await;
+    let stored = entries(&mut client, &f.project()).await;
     assert!(
-        on_attach
+        stored
             .iter()
             .any(|p| p.worktree_dir.is_empty() && p.comments == vec![sent.clone()]),
-        "attach pushes the stored comments of each entry: {on_attach:?}"
+        "the service returns the stored comments of each entry: {stored:?}"
     );
     let pending = add_one(&mut client, 1, &f.project(), "Pending one").await;
     drop(client);
@@ -490,9 +496,9 @@ async fn us4_s4_comments_and_their_states_are_back_after_a_restart_and_pushed_on
 
     let restarted = f.service();
     let mut client = connect(&restarted).await;
-    let mut on_attach = attach(&mut client, &f.project()).await;
-    on_attach.sort_by(|x, y| x.worktree_dir.cmp(&y.worktree_dir));
-    let entries: Vec<(String, Vec<ReviewComment>)> = on_attach
+    let mut stored = entries(&mut client, &f.project()).await;
+    stored.sort_by(|x, y| x.worktree_dir.cmp(&y.worktree_dir));
+    let entries: Vec<(String, Vec<ReviewComment>)> = stored
         .into_iter()
         .map(|p| (p.worktree_dir, p.comments))
         .collect();
@@ -556,7 +562,6 @@ async fn a_comment_edit_keeps_the_files_reviewed_marks() {
 
     let service = f.service();
     let mut client = connect(&service).await;
-    attach(&mut client, &f.project()).await;
     add_one(&mut client, 1, &f.project(), "A comment").await;
     assert_eq!(f.on_disk().marks, seed.marks, "the marks survive the write");
 }
@@ -637,8 +642,6 @@ async fn w15_reanchor_applies_a_matching_move_once_and_never_changes_the_rest() 
     let state = f.service();
     let mut a = connect(&state).await;
     let mut b = connect(&state).await;
-    attach(&mut a, &f.project()).await;
-    attach(&mut b, &f.project()).await;
 
     let range = |n| LineRange::new(n, n).unwrap();
     let op = |from, to| ReviewEditOp::Reanchor {
@@ -687,7 +690,6 @@ async fn w14_a_refused_mark_stores_and_pushes_nothing() {
     let before = f.on_disk();
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
 
     let over = "é".repeat(20_001);
     let cases = [
@@ -779,7 +781,6 @@ async fn w14_a_mark_is_on_disk_before_the_answer_and_reaches_every_window() {
     seed(&f, vec![sent.clone()]);
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     let mut b = connect(&state).await;
 
     let (result, _) = edit(
@@ -816,7 +817,6 @@ async fn w4_clear_sent_removes_sent_comments_and_discard_pending_the_pending_one
     let other = seed(&f, vec![sent, pending.clone()]);
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     let mut b = connect(&state).await;
 
     let (result, _) = edit(
@@ -881,8 +881,8 @@ async fn w11_deleting_the_worktree_removes_its_comments_from_memory_and_file_and
     );
     let state = f.service();
     let mut a = connect(&state).await;
-    let on_attach = attach(&mut a, &f.project()).await;
-    assert!(on_attach.iter().any(|p| p.worktree_dir == "feat"));
+    let stored = entries(&mut a, &f.project()).await;
+    assert!(stored.iter().any(|p| p.worktree_dir == "feat"));
 
     let (answer, seen) = request(
         &mut a,
@@ -926,14 +926,14 @@ async fn w11_deleting_the_worktree_removes_its_comments_from_memory_and_file_and
     };
     let mut again = connect(&state).await;
     assert_eq!(
-        with_comments(attach(&mut again, &f.project()).await),
+        with_comments(entries(&mut again, &f.project()).await),
         vec![(String::new(), vec![other.clone()])],
         "attach pushes the Default entry's comment and none for the deleted worktree (US4 s5)"
     );
     let restarted = f.service();
     let mut client = connect(&restarted).await;
     assert_eq!(
-        with_comments(attach(&mut client, &f.project()).await),
+        with_comments(entries(&mut client, &f.project()).await),
         vec![(String::new(), vec![other])],
         "a restarted service has no comments for the deleted worktree either (US4 s5)"
     );
@@ -947,10 +947,10 @@ async fn w11_forgetting_a_worktree_drops_its_comments_from_memory_and_file_at_on
     let other = seed(&f, vec![stored(1, CommentState::Draft)]);
     let state = f.service();
     let mut a = connect(&state).await;
-    let on_attach = attach(&mut a, &f.project()).await;
+    let stored = entries(&mut a, &f.project()).await;
     assert!(
-        on_attach.iter().any(|p| p.worktree_dir == "feat"),
-        "`feat`'s comment is in memory before: {on_attach:?}"
+        stored.iter().any(|p| p.worktree_dir == "feat"),
+        "`feat`'s comment is in memory before: {stored:?}"
     );
 
     state.forget_review_worktree(&f.project(), "feat");
@@ -964,16 +964,13 @@ async fn w11_forgetting_a_worktree_drops_its_comments_from_memory_and_file_at_on
         !f.on_disk().entries.contains_key("feat"),
         "its comments are gone from the file (FR-020)"
     );
-    let left: Vec<(String, usize)> = state
-        .review_pushes_on_attach(&f.project())
-        .iter()
-        .filter_map(pushed)
-        .map(|p| (p.worktree_dir, p.comments.len()))
-        .collect();
+    let Ok(OperationResult::Review { comments, .. }) = state.review_read(&f.project(), "") else {
+        panic!("the Default entry is read")
+    };
     assert_eq!(
-        left,
-        vec![(String::new(), 1)],
-        "memory keeps only the Default entry's comment"
+        comments.len(),
+        1,
+        "memory keeps the Default entry's comment"
     );
     assert_eq!(
         f.on_disk().entries.get("").map(Vec::as_slice),
@@ -988,7 +985,6 @@ async fn a_worktree_removed_outside_the_app_loses_its_comments_on_the_next_refre
     let other = seed(&f, vec![stored(1, CommentState::Draft)]);
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
 
     let status = std::process::Command::new("git")
         .current_dir(f.project())
@@ -1027,7 +1023,6 @@ async fn a_forgotten_or_removed_worktree_takes_its_marks_with_it() {
     seed_mark(&f, "feat");
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     state.forget_review_worktree(&f.project(), "feat");
     let seen = next_pushed(&mut a).await;
     assert_eq!(
@@ -1040,15 +1035,10 @@ async fn a_forgotten_or_removed_worktree_takes_its_marks_with_it() {
         "forgetting pushes both lists empty"
     );
     assert!(f.on_disk().marks.is_empty(), "forgetting drops its marks");
-    assert!(
-        state.review_pushes_on_attach(&f.project()).is_empty(),
-        "and memory has none"
-    );
 
     seed_mark(&f, "feat");
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     let status = std::process::Command::new("git")
         .current_dir(f.project())
         .args(["worktree", "remove", "--force", ".claude/worktrees/feat"])
@@ -1071,10 +1061,6 @@ async fn a_forgotten_or_removed_worktree_takes_its_marks_with_it() {
         "pruning pushes both lists empty"
     );
     assert!(f.on_disk().marks.is_empty(), "pruning drops its marks");
-    assert!(
-        state.review_pushes_on_attach(&f.project()).is_empty(),
-        "and memory has none"
-    );
 }
 
 #[tokio::test]
@@ -1084,10 +1070,10 @@ async fn removing_the_project_takes_its_marks_from_memory_too() {
     seed_mark(&f, "");
     let state = f.service();
     let mut a = connect(&state).await;
-    let on_attach = attach(&mut a, &f.project()).await;
+    let stored = entries(&mut a, &f.project()).await;
     assert!(
-        on_attach.iter().any(|p| !p.marks.is_empty()),
-        "the mark is in memory before: {on_attach:?}"
+        stored.iter().any(|p| !p.marks.is_empty()),
+        "the mark is in memory before: {stored:?}"
     );
     let (answer, _) = request(
         &mut a,
@@ -1102,9 +1088,22 @@ async fn removing_the_project_takes_its_marks_from_memory_too() {
         matches!(answer, DaemonMsg::OperationOk { .. }),
         "the project is removed: {answer:?}"
     );
+    let (answer, _) = request(
+        &mut a,
+        98,
+        ClientMsg::ProjectAdd {
+            req: 98,
+            path: f.project(),
+        },
+    )
+    .await;
     assert!(
-        state.review_pushes_on_attach(&f.project()).is_empty(),
-        "no mark of the removed project is left in memory"
+        matches!(answer, DaemonMsg::OperationOk { .. }),
+        "{answer:?}"
+    );
+    assert!(
+        entries(&mut a, &f.project()).await.is_empty(),
+        "no mark of the removed project is left in memory: added again, it has none"
     );
 }
 
@@ -1114,8 +1113,7 @@ async fn an_unreadable_repository_prunes_nothing_on_refresh() {
     let f = Fixture::new();
     seed(&f, vec![stored(1, CommentState::Draft)]);
     let state = f.service();
-    let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
+    let _a = connect(&state).await;
 
     let away = f.project().with_extension("away");
     std::fs::rename(f.project(), &away).unwrap();
@@ -1141,7 +1139,6 @@ async fn removing_the_project_from_the_catalog_deletes_its_review_file() {
     assert!(file.exists(), "seeded");
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
 
     let (answer, _) = request(
         &mut a,
@@ -1176,7 +1173,6 @@ async fn w18_a_pull_request_add_is_checked_and_stored_with_its_anchor() {
     let f = Fixture::new();
     let state = f.service();
     let mut client = connect(&state).await;
-    attach(&mut client, &f.project()).await;
 
     let with = |f: fn(&mut PrAnchor)| {
         let mut pr = anchor(7);
@@ -1236,7 +1232,6 @@ async fn w19_scoped_clear_and_discard_isolate_scopes_and_skip_no_op_writes() {
     );
     let state = f.service();
     let mut client = connect(&state).await;
-    attach(&mut client, &f.project()).await;
 
     let (result, _) = edit(
         &mut client,
@@ -1314,7 +1309,6 @@ async fn a_pull_request_comment_is_edited_deleted_and_forgotten_with_its_worktre
     );
     let state = f.service();
     let mut client = connect(&state).await;
-    attach(&mut client, &f.project()).await;
     let id = |n: u128| CommentId(uuid::Uuid::from_u128(n << 96));
 
     let (result, _) = edit(
@@ -1375,7 +1369,6 @@ async fn w21_reanchor_moves_a_pull_request_comment_once() {
     seed(&f, vec![c.clone()]);
     let state = f.service();
     let mut client = connect(&state).await;
-    attach(&mut client, &f.project()).await;
     let range = |n| LineRange::new(n, n).unwrap();
     let op = |from, to| ReviewEditOp::Reanchor {
         moves: vec![Move::new(c.id, range(from), range(to)).unwrap()],
@@ -1399,9 +1392,7 @@ async fn rm1_rm3_a_mark_is_set_replaced_and_removed_on_disk_and_in_every_window_
     let f = Fixture::new();
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     let mut b = connect(&state).await;
-    attach(&mut b, &f.project()).await;
 
     let steps = [
         (
@@ -1470,9 +1461,7 @@ async fn rm1_a_refused_set_reviewed_stores_and_pushes_nothing() {
     let before = f.on_disk();
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     let mut b = connect(&state).await;
-    attach(&mut b, &f.project()).await;
 
     let refused = [
         (
@@ -1543,7 +1532,7 @@ async fn rm1_a_refused_set_reviewed_stores_and_pushes_nothing() {
     );
     assert_eq!(f.on_disk(), before, "the file is unchanged");
     let mut again = connect(&state).await;
-    let marks: Vec<_> = attach(&mut again, &f.project())
+    let marks: Vec<_> = entries(&mut again, &f.project())
         .await
         .into_iter()
         .map(|p| (p.worktree_dir, p.marks))
@@ -1566,7 +1555,6 @@ async fn rm1_a_pull_request_mark_the_file_holds_on_the_default_entry_can_be_remo
     f.files().save_reviews(&f.project(), &seed).unwrap();
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
 
     let (result, seen) = edit(
         &mut a,
@@ -1593,9 +1581,7 @@ async fn rm2_a_repeat_or_an_unmark_of_no_mark_writes_and_pushes_nothing() {
     let f = Fixture::new();
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     let mut b = connect(&state).await;
-    attach(&mut b, &f.project()).await;
 
     let (result, _) = edit(
         &mut a,
@@ -1689,7 +1675,6 @@ async fn rm6_a_comment_edit_pushes_the_marks_unchanged() {
     let f = Fixture::new();
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     let comment = add_one(&mut a, 1, &f.project(), "Before the mark").await;
 
     let (result, seen) = edit(
@@ -1730,9 +1715,7 @@ async fn rm4_two_windows_marking_the_same_file_end_with_the_same_state() {
     let f = Fixture::new();
     let state = f.service();
     let mut a = connect(&state).await;
-    attach(&mut a, &f.project()).await;
     let mut b = connect(&state).await;
-    attach(&mut b, &f.project()).await;
 
     let project = f.project();
     for round in 0..4u64 {
@@ -1775,11 +1758,10 @@ async fn rm4_two_windows_marking_the_same_file_end_with_the_same_state() {
 }
 
 #[tokio::test]
-async fn rm3_attach_pushes_an_entry_with_marks_only_and_a_restart_keeps_them() {
+async fn rm3_an_entry_with_marks_only_is_read_and_a_restart_keeps_them() {
     let f = Fixture::new();
     let first = f.service();
     let mut a = connect(&first).await;
-    attach(&mut a, &f.project()).await;
     let (result, _) = edit(
         &mut a,
         1,
@@ -1794,9 +1776,9 @@ async fn rm3_attach_pushes_an_entry_with_marks_only_and_a_restart_keeps_them() {
 
     let restarted = f.service();
     let mut client = connect(&restarted).await;
-    let on_attach = attach(&mut client, &f.project()).await;
+    let stored = entries(&mut client, &f.project()).await;
     assert_eq!(
-        on_attach
+        stored
             .into_iter()
             .map(|p| (p.worktree_dir, p.comments.len(), p.marks))
             .collect::<Vec<_>>(),
@@ -1947,7 +1929,6 @@ async fn m5e_a_review_read_answers_the_entry_without_attaching() {
     let f = Fixture::new();
     let state = f.service();
     let mut editor = connect(&state).await;
-    attach(&mut editor, &f.project()).await;
     let comment = add_one(&mut editor, 1, &f.project(), "why?").await;
     let (result, _) = edit(
         &mut editor,
@@ -2027,7 +2008,6 @@ async fn m5e_a_review_read_shows_text_edits_deletes_and_the_send_flag() {
     let f = Fixture::new();
     let state = f.service();
     let mut client = connect(&state).await;
-    attach(&mut client, &f.project()).await;
     let first = add_one(&mut client, 1, &f.project(), "one").await;
     let second = add_one(&mut client, 2, &f.project(), "two").await;
     let (r, _) = edit(

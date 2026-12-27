@@ -1,0 +1,162 @@
+flow: feature
+issue: 2999
+slug: desktop-window-leftovers
+input: "#2999 Remove settings, messages and daemon state left from desktop windows"
+labels:
+  - "enhancement"
+  - "flow:feature"
+  - "area:daemon"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-43moxk
+started: 2026-12-25
+phase: implement
+next_step: "CI on PR #3037, then merge with the squash text of T024"
+prs: [3037]
+milestones:
+  - id: M1
+    tasks: T001-T024
+    tier: full
+    deliverable: "No Notifications switch, a daemon starts on its old settings file, and a message that nothing sends fails a required check by name"
+    state: running
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: spec unit changes no code; the spec review is its check
+  - id: P
+    unit: Plan 2999
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: plan and tasks change no code; their review is the check
+  - id: M1
+    unit: Milestone M1 2999
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "T001 to T022: full suites of core, daemon and orchestrator run once; only the six root-only permission tests and one load-dependent test (mcp_start_capacity with_no_setting...) failed; clippy -D warnings and fmt clean"
+      - gate: kind and kube_real suites
+        status: excluded
+        reason: no cluster in this environment
+decisions:
+  - id: D1
+    phase: spec
+    question: "What happens to settings that have an effect but no control?"
+    answer: "Each is fixed at today's default; none becomes an orchestrator setting (FR-006)"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/fleet/directory.rs:4229 sends None for all of them"
+  - id: D2
+    phase: spec
+    question: "Does fixing cross-session access at Auto widen a file that says Off?"
+    answer: "Yes, accepted and named in the release notes; only the removed desktop app could write Off"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/platform/mcp/policy.rs:45; issue #2999 Scope"
+  - id: D3
+    phase: spec
+    question: "Is the long-task time a fixed value?"
+    answer: "No, removed: it only picks a desktop notification kind"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/sessions/attention.rs:309; state.rs:11436"
+  - id: D4
+    phase: spec
+    question: "Do the stored setup commands go too?"
+    answer: "Yes, nothing reads them from the settings file"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/platform/server.rs:4039; issue #2999 Scope"
+  - id: D5
+    phase: spec
+    question: "What of OrchList, which nothing sends and the review does not group?"
+    answer: It stays on the allow list with the route for direct clients
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/fleet/client.rs:184"
+  - id: D6
+    phase: spec
+    question: "How many pull requests?"
+    answer: One for design and code
+    by: user
+    evidence: "owner's wish, passed on by the orchestrator"
+  - id: D7
+    phase: spec
+    question: "Is agents' access to other sessions always Auto, whatever the file says?"
+    answer: "Yes, for Off, Confirm each send, unrecognised and hand-edited values"
+    by: user
+    evidence: "decision card answered 2026-12-25 20:06 UTC, passed on by the orchestrator with the spec findings"
+  - id: D8
+    phase: spec
+    question: "What happens to removed keys in an existing settings file?"
+    answer: "The first save drops them; unknown keys and those of #2492 stay (FR-007)"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/platform/settings.rs merged_with_existing keeps unknown top-level keys"
+  - id: D9
+    phase: implement
+    question: "Goodbye has no sender either; the spec counted 42"
+    answer: "Allow list with OrchList; FR-009 and SC-003 now say 43 to at most 8"
+    by: agent-resolved
+    evidence: "AST scan of the three product crates; crates/micold-orchestrator/src/fleet/client.rs only recognises it"
+  - id: D10
+    phase: implement
+    question: "PeerHidden has no sender but belongs to the queued M2 of #1727"
+    answer: "Removed by FR-010; that milestone adds it back with its sender"
+    by: agent-resolved
+    evidence: "specs/1727-mcp-across-daemons/autopilot.yml M2 queued; no daemon sends it"
+  - id: D11
+    phase: implement
+    question: "One milestone past the size rule?"
+    answer: "Yes, 24 tasks in one PR: owner's wish, mostly deletion, one protocol number"
+    by: user
+    evidence: "D6; research.md D9"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "968a42b61440345338bfce5e3acc817e81527d68:9585af477b1564bf677c9331fb5aa167dabc0828"
+    head: a2489f6b88d6001e46be2f55ceab995bdd6976ef
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR (all fixed; the fixes are re-reviewed with the plan)"
+  - review: Plan and tasks review
+    round: 1
+    scope: design
+    snapshot: "640fa01d40efd219dd886c5a09db94f188e0fec3:c585de0599f3d9c74c7812ec61b90b33daadb315"
+    head: 104abc3
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR (all fixed)"
+  - review: Diff review
+    round: 1
+    scope: M1
+    head: 78d69b0ea
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR (all fixed: tool descriptions and CONFIRMING_TOOLS, two older-daemon tests restored behind a relay, notice text, dead code, stale comments)"
+  - review: Re-review and UI review M1
+    round: 2
+    scope: "3037"
+    snapshot: "b5f3a2838604071bd0067a8881b76d433db2597b:12f124e8590b3fe68aee1346cfe74251267ba463"
+    head: 12f124e8590b3fe68aee1346cfe74251267ba463
+    verdict: "CLEAN: two comment nits fixed; ui-review clean"
+declined: []
+handover: |
+  Done: T001 to T024, except quickstart B (no cluster here), and the fixes of diff review round 1. The daemon card was shot before
+  and after, wide and narrow, light and dark, with the mock export: only the Notifications row is gone, no sideways scroll.
+  origin/main with #2492 and #2989 merged after that; in docs/daemon.md the sender check has a section of its own now.
+  Left: the re-review of the fixes, CI, and the merge of PR #3037 with the squash text T024 describes.
+  Deviations: by the Rule of Design 3 the whole pick chain went, parse_merge_tree_conflicts too (tasks.md adjusted). Also gone
+  because nothing used them: RefusedRequest::{Scrollback,Interrupt}, ThemePreference/SystemScheme/resolve and core tests/theme.rs.
+  Kept: client_api ErrorCode::ProjectBusy (public API) with its mapping in directory.rs; core Session::close_shell (dead before
+  this feature). Run-group files on disk are left alone. A session's kind can no longer change (set_kind went).
+  An older daemon's reported settings are tested through Daemon::link_reporting (tests/support/linked_daemon.rs).
+  A session of kind "terminal" has no Primary process, only a shell: tests ask session_has_process, not primary_pty.
+  Build: CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, else target-shared fills the disk (59 GB).
+escalation: None.
+followups: []

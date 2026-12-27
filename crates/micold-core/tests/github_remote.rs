@@ -249,36 +249,6 @@ fn an_unresolved_alias_keeps_its_url() {
 }
 
 #[test]
-fn a_client_supplied_alias_set_resolves_without_ssh() {
-    use micold_core::trackers::github::{known_github_aliases, resolve_ssh_alias_url_with};
-    let known: std::collections::BTreeSet<String> = ["github-micold".to_string()].into();
-    // No fallback: a container daemon never runs its own `ssh -G` (#1475).
-    let resolve = known_github_aliases(&known, None);
-    let remotes = vec![
-        remote("origin", "git@github-micold:o/r.git"),
-        remote("other", "git@gitlab-alias:o/r.git"),
-    ];
-    let out = micold_core::trackers::github::resolve_ssh_aliases_with(remotes, &resolve);
-    assert_eq!(out[0].url, "ssh://git@github.com/o/r.git");
-    assert_eq!(out[1].url, "git@gitlab-alias:o/r.git");
-    assert!(matches!(
-        choose_remote(&out),
-        RemoteChoice::Github { ref repo, .. } if repo.to_string() == "o/r"
-    ));
-    assert_eq!(
-        resolve_ssh_alias_url_with("GitHub-Micold:o/r", &resolve),
-        "ssh://git@github.com/o/r"
-    );
-    // With a fallback, a host the set does not hold is asked about.
-    let fallback = |h: &str| (h == "gh-443").then(|| "ssh.github.com".to_string());
-    let resolve = known_github_aliases(&known, Some(&fallback));
-    assert_eq!(
-        resolve_ssh_alias_url_with("git@gh-443:o/r", &resolve),
-        "ssh://git@github.com/o/r"
-    );
-}
-
-#[test]
 fn alias_candidates_are_plain_non_github_ssh_hosts() {
     use micold_core::trackers::github::ssh_alias_candidate;
     assert_eq!(

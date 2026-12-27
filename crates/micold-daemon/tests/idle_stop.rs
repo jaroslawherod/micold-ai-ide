@@ -263,7 +263,7 @@ fn a_session_is_durably_interrupted_before_anything_kills_it() {
     state
         .start_session(id, LaunchMode::Resume)
         .expect("the shell must spawn");
-    let live = state.live_session(id).expect("the session must be live");
+    let live = state.primary_pty(id).expect("the session must be live");
     let pid = live.pid().expect("a spawned shell has a pid");
     drop(live);
     assert!(
@@ -323,7 +323,7 @@ fn a_live_session_does_not_extend_the_window_and_is_left_resumable() {
         .expect("the shell must spawn");
 
     // A running session, and nobody connected: the rule expires anyway.
-    assert!(state.live_session(id).is_some());
+    assert!(state.primary_pty(id).is_some());
     let presence = state.presence();
     assert_eq!(presence.connected(), 0);
     assert!(
@@ -345,7 +345,7 @@ fn a_live_session_does_not_extend_the_window_and_is_left_resumable() {
         "the session must be left resumable (FR-006b)"
     );
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "nothing may auto-resume the session — an agent brought back with no user watching is \
          worse than a service that stayed up (FR-006c)"
     );

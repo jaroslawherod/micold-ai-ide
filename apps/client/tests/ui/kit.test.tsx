@@ -6,7 +6,7 @@ import { PaperProvider } from "react-native-paper";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
-import { AppBanner, AppButton, AppCard, AppDialog, AppListRow, AppText, AppTextField } from "../../src/ui";
+import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppPill, AppSpan, AppText, AppTextField } from "../../src/ui";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
 
@@ -36,6 +36,8 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       ["bodyStrong", "titleSmall"],
       ["label", "labelLarge"],
       ["caption", "bodySmall"],
+      ["bodyLarge", "bodyLarge"],
+      ["labelMedium", "labelMedium"],
     ] as const)("role %s uses the %s type role", async (role, token) => {
       await show(<AppText role={role} testID="t">x</AppText>, scheme);
       const s = flat(screen.getByTestId("t"));
@@ -57,6 +59,66 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       const s = flat(screen.getByTestId("c"));
       expect(s.fontFamily).toMatch(/Mono/);
       expect(s.fontSize).toBe(typeScale.bodySmall.size);
+    });
+
+    it("takes italic, an alignment and an accessibility role, a title's header role unless told otherwise", async () => {
+      await show(<><AppText italic align="center" accessibilityRole="alert" testID="i">x</AppText><AppText role="heading" testID="h">y</AppText></>, scheme);
+      expect(flat(screen.getByTestId("i"))).toMatchObject({ fontStyle: "italic", textAlign: "center" });
+      expect(screen.getByTestId("i").props.accessibilityRole).toBe("alert");
+      expect(screen.getByTestId("h").props.accessibilityRole).toBe("header");
+    });
+  });
+
+  it("AppText says its accessibility label in place of the text", async () => {
+    await show(<AppText accessibilityLabel="PR 5, open" testID="t">#5</AppText>, scheme);
+    expect(screen.getByTestId("t").props.accessibilityLabel).toBe("PR 5, open");
+  });
+
+  it("AppButton says whether the part it opens is open", async () => {
+    await show(<><AppButton label="Shut" expanded={false} onPress={jest.fn()} testID="s" /><AppButton label="Open" expanded onPress={jest.fn()} testID="o" /></>, scheme);
+    expect(screen.getByTestId("s").props.accessibilityState.expanded).toBe(false);
+    expect(screen.getByTestId("o").props.accessibilityState.expanded).toBe(true);
+  });
+
+  it("AppTextField takes the focus when asked", async () => {
+    await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} autoFocus testID="f" />, scheme);
+    expect(screen.getByTestId("f").props.autoFocus).toBe(true);
+  });
+
+  describe("AppSpan", () => {
+    it("keeps the size and colour of the text around it, and adds only its emphasis", async () => {
+      await show(<AppText role="bodyLarge"><AppSpan testID="p">a</AppSpan><AppSpan bold italic strike testID="b">b</AppSpan></AppText>, scheme);
+      expect(flat(screen.getByTestId("p"))).toEqual({});
+      expect(flat(screen.getByTestId("b"))).toEqual({ fontWeight: "bold", fontStyle: "italic", textDecorationLine: "line-through" });
+    });
+
+    it("code is mono at the bodySmall size on the subtle surface; a link is the accent, underlined and pressable", async () => {
+      const onPress = jest.fn();
+      await show(<AppText><AppSpan code testID="c">ls</AppSpan><AppSpan link={{ onPress, label: "Docs" }} testID="l">docs</AppSpan></AppText>, scheme);
+      expect(flat(screen.getByTestId("c"))).toMatchObject({ fontSize: typeScale.bodySmall.size, backgroundColor: c.surfaceVariant });
+      expect(flat(screen.getByTestId("c")).fontFamily).toMatch(/Mono/);
+      expect(flat(screen.getByTestId("l"))).toMatchObject({ color: c.primary, textDecorationLine: "underline" });
+      await act(async () => fireEvent.press(screen.getByRole("link", { name: "Docs" })));
+      expect(onPress).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("AppPill", () => {
+    it.each([
+      ["neutral", c.surfaceContainer, c.onSurfaceVariant],
+      ["success", c.successContainer, c.onSuccessContainer],
+      ["warning", c.warningContainer, c.onWarningContainer],
+      ["error", c.errorContainer, c.onErrorContainer],
+    ] as const)("%s fills with its container and writes in the text role of it", async (tone, fill, ink) => {
+      await show(<AppPill tone={tone} label="Word" icon="sleep" iconTestID="ic" testID="p" textTestID="w" />, scheme);
+      expect(flat(screen.getByTestId("p"))).toMatchObject({ backgroundColor: fill, borderRadius: shape.full });
+      expect(flat(screen.getByTestId("w"))).toMatchObject({ color: ink, fontSize: typeScale.labelMedium.size });
+      expect(screen.getByTestId("ic", { includeHiddenElements: true })).toBeTruthy();
+    });
+
+    it("is a status only when asked", async () => {
+      await show(<><AppPill label="a" testID="a" /><AppPill label="b" status testID="b" /></>, scheme);
+      expect(screen.getByRole("status").props.testID).toBe("b");
     });
   });
 
@@ -93,6 +155,22 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     });
   });
 
+  describe("AppText on an accent fill", () => {
+    it("takes the onPrimary colour", async () => {
+      await show(<AppText tone="onAccent">on</AppText>, scheme);
+      expect(styleOf(screen.getByText("on"), "color")).toBe(c.onPrimary);
+    });
+  });
+
+  describe("a chosen AppButton", () => {
+    it("fills a filled one with primaryContainer (R-CHIP-1)", async () => {
+      await show(<><AppButton label="on" emphasis="tonal" selected onPress={jest.fn()} /><AppButton label="off" emphasis="tonal" selected={false} onPress={jest.fn()} /></>, scheme);
+      expect(styleOf(screen.getByRole("button", { name: "on" }), "backgroundColor")).toBe(c.primaryContainer);
+      expect(flat(screen.getByText("on")).color).toBe(c.onPrimaryContainer);
+      expect(styleOf(screen.getByRole("button", { name: "off" }), "backgroundColor")).toBe(c.secondaryContainer);
+    });
+  });
+
   describe("AppTextField", () => {
     it("shows the label, forwards typing and shows no note without error or helper", async () => {
       const onChangeText = jest.fn();
@@ -108,9 +186,60 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(screen.queryByText("Your name")).toBeNull();
     });
 
+    it("takes a placeholder instead of a floating label, a trailing action and a dense size", async () => {
+      const onPress = jest.fn();
+      await show(<AppTextField label="Filter" placeholder="Filter the tree" dense value="x" onChangeText={jest.fn()} trailing={{ icon: "close", label: "Clear", onPress }} />, scheme);
+      expect(screen.getByPlaceholderText("Filter the tree")).toBeTruthy();
+      expect(screen.queryByText("Filter")).toBeNull();
+      await act(async () => fireEvent.press(screen.getByLabelText("Clear")));
+      expect(onPress).toHaveBeenCalled();
+    });
+
     it("shows the helper when there is no error", async () => {
       await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} helper="Your name" />, scheme);
       expect(screen.getByText("Your name")).toBeTruthy();
+    });
+
+    it("passes autoFocus, key presses and submit through to the input", async () => {
+      const onKeyPress = jest.fn();
+      const onSubmitEditing = jest.fn();
+      await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} autoFocus onKeyPress={onKeyPress} onSubmitEditing={onSubmitEditing} />, scheme);
+      const input = screen.getByLabelText("Name");
+      expect(input.props.autoFocus).toBe(true);
+      await act(async () => fireEvent(input, "keyPress", { nativeEvent: { key: "ArrowDown" } }));
+      await act(async () => fireEvent(input, "submitEditing"));
+      expect(onKeyPress).toHaveBeenCalledWith({ nativeEvent: { key: "ArrowDown" } });
+      expect(onSubmitEditing).toHaveBeenCalled();
+    });
+  });
+
+  describe("AppTextField inside another surface", () => {
+    it("bare draws no outline and no label, and keeps the label as its accessible name", async () => {
+      await show(<AppTextField bare label="Prompt" placeholder="Write a prompt." value="" onChangeText={jest.fn()} testID="f" />, scheme);
+      expect(screen.queryByText("Prompt")).toBeNull();
+      expect(screen.queryByTestId("text-input-outline")).toBeNull();
+      const input = screen.getByLabelText("Prompt");
+      expect(input.props.placeholder).toBe("Write a prompt.");
+      expect(flat(input)).toMatchObject({ fontSize: typeScale.bodyMedium.size, paddingHorizontal: 0 });
+    });
+
+    it("passes focus, the caret and the number of lines through", async () => {
+      const on = { onFocus: jest.fn(), onBlur: jest.fn(), onSelectionChange: jest.fn() };
+      await show(<AppTextField bare multiline numberOfLines={3} selection={{ start: 1, end: 2 }} label="Prompt" value="abc" onChangeText={jest.fn()} {...on} />, scheme);
+      const input = screen.getByLabelText("Prompt");
+      expect(input.props).toMatchObject({ numberOfLines: 3, selection: { start: 1, end: 2 } });
+      const caret = { nativeEvent: { selection: { start: 0, end: 0 } } };
+      await act(async () => fireEvent(input, "focus"));
+      await act(async () => fireEvent(input, "selectionChange", caret));
+      await act(async () => fireEvent(input, "blur"));
+      expect(on.onFocus).toHaveBeenCalledTimes(1);
+      expect(on.onSelectionChange).toHaveBeenCalledWith(caret);
+      expect(on.onBlur).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the caret alone when no selection is given", async () => {
+      await show(<AppTextField label="Prompt" value="abc" onChangeText={jest.fn()} />, scheme);
+      expect("selection" in screen.getByLabelText("Prompt").props).toBe(false);
     });
   });
 
@@ -128,6 +257,21 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(flat(screen.getByTestId("r")).shadowOpacity).toBeGreaterThan(0);
       expect(flat(screen.getByTestId("r")).backgroundColor).toBe(c.surfaceContainer);
       expect(flat(screen.getByTestId("o")).backgroundColor).toBe(c.surface);
+    });
+  });
+
+  describe("AppCard for a stated item", () => {
+    it("draws its edge in the status colour, a thicker start edge for one that waits, and carries a group name", async () => {
+      await show(<><AppCard status="error" testID="e"><View /></AppCard><AppCard status="warning" label="Bash asks" testID="w"><View /></AppCard></>, scheme);
+      expect(flat(screen.getByTestId("e"))).toMatchObject({ borderColor: c.error, borderWidth: 1, backgroundColor: c.surfaceContainerLow });
+      expect(flat(screen.getByTestId("w"))).toMatchObject({ borderColor: c.warning, borderStartWidth: 4 });
+      expect(screen.getByTestId("w").props).toMatchObject({ role: "group", accessibilityLabel: "Bash asks" });
+    });
+
+    it("clips its own edge-to-edge parts without padding, and spaces its children from the scale", async () => {
+      await show(<><AppCard padding="none" testID="n"><View /></AppCard><AppCard gap="sm" testID="g"><View /></AppCard></>, scheme);
+      expect(flat(screen.getByTestId("n"))).toMatchObject({ padding: 0, overflow: "hidden" });
+      expect(flat(screen.getByTestId("g")).gap).toBe(spacing.sm);
     });
   });
 
@@ -187,8 +331,13 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     it("draws with shape.large and spacing.lg padding, and a titleLarge title", async () => {
       await show(<AppDialog visible onDismiss={jest.fn()} title="Title" testID="dlg"><AppText>body</AppText></AppDialog>, scheme);
       expect(styleOf(screen.getByText("Title"), "borderRadius")).toBe(shape.large);
-      expect(styleOf(screen.getByText("Title"), "paddingHorizontal")).toBe(spacing.lg);
+      expect(styleOf(screen.getByText("Title"), "padding")).toBe(spacing.lg);
       expect(flat(screen.getByText("Title")).fontSize).toBe(typeScale.titleLarge.size);
+    });
+
+    it("is at most 900 px wide when wide", async () => {
+      await show(<AppDialog visible size="wide" onDismiss={jest.fn()} testID="d" title="Wide"><AppText>b</AppText></AppDialog>, scheme);
+      expect(JSON.stringify(screen.toJSON())).toContain('"maxWidth":900');
     });
   });
 
@@ -196,7 +345,11 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     await show(
       <View>
         {(["primary", "tonal", "text", "destructive"] as const).map((e) => <AppButton key={e} label={e} emphasis={e} onPress={jest.fn()} />)}
-        {(["title", "heading", "body", "bodyStrong", "label", "caption", "code"] as const).map((r) => <AppText key={r} role={r}>{`role ${r}`}</AppText>)}
+        {(["title", "heading", "body", "bodyStrong", "label", "caption", "code", "bodyLarge", "labelMedium"] as const).map((r) => <AppText key={r} role={r}>{`role ${r}`}</AppText>)}
+        {(["neutral", "success", "warning", "error"] as const).map((t) => <AppPill key={t} tone={t} label={`pill ${t}`} />)}
+        <AppText>plain <AppSpan bold>bold</AppSpan></AppText>
+        <AppChip label="chip" onPress={jest.fn()} />
+        <AppChip label="item" onClose={jest.fn()} closeLabel="Remove item" />
         <AppTextField label="Plain" value="v" onChangeText={jest.fn()} />
         <AppTextField label="Wrong" value="" onChangeText={jest.fn()} error="Needed" />
         <AppCard><AppListRow title="One" subtitle="two" /><AppListRow title="Child" level={1} selected /></AppCard>

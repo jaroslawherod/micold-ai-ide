@@ -10,7 +10,8 @@
 # (mounted into the node at /var/micold-local) holds: dumps/ (the database, dumped at `down` and
 # restored at `up` on a new cluster), orchestrator-pvc/, instance-pvc/ (one directory per
 # claim of a coordinator or a worker pod, BUG-2829), secrets/ (CA and link
-# certificates, kept so a recreated cluster trusts the same CA) and the `layout` file (pods-v1).
+# certificates, kept so a recreated cluster trusts the same CA) and the `layout` file (pods-v1). The owner may put a
+# network-policy.yaml there, also before the first start (#3015): what daemon pods can reach; it is read, never written.
 # A rerun with the cluster present skips `kind create`,
 # checks the node mounts this data directory and publishes these ports (they are set when the cluster is made), still builds, loads and upgrades, then restarts the
 # workloads so the new images run. A directory that is not a local-stack data directory (the old sidecar
@@ -144,7 +145,7 @@ dump_db() {
   if [ -z "$why" ] && [ ! -d "$d/dumps" ]; then
     # Only a directory of this layout, or an empty or absent one, is made one: a cluster of before the data directory was mounted
     # is given $DATA_REQ unchecked, and what is there is not ours to write a layout file into.
-    if [ "$(cat "$d/layout" 2>/dev/null)" != pods-v1 ] && [ -n "$(ls -A "$d" 2>/dev/null)" ]; then
+    if [ "$(cat "$d/layout" 2>/dev/null)" != pods-v1 ] && [ -n "$(foreign_entries "$d")" ]; then
       why="$d is not a local-stack data directory"
     else
       { mkdir -p "$d/dumps" && chmod 700 "$d" && chmod 1777 "$d/dumps" && echo pods-v1 >"$d/layout"; } 2>/dev/null || why="$d/dumps cannot be made"
@@ -226,6 +227,9 @@ carry_claims() {
 }
 # data_mounts: the node's mounts, as `<path in the node>=<directory of the host>` lines.
 NODE_DATA=/var/micold-local
+# foreign_entries <dir>: what it holds beside this script's probe files and the owner's network-policy.yaml (#3015), which may be
+# there before the first start. In a directory without a layout file, these say that it is not ours.
+foreign_entries() { ls -A "$1" 2>/dev/null | grep -v -e '^\.probe\.' -e '^network-policy\.yaml$' || true; }
 data_mounts() { "$CONTAINER_RT" inspect -f '{{range .Mounts}}{{.Destination}}={{.Source}}{{"\n"}}{{end}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true; }
 # use_mounted_data: DATA_REQ becomes the directory the running cluster mounts, when that is another one: `down` keeps the dump and
 # the volumes where the cluster's own are, whatever MICOLD_LOCAL_DATA_DIR says now (BUG-2829).
@@ -304,7 +308,7 @@ fi
 unwritable() { say "data directory $DATA_REQ is not writable: $*" >&2; exit 1; }
 if [ -d "$DATA_REQ" ]; then
   have="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
-  entries="$(ls -A "$have" | grep -v '^\.probe\.' || true)"
+  entries="$(foreign_entries "$have")"
   if [ -n "$entries" ] && [ "$(cat "$have/layout" 2>/dev/null)" != pods-v1 ]; then
     say "$have is not a local-stack data directory (found: $(printf '%s\n' "$entries" | head -5 | sed ':a;N;$!ba;s/\n/, /g')); choose another MICOLD_LOCAL_DATA_DIR." >&2
     exit 1
@@ -332,6 +336,19 @@ if [ ! -s "$CNPG_CHART" ]; then
   if ! reason="$("$ROOT/scripts/dev/install-kube-tools.sh" cloudnative-pg 9>&- 2>&1)" || [ ! -s "$CNPG_CHART" ]; then
     url="$("$ROOT/scripts/dev/install-kube-tools.sh" --print-pins 9>&- 2>/dev/null | awk '$1 == "cloudnative-pg" { print $4 }')"
     say "cannot get the CloudNativePG chart (${url:-unknown url}): $(printf '%s' "$reason" | tail -n 1); check the network and run it again, or run scripts/dev/install-kube-tools.sh cloudnative-pg" >&2
+    exit 1
+  fi
+fi
+
+# The owner's choice of what daemon pods can reach (#3015, FR-016). Rendered here once, so that a file that is not valid stops the
+# start with the chart's message before an image is built or a cluster, running or not, is touched.
+POLICY_FILE="$DATA/network-policy.yaml"
+POLICY=()
+if [ -e "$POLICY_FILE" ]; then
+  POLICY=(--state-values-set "networkPolicyFile=$POLICY_FILE")
+  if ! reason="$(helmfile_template local "$CONTEXT" "$NS" -l tier=app "${POLICY[@]}" 9>&- 2>&1 >/dev/null)"; then
+    printf '%s\n' "$reason" >&2
+    say "$POLICY_FILE is not valid, see the message above; nothing was changed" >&2
     exit 1
   fi
 fi
@@ -459,7 +476,7 @@ done
 
 KC=(kubectl --context "$CONTEXT")
 # What the helmfile's `local` environment is told on every call (deploy/helmfile.yaml.gotmpl).
-STATE=(--state-values-set "secretsDir=$SECRETS")
+STATE=(--state-values-set "secretsDir=$SECRETS" ${POLICY[@]+"${POLICY[@]}"})
 # The overlay allows the origins of port 8731; another web port has to be allowed too.
 [ "$WEB_PORT" = 8731 ] || STATE+=(--state-values-set "webPort=$WEB_PORT")
 # MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub (#2126) for the provisioned daemons (tests only, #2115):
@@ -566,6 +583,8 @@ if [ -n "$link" ]; then
 else
   say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready)"
 fi
+# #3015 (FR-015): whether daemon pods are really restricted. A failed check is told, and does not fail the start.
+MICOLD_LOCAL_DATA_DIR="$DATA" "$ROOT/scripts/local-stack/local-stack-policy.sh" 9>&- || true
 # The cluster publishes both ports (BUG-2925), so there is nothing to keep running.
 [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ] || exit 0
 say "MICOLD_LOCAL_EPHEMERAL=1: Ctrl+C dumps the database and deletes the cluster"

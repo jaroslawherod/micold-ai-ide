@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::placement::PlacedRepository;
 use micold_core::coordination::work_order::WorkspaceAccess;
 use micold_core::platform::client_api::messages::{BranchSource, NewSessionKind, Project};
@@ -55,6 +56,8 @@ pub struct WorkspaceAsk {
     pub worktrees: Vec<(String, String)>,
     /// The harness repository's label.
     pub harness: String,
+    /// What the session starts on (#2811).
+    pub picks: SessionPicks,
 }
 
 impl WorkspaceAsk {
@@ -69,6 +72,8 @@ impl WorkspaceAsk {
             worktrees: self.worktrees,
             harness: self.harness,
             access,
+            model: self.picks.model,
+            effort: self.picks.effort,
         }
     }
 }
@@ -116,6 +121,7 @@ pub struct LinkStartOps {
     projects: Vec<Project>,
     provider: String,
     prompt: Option<String>,
+    session: Mutex<WorkerSession>,
     /// Location id to its project id, for the locations this start made.
     made: Mutex<BTreeMap<String, String>>,
 }
@@ -135,6 +141,7 @@ impl LinkStartOps {
             projects,
             provider: provider.into(),
             prompt,
+            session: Mutex::default(),
             made: Mutex::new(BTreeMap::new()),
             workspace: Mutex::new(PendingWorkspace::default()),
         }
@@ -142,6 +149,14 @@ impl LinkStartOps {
 }
 
 impl LinkStartOps {
+    /// How the session of this start starts.
+    fn session(&self) -> WorkerSession {
+        self.session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     /// The session over several worktrees: the daemon lays the root out and starts it there.
     fn start_workspace_session(
         &self,
@@ -173,6 +188,8 @@ impl LinkStartOps {
                 .zip(worktrees.iter().cloned())
                 .collect(),
             harness,
+            // It is always structured; one that asked for another has no picks.
+            picks: self.session().picks,
         };
         let answered = self
             .handle
@@ -187,6 +204,13 @@ impl LinkStartOps {
 }
 
 impl StartOps for LinkStartOps {
+    fn prepare_session(&self, session: &WorkerSession) {
+        *self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = session.clone();
+    }
+
     fn prepare_workspace(&self, unit: &str, labels: &[String], harness: Option<&str>) {
         let mut pending = self
             .workspace
@@ -268,7 +292,10 @@ impl StartOps for LinkStartOps {
             .cloned()
             .ok_or_else(|| "worktree unknown to this start".to_owned())?;
         let kind = NewSessionKind::Provider(self.provider.clone());
+        let session = self.session();
         let options = CreateOptions {
+            structured: session.terminal.then_some(false),
+            picks: Some(&session.picks),
             prompt: self.prompt.as_deref(),
             ..CreateOptions::default()
         };

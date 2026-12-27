@@ -111,7 +111,7 @@ fn a_concurrent_save_loses_no_writers_own_field() {
 ///
 /// A torn write leaves a file nobody can parse; a *lost update* leaves a perfectly valid file
 /// that is missing a change somebody was told had been saved. This is the shape the two real
-/// writers make: the client owns `theme` and the service owns fields of its own, and each does
+/// writers make: the client owns `save_terminal_history` and the service owns fields of its own, and each does
 /// read → change its fields → write back. Interleave the two read-modify-write cycles and the
 /// later writer's base is the document from *before* the earlier writer's change, so the earlier
 /// change is written away. `merged_with_existing` does not save this: it preserves keys this
@@ -134,27 +134,26 @@ fn interleaved_updates_keep_both_writers_changes() {
         let t1 = std::thread::spawn(move || {
             g1.wait();
             a.update(&mut |settings: &mut Settings| {
-                settings.theme = micold_core::platform::theme::ThemePreference::Dark;
+                settings.save_terminal_history = false;
             })
         });
         let t2 = std::thread::spawn(move || {
             g2.wait();
             b.update(&mut |settings: &mut Settings| {
-                settings.scrollback_lines = 12_345;
+                settings.env_include_timeout_secs = 45;
             })
         });
         t1.join().unwrap().unwrap();
         t2.join().unwrap().unwrap();
 
         let settings = JsonFileSettingsStore::at(path.clone()).load().settings;
-        assert_eq!(
-            settings.theme,
-            micold_core::platform::theme::ThemePreference::Dark,
-            "round {round}: the theme writer's change was written away by the other writer"
+        assert!(
+            !settings.save_terminal_history,
+            "round {round}: the history writer's change was written away by the other writer"
         );
         assert_eq!(
-            settings.scrollback_lines, 12_345,
-            "round {round}: the scrollback writer's change was written away by the other writer"
+            settings.env_include_timeout_secs, 45,
+            "round {round}: the timeout writer's change was written away by the other writer"
         );
     }
 }

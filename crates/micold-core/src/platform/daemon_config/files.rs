@@ -15,7 +15,6 @@ pub fn check_files(text: &str, origin: &str, config: &DaemonConfig) -> Vec<Confi
     let Some(doc) = Doc::parse(text, origin) else {
         return Vec::new();
     };
-    let sandbox = config.daemon.kind.is_sandbox();
     let mut out = Vec::new();
     let mut push = |rule: &'static str, key: &str, severity: Severity, message: String| {
         out.push(doc.finding(rule, key, severity, message));
@@ -62,28 +61,18 @@ pub fn check_files(text: &str, origin: &str, config: &DaemonConfig) -> Vec<Confi
     database_files(config, &mut push);
     provider_files(config, &mut push);
 
-    // V14: a secret must be owner-only. A pod's secrets are Secret mounts the kubelet makes
-    // `root:<fsGroup>` mode 0440 so the daemon's group can read them; only "other" bits count there.
-    let wide = if config.daemon.kind == super::Kind::Kubernetes {
-        0o007
-    } else {
-        0o077
-    };
+    // V14: a secret must not be readable by others. A pod's secrets are Secret mounts the kubelet
+    // makes `root:<fsGroup>` mode 0440 so the daemon's group can read them: only "other" bits count.
     let secrets = secret_entries(config);
     for (key, path) in secrets {
         if let Some(mode) = super::resolved::mode_of(path)
             .flatten()
-            .filter(|mode| mode & wide != 0)
+            .filter(|mode| mode & 0o007 != 0)
         {
-            let severity = if sandbox {
-                Severity::Error
-            } else {
-                Severity::Warning
-            };
             push(
                 "V14",
                 &key,
-                severity,
+                Severity::Error,
                 format!(
                     "`{key}`: secret file {} has mode {mode:04o}; it must be owner-only (0600)",
                     path.display()

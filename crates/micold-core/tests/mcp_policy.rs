@@ -13,8 +13,8 @@ use std::path::PathBuf;
 
 use micold_core::platform::mcp::errors::ErrorCategory;
 use micold_core::platform::mcp::policy::{
-    decide, is_self_targeted, role_rows, role_warnings, Caller, ConfirmedOp, CrossSessionAccess,
-    PolicyDecision, RoleRow, RoleRules, RuleMode, TargetFacts,
+    decide, is_self_targeted, role_rows, role_warnings, Caller, ConfirmedOp, PolicyDecision,
+    RoleRow, RoleRules, RuleMode, TargetFacts,
 };
 use micold_core::platform::mcp::tools::{
     CreateWorktreeRequest, LineCount, NonEmptyText, Operation, SessionRef, WorktreeRef,
@@ -53,12 +53,7 @@ fn create_worktree() -> Operation {
 }
 
 fn decide_for(location: SessionLocation, operation: &Operation) -> PolicyDecision {
-    decide(
-        &caller(location),
-        operation,
-        &TargetFacts::default(),
-        CrossSessionAccess::default(),
-    )
+    decide(&caller(location), operation, &TargetFacts::default())
 }
 
 /// U104 (constitution 1.7.0, Principle III's exception): a Default session may create a worktree
@@ -183,12 +178,7 @@ fn start_capacity_is_open_to_any_role_and_falls_under_no_role_row() {
                 .is_empty()
         );
         assert_eq!(
-            decide(
-                &who,
-                &Operation::StartCapacity,
-                &TargetFacts::default(),
-                CrossSessionAccess::Off
-            ),
+            decide(&who, &Operation::StartCapacity, &TargetFacts::default(),),
             PolicyDecision::Proceed,
             "{role:?}"
         );
@@ -443,13 +433,7 @@ fn start_session_proceeds_on_any_session() {
     }
 }
 
-// --- Milestone M6: the cross-session tools under the user's option (FR-015, FR-016) ---
-
-const EVERY_ACCESS: [CrossSessionAccess; 3] = [
-    CrossSessionAccess::Auto,
-    CrossSessionAccess::ConfirmEachSend,
-    CrossSessionAccess::Off,
-];
+// --- Reading and typing into another session (#2999): always allowed ---
 
 fn read_output(target: u128) -> Operation {
     Operation::ReadSessionOutput {
@@ -465,168 +449,78 @@ fn send_input(target: u128) -> Operation {
     }
 }
 
-fn decide_at(access: CrossSessionAccess, operation: &Operation) -> PolicyDecision {
-    decide(
-        &caller(in_worktree("b")),
-        operation,
-        &TargetFacts::default(),
-        access,
-    )
-}
-
-/// U115: reading is never confirmed; only Off closes it.
+/// #2999 (FR-006): no question is asked and no setting refuses it, wherever the caller runs. That
+/// the target is one the caller can see is decided before, where it is resolved.
 #[test]
-fn read_session_output_proceeds_at_auto_and_confirm_each_send_and_is_refused_at_off() {
-    assert_eq!(
-        decide_at(CrossSessionAccess::Auto, &read_output(OTHER)),
-        PolicyDecision::Proceed
-    );
-    assert_eq!(
-        decide_at(CrossSessionAccess::ConfirmEachSend, &read_output(OTHER)),
-        PolicyDecision::Proceed,
-        "Confirm each send asks about sends only (FR-016)"
-    );
-    let error = refusal(decide_at(CrossSessionAccess::Off, &read_output(OTHER)));
-    assert_eq!(error.category, ErrorCategory::RefusedByPolicy);
-    assert!(
-        error.message.contains("Settings"),
-        "the refusal says where the user turned it off: {}",
-        error.message
-    );
-}
-
-/// U116
-#[test]
-fn send_session_input_proceeds_at_auto_is_confirmed_at_confirm_each_send_and_refused_at_off() {
-    assert_eq!(
-        decide_at(CrossSessionAccess::Auto, &send_input(OTHER)),
-        PolicyDecision::Proceed
-    );
-    assert_eq!(
-        decide_at(CrossSessionAccess::ConfirmEachSend, &send_input(OTHER)),
-        PolicyDecision::Confirm(ConfirmedOp::SendInput)
-    );
-    let error = refusal(decide_at(CrossSessionAccess::Off, &send_input(OTHER)));
-    assert_eq!(error.category, ErrorCategory::RefusedByPolicy);
-    assert!(error.message.contains("Settings"), "{}", error.message);
-}
-
-/// Spec 1945 (D4): `send_parent_input` is gated as `send_session_input` is, at every option value.
-#[test]
-fn send_parent_input_is_decided_as_send_session_input() {
+fn reading_and_typing_into_another_session_proceeds() {
     let to_parent = Operation::SendParentInput {
         text: NonEmptyText::new("carry on").expect("non-empty"),
     };
-    for access in EVERY_ACCESS {
-        assert_eq!(
-            decide_at(access, &to_parent),
-            decide_at(access, &send_input(OTHER)),
-            "{access:?}"
-        );
-    }
-}
-
-/// U117: validation comes before policy, so the caller's own session is invalid input even when
-/// the option is Off (contracts/mcp-tools.md *Order of checks*).
-#[test]
-fn the_cross_session_tools_on_the_callers_own_session_are_invalid_input_at_every_option_value() {
-    for access in EVERY_ACCESS {
-        for operation in [read_output(ME), send_input(ME)] {
-            let error = refusal(decide_at(access, &operation));
-            assert_eq!(
-                error.category,
-                ErrorCategory::InvalidInput,
-                "{access:?} {operation:?}"
-            );
-        }
-    }
-}
-
-/// FR-016 is a separate option from every other row: it changes no other decision.
-#[test]
-fn the_option_changes_no_decision_but_the_cross_session_tools() {
-    for operation in [
-        Operation::Whoami,
-        Operation::GetSession {
-            session: session(OTHER),
-        },
-        Operation::StartSession {
-            session: session(OTHER),
-            additional: Default::default(),
-        },
-        Operation::StopSession {
-            session: Some(session(OTHER)),
-        },
-        create_worktree(),
-    ] {
-        for access in EVERY_ACCESS {
-            assert_eq!(
-                decide_at(access, &operation),
-                decide_at(CrossSessionAccess::Auto, &operation),
-                "{access:?} {operation:?}"
-            );
-        }
-    }
-}
-
-/// A Default caller reads and types like any other caller.
-#[test]
-fn a_default_caller_gets_the_same_cross_session_decisions_as_a_worktree_caller() {
-    for access in EVERY_ACCESS {
-        for operation in [read_output(OTHER), send_input(OTHER)] {
+    for location in [SessionLocation::Default, in_worktree("b")] {
+        for operation in [read_output(OTHER), send_input(OTHER), to_parent.clone()] {
             assert_eq!(
                 decide(
-                    &caller(SessionLocation::Default),
+                    &caller(location.clone()),
                     &operation,
-                    &TargetFacts::default(),
-                    access
+                    &TargetFacts::default()
                 ),
-                decide_at(access, &operation),
-                "{access:?} {operation:?}"
+                PolicyDecision::Proceed,
+                "{operation:?}"
             );
         }
+    }
+}
+
+/// U117: the caller's own session is invalid input.
+#[test]
+fn the_cross_session_tools_on_the_callers_own_session_are_invalid_input() {
+    for operation in [read_output(ME), send_input(ME)] {
+        let error = refusal(decide(
+            &caller(in_worktree("b")),
+            &operation,
+            &TargetFacts::default(),
+        ));
+        assert_eq!(error.category, ErrorCategory::InvalidInput, "{operation:?}");
     }
 }
 
 /// BUG-2600 (spec 1857 FR-018): the user orders every adoption, and only a session in `default` may
-/// ask. No option, role or role rule changes either.
+/// ask. No role or role rule changes either.
 #[test]
 fn an_adoption_is_always_confirmed_from_default_and_refused_elsewhere() {
     let adopt = Operation::AdoptWorktree {
         worktree: WorktreeRef::Named("b".into()),
         parent: WorktreeRef::Named("sup".into()),
     };
-    for access in EVERY_ACCESS {
-        for rules in [RoleRules::default(), RoleRules::BLOCK_ALL] {
-            for role in [Role::Worker, Role::Coordinator] {
-                let decided = |location| {
-                    let caller = Caller {
-                        role,
-                        rules,
-                        ..caller(location)
-                    };
-                    assert_eq!(role_warnings(&caller, &adopt), [], "{role:?} {rules:?}");
-                    decide(&caller, &adopt, &TargetFacts::default(), access)
+    for rules in [RoleRules::default(), RoleRules::BLOCK_ALL] {
+        for role in [Role::Worker, Role::Coordinator] {
+            let decided = |location| {
+                let caller = Caller {
+                    role,
+                    rules,
+                    ..caller(location)
                 };
+                assert_eq!(role_warnings(&caller, &adopt), [], "{role:?} {rules:?}");
+                decide(&caller, &adopt, &TargetFacts::default())
+            };
+            assert_eq!(
+                decided(SessionLocation::Default),
+                PolicyDecision::Confirm(ConfirmedOp::AdoptWorktree {
+                    dir_name: "b".into(),
+                    parent: AdoptParent::Worktree {
+                        dir_name: "sup".into(),
+                        display_name: "sup".into(),
+                    },
+                }),
+                "{role:?} {rules:?}"
+            );
+            for own in ["a", "b", "sup"] {
+                let error = refusal(decided(in_worktree(own)));
                 assert_eq!(
-                    decided(SessionLocation::Default),
-                    PolicyDecision::Confirm(ConfirmedOp::AdoptWorktree {
-                        dir_name: "b".into(),
-                        parent: AdoptParent::Worktree {
-                            dir_name: "sup".into(),
-                            display_name: "sup".into(),
-                        },
-                    }),
-                    "{access:?} {role:?} {rules:?}"
+                    error.category,
+                    ErrorCategory::RefusedByPolicy,
+                    "{own} {role:?} {rules:?}"
                 );
-                for own in ["a", "b", "sup"] {
-                    let error = refusal(decided(in_worktree(own)));
-                    assert_eq!(
-                        error.category,
-                        ErrorCategory::RefusedByPolicy,
-                        "{own} {access:?} {role:?} {rules:?}"
-                    );
-                }
             }
         }
     }
@@ -676,7 +570,7 @@ fn the_explicit_request_is_refused_for_every_kind_of_caller_and_target() {
 }
 
 /// Feature 946 (D4, D5): a report changes only a comment's status, so it proceeds without a
-/// confirmation for a worktree caller and for a Default caller, whatever the cross-session option.
+/// confirmation for a worktree caller and for a Default caller.
 #[test]
 fn report_review_comment_proceeds_for_a_worktree_caller_and_a_default_caller() {
     let operation = Operation::ReportReviewComment {
@@ -685,18 +579,15 @@ fn report_review_comment_proceeds_for_a_worktree_caller_and_a_default_caller() {
         reply: "Not needed".into(),
     };
     for location in [in_worktree("b"), SessionLocation::Default] {
-        for access in EVERY_ACCESS {
-            assert_eq!(
-                decide(
-                    &caller(location.clone()),
-                    &operation,
-                    &TargetFacts::default(),
-                    access
-                ),
-                PolicyDecision::Proceed,
-                "{location:?} {access:?}"
-            );
-        }
+        assert_eq!(
+            decide(
+                &caller(location.clone()),
+                &operation,
+                &TargetFacts::default()
+            ),
+            PolicyDecision::Proceed,
+            "{location:?}"
+        );
     }
 }
 
@@ -808,7 +699,6 @@ fn a_blocked_worker_row_refuses_with_its_code_and_reason() {
             &as_role(Role::Worker, RoleRules::BLOCK_ALL),
             &operation,
             &TargetFacts::default(),
-            CrossSessionAccess::default(),
         ) else {
             panic!("{operation:?} is refused in block mode");
         };
@@ -823,12 +713,7 @@ fn a_row_in_warn_mode_lets_the_call_through_and_reports_the_row() {
         let worker = as_role(Role::Worker, RoleRules::default());
         assert!(
             !matches!(
-                decide(
-                    &worker,
-                    &operation,
-                    &TargetFacts::default(),
-                    CrossSessionAccess::default()
-                ),
+                decide(&worker, &operation, &TargetFacts::default(),),
                 PolicyDecision::Refuse(_)
             ),
             "{operation:?} is not refused while its row warns"
@@ -887,12 +772,9 @@ fn a_parent_passed_by_any_agent_is_refused_in_block_mode() {
         ..RoleRules::default()
     };
     for role in [Role::Worker, Role::Coordinator] {
-        let PolicyDecision::Refuse(error) = decide(
-            &as_role(role, rules),
-            &with_parent,
-            &TargetFacts::default(),
-            CrossSessionAccess::default(),
-        ) else {
+        let PolicyDecision::Refuse(error) =
+            decide(&as_role(role, rules), &with_parent, &TargetFacts::default())
+        else {
             panic!("{role:?} passing parent is refused");
         };
         assert!(

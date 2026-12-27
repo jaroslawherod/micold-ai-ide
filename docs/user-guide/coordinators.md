@@ -137,7 +137,7 @@ without one. Nobody has to ask for the removal. While the task waits for its che
 keeps its pod and its conversation. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
 removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
 and was not merged, no stash. Files that git ignores do not count. Else the pod is **kept**, the
-coordinator is told, and **Children** lists the worker first, with the names of the files, commits and
+coordinator is told, and **Workers** lists the worker first, with the names of the files, commits and
 stashes. A kept pod holds its place. You have two ways on:
 
 - **Start session** starts the worker's session again, so that you can ask it to commit and push. Once
@@ -150,15 +150,17 @@ why. Owners and operators can do both; a viewer sees the list.
 
 **A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
 template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
-is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent
-and nobody is told. The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
+is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent.
+The coordinator is told when a turn was cut off, and why the pod failed when it did: for want of memory, with an
+error, or because the cluster evicted it. One that ran out of memory starts again with more once you confirmed a larger
+value, after a turn that still runs ([When a worker needs more](#when-a-worker-needs-more)). The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
 first prompt of the coordinator's new session lists them as running.
 
 **Not reachable.** A worker whose pod does not answer for longer than `provisioner.crd.relinkSeconds` (180 s) is
-marked *Its worker cannot be reached* on the board and under **Children**, and its coordinator is told once.
+marked *Its worker cannot be reached* on the board and under **Workers**, and its coordinator is told once.
 Nothing is ended or made anew, however long it takes and whatever `provisioner.crd.onUnlinked` says, because its
 volume may hold work that is nowhere else. When the pod is back, the mark goes, the coordinator is told, and the
-worker goes on. When you know that it will not come back, **Discard** in **Children** removes the pod. What is
+worker goes on. When you know that it will not come back, **Discard** in **Workers** removes the pod. What is
 unsaved there cannot be read meanwhile, so the dialog cannot list it.
 
 **A loss.** When the pod's volume or its `DaemonInstance` is gone, what was not pushed is lost and no empty pod takes
@@ -175,28 +177,101 @@ coordinator ([Provisioned daemons](provisioned-daemons.md#a-workers-daemon)).
 
 ## In the web client
 
-The sidebar's **Coordinators** section lists every coordinator by name with its state in words.
+The app opens on the **coordinator desk**: one coordinator, the chat with it and what it needs from you.
+
+- **The list**, at the start edge, has **New coordinator** and every coordinator with its state in words, how many
+  of its workers are not finished, and a badge with the number of things that need you. Press a row to work with
+  that coordinator. The desk remembers it: a reload keeps it, two windows can each show their own, and a new
+  window opens the one you used last.
+- **The header** names the coordinator, its state, its projects and [the models](#choosing-the-model-and-effort) it and its new workers use. Its tabs are **Chat**, **Board** and
+  **Workers**; each coordinator keeps the tab you chose. The **⋮** menu holds **Start** (never started) or **Start
+  again** (after a failure), **Edit projects and models** and **Remove**.
+- **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
+  conversation is not restored. In a very low window, such as a phone on its side, the chat has no session header and no row of
+  workers, so that the message box fits: open the session from **All sessions** to rename, restart or end it, and the workers
+  from the **Workers** tab or the **⋮** menu.
+- **The right column** shows [**Needs you**](#needs-you), the workers in short and the queue: the tasks still in **To do**, in the
+  order they are to be taken, marked when they are first, on hold or blocked.
+- **All sessions**, at the foot of the list, says how many sessions there are and how many wait for you, and opens
+  the [Overview](web-client.md#the-overview) with the tree of projects, worktrees and sessions. **Coordinators**
+  there leads back to the desk.
+- **[The connection and the plan usage](#connection-and-plan-usage)** are under it. Nothing is below the chat's
+  [message box](web-client.md#structured-agent-sessions), which fills the chat's width and names the coordinator you talk to.
+
 **New coordinator** asks for a name and the projects it may use; each project shows how many
 repositories it holds. An empty name, no project ticked, or a name already in use is refused in
-words, and nothing is created. A row opens the coordinator's page: its state and projects, the
-actions **Start** (never started), **Start again** (after a failure), **Edit projects** and
-**Remove**, and its chat. The chat is the coordinator's own session; while the coordinator is not
-running, the chat is closed and says the state and its cause, for example *failed: it could not
-start*. After a recovery the chat notes that the earlier conversation is not restored. The page
-never names the daemon the coordinator runs on. A viewer sees the same page with no action. The
-list, the states and the chat follow the orchestrator's live feed; nothing on these pages polls.
+words, and nothing is created.
 
-### Children
+While the coordinator is not running, the chat's place says its state and the cause, for example *its session
+ended*, with **Start** or **Start again**; it becomes the chat by itself once the coordinator runs. With no coordinator yet, the desk
+offers **New coordinator**. The desk never names the daemon the coordinator runs on. A viewer sees the same desk
+with a line that says it is read only, and no action. Everything follows the orchestrator's live feed.
 
-Beside the chat, **Children** lists the workers the coordinator started, one row each: the project
+### Connection and plan usage
+
+The foot of the list says **Connected** or **Not connected** and how many daemons are online, such as *2 of 2 daemons*. Under
+that is each online daemon's Claude plan usage: its fullest limit window, how much of it is used and when it resets, with
+"near the limit" when it passes the warning threshold; point at it for every window. With several daemons online each is
+named, and when there are many the usage scrolls by itself. While the client is not connected only that is said.
+
+When the list is collapsed, a mark at the foot of the rail stands for the same: connected, near a plan limit, or not
+connected. Point at it, focus it or press it to read the words; a press keeps them until you press again, press elsewhere
+or press **Escape**.
+
+### Choosing the model and effort
+
+**New coordinator** also offers a model and an effort level for the coordinator's own session, and a
+default for its workers. **Edit projects and models** in the **⋮** menu changes them later. Each is
+**Default** until you pick one: the models are `sonnet`, `opus` and `haiku`, the
+levels `low`, `medium`, `high`, `xhigh` and `max`. A change applies to sessions started afterwards;
+no running session is restarted or switched (the model and effort chips in its chat do that).
+
+**Settings** > **Coordinators** has the default models for every coordinator and every worker. An owner
+or an operator picks one of the same models for each, and it is stored at once. While one is set,
+**Default** names it, as in *Default (Opus)*. Settings has no default for the effort. A session takes the
+first model that is named:
+
+| Session | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| A coordinator's | chosen for the coordinator | **Settings**, coordinators | the AI CLI's own | |
+| A worker's | named when it is started | chosen for the coordinator's workers | **Settings**, workers | the AI CLI's own |
+
+A default in Settings holds for the sessions started after you changed it, also of coordinators and
+queued tasks that were there before. Sessions that run or are resumed keep their model.
+
+A worker the coordinator starts takes the workers' default for whatever the start does not name
+itself. A worker started without the structured interface takes neither. A daemon that is too old to
+take them starts the session on the defaults instead.
+
+The header shows what the coordinator runs on, or what its next session starts on while none runs, and
+what new workers start on; on a phone the chat leaves it out while something needs you, and every other
+view has it. Each row under **Workers** shows its worker's model and effort. The model is the one the
+CLI last reported.
+
+### On a phone and in a narrow window
+
+Below 600 px the desk is one column: the name and state, the first thing that needs you (*1 of 3*), one row that
+sums up the workers, and the chat. Answer the question there and the next one takes its place. The badge and
+*1 of 3* open the whole **Needs you** list, the workers' row opens **Workers**, and the **⋮** menu has all four views:
+**Needs you**, **Board**, **Workers** and **Queue**, beside the coordinator's actions. **Back to chat**, or the
+browser's Back, leaves a view. The navigation icon (☰) opens the list of coordinators, with **New coordinator**,
+**All sessions**, the connection and the plan usage. It has a small mark while another coordinator or a session waits for you.
+
+Between that and a wide window, where there is no room for the right column, the tabs stay, the first thing that
+needs you and the workers' row are above the chat, and the **⋮** menu opens **Needs you** and **Queue**.
+
+### Workers
+
+The **Workers** tab lists the workers the coordinator started, one row each: the project
 (one chip with its repository count), the state, the last activity and its pull requests, each as
 `project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
 (its task is done, or the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
 is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept and unreachable ones come first, then rows that need you, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
-child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
-to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the board are tabs.
+worker's own transcript, with **Back to** the coordinator. With no workers yet, the list tells you
+to give the coordinator a goal. The right column has the same workers in short: the task's title, the state and
+the pull requests.
 
 ### Board
 
@@ -230,8 +305,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   checks with their links, or the review. A task that comes back goes before new ones and may stand
   one place over the limit; when that place is taken too, it waits where it is, marked **Returning**.
 - **Sent back by failed checks: 1/3** counts how often that happened. The third time blocks the task,
-  and one question with all the failures waits for you, above the transcript under **Chat** and under
-  **Needs you**. Only you can answer it, and only there: what you type to the coordinator in the chat is
+  and one question with all the failures waits for you under **Needs you**. Only you can answer it, and only there: what you type to the coordinator in the chat is
   no answer to it. Pick **Go on**, or write what the worker should do. Any answer reaches the worker, the
   count starts again at 0, and the task goes on; to stop the work, ask the coordinator to close the unit. When the
   worker reports a new fix and its checks pass, the question goes away and the task moves on without you.
@@ -247,7 +321,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   |---|---|
   | its worker waits for an answer | Answer the question. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
-  | its checks failed too often | Answer the question under **Chat** or **Needs you**. Green checks of a new report clear it too. |
+  | its checks failed too often | Answer the question under **Needs you**. Green checks of a new report clear it too. |
   | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
   | its worker cannot be reached for now | Nothing at first: its work is on its volume, and the worker goes on when its pod is back. See [A pod for each worker](#a-pod-for-each-worker) for one that stays away. |
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
@@ -266,7 +340,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
 The order in **To do** is a priority hint: **Up** and **Down** move a task, and **Cancel task**
 cancels it. Moving a task starts nothing. A task that comes after one you cancel is blocked, and the
 coordinator is told. A viewer sees the board without these buttons
-and without **Remove dependency**. On a phone the board is a tab
+and without **Remove dependency**. On a phone the board opens from the **⋮** menu
 and shows one column at a time; the buttons above it name each column with its count.
 
 When a place frees, the coordinator gets one *capacity free* message naming the tasks it could
@@ -360,7 +434,7 @@ Every decision, merge and change of the setting is in the audit log.
 **Reject**. Each opens a dialog with the pull requests and the commits the decision is about. When a
 commit is pushed while the dialog is open, it says so and sends nothing until you choose **Show the new
 commits**. An operator sees **Approve** switched off with the reason; a viewer sees no buttons, and
-neither does a task of another coordinator: decide about that on its own coordinator's page. When
+neither does a task of another coordinator: decide about that on its own coordinator's board. When
 **Implement** has no place for a task you asked changes for, it stays in **Review and ship**, marked and
 without the buttons, until it can go back.
 
@@ -378,37 +452,67 @@ also warns when the project counts pull requests without checks as green. The bo
 
 ### Pull requests
 
-A child's pull request chip reads `project/repository #number · state · CI status` once a worker
+A worker's pull request chip reads `project/repository #number · state · CI status` once a worker
 reported it ([the PR tools](agent-tools.md#pull-requests-the-runtime-watches)). The runtime reads
 each pull request from GitHub with the project's token, about every 20 seconds while one is open,
 and keeps the chip current. When GitHub cannot be read, CI shows *unknown* and **Pull requests**
-under the children says why (for example, the project has no GitHub token for the repository).
+under the workers says why (for example, the project has no GitHub token for the repository).
 When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
 changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
-its failing checks and whether a reviewer asked for changes. The runtime closes the child of a
+its failing checks and whether a reviewer asked for changes. The runtime closes the worker of a
 task that is **Done**, also when somebody merged the pull request on GitHub, and stops its session once its turn is
-over. A child without a task on the board shows **Ready to close** once its latest pull request in each repository
+over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
 merged; it becomes *done* when the coordinator closes it.
+
+### When a worker needs more
+
+A coordinator can read how each of its workers is doing: its memory and processor use beside their limits, its free disk,
+how often it was restarted and why it failed last. So it can tell you that a build was killed for want of memory, with the
+numbers, and nobody has to look into the cluster.
+
+It cannot change how workers run. It **proposes** a change to you: the memory, the processor limit, the model or the
+effort of a project's workers. A proposal is a card in **Needs you**, above the chat on a phone, and shows:
+
+- the project, the setting, and the value now and the proposed one,
+- the reason in the coordinator's words, and the evidence: what failed, how often, when last, and under which limit,
+- how many workers it reaches, and whether one is started again for it,
+- a warning when the value is above the administrator's limit. You can confirm it all the same,
+- *no measurement supports it*, when the coordinator says that you asked for the change.
+
+**Confirm** puts the value in force for the project: every worker that starts later has it, of every coordinator. A running
+worker is not stopped for it and gets a new size with its next pod, except one that ran out of memory, which starts
+again after its turn. A model and an effort hold for new workers only. **Decline** changes nothing; you can add a note for the coordinator. A note goes with a decline only.
+
+Nothing changes before you press **Confirm**, and only owners and operators can. What you write in the chat is no answer to
+the card. A proposal waits as long as it takes, also over a restart. A newer one for the same setting takes its place;
+when you answer the older one in that moment, nothing is changed and the card says so. The same holds when the value was
+changed meanwhile. When the value cannot be stored in the cluster, the card says why and stays open.
+
+After a decline the coordinator cannot repeat the proposal until there is new evidence, or you ask it for the change. Every confirmed change is in
+the [worker settings of the project](projects.md#how-a-projects-workers-run), where you can take it back.
 
 ### Needs you
 
-**Needs you** first lists the tasks that wait in **Review and ship** longer than the project's *hours in
-review*, with what each waits for: your approval or, for example, a review on GitHub. Decide about them
-on the board.
+**Needs you** lists what waits for you on this coordinator, the oldest first:
 
-It also holds the questions waiting for you: the ones the coordinator escalated, and every
-question of a coordinator that failed or was removed. Each shows its subject, text, the asking
-worker and its request id. Answer with free text or by picking an option (the question about failed
-checks takes either); the answer reaches the
-asking session with the same request id, once, even if that session was resumed or restarted. The
-first answer wins: if the coordinator answered first, your answer is refused and the question shows
-who answered and what. When the asking session has ended, the question shows *asker gone* and can
-only be dismissed. A viewer reads the inbox but cannot answer.
+- **Questions**: the ones the coordinator escalated, and every question of a coordinator that failed or was
+  removed. Each says who asked and when, and its text. Press an option to answer at once. The question about failed
+  checks also takes **Answer in your own words**, and a question without options shows the text field.
+- **Proposals** to change how the workers of a project run, answered with **Confirm** or **Decline**
+  ([When a worker needs more](#when-a-worker-needs-more)).
+- **Tasks that wait in Review and ship** longer than the project's *hours in review*, each with what it waits
+  for: your approval or, for example, a review on GitHub. **Open the Board** leads to where you decide.
+- **Questions whose asker has stopped**, which can only be dismissed and are not counted.
 
-The shell counts the same questions: a badge on the coordinator's sidebar row, **Questions** in the
-status bar and **Questions for you** on the Overview. A browser notification fires once per newly
-waiting question when the page is hidden or another page is open. An answer clears the badge in
-every open window of yours.
+An answer reaches the asking session once, even if that session was resumed or restarted, and the card goes. The
+first answer wins: if someone answered before you, the card says who and what, and yours is not sent; **Hide
+question** puts the card away. A viewer
+reads the list but cannot answer.
+
+The badge on the coordinator's row counts the questions and the tasks. The **Questions: N** in the status bar of **All sessions** and the
+Overview's **Questions for you** count the questions of all coordinators. A browser notification fires once per
+newly waiting question when the page is hidden or another coordinator or page is open, and pressing it opens that
+coordinator. While the browser has not been asked, **Allow notifications** is at the end of "Needs you". An answer clears the badge in every open window of yours.
 
 ## Starting a coordinator's session
 
@@ -559,7 +663,7 @@ say so to it.
 
 The first time a coordinator's session writes to a repository, a dialog shows what it is about to
 send: the repository, the title and the whole text, and for a comment the number of its issue.
-It shows on whichever page you have open, the coordinator's own, the overview or Settings.
+It shows on whichever page you have open, the desk, the Overview or Settings.
 Nothing is on GitHub before you press **Confirm**.
 
 **Confirm also covers every issue and comment that this session later writes to that repository**;

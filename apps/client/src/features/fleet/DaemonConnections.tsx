@@ -106,7 +106,7 @@ function DaemonRow({ daemon, detail, canRevoke, onRevoked }: { daemon: Daemon; d
       ) : null}
       {detail ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, flexWrap: "wrap" }}>
-          <Text variant="bodySmall">{t("settings.daemons.details", { kind: detail.kind, version: detail.protocolVersion })} ·</Text>
+          <Text variant="bodySmall">{t("settings.daemons.details", { kind: detail.kind === "kubernetes" ? detail.kind : t("settings.daemons.unsupportedKind", { kind: detail.kind }), version: detail.protocolVersion })} ·</Text>
           {detail.lastSeen ? (
             <>
               <Text variant="bodySmall">{t("settings.daemons.lastSeen")}</Text>

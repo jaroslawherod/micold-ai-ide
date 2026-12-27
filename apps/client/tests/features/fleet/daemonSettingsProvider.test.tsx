@@ -4,7 +4,7 @@ import React from "react";
 import { act } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import type { DaemonId } from "@micold/protocol";
-import { DaemonSettingsProvider } from "../../../src/features/fleet/DaemonSettingsSection";
+import { DaemonSettingsProvider, SWITCHES } from "../../../src/features/fleet/DaemonSettingsSection";
 import { renderWithApi } from "../../support/renderWithApi";
 
 async function mount(mock: ReturnType<typeof createMockApi>, first: readonly DaemonId[]) {
@@ -21,6 +21,10 @@ async function mount(mock: ReturnType<typeof createMockApi>, first: readonly Dae
 }
 
 describe("DaemonSettingsProvider", () => {
+  it("offers a daemon the worktree guard and terminal history only", () => {
+    expect(SWITCHES.filter(([, , section]) => section === "daemons").map(([name]) => name)).toEqual(["worktreeGuard", "saveTerminalHistory"]);
+  });
+
   it("reads a daemon again when it goes offline and comes back", async () => {
     const mock = createMockApi();
     const [daemon] = (await mock.api.orchestrator.getSnapshot()).daemons.map((d) => d.id);

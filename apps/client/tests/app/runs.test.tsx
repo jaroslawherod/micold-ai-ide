@@ -1,7 +1,7 @@
 // #1956 T010 (FR-001): the home screen shows the Runs screen for `?runs=<location>`.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import Index from "../../app/(app)/index";
+import Index from "../../app/(app)/sessions";
 import { localeStore } from "../../src/i18n/localeStore";
 import { resetSidebarState } from "../../src/features/platform/sidebar/sidebarState";
 import { loadPage } from "../support/mockRouter";

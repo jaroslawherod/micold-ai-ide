@@ -159,25 +159,6 @@ fn a27_forgetting_a_project_deletes_the_files_of_its_sessions() {
     assert_eq!(files(saved.path()), Vec::<PathBuf>::new());
 }
 
-/// U112: a never-used session that is pruned loses its file too.
-#[test]
-fn u112_pruning_a_never_used_session_deletes_its_file() {
-    fake_cli();
-    let project = tempfile::tempdir().unwrap();
-    let saved = tempfile::tempdir().unwrap();
-    let session = ai_session();
-    let id = session.id;
-    let state = service_saving(project.path(), vec![session], saved.path());
-    leave_file(saved.path(), id, "text");
-
-    let pruned = state.prune_empty_sessions(project.path()).unwrap();
-
-    // Where the machine has no AI CLI config directory nothing is pruned, and nothing is judged.
-    if pruned.contains(&id) {
-        assert_eq!(files(saved.path()), Vec::<PathBuf>::new());
-    }
-}
-
 /// Scenario 4 (A28, FR-024): a file of an unknown id, one of an archived session, a temporary file
 /// and a stray one are gone after a service start; a session that can be shown keeps its file.
 #[test]

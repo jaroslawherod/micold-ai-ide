@@ -56,11 +56,10 @@ RUN apt-get update \
     && npm cache clean --force
 # `mise` (#2247): the autopilot's scripts run `mise run <task>`, and `cargo` comes through mise (a Rust
 # toolchain its first run installs, linking with the gcc/libc6-dev/make/pkgconf above). The same pinned
-# release and per-architecture SHA-256 as the basic image: this block mirrors packaging/basic/Containerfile and reads
-# the same packaging/basic/mise.sha256 pin (its version is read from the file; a download that does not match fails
-# the build). Not shared as a script: any file under packaging/basic changes BASIC_IMAGE_CONTENT_HASH.
+# release and per-architecture SHA-256 as packaging/sandbox/Containerfile; the pin is
+# packaging/orchestrator/mise.sha256 (its version is read from the file; a download that does not match fails the build).
 ARG TARGETARCH
-COPY packaging/basic/mise.sha256 /tmp/mise.sha256
+COPY packaging/orchestrator/mise.sha256 /tmp/mise.sha256
 RUN set -eu; \
     arch_name="${TARGETARCH:-$(dpkg --print-architecture)}"; \
     case "$arch_name" in \

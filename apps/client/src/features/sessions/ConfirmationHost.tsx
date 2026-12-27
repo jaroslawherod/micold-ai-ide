@@ -3,10 +3,10 @@
 // the requester, with Confirm and Deny. The orchestrator drops it from the list once any window
 // answers or it expires, which closes the dialog.
 import React, { useEffect, useState } from "react";
-import { ScrollView } from "react-native";
-import { Button, Dialog, Text } from "react-native-paper";
 import type { PendingConfirmation } from "@micold/protocol";
-import { AppDialog } from "../../ui/AppDialog";
+import { AppButton } from "../../ui/AppButton";
+import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
 import { WhenMayChange } from "../../ui/WhenMayChange";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
@@ -22,6 +22,9 @@ const OPERATION_KEY = {
   create_issue: "confirmation.createIssue",
   comment_on_issue: "confirmation.commentOnIssue",
 } as const;
+
+/** Operations that delete or stop something: their Allow reads as destructive. */
+const DESTRUCTIVE: ReadonlySet<PendingConfirmation["operation"]> = new Set(["delete_worktree", "delete_session", "stop_session"]);
 
 /** `m:ss` of the time left, never below zero. */
 function formatLeft(ms: number): string {
@@ -58,10 +61,10 @@ function AdoptionText({ item, t }: { item: PendingConfirmation; t: ReturnType<ty
   const names = { requester, target, parent: named?.name ?? "" };
   return (
     <>
-      <Text variant="bodyMedium">{t(root ? "confirmation.adoptWorktreeRoot" : "confirmation.adoptWorktree", names)}</Text>
-      {targetDir !== undefined && targetDir !== target ? <Text variant="bodyMedium">{t("confirmation.worktreeFolder", { dir: targetDir })}</Text> : null}
-      {named && named.dirName !== named.name ? <Text variant="bodyMedium">{t("confirmation.parentFolder", { dir: named.dirName })}</Text> : null}
-      <Text variant="bodyMedium">{t(root ? "confirmation.adoptEffectRoot" : "confirmation.adoptEffect", names)}</Text>
+      <AppText>{t(root ? "confirmation.adoptWorktreeRoot" : "confirmation.adoptWorktree", names)}</AppText>
+      {targetDir !== undefined && targetDir !== target ? <AppText>{t("confirmation.worktreeFolder", { dir: targetDir })}</AppText> : null}
+      {named && named.dirName !== named.name ? <AppText>{t("confirmation.parentFolder", { dir: named.dirName })}</AppText> : null}
+      <AppText>{t(root ? "confirmation.adoptEffectRoot" : "confirmation.adoptEffect", names)}</AppText>
     </>
   );
 }
@@ -100,60 +103,59 @@ function ConfirmationDialog() {
   };
   if (!current) return null;
   return (
-    <AppDialog visible onDismiss={() => answer(false)} busy={busy} testID="confirmation-dialog">
-      <Dialog.Title>{t("confirmation.title")}</Dialog.Title>
-      <Dialog.Content>
-        {current.operation === "adopt_worktree" ? (
-          <AdoptionText item={current} t={t} />
-        ) : (
-          <Text variant="bodyMedium">
-            {t(OPERATION_KEY[current.operation], {
-              requester: current.requester,
-              target: current.target,
-              repository: current.issue?.repository ?? current.target,
-              number: String(current.issue?.number ?? ""),
-            })}
-          </Text>
-        )}
-        <Text variant="bodySmall">{t("confirmation.tool", { tool: current.operation })}</Text>
-        {current.unsavedFiles !== undefined || current.unpushedCommits !== undefined ? (
-          <Text variant="bodySmall">{t("confirmation.loss", { files: current.unsavedFiles ?? 0, commits: current.unpushedCommits ?? 0 })}</Text>
-        ) : null}
-        {current.retained ? (
-          <>
-            <Text variant="bodySmall">{t("confirmation.retained")}</Text>
-            <Text variant="bodySmall">{t("confirmation.expiresIn", { time: formatLeft((held[0]?.deadline ?? now) - Math.max(now, held[0]?.received ?? now)) })}</Text>
-          </>
-        ) : null}
-        {current.selfTargeted ? <Text variant="bodySmall">{t("confirmation.self")}</Text> : null}
-        {current.issue ? <Text variant="bodySmall">{t("confirmation.issueCovers", { repository: current.issue.repository })}</Text> : null}
-        {failed ? (
-          <Text accessibilityRole="alert" variant="bodySmall">
-            {t("confirmation.failed")}
-          </Text>
-        ) : null}
-      </Dialog.Content>
+    <AppDialog
+      visible
+      onDismiss={() => answer(false)}
+      busy={busy}
+      title={t("confirmation.title")}
+      testID="confirmation-dialog"
+      actions={
+        <>
+          <AppButton label={t("confirmation.deny")} onPress={() => answer(false)} disabled={busy} />
+          <AppButton label={t("confirmation.allow")} emphasis={DESTRUCTIVE.has(current.operation) ? "destructive" : "primary"} onPress={() => answer(true)} disabled={busy} />
+        </>
+      }
+    >
+      {current.operation === "adopt_worktree" ? (
+        <AdoptionText item={current} t={t} />
+      ) : (
+        <AppText>
+          {t(OPERATION_KEY[current.operation], {
+            requester: current.requester,
+            target: current.target,
+            repository: current.issue?.repository ?? current.target,
+            number: String(current.issue?.number ?? ""),
+          })}
+        </AppText>
+      )}
+      <AppText role="caption">{t("confirmation.tool", { tool: current.operation })}</AppText>
+      {current.unsavedFiles !== undefined || current.unpushedCommits !== undefined ? (
+        <AppText role="caption">{t("confirmation.loss", { files: current.unsavedFiles ?? 0, commits: current.unpushedCommits ?? 0 })}</AppText>
+      ) : null}
+      {current.retained ? (
+        <>
+          <AppText role="caption">{t("confirmation.retained")}</AppText>
+          <AppText role="caption">{t("confirmation.expiresIn", { time: formatLeft((held[0]?.deadline ?? now) - Math.max(now, held[0]?.received ?? now)) })}</AppText>
+        </>
+      ) : null}
+      {current.selfTargeted ? <AppText role="caption">{t("confirmation.self")}</AppText> : null}
+      {current.issue ? <AppText role="caption">{t("confirmation.issueCovers", { repository: current.issue.repository })}</AppText> : null}
+      {failed ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
+          {t("confirmation.failed")}
+        </AppText>
+      ) : null}
       {current.issue ? (
         // All of what is sent, as plain text: nothing in it is rendered or shortened (#2816).
-        <Dialog.ScrollArea style={{ maxHeight: 320 }}>
-          <ScrollView tabIndex={0}>
-            <Text variant="titleSmall" selectable>
-              {current.issue.title}
-            </Text>
-            <Text variant="bodyMedium" selectable testID="confirmation-issue-body">
-              {current.issue.body || t("confirmation.issueNoText")}
-            </Text>
-          </ScrollView>
-        </Dialog.ScrollArea>
+        <AppDialogScroll tabStop maxHeight={320}>
+          <AppText role="bodyStrong" selectable>
+            {current.issue.title}
+          </AppText>
+          <AppText selectable testID="confirmation-issue-body">
+            {current.issue.body || t("confirmation.issueNoText")}
+          </AppText>
+        </AppDialogScroll>
       ) : null}
-      <Dialog.Actions>
-        <Button onPress={() => answer(false)} disabled={busy} accessibilityLabel={t("confirmation.deny")}>
-          {t("confirmation.deny")}
-        </Button>
-        <Button onPress={() => answer(true)} disabled={busy} accessibilityLabel={t("confirmation.allow")}>
-          {t("confirmation.allow")}
-        </Button>
-      </Dialog.Actions>
     </AppDialog>
   );
 }

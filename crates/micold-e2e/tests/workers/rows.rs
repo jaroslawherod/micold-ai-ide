@@ -1,4 +1,5 @@
-//! W1 to W8 of specs/2915-worker-pods/quickstart.md B.
+//! W1 to W8 of specs/2915-worker-pods/quickstart.md B, and W9 of BUG-2995
+//! (specs/2814-kanban-phase-capacity/bugs/BUG-2995.md).
 
 use std::collections::BTreeSet;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -14,11 +15,11 @@ use crate::crew::{delete, kubectl, Crew, TOKEN};
 use crate::support::{claude_sessions_lock, ok, tools_in, Api, IDENTITY};
 
 /// How long a worker may take from its start until its session runs (US1.2).
-const STARTS: Duration = Duration::from_secs(180);
+pub(crate) const STARTS: Duration = Duration::from_secs(180);
 /// How long a released pod may take until nothing of it is left (US2.1).
-const RELEASED: Duration = Duration::from_secs(60);
+pub(crate) const RELEASED: Duration = Duration::from_secs(60);
 /// How long a worker may take from the loss of its pod until its conversation goes on (US5.1).
-const RESUMED: Duration = Duration::from_secs(240);
+pub(crate) const RESUMED: Duration = Duration::from_secs(240);
 /// How long the loss of a worker's volume may take until it is told (US5.2).
 const LOST: Duration = Duration::from_secs(300);
 /// Longer than the driver waits for the session of a pod that is back before it calls it ended.
@@ -30,7 +31,7 @@ const ANSWERED: Duration = Duration::from_secs(30);
 const MERGED_PR: u64 = 2915;
 
 /// Leaves a file in the worktree that is in no commit.
-const DRAFT: &str = "echo kept-words >draft.txt && echo made";
+pub(crate) const DRAFT: &str = "echo kept-words >draft.txt && echo made";
 
 /// Commits a file in the worker's worktree on `daemon`.
 const COMMIT: &str = "echo w >w.txt && git add w.txt && \
@@ -203,7 +204,7 @@ fn w3_unsaved_work_keeps_the_pod_until_the_owner_discards_it() {
 }
 
 /// Changes the template of the release.
-fn patch_template(api: &Api, spec: Value) {
+pub(crate) fn patch_template(api: &Api, spec: Value) {
     let patch = json!({ "spec": spec }).to_string();
     kubectl(
         &api.cluster,
@@ -318,17 +319,17 @@ fn full_quota_then_no_image(api: &Api, crew: &Crew<'_>, task: &str) {
 }
 
 /// A worker at work, as the board and the cluster have it before something happens to its pod.
-struct AtWork {
+pub(crate) struct AtWork {
     task: String,
-    daemon: String,
-    pod: String,
-    conversation: String,
-    child: Value,
+    pub(crate) daemon: String,
+    pub(crate) pod: String,
+    pub(crate) conversation: String,
+    pub(crate) child: Value,
     item: Value,
 }
 
 /// Starts a worker with a conversation to go on with and a draft in its worktree.
-fn at_work(crew: &Crew<'_>) -> AtWork {
+pub(crate) fn at_work(crew: &Crew<'_>) -> AtWork {
     let task = crew.enqueue("one");
     let (_, daemon) = crew.run_task(&task, STARTS);
     let conversation = crew.conversation(&daemon);
@@ -403,7 +404,12 @@ fn w5_a_worker_whose_pod_is_deleted_goes_on_with_its_files_and_its_conversation(
     untouched(&crew, &worker);
     untold(
         &crew,
-        &["worker_lost", "worker_unreachable", "worker_start_failed"],
+        &[
+            "worker_lost",
+            "worker_unreachable",
+            "worker_start_failed",
+            "worker_interrupted",
+        ],
     );
 }
 
@@ -439,9 +445,28 @@ fn w6_a_worker_whose_volume_is_deleted_is_lost_told_once_and_leaves_nothing() {
 }
 
 /// How often the container of `daemon` was started again.
-fn restarts(crew: &Crew<'_>, daemon: &str) -> u32 {
+pub(crate) fn restarts(crew: &Crew<'_>, daemon: &str) -> u32 {
     let count = daemons::status(&crew.api.cluster, daemon, "restartCount");
     count.ok().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// Fills the memory of the pod it runs in: `tail` keeps a line until it ends, and this one never does.
+pub(crate) const FILLS_MEMORY: &str = "(tail /dev/zero >/dev/null 2>&1 &)";
+
+/// Whether the kernel ended something on `daemon` for want of memory: one process, or its container.
+pub(crate) fn ran_out(crew: &Crew<'_>, daemon: &str) -> bool {
+    let events = "cat /sys/fs/cgroup/memory.events";
+    let killed = on_daemon(&crew.api.cluster, daemon, events)
+        .lines()
+        .filter_map(|l| l.strip_prefix("oom_kill "))
+        .any(|n| n.trim() != "0");
+    killed || restarts(crew, daemon) > 0
+}
+
+/// Whether the worker on `daemon` runs after [`ran_out`], with `conversation` where its container started again.
+pub(crate) fn is_back(crew: &Crew<'_>, daemon: &str, conversation: &str) -> bool {
+    let ran = restarts(crew, daemon) == 0 || crew.resumed(daemon, conversation);
+    ran && binding_files_in(&crew.api.cluster, daemon).len() == 1
 }
 
 #[test]
@@ -460,8 +485,7 @@ fn w7_a_worker_that_fills_its_memory_interrupts_only_itself() {
     assert_eq!(limit.trim(), "1610612736", "the worker entry's memory");
     let beside = [&crew.daemon, &other].map(|d| (d, crew.pod(d), binding_files_in(&cluster, d)));
 
-    // `tail` keeps a line until it ends, and this one never does.
-    crew.in_worktree(&hungry, "(tail /dev/zero >/dev/null 2>&1 &)");
+    crew.in_worktree(&hungry, FILLS_MEMORY);
     let answers = || {
         let asked = std::time::Instant::now();
         crew.tools.call("list_sessions", json!({}));
@@ -474,12 +498,7 @@ fn w7_a_worker_that_fills_its_memory_interrupts_only_itself() {
         Duration::from_secs(120),
         || {
             answers();
-            let events = on_daemon(&cluster, &hungry, "cat /sys/fs/cgroup/memory.events");
-            let killed = events
-                .lines()
-                .filter_map(|l| l.strip_prefix("oom_kill "))
-                .any(|n| n.trim() != "0");
-            (killed || restarts(&crew, &hungry) > 0).then_some(())
+            ran_out(&crew, &hungry).then_some(())
         },
     );
     answers();
@@ -493,8 +512,7 @@ fn w7_a_worker_that_fills_its_memory_interrupts_only_itself() {
     }
     // Whether the kernel ended the one process or the whole container, the worker goes on.
     api.until("the hungry worker to go on", RESUMED, || {
-        let ran = restarts(&crew, &hungry) == 0 || crew.resumed(&hungry, &conversation);
-        (ran && binding_files_in(&cluster, &hungry).len() == 1).then_some(())
+        is_back(&crew, &hungry, &conversation).then_some(())
     });
     assert_eq!(crew.events("worker_lost"), 0);
 }
@@ -541,4 +559,46 @@ fn lost_coordinator_then_new_image(api: &Api, image: &str) {
         .map_or_else(|| format!("docker.io/library/{image}"), str::to_owned);
     patch_template(api, json!({"image":renamed}));
     goes_on(&crew, &worker);
+}
+
+/// #2995 FR-037, SC-012: a pod that is deleted in the middle of its worker's turn. The CLI here is signed
+/// out and ends every turn at once, so it is stopped in its tracks before it reads the prompt.
+#[test]
+fn w9_a_worker_that_a_restart_cuts_off_in_its_turn_is_shown_and_told_once() {
+    let Some(cluster) = cluster_or_skip("workers::w9") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let crew = Crew::start(&api, "e2e-w9");
+    let worker = at_work(&crew);
+    let shown = |what: &str, within, holds: &dyn Fn(&Value) -> bool| {
+        api.until(what, within, || {
+            holds(&crew.worker(&worker.task)?).then_some(())
+        });
+    };
+    let told = || crew.events("worker_interrupted");
+    let send = || {
+        let on = json!({"session":worker.child["session"],"text":"go on"});
+        crew.tools.call("send_session_input", on);
+    };
+    let soon = Duration::from_secs(60);
+
+    crew.in_worktree(&worker.daemon, "kill -STOP ${p#/proc/}");
+    send();
+    shown("the worker in its turn", soon, &|w| w["state"] == "working");
+    assert_eq!(told(), 0);
+    delete(&cluster, "pods", &worker.daemon);
+    goes_on(&crew, &worker);
+    shown("the worker cut off", soon, &|w| {
+        w["interrupted"] == true && w["state"] == "idle"
+    });
+    api.until("the event", soon, || (told() > 0).then_some(()));
+    std::thread::sleep(SETTLED);
+    assert_eq!(told(), 1);
+    untouched(&crew, &worker);
+    untold(&crew, &["worker_lost", "worker_unreachable"]);
+
+    send();
+    shown("the worker sent on", soon, &|w| w["interrupted"] == false);
 }

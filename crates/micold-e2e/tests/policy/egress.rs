@@ -2,7 +2,7 @@
 
 use micold_e2e::platform::env::cluster_or_skip;
 
-use crate::probe::{pod_ip, Probe};
+use micold_e2e::fleet::probe::{pod_ip, Probe};
 
 /// The labels the chart's orchestrator NetworkPolicy selects (release `micold`).
 const ORCHESTRATOR: [(&str, &str); 3] = [

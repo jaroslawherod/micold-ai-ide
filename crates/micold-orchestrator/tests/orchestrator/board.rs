@@ -2332,6 +2332,7 @@ fn facts(workers: u64, live: u64) -> DaemonFacts {
         load1: None,
         cores: 1,
         git_author: false,
+        measured: Default::default(),
     }
 }
 
@@ -2372,6 +2373,7 @@ impl World {
             task: task.map(str::to_owned),
             start_id: format!("start-{unit}"),
             has_prompt: true,
+            session: Default::default(),
         };
         let row = WorkerRecord {
             state,

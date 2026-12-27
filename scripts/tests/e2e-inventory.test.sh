@@ -164,7 +164,11 @@ for suite in sorted({g for g, _ in full}):
             if not re.search(r"\bkind_step %s \"?%s\b" % (re.escape(suite), re.escape(step)), read("scripts/e2e/" + suite)):
                 problems.append("%s|%s is declared for the full set, but the script runs it without kind_step" % (suite, step))
         continue
-    sets = sorted(str(leg.get("set")) for leg in legs if suite in leg["suites"].split(","))
+    runs = [leg for leg in legs if suite in leg["suites"].split(",")]
+    # #2996: a suite of the full set alone can be split by its libtest arguments instead; scripts/tests/e2e-images.test.sh checks that
+    # they cover it.
+    split = bool(runs) and all(suite + "_args" in leg and "set" not in leg for leg in runs)
+    sets = ["full"] if split else sorted(str(leg.get("set")) for leg in runs)
     if sets not in (["full", "pr"], ["full"]):
         problems.append("suite %s has full-set tests: it needs one shard with set pr and one with set full, not %s" % (suite, sets))
     elif sets == ["full"] and any(g == suite and scope == "pr" for (g, _), scope in declared.items()):
@@ -221,6 +225,11 @@ expect_breach "a row still pending M2 fails" "row L09 is still pending M2"
 
 mk; sed -i '/^  kube-prod-e2e:/,/^  kube-policy:/ s/^    timeout-minutes: .*/    timeout-minutes: ${{ matrix.shard == '"'"'local-a'"'"' \&\& 35 || 25 }}/' "$tmp/t/.github/workflows/ci.yml"
 expect_breach "a shard timeout longer than 25 minutes fails" "timeout-minutes is .*not 25"
+mk; sed -i 's/row a L26 /row a X26 /' "$tmp/t/scripts/e2e/e2e-kind-local.sh"
+expect_breach "the desk's row without a check call fails" "row L26 has no check call"
+# L26 drives a browser: its leg installs the client's packages and Chromium before the stack's script runs.
+leg="$(sed -n '/^  kube-prod-e2e:/,/^  kube-policy:/p' "$ROOT/.github/workflows/ci.yml")"
+if grep -q 'playwright-install.sh chromium' <<<"$leg" && grep -q "matrix.shard == 'local-a'" <<<"$leg"; then pass "the local-a leg installs a browser"; else fail "the local-a leg installs no browser for L26"; fi
 mk; sed -i 's/^L15|local-b|/L15|local-e|/' "$tmp/t/scripts/e2e/e2e-inventory.txt"
 expect_breach "a registry shard with no matrix leg fails" "registry shard local-e is not in the matrix"
 mk; sed -i 's/row b L15 /row b X15 /' "$tmp/t/scripts/e2e/e2e-kind-local.sh"
@@ -259,6 +268,9 @@ mk; sed -i 's/^pr|e2e-kind-listener.sh|A5$/full|e2e-kind-listener.sh|A5|scripts\
 undeclared "a full-set step its script does not ask about fails" "e2e-kind-listener.sh|A5 is declared for the full set, but the script runs it without kind_step"
 mk; jq 'del(."kube-e2e"[] | select(.shard == "auth2"))' "$ROOT/scripts/ci/ci-kube-shards.json" >"$tmp/t/scripts/ci/ci-kube-shards.json"
 undeclared "full-set tests no shard runs fail" "suite auth has full-set tests: it needs one shard with set pr and one with set full"
+
+mk; jq 'del(."kube-e2e"[] | select(.shard == "workers2") | .workers_args)' "$ROOT/scripts/ci/ci-kube-shards.json" >"$tmp/t/scripts/ci/ci-kube-shards.json"
+undeclared "a split suite with a shard that says nothing of its part fails (#2996)" "suite workers has full-set tests: it needs one shard with set pr and one with set full"
 
 mk; jq '(."kube-e2e"[] | select(.shard == "coordinator") | .units) = "0"' "$ROOT/scripts/ci/ci-kube-shards.json" >"$tmp/t/scripts/ci/ci-kube-shards.json"
 undeclared "full-set steps no shard runs fail (#2852)" "e2e-kind-units.sh has steps declared \['full'\]: its shards run the sets \[\]"

@@ -26,14 +26,14 @@ fn a_file_written_before_the_feature_reads_as_off() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("settings.json"),
-        r#"{ "settings_version": 4, "scrollback_lines": 20000 }"#,
+        r#"{ "settings_version": 4, "env_include_timeout_secs": 20 }"#,
     )
     .unwrap();
     let loaded = store(&dir).load();
     assert_eq!(loaded.status, LoadStatus::Loaded);
     assert!(!loaded.settings.jira_enabled);
     assert!(loaded.settings.jira_connections.is_empty());
-    assert_eq!(loaded.settings.scrollback_lines, 20000);
+    assert_eq!(loaded.settings.env_include_timeout_secs, 20);
 }
 
 #[test]

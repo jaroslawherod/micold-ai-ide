@@ -1,0 +1,134 @@
+{{- /*
+#3015: `helm test` tells whether a daemon pod is really kept from connecting to another pod (specs/3015-pod-network-policy/contracts/policy-check.md).
+Helm runs these one after the other: a target that listens, an ordinary pod that must reach it, a pod with the daemon label that must
+not, and the ordinary pod again, so a target that dies in between does not read as a block. They render with the policy and the
+provisioner off too: the check then fails instead of passing for want of a test. The port is one no rule of the policy opens.
+*/}}
+{{- $name := printf "%s-policy-target" (include "micold.fullname" .) }}
+{{- $namespace := include "micold.provisionerNamespace" . }}
+{{- $port := 8080 }}
+{{- $delete := "before-hook-creation,hook-succeeded,hook-failed" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: policy-target
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: {{ $delete | quote }}
+spec:
+  selector:
+    {{- include "micold.selectorLabels" (list . "policy-target") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $port }}
+      targetPort: http
+---
+# A Deployment and not a Pod: Helm waits until a test Pod has ended, and this one listens.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: policy-target
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "1"
+    helm.sh/hook-delete-policy: {{ $delete | quote }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "micold.selectorLabels" (list . "policy-target") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "micold.selectorLabels" (list . "policy-target") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 0
+      securityContext:
+        {{- include "micold.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: target
+          image: {{ include "micold.busybox" . }}
+          imagePullPolicy: IfNotPresent
+          command: ["httpd", "-f", "-p", {{ $port | toString | quote }}, "-h", "/tmp"]
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 50m, memory: 32Mi}
+          securityContext:
+            {{- include "micold.containerSecurityContext" . | nindent 12 }}
+{{- range $i, $which := list "before" "daemon" "after" }}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "micold.fullname" $ }}-policy-check-{{ $which }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "micold.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: policy-check
+    {{- if eq $which "daemon" }}
+    # What the policy selects. Without `managed-by: micold` beside it nothing of Micold's takes the pod for a daemon.
+    micold.dev/daemon: policy-check
+    {{- end }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: {{ add $i 2 | quote }}
+    helm.sh/hook-delete-policy: {{ $delete | quote }}
+    # Helm 3.18 and newer print the pod's log, in any namespace.
+    helm.sh/hook-output-log-policy: "hook-succeeded,hook-failed"
+spec:
+  restartPolicy: Never
+  # The image's pull counts too; the loops below end within 30 s.
+  activeDeadlineSeconds: 50
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 0
+  securityContext:
+    {{- include "micold.podSecurityContext" $ | nindent 4 }}
+  containers:
+    - name: check
+      image: {{ include "micold.busybox" $ }}
+      imagePullPolicy: IfNotPresent
+      command:
+        - sh
+        - -c
+        - |
+          # The address comes from the Service's variable and not from DNS: a lookup that fails would read as a block.
+          address="$(printenv {{ $name | upper | replace "-" "_" }}_SERVICE_HOST)"
+          [ -n "$address" ] || { echo "THE TEST DID NOT WORK: the target's address is not known"; exit 1; }
+          end=$(($(date +%s) + 30))
+          connects() { nc -z -w 2 "$address" {{ $port }} 2>/dev/null; }
+          {{- if eq $which "daemon" }}
+          # A policy may take a moment to reach a new pod, so it has the time to; three failed tries in a row are a block.
+          failed=0
+          while [ "$(date +%s)" -lt "$end" ]; do
+            if connects; then failed=0; else failed=$((failed + 1)); fi
+            [ "$failed" -lt 3 ] || { echo "ok: a daemon pod cannot reach $address:{{ $port }}"; exit 0; }
+            sleep 1
+          done
+          echo "NOT RESTRICTED: a daemon pod reached $address:{{ $port }}"
+          {{- else }}
+          while [ "$(date +%s)" -lt "$end" ]; do
+            if connects; then echo "ok: an ordinary pod reaches $address:{{ $port }}"; exit 0; fi
+            sleep 1
+          done
+          echo "THE TEST DID NOT WORK: an ordinary pod cannot reach $address:{{ $port }}"
+          {{- end }}
+          exit 1
+      resources:
+        requests: {cpu: 50m, memory: 32Mi}
+        limits: {cpu: 50m, memory: 32Mi}
+      securityContext:
+        {{- include "micold.containerSecurityContext" $ | nindent 8 }}
+{{- end }}

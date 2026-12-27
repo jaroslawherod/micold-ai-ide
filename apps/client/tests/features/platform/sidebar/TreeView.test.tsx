@@ -1,6 +1,6 @@
 // TreeView (2174 FR-019, US6 scenario 2): tree roles, one roving tab stop and the tree keys.
 import React, { useState } from "react";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import {
   fireEvent,
   render,
@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import { TreeView, type TreeItem } from "../../../../src/features/platform/sidebar/TreeView";
+import { shape } from "../../../../src/theme/tokens.generated";
 
 interface Node {
   key: string;
@@ -94,6 +95,14 @@ const expandedOf = (el: { props: Record<string, unknown> }) =>
       ?.expanded) as boolean | undefined;
 
 describe("TreeView", () => {
+  it("draws rows from tokens: 30 px high, small radius, and a guide line under the top level", async () => {
+    await render(<Harness />);
+    const [a, a1] = rows();
+    expect(StyleSheet.flatten(a!.props.style)).toMatchObject({ minHeight: 30, borderRadius: shape.small });
+    expect(within(a!).queryByTestId("tree-guide")).toBeNull();
+    expect(within(a1!).getByTestId("tree-guide")).toBeTruthy();
+  });
+
   it("has tree roles with level, expansion, set size and position", async () => {
     await render(<Harness />);
     expect(screen.getByTestId("tree").props.role).toBe("tree");

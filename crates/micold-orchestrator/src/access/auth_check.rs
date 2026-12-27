@@ -337,7 +337,7 @@ mod tests {
         let secret = dir.path().join("secret");
         std::fs::write(&secret, "s3cr3t-value\n").unwrap();
         let text = format!(
-            "schema = 1\n[daemon]\nname = \"o\"\nkind = \"host\"\n[auth]\ncallback_url = \"https://o.example/auth/callback\"\nredirect_uris = [\"https://c.example/sign-in\", \"http://127.0.0.1:8081/sign-in\"]\n[auth.providers.github]\nclient_id = \"id\"\nclient_secret_file = \"{}\"\n",
+            "schema = 1\n[daemon]\nname = \"o\"\nkind = \"kubernetes\"\n[auth]\ncallback_url = \"https://o.example/auth/callback\"\nredirect_uris = [\"https://c.example/sign-in\", \"http://127.0.0.1:8081/sign-in\"]\n[auth.providers.github]\nclient_id = \"id\"\nclient_secret_file = \"{}\"\n",
             secret.display()
         );
         let found = check_text(&text, "daemon.toml", Some("0.0.0.0:8730".parse().unwrap()));
@@ -357,7 +357,7 @@ mod tests {
             r#"schema = 1
 [daemon]
 name = "o"
-kind = "host"
+kind = "kubernetes"
 [auth]
 callback_url = "ftp://o.example/cb"
 redirect_uris = ["/relative", "http://c.example/sign-in", "javascript://x/y"]
@@ -469,8 +469,9 @@ client_secret_file = "{secret}"
                 continue;
             };
             checked += 1;
-            let text =
-                format!("schema = 1\n[daemon]\nname = \"o\"\nkind = \"host\"\n[auth]\n{block}");
+            let text = format!(
+                "schema = 1\n[daemon]\nname = \"o\"\nkind = \"kubernetes\"\n[auth]\n{block}"
+            );
             let found: Vec<Problem> = check_text(&text, &path.display().to_string(), None)
                 .into_iter()
                 .filter(|p| !p.key.ends_with("_file"))

@@ -5,16 +5,23 @@
 
 use micold_core::access::worker_access::{ProjectAccess, RepositoryAccess};
 use micold_core::coordination::board::Pool;
-use micold_core::coordination::coordinator::CoordinatorRecord;
-use micold_core::coordination::placement::{choose_daemon, Candidate, PlacedRepository};
+use micold_core::coordination::coordinator::{
+    CoordinatorRecord, NamedPicks, SessionPicks, WorkerSession,
+};
+use micold_core::coordination::placement::{
+    choose_daemon, could_take, Candidate, HostSessions, PlacedRepository,
+};
 use micold_core::coordination::unit::{
     CoordinatorId, NewUnit, StoredUnit, UnitState, UnitWorkspace,
 };
+use micold_core::fleet::daemon_instance::worker_settings::{choice, NotTheProjects};
+use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::mcp::peer::split_project_ref;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::sessions::structured::model::ModelChoice;
 
-use super::start_flow::{start_unit, StartOps, StartRefusal, INTERNAL_CAUSE};
+use super::start_flow::{start_unit, StartOps, StartRefusal, INTERNAL_CAUSE, NO_HOST_ROOM};
 use crate::access::project_access;
 use crate::coordination::reservations_store::SqlReservationStore;
 use crate::workspaces::projects_store::ProjectRow;
@@ -56,7 +63,7 @@ fn store_error(error: impl std::fmt::Display) -> CallRefusal {
 
 /// The refusal for an internal failure: the detail goes to the log, the coordinator reads a fixed
 /// message that can name no daemon (FR-013).
-fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
+pub(super) fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
     tracing::warn!(%error, "coordinator call failed");
     refusal("internal", INTERNAL_CAUSE)
 }
@@ -181,6 +188,8 @@ pub struct CallEnv<'a> {
     pub access: &'a dyn Fn(&str) -> Result<ProjectAccess, CoordinatorCallError>,
     /// Where a workspace's warnings are recorded (FR-095); none records nothing.
     pub warnings: Option<&'a crate::workspaces::workspace_warnings::WorkspaceWarnings>,
+    /// The workers' default model of Settings (#2992).
+    pub worker_model: ModelChoice,
     pub now: i64,
 }
 
@@ -216,6 +225,104 @@ pub fn create_worktree(
     create_worktree_unit(env, caller, args).map(|(answer, _)| answer)
 }
 
+/// How the worker of a call with `args` starts (#2811 FR-004): what it names, else the workers'
+/// default of `record`, else the model `default` of Settings (#2992 FR-005); but on what is
+/// `confirmed` for the project, where that has a value (#2996 FR-020). A value outside the tool's
+/// schema is `invalid_argument`.
+fn worker_session(
+    args: &serde_json::Value,
+    record: &CoordinatorRecord,
+    default: &ModelChoice,
+    confirmed: Result<Option<WorkerSettingsSpec>, CoordinatorCallError>,
+) -> Result<WorkerSession, CoordinatorCallError> {
+    let (named, structured) = named_picks(args)?;
+    let confirmed = match confirmed {
+        // A terminal session's start asks nothing of them.
+        Err(_) if structured == Some(false) => None,
+        confirmed => confirmed?,
+    };
+    let workers = record.choices.workers.clone().or_model(default);
+    choice(named, structured, confirmed.as_ref(), &workers).map_err(project_value)
+}
+
+fn project_value(refused: NotTheProjects) -> CoordinatorCallError {
+    let NotTheProjects {
+        setting,
+        value,
+        named,
+    } = refused;
+    refusal(
+        "project_value",
+        format!(
+            "a user confirmed the {setting} {value} for the workers of this project, so nothing was \
+             started on {named}: leave {setting} out, or propose another one for the project with \
+             propose_worker_setting"
+        ),
+    )
+}
+
+/// Refuse a `create_session` that names another model or effort than the project of its worker has
+/// (#2996 FR-020). It gives a prompt to a session that is there and keeps what it has, so
+/// `structured` changes nothing. A call that is not in order is left to the tool.
+async fn keeps_project_value(
+    tokens: &std::sync::Arc<crate::trackers::tokens::TokenService>,
+    rows: &[ProjectRow],
+    caller: &CallerRole,
+    args: &str,
+) -> Result<(), CoordinatorCallError> {
+    let Ok(args) = args_of(args) else {
+        return Ok(());
+    };
+    let Ok((named, _)) = named_picks(&args) else {
+        return Ok(());
+    };
+    if named == NamedPicks::default() {
+        return Ok(());
+    }
+    let Ok(reference) = text_arg(&args, "ref") else {
+        return Ok(());
+    };
+    let keys: Vec<ProjectKey> = rows
+        .iter()
+        .map(|row| ProjectKey {
+            identity: row.identity.clone(),
+            name: display_name(&row.identity, &row.name),
+        })
+        .collect();
+    let (reference, caller) = (reference.to_owned(), caller.clone());
+    let unit = super::worker_diagnostics::blocking(tokens, move |tokens| {
+        let project_of = |named: &str| {
+            let mut keys = keys.iter();
+            let key = keys.find(|key| names_project(&key.identity, &key.name, named));
+            key.cloned()
+        };
+        let tool = "create_session";
+        Ok(resolve_unit(&*tokens.units, &caller, tool, &reference, &project_of).ok())
+    });
+    let Some(unit) = unit.await? else {
+        return Ok(());
+    };
+    let confirmed = super::worker_settings::for_start(tokens, Some(&unit.record.project)).await?;
+    let kept = choice(named, None, confirmed.as_ref(), &SessionPicks::default());
+    kept.map(drop).map_err(project_value)
+}
+
+/// The model, the effort and `structured` that a call's `args` name.
+fn named_picks(
+    args: &serde_json::Value,
+) -> Result<(NamedPicks, Option<bool>), CoordinatorCallError> {
+    let Some(args) = args.as_object() else {
+        return Ok(Default::default());
+    };
+    let given = micold_core::platform::mcp::tools::session_parameters(args)
+        .map_err(|e| refusal("invalid_argument", e.message))?;
+    let named = NamedPicks {
+        model: given.model,
+        effort: given.effort,
+    };
+    Ok((named, given.structured))
+}
+
 /// [`create_worktree`] with the id of the unit it recorded, which `start_task` links its task to.
 fn create_worktree_unit(
     env: &CallEnv<'_>,
@@ -243,6 +350,12 @@ fn create_worktree_unit(
         name: called.to_owned(),
     });
     let record = authorize_create(env.coordinators, caller, &key)?;
+    env.ops.prepare_session(&worker_session(
+        &args,
+        &record,
+        &env.worker_model,
+        Ok(None),
+    )?);
     let repositories = (env.repositories)(called);
     if repositories.is_empty() {
         return Err(CallRefusal::NotFound.into());
@@ -335,15 +448,7 @@ pub fn apply_room(
 ) -> Result<(), String> {
     let running = units.units().map_err(|e| e.to_string())?;
     for candidate in candidates {
-        let recorded = running
-            .iter()
-            .filter(|u| u.record.state == UnitState::Running && u.daemon == candidate.daemon)
-            // A parked worker has no process, until its resume is claimed (#2814 FR-031).
-            .filter(|u| !u.is_parked() || u.parking.resume_started_at.is_some())
-            .count() as u64;
-        let held = reservations
-            .held(&candidate.daemon, now)
-            .map_err(|e| e.to_string())?;
+        let (recorded, held) = taken_on(&candidate.daemon, &running, reservations, now)?;
         let room = micold_core::coordination::placement::room(
             facts.get(&candidate.daemon),
             recorded,
@@ -352,6 +457,51 @@ pub fn apply_room(
         (candidate.headroom, candidate.load) = (room.headroom, room.load);
     }
     Ok(())
+}
+
+/// The running units on `daemon` that have a process, and the reservations held on it.
+fn taken_on(
+    daemon: &str,
+    running: &[StoredUnit],
+    reservations: &SqlReservationStore,
+    now: i64,
+) -> Result<(u64, u32), String> {
+    let recorded = running
+        .iter()
+        .filter(|u| u.record.state == UnitState::Running && u.daemon == daemon)
+        // A parked worker has no process, until its resume is claimed (#2814 FR-031).
+        .filter(|u| !u.is_parked() || u.parking.resume_started_at.is_some())
+        .count() as u64;
+    let held = reservations.held(daemon, now).map_err(|e| e.to_string())?;
+    Ok((recorded, held))
+}
+
+/// The sessions and limits of the hosts that could take work over `repositories` (#2937).
+fn host_sessions(
+    candidates: &[Candidate],
+    repositories: &[PlacedRepository],
+    facts: &std::collections::BTreeMap<String, micold_core::fleet::facts::DaemonFacts>,
+    units: &dyn UnitStore,
+    reservations: &SqlReservationStore,
+    now: i64,
+) -> Result<HostSessions, String> {
+    let running = units.units().map_err(|e| e.to_string())?;
+    let mut hosts = HostSessions::default();
+    for candidate in candidates.iter().filter(|c| could_take(c, repositories)) {
+        let (recorded, held) = taken_on(&candidate.daemon, &running, reservations, now)?;
+        hosts.add(facts.get(&candidate.daemon), recorded, held);
+    }
+    Ok(hosts)
+}
+
+/// `refused`, with the limit that the hosts hit when it is for want of room on all of them.
+fn name_limit(mut refused: CoordinatorCallError, hosts: &HostSessions) -> CoordinatorCallError {
+    if refused.message == NO_HOST_ROOM {
+        if let Some(why) = hosts.why() {
+            refused.message = format!("{NO_HOST_ROOM}: {why}");
+        }
+    }
+    refused
 }
 
 /// Takes the machines whose next place is kept for a first task out of `candidates` (#2956 FR-017). The
@@ -398,15 +548,6 @@ pub(super) fn fresh_facts(
         .collect()
 }
 
-/// Whether some online daemon of the current protocol has room for one more worker: the start gate
-/// `start_task` meets (FR-062). `capacity_free` goes out only then. **Blocking.**
-pub(crate) fn slot_free(
-    shared: &crate::platform::runtime::Shared,
-    tokens: &crate::trackers::tokens::TokenService,
-) -> bool {
-    room_on(shared, tokens, None)
-}
-
 /// The daemons that answer and speak the current protocol.
 pub(super) fn online_daemons(shared: &crate::platform::runtime::Shared) -> Vec<String> {
     use micold_core::fleet::record::Health;
@@ -418,7 +559,8 @@ pub(super) fn online_daemons(shared: &crate::platform::runtime::Shared) -> Vec<S
         .collect()
 }
 
-/// [`slot_free`] of the daemon `only` (#2814 FR-031), or of any with `None`. **Blocking.**
+/// Whether the daemon `only` (#2814 FR-031), or with `None` some online daemon of the current
+/// protocol, has room for one more worker: the start gate `start_task` meets (FR-062). **Blocking.**
 pub(crate) fn room_on(
     shared: &crate::platform::runtime::Shared,
     tokens: &crate::trackers::tokens::TokenService,
@@ -620,6 +762,17 @@ pub async fn answer(
         .await
         .map_err(internal)?;
     }
+    if super::worker_diagnostics::TOOLS.contains(&tool.as_str()) {
+        let served = super::worker_diagnostics::answer(
+            shared, tokens, directory, caller, rows, &tool, &args,
+        );
+        return served.await;
+    }
+    if super::worker_proposals::TOOLS.contains(&tool.as_str()) {
+        let served =
+            super::worker_proposals::answer(tokens, directory, caller, session, rows, &tool, &args);
+        return served.await;
+    }
     if tool == "delete_worktree" {
         if let (CallerRole::Coordinator(id), Some(pods)) = (&caller, tokens.worker_service()) {
             let id = id.as_str();
@@ -630,6 +783,9 @@ pub async fn answer(
                 return Ok(answer.to_string());
             }
         }
+    }
+    if tool == "create_session" {
+        keeps_project_value(&tokens, &rows, &caller, &args).await?;
     }
     if tool != "create_worktree" {
         let projects: Vec<ProjectFacts> = rows
@@ -684,7 +840,12 @@ async fn start_own_worktree(
 ) -> Result<String, CoordinatorCallError> {
     use super::worker_calls::{accept, judge, Start, Until};
     let until = Until::of_start();
-    let template = pods.template().await;
+    let called = project_arg(&args);
+    let identity = row_of(&rows, &called).map(|row| &*row.identity);
+    let (template, confirmed) = tokio::join!(
+        pods.template(),
+        super::worker_settings::for_start(&tokens, identity)
+    );
     let (shared, store) = (
         std::sync::Arc::clone(shared),
         std::sync::Arc::clone(&tokens),
@@ -708,6 +869,8 @@ async fn start_own_worktree(
         );
         let record = authorize_create(&*store.coordinators, &caller, &key)?;
         let row = row.ok_or(CallRefusal::NotFound)?;
+        let default = store.default_models_for_start().worker;
+        let session = worker_session(&args, &record, &default, confirmed)?;
         let coordinator = record.id.as_str().to_owned();
         judge(&shared, &store, &rows, row, &coordinator, template, until)?;
         let start = Start {
@@ -715,6 +878,7 @@ async fn start_own_worktree(
             project: key.identity,
             branch: branch.to_owned(),
             task: None,
+            session,
             until,
         };
         Ok::<_, CoordinatorCallError>((start, key.name))
@@ -808,7 +972,7 @@ pub(super) fn placed_of(row: &ProjectRow) -> Vec<PlacedRepository> {
 }
 
 /// The row of the project a call `named`.
-fn row_of<'a>(rows: &'a [ProjectRow], named: &str) -> Option<&'a ProjectRow> {
+pub(super) fn row_of<'a>(rows: &'a [ProjectRow], named: &str) -> Option<&'a ProjectRow> {
     rows.iter()
         .find(|r| names_project(&r.identity, &r.name, named))
 }
@@ -886,6 +1050,15 @@ fn project_capacity(
     let kept = super::queue::kept_host_room(&tokens.queue_env(), None)?;
     let first = leave_kept(&mut candidates, &kept);
     let placed = placed_of(row);
+    let hosts = host_sessions(
+        &candidates,
+        &placed,
+        facts,
+        &*tokens.units,
+        &reservations,
+        now,
+    )
+    .map_err(internal)?;
     let access = project_access::project(row, repositories, &candidates, &placed);
     let judged = project_access::admit(&access)
         .and_then(|()| full())
@@ -896,7 +1069,13 @@ fn project_capacity(
                 or_kept(refusal(none.code(), none.cause()), first.as_deref(), false)
             })
         });
-    answer(judged.as_ref().err(), &access)
+    let judged = judged.map_err(|refused| name_limit(refused, &hosts));
+    let mut answered: serde_json::Value =
+        serde_json::from_str(&answer(judged.as_ref().err(), &access)?).map_err(internal)?;
+    if hosts.limit > 0 {
+        answered["sessions"] = serde_json::json!({ "limit": hosts.limit, "taken": hosts.taken });
+    }
+    Ok(answered.to_string())
 }
 
 /// What a coordinator reads of a project's access: states, reasons and token names.
@@ -1007,6 +1186,18 @@ async fn start_worktree(
         {
             return Err(internal(error));
         }
+        let placed = row_of(&rows, &project_arg(&args))
+            .map(placed_of)
+            .unwrap_or_default();
+        let hosts = host_sessions(
+            &candidates,
+            &placed,
+            &facts,
+            &*tokens.units,
+            &reservations,
+            now,
+        )
+        .map_err(internal)?;
         let task = claimed.as_ref().map(|(task, _)| task.as_str());
         let kept = super::queue::kept_host_room(&tokens.queue_env(), task)?;
         let first = leave_kept(&mut candidates, &kept);
@@ -1032,10 +1223,16 @@ async fn start_worktree(
             harness: &harness,
             access: &access,
             warnings: Some(&warnings),
+            worker_model: tokens.default_models_for_start().worker,
             now,
         };
-        create_worktree_unit(&env, &caller, &args)
-            .map_err(|refused| or_kept(refused, first.as_deref(), task.is_some()))
+        create_worktree_unit(&env, &caller, &args).map_err(|refused| {
+            or_kept(
+                name_limit(refused, &hosts),
+                first.as_deref(),
+                task.is_some(),
+            )
+        })
     })
     .await
     .map_err(internal)?
@@ -1079,10 +1276,26 @@ async fn serve_queue(
     let queue_shared = std::sync::Arc::clone(shared);
     let pods = tokens.worker_service().cloned();
     let until = super::worker_calls::Until::of_start();
-    let template = match (&pods, tool.as_str()) {
-        (Some(pods), "start_task") => Some(pods.template().await),
-        _ => None,
+    let (template, confirmed) = match (&pods, tool.as_str()) {
+        (Some(pods), "start_task") => {
+            let task = args_of(&args).ok();
+            let task = task.and_then(|args| text_arg(&args, "task").ok().map(str::to_owned));
+            let project = super::worker_diagnostics::blocking(&tokens, move |tokens| {
+                let task = tokens.queue.get(&task.unwrap_or_default());
+                Ok(task.map_err(internal)?.map(|stored| stored.task.project))
+            });
+            let project = project.await?;
+            let row = project.and_then(|project| row_of(&rows, &project));
+            let identity = row.map(|row| &*row.identity);
+            let (template, confirmed) = tokio::join!(
+                pods.template(),
+                super::worker_settings::for_start(&tokens, identity)
+            );
+            (Some(template), confirmed)
+        }
+        _ => (None, Ok(None)),
     };
+    let unread = confirmed.as_ref().err().cloned();
     // The rules and the claim; `Some(task)` when a start must follow.
     let first = tokio::task::spawn_blocking(move || {
         let tokens = blocking_tokens;
@@ -1113,6 +1326,7 @@ async fn serve_queue(
             let mut judge = |project: &str| {
                 let row = row_of(&repository_rows, project).ok_or(CallRefusal::NotFound)?;
                 if let Some(template) = template {
+                    unread.clone().map_or(Ok(()), Err)?;
                     return super::worker_calls::judge(
                         &queue_shared,
                         &tokens,
@@ -1142,7 +1356,10 @@ async fn serve_queue(
                 super::worker_calls::untold(&tokens, &task)?;
             }
             tokens.messages_changed();
-            return claimed.map(|t| (None, Some((t, checked))));
+            // The default as it is now, not as it was when the task was queued (US3.3).
+            let default = tokens.default_models_for_start().worker;
+            let workers = record.choices.workers.or_model(&default);
+            return claimed.map(|t| (None, Some((t, checked, workers))));
         }
         let served = serve(
             &env,
@@ -1160,13 +1377,17 @@ async fn serve_queue(
             tokens.release_starts();
         }
         tokens.messages_changed();
-        let (value, pointers) = served?;
-        deliver_pointers(&tokens, &*blocking_directory, &handle, &pointers);
+        let (mut value, pointers) = served?;
+        if tool_name == "list_queue" {
+            let snapshot = handle.block_on(blocking_directory.list());
+            super::worker_state::add_workers(&env, coordinator, &snapshot, &mut value)?;
+        }
+        deliver_or_park(&tokens, &*blocking_directory, &handle, &pointers);
         Ok((Some(value.to_string()), None))
     })
     .await
     .map_err(internal)??;
-    let (task, checked) = match first {
+    let (task, checked, workers) = match first {
         (Some(answer), _) => return Ok(answer),
         (None, Some(started)) => started,
         (None, None) => return Err(internal("start_task claimed nothing")),
@@ -1184,6 +1405,8 @@ async fn serve_queue(
             project,
             branch,
             task: Some(id.clone()),
+            session: choice(NamedPicks::default(), None, confirmed?.as_ref(), &workers)
+                .map_err(project_value)?,
             until,
         };
         super::worker_calls::accept(&pods, &tokens, start).await?;
@@ -1469,7 +1692,7 @@ async fn serve_messages(
                 // The `done` and its links are stored also when the report is refused.
                 tokens.prs_wake.notify_one();
                 tokens.messages_changed();
-                deliver_pointers(&tokens, &*directory, &handle, &told?);
+                deliver_or_park(&tokens, &*directory, &handle, &told?);
             }
         }
         if matches!(tool.as_str(), "report_done" | "answer_question") {
@@ -1630,7 +1853,7 @@ async fn serve_prs(
         }
         if let (Some(unit), true) = (&unit, registered) {
             let pointers = super::pr_watch::reported_fresh(&tokens, &env, unit)?;
-            deliver_pointers(&tokens, &*directory, &handle, &pointers);
+            deliver_or_park(&tokens, &*directory, &handle, &pointers);
             if tool == "report_pr" {
                 // The report is stored: without its board the answer is only shorter.
                 let item = super::board::report_answer(&queue, unit).unwrap_or_else(|error| {
@@ -1717,7 +1940,7 @@ async fn serve_plan(
         let (value, pointers) =
             super::board::record_plan(&tokens.queue_env(), unit.record.id.as_str(), plan)?;
         tokens.messages_changed();
-        deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        deliver_or_park(&tokens, &*directory, &handle, &pointers);
         Ok(value.to_string())
     })
     .await
@@ -1751,7 +1974,7 @@ async fn serve_plan_invalid(
         let reason = text_arg(&args, "reason")?;
         let (value, pointers) = super::board::plan_invalid(&tokens.queue_env(), item, reason)?;
         tokens.messages_changed();
-        deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        deliver_or_park(&tokens, &*directory, &handle, &pointers);
         Ok(value.to_string())
     })
     .await
@@ -1774,7 +1997,8 @@ pub fn mark_delivery(value: &mut serde_json::Value, tool: &str, delivery: &str) 
 
 /// [`deliver_pointers`], then parks the pointers that were not typed so the next tick of the
 /// capacity watch types them again: a worker that was idle or not placed when its answer came
-/// still gets it (#2899). Says how it went. **Blocking.**
+/// still gets it (#2899), and no pointer that nobody typed keeps the next one from its reader (#2995).
+/// Says how it went. **Blocking.**
 pub fn deliver_or_park(
     tokens: &crate::trackers::tokens::TokenService,
     directory: &dyn crate::fleet::directory::LinkDirectory,
@@ -1980,11 +2204,14 @@ fn running(unit: StoredUnit) -> Result<StoredUnit, CoordinatorCallError> {
     }
 }
 
-fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
+pub(super) fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
     serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))
 }
 
-fn text_arg<'a>(args: &'a serde_json::Value, name: &str) -> Result<&'a str, CoordinatorCallError> {
+pub(super) fn text_arg<'a>(
+    args: &'a serde_json::Value,
+    name: &str,
+) -> Result<&'a str, CoordinatorCallError> {
     args.get(name)
         .and_then(serde_json::Value::as_str)
         .filter(|v| !v.trim().is_empty())
@@ -1998,6 +2225,43 @@ fn text_arg<'a>(args: &'a serde_json::Value, name: &str) -> Result<&'a str, Coor
 
 fn api(error: crate::fleet::directory::ApiError) -> CoordinatorCallError {
     internal(error.message)
+}
+
+/// The refusals whose sentence is fixed text, or repeats only what the caller typed: it can name no
+/// daemon, path or token.
+const FIXED_REFUSALS: [&str; 7] = [
+    "app_handled",
+    "blank_prompt",
+    "daemon_outdated",
+    "needs_terminal",
+    "not_structured",
+    "session_not_running",
+    "turn_in_progress",
+];
+
+/// A session operation's refusal as the coordinator reads it: the reason the web client is given
+/// for the same request (#3000), with its sentence only when that is one of [`FIXED_REFUSALS`]
+/// (FR-013); any other sentence goes to the log. A failure of a disk, of git or of the
+/// orchestrator itself is not a refusal and stays `internal`, as every other failure does.
+fn session_refusal(error: crate::fleet::directory::ApiError) -> CoordinatorCallError {
+    use micold_core::platform::client_api::messages::ErrorCode;
+    let reason = match (error.reason.as_deref(), error.code) {
+        (_, ErrorCode::DaemonUnreachable | ErrorCode::Timeout) => return no_session(false),
+        (Some("io_failed" | "git_failed" | "internal"), _) => return api(error),
+        (Some("not_found"), _) | (None, ErrorCode::NotFound) => {
+            return refusal("not_found", "no such session")
+        }
+        (Some(reason), _) => reason,
+        (None, _) => return api(error),
+    };
+    if FIXED_REFUSALS.contains(&reason) {
+        return refusal(reason, error.message);
+    }
+    tracing::warn!(reason, error = %error.message, "a session operation was refused");
+    refusal(
+        reason,
+        "the session did not take this; the orchestrator's log says why",
+    )
 }
 
 /// The session of `unit` and where it is: `(project id, location id)` from the snapshot, so a
@@ -2169,17 +2433,13 @@ pub fn serve_tool(
         // A worker interrupted by a restart of its machine goes on in its conversation; one that
         // runs is left as it is, and one that ended is not brought back (#2823).
         "start_session" => {
-            use micold_core::platform::client_api::messages::ErrorCode;
             let unit = running(ref_of(&args)?)?;
             awake(env, &unit)?;
             let snapshot = handle.block_on(env.directory.list());
             let (session, _, _) = session_place(&snapshot, &unit, &env.lost)?;
             let lifecycle = handle
                 .block_on(env.directory.start_session(&unit.daemon, &session))
-                .map_err(|error| match error.code {
-                    ErrorCode::DaemonUnreachable | ErrorCode::Timeout => no_session(false),
-                    _ => api(error),
-                })?;
+                .map_err(session_refusal)?;
             serde_json::json!({ "lifecycle": lifecycle })
         }
         "send_session_input" | "create_session" => {
@@ -2204,13 +2464,25 @@ pub fn serve_tool(
             }
             let snapshot = handle.block_on(env.directory.list());
             let (session, _, _) = session_place(&snapshot, &unit, &env.lost)?;
-            if let Some(model) = args
-                .get("model")
-                .and_then(serde_json::Value::as_str)
-                .filter(|_| tool == "create_session")
-            {
+            let (daemon, directory) = (&unit.daemon, env.directory);
+            let named = if tool == "create_session" {
+                named_picks(&args)?.0
+            } else {
+                NamedPicks::default()
+            };
+            let (model, effort) = SessionPicks {
+                model: named.model.clone().unwrap_or_default(),
+                effort: named.effort.clone().unwrap_or_default(),
+            }
+            .to_stored();
+            if named.model.is_some() {
                 handle
-                    .block_on(env.directory.set_model(&unit.daemon, &session, Some(model)))
+                    .block_on(directory.set_model(daemon, &session, model.as_deref()))
+                    .map_err(api)?;
+            }
+            if named.effort.is_some() {
+                handle
+                    .block_on(directory.set_effort(daemon, &session, effort.as_deref()))
                     .map_err(api)?;
             }
             handle
@@ -2218,7 +2490,7 @@ pub fn serve_tool(
                     env.directory
                         .send_prompt(&unit.daemon, &session, text, Vec::new()),
                 )
-                .map_err(api)?;
+                .map_err(session_refusal)?;
             serde_json::json!({
                 "ref": unit_ref(env.projects, &unit),
                 "session": session,
@@ -2230,7 +2502,7 @@ pub fn serve_tool(
             let (session, project, location) = session_place(&snapshot, &unit, &env.lost)?;
             handle
                 .block_on(env.directory.end_session(&unit.daemon, &session))
-                .map_err(api)?;
+                .map_err(session_refusal)?;
             let mut locations = vec![(project, location)];
             if let Some(workspace) = &unit.workspace {
                 locations = workspace
@@ -2284,6 +2556,46 @@ pub fn serve_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #3000: what a daemon or the orchestrator says about a session reaches the coordinator only
+    /// where the sentence is fixed; the rest can name a daemon, a path or a token (FR-013).
+    #[test]
+    fn a_session_refusal_names_no_daemon_path_or_token() {
+        use crate::fleet::directory::ApiError;
+        use micold_core::platform::client_api::messages::ErrorCode;
+        let secret = "gpu-box-7 /home/ada/work 0f3c-token";
+        for reason in [
+            "upstream_unsupported",
+            "session_not_started",
+            "start_blocked",
+            "github_token_ambiguous",
+            "invalid_branch",
+            "refused",
+        ] {
+            let told = session_refusal(ApiError::refused(reason, secret));
+            assert_eq!(told.code, reason);
+            assert!(!told.message.contains("gpu-box-7"), "{}", told.message);
+        }
+        for error in [
+            ApiError::new(ErrorCode::NotFound, format!("no daemon {secret}")),
+            ApiError::refused("not_found", secret),
+        ] {
+            let told = session_refusal(error);
+            assert_eq!(
+                (told.code.as_str(), told.message.as_str()),
+                ("not_found", "no such session")
+            );
+        }
+        for code in [ErrorCode::DaemonUnreachable, ErrorCode::Timeout] {
+            let told = session_refusal(ApiError::new(code, secret));
+            assert_eq!(told.code, "unit_unreachable");
+        }
+        let told = session_refusal(ApiError::refused("io_failed", secret));
+        assert_eq!(told.code, "internal");
+        assert!(!told.message.contains("gpu-box-7"), "{}", told.message);
+        let fixed = session_refusal(ApiError::refused("turn_in_progress", "still answering"));
+        assert_eq!(fixed.message, "still answering");
+    }
 
     /// #2956 FR-017: what is short because of a first task says so, and what is just full does not.
     #[test]

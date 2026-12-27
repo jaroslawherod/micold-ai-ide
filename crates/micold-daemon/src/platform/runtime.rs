@@ -1,0 +1,82 @@
+//! Start-up wiring of the session domain into the server: when what was running resumes (#2383,
+//! #2479, #2996).
+
+use std::sync::Arc;
+
+use crate::platform::server::memory_source;
+use crate::platform::state::DaemonState;
+
+/// Keep the sessions from resuming when this is another start in the same pod and the
+/// configuration says to wait for the orchestrator (#2996).
+pub(super) fn hold_resume_on_another_start(state: &DaemonState, starts: Option<u64>) {
+    let settings = crate::platform::settings::current();
+    let config = settings.config_path.as_deref();
+    if config.is_some_and(|config| crate::sessions::resume_hold::holds(config, starts)) {
+        tracing::info!("another start in this pod: the orchestrator says when to resume");
+        state.hold_resume();
+    }
+}
+
+/// The orchestrator said to go on: the held sessions work again.
+pub(super) async fn release_held_resume(state: &Arc<DaemonState>) {
+    crate::sessions::resume_hold::release(state).await;
+}
+
+/// The startup resume sweep (#2383, FR-010): resume what was running, and keep planning for the
+/// sessions queued behind the memory gate until none waits.
+pub(super) async fn resume_after_restart(state: Arc<DaemonState>) {
+    let held = state.turns_held();
+    let config =
+        crate::sessions::resume::ResumeConfig::from_settings(&crate::platform::settings::current());
+    let source = memory_source();
+    let launch = crate::sessions::resume::launch_resume(&state);
+    let data_dir = micold_core::platform::paths::data_dir();
+    // At once also when the pass has to wait for the orchestrator (#2996): the sampler rewrites what
+    // it reads.
+    let begun =
+        crate::sessions::resume::begin(&state, config, source.as_ref(), data_dir.as_deref());
+    let Some(oom_lost) = begun else {
+        return;
+    };
+    let resuming = async move {
+        use crate::sessions::resume::first_pass;
+        let waiting = first_pass(&state, config, source.as_ref(), oom_lost, &launch).await;
+        keep_waiting(state, config, source, waiting);
+    };
+    if held {
+        // Not awaited: the link that brings the answer comes up after it.
+        tokio::spawn(resuming);
+    } else {
+        resuming.await;
+    }
+}
+
+/// Plan again for the `waiting` sessions that are queued behind the memory gate, if any.
+fn keep_waiting(
+    state: Arc<DaemonState>,
+    config: crate::sessions::resume::ResumeConfig,
+    source: Box<dyn micold_core::platform::memory::MemorySource>,
+    waiting: usize,
+) {
+    if waiting > 0 {
+        tracing::info!(waiting, "sessions wait for memory before they resume");
+        tokio::spawn(crate::sessions::resume::run_waiting(
+            state,
+            config,
+            source,
+            micold_core::platform::memory::sample_interval(None),
+        ));
+    }
+}
+
+/// The resume sweep for sessions restored after the startup one (#2479); those it queues behind the
+/// memory gate are left to a loop of its own.
+pub(super) async fn resume_restored(state: Arc<DaemonState>) {
+    let config =
+        crate::sessions::resume::ResumeConfig::from_settings(&crate::platform::settings::current());
+    let source = memory_source();
+    let launch = crate::sessions::resume::launch_resume(&state);
+    let waiting =
+        crate::sessions::resume::after_restore(&state, config, source.as_ref(), &launch).await;
+    keep_waiting(state, config, source, waiting);
+}

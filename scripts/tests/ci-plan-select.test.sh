@@ -90,10 +90,10 @@ expect "shell-needed: no plan" "" 0 "" "$stub" shell-needed
 e2e_plan() { # <e2e-json>
   printf '{"full":false,"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"e2e":%s}' "$1"
 }
-e2e_none='{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}'
-e2e_some='{"full":false,"images":true,"kube":["core","auth2"],"breakage":false,"prod":false,"policy":false,"compose":false,"local":true,"sandbox":false,"browsers":["chromium"]}'
+e2e_none='{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"browsers":["chromium"]}'
+e2e_some='{"full":false,"images":true,"kube":["core","auth2"],"breakage":false,"prod":false,"policy":false,"compose":false,"local":true,"browsers":["chromium"]}'
 p_none="$(e2e_plan "$e2e_none")"; p_some="$(e2e_plan "$e2e_some")"; p_full="$(e2e_plan "${e2e_some/\"full\":false/\"full\":true}")"
-for job in images kube-e2e kube-prod-e2e kube-policy compose-example sandbox; do
+for job in images kube-e2e kube-prod-e2e kube-policy compose-example; do
   expect "e2e-job $job: nothing selected" "" 1 "$p_none" "$stub" e2e-job "$job"
   expect "e2e-job $job: a full e2e plan" "" 0 "$p_full" "$stub" e2e-job "$job"
   expect "e2e-job $job: no plan" "" 0 "" "$stub" e2e-job "$job"
@@ -103,7 +103,6 @@ expect "e2e-job images: selected" "" 0 "$p_some" "$stub" e2e-job images
 expect "e2e-job kube-e2e: selected" "" 0 "$p_some" "$stub" e2e-job kube-e2e
 expect "e2e-job kube-prod-e2e: the local stack alone selects it" "" 0 "$p_some" "$stub" e2e-job kube-prod-e2e
 expect "e2e-job kube-policy: not selected" "" 1 "$p_some" "$stub" e2e-job kube-policy
-expect "e2e-job sandbox: not selected" "" 1 "$p_some" "$stub" e2e-job sandbox
 expect "e2e-shard kube-e2e core: selected" "" 0 "$p_some" "$stub" e2e-shard kube-e2e core
 expect "e2e-shard kube-e2e provisioning: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-e2e provisioning
 expect "e2e-shard kube-e2e provisioning: no plan" "" 0 "" "$stub" e2e-shard kube-e2e provisioning
@@ -139,8 +138,8 @@ expect "browsers: a full e2e plan" '["chromium","firefox","webkit"]' 0 "$p_full"
 expect "browsers: no plan" '["chromium","firefox","webkit"]' 0 "" "$stub" browsers
 expect "browsers: a plan without the e2e object" '["chromium","firefox","webkit"]' 0 "$one" "$stub" browsers
 
-# #2849: the draft fast lane. A draft with neither a full-ci nor a run-e2e label starts no kind, image, browser or
-# sandbox job; the same plan on the same commit, once the pull request is ready, selects them again.
+# #2849: the draft fast lane. A draft with neither a full-ci nor a run-e2e label starts no kind, image or
+# browser job; the same plan on the same commit, once the pull request is ready, selects them again.
 lane() { # <name> <want-exit> <DRAFT> <FORCE_FULL_CI> <CI_PLAN_E2E_FULL>
   DRAFT="$3" FORCE_FULL_CI="$4" CI_PLAN_E2E_FULL="$5" expect "$1" "" "$2" "$p_full" "$stub" fast-lane
 }
@@ -149,7 +148,7 @@ lane "fast-lane: a ready pull request" 1 false false false
 lane "fast-lane: a push (no draft state)" 1 "" "" ""
 lane "fast-lane: a draft with the full-ci label" 1 true true false
 lane "fast-lane: a draft with the run-e2e label" 1 true false true
-for job in images kube-e2e kube-prod-e2e kube-policy compose-example sandbox; do
+for job in images kube-e2e kube-prod-e2e kube-policy compose-example; do
   FAST_LANE=true expect "draft: e2e-job $job is not selected, even by a full plan" "" 1 "$p_full" "$stub" e2e-job "$job"
   FAST_LANE=true expect "draft: e2e-job $job is not selected without a plan" "" 1 "" "$stub" e2e-job "$job"
   FAST_LANE=false expect "draft then ready: e2e-job $job is selected again" "" 0 "$p_full" "$stub" e2e-job "$job"
@@ -171,7 +170,7 @@ wired() { # <name> <text> <fixed string>
   cases=$((cases + 1))
   if grep -qF -- "$3" <<<"$2"; then echo "ok   $1"; else failures=$((failures + 1)); echo "FAIL $1: no [$3]"; fi
 }
-for wf in ci basic-image; do
+for wf in ci; do
   wired "$wf.yml runs on ready_for_review" "$(grep -E '^    types:' "$ROOT/.github/workflows/$wf.yml")" "ready_for_review"
   wired "$wf.yml runs on labeled" "$(grep -E '^    types:' "$ROOT/.github/workflows/$wf.yml")" "labeled"
 done
@@ -180,14 +179,10 @@ wired "classify reads the draft state" "$(job_block "$CI" classify)" 'DRAFT: ${{
 for job in client-e2e kube-chart; do
   wired "$job does not start on a draft" "$(job_block "$CI" "$job")" "needs.classify.outputs.fast_lane != 'true'"
 done
-# Every other kind, image and sandbox job takes its condition from the selector above.
+# Every other kind and image job takes its condition from the selector above.
 for job in e2e-images kube-e2e kube-prod-e2e kube-policy compose-example; do
   wired "$job is gated by run_e2e" "$(job_block "$CI" "$job")" "needs.classify.outputs.run_e2e == 'true'"
 done
-for job in real-runtime-build sandbox-runtime; do
-  wired "$job is gated by e2e_sandbox" "$(job_block "$CI" "$job")" "needs.classify.outputs.e2e_sandbox == 'true'"
-done
-wired "the basic image build does not start on a draft" "$(job_block "$ROOT/.github/workflows/basic-image.yml" build)" "github.event.pull_request.draft != true"
 
 out="$(PLAN="$leaf" "$S" summary)"
 cases=$((cases + 1))

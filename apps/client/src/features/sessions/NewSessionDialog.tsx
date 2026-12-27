@@ -7,7 +7,7 @@
 // Auto pre-selected and always sent; Bypass asks first (#2206 FR-012). This component owns the state
 // and the request, so Change and Next lose nothing; the two steps only draw it.
 import React, { useEffect, useMemo, useState } from "react";
-import { Button, Dialog } from "react-native-paper";
+import { AppButton } from "../../ui/AppButton";
 import { AppDialog } from "../../ui/AppDialog";
 import type { Daemon, DaemonId, LocationId, NewSessionKind, PermissionMode, Project, ProjectId, SessionId } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
@@ -167,8 +167,23 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   };
   return (
     <>
-      <AppDialog visible={visible} onDismiss={dismiss} busy={busy} testID="new-session-dialog">
-        <Dialog.Title>{t("session.new.title")}</Dialog.Title>
+      <AppDialog
+        visible={visible}
+        onDismiss={dismiss}
+        busy={busy}
+        title={t("session.new.title")}
+        testID="new-session-dialog"
+        actions={
+          <>
+            <AppButton testID="new-session-cancel" label={t("common.cancel")} onPress={dismiss} disabled={busy} />
+            {step === "picker" ? (
+              <AppButton testID="new-session-next" label={t("session.new.next")} emphasis="primary" onPress={next} disabled={!canNext} />
+            ) : (
+              <AppButton testID="new-session-start" label={t("session.new.start")} emphasis="primary" onPress={start} disabled={!choice?.usable || !kindKnown || busy} />
+            )}
+          </>
+        }
+      >
         {step === "picker" ? (
           <NewSessionPicker
             t={t}
@@ -207,20 +222,6 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
             onPrompt={setTyped}
           />
         )}
-        <Dialog.Actions>
-          <Button testID="new-session-cancel" mode="text" onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
-            {t("common.cancel")}
-          </Button>
-          {step === "picker" ? (
-            <Button testID="new-session-next" mode="contained" onPress={next} disabled={!canNext} accessibilityLabel={t("session.new.next")}>
-              {t("session.new.next")}
-            </Button>
-          ) : (
-            <Button testID="new-session-start" mode="contained" onPress={start} disabled={!choice?.usable || !kindKnown || busy} accessibilityLabel={t("session.new.start")}>
-              {t("session.new.start")}
-            </Button>
-          )}
-        </Dialog.Actions>
       </AppDialog>
       {typingModel ? (
         <ModelNameDialog

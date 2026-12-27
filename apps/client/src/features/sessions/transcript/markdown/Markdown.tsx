@@ -6,9 +6,10 @@
 import React, { useMemo } from "react";
 import type { Token } from "marked";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { useT } from "../../../../i18n/IntlProvider";
 import { spacing } from "../../../../theme/tokens.generated";
+import { AppText } from "../../../../ui";
 import { Deferred } from "../../../../ui/Deferred";
 import { renderBlock } from "./blocks";
 import { blockKey, lexSafely, refsKey, trimStreamingTail } from "./lex";
@@ -80,11 +81,10 @@ function runs(tokens: Token[]): Run[] {
 
 /** A run not yet near the screen: its source as written. */
 function Source({ tokens }: { tokens: Token[] }) {
-  const theme = useTheme();
   return (
-    <Text testID="md-deferred" variant="bodyMedium" selectable style={{ color: theme.colors.onSurface }}>
+    <AppText testID="md-deferred" role="bodyLarge" selectable>
       {tokens.map((token) => token.raw).join("\n\n").replace(/\n{3,}/g, "\n\n")}
-    </Text>
+    </AppText>
   );
 }
 
@@ -98,7 +98,7 @@ export const Markdown = React.memo(function Markdown({ source, final = false, te
   const tail = length - CHUNK_CHARS;
   const block = (token: Token, i: number) => <Block key={i} token={token} index={i} refs={refs} />;
   return (
-    <View testID={testID} style={{ gap: spacing.xs }}>
+    <View testID={testID} style={{ gap: spacing.sm }}>
       {runs(tokens).map((run, r, all) => {
         const blocks = () => run.tokens.map((token, i) => block(token, run.start + i));
         const end = all[r + 1]?.before ?? length;
@@ -108,7 +108,7 @@ export const Markdown = React.memo(function Markdown({ source, final = false, te
           <React.Fragment key={run.start}>{blocks()}</React.Fragment>
         ) : (
           <Deferred key={run.start} eager={eager} placeholder={<Source tokens={run.tokens} />}>
-            {() => <View style={{ gap: spacing.xs }}>{blocks()}</View>}
+            {() => <View style={{ gap: spacing.sm }}>{blocks()}</View>}
           </Deferred>
         );
       })}

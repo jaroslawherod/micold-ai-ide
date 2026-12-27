@@ -4,12 +4,13 @@
 // through the feed.
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import { Button, Dialog, Text, TextInput } from "react-native-paper";
+import { AppButton } from "../../ui/AppButton";
 import { AppDialog } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
+import { AppTextField } from "../../ui/AppTextField";
 import { useApi } from "../../platform/api/ApiProvider";
 import { Choice } from "../../ui/Choice";
 import { useT } from "../../i18n/IntlProvider";
-import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { isStale } from "../platform/sidebar/store";
 import { useRequest } from "../../platform/api/useRequest";
@@ -41,53 +42,53 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
     else run(() => orchestrator.addProject(daemon.id, value), onAdded);
   };
   return (
-    <AppDialog visible onDismiss={dismiss} busy={busy} testID="add-project-dialog">
-      <Dialog.Title>{t("project.add.title")}</Dialog.Title>
-      <Dialog.Content style={{ gap: spacing.sm }}>
-        {daemons.length === 0 ? <Text variant="bodyMedium">{t("project.add.noDaemon")}</Text> : null}
-        {daemons.length > 0 && !daemon ? <Text variant="bodyMedium">{t("project.add.daemonGone")}</Text> : null}
-        {daemons.length > 1 || (daemons.length > 0 && !daemon) ? (
-          <>
-            <Text variant="labelLarge">{t("project.add.daemon")}</Text>
-            <View accessibilityRole="radiogroup">
-              {daemons.map((d) => (
-                <Choice key={d.id} checked={d.id === daemon?.id} onPress={() => setPicked(d.id)} label={d.name} />
-              ))}
-            </View>
-          </>
-        ) : null}
-        <View accessibilityRole="radiogroup">
-          <Choice checked={by === "url"} onPress={() => setBy("url")} label={t("project.add.byUrl")} disabled={busy} />
-          <Choice checked={by === "path"} onPress={() => setBy("path")} label={t("project.add.byPath")} disabled={busy} />
-        </View>
-        <TextInput
-          key={by}
-          testID={`add-project-${by}`}
-          label={t(by === "url" ? "project.add.url" : "project.add.path")}
-          accessibilityLabel={t(by === "url" ? "project.add.url" : "project.add.path")}
-          value={values[by]}
-          onChangeText={(text) => setValues((v) => ({ ...v, [by]: text }))}
-          onSubmitEditing={add}
-          disabled={busy || !daemon}
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoFocus
-        />
-        <Text variant="bodySmall">{t(by === "url" ? "project.add.urlHint" : "project.add.hint")}</Text>
-        {failure ? (
-          <Text accessibilityRole="alert" variant="bodySmall">
-            {t(failure)}
-          </Text>
-        ) : null}
-      </Dialog.Content>
-      <Dialog.Actions>
-        <Button testID="add-project-cancel" onPress={dismiss} disabled={busy} accessibilityLabel={t("common.cancel")}>
-          {t("common.cancel")}
-        </Button>
-        <Button onPress={add} disabled={busy || !daemon || value === ""} accessibilityLabel={t("project.add.confirm")}>
-          {t("project.add.confirm")}
-        </Button>
-      </Dialog.Actions>
-      </AppDialog>
+    <AppDialog
+      visible
+      onDismiss={dismiss}
+      busy={busy}
+      title={t("project.add.title")}
+      testID="add-project-dialog"
+      actions={
+        <>
+          <AppButton testID="add-project-cancel" label={t("common.cancel")} onPress={dismiss} disabled={busy} />
+          <AppButton label={t("project.add.confirm")} emphasis="primary" onPress={add} disabled={busy || !daemon || value === ""} />
+        </>
+      }
+    >
+      {daemons.length === 0 ? <AppText>{t("project.add.noDaemon")}</AppText> : null}
+      {daemons.length > 0 && !daemon ? <AppText>{t("project.add.daemonGone")}</AppText> : null}
+      {daemons.length > 1 || (daemons.length > 0 && !daemon) ? (
+        <>
+          <AppText role="label">{t("project.add.daemon")}</AppText>
+          <View accessibilityRole="radiogroup">
+            {daemons.map((d) => (
+              <Choice key={d.id} checked={d.id === daemon?.id} onPress={() => setPicked(d.id)} label={d.name} />
+            ))}
+          </View>
+        </>
+      ) : null}
+      <View accessibilityRole="radiogroup">
+        <Choice checked={by === "url"} onPress={() => setBy("url")} label={t("project.add.byUrl")} disabled={busy} />
+        <Choice checked={by === "path"} onPress={() => setBy("path")} label={t("project.add.byPath")} disabled={busy} />
+      </View>
+      <AppTextField
+        key={by}
+        testID={`add-project-${by}`}
+        label={t(by === "url" ? "project.add.url" : "project.add.path")}
+        helper={t(by === "url" ? "project.add.urlHint" : "project.add.hint")}
+        value={values[by]}
+        onChangeText={(text) => setValues((v) => ({ ...v, [by]: text }))}
+        onSubmitEditing={add}
+        disabled={busy || !daemon}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoFocus
+      />
+      {failure ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
+          {t(failure)}
+        </AppText>
+      ) : null}
+    </AppDialog>
   );
 }

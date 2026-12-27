@@ -16,3 +16,5 @@ pub mod models;
 pub mod origin;
 pub mod permission;
 pub mod schema;
+pub mod session_input;
+pub mod worker_tuning;

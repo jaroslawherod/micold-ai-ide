@@ -259,7 +259,6 @@ fn refusals(
 async fn terminal_only_requests_to_a_structured_primary_are_refused_to_the_sender() {
     use futures_util::SinkExt;
     use micold_core::platform::protocol::codec::Frame;
-    use micold_core::platform::protocol::grid::LineId;
     use micold_core::platform::protocol::messages::{ClientMsg, RefusedRequest, SessionProcess};
     let _serial = one_at_a_time();
     fake_stream_cli();
@@ -284,27 +283,13 @@ async fn terminal_only_requests_to_a_structured_primary_are_refused_to_the_sende
             rows: 30,
             process: Some(SessionProcess::Primary),
         },
-        ClientMsg::ScrollbackRequest {
-            session: id,
-            req: 5,
-            ranges: vec![LineId(0)..LineId(5)],
-        },
-        ClientMsg::SessionInterrupt { session: id },
     ];
     for msg in requests {
         sender.send(Frame::Control(msg)).await.expect("sent");
     }
     let got = refusals(&frames_within(&mut sender, Duration::from_secs(2)).await);
     let kinds: Vec<_> = got.iter().map(|(request, ..)| *request).collect();
-    assert_eq!(
-        kinds,
-        [
-            RefusedRequest::Input,
-            RefusedRequest::Resize,
-            RefusedRequest::Scrollback,
-            RefusedRequest::Interrupt
-        ]
-    );
+    assert_eq!(kinds, [RefusedRequest::Input, RefusedRequest::Resize]);
     assert!(got
         .iter()
         .all(|(_, session, why)| *session == id && !why.is_empty()));
@@ -318,7 +303,6 @@ async fn terminal_only_requests_to_a_structured_primary_are_refused_to_the_sende
 async fn the_same_requests_to_its_shell_instance_are_served() {
     use futures_util::SinkExt;
     use micold_core::platform::protocol::codec::Frame;
-    use micold_core::platform::protocol::grid::LineId;
     use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, SessionProcess};
     use micold_core::sessions::session::ShellInstanceId;
     let _serial = one_at_a_time();
@@ -359,35 +343,14 @@ async fn the_same_requests_to_its_shell_instance_are_served() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    // The interrupt below would cancel a line the shell has not read yet.
-    // With the shell attached, the scrollback request and the interrupt without a `process` reach
-    // the shell, not the AI process.
-    client
-        .send(Frame::Control(ClientMsg::SetViewedTerminals {
-            project: project.path().to_path_buf(),
-            terminals: vec![micold_core::platform::protocol::messages::TerminalRef {
-                session: id,
-                process: SessionProcess::Shell(instance),
-            }],
-        }))
-        .await
-        .expect("the view is sent");
-    for msg in [
-        ClientMsg::ScrollbackRequest {
-            session: id,
-            req: 5,
-            ranges: vec![LineId(0)..LineId(5)],
-        },
-        ClientMsg::SessionInterrupt { session: id },
-    ] {
-        client.send(Frame::Control(msg)).await.expect("sent");
-    }
+    // The shell's output is served; the AI process has none.
+    conn::open_log(&mut client, id, SessionProcess::Shell(instance)).await;
     let got = frames_within(&mut client, Duration::from_secs(2)).await;
     assert!(refusals(&got).is_empty(), "a shell serves them: {got:?}");
     assert!(
         got.iter()
-            .any(|m| matches!(m, DaemonMsg::ScrollbackResponse { req: 5, .. })),
-        "the scrollback is answered"
+            .any(|m| matches!(m, DaemonMsg::TerminalLogOpened { session, .. } if *session == id)),
+        "the shell's output is served"
     );
 }
 

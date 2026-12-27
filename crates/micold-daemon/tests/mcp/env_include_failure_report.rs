@@ -14,9 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use micold_core::platform::protocol::codec::Frame;
-use micold_core::platform::protocol::messages::{
-    ClientIdentity, ClientInstance, DaemonMsg, EnvIncludeFailure,
-};
+use micold_core::platform::protocol::messages::{DaemonMsg, EnvIncludeFailure};
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use micold_core::workspaces::env_include::EnvIncludeOutcome;
 use micold_core::workspaces::store::JsonFileStore;
@@ -87,13 +85,7 @@ fn dirs() -> Dirs {
 }
 
 fn register(state: &DaemonState) -> UnboundedReceiver<Frame<DaemonMsg>> {
-    let (_client, rx) = state.register(ClientIdentity::new(
-        "test",
-        ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (_client, rx) = state.register();
     rx
 }
 

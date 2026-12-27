@@ -7,7 +7,7 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 
 | Path | What it holds |
 |---|---|
-| `apps/client/app/` | expo-router routes: `sign-in`, the signed-in group `(app)/` (sidebar and Overview), the dev `spike` |
+| `apps/client/app/` | expo-router routes: `sign-in`, the signed-in group `(app)/` (`index` and `coordinator`: the coordinator desk; `sessions`: the sidebar and Overview; `settings`), the dev `spike` |
 | `apps/client/src/features/<domain>/` | the screens and components of one product domain: `sessions`, `workspaces`, `coordination`, `review`, `trackers`, `fleet`, `access`; `platform` holds the shell around them (sidebar, navigation, Overview, settings page) |
 | `apps/client/src/features/access/` | also the in-memory session store and the route guard; no token reaches web storage |
 | `apps/client/src/ui/` | the shared building blocks: only components that more than one domain uses. A component one domain uses lives in that domain |
@@ -19,6 +19,14 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 | `packages/protocol/` | `@micold/protocol`: the API types and interface, and the mock under `@micold/protocol/mock` |
 | `scripts/checks/bundle-check.mjs` | fails on the mock, or a terminal emulator other than the reviewed xterm.js pins (#2061), in the export or `pnpm-lock.yaml` |
 
+## The sidebar tree
+
+`features/platform/sidebar/`: daemon › project › worktree › session. Levels differ by a D, P or W badge
+(`LevelBadge`), weight, indent and a guide line, and a legend under the tree names the badges. `TreeView`
+keeps its own row, not `AppListRow`, because it carries the tree ARIA and keyboard behaviour and any depth;
+it takes the same height, radius, selection colour and state layers from the kit and tokens. Row icon
+buttons are compact (32 px).
+
 ## Tasks
 
 | Task | Does |
@@ -29,6 +37,7 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
+| `mise run client-e2e-real` | the real export, then one Playwright case in Chromium against a real orchestrator and daemon with a played cluster (#2996); on demand, not in CI |
 | `mise run client-visual` | the mock export, then the Chromium pixel diff of the key screens against baselines you captured from the merge base ([UI design rules](ui-design-rules.md#guards-ci)) |
 
 `mise run client-e2e` installs the browsers without their system libraries. On a fresh Linux
@@ -85,5 +94,54 @@ production export.
 Every screen follows the [UI design rules](ui-design-rules.md) (layout L1 Focus, theme A): spacing, type roles,
 radii, colour roles and per-component rules. Read them before changing anything visual.
 
-The primitives kit (`AppText`, `AppButton`, `AppTextField`, `AppCard`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
+The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppChip`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
 `apps/client/src/ui/` and is imported from `src/ui`; see [Primitives kit](ui-design-rules.md#primitives-kit).
+
+### Dialogs and menus
+
+A dialog is an `AppDialog` with `title` and `actions` props and its content as direct children; a part that may be
+taller than the window goes in an `AppDialogScroll`. `ConfirmDialog` asks for a confirmation (`destructive` when it
+removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a value), never Paper's `Menu`;
+`tests/lint/kitOnly.test.ts` keeps Paper's `Dialog`, `Menu` and `Searchbar` inside the kit.
+
+### Shell chrome
+
+`features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then
+the actions), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
+`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border; only on `/sessions`) and
+the quick switcher. The desk's status is `features/coordination/desk/DeskStatus.tsx`: under the coordinator list, and as a mark
+in the collapsed rail's `foot`. Both read plan usage through `usePlanUsages`, in `PlanUsageStatus.tsx`.
+
+### Transcript and tool cards
+
+`features/sessions/transcript/TranscriptView.tsx` puts the conversation in a centred column of
+`COLUMN_WIDTH` (720 px, R-TCARD-1); the composer spans the pane, as do the header and the `AppBanner` that says why a
+transcript is disconnected or was refused. The start and the end of a transcript stay in the conversation: opening, empty,
+closed. A `ToolCard` derives its fold from the call's status (a failed one is open) until the reader presses it; from
+then on their choice stands. Markdown text is `AppText`, its emphasis, code and links `AppSpan` inside it.
+`e2e/geometry.spec.ts` pins the column, `e2e/transcript-state.spec.ts` the open failed card and the banner.
+
+### Composer
+
+`features/sessions/transcript/Composer.tsx` is one `shape.large` box (R-COMP-1, `composer-box`): a `bare` `AppTextField` above one
+row of controls. Attach, Commands, Mode, Effort and Model are `AppChip`s (a choice is a `ChoiceChip`, an `AppChip` over an `AppMenu`),
+then come the large-editor icon button and Send. In a box narrower than `COMPOSER_ROW_MIN` the row is `+` (an `OverflowMenu`), Model and
+Send. The command list, the pictures, the refusals, the disconnected message and the key hint are above the box. The hint's line keeps its
+height while the field is unfocused, so a blur moves nothing. `e2e/geometry.spec.ts` pins the row.
+While a turn runs, Stop is over the end of the wide row's last line and takes no width of it, so that it wraps nothing in any font or language;
+the model chip gives way to it (`e2e/desk-bottom.spec.ts`).
+
+The composer is two scroll areas: `composer-notes`, what it has to say, above `composer-scroll` with the box. When height is
+short they give way in this order, so that the whole box stays in view: the conversation (no least height while there are notes,
+or in a view under `TRANSCRIPT_LOW_HEIGHT`, which also has no header), then the notes down to `COMPOSER_NOTES_MIN` or what the box
+leaves, then the box, which scrolls in its own area to its row of controls. One whole notice or command (`COMPOSER_NOTICE_MIN`,
+`COMPOSER_COMMAND_MIN`) stays above even then, and a session on the desk under `SESSION_LOW_HEIGHT` has no header. The constants are in `src/theme/layout.ts`, with what they were
+measured from; `e2e/desk-bottom.spec.ts` E12 and E14 pin the result.
+
+### Changes view
+
+`features/review/` holds the diff view. `app/(app)/sessions.tsx` shows it in `ChangesPanel` (400 px, on the right,
+beside the list or the session) when the content pane passes `fitsBeside`, else in place of them. The address keeps
+the session behind it (`?session=…&changes=…`, `features/platform/navigation/history.ts`). In the panel
+`ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
+`AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.

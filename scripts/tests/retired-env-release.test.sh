@@ -28,44 +28,37 @@ trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$work"' EXIT
 free_port() {
   python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
-file_port="$(free_port)"
 env_port="$(free_port)"
-while [ "$env_port" = "$file_port" ]; do env_port="$(free_port)"; done
 
-mkdir -p "$work/file-data" "$work/file-home" "$work/env-data" "$work/env-home"
-printf 'token\n' >"$work/token"
-chmod 0600 "$work/token"
+mkdir -p "$work/run" "$work/file-data" "$work/file-home" "$work/env-data" "$work/env-home"
 cat >"$work/daemon.toml" <<TOML
 schema = 1
 [daemon]
 name = "release-rule"
-kind = "container"
+kind = "kubernetes"
 data_dir = "$work/file-data"
 home = "$work/file-home"
-[listen]
-tcp = "127.0.0.1:$file_port"
-[auth]
-client_token_file = "$work/token"
 TOML
 
 MICOLD_LISTEN_ADDR="127.0.0.1:$env_port" MICOLD_HOME="$work/env-home" \
-  MICOLD_DATA_DIR="$work/env-data" "$bin" --config "$work/daemon.toml" \
+  MICOLD_DATA_DIR="$work/env-data" XDG_RUNTIME_DIR="$work/run" "$bin" --config "$work/daemon.toml" \
   >"$work/stdout" 2>&1 </dev/null &
 pid=$!
 
 # With a data directory set, the daemon logs to `<data_dir>/micold-daemon.log`.
 log="$work/file-data/micold-daemon.log"
 for _ in $(seq 1 100); do
-  grep -qs 'listening (sandboxed)' "$log" && break
+  grep -qs ' listening' "$log" && break
   kill -0 "$pid" 2>/dev/null || break
   sleep 0.1
 done
 
-if grep -qs "listening (sandboxed) addr=127.0.0.1:$file_port" "$log"; then
-  pass "listen.tcp from the file wins over MICOLD_LISTEN_ADDR"
+# A pod's daemon serves its socket only, so the variable's port must stay closed once it serves.
+if grep -qs ' listening' "$log" && ! (exec 3<>"/dev/tcp/127.0.0.1/$env_port") 2>/dev/null; then
+  pass "MICOLD_LISTEN_ADDR opens no listener"
 else
-  fail "listen.tcp from the file wins over MICOLD_LISTEN_ADDR" \
-    "no 'listening' line for port $file_port; $(head -c 400 "$work/stdout" "$log" 2>/dev/null)"
+  fail "MICOLD_LISTEN_ADDR opens no listener" \
+    "port $env_port is open or the daemon never served; $(head -c 400 "$work/stdout" "$log" 2>/dev/null)"
 fi
 if [ -s "$log" ] && [ -z "$(ls -A "$work/env-data")" ]; then
   pass "daemon.data_dir from the file wins over MICOLD_DATA_DIR"

@@ -101,7 +101,7 @@ fn session_start_spawns_and_registers_a_durable_session() {
     let state = DaemonState::new(catalog_with_shell_session(project.path(), store.path()));
 
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "the session is not live until started"
     );
 
@@ -110,7 +110,7 @@ fn session_start_spawns_and_registers_a_durable_session() {
         .expect("start must spawn the shell session");
 
     let live = state
-        .live_session(id)
+        .primary_pty(id)
         .expect("the session is now in the registry");
     assert!(
         wait_until(Duration::from_secs(5), || live.is_alive()),
@@ -121,7 +121,7 @@ fn session_start_spawns_and_registers_a_durable_session() {
     state
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("a redundant start is a no-op");
-    assert!(state.live_session(id).is_some());
+    assert!(state.primary_pty(id).is_some());
 
     // Test-owned process: stop it so nothing leaks.
     live.kill().expect("kill");
@@ -163,7 +163,7 @@ fn the_snapshot_publishes_a_live_sessions_expected_input_serial() {
     state
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
 
     // Drive some input, exactly as a client would.
     for serial in 0..7 {
@@ -223,7 +223,7 @@ fn a_daemon_spawned_session_sees_env_include_resolved_variables() {
     state
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
-    let live = state.live_session(id).expect("session is now live");
+    let live = state.primary_pty(id).expect("session is now live");
     assert!(
         wait_until(Duration::from_secs(5), || live.is_alive()),
         "the spawned shell process must be running"
@@ -337,7 +337,7 @@ fn a_session_spawns_at_the_size_last_requested_for_it() {
     state
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
 
     let (cols, rows) = {
         let term = live.term().lock();
@@ -410,7 +410,7 @@ fn the_snapshot_reports_a_started_session_as_running() {
     state
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
     assert!(wait_until(Duration::from_secs(5), || live.is_alive()));
 
     assert_eq!(
@@ -433,20 +433,12 @@ fn starting_a_session_announces_the_new_lifecycle_to_connected_clients() {
     let store = tempfile::tempdir().unwrap();
     let id = SessionId::from_uuid(Uuid::from_u128(0x5E55));
     let state = DaemonState::new(catalog_with_shell_session(project.path(), store.path()));
-    let (_client, mut rx) = state.register(
-        micold_core::platform::protocol::messages::ClientIdentity::new(
-            "test",
-            micold_core::platform::protocol::messages::ClientInstance {
-                pid: 0,
-                nonce: "test".into(),
-            },
-        ),
-    );
+    let (_client, mut rx) = state.register();
 
     state
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
     assert!(wait_until(Duration::from_secs(5), || live.is_alive()));
 
     // `SessionStart` carries no reply, and the only `broadcast_catalog` on that path used to sit
@@ -821,7 +813,7 @@ fn resuming_a_conversation_the_cli_no_longer_has_reports_it_and_starts_nothing()
          up, and nothing is"
     );
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "and nothing was spawned — not an empty terminal, and not a fresh conversation"
     );
 
@@ -927,7 +919,7 @@ fn a_session_that_never_recorded_a_conversation_is_not_told_its_conversation_is_
         "the spawn is attempted: whether `copilot` can resume this id is the CLI's answer to give, \
          not ours to pre-empt — got {result:?}"
     );
-    let live = state.live_session(id).expect("the process was started");
+    let live = state.primary_pty(id).expect("the process was started");
     let summary = state
         .catalog_snapshot()
         .projects
@@ -1048,7 +1040,7 @@ fn resuming_a_conversation_another_terminal_may_hold_is_attempted_like_any_other
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("the resume is attempted — whether the conversation is free is the CLI's answer");
     assert!(
-        state.live_session(id).is_some(),
+        state.primary_pty(id).is_some(),
         "the process was started; nothing pre-empted it"
     );
 
@@ -1116,7 +1108,7 @@ fn a_cli_that_refuses_the_resume_is_reported_and_leaves_nothing_running() {
         lifecycle()
     );
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "and nothing is left running — a dead process kept in the registry would read as alive"
     );
     assert!(
@@ -1288,7 +1280,7 @@ fn starting_a_session_whose_cli_is_absent_reports_it_and_spends_no_restart_budge
             provider.command()
         );
         assert!(
-            state.live_session(id).is_none(),
+            state.primary_pty(id).is_none(),
             "{}: and nothing was spawned — not the missing binary, and not an empty terminal \
              standing in for it",
             provider.command()
@@ -1798,7 +1790,7 @@ fn a_shell_session_starts_with_no_ai_cli_installed_at_all() {
     state
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("a Regular session runs the platform shell — no AI CLI is involved");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
     assert!(
         wait_until(Duration::from_secs(5), || live.is_alive()),
         "and it is really running, not merely registered"
@@ -1834,7 +1826,7 @@ fn starting_a_session_whose_directory_is_gone_reports_failed_with_the_directory(
 
     assert!(result.is_err(), "there is no directory to start in");
     assert!(
-        state.live_session(id).is_none(),
+        state.primary_pty(id).is_none(),
         "and nothing was spawned — not against `$HOME`, and not an empty terminal"
     );
     let WireLifecycle::Failed { reason, attempts } = reported_lifecycle(&state, id) else {
@@ -1859,7 +1851,7 @@ fn starting_a_session_whose_directory_is_gone_reports_failed_with_the_directory(
     state
         .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("the directory is back");
-    let live = state.live_session(id).expect("registered");
+    let live = state.primary_pty(id).expect("registered");
     assert_eq!(
         reported_lifecycle(&state, id),
         WireLifecycle::Running,
@@ -1905,9 +1897,6 @@ fn a_cli_only_on_the_env_include_path_starts_rather_than_being_reported_missing(
         .save(&Settings {
             env_include_enabled: true,
             env_include_script_path: script_path.to_string_lossy().into_owned(),
-            // No activity component: this is about finding the CLI, and the component would be
-            // materialised under the real data directory.
-            pi_activity_component: false,
             save_terminal_history: false,
             ..Settings::default()
         })
@@ -1925,7 +1914,7 @@ fn a_cli_only_on_the_env_include_path_starts_rather_than_being_reported_missing(
     let ran = wait_until(Duration::from_secs(5), || {
         std::fs::read_to_string(&launches).is_ok_and(|log| !log.is_empty())
     });
-    if let Some(live) = state.live_session(id) {
+    if let Some(live) = state.primary_pty(id) {
         let _ = live.kill();
     }
 
@@ -1967,8 +1956,6 @@ fn a_restart_after_the_script_is_fixed_sources_it_again_and_starts() {
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     let settings = Settings {
-        // No activity component: it would be materialised under the real data directory.
-        pi_activity_component: false,
         save_terminal_history: false,
         ..include_settings(store.path(), &SCRIPT_FAILS)
     };
@@ -2014,7 +2001,7 @@ fn a_restart_after_the_script_is_fixed_sources_it_again_and_starts() {
     let ran = wait_until(Duration::from_secs(5), || {
         std::fs::read_to_string(&launches).is_ok_and(|log| !log.is_empty())
     });
-    if let Some(live) = state.live_session(id) {
+    if let Some(live) = state.primary_pty(id) {
         let _ = live.kill();
     }
 
@@ -2062,7 +2049,7 @@ fn an_ai_session_whose_folder_is_gone_is_told_that_and_not_that_the_script_timed
 
     let err = result.expect_err("there is no directory to start in");
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
-    assert!(state.live_session(id).is_none(), "and nothing was spawned");
+    assert!(state.primary_pty(id).is_none(), "and nothing was spawned");
     let WireLifecycle::Failed { reason, attempts } = reported_lifecycle(&state, id) else {
         panic!(
             "expected a reported failure, got {:?}",

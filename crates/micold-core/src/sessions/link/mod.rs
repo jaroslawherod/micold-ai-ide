@@ -9,10 +9,7 @@ use std::ops::Range;
 pub mod address;
 pub mod resolve;
 
-pub use resolve::{
-    container_host_names, host_names_from, LinkContext, Reason, ResolvedLink, SandboxLinkContext,
-    SharedLocation, Target,
-};
+pub use resolve::{host_names_from, LinkContext, ResolvedLink, Target};
 
 /// The rows core reads, lent by the client's grid cache (research R4).
 ///
@@ -62,12 +59,6 @@ pub struct CellSpan {
 mod tests {
     /// Every source in `link/`, by module name. A module `mod.rs` declares but this list omits
     /// fails [`link_performs_no_io`] rather than escaping it.
-    ///
-    /// `link/` only: since feature 031's M6, `resolve::file` calls
-    /// `crate::fleet::sandbox::pathmap::reverse` for a sandboxed path, and this scan does not read
-    /// `sandbox/`. `reverse` is I/O-free by its own contract — it takes the shared locations as
-    /// data and consults no filesystem, which is what lets a hover resolve without a syscall — but
-    /// that fact is held by that module's own documentation and tests, not proved here.
     const SOURCES: [(&str, &str); 3] = [
         ("mod", include_str!("mod.rs")),
         ("address", include_str!("address.rs")),

@@ -215,57 +215,6 @@ impl Framer {
         }
     }
 
-    /// Read a contiguous range of retained lines by id, for a client scrolling into history without
-    /// holding all of it (T033a, FR-017). Clamps `from` up to `oldest_available` rather than
-    /// erroring, and returns fewer than `count` lines near the live edge (advisory). The bool is
-    /// `more`: whether older lines than `from` remain retained.
-    #[allow(clippy::type_complexity)]
-    pub fn scrollback_range(
-        &self,
-        term: &SharedTerm,
-        from: LineId,
-        count: usize,
-    ) -> (Vec<WireLine>, Vec<WireStyle>, Vec<String>, bool) {
-        let term = term.lock();
-        let grid = term.grid();
-        let cols = grid.columns() as u16;
-        let history = grid.history_size();
-        let rows = grid.screen_lines();
-        let retained = history + rows;
-
-        // Clamp the start up to the oldest retained line (never error past the watermark).
-        let oldest = self.scrolled_off;
-        let start_id = from.0.max(oldest);
-        let start_offset = (start_id - oldest).max(0) as usize;
-        if start_offset >= retained {
-            return (Vec::new(), Vec::new(), Vec::new(), false);
-        }
-        let end_offset = (start_offset + count).min(retained);
-
-        let mut styles: Vec<WireStyle> = Vec::new();
-        let mut style_index: HashMap<WireStyle, u16> = HashMap::new();
-        let mut hyperlinks: Vec<String> = Vec::new();
-        let mut link_index: HashMap<String, u16> = HashMap::new();
-
-        let mut lines = Vec::with_capacity(end_offset - start_offset);
-        for o in start_offset..end_offset {
-            let id = LineId(oldest + o as i64);
-            let line = Line(o as i32 - history as i32);
-            lines.push(build_wire_line(
-                id,
-                &grid[line],
-                cols,
-                &mut styles,
-                &mut style_index,
-                &mut hyperlinks,
-                &mut link_index,
-            ));
-        }
-        // `more` is true when there is retained content older than the returned range.
-        let more = start_offset > 0;
-        (lines, styles, hyperlinks, more)
-    }
-
     /// The last `n` lines of the terminal — scrollback plus screen — as plain text, oldest first,
     /// and whether older lines existed (feature 034, FR-012; research R11).
     ///

@@ -10,7 +10,7 @@
 //! Inspecting a folder and *listing* one are separate needs, and the codebase had already voted
 //! with its call sites: every consumer that takes this boundary as a trait —
 //! [`crate::workspaces::workspace::Workspace::open_or_activate`],
-//! [`crate::workspaces::workspace::Workspace::refresh_availability`], and the daemon's `Catalog::add_project`
+//! [`crate::workspaces::workspace::Workspace::rescan`], and the daemon's `Catalog::add_project`
 //! — asks only whether a path is a repository and whether it still exists. The one caller of
 //! `list_subdirs` reaches for [`StdFolderScanner`] concretely and never goes through a trait at
 //! all.

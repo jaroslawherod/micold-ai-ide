@@ -9,15 +9,17 @@ list of your daemons. It does not run sessions itself.
 micold-daemon orchestrator
 ```
 
-It stays in the foreground and listens on a local socket (`orchestrator.sock`) beside the daemon's own,
-so it can run next to a normal daemon. It starts no terminal, no AI session and no child process.
-Running `micold-daemon` without the argument starts the ordinary daemon, exactly as before.
+It stays in the foreground and listens on a local socket (`orchestrator.sock`). It starts no terminal,
+no AI session and no child process. `micold-daemon` without the argument is the daemon that runs
+sessions, and that one runs only in a Kubernetes pod (see [Kubernetes daemons](kubernetes-daemons.md)).
 
 ## Daemons link to it
 
 A daemon links under its `[daemon] id`, such as `build-box-1a2b3c4d` (or `local` when it sets
 none). A daemon on the orchestrator's host links over the local socket when its `daemon.toml` has
-`[orchestrator_link] enabled = true`. A remote or pod daemon links over TLS with `[orchestrator]`
+`[orchestrator_link] enabled = true`. Without `socket` in that table it dials
+`/tmp/micold-<uid>/orchestrator.sock`; the orchestrator listens there only when it runs without
+`XDG_RUNTIME_DIR`, else on `$XDG_RUNTIME_DIR/micold/orchestrator.sock`, which `socket` must then name. A remote or pod daemon links over TLS with `[orchestrator]`
 after `micold-daemon enroll` (see *Enroll daemons with certificates* and *Accept daemon links over
 TLS*). The web client reaches every linked daemon through the orchestrator (see *Let a
 web page use it*).
@@ -38,7 +40,7 @@ A daemon that links to the orchestrator is listed with:
 | Field | Meaning |
 |---|---|
 | `id` | the daemon's stable id |
-| `kind` | `host`, `ssh`, `container` or `kubernetes` |
+| `kind` | `kubernetes`; an entry of a removed runtime keeps its old kind (`host`, `ssh`, `container`), which the web client shows as "runtime no longer supported" |
 | `name` | its display name (the id when it has none) |
 | `protocol_version` | the protocol version it announced |
 | `capabilities` | what it says it can do |
@@ -70,6 +72,28 @@ Each conversation keeps at most 64 MiB or 65,536 messages of output the orchestr
 confirmed. A long, busy outage can exceed that: the oldest output is then dropped, and on resume the
 client first gets one gap notice saying how many messages and bytes were lost (`StreamGap` on a
 routed connection, `stream_gap` on `/api/ws`), then the output that follows.
+
+## Work orders from an orchestrator
+
+The orchestrator keeps the project registry: each project's repository, git author and GitHub token
+mapping. A daemon of this version announces that it takes **work orders**. Creating a worktree on
+it, from the web client or for an issue, sends the daemon one order that names the project, the
+branch and the issue; the daemon does only the git work and starts the session if the order asks
+for one.
+
+The orchestrator builds the order from the registry with the token the project would use: its
+mapping, or the one token whose owner is the repository's owner. When two or more tokens could
+serve a project and none is mapped, the worktree is refused with `github_token_ambiguous`: map a
+token to the project under **Settings**, then try again. No token value travels with an order yet;
+handing the project's token to the daemon for the task comes in a later release.
+
+### A daemon one version behind
+
+An orchestrator of this version still accepts a daemon one protocol version older. Such a daemon
+announces no work orders, so it is driven the old way: the orchestrator sends it the plain worktree
+create it always got, makes no token choice for it, and the daemon keeps using its own GitHub token.
+An orchestrator one version older than its daemons refuses them as a version mismatch: update the
+orchestrator first.
 
 ## A daemon that needs an update
 
@@ -243,8 +267,9 @@ What each role may do:
   or a setup run is refused too for now. In the web client a viewer's session view is read only (no
   composer, actions or terminal), and a role change shows there within five seconds without a
   reload: see [Reading a session as a viewer](web-client.md#as-a-viewer).
-- **Who started, stopped or restarted what.** Starting a session, stopping one and restarting an
-  interrupted task each add one audit entry (`session.start`, `session.stop`, `task.restart`)
+- **Who started, stopped or restarted what.** Starting a session, ending one, stopping its agent
+  (**Stop the session** after a stop that did not take effect) and restarting an interrupted task
+  each add one audit entry (`session.start`, `session.stop`, `session.halt`, `task.restart`)
   naming the signed-in user (the role only when no user is known), the daemon and the session or
   task (a started session by its id), and the outcome: `ok`, `refused` (by role, or because the
   daemon is not one you may drive) or `failed` (with the reason the daemon gave). A refused
@@ -428,7 +453,7 @@ gets its placed projects back and keeps its placements.
   `MICOLD_*` and the other names the daemon owns) is refused with *This variable is set by the daemon
   or carries a credential; use the token store or an upstream credential instead*, and nothing is
   saved. The order carries the names only; the value is the daemon's own. A daemon's own default
-  list (`session.env_allowlist` in its configuration file) is edited under that daemon in *Settings*,
+  list (`session.env_allowlist` in its configuration file) is shown, read only, under that daemon in *Settings*,
   *Variables for every project of this daemon*; the two are added together.
 
 After an upgrade, a daemon that dropped variables it used to pass on lists their names once under
@@ -510,7 +535,7 @@ value. No line means the session is fully bound.
 
 | Notice | What it means | What you can do |
 |---|---|---|
-| MCP tools turned off | **Let AI sessions manage worktrees and sessions** is off under Settings → Environment. | Turn it on, then restart and refresh. |
+| MCP tools turned off | The daemon is an older one, and its settings file has the tools off. | Update the daemon, then restart and refresh. |
 | Not supported | The daemon or the agent cannot take the MCP configuration; the line gives the reason. | Update the daemon or agent as the reason says, then restart and refresh. |
 | Name taken | Your own configuration in the named file (for example `~/.claude.json` or `.mcp.json`) already defines an MCP server named `micold`. | Rename or remove that `micold` entry, not the file, then restart and refresh. |
 | Tool server not running | The daemon's own tool server was not up when the session started. | Check the daemon, then restart and refresh. |
@@ -607,7 +632,7 @@ endpoint where a daemon trades a one-time token and a certificate signing reques
 certificate. The CA key and certificate are created on the first start under `<data dir>/ca/` (the
 directory is `0700` and `ca.key` `0600`) and loaded on every later start, so the fingerprint daemons
 pin stays the same. Back that directory up separately from the database: it is deliberately not in
-it. See [Enrolling a daemon with a token](remote-daemons.md#enrolling-a-daemon-with-a-token) for the
+it. See [Enrolling a daemon with a token](enrolling-daemons.md#enrolling-a-daemon-with-a-token) for the
 daemon side.
 
 ```sh
@@ -625,7 +650,7 @@ times in a minute. A token, once used, expired or revoked, is refused and issues
 
 ## Accept daemon links over TLS (`[link_listener]`)
 
-A daemon on another network, with no SSH path, dials the orchestrator itself over a TLS WebSocket
+A daemon on another network dials the orchestrator itself over a TLS WebSocket
 with its own certificate (mutual TLS). Off by default; turn it on in the configuration file
 `--config` names:
 

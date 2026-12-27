@@ -1,4 +1,4 @@
-//! User Story 1 (#1725, FR-001, FR-002, FR-003, FR-010, SC-001, SC-005): a host daemon with
+//! User Story 1 (#1725, FR-001, FR-002, FR-003, FR-010, SC-001, SC-005): a daemon with
 //! `[orchestrator_link] enabled = true` dials the local orchestrator and is listed `online`; with
 //! no link configured nothing is spawned, opened or logged.
 
@@ -21,12 +21,12 @@ use crate::support::{record_when, within, Orchestrator};
 use crate::{config, link_to, status_is, Captured, FakeOrchestrator};
 
 #[tokio::test]
-async fn a_host_daemon_is_listed_online_with_every_announced_field() {
+async fn a_daemon_is_listed_online_with_every_announced_field() {
     let orchestrator = Orchestrator::start().await;
     let handle = spawn(&link_to(&orchestrator.socket)).expect("enabled spawns a task");
 
     let record = record_when(&orchestrator, "hostbox", |r| r["health"] == "online").await;
-    assert_eq!(record["kind"], "host");
+    assert_eq!(record["kind"], "kubernetes");
     assert_eq!(record["name"], "Test Host");
     assert_eq!(record["protocol_version"], PROTOCOL_VERSION);
     assert_eq!(record["tenant"], "default");

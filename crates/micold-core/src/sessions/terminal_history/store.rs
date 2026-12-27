@@ -450,13 +450,6 @@ impl HistoryStore {
         }
     }
 
-    /// Whether an event history file is there for `id`: one `stat`, no store lock and no read, for
-    /// the view path, which loads off the runtime only when there is something to load.
-    /// [`Self::load_events`] still judges the setting, a removal and a file to be deleted.
-    pub fn has_events(&self, id: SessionId) -> bool {
-        self.dir.join(file_name(id, FileKind::Events)).is_file()
-    }
-
     /// The bytes of `id`'s file of `kind`; `None` when saving is off, the file was to be deleted,
     /// the session was removed or there is no file.
     fn read(&self, id: SessionId, kind: FileKind) -> Result<Option<Vec<u8>>, DamageReason> {

@@ -241,6 +241,7 @@ mod service {
     }
 
     impl StartOps for Fake {
+        fn prepare_session(&self, _: &micold_core::coordination::coordinator::WorkerSession) {}
         fn create_worktree(
             &self,
             daemon: &str,
@@ -572,6 +573,7 @@ mod calls {
 
     struct Ops(std::sync::Mutex<Vec<String>>);
     impl micold_orchestrator::coordination::start_flow::StartOps for Ops {
+        fn prepare_session(&self, _: &micold_core::coordination::coordinator::WorkerSession) {}
         fn create_worktree(
             &self,
             daemon: &str,
@@ -667,6 +669,7 @@ mod calls {
             TenantId::default(),
         );
         let env = CallEnv {
+            worker_model: Default::default(),
             coordinators: &coords,
             units: &units,
             reservations: &rs,
@@ -794,6 +797,7 @@ mod calls {
             load1: None,
             cores: 4,
             git_author: false,
+            measured: Default::default(),
         };
         let by_daemon = [("d1".to_owned(), facts(2)), ("d2".to_owned(), facts(0))].into();
         let repo = [PlacedRepository {
@@ -869,6 +873,7 @@ mod calls {
             Some("api".to_owned())
         };
         let env = CallEnv {
+            worker_model: Default::default(),
             coordinators: &coords,
             units: &units,
             reservations: &rs,

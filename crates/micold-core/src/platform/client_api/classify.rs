@@ -45,6 +45,13 @@ pub const KINDS: &[&str] = &[
     "open_transcript",
     "close_transcript",
     "send_prompt",
+    "stop_turn",
+    "stop_session",
+    "edit_queued",
+    "remove_queued",
+    "take_queued",
+    "release_queue",
+    "read_permission_input",
     "answer_permission",
     "answer_confirmation",
     "set_effort",
@@ -122,12 +129,17 @@ pub const KINDS: &[&str] = &[
     "get_task_plan",
     "get_first_room",
     "answer_question",
+    "answer_worker_proposal",
+    "worker_settings",
+    "revert_worker_change",
     "dismiss_question",
     "update_project",
     "delete_project",
     "set_project_jira_token",
     "dismiss_tracker_notice",
     "create_coordinator",
+    "set_coordinator_choices",
+    "set_default_model",
     "set_coordinator_projects",
     "start_coordinator_session",
     "start_coordinator",
@@ -202,11 +214,14 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. }
+        // How a project's workers run (#2996, FR-031): every role reads it.
+        | RequestBody::WorkerSettings { .. }
         | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
         // What a viewer may do beyond reading (#1736 FR-006): follow a transcript, close its own
         // streams, report its own view. None of them changes a session's content; a reported view
         // does mark the session read, as any focused window does (a follow-up of #1736).
         RequestBody::OpenTranscript { .. }
+        | RequestBody::ReadPermissionInput { .. }
         | RequestBody::CloseTranscript { .. }
         | RequestBody::CloseTerminal { .. }
         | RequestBody::CloseSetup { .. }
@@ -230,6 +245,12 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::TerminalInput { .. }
         | RequestBody::TerminalResize { .. }
         | RequestBody::SendPrompt { .. }
+        | RequestBody::StopTurn { .. }
+        | RequestBody::StopSession { .. }
+        | RequestBody::EditQueued { .. }
+        | RequestBody::RemoveQueued { .. }
+        | RequestBody::TakeQueued { .. }
+        | RequestBody::ReleaseQueue { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
@@ -261,6 +282,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         // User-only coordinator requests (#2451, FR-012): owner and operator, never a viewer.
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
+        | RequestBody::SetCoordinatorChoices { .. }
+        | RequestBody::SetDefaultModel { .. }
         // The coordinator runtime (#2460): starting a session and removing are user-only writes.
         | RequestBody::StartCoordinatorSession { .. }
         | RequestBody::StartCoordinator { .. }
@@ -270,6 +293,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::StartWorkerSession { .. }
         // A user's answer to a worker's question (#2778 M3, FR-033): owner and operator.
         | RequestBody::AnswerQuestion { .. }
+        | RequestBody::AnswerWorkerProposal { .. }
+        | RequestBody::RevertWorkerChange { .. }
         | RequestBody::DismissQuestion { .. }
         // #2778 M5: the user reorders and cancels; a viewer is refused `forbidden` (FR-065).
         | RequestBody::ReorderQueueTask { .. }
@@ -381,6 +406,13 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::OpenTranscript { .. }
         | RequestBody::CloseTranscript { .. }
         | RequestBody::SendPrompt { .. }
+        | RequestBody::StopTurn { .. }
+        | RequestBody::StopSession { .. }
+        | RequestBody::EditQueued { .. }
+        | RequestBody::RemoveQueued { .. }
+        | RequestBody::TakeQueued { .. }
+        | RequestBody::ReleaseQueue { .. }
+        | RequestBody::ReadPermissionInput { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetPermissionMode { .. }
@@ -450,11 +482,16 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
+        | RequestBody::AnswerWorkerProposal { .. }
+        | RequestBody::WorkerSettings { .. }
+        | RequestBody::RevertWorkerChange { .. }
         | RequestBody::DismissQuestion { .. }
         | RequestBody::DeleteProject { .. }
         | RequestBody::SetProjectJiraToken { .. }
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
+        | RequestBody::SetCoordinatorChoices { .. }
+        | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. }
         | RequestBody::DiscardWorkerPod { .. }
@@ -482,6 +519,13 @@ pub fn sample(kind: &str) -> ClientRequest {
         "answer_permission" => {
             r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
         }
+        "stop_turn" => r#","daemon":"d","session":"s","turn":1"#,
+        "edit_queued" => {
+            r#","daemon":"d","session":"s","entry":1,"text":"t","keep":[],"pictures":0"#
+        }
+        "remove_queued" | "take_queued" => r#","daemon":"d","session":"s","entry":1"#,
+        "read_permission_input" => r#","daemon":"d","session":"s","prompt":1"#,
+        "stop_session" | "release_queue" => r#","daemon":"d","session":"s""#,
         "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
         "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
         "set_model" => r#","daemon":"d","session":"s","model":"opus""#,
@@ -563,8 +607,13 @@ pub fn sample(kind: &str) -> ClientRequest {
         | "retry_merge"
         | "get_task_plan" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
+        "answer_worker_proposal" => r#","proposal":"p","answer":"decline""#,
+        "worker_settings" => r#","project":"remote:x/y""#,
+        "revert_worker_change" => r#","change":"h1""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
+        "set_coordinator_choices" => r#","coordinator":"c1","choices":{"model":"opus"}"#,
+        "set_default_model" => r#","role":"worker","model":"haiku""#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
         "discard_worker_pod" | "start_worker_session" => r#","unit":"u""#,
@@ -637,6 +686,7 @@ mod tests {
     /// view. The one list US2, FR-006, FR-007 and SC-002 use.
     const FOLLOW: &[&str] = &[
         "open_transcript",
+        "read_permission_input",
         "close_transcript",
         "close_terminal",
         "close_setup",
@@ -752,6 +802,7 @@ mod tests {
             "list_provisioners",
             "list_provisioned_daemons",
             "get_coordinator_runtime",
+            "worker_settings",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",
@@ -798,10 +849,32 @@ mod tests {
     /// `forbidden` before any handler runs and owner and operator pass; neither is a daemon's.
     #[test]
     fn the_coordinator_requests_are_writes_for_no_daemon() {
-        for kind in ["create_coordinator", "set_coordinator_projects"] {
+        for kind in [
+            "create_coordinator",
+            "set_coordinator_projects",
+            "set_coordinator_choices",
+            "set_default_model",
+        ] {
             let request = sample(kind);
             assert_eq!(classify(&request), Access::Write, "{kind}");
             assert_eq!(request.body.daemon(), None, "{kind}");
+        }
+    }
+
+    /// #2992 FR-010 (T004): changing a default is a write, so a viewer is refused `forbidden` before
+    /// the handler; it names no daemon. Both fields are required and the role is one of two.
+    #[test]
+    fn default_models_are_changed_by_a_write_with_both_fields() {
+        let request = sample("set_default_model");
+        assert_eq!(classify(&request), Access::Write);
+        assert_eq!(request.body.daemon(), None);
+        for bad in [
+            r#"{"id":1,"type":"set_default_model","role":"worker"}"#,
+            r#"{"id":1,"type":"set_default_model","model":"opus"}"#,
+            r#"{"id":1,"type":"set_default_model","role":"boss","model":"opus"}"#,
+            r#"{"id":1,"type":"set_default_model","role":"worker","model":null}"#,
+        ] {
+            assert!(serde_json::from_str::<ClientRequest>(bad).is_err(), "{bad}");
         }
     }
 
@@ -811,6 +884,8 @@ mod tests {
     fn the_question_requests_are_classified() {
         for kind in [
             "answer_question",
+            "answer_worker_proposal",
+            "revert_worker_change",
             "dismiss_question",
             "reorder_queue_task",
             "cancel_queue_task",
@@ -825,7 +900,10 @@ mod tests {
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
             assert_eq!(sample(kind).body.daemon(), None, "{kind}");
         }
-        assert_eq!(classify(&sample("list_questions")), Access::Read);
+        for kind in ["list_questions", "worker_settings"] {
+            assert_eq!(classify(&sample(kind)), Access::Read, "{kind}");
+            assert_eq!(sample(kind).body.daemon(), None, "{kind}");
+        }
     }
 
     /// #2460 (contracts/coordinator-api.md): starting a coordinator session and removing a
@@ -912,5 +990,24 @@ mod tests {
                 "set_model needs what {kind} needs"
             );
         }
+    }
+
+    /// #3001 (contracts/client-api.md): what changes a turn or its queue is a write; the whole
+    /// permission input is read by whoever follows the transcript.
+    #[test]
+    fn a_reader_reads_a_permission_input_and_changes_no_turn_or_queue() {
+        for kind in [
+            "stop_turn",
+            "stop_session",
+            "edit_queued",
+            "remove_queued",
+            "take_queued",
+            "release_queue",
+        ] {
+            assert!(KINDS.contains(&kind), "{kind} is a known request kind");
+            assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
+        }
+        assert!(KINDS.contains(&"read_permission_input"));
+        assert_eq!(classify(&sample("read_permission_input")), Access::Follow);
     }
 }

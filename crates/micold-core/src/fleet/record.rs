@@ -101,13 +101,57 @@ impl<'de> Deserialize<'de> for TenantId {
     }
 }
 
+/// The kind of daemon a record or an announcement names. A kind of a removed runtime, which only an
+/// older build wrote, is kept as it was written: one such record must not make the whole registry
+/// unreadable, and saving it must not change it (#2492, FR-008).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum RecordKind {
+    Kubernetes,
+    /// A runtime this build does not run, under its stored name.
+    Unsupported(String),
+}
+
+impl RecordKind {
+    /// The stored name.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Kubernetes => Kind::Kubernetes.as_str(),
+            Self::Unsupported(name) => name,
+        }
+    }
+}
+
+impl From<Kind> for RecordKind {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Kubernetes => Self::Kubernetes,
+        }
+    }
+}
+
+impl From<String> for RecordKind {
+    fn from(name: String) -> Self {
+        match name.parse::<Kind>() {
+            Ok(kind) => kind.into(),
+            Err(_) => Self::Unsupported(name),
+        }
+    }
+}
+
+impl From<RecordKind> for String {
+    fn from(kind: RecordKind) -> Self {
+        kind.as_str().to_owned()
+    }
+}
+
 /// One daemon in the registry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonRecord {
     /// Unique key, stable across relinks.
     pub id: WireDaemonId,
-    /// Host, ssh, container or kubernetes.
-    pub kind: Kind,
+    /// The runtime it announced.
+    pub kind: RecordKind,
     /// Display name: trimmed, never empty (falls back to the id).
     pub name: String,
     /// The protocol version the daemon announced.
@@ -139,7 +183,7 @@ impl DaemonRecord {
     /// never seen; the registry sets both when the link is confirmed.
     pub fn new(
         id: WireDaemonId,
-        kind: Kind,
+        kind: impl Into<RecordKind>,
         name: &str,
         protocol_version: u32,
         capabilities: BTreeSet<String>,
@@ -153,7 +197,7 @@ impl DaemonRecord {
         };
         Self {
             id,
-            kind,
+            kind: kind.into(),
             name,
             protocol_version,
             capabilities,
@@ -170,12 +214,35 @@ impl DaemonRecord {
 mod tests {
     use super::*;
 
+    /// FR-008: a record of a removed runtime loads, and is written back as it was read.
+    #[test]
+    fn a_record_of_a_removed_kind_keeps_its_name() {
+        for kind in ["host", "ssh", "container", "kubernetes", "later"] {
+            let json =
+                format!(r#"{{"id":"box","kind":"{kind}","name":"b","protocol_version":80}}"#);
+            let record: DaemonRecord = serde_json::from_str(&json).unwrap();
+            assert_eq!(
+                matches!(record.kind, RecordKind::Unsupported(_)),
+                kind != "kubernetes"
+            );
+            let written = serde_json::to_value(&record).unwrap();
+            assert_eq!(written["kind"], kind);
+        }
+    }
+
     fn id(text: &str) -> WireDaemonId {
         WireDaemonId::new(text).unwrap()
     }
 
     fn record(name: &str, tenant: Option<&str>) -> DaemonRecord {
-        DaemonRecord::new(id("box"), Kind::Host, name, 81, BTreeSet::new(), tenant)
+        DaemonRecord::new(
+            id("box"),
+            Kind::Kubernetes,
+            name,
+            81,
+            BTreeSet::new(),
+            tenant,
+        )
     }
 
     #[test]

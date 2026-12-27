@@ -225,6 +225,22 @@ what the product does, not by technical layer.
 - Values for real environments live in `deploy/environments/`. A chart's `ci/` folder holds only
   values that test the chart.
 
+Inside a domain, an operation is one use case. These five rules hold for every operation written or
+moved; code that predates them moves one operation at a time, and until then a change MAY extend it
+where it is:
+
+1. Entry points only translate. The web socket, the agent tools and the daemon link MUST parse a
+   request, call one use case and format the answer, so that a web click and an agent tool call
+   share one rule and give the same refusal for the same reason.
+2. A use case MUST name only the interfaces it uses, not a wider one that also carries other
+   operations.
+3. Work that runs over time MUST be a step function in `micold-core`: state and observation in,
+   new state and effects out.
+4. `platform` MUST NOT import a domain. Only the start-up code (`runtime.rs`) wires domains
+   together. CI refuses a new import and keeps today's as its baseline.
+5. An interface MUST NOT be added for one caller and one implementation unless a test needs to
+   replace it.
+
 Rationale: A reader who knows the ecosystem finds things where they expect them, and a reader who
 knows the product finds a feature by its name instead of collecting it from several layers. One
 declaration of what a cluster gets keeps the local, test and production-like setups from drifting
@@ -323,4 +339,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 4.3.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-23
+**Version**: 4.4.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-26

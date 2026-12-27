@@ -8,14 +8,13 @@ use serde::{Deserialize, Serialize};
 
 use super::{HistorySnapshot, HistoryStyle, LogicalLine, StyleRun};
 use crate::platform::protocol::hashing::sha256;
-use crate::platform::settings::MAX_SCROLLBACK_LINES;
 
 /// The version written into every file. Independent of `PROTOCOL_VERSION` and `SETTINGS_VERSION`;
 /// a file of any other version is damaged, never migrated.
 pub const FORMAT_VERSION: u32 = 1;
 
 /// The largest file a read accepts.
-pub const MAX_FILE_BYTES: u64 = MAX_SCROLLBACK_LINES as u64 * 512;
+pub const MAX_FILE_BYTES: u64 = 1_000_000 * 512;
 
 const MAGIC: [u8; 8] = *b"MICOLDTH";
 /// Where the version and the payload length are, after the magic.

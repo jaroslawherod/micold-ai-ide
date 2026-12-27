@@ -35,7 +35,7 @@ use crate::ws_support::{fast, Api, Ws};
 
 const A: &str = "remote:github.com/acme/a";
 
-fn runtime_store(data: &Path) -> SqlCoordinatorRuntimeStore {
+pub(crate) fn runtime_store(data: &Path) -> SqlCoordinatorRuntimeStore {
     SqlCoordinatorRuntimeStore::new(StoreHandle::open_sqlite(data).unwrap(), TenantId::default())
 }
 
@@ -63,7 +63,7 @@ async fn stack() -> (Api, LinkedDaemon, PathBuf, tempfile::TempDir) {
     (api, daemon, data, dir)
 }
 
-async fn create(ws: &mut Ws, id: u64, name: &str, projects: &[&str]) -> String {
+pub(crate) async fn create(ws: &mut Ws, id: u64, name: &str, projects: &[&str]) -> String {
     let made = ws
         .ask(json!({"id":id,"type":"create_coordinator","name":name,"projects":projects}))
         .await;
@@ -71,7 +71,7 @@ async fn create(ws: &mut Ws, id: u64, name: &str, projects: &[&str]) -> String {
     made["coordinator"]["id"].as_str().unwrap().to_owned()
 }
 
-async fn start(ws: &mut Ws, id: u64, coordinator: &str, daemon: &str) -> Value {
+pub(crate) async fn start(ws: &mut Ws, id: u64, coordinator: &str, daemon: &str) -> Value {
     ws.ask(
         json!({"id":id,"type":"start_coordinator_session","coordinator":coordinator,
         "daemon":daemon}),
@@ -97,7 +97,7 @@ fn refused(reply: &Value, reason: &str) {
     assert_eq!(reply["reason"], reason, "{reply}");
 }
 
-fn area_of(data: &Path, coordinator: &str) -> StateArea {
+pub(crate) fn area_of(data: &Path, coordinator: &str) -> StateArea {
     StateArea::at(data, coordinator).unwrap()
 }
 
@@ -261,6 +261,9 @@ async fn removing_a_coordinator_deletes_its_area_on_an_online_daemon() {
     refused(&start(&mut ws, 4, &c1, "d1").await, "removed");
     refused(&remove(&mut ws, 5, &c1).await, "removed");
     assert_eq!(runtime(&mut ws, 6, &c1).await["state"], "removed");
+    // A removed coordinator leaves the list, and so the snapshot and the feed built from it (#2989).
+    let listed = ws.ask(json!({"id":7,"type":"list_coordinators"})).await;
+    assert_eq!(listed["coordinators"], json!([]), "{listed}");
 }
 
 /// FR-020 (orchestrator side), US5 offline daemon: a removal while the area's daemon is offline

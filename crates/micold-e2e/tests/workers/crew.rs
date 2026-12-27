@@ -85,6 +85,13 @@ impl<'a> Crew<'a> {
         (self.daemon, self.tools, self._forward) = office(self.api, &self.id, Some(&lost));
     }
 
+    /// Goes on over `api`, a new connection, with the coordinator's tools opened again: what was open ended with the
+    /// orchestrator or with the kubelet.
+    pub(crate) fn reopen(&mut self, api: &'a Api) {
+        self.api = api;
+        (self.daemon, self.tools, self._forward) = office(api, &self.id, None);
+    }
+
     /// What `get_coordinator_runtime` says of the coordinator; null while nothing answers.
     pub(crate) fn runtime(&self) -> Value {
         runtime(self.api, &self.id)
@@ -164,6 +171,13 @@ impl<'a> Crew<'a> {
             .iter()
             .find(|t| t["id"] == json!(task))
             .cloned()
+    }
+
+    /// What `list_queue` says of the worker of `task`; `None` while it has none.
+    pub(crate) fn worker(&self, task: &str) -> Option<Value> {
+        let listed = self.tools.call("list_queue", json!({}));
+        let row = listed["tasks"].as_array()?.iter().find(|t| t["id"] == task);
+        Some(row?["worker"].clone()).filter(|worker| !worker.is_null())
     }
 
     /// Waits until `task` is in TODO again with why its start made no worker.

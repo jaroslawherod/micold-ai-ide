@@ -4,11 +4,11 @@
 // chunks of its message stream in.
 import React, { useMemo } from "react";
 import { ScrollView, Text as Span, View } from "react-native";
-import { Text, useTheme, type MD3Theme } from "react-native-paper";
+import { useTheme, type MD3Theme } from "react-native-paper";
+import { AppText } from "../../../../ui";
 import { IconAction } from "../../../../ui/IconAction";
 import { useCopyOutcome } from "../../../../ui/useCopyOutcome";
 import { useT } from "../../../../i18n/IntlProvider";
-import { monoFamily } from "../../../../platform/fonts";
 import { shape, spacing } from "../../../../theme/tokens.generated";
 import { classStyle, highlight, highlightable, type HastRoot } from "./highlight";
 
@@ -59,17 +59,17 @@ export const CodeBlock = React.memo(function CodeBlock({ text, lang, closed }: C
   return (
     <View testID="md-code" accessibilityLabel={lang ? t("markdown.codeLanguage", { lang }) : undefined} style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
-        <ScrollView horizontal style={{ flex: 1, borderRadius: shape.small }}>
-          <Text testID="md-code-block" selectable style={{ fontFamily: monoFamily, color: theme.colors.onSurface, backgroundColor: theme.colors.surfaceVariant, padding: spacing.sm }}>
+        <ScrollView horizontal testID="md-code-surface" style={{ flex: 1, borderWidth: 1, borderColor: theme.colors.outlineVariant, borderRadius: shape.small, backgroundColor: theme.colors.surfaceVariant }} contentContainerStyle={{ padding: spacing.sm }}>
+          <AppText testID="md-code-block" role="code" selectable>
             {body}
-          </Text>
+          </AppText>
         </ScrollView>
         <IconAction icon="content-copy" label={t("copy.action")} onPress={copy} compact testID="md-code-copy" />
       </View>
       {outcome === "idle" ? null : (
-        <Text variant="labelSmall" accessibilityRole="alert" testID="md-code-feedback" style={{ color: theme.colors.onSurfaceVariant }}>
+        <AppText role="caption" tone="muted" accessibilityRole="alert" testID="md-code-feedback">
           {t(outcome === "copied" ? "copy.copied" : "copy.failed")}
-        </Text>
+        </AppText>
       )}
     </View>
   );

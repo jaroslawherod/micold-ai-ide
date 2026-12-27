@@ -4,6 +4,7 @@
 // unix-only: the session that reports the reading runs `cat`.
 #![cfg(unix)]
 
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use micold_core::sessions::plan_usage::{LimitWindow, UsageReading};
@@ -15,6 +16,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::history::catalog;
+use crate::linked_daemon::Daemon;
 use crate::ws_support::Api;
 
 fn now() -> i64 {
@@ -98,16 +100,24 @@ async fn the_held_reading_is_relayed_with_its_headline_and_threshold() {
     assert!(windows[1].get("resets_at").is_none(), "{reply}");
 }
 
+/// An older daemon can have plan usage off in its settings file (#2999 edge case): the reading it
+/// still holds is not shown.
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_relayed_while_plan_usage_is_off() {
     let dir = tempfile::tempdir().unwrap();
     let api = Api::start().await;
-    let _daemon = api
-        .daemon_with("d1", catalog(dir.path(), vec![]), |state: &DaemonState| {
-            report(state, vec![window("five_hour", 420, Some(now() + 3600))]);
-            state.set_plan_usage_enabled(false).unwrap();
-        })
-        .await;
+    let mut catalog = catalog(dir.path(), vec![]);
+    catalog.set_daemon_id("d1".parse().unwrap());
+    let state = Arc::new(DaemonState::new(catalog));
+    report(&state, vec![window("five_hour", 420, Some(now() + 3600))]);
+    let daemon = Daemon::link_reporting(
+        &api.orchestrator,
+        "d1",
+        state,
+        json!({"plan_usage_enabled": false}),
+        |_| {},
+    );
+    daemon.listed_online(&api.orchestrator).await;
     let mut ws = api.client().await;
 
     let reply = ws

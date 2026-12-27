@@ -8,7 +8,8 @@ import type { ChildRow } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { childStateKey, isFinished, sortChildren } from "./child";
+import { childStateKey, isFinished, shownChoice, sortChildren } from "./child";
+import { effortLabel, modelLabel } from "../sessions/transcript/sessionChoices";
 import { projectLabel } from "./coordinatorCauseKey";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
 import { isUsers } from "./worker";
@@ -48,7 +49,7 @@ export function ChildrenPane({
       ) : null}
       <View
         testID="children-list"
-        style={{ gap: spacing.xs, maxHeight: 480, overflow: "scroll" }}
+        style={{ gap: spacing.xs }}
       >
         {live.map((c) => (
           <ChildLine
@@ -97,6 +98,8 @@ function ChildLine({
   const t = useT();
   const projects = useSnapshot((s) => s.snapshot?.projects);
   const prs = useSnapshot((s) => s.snapshot?.prs);
+  const session = useSnapshot((s) => s.snapshot?.sessions.find((x) => x.id === c.session));
+  const runsOn = session ? shownChoice(session) : null;
   const label = projectLabel(c.project, projects);
   const state = t(childStateKey(c.state));
   const time =
@@ -127,6 +130,7 @@ function ChildLine({
       >
         <Chip
           compact
+          style={{ maxWidth: "100%" }}
           testID={`child-project-${c.unit}`}
         >{`${label} · ${t("child.repositories", { count: c.workspace.length })}`}</Chip>
         <Text variant="labelMedium" testID={`child-state-${c.unit}`}>
@@ -139,6 +143,11 @@ function ChildLine({
           </Chip>
         ) : null}
       </Pressable>
+      {runsOn ? (
+        <Text variant="bodySmall" testID={`child-choices-${c.unit}`}>
+          {t("child.choices", { model: modelLabel(t, runsOn.model), effort: effortLabel(t, runsOn.effort) })}
+        </Text>
+      ) : null}
       <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
       {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={label} /> : null}
       {c.prs.length > 0 ? (
@@ -149,6 +158,7 @@ function ChildLine({
             <PrChip
               key={`${pr.repository}#${pr.number}`}
               testID={`child-pr-${c.unit}`}
+              short="state"
               label={label}
               repository={pr.repository}
               number={pr.number}

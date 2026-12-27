@@ -13,7 +13,7 @@ export type BannerTone = "info" | "warning" | "error" | "success";
 export interface AppBannerProps {
   tone: BannerTone;
   text: string;
-  action?: { label: string; onPress(): void; disabled?: boolean; testID?: string };
+  action?: { label: string; onPress(): void; icon?: string; disabled?: boolean; testID?: string };
   testID: string;
 }
 

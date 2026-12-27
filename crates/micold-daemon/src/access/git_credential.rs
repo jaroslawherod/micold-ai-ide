@@ -30,12 +30,10 @@ pub fn credential_root() -> Option<PathBuf> {
 }
 
 /// [`credential_root`] without the test override: a daemon with a configuration file is sandboxed
-/// exactly when `daemon.kind` is `container` or `kubernetes` (#1524). One without a file still
-/// infers it from the old variables, until they are retired.
+/// by its kind (#1524). One without a file still infers it from the old variables, until they are retired.
 pub fn credential_root_of(settings: &crate::platform::settings::DaemonSettings) -> Option<PathBuf> {
-    use micold_core::platform::daemon_config::Kind;
     let sandboxed = match settings.kind {
-        Some(kind) => matches!(kind, Kind::Container | Kind::Kubernetes),
+        Some(micold_core::platform::daemon_config::Kind::Kubernetes) => true,
         None => {
             !settings.image.is_empty()
                 || settings.token_file.is_some()

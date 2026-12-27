@@ -11,7 +11,6 @@ use crate::mcp_support;
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::sessions::session::{AiCli, TerminalMode};
 use micold_core::workspaces::worktree_parent::ParentChoice;
 use micold_daemon::platform::state::DaemonState;
@@ -73,9 +72,6 @@ impl Fixture {
             vec![(project.path().to_path_buf(), true, sessions)],
             store.path(),
         );
-        state
-            .set_cross_session_access(CrossSessionAccess::Auto)
-            .unwrap();
         state.refresh_worktrees(project.path());
         // `"default"` is the project root, as an MCP ref names it.
         for &(child, parent) in LINKS.iter().chain(links) {

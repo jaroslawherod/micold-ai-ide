@@ -8,7 +8,7 @@ import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { locationId, type CallerRole, type Location, type Project } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import Index from "../../../../app/(app)/index";
+import Index from "../../../../app/(app)/sessions";
 import Settings from "../../../../app/(app)/settings";
 import { RunsView } from "../../../../src/features/coordination/runs/RunsView";
 import { ChangesView } from "../../../../src/features/review/ChangesView";

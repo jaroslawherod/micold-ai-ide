@@ -1,0 +1,62 @@
+# Flake hunt (#2718): loops one test under four stress profiles as parallel jobs.
+#   gh workflow run flake-hunt.yml -f crate=micold-core -f test=<test> [-f iterations=500]
+# The first failing iteration's whole log is uploaded as the `flake-hunt-<profile>` artifact.
+# Procedure: .claude/skills/speckit-autopilot/tasks/flake-hunt.md. Local loop: scripts/flake-hunt.sh.
+name: Flake hunt
+
+on:
+  workflow_dispatch:
+    inputs:
+      crate:
+        description: Crate that holds the test
+        required: true
+        default: micold-core
+      test:
+        description: Test name (a path suffix such as module::name is fine)
+        required: true
+        default: max_depth_accepts_both_ends_of_the_range
+      iterations:
+        description: Iterations per profile
+        required: true
+        default: "500"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # A runner has no shared target directory; see the note in ci.yml.
+  CARGO_TARGET_DIR: target
+
+jobs:
+  hunt:
+    name: hunt (${{ matrix.profile }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [cpu, io, single, order]
+    env:
+      CRATE: ${{ inputs.crate || 'micold-core' }}
+      TEST: ${{ inputs.test || 'max_depth_accepts_both_ends_of_the_range' }}
+      ITERATIONS: ${{ inputs.iterations || '20' }}
+      FLAKE_HUNT_CARGO: cargo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: flake-hunt
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install stress-ng
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends stress-ng
+      - name: Hunt
+        run: scripts/flake-hunt.sh "$CRATE" "$TEST" --profile "${{ matrix.profile }}" --iterations "$ITERATIONS" --out flake-hunt-logs
+      - name: Upload the failing iteration's log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flake-hunt-${{ matrix.profile }}
+          path: flake-hunt-logs/
+          if-no-files-found: ignore

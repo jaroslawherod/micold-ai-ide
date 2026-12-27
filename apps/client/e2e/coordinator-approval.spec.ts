@@ -4,7 +4,7 @@
 // test pushes the row that the runtime would.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardColumn, boardPr, boardTask, BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, signIn } from "./helpers";
+import { boardColumn, boardPr, boardTask, BOARD_PROJECT, createCoordinator, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk } from "./helpers";
 
 const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const NEXT = "ffeeddccbbaa00112233445566778899aabbccdd";
@@ -25,7 +25,7 @@ async function inReview(page: Page, id: string, number: number, extra: Record<st
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signIn(page);
+  await signInToDesk(page);
   await createCoordinator(page, "gate-c");
   await page.getByTestId("coordinator-tab-kanban").click();
 });
@@ -120,14 +120,12 @@ test("a conflict and a failed check bring it back; checks that run again hold it
 
 test("an overdue item is under Needs you with what it waits for (s8)", async ({ page }) => {
   await inReview(page, "a", 9, { review_overdue: true });
-  await page.getByTestId("coordinator-tab-inbox").click();
   const card = page.getByTestId("needs-you-review-a");
   await expect(card).toContainText("task a");
   await expect(card).toContainText("Waits for the owner's approval");
   await pushChange(page, review("a", { review_overdue: true, decision: APPROVED, waiting: { cause: "github_review" } }));
   await expect(card).toContainText("Waits for a review on GitHub");
-  // The drawer, back on the Overview, counts it beside the coordinator's name.
-  await page.getByRole("button", { name: "Back" }).click();
+  // The list counts it beside the coordinator's name.
   await expect(page.getByTestId("coordinator-row-badge-gate-c")).toHaveText("1");
 });
 
@@ -171,7 +169,6 @@ test("a merge without a decision, and one past Micold, are told apart (s17, s20)
 
 test("the setting names what it would merge, asks, and shows on the board (US6 s6)", async ({ page }) => {
   await inReview(page, "a", 9);
-  await page.getByRole("button", { name: "Back" }).click();
   await openSettings(page, "projects");
   await page.getByTestId(`approval-switch-${BOARD_PROJECT}`).click();
   await expect(page.getByTestId("approval-dialog-body")).toContainText("task a");
@@ -188,7 +185,7 @@ test("the setting names what it would merge, asks, and shows on the board (US6 s
 test("the dialog fits a phone and passes axe", async ({ page }) => {
   await inReview(page, "a", 9);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId("coordinator-tab-kanban").click();
+  await openDeskPart(page, "kanban");
   await page.getByRole("radio", { name: "Review and ship 1/10" }).click();
   await page.getByRole("button", { name: "Reject task a" }).click();
   await expect(dialog(page)).toBeVisible();

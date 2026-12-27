@@ -49,6 +49,7 @@ const session = (s: Wire.Session): Session => ({
   ...(s.attention ? { attention: true } : {}),
   ...(s.env_received?.length ? { envReceived: [...s.env_received] } : {}),
   ...(s.binding_notice ? { bindingNotice: s.binding_notice } : {}),
+  ...(s.reported_model ? { reportedModel: s.reported_model } : {}),
   ...(s.start_failure ? { startFailure: s.start_failure } : {}),
   ...(s.agents?.length ? { agents: s.agents.map((a) => ({ id: a.id, running: a.running, ...(a.agent_type ? { agentType: a.agent_type } : {}) })) } : {}),
 });
@@ -79,6 +80,8 @@ function entity(e: Wire.Entity): Entity {
       return { type: "task", value: e.value };
     case "pr":
       return { type: "pr", value: e.value };
+    case "worker_settings":
+      return { type: "worker-settings", value: e.value };
   }
 }
 
@@ -108,6 +111,8 @@ function entityRef(e: Wire.EntityRef): EntityRef {
       return { type: "task", id: e.id };
     case "pr":
       return { type: "pr", id: e.id };
+    case "worker_settings":
+      return { type: "worker-settings", id: e.id };
   }
 }
 
@@ -127,6 +132,8 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     ...(s.children?.length ? { children: s.children } : {}),
     ...(s.tasks?.length ? { tasks: s.tasks } : {}),
     ...(s.prs?.length ? { prs: s.prs } : {}),
+    ...(s.worker_settings?.length ? { workerSettings: s.worker_settings } : {}),
+    ...(s.default_models ? { defaultModels: s.default_models } : {}),
   };
 }
 
@@ -143,5 +150,7 @@ export function changeFromWire(c: Wire.Change): Change {
         : { seq: c.seq, kind: "upsert", entity: entity(c.entity), afterKey: c.after_key };
     case "remove":
       return { seq: c.seq, kind: "remove", entity: entityRef(c.entity) };
+    case "default_models":
+      return { seq: c.seq, kind: "default-models", defaultModels: c.default_models };
   }
 }

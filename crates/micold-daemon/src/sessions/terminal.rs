@@ -134,33 +134,27 @@ pub struct DaemonListener {
     colors: TerminalColors,
 }
 
-/// The light/dark scheme a client last reported, shared by every session's [`DaemonListener`]
-/// (`006` FR-003a, BUG-007). Clones share one value.
-#[derive(Clone, Default)]
+/// The light or dark scheme a session's [`DaemonListener`] answers colour queries for (`006`
+/// FR-003a): light, as no client reports one.
+#[derive(Clone, Copy)]
 pub struct TerminalColors {
-    dark: Arc<AtomicBool>,
+    /// The scheme to answer for.
+    pub scheme: ColorScheme,
+}
+
+impl Default for TerminalColors {
+    fn default() -> Self {
+        Self {
+            scheme: ColorScheme::Light,
+        }
+    }
 }
 
 impl TerminalColors {
-    /// Record `scheme` as the one to answer colour queries for.
-    pub fn set(&self, scheme: ColorScheme) {
-        self.dark
-            .store(scheme == ColorScheme::Dark, Ordering::Release);
-    }
-
-    /// The scheme last set.
-    pub fn scheme(&self) -> ColorScheme {
-        if self.dark.load(Ordering::Acquire) {
-            ColorScheme::Dark
-        } else {
-            ColorScheme::Light
-        }
-    }
-
     /// The answer for a dynamic colour — `alacritty_terminal` puts `OSC 10/11/12` past the 256-entry
     /// palette — under the current scheme, or `None` for a palette index.
     fn dynamic(&self, index: usize) -> Option<Rgb> {
-        let defaults = tokens::terminal_defaults(self.scheme());
+        let defaults = tokens::terminal_defaults(self.scheme);
         let role = match index {
             // The client draws the cursor block in the default foreground.
             i if i == NamedColor::Foreground as usize || i == NamedColor::Cursor as usize => {

@@ -7,13 +7,17 @@ import { createMockApi } from "@micold/protocol/mock";
 import { UnsavedWorkList } from "../../../src/ui/UnsavedWorkList";
 import { isFinished, sortChildren } from "../../../src/features/coordination/child";
 import { COORDINATOR_CAUSES, coordinatorCauseKey } from "../../../src/features/coordination/coordinatorCauseKey";
-import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
+import { Desk } from "../../../src/features/coordination/desk/Desk";
+import { loadPage } from "../../support/mockRouter";
 import { coordinatorTabKey, type CoordinatorTab } from "../../../src/features/coordination/useCoordinatorTab";
 import { podCauseKey } from "../../../src/features/coordination/worker";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import en from "../../../src/i18n/en.json";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1280, height: 900, scale: 1, fontScale: 1 }) }));
 
 const PROJECT = "remote:github.com/acme-org/app";
 const UNSAVED: UnsavedWork = {
@@ -43,10 +47,10 @@ async function mounted(tab: CoordinatorTab) {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
   window.localStorage.setItem(coordinatorTabKey(id), tab);
-  const onBack = jest.fn();
+  loadPage({ id }, "/coordinator");
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <CoordinatorPage id={id} onBack={onBack} />
+      <Desk />
     </SnapshotProvider>,
     mock,
   );
@@ -56,7 +60,7 @@ async function mounted(tab: CoordinatorTab) {
   const task = (key: string, over: Partial<TaskRow> = {}): TaskRow => ({ id: key, coordinator: id, title: `Task ${key}`, project: PROJECT, phase: "plan", phase_since: 1, holds_slot: true, position: 0, ...over });
   const push = (...values: ({ type: "child"; value: ChildRow } | { type: "task"; value: TaskRow })[]) =>
     act(async () => mock.control.pushBatch(values.map((entity) => ({ kind: "upsert" as const, entity }))));
-  return { mock, id, onBack, child, task, push };
+  return { mock, id, child, task, push };
 }
 
 const loss = (unit: string, over: Partial<WorkerLoss> = {}): WorkerLoss => ({ unit, project: PROJECT, branch: `task-${unit}`, in_turn: false, digest: "d1", unsaved: UNSAVED, ...over });
@@ -143,6 +147,17 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.getByTestId("task-a")).toHaveTextContent("its worker cannot be reached for now", { exact: false });
   });
 
+  // #2996 FR-030: the pod is there to be discarded, but nothing says that it cannot be reached.
+  it("says that a worker waits for room for a larger pod, and how large", async () => {
+    const waits: WorkerPodView = { ...AWAY, cause: "worker.pod.waiting_for_room", cause_detail: "8Gi, 2 CPU" };
+    const { task, push } = await mounted("kanban");
+    await push({ type: "task", value: task("a", { pod: waits, blocks: [{ cause: "waiting_for_room", detail: "8Gi, 2 CPU" }] }) });
+    const item = screen.getByTestId("task-a");
+    expect(item).toHaveTextContent("Blocked: its worker waits for room for a larger pod (8Gi, 2 CPU)", { exact: false });
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("Its worker waits for room: its next pod is larger and finds none (8Gi, 2 CPU)", { exact: false });
+    expect(item).not.toHaveTextContent("cannot be reached", { exact: false });
+  });
+
   it("offers a viewer nothing, and closes the dialog of one who becomes a viewer", async () => {
     const { mock, child, push } = await mounted("children");
     await push({ type: "child", value: child("u1", KEPT) });
@@ -156,10 +171,11 @@ describe("a worker's pod (#2915)", () => {
   });
 
   it("asks before a removal takes work, and again when another worker has some", async () => {
-    const { mock, id, onBack } = await mounted("chat");
+    const { mock, id } = await mounted("chat");
     const remove = jest.spyOn(mock.api.orchestrator, "removeCoordinator");
     remove.mockResolvedValueOnce({ outcome: "loss", workers: [loss("u1", { in_turn: true })] });
-    await press(screen.getByText(en["coordinator.action.remove"]));
+    await press(screen.getByTestId("desk-menu"));
+    await press(screen.getByTestId("coordinator-remove"));
     await press(screen.getByTestId("coordinator-remove-dialog-confirm"));
     expect(remove).toHaveBeenLastCalledWith(id, undefined);
     expect(screen.getByTestId("coordinator-remove-dialog-body")).toHaveTextContent(/the pod of 1 worker/);
@@ -168,11 +184,10 @@ describe("a worker's pod (#2915)", () => {
     await press(screen.getByTestId("coordinator-remove-dialog-confirm"));
     expect(remove).toHaveBeenLastCalledWith(id, ["u1"]);
     expect(screen.getByTestId("coordinator-remove-dialog-notice")).toBeTruthy();
-    expect(onBack).not.toHaveBeenCalled();
     remove.mockResolvedValueOnce({ outcome: "removed" });
     await press(screen.getByTestId("coordinator-remove-dialog-confirm"));
     expect(remove).toHaveBeenLastCalledWith(id, ["u1", "u2"]);
-    expect(onBack).toHaveBeenCalled();
+    expect(screen.queryByTestId("coordinator-remove-dialog")).toBeNull();
   });
 
   it("counts in Polish with its plural forms", async () => {

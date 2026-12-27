@@ -20,7 +20,7 @@ fn a_normal_write_records_the_writer_the_process_and_a_loaded_base() {
     let store = JsonFileSettingsStore::at(path);
     store.save(&Settings::default()).unwrap();
 
-    let write = store.update_reporting(&mut |settings| settings.scrollback_lines = 12_345);
+    let write = store.update_reporting(&mut |settings| settings.env_include_timeout_secs = 45);
 
     assert_eq!(write.base, LoadStatus::Loaded);
     assert!(write.result.is_ok());
@@ -40,7 +40,7 @@ fn a_first_run_write_says_its_base_was_missing() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
 
-    let write = store.update_reporting(&mut |settings| settings.scrollback_lines = 12_345);
+    let write = store.update_reporting(&mut |settings| settings.env_include_timeout_secs = 45);
 
     assert_eq!(write.base, LoadStatus::Missing);
     let line = write.log_line("daemon");
@@ -63,7 +63,7 @@ fn a_refused_write_is_logged_as_a_failure_with_the_reason() {
     store.save(&Settings::default()).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
 
-    let write = store.update_reporting(&mut |settings| settings.scrollback_lines = 12_345);
+    let write = store.update_reporting(&mut |settings| settings.env_include_timeout_secs = 45);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
 
     assert!(write.result.is_err());

@@ -101,10 +101,10 @@ async fn a_notice_not_yet_seen_survives_an_orchestrator_restart_until_the_owner_
     );
 }
 
-/// FR-045: the daemon-wide default is read and written through the daemon's own configuration file.
+/// FR-045, #2492: the daemon-wide default is read from the daemon's own configuration file. A pod's file
+/// is built by whatever provisions it, so it is not changed from the web.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_daemon_wide_allowlist_is_saved_in_the_daemon_configuration_and_refuses_reserved_names()
-{
+async fn the_daemon_wide_allowlist_is_read_and_not_editable_from_the_web() {
     use std::sync::Arc;
 
     let home = tempfile::tempdir().unwrap();
@@ -115,7 +115,8 @@ async fn the_daemon_wide_allowlist_is_saved_in_the_daemon_configuration_and_refu
             std::fs::write(
                 &file,
                 format!(
-                    "schema = 1\n# kept\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n",
+                    "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{}'\n\
+                     [session]\nenv_allowlist = [\"A_VAR\"]\n",
                     home.path().join("data").display()
                 ),
             )
@@ -128,42 +129,19 @@ async fn the_daemon_wide_allowlist_is_saved_in_the_daemon_configuration_and_refu
     let _bare = api.daemon("d2", catalog(home.path(), vec![])).await;
     let mut ws = api.client().await;
 
-    let empty = ws
+    let read = ws
         .ask(json!({"id":1,"type":"get_daemon_env_allowlist","daemon":"d1"}))
         .await;
     assert_eq!(
-        empty,
-        json!({"id":1,"type":"daemon_env_allowlist","editable":true,"names":[]})
+        read,
+        json!({"id":1,"type":"daemon_env_allowlist","editable":false,"names":["A_VAR"]})
     );
-    let saved = ws
-        .ask(
-            json!({"id":2,"type":"set_daemon_env_allowlist","daemon":"d1",
-            "names":[" B_VAR","A_VAR","B_VAR"]}),
-        )
+    let before = std::fs::read_to_string(&file).unwrap();
+    let refused = ws
+        .ask(json!({"id":2,"type":"set_daemon_env_allowlist","daemon":"d1","names":["B_VAR"]}))
         .await;
-    assert_eq!(saved["names"], json!(["A_VAR", "B_VAR"]), "{saved}");
-    let text = std::fs::read_to_string(&file).unwrap();
-    assert!(
-        text.contains("# kept") && text.contains("env_allowlist"),
-        "{text}"
-    );
-
-    let reserved = ws
-        .ask(json!({"id":3,"type":"set_daemon_env_allowlist","daemon":"d1","names":["GH_TOKEN"]}))
-        .await;
-    assert_eq!(reserved["code"], "env_reserved", "{reserved}");
-    let malformed = ws
-        .ask(json!({"id":4,"type":"set_daemon_env_allowlist","daemon":"d1","names":["1x"]}))
-        .await;
-    assert_eq!(malformed["code"], "env_name_invalid", "{malformed}");
-    let after = ws
-        .ask(json!({"id":5,"type":"get_daemon_env_allowlist","daemon":"d1"}))
-        .await;
-    assert_eq!(
-        after["names"],
-        json!(["A_VAR", "B_VAR"]),
-        "nothing was lost: {after}"
-    );
+    assert_eq!(refused["reason"], "not_editable", "{refused}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
 
     // A daemon that started without a configuration file cannot change it.
     let bare = ws

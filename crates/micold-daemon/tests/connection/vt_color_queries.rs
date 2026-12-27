@@ -88,9 +88,7 @@ impl QueriedTerm {
 
 /// `colors` set to `scheme`.
 fn colors_for(scheme: ColorScheme) -> TerminalColors {
-    let colors = TerminalColors::default();
-    colors.set(scheme);
-    colors
+    TerminalColors { scheme }
 }
 
 /// The xterm reply form for dynamic colour `code`: 16-bit channels, each byte doubled.
@@ -152,27 +150,10 @@ fn a_light_pane_answers_a_background_query_with_the_light_surface() {
     );
 }
 
-/// A scheme reported while a session is running reaches that session's next query: the listener reads
-/// the shared value when it answers, not when it was built.
-#[test]
-fn a_scheme_changed_after_the_listener_was_built_answers_the_next_query() {
-    let colors = colors_for(ColorScheme::Dark);
-    let mut term = QueriedTerm::new(colors.clone());
-    term.ask("\x1b]11;?\x07");
-
-    colors.set(ColorScheme::Light);
-
-    assert_eq!(
-        term.ask("\x1b]11;?\x07"),
-        reply(11, terminal_defaults(ColorScheme::Light).background, BEL),
-        "after the user switches to light, a running program's next query must be told light"
-    );
-}
-
-/// Before any client has reported, the answer is the light scheme's — the scheme the application
+/// The answer is the light scheme's — the scheme the application
 /// resolves when it knows nothing about the OS preference (003 FR-018).
 #[test]
-fn before_any_scheme_is_reported_the_answer_is_light() {
+fn the_default_answer_is_light() {
     let mut term = QueriedTerm::new(TerminalColors::default());
 
     assert_eq!(

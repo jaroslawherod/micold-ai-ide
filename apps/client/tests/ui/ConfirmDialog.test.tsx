@@ -43,7 +43,7 @@ describe("ConfirmDialog", () => {
     await show({ body: "Remove a user with a very long display name that must wrap rather than push the dialog past a phone's width?" });
     // Paper puts the dialog's own style on the surface under the testID's wrapper.
     const styles = JSON.stringify(screen.toJSON());
-    expect(styles).toContain('"maxWidth":560');
+    expect(styles).toContain('"maxWidth":400');
     expect(styles).toContain('"width":"100%"');
     expect(styles).not.toMatch(/"(min)?[wW]idth":(3[6-9]\d|[4-9]\d\d)[,}]/);
   });

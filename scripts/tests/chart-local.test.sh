@@ -3,7 +3,7 @@
 # overlay. Renders deploy/environments/prod/micold.yaml (A) and deploy/environments/prod/micold.yaml + deploy/environments/local/micold.yaml (B, B' with the fakes)
 # and fails on any difference outside the allowed groups of
 # specs/2657-local-stack-prod-chart/contracts/chart-values.md: (a) images and pull policy, (b) test
-# fakes, (c) access, (d) the data binding, and (f) #2689's provisioner and listener (FR-020). Negative controls
+# fakes, (c) access, (d) the data binding, (f) #2689's provisioner and listener (FR-020), and (g) #3015's policy of the daemon pods. Negative controls
 # (a state mode, a resource, a probe-bearing ops switch, a Service type) must each fail it. Needs `helm`
 # (scripts/dev/install-kube-tools.sh); skips without it.
 
@@ -49,6 +49,7 @@ d	^CronJob/micold-db-dump
 d	^PersistentVolumeClaim/micold-data:.*storageClassName$
 f	^(DaemonTemplate/default|Deployment/micold-listener|Role/micold-listener|RoleBinding/micold-listener|Secret/micold-listener-credential|ServiceAccount/micold-listener|ServiceAccount/micold-provisioner|Role/micold-orchestrator-instances|RoleBinding/micold-orchestrator-instances)$
 f	^Deployment/micold-orchestrator:.*\.(automountServiceAccountToken|serviceAccountName|volumes\[listener-credential\]|volumeMounts\[listener-credential\])$
+g	^NetworkPolicy/micold-daemons$
 ALLOWED
 
 # diffrender <A.yaml> <B.yaml>: print every difference as "<Kind>/<name>:<path>" (a document only in one
@@ -111,6 +112,12 @@ for b in B B2; do
   [ -z "$extra" ] && pass "$b: every difference from production is in an allowed group" || fail "$b: not in an allowed group: $(printf '%s' "$extra" | head -20 | tr '\n' ' ')"
 done
 
+# #3015 (FR-015): the overlay limits what daemon pods can reach, and the switch changes that one object.
+render "${PROD[@]}" "${OVERLAY[@]}" --set networkPolicy.daemons.enabled=false >"$tmp/Boff.yaml"
+# The listener's credential is random in every render.
+extra="$(diffrender "$tmp/Boff.yaml" "$tmp/B.yaml" | grep -v '^Secret/micold-listener-credential:')"
+[ "$extra" = NetworkPolicy/micold-daemons ] && pass "the overlay turns the daemon pods' policy on, and nothing else comes with it" || fail "the daemon pods' policy in the overlay: $(tr '\n' ' ' <<<"$extra" | head -c 300)"
+
 # Negative controls: each must produce a difference (or a render error) the allow-list refuses.
 negative() { # <label> <helm args...>
   local label="$1"; shift
@@ -130,7 +137,9 @@ prod=deploy/environments/prod/micold.yaml
 git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null || prod=deploy/helm/micold/ci/prod.yaml
 if git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null; then
   mkdir -p "$tmp/base" && git -C "$ROOT" archive "$base" deploy/helm/micold "$prod" | tar -x -C "$tmp/base"
-  helm template micold "$tmp/base/deploy/helm/micold" --namespace micold -f "$tmp/base/$prod" \
+  # The hooks of `helm test` (#3015) are no part of what an install makes.
+  render "${PROD[@]}" --skip-tests >"$tmp/Anotests.yaml"
+  helm template micold "$tmp/base/deploy/helm/micold" --namespace micold --skip-tests -f "$tmp/base/$prod" \
     --set daemons.image=ghcr.io/example/micold-daemon:test >"$tmp/base.yaml" 2>&1
   # #2824 pins the CloudNativePG Cluster to the image the dump client uses (`imageName`, and its comment): the pin is the
   # fix, the same Postgres major the operator's default already runs, so those two lines are left out.
@@ -140,7 +149,7 @@ if git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null; then
     awk '/^ *\[/ { skip = /^ *\[kanban/ } !/^    / && !/^$/ { skip = 0 } !skip' "$1" |
       grep -v -e 'checksum/config:' -e '^  imageName: "ghcr.io/cloudnative-pg/' -e '#2824: pinned'
   }
-  strip_gate "$tmp/base.yaml" >"$tmp/base.cmp"; strip_gate "$tmp/A.yaml" >"$tmp/A.cmp"
+  strip_gate "$tmp/base.yaml" >"$tmp/base.cmp"; strip_gate "$tmp/Anotests.yaml" >"$tmp/A.cmp"
   cmp -s "$tmp/base.cmp" "$tmp/A.cmp" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.cmp" "$tmp/A.cmp" | head -10)"
 else
   echo "skip  production render against $base: not available"

@@ -425,30 +425,3 @@ fn the_files_of_a_removed_session_are_masked() {
         assert!(state.masks_nothing(), "{how}: the tokens are kept");
     }
 }
-
-/// So are those of a running session that another one takes the place of. The tokens stay: they were
-/// handed to the directory, where the new one works on.
-#[test]
-fn the_files_of_a_replaced_session_are_masked() {
-    use micold_core::workspaces::attach::{AttachItem, AttachOutcome};
-    let case = Case::structured("");
-    let state = case.daemon();
-    state.start_session(case.id(), LaunchMode::Fresh).unwrap();
-    let files = case.recorded();
-    let new = uuid::Uuid::new_v4();
-    let at = case.project.path();
-    let line = serde_json::json!({"type":"user","cwd":at,"message":{"role":"user","content":"hi"}});
-    let conversation = Case::store_of(at).join(format!("{new}.jsonl"));
-    std::fs::write(conversation, format!("{line}\n")).unwrap();
-    let item = AttachItem::Session {
-        id: new,
-        replace: true,
-        allow_additional_session: false,
-    };
-    let results = state.attach_apply(at, &[item]).unwrap();
-    assert_eq!(results[0].outcome, AttachOutcome::Attached);
-    for file in &files {
-        assert_eq!(read(file), masked_line());
-    }
-    assert!(!state.masks_nothing());
-}

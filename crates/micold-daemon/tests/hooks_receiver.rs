@@ -472,8 +472,7 @@ mod status_line_block {
             std::fs::write(path, format!(r#"{{"statusLine": {block}}}"#)).unwrap();
         }
 
-        fn prepare(&self, on: bool) -> Value {
-            self.receiver.set_plan_usage(on);
+        fn prepare(&self) -> Value {
             let path = self
                 .receiver
                 .prepare_settings(self.session, self.context())
@@ -493,15 +492,24 @@ mod status_line_block {
     /// #2778 FR-093: a workspace session's settings file carries the plan's deny rules beside the
     /// guard's, and another session's does not.
     #[tokio::test]
+    async fn forget_deletes_the_relay_file() {
+        let f = fixture().await;
+        f.prepare();
+        assert!(f.relay_file().exists());
+        f.receiver.forget(f.session);
+        assert!(!f.relay_file().exists());
+    }
+
+    #[tokio::test]
     async fn a_workspace_session_settings_carry_its_deny_rules_and_no_other_does() {
         let f = fixture().await;
         let rule = "Read(./web/secrets/**)".to_owned();
         f.receiver.set_workspace_deny(f.session, vec![rule.clone()]);
-        let doc = f.prepare(false);
+        let doc = f.prepare();
         let deny = doc["permissions"]["deny"].as_array().unwrap();
         assert!(deny.iter().any(|r| *r == rule), "{deny:?}");
         assert!(deny.len() > 1, "the guard's own rules stay");
-        let other = fixture().await.prepare(false);
+        let other = fixture().await.prepare();
         assert!(!other["permissions"]["deny"]
             .as_array()
             .unwrap()
@@ -512,7 +520,7 @@ mod status_line_block {
     #[tokio::test]
     async fn on_the_block_runs_the_daemon_as_the_relay_with_quoted_forward_slash_paths() {
         let f = fixture().await;
-        let doc = f.prepare(true);
+        let doc = f.prepare();
         let block = &doc["statusLine"];
         assert_eq!(block["type"], "command");
         let exe = std::env::current_exe().unwrap();
@@ -529,7 +537,7 @@ mod status_line_block {
         f.user_line(
             r#"{"type": "command", "command": "mine.sh", "padding": 1, "refreshInterval": 7}"#,
         );
-        let doc = f.prepare(true);
+        let doc = f.prepare();
         assert_eq!(doc["statusLine"]["padding"], 1);
         assert_eq!(doc["statusLine"]["refreshInterval"], 7);
     }
@@ -538,7 +546,7 @@ mod status_line_block {
     async fn the_relay_file_names_the_route_the_token_and_the_users_command() {
         let f = fixture().await;
         f.user_line(r#"{"type": "command", "command": "mine.sh"}"#);
-        f.prepare(true);
+        f.prepare();
         let config: RelayConfig =
             serde_json::from_slice(&std::fs::read(f.relay_file()).unwrap()).unwrap();
         assert_eq!(config.token, f.receiver.token_for(f.session));
@@ -556,72 +564,12 @@ mod status_line_block {
     async fn the_relay_file_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         let f = fixture().await;
-        f.prepare(true);
+        f.prepare();
         let mode = std::fs::metadata(f.relay_file())
             .unwrap()
             .permissions()
             .mode();
         assert_eq!(mode & 0o077, 0, "mode {mode:o}");
-    }
-
-    #[tokio::test]
-    async fn off_there_is_no_block_no_relay_file_and_the_hooks_are_identical() {
-        let f = fixture().await;
-        let on = f.prepare(true);
-        let off = f.prepare(false);
-        assert!(off.get("statusLine").is_none());
-        assert!(
-            !f.relay_file().exists(),
-            "turning off deletes the relay file"
-        );
-        assert_eq!(on["hooks"], off["hooks"]);
-        let keys: Vec<&str> = off
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            keys,
-            ["hooks", "permissions"],
-            "no status line block: {off}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_forgotten_session_is_not_rewritten_by_the_switch() {
-        let f = fixture().await;
-        f.prepare(true);
-        f.receiver.forget(f.session);
-        f.receiver.set_plan_usage(true);
-        assert!(
-            !f.relay_file().exists(),
-            "an ended session's relay file stays gone"
-        );
-    }
-
-    #[tokio::test]
-    async fn forget_deletes_the_relay_file() {
-        let f = fixture().await;
-        f.prepare(true);
-        assert!(f.relay_file().exists());
-        f.receiver.forget(f.session);
-        assert!(!f.relay_file().exists());
-    }
-
-    #[tokio::test]
-    async fn set_plan_usage_rewrites_every_prepared_session() {
-        let f = fixture().await;
-        f.prepare(true);
-        let settings = f.receiver.settings_file(f.session);
-        f.receiver.set_plan_usage(false);
-        let doc: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
-        assert!(doc.get("statusLine").is_none());
-        assert!(!f.relay_file().exists());
-        f.receiver.set_plan_usage(true);
-        let doc: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
-        assert_eq!(doc["statusLine"]["type"], "command");
-        assert!(f.relay_file().exists());
     }
 }
 
@@ -705,7 +653,7 @@ fn hook_activity(
 #[tokio::test]
 async fn hook_activity_is_captured_per_session_broadcast_and_never_logged() {
     use micold_core::platform::protocol::codec::Frame;
-    use micold_core::platform::protocol::messages::{ClientIdentity, ClientInstance, DaemonMsg};
+    use micold_core::platform::protocol::messages::DaemonMsg;
     use micold_core::sessions::hook_activity::TodoStatus;
 
     let log = mcp_support::log();
@@ -719,13 +667,7 @@ async fn hook_activity_is_captured_per_session_broadcast_and_never_logged() {
         cat,
         _dirs,
     } = r;
-    let (_client, mut rx) = state.register(ClientIdentity::new(
-        "test",
-        ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (_client, mut rx) = state.register();
     assert_eq!(hook_activity(&state, id), None);
 
     let todo_body = r#"{"hook_event_name":"PostToolUse","tool_name":"TodoWrite","tool_input":{"todos":[

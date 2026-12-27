@@ -11,7 +11,7 @@ use crate::access::{
 };
 use crate::coordination::{
     area_backups, coordinator_hooks, messages, pr_watch, queue, task_book, unit_supervision,
-    worker_pods,
+    worker_pods, worker_proposals, worker_settings,
 };
 use crate::fleet::{
     directory, edge_controller, edge_registry, facts, hub, link, link_listener, list, listener_api,
@@ -28,13 +28,18 @@ use std::time::Instant;
 use interprocess::local_socket::traits::tokio::Listener as _;
 use micold_core::access::enroll::EnrollmentService;
 use micold_core::access::revocation::{NoRevocations, RevocationSource};
+use micold_core::coordination::message::StoredMessage;
 use micold_core::fleet::endpoint::Endpoint;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::registry::{Registry, Snapshot};
 use micold_core::fleet::store::RegistryStore;
 use micold_core::platform::backend::BindScope;
+use micold_core::platform::client_api::messages::{
+    ProposalOutcome, RevertOutcome, WorkerSettingsView,
+};
 use micold_core::platform::daemon_config::DatabaseConfig;
 use micold_core::platform::metrics::Metrics;
+use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 /// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
 const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
@@ -230,7 +235,16 @@ impl Shared {
             units: &*tokens.units,
             now: tokens.now(),
         };
-        self.unit_supervision.observe(&env, daemon, summary)
+        let telling = unit_supervision::Telling {
+            outbox: &tokens.outbox,
+            about: &|unit| {
+                let facts = self.facts().of(&unit.daemon);
+                let starts = facts.and_then(|held| held.facts.measured.pod_starts);
+                crate::coordination::queue::about(tokens, unit, starts)
+            },
+        };
+        self.unit_supervision
+            .observe(&env, &telling, daemon, summary)
     }
 
     /// Keep the notices in `tokens`' store from now on (#2175, FR-046). A second call changes
@@ -686,8 +700,14 @@ async fn build_provisioning(
         Arc::clone(handle),
         tenant.clone(),
     ));
+    let of_worker = Arc::new(
+        crate::coordination::worker_pods_store::SqlWorkerPodStore::new(
+            Arc::clone(handle),
+            tenant.clone(),
+        ),
+    );
     let provisioners: Vec<Arc<dyn provisioning::Provisioner>> =
-        provisioner_for(settings, Arc::clone(&clock))
+        provisioner_for(settings, Arc::clone(&clock), of_worker)
             .await
             .into_iter()
             .collect();
@@ -715,7 +735,13 @@ async fn build_provisioning(
                     client.clone(),
                     namespace,
                 )),
-                instances: Arc::new(provisioning::crd::KubeInstances::new(client, namespace)),
+                instances: Arc::new(provisioning::crd::KubeInstances::new(
+                    client.clone(),
+                    namespace,
+                )),
+                settings: Arc::new(provisioning::worker_settings::KubeWorkerSettings::new(
+                    client, namespace,
+                )),
                 name: settings.crd_template.clone(),
                 relink_secs: settings.coordinator_relink_secs,
                 on_unlinked: settings.coordinator_on_unlinked,
@@ -779,10 +805,11 @@ fn attach_listener_api(
 async fn provisioner_for(
     settings: &config::ProvisioningSettings,
     clock: provisioning::Clock,
+    of_worker: Arc<dyn provisioning::worker_settings::SettingsOfWorker>,
 ) -> Option<Arc<dyn provisioning::Provisioner>> {
     match settings.backend {
         config::Backend::Pod => pod_provisioner(settings),
-        config::Backend::Crd => crd_provisioner(settings, clock).await,
+        config::Backend::Crd => crd_provisioner(settings, clock, of_worker).await,
     }
 }
 
@@ -790,6 +817,7 @@ async fn provisioner_for(
 async fn crd_provisioner(
     settings: &config::ProvisioningSettings,
     clock: provisioning::Clock,
+    of_worker: Arc<dyn provisioning::worker_settings::SettingsOfWorker>,
 ) -> Option<Arc<dyn provisioning::Provisioner>> {
     use crate::fleet::provisioning::crd::{CrdBounds, CrdProvisioner, KubeInstances};
     let namespace = settings.pod_namespace.as_deref()?;
@@ -805,7 +833,7 @@ async fn crd_provisioner(
         namespace,
         &settings.listener_lease,
     );
-    Some(Arc::new(CrdProvisioner::new(
+    let provisioner = CrdProvisioner::new(
         Arc::new(KubeInstances::new(client, namespace)),
         Arc::new(lease),
         &settings.crd_template,
@@ -814,7 +842,8 @@ async fn crd_provisioner(
             ..CrdBounds::default()
         },
         clock,
-    )))
+    );
+    Some(Arc::new(provisioner.with_settings(of_worker)))
 }
 
 /// The pod provisioner over the in-cluster API, when the settings name the sessions namespace and
@@ -1013,10 +1042,10 @@ pub(crate) fn configured(
     let config = micold_daemon::platform::config_load::load_file(&path)
         .map_err(io::Error::other)?
         .config;
-    let data_dir = micold_core::platform::daemon_config::resolved_view(&config).data_dir;
     Ok(FileSettings {
         database: config.database,
-        data_dir,
+        // Only what the file says: a default here would win over the user's data directory.
+        data_dir: config.daemon.data_dir,
         link_listener: config.link_listener,
         auth: config.auth,
         provisioning: config.provisioning,
@@ -1757,6 +1786,36 @@ impl SessionProbe {
     }
 }
 
+// What the web socket asks of `coordination`, wired here (#2996).
+
+/// The user `by` confirms proposal `id`: what came of it and the messages that were stored.
+pub(super) async fn confirm_proposal(
+    tokens: Arc<tokens::TokenService>,
+    by: (String, String),
+    id: String,
+    note: Option<&str>,
+) -> Result<(ProposalOutcome, Vec<StoredMessage>), CoordinatorCallError> {
+    worker_proposals::confirm(tokens, by, id, note).await
+}
+
+/// How the workers of `project` run, for a user, with the changes before `before`.
+pub(super) async fn worker_settings(
+    tokens: &Arc<tokens::TokenService>,
+    project: String,
+    before: Option<String>,
+) -> Result<WorkerSettingsView, CoordinatorCallError> {
+    worker_settings::view(tokens, project, before).await
+}
+
+/// The user `by` takes the change `id` back.
+pub(super) async fn revert_worker_change(
+    tokens: Arc<tokens::TokenService>,
+    by: (String, String),
+    id: String,
+) -> Result<RevertOutcome, CoordinatorCallError> {
+    worker_settings::revert(tokens, by, id).await
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -1782,6 +1841,22 @@ mod tests {
         let (on, rest) = take_edge_flag(&args(&["--bind", "x"]));
         assert!(!on);
         assert_eq!(rest, args(&["--bind", "x"]));
+    }
+
+    /// A file without `daemon.data_dir` gives none, so [`FileDefaults`] keeps the user's directory
+    /// and the store stays where it was (#2492 review A, M6).
+    #[test]
+    fn a_file_without_a_data_dir_leaves_the_users_data_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("daemon.toml");
+        let head = "schema = 1\n[daemon]\nname = \"o\"\nkind = \"kubernetes\"\n";
+        std::fs::write(&file, head).unwrap();
+        assert_eq!(configured(Some(file.clone()), None).unwrap().data_dir, None);
+        std::fs::write(&file, format!("{head}data_dir = \"/srv/o\"\n")).unwrap();
+        assert_eq!(
+            configured(Some(file), None).unwrap().data_dir,
+            Some(PathBuf::from("/srv/o"))
+        );
     }
 
     /// FR-024 (#1732 M5): with a data directory given by `--data-dir` or its variable, the user's
@@ -1843,7 +1918,7 @@ mod tests {
     fn snapshot(seq: u64) -> Snapshot {
         let mut record = DaemonRecord::new(
             WireDaemonId::new("a").unwrap(),
-            Kind::Host,
+            Kind::Kubernetes,
             "A",
             81,
             BTreeSet::new(),
@@ -1949,7 +2024,7 @@ mod tests {
         let announcement = LinkAnnouncement {
             format: 1,
             id: WireDaemonId::new("a").unwrap(),
-            kind: Kind::Host,
+            kind: Kind::Kubernetes.into(),
             name: "A".to_owned(),
             protocol_version: PROTOCOL_VERSION,
             capabilities: BTreeSet::new(),

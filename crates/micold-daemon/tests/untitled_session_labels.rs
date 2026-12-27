@@ -479,35 +479,6 @@ fn a_session_with_nothing_typed_in_it_still_reads_new_session() {
 }
 
 #[test]
-fn a_labelled_session_is_never_pruned_and_an_empty_one_still_is() {
-    // Data-model invariant 4: a `Derived` session had a conversation, so it is not empty, even when
-    // its transcript later goes away. A session with no conversation is tidied away as before.
-    let stores = ProviderStores::new();
-    let labelled = Uuid::from_u128(0x3251);
-    let empty = Uuid::from_u128(0x3252);
-    stores.claude_transcript(&cwd(), labelled, &claude_fixture("bare_skill.jsonl"));
-    let data = tempfile::tempdir().unwrap();
-    let state = state_with(
-        data.path(),
-        vec![
-            session(labelled, SessionLabel::Pending),
-            session(empty, SessionLabel::Pending),
-        ],
-    );
-    state.recover_session_names(&project());
-    stores.forget_claude_transcript(&cwd(), labelled);
-
-    assert_eq!(
-        state.prune_empty_sessions(&project()).unwrap(),
-        vec![SessionId::from_uuid(empty)]
-    );
-    assert_eq!(
-        label_of(&state, labelled),
-        SessionLabel::Derived("/speckit-autopilot".into())
-    );
-}
-
-#[test]
 fn a_failed_read_or_a_failed_label_write_changes_nothing_else() {
     // FR-011, C6.7: best-effort both ways, and never a session failure.
     let stores = ProviderStores::new();

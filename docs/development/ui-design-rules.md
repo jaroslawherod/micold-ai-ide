@@ -3,7 +3,8 @@
 The rules every screen of the micold client follows (#2381). They describe the approved look: layout
 **L1 Focus**, **theme A** (warm neutrals, one muted green accent, soft radii, relaxed spacing, a
 bundled UI font). The mockups in `specs/2381-ui-design-rules/mockups/` (`layout-1.html`) are the
-reference; where this page and a mockup disagree, the mockup wins and this page is the bug. A change
+reference; where this page and a mockup disagree, the mockup wins and this page is the bug. For the composer and
+the desk's status the reference is `specs/3030-desk-bottom/design/approved.md` instead. A change
 to the look itself needs the user's approval.
 
 Values live in the Rust token source (`crates/micold-core/src/platform/tokens/`) and reach the client as
@@ -108,7 +109,7 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ## Density
 
-- **R-DENS-1** Relaxed. A list row is at least 30 px tall; a touch target at least 40 px.
+- **R-DENS-1** Relaxed. A list row is at least 30 px tall; a touch target at least 40 px (the icon buttons in tree rows are 32 px).
 - **R-DENS-2** The tree (sidebar) is the only compact surface; it keeps the `bodySmall` size and
   `spacing.xs` row gaps, and keeps its level cues (daemon, project, worktree) when text is truncated.
 
@@ -156,6 +157,8 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 ### Dialogs
 - **R-DIALOG-1** Centred modal, `shape.large`, `spacing.lg` padding, a `titleLarge` title, actions
   right-aligned (primary last), scrim per R-ELEV-3. Escape and the scrim close it unless it is destructive.
+  The surface is `surfaceContainerLow` with a 1 px `outlineVariant` border; it is at most 400 px wide (the
+  default); only a large form (New worktree, Project setup, Add daemon) is 560 px (`size="large"`).
 
 ### Lists
 - **R-LIST-1** Rows at least 30 px, `bodyMedium` title and optional `bodySmall` second line; selected
@@ -168,11 +171,14 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ### Menus
 - **R-MENU-1** `shape.medium`, level 2 shadow, `bodyMedium` items at least 36 px, icons 20, a divider
-  only between groups. Opening a menu does not shift the layout.
+  only between groups. Opening a menu does not shift the layout. The surface is that of a dialog; the chosen
+  option has the `primaryContainer` fill, and a dropdown field, or a menu that shows an item's choices, also marks it
+  with a check.
 
 ### Chips
 - **R-CHIP-1** `shape.small`, `labelMedium`, `surfaceContainer` fill. Model, Mode, Effort and Attach
-  are the same chip. A selected chip uses `primaryContainer`. Chips never wrap a single label.
+  are the same chip (`AppChip`). A selected chip uses `primaryContainer`. Chips never wrap a single label. A chip may show less
+  than its name ("Default" for "Model: Default"); its tooltip and accessible name say the whole.
 
 ### Banners
 - **R-BANNER-1** Full width of the region, `shape.medium`, status container fill with its text role,
@@ -183,13 +189,37 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
   icon buttons, never primary-filled.
 
 ### Composer
-- **R-COMP-1** Lives at the bottom of the centred conversation, `shape.large`, one row of controls
-  (Model, Mode, Effort, Attach as chips) and the send action; no `+` menu. Send is the one primary.
+- **R-COMP-1** One box at the foot of the session's pane and as wide as it, with nothing below: `surfaceContainerLow`, 1 px
+  `outlineVariant` (`primary` while the field has the focus), `shape.large`. The box is the field's outline (R-INPUT-1). Under the field one row of
+  controls: Attach, Commands, Mode, Effort, Model as chips, then the large editor and Send; Stop (tonal) before these
+  while a turn runs. Below `COMPOSER_ROW_MIN` of the box's
+  own width the row is `+`, Model and Send. Send is the one primary, and round: the one exception to R-SHAPE-1 and R-BTN-1. What
+  the composer has to say is above the box.
 
 ### Transcript cards
 - **R-TCARD-1** Tool cards are folded by default and show a one-line summary (`bodySmall`, mono for
   commands); a failing card opens itself. Same card rules as R-CARD-1. Message text uses `bodyLarge`
   in a column of about 720 px.
+
+## Coordinator desk
+
+The main screen (#2989) has the one persistent right column of the app. Its widths are in `src/theme/layout.ts`.
+
+- **Layouts.** Phone: below `BREAKPOINT` (600), one column. Compact: a pane under `DESK_SIDE_MIN_PANE` (800), tabs
+  without the right column. Full: the right column, `DESK_SIDE_WIDTH` (340) wide. The pane, not the window, decides
+  between the last two, so the drawer's width counts. The drawer never leaves the pane less than `DESK_MIN_PANE` (360).
+- **The right column** is flat: a 1 px `outlineVariant` line divides it, no shadow and no tone of its own. It is one
+  focusable region that scrolls alone; its sections are a `heading` with an optional count badge, then cards or rows.
+- **The item area** of phone and compact holds the first thing that needs the user. It scrolls inside, takes at most
+  35 % of the window's height, and gives height up before the chat does (`DESK_CHAT_HEIGHT`), so that the composer is
+  always whole in view. Its position mark is outside the scrolled part.
+- **The status** (connection, daemons, plan usage) is under the coordinator list, not under the page: `caption` lines, the
+  state in words. The plan lines scroll alone beyond `DESK_PLAN_MAX_HEIGHT` or `DESK_PLAN_MAX_SHARE` of the window. The collapsed
+  rail has one icon for it above the expand control, whose tooltip holds the words and stays when pressed.
+- **The phone's menu button** has a small mark, without a number, while the menu shows a count on another coordinator's row
+  or on "All sessions". The selected coordinator's own count does not set it.
+- **What has no column or tab** in a layout is a view from the overflow menu, named in the address, with a text
+  button back to the chat.
 
 ## Font
 
@@ -207,13 +237,19 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 
 | Primitive | Use | Rules |
 |---|---|---|
-| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`) and `tone` (`default`, `muted`, `danger`, `accent`) | R-TYPE-1..4 |
+| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`, `onAccent` for text on an accent fill) | R-TYPE-1..4 |
+| `AppSpan` | a run inside an `AppText`: `bold`, `italic`, `strike`, `code` or a `link`; keeps the size and colour around it | R-TYPE-3 |
 | `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
-| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper` | R-INPUT-1 |
-| `AppCard` | flat surface; `padding` `sm`/`md`/`lg`; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
+| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper`; `placeholder` (in place of the floating label), a `trailing` icon button and `dense` for the sidebar filter; `bare` (no outline, fill or label) inside a surface that draws the edge, such as the composer | R-INPUT-1 |
+| `AppCard` | flat surface; `padding` `none`/`sm`/`md`/`lg`, `gap`; `status` `error`/`warning` colours the edge of a failed or waiting item; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
+| `AppChip` | the one chip: a choice, an action or (with `onClose`) a removable item; a short `label` beside its whole `accessibilityLabel`, which is its tooltip; `expanded` for a chip that opens something; 30 px, 40 px on a phone | R-CHIP-1, R-DENS-1 |
+| `AppPill` | a state in one word, with an optional icon; `tone` `neutral`/`success`/`warning`/`error` | R-SHAPE-1, R-COLOR-2/4 |
 | `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
+| `StateMark` | a glyph and a word in a state tone (`success`, `attention`, `error`, `muted`); pulses only on request and never with reduced motion | R-COLOR-3, R-MOTION-3 |
+| `EmptyState` | what is so, one line on what it means, at most one action | R-STATE-1 |
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
-| `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+| `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`, `size` `small`/`large`/`wide` (900 px, for long text); `AppDialogScroll` is its scrolling part; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+| `OverflowMenu`, `SelectField` | the two menus: actions behind a button, and a labelled dropdown field; both draw `AppMenu` | R-MENU-1 |
 
 Usage rules not enforced by code: one `primary` button per view or dialog; `destructive` only in a dialog action
 row or a confirmation; the primary action comes last in a row; cards do not nest.
@@ -228,7 +264,7 @@ row or a confirmation; the primary action comes last in a row; cards do not nest
 | `design-tokens/no-raw-radius` | a `borderRadius` or corner radius that is not 0 or a `shape` value | `shape.*` |
 | `design-tokens/no-raw-spacing` | `padding*`, `margin*`, `gap`, `inset` and friends with a value that is not 0 or on the spacing scale | `spacing.*` |
 | `design-tokens/no-raw-type` | a literal `fontSize`, `lineHeight`, `letterSpacing`, `fontWeight`, `fontFamily` | an `AppText` role |
-| `no-restricted-imports` | Paper's `Button`, `TextInput`, `Dialog`, `Text`, `Surface`, `Card` | the kit in `src/ui` |
+| `no-restricted-imports` | Paper's `Button`, `TextInput`, `Dialog`, `Menu`, `Searchbar`, `Text`, `Surface`, `Card` | the kit in `src/ui` |
 | `no-restricted-syntax` | a colour literal, physical `left`/`right` | a theme colour, `start`/`end` |
 
 The token layer (`src/theme/`), the kit (`src/ui/`, which wraps Paper and maps type roles) and

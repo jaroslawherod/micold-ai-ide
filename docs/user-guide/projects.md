@@ -118,3 +118,28 @@ task until there is room. A value outside its range is refused and nothing is sa
 change the limits, and no agent has a tool for it. The operator sets the installation's defaults and
 the limit over all projects in the
 [configuration file](daemon-configuration.md#kanban).
+
+## How a project's workers run
+
+**Worker settings** in a project's settings card shows what the next worker of this project starts with: its memory,
+processor limit, model and effort. Under each value stands where it comes from: the administrator's template, the AI
+CLI, a change that was confirmed for this project, or a change made in the cluster. For the two sizes it also shows
+the smallest and largest value that the administrator allows.
+
+| Mark | Means |
+|---|---|
+| *Above the limit* | a user confirmed this value above the administrator's largest one, and it is used |
+| *Cut to the limit* | the project's value is outside the limits; the nearest one is used |
+| *Not in effect* | the project's value is not used; the line under it says why |
+
+You cannot type a value here. A coordinator [proposes a change](coordinators.md#when-a-worker-needs-more) and an owner or
+operator confirms it.
+
+**Changes** lists every change, the newest first: the setting, the old and the new value, the coordinator that proposed it, who
+confirmed it, the reason and the time. The list is kept as long as the project. **Revert** stands at a change whose
+value is still in force. It puts the value before it back at once, with no further question, and the revert is listed as a change
+too. The next worker gets the earlier value; running workers keep what they have. An older change cannot be reverted:
+its value is no longer in force.
+
+Everyone can read this, a viewer too; only owners and operators can revert. A change made in another window shows
+without a reload.

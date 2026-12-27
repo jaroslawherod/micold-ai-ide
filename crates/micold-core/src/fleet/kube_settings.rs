@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::fleet::daemon_resources::DaemonResources;
 use crate::fleet::daemons::RegistryError;
-use crate::fleet::kube::credentials::{KubeCredential, RawKubeCredential};
-use crate::fleet::sandbox::image::ImageRef;
+use crate::fleet::image_ref::ImageRef;
+use crate::fleet::kube_credential::{KubeCredential, RawKubeCredential};
 use crate::sessions::session::AiCli;
 
 /// One gibibyte, the smallest volume a Kubernetes daemon accepts.
@@ -265,37 +265,6 @@ impl KubeSettings {
         std::mem::take(&mut self.removed_git_credentials)
     }
 
-    /// The image the pod runs: the one given, else #806's pinned basic image (FR-004, FR-024).
-    /// No digest is pinned yet (806 T049), so the reference is the content-hash tag.
-    pub fn pod_image(&self) -> String {
-        self.image.as_ref().map_or_else(
-            || {
-                format!(
-                    "{}:{}",
-                    crate::fleet::sandbox::basic_image::BASIC_IMAGE_REPOSITORY,
-                    crate::fleet::sandbox::basic_image::BASIC_IMAGE_CONTENT_HASH
-                )
-            },
-            ImageRef::to_reference,
-        )
-    }
-
-    /// Whether the given image can change under a running daemon, as the sandbox flags it.
-    pub fn image_is_moving(&self) -> bool {
-        self.image.as_ref().is_some_and(ImageRef::is_moving)
-    }
-
-    /// The row's endpoint: `<context> / <namespace> / <pod>` (contract §7).
-    pub fn endpoint(&self, daemon_name: &str) -> String {
-        let pod = crate::fleet::kube::names::ResourceNames::new(
-            &self.context.0,
-            &self.namespace.0,
-            daemon_name,
-        )
-        .pod();
-        format!("{} / {} / {pod}", self.context.0, self.namespace.0)
-    }
-
     /// Check every field; the first refusal names its field.
     pub fn validate(&self) -> Result<(), RegistryError> {
         if self.context.0.trim().is_empty() {
@@ -376,7 +345,7 @@ fn is_label_value(s: &str) -> bool {
 mod stored_image {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    use crate::fleet::sandbox::image::ImageRef;
+    use crate::fleet::image_ref::ImageRef;
 
     pub fn serialize<S: Serializer>(image: &Option<ImageRef>, s: S) -> Result<S::Ok, S::Error> {
         match image {
@@ -499,7 +468,7 @@ mod quantity_tests {
 mod tests {
     use super::*;
     use crate::fleet::daemon_resources::DaemonResources;
-    use crate::fleet::sandbox::image::ImageRef;
+    use crate::fleet::image_ref::ImageRef;
     use crate::sessions::session::AiCli;
 
     fn valid() -> KubeSettings {
@@ -588,7 +557,6 @@ mod tests {
     fn the_image_is_none_by_default_and_a_given_reference_is_kept_as_is() {
         let mut s = valid();
         assert_eq!(s.image, None, "None is #806's pinned SSH image");
-        assert!(!s.image_is_moving());
         let raw = "registry.local:5000/team/ssh:1.2";
         s.image = Some(ImageRef::parse(raw).unwrap());
         assert_eq!(s.validate(), Ok(()));
@@ -596,38 +564,6 @@ mod tests {
         assert_eq!(value["image"], raw, "stored as the reference given");
         let back: KubeSettings = serde_json::from_value(value).unwrap();
         assert_eq!(back, s);
-    }
-
-    #[test]
-    fn the_default_pod_image_is_the_pinned_basic_image_and_a_given_one_wins() {
-        let mut s = KubeSettings::new("c", "n", &[]);
-        let pinned = s.pod_image();
-        assert!(
-            pinned.starts_with("ghcr.io/jaroslawherod/micold-basic:"),
-            "{pinned}"
-        );
-        assert!(ImageRef::parse(&pinned).is_ok(), "{pinned}");
-        s.image = Some(ImageRef::parse("ghcr.io/acme/ssh:1").unwrap());
-        assert_eq!(s.pod_image(), "ghcr.io/acme/ssh:1");
-    }
-
-    #[test]
-    fn a_moving_image_tag_is_flagged_as_the_sandbox_flags_it() {
-        let mut s = valid();
-        for raw in [
-            "ghcr.io/acme/ssh:latest",
-            "ghcr.io/acme/ssh",
-            "ghcr.io/acme/ssh:0.30.0",
-        ] {
-            let reference = ImageRef::parse(raw).unwrap();
-            let expected = reference.is_moving();
-            s.image = Some(reference);
-            assert_eq!(
-                s.image_is_moving(),
-                expected,
-                "{raw}: same rule as sandbox::image"
-            );
-        }
     }
 
     #[test]

@@ -13,8 +13,8 @@
 #[path = "support/mcp.rs"]
 mod mcp_support;
 
-#[path = "support/runs.rs"]
-mod runs_support;
+#[path = "support/review.rs"]
+mod review_support;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -34,7 +34,7 @@ use micold_core::workspaces::project::{Availability, Project};
 use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
 use micold_core::workspaces::workspace::Workspace;
 use micold_daemon::platform::state::DaemonState;
-use runs_support::{install_claude, service, Env, BOUND, ENV, QUIET};
+use review_support::{install_claude, service, Env, BOUND, ENV, QUIET};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -160,13 +160,9 @@ impl Sandbox {
     }
 
     fn comments_everywhere(&self) -> Vec<ReviewComment> {
-        self.state
-            .review_pushes_on_attach(&self.project())
+        ["", "wt", "other"]
             .into_iter()
-            .flat_map(|msg| match msg {
-                DaemonMsg::ReviewChanged { comments, .. } => comments,
-                _ => Vec::new(),
-            })
+            .flat_map(|dir| comments_of(&self.state, &self.project(), dir))
             .collect()
     }
 
@@ -215,7 +211,7 @@ impl Sandbox {
 impl Drop for Sandbox {
     fn drop(&mut self) {
         for id in self.started() {
-            if let Some(pty) = self.state.live_session(id) {
+            if let Some(pty) = self.state.primary_pty(id) {
                 let _ = pty.kill();
             }
         }
@@ -224,18 +220,10 @@ impl Drop for Sandbox {
 
 /// Entry `dir` of `project`'s comments as `state` holds them.
 fn comments_of(state: &DaemonState, project: &Path, dir: &str) -> Vec<ReviewComment> {
-    state
-        .review_pushes_on_attach(project)
-        .into_iter()
-        .find_map(|msg| match msg {
-            DaemonMsg::ReviewChanged {
-                worktree_dir,
-                comments,
-                ..
-            } if worktree_dir == dir => Some(comments),
-            _ => None,
-        })
-        .unwrap_or_default()
+    match state.review_read(project, dir) {
+        Ok(OperationResult::Review { comments, .. }) => comments,
+        _ => Vec::new(),
+    }
 }
 
 /// The arguments of a report on `comment`.

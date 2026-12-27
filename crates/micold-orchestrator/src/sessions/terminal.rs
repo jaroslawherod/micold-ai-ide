@@ -375,7 +375,7 @@ impl Relay {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn output_pos(message: &ServerMessage) -> Option<(u64, usize)> {
@@ -428,7 +428,7 @@ mod tests {
     }
 
     /// An orchestrator's shared state over no store, and its save worker.
-    fn shared() -> (
+    pub(crate) fn shared() -> (
         Arc<crate::platform::runtime::Shared>,
         crate::platform::save::SaveWorker,
     ) {

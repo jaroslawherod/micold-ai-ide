@@ -179,53 +179,6 @@ fn lifecycle(state: &DaemonState, project: &Path) -> Option<WireLifecycle> {
         .map(|s| s.lifecycle)
 }
 
-/// T041 Case 1: a Regular Terminal instance's restart control re-runs the script.
-#[tokio::test]
-async fn restarting_a_shell_instance_re_sources_its_directory() {
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    let include = include_script(store.path());
-    let state = service(
-        project.path(),
-        store.path(),
-        &include.script,
-        TerminalMode::Regular,
-    );
-    let mut client = connect(&state).await;
-    let instance = ShellInstanceId(1);
-
-    send_and_settle(
-        &mut client,
-        ClientMsg::SessionOpenShell {
-            session: session_id(),
-            instance,
-        },
-    )
-    .await;
-    assert_eq!(
-        runs(&include.runs),
-        1,
-        "fixture check: the open ran the script"
-    );
-
-    send_and_settle(
-        &mut client,
-        ClientMsg::SessionRestartShell {
-            session: session_id(),
-            instance,
-        },
-    )
-    .await;
-    assert_eq!(
-        runs(&include.runs),
-        2,
-        "the user's manual restart of a terminal must re-source the script for its directory, so \
-         a change to their rc files reaches the restarted shell; it was served the cached \
-         environment from before (FR-007(b))"
-    );
-    let _ = state.close_shell(session_id(), instance);
-}
-
 /// T041 Case 2: opening a second instance is not a restart, and stays cached (FR-020).
 #[tokio::test]
 async fn opening_another_shell_instance_reuses_the_cached_environment() {
@@ -256,9 +209,6 @@ async fn opening_another_shell_instance_reuses_the_cached_environment() {
         "only a restart re-sources: a second terminal in the same directory shares the first's \
          resolved environment (FR-020)"
     );
-    for instance in [ShellInstanceId(1), ShellInstanceId(2)] {
-        let _ = state.close_shell(session_id(), instance);
-    }
 }
 
 /// Starts the AI-CLI session, waits until it is live, stops it, and waits until it is `Idle`: the
@@ -285,7 +235,7 @@ async fn start_stop_then(again: ClientMsg) -> usize {
     )
     .await;
     wait_until("the first start never went live", || {
-        state.live_session(session_id()).is_some()
+        state.primary_pty(session_id()).is_some()
     })
     .await;
     assert_eq!(
@@ -302,14 +252,14 @@ async fn start_stop_then(again: ClientMsg) -> usize {
     )
     .await;
     wait_until("the stop never settled Idle", || {
-        state.live_session(session_id()).is_none()
+        state.primary_pty(session_id()).is_none()
             && matches!(lifecycle(&state, project.path()), Some(WireLifecycle::Idle))
     })
     .await;
 
     send_and_settle(&mut client, again).await;
     wait_until("the second start never went live", || {
-        state.live_session(session_id()).is_some()
+        state.primary_pty(session_id()).is_some()
     })
     .await;
     let n = runs(&include.runs);

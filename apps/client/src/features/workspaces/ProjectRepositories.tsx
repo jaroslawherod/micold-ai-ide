@@ -115,6 +115,7 @@ export function ProjectRepositories({ project, beginSave }: { project: RegistryP
           title={removing.label}
           body={t("settings.project.repositories.removeConfirm", { label: removing.label, project: project.name })}
           confirmLabel={t("settings.project.repositories.removeYes")}
+          destructive
           cancelLabel={t("coordinator.form.cancel")}
           busy={busy}
           failure={failure ? t(failure) : null}

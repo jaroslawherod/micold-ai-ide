@@ -705,7 +705,7 @@ mod tests {
     #[test]
     fn a_start_table_without_a_script_is_refused() {
         let text =
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[startup]\nenv_file = \"/e\"\n";
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n[startup]\nenv_file = \"/e\"\n";
         assert!(crate::platform::config_load::validate_text(text, "t").is_err());
     }
 }

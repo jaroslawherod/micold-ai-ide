@@ -236,11 +236,11 @@ impl Client {
         }
     }
 
-    /// The next control message on `(daemon, conn)` that is not one of the pushes an attach brings.
+    /// The next control message on `(daemon, conn)` that is no catalog push.
     pub async fn next_msg(&mut self, daemon: &str, conn: u64) -> DaemonMsg {
         loop {
             match self.recv_on(daemon, conn).await.msg.unwrap() {
-                DaemonMsg::CatalogChanged { .. } | DaemonMsg::RunGroupsChanged { .. } => {}
+                DaemonMsg::CatalogChanged { .. } => {}
                 other => return other,
             }
         }

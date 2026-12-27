@@ -1,4 +1,4 @@
-//! Tests of the daemon configuration schema: the four contract examples, defaults per kind, rules
+//! Tests of the daemon configuration schema: the contract example, the defaults, rules
 //! V1–V19 (one test each, asserting the error names `file:line:col` and the key) and SC-005.
 
 use std::path::PathBuf;
@@ -7,22 +7,21 @@ use super::*;
 
 const ORIGIN: &str = "daemon.toml";
 
-const HOST: &str = include_str!("../../../tests/fixtures/daemon_config/host.toml");
-const SSH: &str = include_str!("../../../tests/fixtures/daemon_config/ssh.toml");
-const CONTAINER: &str = include_str!("../../../tests/fixtures/daemon_config/container.toml");
 const KUBERNETES: &str = include_str!("../../../tests/fixtures/daemon_config/kubernetes.toml");
 
-const HOST_HEAD: &str =
-    "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[listen]\nsocket = \"auto\"\n";
-const CONTAINER_HEAD: &str = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"container\"\n\
+/// A pod with no `[listen]` table: it dials the orchestrator. Six lines, which the positions below
+/// count on.
+const HEAD: &str = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\n\n";
+/// A pod the client dials.
+const TCP_HEAD: &str = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
     [listen]\ntcp = \"127.0.0.1:7000\"\n[auth]\nclient_token_file = \"/run/t\"\n";
 
-fn host(body: &str) -> String {
-    format!("{HOST_HEAD}{body}")
+fn pod(body: &str) -> String {
+    format!("{HEAD}{body}")
 }
 
-fn container(body: &str) -> String {
-    format!("{CONTAINER_HEAD}{body}")
+fn tcp_pod(body: &str) -> String {
+    format!("{TCP_HEAD}{body}")
 }
 
 fn ok(text: &str) -> DaemonConfig {
@@ -65,72 +64,67 @@ fn line_of(text: &str, needle: &str) -> usize {
     text.lines().position(|l| l.contains(needle)).unwrap() + 1
 }
 
-// --- T006: the four contract examples and defaults ---
+// --- T006: the contract example and the defaults ---
 
 #[test]
-fn the_four_contract_examples_parse() {
-    for (kind, text) in [
-        (Kind::Host, HOST),
-        (Kind::Ssh, SSH),
-        (Kind::Container, CONTAINER),
-        (Kind::Kubernetes, KUBERNETES),
+fn the_contract_example_parses_without_a_finding() {
+    let (config, findings) = diagnose(KUBERNETES, ORIGIN);
+    assert_eq!(config.unwrap().daemon.kind, Kind::Kubernetes);
+    assert!(findings.is_empty(), "{findings:#?}");
+}
+
+/// #2492, FR-003: a file of a removed runtime, or one that names none, is refused for that alone,
+/// even with a key only that runtime had.
+#[test]
+fn a_removed_or_missing_runtime_is_refused_naming_it() {
+    for (line, kind) in [
+        ("kind = \"host\"\n", "host"),
+        ("kind = \"ssh\"\n", "ssh"),
+        ("kind = \"container\"\n", "container"),
+        ("", "<missing>"),
     ] {
-        assert_eq!(ok(text).daemon.kind, kind, "{kind:?} example");
+        let text = format!(
+            "schema = 1\n[daemon]\nname = \"t\"\n{line}[listen]\nsocket = \"auto\"\nbogus = 1\n"
+        );
+        let all = errors(&text);
+        assert_eq!(all.len(), 1, "{kind}: {all:#?}");
+        assert_eq!(
+            (all[0].rule, all[0].key.as_str()),
+            (RUNTIME_RULE, "daemon.kind")
+        );
+        assert!(
+            all[0].message.starts_with(&format!(
+                "unsupported runtime \"{kind}\": Kubernetes is the only runtime"
+            )),
+            "{kind}: {}",
+            all[0].message
+        );
     }
 }
 
+/// #2492, R5: `daemon.image` is accepted with a warning and changes nothing.
 #[test]
-fn the_host_example_uses_the_machine_sign_in_and_keeps_its_fields() {
-    let config = ok(HOST);
-    assert_eq!(config.schema, 1);
-    assert_eq!(config.github.tokens[0].name, "acme-org");
+fn daemon_image_is_a_warning_and_the_value_is_ignored() {
+    let text = HEAD.replace("name = \"t\"", "name = \"t\"\nimage = \"x/y:1\"");
+    let (config, findings) = diagnose(&text, ORIGIN);
+    assert!(config.is_some());
+    let r5 = findings.iter().find(|f| f.rule == "R5").unwrap();
     assert_eq!(
-        config.github.tokens[0].repos,
-        Some(vec![RepoPattern::Owner("acme".into())])
+        (r5.severity, r5.key.as_str()),
+        (Severity::Warning, "daemon.image")
     );
-    assert_eq!(config.ai.default, Some(CliId::ClaudeCode));
-    assert_eq!(config.ai.cli[0].use_machine_sign_in, Some(true));
-    assert_eq!(config.git.isolate_host_helpers, Some(false));
-}
-
-#[test]
-fn defaults_for_a_host_daemon() {
-    let view = resolved_view(&ok(&host("")));
-    assert_eq!(view.idle_stop, IdleStopSetting::Default);
-    assert_eq!(view.log, "info");
-    assert!(!view.git.isolate_host_helpers);
-    assert!(view.git.ssh_to_https);
-    assert_eq!(view.ssh_dir, None);
-    assert_eq!(view.listen, Some(Listen::Socket(SocketSpec::Auto)));
-    assert!(view.data_dir.is_some());
-}
-
-#[test]
-fn defaults_for_an_ssh_daemon() {
-    let text = "schema = 1\n[daemon]\nname = \"b\"\nkind = \"ssh\"\nhome = \"/home/jaro\"\n";
-    let view = resolved_view(&ok(text));
-    assert_eq!(
-        view.data_dir,
-        Some(PathBuf::from("/home/jaro/.local/share/micold-ai-ide"))
-    );
-    assert_eq!(view.listen, Some(Listen::Socket(SocketSpec::Auto)));
-}
-
-#[test]
-fn defaults_for_a_container_daemon() {
-    let view = resolved_view(&ok(&container("")));
-    assert_eq!(view.data_dir, Some(PathBuf::from("/var/lib/micold-ai-ide")));
-    assert_eq!(view.idle_stop, IdleStopSetting::Default);
-    assert!(view.git.isolate_host_helpers);
-    assert_eq!(view.ssh_dir, Some(PathBuf::from("/run/micold/ssh")));
 }
 
 #[test]
 fn defaults_for_a_kubernetes_daemon() {
-    let text = CONTAINER_HEAD.replace("container", "kubernetes");
-    let view = resolved_view(&ok(&text));
+    let view = resolved_view(&ok(HEAD));
     assert_eq!(view.idle_stop, IdleStopSetting::Off);
+    assert_eq!(view.log, "info");
+    assert_eq!(view.listen, None);
+    assert_eq!(view.data_dir, Some(PathBuf::from("/var/lib/micold-ai-ide")));
     assert!(view.git.isolate_host_helpers);
+    assert!(view.git.ssh_to_https);
+    assert_eq!(view.ssh_dir, Some(PathBuf::from("/run/micold/ssh")));
     assert_eq!(view.clone_root, Some(PathBuf::from("/data/repos")));
 }
 
@@ -138,7 +132,7 @@ fn defaults_for_a_kubernetes_daemon() {
 fn defaults_for_tokens_clis_and_startup() {
     let body = "[[github.tokens]]\nname = \"a\"\ntoken_file = \"/s/a\"\n\
         [[ai.cli]]\nid = \"codex\"\n[startup]\nscript_file = \"/s.sh\"\n";
-    let view = resolved_view(&ok(&host(body)));
+    let view = resolved_view(&ok(&pod(body)));
     assert_eq!(view.tokens[0].host, "github.com");
     assert_eq!(view.tokens[0].repos, None);
     assert!(view.ai_cli[0].enabled);
@@ -155,14 +149,14 @@ fn defaults_for_tokens_clis_and_startup() {
 fn a_token_host_can_be_a_base_url() {
     let body =
         "[[github.tokens]]\nname = \"a\"\ntoken_file = \"/s/a\"\nhost = \"http://127.0.0.1:9\"\n";
-    let view = resolved_view(&ok(&host(body)));
+    let view = resolved_view(&ok(&pod(body)));
     assert_eq!(view.tokens[0].host, "http://127.0.0.1:9");
 }
 
 #[test]
 fn the_resolved_view_shows_a_missing_secret_as_missing() {
     let body = "[[github.tokens]]\nname = \"a\"\ntoken_file = \"/nonexistent/a\"\n";
-    let text = resolved_view(&ok(&host(body))).to_string();
+    let text = resolved_view(&ok(&pod(body))).to_string();
     assert!(text.contains("/nonexistent/a (missing)"), "{text}");
 }
 
@@ -178,7 +172,7 @@ fn the_resolved_view_shows_a_readable_secret_with_its_mode() {
         "[[github.tokens]]\nname = \"a\"\ntoken_file = \"{}\"\n",
         file.display()
     );
-    let text = resolved_view(&ok(&host(&body))).to_string();
+    let text = resolved_view(&ok(&pod(&body))).to_string();
     assert!(
         text.contains(&format!("{} (readable, 0600)", file.display())),
         "{text}"
@@ -202,7 +196,7 @@ fn a_secret_whose_mode_is_not_checked_says_acl_not_checked() {
 
 #[test]
 fn v1_an_unknown_key_names_file_line_column_key_and_table() {
-    let text = HOST_HEAD.replace("[daemon]\nname", "[daemon]\nlistne = 1\nname");
+    let text = HEAD.replace("[daemon]\nname", "[daemon]\nlistne = 1\nname");
     let error = expect(&text, "V1", "listne", "listne", 3, 1);
     assert_eq!(error.line, line_of(&text, "listne"));
     assert_eq!(error.column, 1);
@@ -215,7 +209,7 @@ fn v1_an_unknown_key_names_file_line_column_key_and_table() {
 
 #[test]
 fn v1_an_unknown_key_in_an_array_table_is_refused() {
-    let text = host("[[projects]]\npath = \"/p\"\nbogus = true\n");
+    let text = pod("[[projects]]\npath = \"/p\"\nbogus = true\n");
     let error = expect(&text, "V1", "bogus", "bogus", 9, 1);
     assert_eq!(error.line, line_of(&text, "bogus"));
     assert!(error.message.contains("[[projects]]"), "{error}");
@@ -223,14 +217,14 @@ fn v1_an_unknown_key_in_an_array_table_is_refused() {
 
 #[test]
 fn v1_an_unknown_top_level_key_is_refused() {
-    let text = host("extra = 1\n");
+    let text = pod("extra = 1\n");
     expect(&text, "V1", "extra", "extra", 7, 1);
 }
 
 #[test]
 fn v1_the_retired_git_base_key_is_refused() {
     expect(
-        &host("[git]\nbase = \"https://x\"\n"),
+        &pod("[git]\nbase = \"https://x\"\n"),
         "V1",
         "base",
         "base",
@@ -241,13 +235,13 @@ fn v1_the_retired_git_base_key_is_refused() {
 
 #[test]
 fn v2_a_missing_schema_is_refused() {
-    let text = HOST_HEAD.replace("schema = 1\n", "");
+    let text = HEAD.replace("schema = 1\n", "");
     expect(&text, "V2", "schema", "schema", 1, 1);
 }
 
 #[test]
 fn v2_a_newer_schema_names_both_versions() {
-    let text = HOST_HEAD.replace("schema = 1", "schema = 2");
+    let text = HEAD.replace("schema = 1", "schema = 2");
     let error = expect(&text, "V2", "schema", "schema", 1, 10);
     assert!(
         error.message.contains('2') && error.message.contains('1'),
@@ -260,7 +254,7 @@ fn v2_a_newer_schema_names_both_versions() {
 fn v2_a_newer_schema_is_refused_even_with_keys_this_build_does_not_know() {
     let text = format!(
         "{}future_key = 1\n",
-        HOST_HEAD.replace("schema = 1", "schema = 2")
+        HEAD.replace("schema = 1", "schema = 2")
     );
     let all = errors(&text);
     assert!(all.iter().any(|e| e.rule == "V2"), "{all:#?}");
@@ -269,20 +263,20 @@ fn v2_a_newer_schema_is_refused_even_with_keys_this_build_does_not_know() {
 
 #[test]
 fn v3_a_listen_table_with_no_key_is_refused() {
-    let text = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[listen]\n";
+    let text = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n[listen]\n";
     expect(text, "V3", "listen", "listen", 5, 2);
 }
 
 #[test]
 fn v3_a_listen_table_with_two_keys_is_refused() {
-    let text = CONTAINER_HEAD.replace("[auth]", "socket = \"auto\"\n[auth]");
+    let text = TCP_HEAD.replace("[auth]", "socket = \"auto\"\n[auth]");
     let error = expect(&text, "V3", "listen", "listen", 5, 2);
     assert_eq!(error.line, line_of(&text, "[listen]"));
 }
 
 #[test]
 fn v3_tcp_without_a_client_token_file_is_refused() {
-    let text = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"container\"\n[listen]\ntcp = \"127.0.0.1:7000\"\n";
+    let text = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n[listen]\ntcp = \"127.0.0.1:7000\"\n";
     let error = expect(text, "V3", "client_token_file", "listen.tcp", 6, 1);
     assert_eq!(error.line, line_of(text, "tcp"));
 }
@@ -296,7 +290,7 @@ fn v3_a_pod_with_no_listen_table_is_accepted() {
 
 #[test]
 fn v4_a_relative_path_is_refused_with_its_key() {
-    let text = host("[[github.tokens]]\nname = \"a\"\ntoken_file = \"secrets/a\"\n");
+    let text = pod("[[github.tokens]]\nname = \"a\"\ntoken_file = \"secrets/a\"\n");
     let error = expect(
         &text,
         "V4",
@@ -309,34 +303,10 @@ fn v4_a_relative_path_is_refused_with_its_key() {
 }
 
 #[test]
-fn v3_a_socket_is_refused_on_a_kubernetes_daemon_and_accepted_on_a_container() {
-    let socket = |kind: &str| {
-        CONTAINER_HEAD
-            .replace("container", kind)
-            .replace("tcp = \"127.0.0.1:7000\"", "socket = \"auto\"")
-    };
-    let error = expect(
-        &socket("kubernetes"),
-        "V3",
-        "listen.socket",
-        "listen.socket",
-        6,
-        1,
-    );
+fn v3_a_socket_is_refused() {
+    let text = TCP_HEAD.replace("tcp = \"127.0.0.1:7000\"", "socket = \"auto\"");
+    let error = expect(&text, "V3", "listen.socket", "listen.socket", 6, 1);
     assert!(error.message.contains("uses `tcp`"), "{error}");
-    ok(&socket("container"));
-}
-
-#[test]
-fn v3_a_tcp_listener_is_refused_on_a_host_or_ssh_daemon() {
-    for kind in ["host", "ssh"] {
-        let text = format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"{kind}\"\nhome = \"/h\"\n\
-             [listen]\ntcp = \"127.0.0.1:7000\"\n[auth]\nclient_token_file = \"/run/t\"\n"
-        );
-        let error = expect(&text, "V3", "listen.tcp", "listen.tcp", 7, 1);
-        assert!(error.message.contains("uses `socket`"), "{kind}: {error}");
-    }
 }
 
 #[test]
@@ -394,10 +364,10 @@ fn v4_every_path_key_must_be_absolute() {
         ),
     ];
     for (body, key, line, column) in cases {
-        expect(&container(body), "V4", key, key, line, column);
+        expect(&tcp_pod(body), "V4", key, key, line, column);
     }
     let head = |daemon: &str, listen: &str| {
-        format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n{daemon}[listen]\n{listen}\n")
+        format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n{daemon}[listen]\n{listen}\n")
     };
     expect(
         &head("data_dir = \"rel\"\n", "socket = \"auto\""),
@@ -424,7 +394,7 @@ fn v4_every_path_key_must_be_absolute() {
         10,
     );
     expect(
-        &container("[[projects]]\npath = \"rel/p\"\n"),
+        &tcp_pod("[[projects]]\npath = \"rel/p\"\n"),
         "V4",
         "projects[0].path",
         "projects[0].path",
@@ -436,7 +406,7 @@ fn v4_every_path_key_must_be_absolute() {
 #[test]
 fn v4_a_tilde_is_not_expanded() {
     expect(
-        &host("[storage]\nclone_root = \"~/src\"\n"),
+        &pod("[storage]\nclone_root = \"~/src\"\n"),
         "V4",
         "clone_root",
         "storage.clone_root",
@@ -447,13 +417,13 @@ fn v4_a_tilde_is_not_expanded() {
 
 #[test]
 fn v4_windows_absolute_paths_are_accepted() {
-    ok(&host("[storage]\nclone_root = 'C:\\Users\\me\\src'\n"));
+    ok(&pod("[storage]\nclone_root = 'C:\\Users\\me\\src'\n"));
 }
 
 #[test]
 fn v5_duplicate_token_names_name_both_entries() {
     let entry = "[[github.tokens]]\nname = \"a\"\ntoken_file = \"/s/a\"\n";
-    let text = host(&format!("{entry}{entry}"));
+    let text = pod(&format!("{entry}{entry}"));
     let error = expect(&text, "V5", "a", "github.tokens[1].name", 11, 8);
     assert!(error.message.contains("line"), "{error}");
 }
@@ -462,7 +432,7 @@ fn v5_duplicate_token_names_name_both_entries() {
 fn v5_names_the_line_of_the_first_entry() {
     let entry =
         |name: &str| format!("[[github.tokens]]\nname = \"{name}\"\ntoken_file = \"/s/{name}\"\n");
-    let text = host(&format!(
+    let text = pod(&format!(
         "{}{}{}{}",
         entry("a"),
         entry("b"),
@@ -484,7 +454,7 @@ fn v5_names_the_line_of_the_first_entry() {
 #[test]
 fn v5_duplicate_cli_ids_and_project_paths_are_refused() {
     expect(
-        &host("[[ai.cli]]\nid = \"pi\"\n[[ai.cli]]\nid = \"pi\"\n"),
+        &pod("[[ai.cli]]\nid = \"pi\"\n[[ai.cli]]\nid = \"pi\"\n"),
         "V5",
         "pi",
         "ai.cli[1].id",
@@ -492,7 +462,7 @@ fn v5_duplicate_cli_ids_and_project_paths_are_refused() {
         6,
     );
     expect(
-        &host("[[projects]]\npath = \"/p\"\n[[projects]]\npath = \"/p\"\n"),
+        &pod("[[projects]]\npath = \"/p\"\n[[projects]]\npath = \"/p\"\n"),
         "V5",
         "/p",
         "projects[1].path",
@@ -505,12 +475,12 @@ fn v5_duplicate_cli_ids_and_project_paths_are_refused() {
 fn v6_two_tokens_with_the_same_pattern_are_accepted() {
     let body = "[[github.tokens]]\nname = \"a\"\ntoken_file = \"/s/a\"\nrepos = [\"acme/*\"]\n\
         [[github.tokens]]\nname = \"b\"\ntoken_file = \"/s/b\"\nrepos = [\"acme/*\"]\n";
-    assert_eq!(ok(&host(body)).github.tokens.len(), 2);
+    assert_eq!(ok(&pod(body)).github.tokens.len(), 2);
 }
 
 #[test]
 fn v7_model_is_refused_for_a_cli_without_a_model_argument() {
-    let text = host("[[ai.cli]]\nid = \"codex\"\nmodel = \"x\"\n");
+    let text = pod("[[ai.cli]]\nid = \"codex\"\nmodel = \"x\"\n");
     let error = expect(&text, "V7", "model", "ai.cli[0].model", 9, 9);
     assert_eq!(error.line, line_of(&text, "model"));
     assert!(error.message.contains("codex"), "{error}");
@@ -519,14 +489,14 @@ fn v7_model_is_refused_for_a_cli_without_a_model_argument() {
 #[test]
 fn v7_an_api_base_url_is_refused_for_a_cli_without_one() {
     expect(
-        &host("[[ai.cli]]\nid = \"pi\"\napi_base_url = \"https://x\"\n"),
+        &pod("[[ai.cli]]\nid = \"pi\"\napi_base_url = \"https://x\"\n"),
         "V7",
         "api_base_url",
         "ai.cli[0].api_base_url",
         9,
         16,
     );
-    ok(&host(
+    ok(&pod(
         "[[ai.cli]]\nid = \"codex\"\napi_base_url = \"https://x\"\n",
     ));
 }
@@ -536,7 +506,7 @@ fn v7_a_sign_in_file_is_refused_for_copilot_and_pi() {
     for id in ["copilot", "pi"] {
         let body = format!("[[ai.cli]]\nid = \"{id}\"\nsign_in_file = \"/s/in\"\n");
         expect(
-            &host(&body),
+            &pod(&body),
             "V7",
             "sign_in_file",
             "ai.cli[0].sign_in_file",
@@ -551,7 +521,7 @@ fn v7_an_api_key_file_is_refused_for_a_cli_with_no_key_variable() {
     for id in ["copilot", "pi"] {
         let body = format!("[[ai.cli]]\nid = \"{id}\"\napi_key_file = \"/s/k\"\n");
         expect(
-            &host(&body),
+            &pod(&body),
             "V7",
             "api_key_file",
             "ai.cli[0].api_key_file",
@@ -559,7 +529,7 @@ fn v7_an_api_key_file_is_refused_for_a_cli_with_no_key_variable() {
             16,
         );
     }
-    ok(&host(
+    ok(&pod(
         "[[ai.cli]]\nid = \"codex\"\napi_key_file = \"/s/k\"\n",
     ));
 }
@@ -567,26 +537,16 @@ fn v7_an_api_key_file_is_refused_for_a_cli_with_no_key_variable() {
 #[test]
 fn v7_a_version_must_look_like_a_version() {
     expect(
-        &container("[[ai.cli]]\nid = \"pi\"\nversion = \"1.0; rm -rf\"\n"),
+        &tcp_pod("[[ai.cli]]\nid = \"pi\"\nversion = \"1.0; rm -rf\"\n"),
         "V7",
         "version",
         "ai.cli[0].version",
         11,
         11,
     );
-    ok(&container(
+    ok(&tcp_pod(
         "[[ai.cli]]\nid = \"pi\"\nversion = \"1.2.3-beta.1\"\n",
     ));
-}
-
-#[test]
-fn v7_a_version_on_a_host_daemon_is_a_warning() {
-    let text = host("[[ai.cli]]\nid = \"pi\"\nversion = \"1.2.3\"\n");
-    let (config, findings) = diagnose(&text, ORIGIN);
-    assert!(config.is_some());
-    assert!(findings
-        .iter()
-        .any(|f| f.severity == Severity::Warning && f.key.contains("version")));
 }
 
 #[test]
@@ -600,7 +560,7 @@ fn v8_daemon_owned_arguments_are_refused() {
     ] {
         let body = format!("[[ai.cli]]\nid = \"claude_code\"\nargs = [\"{arg}\"]\n");
         let error = expect(
-            &host(&body),
+            &pod(&body),
             "V8",
             arg.split('=').next().unwrap(),
             "ai.cli[0].args[0]",
@@ -609,7 +569,7 @@ fn v8_daemon_owned_arguments_are_refused() {
         );
         assert!(error.message.contains(arg.split('=').next().unwrap()));
     }
-    ok(&host(
+    ok(&pod(
         "[[ai.cli]]\nid = \"claude_code\"\nargs = [\"--permission-mode\", \"acceptEdits\"]\n",
     ));
 }
@@ -618,38 +578,21 @@ fn v8_daemon_owned_arguments_are_refused() {
 fn v9_more_than_one_credential_is_refused() {
     let body =
         "[[ai.cli]]\nid = \"claude_code\"\nsign_in_file = \"/s/a\"\napi_key_file = \"/s/b\"\n";
-    expect(&host(body), "V9", "claude_code", "ai.cli[0]", 7, 1);
+    expect(&pod(body), "V9", "claude_code", "ai.cli[0]", 7, 1);
 }
 
 #[test]
 fn v9_a_token_file_is_for_claude_code_and_copilot_only() {
     expect(
-        &host("[[ai.cli]]\nid = \"codex\"\ntoken_file = \"/s/t\"\n"),
+        &pod("[[ai.cli]]\nid = \"codex\"\ntoken_file = \"/s/t\"\n"),
         "V9",
         "codex",
         "ai.cli[0].token_file",
         9,
         14,
     );
-    ok(&host(
+    ok(&pod(
         "[[ai.cli]]\nid = \"copilot\"\ntoken_file = \"/s/t\"\n",
-    ));
-}
-
-#[test]
-fn v10_settings_file_and_place_are_refused_on_host_and_ssh() {
-    expect(
-        &host("[[ai.cli]]\nid = \"claude_code\"\nsettings_file = \"/c/s.json\"\n"),
-        "V10",
-        "settings_file",
-        "ai.cli[0].settings_file",
-        9,
-        17,
-    );
-    let place = "[[ai.cli]]\nid = \"codex\"\nplace = [{ file = \"/c/a.md\", as = \"A.md\" }]\n";
-    expect(&host(place), "V10", "place", "ai.cli[0].place", 9, 9);
-    ok(&container(
-        "[[ai.cli]]\nid = \"claude_code\"\nsettings_file = \"/c/s.json\"\n",
     ));
 }
 
@@ -660,7 +603,7 @@ fn v10_a_placed_file_may_not_escape_the_config_dir() {
             "[[ai.cli]]\nid = \"codex\"\nplace = [{{ file = \"/c/a.md\", as = \"{escaping}\" }}]\n"
         );
         expect(
-            &container(&body),
+            &tcp_pod(&body),
             "V10",
             "place",
             "ai.cli[0].place[0].as",
@@ -673,7 +616,7 @@ fn v10_a_placed_file_may_not_escape_the_config_dir() {
 #[test]
 fn v12_a_remote_needs_a_clone_root_and_a_path_under_it() {
     expect(
-        &host("[[projects]]\npath = \"/p\"\nremote = \"https://x/y\"\n"),
+        &pod("[[projects]]\npath = \"/p\"\nremote = \"https://x/y\"\n"),
         "V12",
         "/p",
         "projects[0].path",
@@ -681,20 +624,20 @@ fn v12_a_remote_needs_a_clone_root_and_a_path_under_it() {
         8,
     );
     let outside = "[storage]\nclone_root = \"/src\"\n[[projects]]\npath = \"/other/p\"\nremote = \"https://x/y\"\n";
-    expect(&host(outside), "V12", "/other/p", "projects[0].path", 10, 8);
-    ok(&host("[storage]\nclone_root = \"/src\"\n[[projects]]\npath = \"/src/p\"\nremote = \"https://x/y\"\n"));
+    expect(&pod(outside), "V12", "/other/p", "projects[0].path", 10, 8);
+    ok(&pod("[storage]\nclone_root = \"/src\"\n[[projects]]\npath = \"/src/p\"\nremote = \"https://x/y\"\n"));
 }
 
 #[test]
 fn v13_the_startup_timeout_is_one_to_3600() {
     for bad in ["0", "3601", "-5"] {
-        let text = host(&format!(
+        let text = pod(&format!(
             "[startup]\nscript_file = \"/s.sh\"\ntimeout_secs = {bad}\n"
         ));
         let error = expect(&text, "V13", "timeout_secs", "startup.timeout_secs", 9, 16);
         assert_eq!(error.line, line_of(&text, "timeout_secs"));
     }
-    ok(&host(
+    ok(&pod(
         "[startup]\nscript_file = \"/s.sh\"\ntimeout_secs = 3600\n",
     ));
 }
@@ -702,7 +645,7 @@ fn v13_the_startup_timeout_is_one_to_3600() {
 #[test]
 fn v16_reserved_variable_names_are_refused_in_all_three_tables() {
     expect(
-        &host("[session.env]\nPATH = \"/x\"\n"),
+        &pod("[session.env]\nPATH = \"/x\"\n"),
         "V16",
         "PATH",
         "session.env.PATH",
@@ -710,7 +653,7 @@ fn v16_reserved_variable_names_are_refused_in_all_three_tables() {
         8,
     );
     expect(
-        &host("[session.env]\nGIT_CONFIG_COUNT = \"1\"\n"),
+        &pod("[session.env]\nGIT_CONFIG_COUNT = \"1\"\n"),
         "V16",
         "GIT_CONFIG_COUNT",
         "session.env.GIT_CONFIG_COUNT",
@@ -718,7 +661,7 @@ fn v16_reserved_variable_names_are_refused_in_all_three_tables() {
         20,
     );
     expect(
-        &host("[session.secret_env]\nMICOLD_X = \"/s/x\"\n"),
+        &pod("[session.secret_env]\nMICOLD_X = \"/s/x\"\n"),
         "V16",
         "MICOLD_X",
         "session.secret_env.MICOLD_X",
@@ -726,22 +669,21 @@ fn v16_reserved_variable_names_are_refused_in_all_three_tables() {
         12,
     );
     expect(
-        &host("[[ai.cli]]\nid = \"codex\"\nenv = { CODEX_HOME = \"/x\" }\n"),
+        &pod("[[ai.cli]]\nid = \"codex\"\nenv = { CODEX_HOME = \"/x\" }\n"),
         "V16",
         "CODEX_HOME",
         "ai.cli[0].env.CODEX_HOME",
         9,
         22,
     );
-    ok(&host("[session.env]\nRUST_LOG = \"info\"\n"));
+    ok(&pod("[session.env]\nRUST_LOG = \"info\"\n"));
 }
 
 /// #2175 T104a (FR-045): the daemon-wide allowlist refuses what a project's does.
 #[test]
 fn v16_a_reserved_or_malformed_name_is_refused_in_the_session_allowlist() {
-    let text = host(
-        "[session]\nenv_allowlist = [\"RUST_LOG\", \"GH_TOKEN\", \"GIT_ASKPASS\", \"1BAD\"]\n",
-    );
+    let text =
+        pod("[session]\nenv_allowlist = [\"RUST_LOG\", \"GH_TOKEN\", \"GIT_ASKPASS\", \"1BAD\"]\n");
     let all = errors(&text);
     for (index, name) in [(1, "GH_TOKEN"), (2, "GIT_ASKPASS"), (3, "1BAD")] {
         let key = format!("session.env_allowlist[{index}]");
@@ -752,7 +694,7 @@ fn v16_a_reserved_or_malformed_name_is_refused_in_the_session_allowlist() {
         );
     }
     assert!(!all.iter().any(|e| e.key == "session.env_allowlist[0]"));
-    let config = ok(&host("[session]\nenv_allowlist = [\"RUST_LOG\"]\n"));
+    let config = ok(&pod("[session]\nenv_allowlist = [\"RUST_LOG\"]\n"));
     assert_eq!(config.session.env_allowlist, vec!["RUST_LOG".to_owned()]);
 }
 
@@ -760,12 +702,12 @@ fn v16_a_reserved_or_malformed_name_is_refused_in_the_session_allowlist() {
 #[test]
 fn v21_the_worker_auto_compact_default_is_validated() {
     use crate::sessions::auto_compact::AutoCompact;
-    let none = ok(&host(""));
+    let none = ok(&pod(""));
     assert_eq!(
         none.session.worker_auto_compact.setting(),
         Ok(AutoCompact::Default)
     );
-    let on = ok(&host(
+    let on = ok(&pod(
         "[session.worker_auto_compact]\nmode = \"on\"\nthreshold_pct = 70\n",
     ));
     assert_eq!(
@@ -779,7 +721,7 @@ fn v21_the_worker_auto_compact_default_is_validated() {
         "mode = \"off\"\nthreshold_pct = 50\n",
         "mode = \"maybe\"\n",
     ] {
-        let all = errors(&host(&format!("[session.worker_auto_compact]\n{bad}")));
+        let all = errors(&pod(&format!("[session.worker_auto_compact]\n{bad}")));
         assert!(
             all.iter()
                 .any(|e| e.rule == "V21" && e.key == "session.worker_auto_compact"),
@@ -792,7 +734,7 @@ fn v21_the_worker_auto_compact_default_is_validated() {
 fn v16_a_cli_key_variable_is_reserved_when_the_cli_has_a_key_file() {
     let body = "[[ai.cli]]\nid = \"claude_code\"\napi_key_file = \"/s/k\"\nenv = { ANTHROPIC_API_KEY = \"x\" }\n";
     expect(
-        &host(body),
+        &pod(body),
         "V16",
         "ANTHROPIC_API_KEY",
         "ai.cli[0].env.ANTHROPIC_API_KEY",
@@ -801,23 +743,23 @@ fn v16_a_cli_key_variable_is_reserved_when_the_cli_has_a_key_file() {
     );
     let session = "[[ai.cli]]\nid = \"copilot\"\ntoken_file = \"/s/k\"\n[session.env]\nCOPILOT_GITHUB_TOKEN = \"x\"\n";
     expect(
-        &host(session),
+        &pod(session),
         "V16",
         "COPILOT_GITHUB_TOKEN",
         "session.env.COPILOT_GITHUB_TOKEN",
         11,
         24,
     );
-    ok(&host("[session.env]\nANTHROPIC_API_KEY = \"x\"\n"));
+    ok(&pod("[session.env]\nANTHROPIC_API_KEY = \"x\"\n"));
 }
 
 #[test]
 fn v18_a_session_file_target_must_stay_inside_the_home() {
     for bad in ["/abs/.npmrc", "../x", "a/../../x"] {
         let body = format!("[[session.files]]\nfile = \"/s/n\"\nas = \"{bad}\"\n");
-        expect(&host(&body), "V18", "as", "session.files[0].as", 9, 6);
+        expect(&pod(&body), "V18", "as", "session.files[0].as", 9, 6);
     }
-    ok(&host(
+    ok(&pod(
         "[[session.files]]\nfile = \"/s/n\"\nas = \".npmrc\"\nmode = \"0600\"\n",
     ));
 }
@@ -825,14 +767,14 @@ fn v18_a_session_file_target_must_stay_inside_the_home() {
 #[test]
 fn v18_a_session_file_may_not_target_a_cli_config_dir() {
     let body = "[[session.files]]\nfile = \"/s/n\"\nas = \".claude/settings.json\"\n";
-    expect(&host(body), "V18", "as", "session.files[0].as", 9, 6);
+    expect(&pod(body), "V18", "as", "session.files[0].as", 9, 6);
 }
 
 #[test]
 fn v18_two_session_files_may_not_collide() {
     let entry = "[[session.files]]\nfile = \"/s/n\"\nas = \".npmrc\"\n";
     expect(
-        &host(&format!("{entry}{entry}")),
+        &pod(&format!("{entry}{entry}")),
         "V18",
         ".npmrc",
         "session.files[1].as",
@@ -846,7 +788,7 @@ fn v18_equivalent_spellings_collide_and_claude_json_is_protected() {
     let a = "[[session.files]]\nfile = \"/s/n\"\nas = \"./.npmrc\"\n";
     let b = "[[session.files]]\nfile = \"/s/n\"\nas = \".NPMRC\"\n";
     expect(
-        &host(&format!("{a}{b}")),
+        &pod(&format!("{a}{b}")),
         "V18",
         "collides",
         "session.files[1].as",
@@ -854,7 +796,7 @@ fn v18_equivalent_spellings_collide_and_claude_json_is_protected() {
         6,
     );
     expect(
-        &host("[[session.files]]\nfile = \"/s/n\"\nas = \".claude.json\"\n"),
+        &pod("[[session.files]]\nfile = \"/s/n\"\nas = \".claude.json\"\n"),
         "V18",
         "as",
         "session.files[0].as",
@@ -866,7 +808,7 @@ fn v18_equivalent_spellings_collide_and_claude_json_is_protected() {
 #[test]
 fn v8_the_finding_points_at_the_offending_element() {
     let text =
-        host("[[ai.cli]]\nid = \"claude_code\"\nargs = [\n  \"--ok\",\n  \"--settings\",\n]\n");
+        pod("[[ai.cli]]\nid = \"claude_code\"\nargs = [\n  \"--ok\",\n  \"--settings\",\n]\n");
     let error = expect(&text, "V8", "--settings", "ai.cli[0].args[1]", 11, 3);
     assert_eq!(error.line, line_of(&text, "--settings"));
 }
@@ -874,7 +816,7 @@ fn v8_the_finding_points_at_the_offending_element() {
 #[test]
 fn idle_stop_accepts_default_off_and_seconds_and_names_a_bad_value() {
     let kind = |value: &str| {
-        HOST_HEAD.replace(
+        HEAD.replace(
             "name = \"t\"",
             &format!("name = \"t\"\nidle_stop = {value}"),
         )
@@ -906,54 +848,36 @@ fn idle_stop_accepts_default_off_and_seconds_and_names_a_bad_value() {
 #[test]
 fn v18_a_session_file_mode_is_octal() {
     let body = "[[session.files]]\nfile = \"/s/n\"\nas = \".npmrc\"\nmode = \"rw\"\n";
-    expect(&host(body), "V18", "mode", "session.files[0].mode", 10, 8);
+    expect(&pod(body), "V18", "mode", "session.files[0].mode", 10, 8);
 }
 
 #[test]
 fn v18_an_ssh_key_needs_known_hosts() {
-    let text = container("[git]\nssh_key_file = \"/s/k\"\n");
+    let text = tcp_pod("[git]\nssh_key_file = \"/s/k\"\n");
     let error = expect(&text, "V18", "known_hosts_file", "git.ssh_key_file", 10, 1);
     assert_eq!(error.line, line_of(&text, "ssh_key_file"));
-    ok(&container(
+    ok(&tcp_pod(
         "[git]\nssh_key_file = \"/s/k\"\nknown_hosts_file = \"/c/kh\"\n",
     ));
 }
 
 #[test]
-fn v19_machine_sign_in_is_for_host_and_ssh_only() {
+fn v19_machine_sign_in_is_refused() {
     let body = "[[ai.cli]]\nid = \"claude_code\"\nuse_machine_sign_in = true\n";
     expect(
-        &container(body),
+        &tcp_pod(body),
         "V19",
         "claude_code",
         "ai.cli[0].use_machine_sign_in",
         11,
         23,
     );
-    ok(&host(body));
-}
-
-#[test]
-fn v19_machine_sign_in_excludes_every_other_credential() {
-    for other in ["sign_in_file", "token_file", "api_key_file"] {
-        let body = format!(
-            "[[ai.cli]]\nid = \"claude_code\"\nuse_machine_sign_in = true\n{other} = \"/s/x\"\n"
-        );
-        expect(
-            &host(&body),
-            "V19",
-            "claude_code",
-            "ai.cli[0].use_machine_sign_in",
-            9,
-            23,
-        );
-    }
 }
 
 #[test]
 fn several_semantic_errors_are_all_reported() {
     let body = "[session.env]\nPATH = \"/x\"\n[[projects]]\npath = \"rel\"\n";
-    let all = errors(&host(body));
+    let all = errors(&pod(body));
     let found: Vec<(&str, &str)> = all.iter().map(|e| (e.rule, e.key.as_str())).collect();
     assert_eq!(
         found,
@@ -981,23 +905,20 @@ fn secret_file(dir: &std::path::Path, name: &str, mode: u32) -> PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn v14_a_wide_secret_is_a_warning_on_host_and_an_error_in_a_container() {
+fn v14_a_secret_others_can_read_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let file = secret_file(dir.path(), "tok", 0o644);
     let body = format!(
         "[[github.tokens]]\nname = \"a\"\ntoken_file = \"{}\"\n",
         file.display()
     );
-    for (text, severity) in [
-        (host(&body), Severity::Warning),
-        (container(&body), Severity::Error),
-    ] {
+    for text in [pod(&body), tcp_pod(&body)] {
         let found = check_files(&text, ORIGIN, &ok(&text));
         let finding = found
             .iter()
             .find(|f| f.rule == "V14" && f.key.contains("token_file"))
             .unwrap();
-        assert_eq!(finding.severity, severity);
+        assert_eq!(finding.severity, Severity::Error);
         assert_eq!(finding.key, "github.tokens[0].token_file");
         assert_eq!(finding.line, line_of(&text, &file.display().to_string()));
         assert_eq!(finding.column, 14, "V14 points at the path value");
@@ -1008,7 +929,7 @@ fn v14_a_wide_secret_is_a_warning_on_host_and_an_error_in_a_container() {
 /// daemon's group reads them: V14 must not refuse that, only a file others can read.
 #[cfg(unix)]
 #[test]
-fn v14_a_group_readable_secret_passes_in_a_pod_only() {
+fn v14_a_group_readable_secret_passes() {
     let dir = tempfile::tempdir().unwrap();
     let body = |file: &std::path::Path| {
         format!(
@@ -1027,10 +948,6 @@ fn v14_a_group_readable_secret_passes_in_a_pod_only() {
         |file: &std::path::Path| KUBERNETES.replace("[auth]", &format!("{}\n[auth]", body(file)));
     assert!(!v14(&pod(&group)), "a pod's 0440 token is accepted");
     assert!(v14(&pod(&other)), "a pod's world-readable token is refused");
-    assert!(
-        v14(&container(&body(&group))),
-        "a container still needs 0600"
-    );
 }
 
 #[cfg(unix)]
@@ -1042,7 +959,7 @@ fn v14_an_owner_only_secret_passes() {
         "[[github.tokens]]\nname = \"a\"\ntoken_file = \"{}\"\n",
         file.display()
     );
-    let text = container(&body);
+    let text = tcp_pod(&body);
     assert!(check_files(&text, ORIGIN, &ok(&text))
         .iter()
         .all(|f| f.rule != "V14"));
@@ -1051,7 +968,7 @@ fn v14_an_owner_only_secret_passes() {
 #[test]
 fn v15_a_missing_required_file_is_an_error_naming_the_path() {
     let body = "[startup]\nscript_file = \"/nonexistent/start.sh\"\n";
-    let text = host(body);
+    let text = pod(body);
     let found = check_files(&text, ORIGIN, &ok(&text));
     let finding = found.iter().find(|f| f.rule == "V15").unwrap();
     assert!(finding.message.contains("/nonexistent/start.sh"));
@@ -1062,7 +979,7 @@ fn v15_a_missing_required_file_is_an_error_naming_the_path() {
 
 #[test]
 fn v15_a_missing_secret_is_not_a_start_refusal() {
-    let text = host("[[github.tokens]]\nname = \"a\"\ntoken_file = \"/nonexistent/a\"\n");
+    let text = pod("[[github.tokens]]\nname = \"a\"\ntoken_file = \"/nonexistent/a\"\n");
     assert!(check_files(&text, ORIGIN, &ok(&text))
         .iter()
         .all(|f| f.rule != "V15"));
@@ -1077,7 +994,7 @@ fn v17_a_placed_mcp_config_that_defines_micold_is_refused() {
         "[[ai.cli]]\nid = \"claude_code\"\nplace = [{{ file = '{}', as = \".mcp.json\" }}]\n",
         file.display()
     );
-    let text = container(&body);
+    let text = tcp_pod(&body);
     let found = check_files(&text, ORIGIN, &ok(&text));
     let finding = found.iter().find(|f| f.rule == "V17").unwrap();
     assert!(finding.message.contains("micold"));
@@ -1095,7 +1012,7 @@ fn v17_a_placed_file_without_that_server_passes() {
         "[[ai.cli]]\nid = \"claude_code\"\nplace = [{{ file = '{}', as = \".mcp.json\" }}]\n",
         file.display()
     );
-    let text = container(&body);
+    let text = tcp_pod(&body);
     assert!(check_files(&text, ORIGIN, &ok(&text))
         .iter()
         .all(|f| f.rule != "V17"));
@@ -1112,7 +1029,7 @@ fn debug_and_display_never_contain_a_secrets_content() {
         "[[github.tokens]]\nname = \"a\"\ntoken_file = '{0}'\n[session.secret_env]\nNPM = '{0}'\n",
         file.display()
     );
-    let config = ok(&host(&body));
+    let config = ok(&pod(&body));
     let secret = &config.github.tokens[0].token_file;
     let value = secret.read().unwrap();
     assert_eq!(value.expose(), "s3cr3t-value");
@@ -1139,7 +1056,7 @@ const ORCH_PAIR: &str = "[orchestrator]\nurl = \"https://orch.example:8443\"\n\
 
 #[test]
 fn orchestrator_a_complete_table_parses_and_the_view_shows_paths_and_states() {
-    let config = ok(&host(ORCH_PAIR));
+    let config = ok(&pod(ORCH_PAIR));
     let o = config.orchestrator.as_ref().unwrap();
     assert_eq!(o.url.as_deref(), Some("https://orch.example:8443"));
     let text = resolved_view(&config).to_string();
@@ -1157,7 +1074,7 @@ fn orchestrator_a_complete_table_parses_and_the_view_shows_paths_and_states() {
             "{key}: {text}"
         );
     }
-    let token = host("[orchestrator]\nurl = \"https://o\"\nenrollment_token_file = \"/s/t\"\n");
+    let token = pod("[orchestrator]\nurl = \"https://o\"\nenrollment_token_file = \"/s/t\"\n");
     let text = resolved_view(&ok(&token)).to_string();
     assert!(
         text.contains("orchestrator.enrollment_token_file: /s/t (missing)"),
@@ -1167,14 +1084,14 @@ fn orchestrator_a_complete_table_parses_and_the_view_shows_paths_and_states() {
 
 #[test]
 fn orchestrator_an_unknown_key_is_refused_with_its_position() {
-    let text = host(&format!("{ORCH_PAIR}bogus = 1\n"));
+    let text = pod(&format!("{ORCH_PAIR}bogus = 1\n"));
     let error = expect(&text, "V1", "bogus", "bogus", 12, 1);
     assert!(error.message.contains("[orchestrator]"), "{error}");
 }
 
 #[test]
 fn orchestrator_no_table_changes_nothing() {
-    for text in [HOST, SSH, CONTAINER, KUBERNETES] {
+    for text in [HEAD, KUBERNETES] {
         let config = ok(text);
         assert!(config.orchestrator.is_none());
         let view = resolved_view(&config);
@@ -1200,7 +1117,7 @@ fn orchestrator_the_view_shows_a_readable_file_with_its_mode_and_never_content()
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
             body.push_str(&format!("{key} = \"{}\"\n", file.display()));
         }
-        let config = ok(&host(&body));
+        let config = ok(&pod(&body));
         assert!(!format!("{config:?}").contains("s3cr3t-sentinel"));
         text.push_str(&resolved_view(&config).to_string());
     }
@@ -1223,7 +1140,7 @@ fn orchestrator_the_view_shows_a_missing_file_for_all_four_keys() {
         cert_file = \"/nonexistent/c\"\nkey_file = \"/nonexistent/k\"\n";
     let token = "[orchestrator]\nurl = \"https://o\"\nenrollment_token_file = \"/nonexistent/t\"\n";
     for (body, path) in [(pair, "ca"), (pair, "c"), (pair, "k"), (token, "t")] {
-        let text = resolved_view(&ok(&host(body))).to_string();
+        let text = resolved_view(&ok(&pod(body))).to_string();
         assert!(
             text.contains(&format!("/nonexistent/{path} (missing)")),
             "{text}"
@@ -1233,18 +1150,18 @@ fn orchestrator_the_view_shows_a_missing_file_for_all_four_keys() {
 
 #[test]
 fn o1_a_missing_url_is_reported_at_the_header() {
-    let text = host("[orchestrator]\nenrollment_token_file = \"/s/t\"\n");
+    let text = pod("[orchestrator]\nenrollment_token_file = \"/s/t\"\n");
     expect(&text, "O1", "url", "orchestrator", 7, 1);
 }
 
 #[test]
 fn o2_a_url_that_is_not_https_is_reported_at_its_value() {
-    let text = host("[orchestrator]\nurl = \"http://o\"\nenrollment_token_file = \"/s/t\"\n");
+    let text = pod("[orchestrator]\nurl = \"http://o\"\nenrollment_token_file = \"/s/t\"\n");
     let error = expect(&text, "O2", "https", "orchestrator.url", 8, 7);
     assert!(error.message.contains("https"), "{error}");
-    let text = host("[orchestrator]\nurl = \"not a url\"\nenrollment_token_file = \"/s/t\"\n");
+    let text = pod("[orchestrator]\nurl = \"not a url\"\nenrollment_token_file = \"/s/t\"\n");
     expect(&text, "O2", "valid URL", "orchestrator.url", 8, 7);
-    let text = host("[orchestrator]\nurl = \"https://\"\nenrollment_token_file = \"/s/t\"\n");
+    let text = pod("[orchestrator]\nurl = \"https://\"\nenrollment_token_file = \"/s/t\"\n");
     expect(&text, "O2", "valid URL", "orchestrator.url", 8, 7);
 }
 
@@ -1258,20 +1175,20 @@ fn o2_a_url_with_credentials_a_fragment_or_no_host_is_reported_at_its_value() {
         "https://:8443",
         "",
     ] {
-        let text = host(&format!(
+        let text = pod(&format!(
             "[orchestrator]\nurl = \"{url}\"\nenrollment_token_file = \"/s/t\"\n"
         ));
         let error = expect(&text, "O2", "valid URL", "orchestrator.url", 8, 7);
         assert!(!error.message.contains('@'), "{error}");
     }
-    ok(&host(
+    ok(&pod(
         "[orchestrator]\nurl = \"https://h:8443/p?q=1\"\nenrollment_token_file = \"/s/t\"\n",
     ));
 }
 
 #[test]
 fn orchestrator_a_second_table_is_refused() {
-    let text = host(&format!("{ORCH_PAIR}[orchestrator]\nurl = \"https://o\"\n"));
+    let text = pod(&format!("{ORCH_PAIR}[orchestrator]\nurl = \"https://o\"\n"));
     let all = errors(&text);
     assert!(
         all.iter().any(|e| e.message.contains("duplicate")),
@@ -1281,10 +1198,10 @@ fn orchestrator_a_second_table_is_refused() {
 
 #[test]
 fn o3_a_certificate_without_a_key_and_the_reverse_name_the_present_key() {
-    let text = host("[orchestrator]\nurl = \"https://o\"\ncert_file = \"/s/c\"\n");
+    let text = pod("[orchestrator]\nurl = \"https://o\"\ncert_file = \"/s/c\"\n");
     let error = expect(&text, "O3", "key_file", "orchestrator.cert_file", 9, 1);
     assert!(error.message.contains("requires"), "{error}");
-    let text = host("[orchestrator]\nurl = \"https://o\"\nkey_file = \"/s/k\"\n");
+    let text = pod("[orchestrator]\nurl = \"https://o\"\nkey_file = \"/s/k\"\n");
     expect(&text, "O3", "cert_file", "orchestrator.key_file", 9, 1);
 }
 
@@ -1294,7 +1211,7 @@ const PIN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abc
 
 #[test]
 fn the_ca_pin_and_enroll_url_parse_and_show_in_the_view() {
-    let text = host(&format!(
+    let text = pod(&format!(
         "{ORCH_PAIR}ca_sha256 = \"{PIN}\"\nenroll_url = \"https://orch.example:8444/v1/enroll\"\n"
     ));
     let config = ok(&text);
@@ -1313,9 +1230,9 @@ fn the_ca_pin_and_enroll_url_parse_and_show_in_the_view() {
 
 #[test]
 fn a_malformed_ca_pin_or_a_plain_http_enroll_url_is_refused() {
-    let text = host(&format!("{ORCH_PAIR}ca_sha256 = \"ABC\"\n"));
+    let text = pod(&format!("{ORCH_PAIR}ca_sha256 = \"ABC\"\n"));
     expect(&text, "O6", "ca_sha256", "orchestrator.ca_sha256", 12, 13);
-    let text = host(&format!(
+    let text = pod(&format!(
         "{ORCH_PAIR}enroll_url = \"http://orch.example/v1/enroll\"\n"
     ));
     expect(&text, "O2", "enroll_url", "orchestrator.enroll_url", 12, 14);
@@ -1323,7 +1240,7 @@ fn a_malformed_ca_pin_or_a_plain_http_enroll_url_is_refused() {
 
 #[test]
 fn o4_a_token_and_a_certificate_pair_are_reported_at_the_token_key() {
-    let text = host(&format!("{ORCH_PAIR}enrollment_token_file = \"/s/t\"\n"));
+    let text = pod(&format!("{ORCH_PAIR}enrollment_token_file = \"/s/t\"\n"));
     let error = expect(
         &text,
         "O4",
@@ -1337,7 +1254,7 @@ fn o4_a_token_and_a_certificate_pair_are_reported_at_the_token_key() {
 
 #[test]
 fn o4_a_token_and_a_key_without_a_certificate_are_reported_at_the_token_key() {
-    let text = host(
+    let text = pod(
         "[orchestrator]\nurl = \"https://o\"\nkey_file = \"/s/k\"\nenrollment_token_file = \"/s/t\"\n",
     );
     expect(
@@ -1352,7 +1269,7 @@ fn o4_a_token_and_a_key_without_a_certificate_are_reported_at_the_token_key() {
 
 #[test]
 fn o4_a_token_and_a_certificate_without_a_key_are_reported_at_the_token_key() {
-    let text = host(
+    let text = pod(
         "[orchestrator]\nurl = \"https://o\"\ncert_file = \"/s/c\"\nenrollment_token_file = \"/s/t\"\n",
     );
     expect(
@@ -1367,14 +1284,14 @@ fn o4_a_token_and_a_certificate_without_a_key_are_reported_at_the_token_key() {
 
 #[test]
 fn o5_neither_a_token_nor_a_pair_is_reported_at_the_header() {
-    let text = host("[orchestrator]\nurl = \"https://o\"\n");
+    let text = pod("[orchestrator]\nurl = \"https://o\"\n");
     let error = expect(&text, "O5", "enrollment_token_file", "orchestrator", 7, 1);
     assert!(error.message.contains("add one"), "{error}");
 }
 
 #[test]
 fn an_empty_orchestrator_table_reports_the_url_and_the_choice_at_the_header() {
-    let text = host("[orchestrator]\n");
+    let text = pod("[orchestrator]\n");
     let all = errors(&text);
     assert_eq!(all.len(), 2, "{all:#?}");
     assert!(all
@@ -1387,7 +1304,7 @@ fn an_empty_orchestrator_table_reports_the_url_and_the_choice_at_the_header() {
 
 #[test]
 fn the_header_position_is_the_opening_bracket_with_keys_below() {
-    let text = host("\n  [orchestrator]\nenrollment_token_file = \"/s/t\"\n");
+    let text = pod("\n  [orchestrator]\nenrollment_token_file = \"/s/t\"\n");
     expect(&text, "O1", "url", "orchestrator", 8, 3);
 }
 
@@ -1399,7 +1316,7 @@ fn v4_a_relative_or_empty_orchestrator_path_is_reported_at_its_value() {
         } else {
             ""
         };
-        let text = host(&format!(
+        let text = pod(&format!(
             "[orchestrator]\nurl = \"https://o\"\n{other}{key} = \"rel/x\"\n"
         ));
         let line = line_of(&text, "rel/x");
@@ -1409,22 +1326,22 @@ fn v4_a_relative_or_empty_orchestrator_path_is_reported_at_its_value() {
             .unwrap_or_else(|| panic!("no V4 for {key}"));
         assert_eq!((error.line, error.column), (line, key.len() + 4), "{error}");
     }
-    let text = host("[orchestrator]\nurl = \"https://o\"\nkey_file = \"\"\ncert_file = \"/s/c\"\n");
+    let text = pod("[orchestrator]\nurl = \"https://o\"\nkey_file = \"\"\ncert_file = \"/s/c\"\n");
     expect(&text, "V4", "key_file", "orchestrator.key_file", 9, 12);
 }
 
 #[test]
 fn a_wrong_value_type_in_the_orchestrator_table_is_reported_at_the_value() {
-    let text = host("[orchestrator]\nurl = 5\n");
+    let text = pod("[orchestrator]\nurl = 5\n");
     let error = expect(&text, "type", "", "", 8, 7);
     assert!(error.to_string().starts_with("daemon.toml:8:7:"), "{error}");
 }
 
 #[test]
 fn daemon_id_defaults_to_local_reads_a_valid_id_and_names_a_bad_one() {
-    assert_eq!(ok(HOST_HEAD).wire_id().as_str(), "local");
+    assert_eq!(ok(HEAD).wire_id().as_str(), "local");
     let with_id =
-        |value: &str| HOST_HEAD.replace("name = \"t\"", &format!("name = \"t\"\nid = \"{value}\""));
+        |value: &str| HEAD.replace("name = \"t\"", &format!("name = \"t\"\nid = \"{value}\""));
     assert_eq!(ok(&with_id("dev-box")).wire_id().as_str(), "dev-box");
     let error = errors(&with_id("Bad Id")).remove(0);
     assert!(error.message.contains("daemon id"), "{error}");
@@ -1448,8 +1365,8 @@ fn orchestrator_no_secret_content_reaches_debug_display_or_the_view() {
     let body = orch_files(dir.path(), 0o600);
     let token = secret_file(dir.path(), "token", 0o600);
     let texts = [
-        host(&body),
-        host(&format!(
+        pod(&body),
+        pod(&format!(
             "[orchestrator]\nurl = \"https://o\"\nenrollment_token_file = \"{}\"\n",
             token.display()
         )),
@@ -1487,7 +1404,7 @@ fn orchestrator_files_v15_a_missing_file_is_an_error_for_all_four_keys() {
         (pair, &["ca_file", "cert_file", "key_file"][..]),
         (token, &["enrollment_token_file"][..]),
     ] {
-        let text = host(body);
+        let text = pod(body);
         let found = check_files(&text, ORIGIN, &ok(&text));
         for key in keys {
             let key = format!("orchestrator.{key}");
@@ -1505,7 +1422,7 @@ fn orchestrator_files_v15_a_missing_file_is_an_error_for_all_four_keys() {
 #[test]
 fn orchestrator_files_v15_a_directory_is_not_a_regular_file() {
     let dir = tempfile::tempdir().unwrap();
-    let text = host(&format!(
+    let text = pod(&format!(
         "[orchestrator]\nurl = \"https://o\"\nenrollment_token_file = \"{}\"\n",
         dir.path().display()
     ));
@@ -1520,7 +1437,7 @@ fn orchestrator_files_v15_a_directory_is_not_a_regular_file() {
 
 #[cfg(unix)]
 #[test]
-fn orchestrator_files_v14_key_and_token_modes_warn_on_host_and_fail_in_a_container() {
+fn orchestrator_files_v14_key_and_token_modes_fail() {
     let dir = tempfile::tempdir().unwrap();
     let pair = orch_files(dir.path(), 0o644);
     let token_file = secret_file(dir.path(), "token", 0o644);
@@ -1532,20 +1449,17 @@ fn orchestrator_files_v14_key_and_token_modes_warn_on_host_and_fail_in_a_contain
         (&pair, "orchestrator.key_file"),
         (&token, "orchestrator.enrollment_token_file"),
     ] {
-        for (text, severity) in [
-            (host(body), Severity::Warning),
-            (container(body), Severity::Error),
-        ] {
+        for text in [pod(body), tcp_pod(body)] {
             let found = check_files(&text, ORIGIN, &ok(&text));
             let f = found
                 .iter()
                 .find(|f| f.rule == "V14" && f.key == key)
                 .unwrap_or_else(|| panic!("no V14 for {key}: {found:#?}"));
-            assert_eq!(f.severity, severity);
+            assert_eq!(f.severity, Severity::Error);
         }
     }
     // The CA and the certificate are public: no V14 for them.
-    let text = host(&pair);
+    let text = pod(&pair);
     assert!(check_files(&text, ORIGIN, &ok(&text))
         .iter()
         .all(|f| f.rule != "V14" || f.key == "orchestrator.key_file"));
@@ -1555,36 +1469,25 @@ fn orchestrator_files_v14_key_and_token_modes_warn_on_host_and_fail_in_a_contain
 #[test]
 fn orchestrator_files_owner_only_files_pass() {
     let dir = tempfile::tempdir().unwrap();
-    let text = host(&orch_files(dir.path(), 0o600));
+    let text = pod(&orch_files(dir.path(), 0o600));
     assert!(check_files(&text, ORIGIN, &ok(&text)).is_empty());
-}
-
-#[test]
-fn kind_serializes_as_the_word_it_parses_from() {
-    for kind in [Kind::Host, Kind::Ssh, Kind::Container, Kind::Kubernetes] {
-        let json = serde_json::to_string(&kind).unwrap();
-        assert_eq!(json, format!("\"{}\"", kind.as_str()));
-        assert_eq!(serde_json::from_str::<Kind>(&json).unwrap(), kind);
-    }
 }
 
 // --- #1725: [orchestrator_link] ---
 
 #[test]
 fn orchestrator_link_defaults_to_off_with_no_socket() {
-    for text in [HOST, SSH, CONTAINER, KUBERNETES] {
+    for text in [HEAD, KUBERNETES] {
         assert!(ok(text).orchestrator_link.is_none());
     }
-    let link = ok(&host("[orchestrator_link]\n"))
-        .orchestrator_link
-        .unwrap();
+    let link = ok(&pod("[orchestrator_link]\n")).orchestrator_link.unwrap();
     assert!(!link.enabled);
     assert_eq!(link.socket, None);
 }
 
 #[test]
 fn orchestrator_link_reads_enabled_and_socket() {
-    let text = host("[orchestrator_link]\nenabled = true\nsocket = \"/run/o.sock\"\n");
+    let text = pod("[orchestrator_link]\nenabled = true\nsocket = \"/run/o.sock\"\n");
     let link = ok(&text).orchestrator_link.unwrap();
     assert!(link.enabled);
     assert_eq!(link.socket, Some(PathBuf::from("/run/o.sock")));
@@ -1592,7 +1495,7 @@ fn orchestrator_link_reads_enabled_and_socket() {
 
 #[test]
 fn orchestrator_link_an_unknown_key_is_refused_with_its_position() {
-    let text = host("[orchestrator_link]\nenabled = true\nbogus = 1\n");
+    let text = pod("[orchestrator_link]\nenabled = true\nbogus = 1\n");
     let error = expect(&text, "V1", "bogus", "bogus", 9, 1);
     assert!(error.message.contains("[orchestrator_link]"), "{error}");
 }
@@ -1603,13 +1506,13 @@ fn orchestrator_link_a_wrong_type_is_refused() {
         "[orchestrator_link]\nenabled = \"yes\"\n",
         "[orchestrator_link]\nsocket = 3\n",
     ] {
-        assert!(!errors(&host(body)).is_empty(), "{body}");
+        assert!(!errors(&pod(body)).is_empty(), "{body}");
     }
 }
 
 #[test]
 fn orchestrator_link_l1_an_empty_socket_is_refused_at_the_key() {
-    let text = host("[orchestrator_link]\nenabled = true\nsocket = \"\"\n");
+    let text = pod("[orchestrator_link]\nenabled = true\nsocket = \"\"\n");
     expect(&text, "L1", "empty", "orchestrator_link.socket", 9, 10);
 }
 
@@ -1618,24 +1521,24 @@ fn orchestrator_link_is_independent_of_the_orchestrator_rules() {
     // A valid link beside an invalid `[orchestrator]` reports O-rules only; a valid
     // `[orchestrator]` beside a bad link reports L1 only.
     let bad_orch =
-        host("[orchestrator_link]\nsocket = \"/run/o.sock\"\n[orchestrator]\nurl = \"http://o\"\n");
+        pod("[orchestrator_link]\nsocket = \"/run/o.sock\"\n[orchestrator]\nurl = \"http://o\"\n");
     let orch_errors = errors(&bad_orch);
     assert!(!orch_errors.is_empty() && orch_errors.iter().all(|e| e.rule.starts_with('O')));
-    let bad_link = host(&format!("{ORCH_PAIR}[orchestrator_link]\nsocket = \"\"\n"));
+    let bad_link = pod(&format!("{ORCH_PAIR}[orchestrator_link]\nsocket = \"\"\n"));
     let link_errors = errors(&bad_link);
     assert!(!link_errors.is_empty() && link_errors.iter().all(|e| e.rule == "L1"));
 }
 
 #[test]
 fn orchestrator_link_l2_both_carriers_are_refused_naming_both_tables() {
-    let text = host(&format!("{ORCH_PAIR}[orchestrator_link]\nenabled = true\n"));
+    let text = pod(&format!("{ORCH_PAIR}[orchestrator_link]\nenabled = true\n"));
     let found = errors(&text);
     let l2: Vec<_> = found.iter().filter(|e| e.rule == "L2").collect();
     assert_eq!(l2.len(), 1, "{found:?}");
     assert!(l2[0].message.contains("[orchestrator]"), "{}", l2[0]);
     assert!(l2[0].message.contains("[orchestrator_link]"), "{}", l2[0]);
     // A disabled link table beside `[orchestrator]` is one carrier.
-    let off = host(&format!(
+    let off = pod(&format!(
         "{ORCH_PAIR}[orchestrator_link]\nenabled = false\n"
     ));
     ok(&off);
@@ -1645,27 +1548,27 @@ fn orchestrator_link_l2_both_carriers_are_refused_naming_both_tables() {
 fn link_listener_l3_the_files_are_required_and_listen_is_an_address() {
     let full = "[link_listener]\nlisten = \"0.0.0.0:8443\"\ncert_file = \"/s/c\"\n\
                 key_file = \"/s/k\"\nclient_ca_file = \"/s/ca\"\n";
-    let config = ok(&host(full));
+    let config = ok(&pod(full));
     let listener = config.link_listener.unwrap();
     assert_eq!(listener.listen.as_deref(), Some("0.0.0.0:8443"));
-    let found = errors(&host("[link_listener]\nlisten = \"0.0.0.0:8443\"\n"));
+    let found = errors(&pod("[link_listener]\nlisten = \"0.0.0.0:8443\"\n"));
     let l3: Vec<_> = found.iter().filter(|e| e.rule == "L3").collect();
     assert_eq!(l3.len(), 3, "{found:?}");
     // `listen` may come from `--link-listen` instead.
     let no_listen = full.replace("listen = \"0.0.0.0:8443\"\n", "");
-    assert_eq!(ok(&host(&no_listen)).link_listener.unwrap().listen, None);
+    assert_eq!(ok(&pod(&no_listen)).link_listener.unwrap().listen, None);
     assert!(l3.iter().any(|e| e.message.contains("client_ca_file")));
     let bad = full.replace("0.0.0.0:8443", "nowhere");
-    assert!(errors(&host(&bad))
+    assert!(errors(&pod(&bad))
         .iter()
         .any(|e| e.rule == "L3" && e.message.contains("nowhere")));
-    assert_eq!(ok(&host("")).link_listener, None);
+    assert_eq!(ok(&pod("")).link_listener, None);
 }
 
 #[test]
 fn provisioning_table_parses_with_defaults_and_rejects_unknown_keys() {
-    assert_eq!(ok(&host("")).provisioning, None);
-    let full = ok(&host(
+    assert_eq!(ok(&pod("")).provisioning, None);
+    let full = ok(&pod(
         "[provisioning]\nadvertise_url = \"https://o.example\"\npod_namespace = \"sessions\"\n\
          pod_image = \"registry.example/daemon:1\"\nenabled = false\n",
     ));
@@ -1677,10 +1580,10 @@ fn provisioning_table_parses_with_defaults_and_rejects_unknown_keys() {
         Some("registry.example/daemon:1")
     );
     assert!(!table.enabled);
-    let bare = ok(&host("[provisioning]\n")).provisioning.unwrap();
+    let bare = ok(&pod("[provisioning]\n")).provisioning.unwrap();
     assert!(bare.enabled);
     assert_eq!(bare.pod_image, None);
-    assert!(parse(&host("[provisioning]\nbogus = 1\n"), ORIGIN).is_err());
+    assert!(parse(&pod("[provisioning]\nbogus = 1\n"), ORIGIN).is_err());
 }
 
 // --- #1948: [database] ---
@@ -1696,28 +1599,28 @@ fn database_files_in(dir: &std::path::Path, url: Option<&str>) -> String {
 }
 
 fn file_findings(body: &str) -> Vec<ConfigError> {
-    let text = host(body);
+    let text = pod(body);
     check_files(&text, ORIGIN, &ok(&text))
 }
 
 #[test]
 fn database_parses_with_defaults_and_rejects_an_unknown_key() {
-    let config = ok(&host(
+    let config = ok(&pod(
         "[database]\nurl_file = \"/s/u\"\nca_file = \"/s/ca\"\npool_size = 9\n",
     ));
     let d = config.database.as_ref().unwrap();
     assert_eq!(d.url_file.as_ref().unwrap().path(), PathBuf::from("/s/u"));
     assert_eq!(d.pool_size, 9);
     assert_eq!(
-        ok(&host("[database]\nurl_file = \"/s/u\"\n"))
+        ok(&pod("[database]\nurl_file = \"/s/u\"\n"))
             .database
             .unwrap()
             .pool_size,
         5
     );
-    assert!(ok(&host("")).database.is_none());
+    assert!(ok(&pod("")).database.is_none());
     let error = parse(
-        &host("[database]\nurl_file = \"/s/u\"\nhost = \"h\"\n"),
+        &pod("[database]\nurl_file = \"/s/u\"\nhost = \"h\"\n"),
         ORIGIN,
     )
     .unwrap_err();
@@ -1727,13 +1630,13 @@ fn database_parses_with_defaults_and_rejects_an_unknown_key() {
 #[test]
 fn database_pool_size_outside_one_to_sixty_four_names_the_key() {
     for size in [0, 65] {
-        let text = host(&format!(
+        let text = pod(&format!(
             "[database]\nurl_file = \"/s/u\"\npool_size = {size}\n"
         ));
         expect(&text, "D2", "pool_size", "database.pool_size", 9, 13);
     }
     for size in [1, 64] {
-        ok(&host(&format!(
+        ok(&pod(&format!(
             "[database]\nurl_file = \"/s/u\"\npool_size = {size}\n"
         )));
     }
@@ -1742,7 +1645,7 @@ fn database_pool_size_outside_one_to_sixty_four_names_the_key() {
 #[test]
 fn database_without_url_file_names_the_key() {
     expect(
-        &host("[database]\npool_size = 3\n"),
+        &pod("[database]\npool_size = 3\n"),
         "D1",
         "database.url_file",
         "database",
@@ -1754,7 +1657,7 @@ fn database_without_url_file_names_the_key() {
 #[test]
 fn database_a_relative_url_file_is_refused() {
     expect(
-        &host("[database]\nurl_file = \"rel/u\"\n"),
+        &pod("[database]\nurl_file = \"rel/u\"\n"),
         "V4",
         "database.url_file",
         "database.url_file",
@@ -1837,7 +1740,7 @@ fn database_the_view_shows_paths_and_states_never_the_url() {
     let dir = tempfile::tempdir().unwrap();
     let mut body = database_files_in(dir.path(), Some("postgres://user:hunter2@db.internal/x"));
     body.push_str("ca_file = \"/nonexistent/ca.pem\"\n");
-    let config = ok(&host(&body));
+    let config = ok(&pod(&body));
     let text = resolved_view(&config).to_string();
     let url = dir.path().join("url");
     assert!(
@@ -1858,7 +1761,7 @@ fn database_the_view_shows_paths_and_states_never_the_url() {
         text.contains(&format!("database.url_file = {} (empty)", url.display())),
         "{text}"
     );
-    assert!(!resolved_view(&ok(&host("")))
+    assert!(!resolved_view(&ok(&pod("")))
         .to_string()
         .contains("database"));
 }
@@ -1875,7 +1778,7 @@ fn v14_covers_the_sign_in_secret_files_of_auth() {
         code.display(),
         client.display()
     );
-    let text = host(&body);
+    let text = pod(&body);
     let found = check_files(&text, ORIGIN, &ok(&text));
     let keys: Vec<&str> = found
         .iter()
@@ -1892,7 +1795,7 @@ fn v14_covers_the_sign_in_secret_files_of_auth() {
 // --- #1952: Claude provider routes (`provider`, `provider_file`) ---
 
 fn claude_entry(extra: &str) -> String {
-    host(&format!("[[ai.cli]]\nid = \"claude_code\"\n{extra}"))
+    pod(&format!("[[ai.cli]]\nid = \"claude_code\"\n{extra}"))
 }
 
 fn finding<'a>(all: &'a [ConfigError], rule: &str, key: &str) -> &'a ConfigError {
@@ -1964,8 +1867,7 @@ fn a_provider_excludes_every_other_claude_credential_route() {
 
 #[test]
 fn a_provider_is_refused_on_an_entry_that_is_not_claude_code() {
-    let text =
-        host("[[ai.cli]]\nid = \"codex\"\nprovider = \"vertex\"\nprovider_file = \"/s/p\"\n");
+    let text = pod("[[ai.cli]]\nid = \"codex\"\nprovider = \"vertex\"\nprovider_file = \"/s/p\"\n");
     let all = errors(&text);
     let error = finding(&all, "V20", "ai.cli[0].provider");
     assert!(error.message.contains("claude_code"), "{error}");
@@ -1997,7 +1899,7 @@ fn a_provider_reserves_the_route_variables_in_env_and_session_env() {
         let session = format!(
             "[[ai.cli]]\nid = \"claude_code\"\nprovider = \"bedrock\"\nprovider_file = \"/s/p\"\n[session.env]\n{name} = \"x\"\n"
         );
-        let all = errors(&host(&session));
+        let all = errors(&pod(&session));
         finding(&all, "V16", &format!("session.env.{name}"));
     }
 }
@@ -2005,7 +1907,7 @@ fn a_provider_reserves_the_route_variables_in_env_and_session_env() {
 #[test]
 fn a_provider_route_variable_is_refused_in_the_session_allowlist() {
     let body = "[[ai.cli]]\nid = \"claude_code\"\nprovider = \"bedrock\"\nprovider_file = \"/s/p\"\n[session]\nenv_allowlist = [\"AWS_BEARER_TOKEN_BEDROCK\"]\n";
-    let all = errors(&host(body));
+    let all = errors(&pod(body));
     finding(&all, "V16", "session.env_allowlist[0]");
 }
 
@@ -2076,13 +1978,13 @@ fn the_resolved_view_shows_the_provider_and_file_path_but_never_the_content() {
 // --- spec 2286 M1: `session.max_depth`, rule V20 ---
 
 fn with_max_depth(value: &str) -> String {
-    host(&format!("[session]\nmax_depth = {value}\n"))
+    pod(&format!("[session]\nmax_depth = {value}\n"))
 }
 
 #[test]
 fn session_max_depth_defaults_to_three_and_takes_one_to_four() {
     assert_eq!(
-        ok(&host("")).session.max_depth().get(),
+        ok(&pod("")).session.max_depth().get(),
         3,
         "absent is the default 3"
     );
@@ -2112,7 +2014,7 @@ fn v20_session_max_depth_is_a_whole_number_from_one_to_four() {
 
 #[test]
 fn the_resolved_view_prints_the_maximum_depth_in_force() {
-    let absent = resolved_view(&ok(&host(""))).to_string();
+    let absent = resolved_view(&ok(&pod(""))).to_string();
     assert!(
         absent.contains("session.max_depth: 3\n"),
         "default printed: {absent}"
@@ -2129,8 +2031,8 @@ fn the_resolved_view_prints_the_maximum_depth_in_force() {
 #[test]
 fn session_role_rules_default_to_warn_and_take_block_per_row() {
     use crate::platform::mcp::policy::{RoleRow, RoleRules, RuleMode};
-    assert_eq!(ok(&host("")).session.role_rules, RoleRules::default());
-    let config = ok(&host(
+    assert_eq!(ok(&pod("")).session.role_rules, RoleRules::default());
+    let config = ok(&pod(
         "[session.role_rules]\nworker_stop = \"block\"\nagent_parent = \"warn\"\n",
     ));
     let rules = config.session.role_rules;
@@ -2145,14 +2047,14 @@ fn session_role_rules_default_to_warn_and_take_block_per_row() {
 fn session_start_gate_defaults_to_warn_until_m5_and_takes_its_limits() {
     use crate::platform::mcp::policy::RuleMode;
     use crate::sessions::start_gate::StartGate;
-    assert_eq!(ok(&host("")).session.start_gate, StartGate::default());
+    assert_eq!(ok(&pod("")).session.start_gate, StartGate::default());
     // Owner decision D7 (spec 2449): the default is `warn` until M5 of #2286 switches it to `block`.
     assert_eq!(StartGate::default().mode, RuleMode::Warn);
-    let warn = ok(&host("[session.start_gate]\nmode = \"warn\"\n"))
+    let warn = ok(&pod("[session.start_gate]\nmode = \"warn\"\n"))
         .session
         .start_gate;
     assert_eq!(warn.mode, RuleMode::Warn);
-    let gate = ok(&host(
+    let gate = ok(&pod(
         "[session.start_gate]\nmode = \"block\"\nreserve_mib = 1000\nper_unit_mib = 2000\nmin_available_mib = 300\nmax_load = 7.5\n",
     ))
     .session
@@ -2168,7 +2070,7 @@ fn session_start_gate_defaults_to_warn_until_m5_and_takes_its_limits() {
 /// #2814, FR-011: `[kanban]` holds the board's defaults; a bad value is named by its key.
 #[test]
 fn a_kanban_value_out_of_range_is_named_by_its_key() {
-    let text = host("[kanban]\nglobal_cap = 4\n[kanban.limits]\nplan = 1\n[kanban.rules]\nno_checks_green = true\n");
+    let text = pod("[kanban]\nglobal_cap = 4\n[kanban.limits]\nplan = 1\n[kanban.rules]\nno_checks_green = true\n");
     let defaults = ok(&text).kanban.expect("the table").resolve().unwrap();
     assert_eq!((defaults.global_cap, defaults.limits.plan), (4, 1));
     assert!(defaults.limits.no_checks_green);
@@ -2185,26 +2087,26 @@ fn a_kanban_value_out_of_range_is_named_by_its_key() {
             "kanban.rules.fast_path_label",
         ),
     ] {
-        let errors = parse(&host(table), "daemon.toml").unwrap_err();
+        let errors = parse(&pod(table), "daemon.toml").unwrap_err();
         let shown: Vec<String> = errors.iter().map(ToString::to_string).collect();
         assert!(
             shown.len() == 1 && shown[0].contains(&format!("`{key}` must be")),
             "{table}: {shown:?}"
         );
     }
-    assert!(parse(&host("[kanban.limits]\ntodo = 3\n"), "daemon.toml").is_err());
+    assert!(parse(&pod("[kanban.limits]\ntodo = 3\n"), "daemon.toml").is_err());
 }
 
 #[test]
 fn the_coordinator_table_sets_permission_lists_and_refuses_other_keys() {
-    let config = ok(&host("[coordinator]\nallow = [\"Bash(ls:*)\"]\nask = []\n"));
+    let config = ok(&pod("[coordinator]\nallow = [\"Bash(ls:*)\"]\nask = []\n"));
     assert_eq!(
         config.coordinator.allow,
         Some(vec!["Bash(ls:*)".to_owned()])
     );
     assert_eq!(config.coordinator.ask, Some(vec![]));
-    assert_eq!(ok(&host("")).coordinator, Coordinator::default());
-    assert!(diagnose(&host("[coordinator]\nbogus = 1\n"), ORIGIN)
+    assert_eq!(ok(&pod("")).coordinator, Coordinator::default());
+    assert!(diagnose(&pod("[coordinator]\nbogus = 1\n"), ORIGIN)
         .0
         .is_none());
 }

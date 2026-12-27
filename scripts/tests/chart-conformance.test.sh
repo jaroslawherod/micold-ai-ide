@@ -50,7 +50,8 @@ fail() { cases=$((cases + 1)); failures=$((failures + 1)); printf 'FAIL  %s\n' "
 render() {
   local name="$1"
   shift
-  helm template micold "$CHART" --namespace micold "$@" >"$work/$name.yaml" 2>"$work/$name.err"
+  # Without the hooks of `helm test` (#3015), which exist only while it runs: chart-policy.test.sh checks them.
+  helm template micold "$CHART" --namespace micold --skip-tests "$@" >"$work/$name.yaml" 2>"$work/$name.err"
 }
 
 # check <description> <file> <grep -E pattern>: the rendered file has a line matching.

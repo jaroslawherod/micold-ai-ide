@@ -53,6 +53,7 @@ fn a_session_create_without_a_kind_decodes_as_a_terminal_session() {
         permission_mode: Default::default(),
         first_prompt: None,
         model: Default::default(),
+        effort: Default::default(),
     };
     json_roundtrip(&msg);
     let old = without(
@@ -243,8 +244,7 @@ fn a_session_request_refused_round_trips_for_every_refused_request() {
     for request in [
         RefusedRequest::Input,
         RefusedRequest::Resize,
-        RefusedRequest::Scrollback,
-        RefusedRequest::Interrupt,
+        RefusedRequest::TerminalLog,
     ] {
         let msg = DaemonMsg::SessionRequestRefused {
             session: sid(),
@@ -260,7 +260,7 @@ fn a_session_request_refused_round_trips_for_every_refused_request() {
 mod prompt_input {
     use super::*;
     use bytes::BytesMut;
-    use micold_core::platform::protocol::codec::{ClientCodec, Frame, WireFormat};
+    use micold_core::platform::protocol::codec::{ClientCodec, Frame};
     use micold_core::platform::protocol::envelope::MAX_FRAME_LENGTH;
     use micold_core::platform::protocol::messages::{OperationResult, TurnPhase};
     use micold_core::sessions::structured::attachment::{
@@ -341,6 +341,30 @@ mod prompt_input {
         }
     }
 
+    /// #3001: an older orchestrator sends no `pictures`: it is read as "not checked".
+    #[test]
+    fn a_queue_edit_without_pictures_reads_as_none() {
+        let edit = ClientMsg::QueueEdit {
+            req: 1,
+            session: sid(),
+            entry: QueueEntryId(4),
+            text: "edited".into(),
+            keep: vec![0],
+            pictures: Some(1),
+        };
+        let mut frame = serde_json::to_value(&edit).expect("json");
+        let body = frame
+            .as_object_mut()
+            .and_then(|o| o.values_mut().next())
+            .and_then(|v| v.as_object_mut())
+            .expect("the variant's fields");
+        assert!(body.remove("pictures").is_some());
+        assert!(matches!(
+            serde_json::from_value(frame).expect("reads"),
+            ClientMsg::QueueEdit { pictures: None, .. }
+        ));
+    }
+
     #[test]
     fn the_interrupt_and_the_queue_edits_round_trip() {
         let entry = QueueEntryId(4);
@@ -355,6 +379,7 @@ mod prompt_input {
                 entry,
                 text: "edited".into(),
                 keep: vec![0, 2],
+                pictures: Some(3),
             },
             ClientMsg::QueueRemove {
                 req: 2,
@@ -400,7 +425,7 @@ mod prompt_input {
             images,
         };
         let mut frame = BytesMut::new();
-        ClientCodec::with_format(WireFormat::Postcard)
+        ClientCodec::new()
             .encode(Frame::Control(msg), &mut frame)
             .expect("encodes within the frame limit");
         assert!(frame.len() < MAX_FRAME_LENGTH, "{} bytes", frame.len());

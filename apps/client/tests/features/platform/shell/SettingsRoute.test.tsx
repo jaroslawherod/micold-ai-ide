@@ -53,7 +53,7 @@ describe("Settings route", () => {
     await settings();
     await act(async () => fireEvent.press(screen.getByTestId("settings-back")));
     expect(routerCalls.back).not.toHaveBeenCalled();
-    expect(routerCalls.replace).toHaveBeenLastCalledWith("/");
+    expect(routerCalls.replace).toHaveBeenLastCalledWith({ pathname: "/", params: {} });
   });
 
   it("replaces the address's section when one is picked, so Back still leaves Settings", async () => {

@@ -11,7 +11,6 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::platform::process::no_window;
-use crate::platform::protocol::messages::BranchContainment;
 
 /// All git side effects the feature needs. See `contracts/git-trait.md`.
 pub trait Git {
@@ -123,58 +122,6 @@ pub trait Git {
     /// global config, so the answer is the same wherever the daemon runs. The value has no
     /// trailing newline.
     fn config_local_get(&self, repo: &Path, key: &str) -> io::Result<Option<String>>;
-
-    /// The commit local branch `branch` points at
-    /// (`git rev-parse --verify --quiet refs/heads/<branch>^{commit}`), or `None` when the
-    /// repository has no such branch or git could not be asked (feature 040, FR-015).
-    ///
-    /// Read-only: local ref storage, no fetch, nothing written. `branch` is only ever looked up
-    /// under `refs/heads/`, never passed to git as a free argument.
-    fn branch_tip(&self, repo: &Path, branch: &str) -> Option<String>;
-
-    /// Whether commit `tip` is `head` or an ancestor of it
-    /// (`git merge-base --is-ancestor <tip> <head>`): `Some(true)` on exit 0, `Some(false)` on
-    /// exit 1, and `None` on anything else — a commit the repository does not hold, or git could
-    /// not be asked (feature 040, FR-015, FR-017).
-    ///
-    /// Read-only: the local object store, no fetch, nothing written. Both arguments must be
-    /// commit ids; the caller checks the one that arrives from outside.
-    fn is_ancestor(&self, repo: &Path, tip: &str, head: &str) -> Option<bool>;
-
-    /// `git merge-tree --write-tree -z --name-only <base_tip> <run_tip>` (feature 483, I2): the
-    /// merged tree, or the conflicted paths. Writes only unreachable objects. An `Err` carries
-    /// git's stderr (`runs::integrate::classify_stderr` reads it).
-    fn merge_tree_write_tree(
-        &self,
-        repo: &Path,
-        base_tip: &str,
-        run_tip: &str,
-    ) -> io::Result<MergeTree>;
-
-    /// `git commit-tree <tree> -p <base_tip> -p <run_tip> -m <message>` (I4): the merge commit's
-    /// id. No ref moves.
-    fn commit_tree_merge(
-        &self,
-        repo: &Path,
-        tree: &str,
-        base_tip: &str,
-        run_tip: &str,
-        message: &str,
-    ) -> io::Result<String>;
-
-    /// `git update-ref refs/heads/<branch> <new> <old>` (I5): moves the branch only while it still
-    /// points at `old`, so `Err` means it moved and nothing changed.
-    fn update_ref_cas(&self, repo: &Path, branch: &str, new: &str, old: &str) -> io::Result<()>;
-
-    /// `git -C <checkout> merge --no-edit --no-stat <branch>` (I5), where `<branch>` is a run's
-    /// branch. git refuses, changing nothing, when local changes are in the way; `Err` carries its
-    /// message.
-    fn merge_in_checkout(&self, checkout: &Path, branch: &str) -> io::Result<()>;
-
-    /// `git -C <checkout> merge --abort` when a merge is left in progress (`MERGE_HEAD` present);
-    /// nothing otherwise (I5). `merge_in_checkout` already undoes its own failed merge and refuses
-    /// one the user left in progress, so a caller has no need of this after it.
-    fn merge_abort(&self, checkout: &Path) -> io::Result<()>;
 
     /// The review base of the worktree at `dir`: the merge-base of `HEAD` and the default branch,
     /// or why there is none (feature 482, research R7). Read-only.
@@ -297,23 +244,6 @@ pub fn parse_remote_list(raw: &str) -> Vec<GitRemote> {
     remotes
 }
 
-/// Whether a branch holds commits beyond its merged pull request (feature 040, data-model §6).
-///
-/// `tip` is the branch's commit as the repository holds it now, `head` the pull request's last
-/// commit, and `ancestor` git's answer to "is `tip` an ancestor of `head`" (`None` when git could
-/// not say). Pure, so the rule is tested without a repository.
-pub fn containment(tip: Option<&str>, head: &str, ancestor: Option<bool>) -> BranchContainment {
-    let Some(tip) = tip else {
-        return BranchContainment::Unknown;
-    };
-    match ancestor {
-        _ if tip == head => BranchContainment::Contained,
-        Some(true) => BranchContainment::Contained,
-        Some(false) => BranchContainment::Beyond,
-        None => BranchContainment::Unknown,
-    }
-}
-
 /// Production [`Git`] backed by the user's `git` binary (research R7). Cross-platform via the
 /// git CLI (Constitution Principle VI); each method is a thin `std::process::Command`.
 #[derive(Debug, Clone, Default)]
@@ -362,17 +292,6 @@ impl GitCli {
         command
     }
 
-    /// Whether `checkout` has a merge left in progress (`MERGE_HEAD` present).
-    fn merge_in_progress(&self, checkout: &Path) -> io::Result<bool> {
-        Ok(local_only(no_window(&mut Command::new("git")))
-            .arg("-C")
-            .arg(checkout)
-            .args(["rev-parse", "-q", "--verify", "MERGE_HEAD"])
-            .output()?
-            .status
-            .success())
-    }
-
     /// Create a git-CLI boundary.
     pub fn new() -> Self {
         Self::default()
@@ -391,21 +310,6 @@ impl GitCli {
         }
         Ok(())
     }
-}
-
-/// What `git merge-tree --write-tree` found (feature 483, I2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MergeTree {
-    /// The merge is clean; its tree.
-    Clean {
-        /// The merged tree's id.
-        tree: String,
-    },
-    /// The merge conflicts in these files; nothing was written to the repository's refs or files.
-    Conflicts {
-        /// The conflicted files.
-        files: Vec<crate::review::RelPath>,
-    },
 }
 
 /// Keep a read-only question to local objects (040 FR-016): in a partial clone git 2.44 and later
@@ -650,141 +554,6 @@ impl Git for GitCli {
             // `--get` exits 1 when the key is not set.
             Some(1) => Ok(None),
             _ => Err(git_failed(&args, &output.stderr)),
-        }
-    }
-
-    fn branch_tip(&self, repo: &Path, branch: &str) -> Option<String> {
-        // A name carrying revision syntax (`~`, `^`, `@{`, `:`) would make git resolve another
-        // commit than the branch's tip: such a name has no tip here.
-        if !crate::workspaces::naming::is_valid_branch(branch) {
-            return None;
-        }
-        // `--verify --quiet` answers a missing ref with a bare non-zero exit; `^{commit}` makes
-        // the answer a commit id whatever the ref points at.
-        let rev = format!("refs/heads/{branch}^{{commit}}");
-        let output = local_only(no_window(&mut Command::new("git")))
-            .arg("-C")
-            .arg(repo)
-            .args(["rev-parse", "--verify", "--quiet", &rev])
-            .output()
-            .ok()?;
-        let tip = String::from_utf8_lossy(&output.stdout);
-        let tip = tip.trim();
-        (output.status.success() && !tip.is_empty()).then(|| tip.to_string())
-    }
-
-    fn is_ancestor(&self, repo: &Path, tip: &str, head: &str) -> Option<bool> {
-        let output = local_only(no_window(&mut Command::new("git")))
-            .arg("-C")
-            .arg(repo)
-            .args(["merge-base", "--is-ancestor", tip, head])
-            .output()
-            .ok()?;
-        match output.status.code() {
-            Some(0) => Some(true),
-            Some(1) => Some(false),
-            // 128 for a commit the repository does not hold; anything else is as little an answer.
-            _ => None,
-        }
-    }
-
-    fn merge_tree_write_tree(
-        &self,
-        repo: &Path,
-        base_tip: &str,
-        run_tip: &str,
-    ) -> io::Result<MergeTree> {
-        let output = local_only(no_window(&mut Command::new("git")))
-            .arg("-C")
-            .arg(repo)
-            .args(["merge-tree", "--write-tree", "-z", "--name-only"])
-            .args([base_tip, run_tip])
-            .output()?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        match output.status.code() {
-            Some(0) => Ok(MergeTree::Clean {
-                tree: stdout.split('\0').next().unwrap_or_default().to_owned(),
-            }),
-            Some(1) => Ok(MergeTree::Conflicts {
-                files: crate::coordination::runs::integrate::parse_merge_tree_conflicts(&stdout),
-            }),
-            _ => Err(io::Error::other(
-                String::from_utf8_lossy(&output.stderr).into_owned(),
-            )),
-        }
-    }
-
-    fn commit_tree_merge(
-        &self,
-        repo: &Path,
-        tree: &str,
-        base_tip: &str,
-        run_tip: &str,
-        message: &str,
-    ) -> io::Result<String> {
-        let out = run_git(
-            repo,
-            &[
-                "commit-tree",
-                tree,
-                "-p",
-                base_tip,
-                "-p",
-                run_tip,
-                "-m",
-                message,
-            ],
-        )?;
-        Ok(out.trim().to_owned())
-    }
-
-    fn update_ref_cas(&self, repo: &Path, branch: &str, new: &str, old: &str) -> io::Result<()> {
-        if !crate::workspaces::naming::is_valid_branch(branch) {
-            return Err(io::Error::other(format!("{branch} is not a branch name")));
-        }
-        run_git(
-            repo,
-            &["update-ref", &format!("refs/heads/{branch}"), new, old],
-        )
-        .map(drop)
-    }
-
-    fn merge_in_checkout(&self, checkout: &Path, branch: &str) -> io::Result<()> {
-        if !crate::workspaces::naming::is_valid_branch(branch) {
-            return Err(io::Error::other(format!("{branch} is not a branch name")));
-        }
-        // A merge the user left in progress is theirs: refuse it by name and leave it alone, so
-        // the abort below only ever undoes the merge this call started.
-        if self.merge_in_progress(checkout)? {
-            return Err(io::Error::other(
-                "a merge is already in progress in the checkout; finish or abort it first",
-            ));
-        }
-        // `refs/heads/` makes a same-named tag or a path unable to stand in for the branch.
-        let output = local_only(no_window(&mut Command::new("git")))
-            .arg("-C")
-            .arg(checkout)
-            .args(["merge", "--no-edit", "--no-stat"])
-            .arg(format!("refs/heads/{branch}"))
-            .output()?;
-        if output.status.success() {
-            return Ok(());
-        }
-        // git says why on stderr; on some refusals (a conflict) it uses stdout.
-        let mut message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        if message.is_empty() {
-            message = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        }
-        // A conflict leaves this merge in progress; undo it so a refusal changes nothing.
-        let _ = self.merge_abort(checkout);
-        Err(io::Error::other(message))
-    }
-
-    fn merge_abort(&self, checkout: &Path) -> io::Result<()> {
-        if self.merge_in_progress(checkout)? {
-            run_git(checkout, &["merge", "--abort"]).map(drop)
-        } else {
-            Ok(())
         }
     }
 
@@ -1065,10 +834,6 @@ struct FakeState {
     remotes: BTreeMap<PathBuf, Vec<(String, String)>>,
     /// repo -> (local config key, value), as scripted (#1723).
     local_config: BTreeMap<(PathBuf, String), String>,
-    /// repo -> local branch -> the commit it points at, as scripted (feature 040).
-    branch_tips: BTreeMap<PathBuf, BTreeMap<String, String>>,
-    /// repo -> (tip, head) -> whether `tip` is an ancestor of `head`, as scripted (feature 040).
-    ancestry: BTreeMap<PathBuf, BTreeMap<(String, String), bool>>,
     /// repo -> list of (worktree path, branch).
     worktrees: BTreeMap<PathBuf, Vec<(PathBuf, String)>>,
     /// Branches passed to `worktree_add_existing_branch`, in call order (feature 016 assertions).
@@ -1311,36 +1076,6 @@ impl FakeGit {
             .borrow_mut()
             .local_config
             .insert((repo.into(), key.to_string()), value.to_string());
-        self
-    }
-
-    /// Script [`Git::branch_tip`]: `branch` of `repo` points at `commit` (feature 040). A branch
-    /// not scripted has no tip.
-    pub fn with_branch_tip(self, repo: impl Into<PathBuf>, branch: &str, commit: &str) -> Self {
-        self.inner
-            .borrow_mut()
-            .branch_tips
-            .entry(repo.into())
-            .or_default()
-            .insert(branch.to_string(), commit.to_string());
-        self
-    }
-
-    /// Script [`Git::is_ancestor`] for one `(tip, head)` pair of `repo` (feature 040). A pair not
-    /// scripted is unknown, as a commit the repository does not hold is.
-    pub fn with_ancestry(
-        self,
-        repo: impl Into<PathBuf>,
-        tip: &str,
-        head: &str,
-        is_ancestor: bool,
-    ) -> Self {
-        self.inner
-            .borrow_mut()
-            .ancestry
-            .entry(repo.into())
-            .or_default()
-            .insert((tip.to_string(), head.to_string()), is_ancestor);
         self
     }
 
@@ -1612,68 +1347,6 @@ impl Git for FakeGit {
             .local_config
             .get(&(repo.to_path_buf(), key.to_string()))
             .cloned())
-    }
-
-    fn branch_tip(&self, repo: &Path, branch: &str) -> Option<String> {
-        self.inner
-            .borrow()
-            .branch_tips
-            .get(repo)
-            .and_then(|tips| tips.get(branch))
-            .cloned()
-    }
-
-    fn is_ancestor(&self, repo: &Path, tip: &str, head: &str) -> Option<bool> {
-        self.inner
-            .borrow()
-            .ancestry
-            .get(repo)
-            .and_then(|pairs| pairs.get(&(tip.to_string(), head.to_string())))
-            .copied()
-    }
-
-    fn merge_tree_write_tree(
-        &self,
-        _repo: &Path,
-        _base_tip: &str,
-        _run_tip: &str,
-    ) -> io::Result<MergeTree> {
-        Ok(MergeTree::Clean {
-            tree: "fake-tree".into(),
-        })
-    }
-
-    fn commit_tree_merge(
-        &self,
-        _repo: &Path,
-        _tree: &str,
-        base_tip: &str,
-        run_tip: &str,
-        _message: &str,
-    ) -> io::Result<String> {
-        Ok(format!("merge-{base_tip}-{run_tip}"))
-    }
-
-    fn update_ref_cas(&self, repo: &Path, branch: &str, new: &str, old: &str) -> io::Result<()> {
-        let mut inner = self.inner.borrow_mut();
-        let tip = inner
-            .branch_tips
-            .get_mut(repo)
-            .and_then(|tips| tips.get_mut(branch))
-            .ok_or_else(|| io::Error::other(format!("no branch {branch}")))?;
-        if tip != old {
-            return Err(io::Error::other(format!("{branch} is not at {old}")));
-        }
-        *tip = new.to_owned();
-        Ok(())
-    }
-
-    fn merge_in_checkout(&self, _checkout: &Path, _branch: &str) -> io::Result<()> {
-        Ok(())
-    }
-
-    fn merge_abort(&self, _checkout: &Path) -> io::Result<()> {
-        Ok(())
     }
 
     fn submodule_update_init_recursive(

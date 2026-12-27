@@ -123,6 +123,7 @@ fn create(req: u64, project: &Path, kind: SessionKind, mode: PermissionMode) -> 
         permission_mode: mode,
         first_prompt: None,
         model: Default::default(),
+        effort: Default::default(),
     }
 }
 
