@@ -1431,7 +1431,7 @@ fn the_same_failure_reported_again_does_not_reach_ci_and_a_new_run_does() {
 
 impl World {
     /// Plans `task` and brings it back with the failed checks of `head`; its unit and monitor.
-    pub(super) fn bounced(    fn bounced(&self, taskself, task: &str, head: &str) -> (String, String) {
+    pub(super) fn bounced(&self, task: &str, head: &str) -> (String, String) {
         let unit = self.planned(task);
         let monitor = self.report(task, 12);
         self.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
@@ -1440,7 +1440,7 @@ impl World {
     }
 
     /// The bodies of the events of `kind` to `reader`.
-    pub(super) fn bodies(    fn bodies(&self, kindself, kind: &str, reader: Option<&str>) -> Vec<Value> {
+    pub(super) fn bodies(&self, kind: &str, reader: Option<&str>) -> Vec<Value> {
         let all = self.messages.list("c1").unwrap();
         all.into_iter()
             .filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
@@ -1984,7 +1984,7 @@ impl World {
     }
 
     /// The runtime's one question to the user.
-    pub(super) fn bounce_question(    fn bounce_question(&self)self) -> (StoredMessage, MessageState) {
+    pub(super) fn bounce_question(&self) -> (StoredMessage, MessageState) {
         let all = self.messages.list("c1").unwrap();
         let mut asked = all
             .into_iter()
@@ -2158,7 +2158,7 @@ impl World {
         self.queue.change(reads, f).unwrap().0
     }
 
-    pub(super) fn stored(    fn stored(&self, taskself, task: &str) -> StoredTask {
+    pub(super) fn stored(&self, task: &str) -> StoredTask {
         self.queue.get(task).unwrap().unwrap()
     }
 }

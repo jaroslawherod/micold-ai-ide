@@ -1,6 +1,7 @@
 //! Failed checks and merge conflicts that reach the worker by themselves (#3072), on both dialects.
 
 use micold_core::coordination::pr_monitor::{CheckLink, Ci, Mergeable, PrDetails};
+use micold_core::fleet::store::UnitStore;
 use micold_orchestrator::coordination::board::{reported, wall_ms};
 use micold_orchestrator::coordination::board_store::Reads;
 use micold_orchestrator::coordination::messages::MessageEnv;

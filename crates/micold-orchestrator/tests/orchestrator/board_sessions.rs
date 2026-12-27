@@ -12,7 +12,7 @@ use micold_core::coordination::board::{
 };
 use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::message::{MessageKind, MessageStore, NewMessage, StatePatch};
-use micold_core::coordination::pr_monitor::{Mergeable, Ci, PrDetails, PrRead, PrState, Review};
+use micold_core::coordination::pr_monitor::{Ci, Mergeable, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord};
 use micold_core::fleet::facts::DaemonFacts;
@@ -1979,6 +1979,8 @@ fn a_conflict_during_a_hold_is_named_by_the_resume_alone() {
         let Registered::Monitor(m) = made.unwrap() else {
             panic!("watched elsewhere");
         };
+        // Later than its plan, which is no news of the hold.
+        w.now += 10;
         w.hold_and_stop(&task);
         w.now += 10;
         let read = PrRead::Read {

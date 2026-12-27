@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
 phase: implement
-next_step: "finish M1 (T007, T004, T008, T009; see handover). Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
+next_step: "finish M1 (T008, T009, then T004; see handover). Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
 prs: []
 milestones:
   - id: M1
@@ -173,21 +173,24 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M1 done: T001-T003, T005, T006 (core). `cargo test -p micold-core --lib coordination::` is green (352 passed).
-  Not run in part 4: the orchestrator tests of T002/T003 (`--test orchestrator pr_monitors`). No orchestrator code of T007-T009 or T004 is written.
-  Next: T007 and T004 tests first (red), then T008, T009. No other file needs a full read; the places are below.
+  M1 done: T001-T003, T005, T006 (core); `--test orchestrator pr_monitors` is green (10). T007: tests written and red for the right reason (9 in tests/orchestrator/auto_fix.rs, `a_conflict_during_a_hold_is_named_by_the_resume_alone` in board_sessions.rs).
+  Next: T008 and T009 together, until these are green: `cargo test -p micold-orchestrator --test orchestrator -- auto_fix a_conflict_during_a_hold`, then `board::`, `board_sessions::`. Then T004, then tasks/verify.md as the orchestrator says. No code of T008, T009 or T004 is written. The design below is decided; read only the places it names.
   T008, store (orch/coordination):
-  - queue_store.rs: `StoredTask.trouble: TroubleRecord`; add `trouble` to COLUMNS (line 32) and `json_of(row, "trouble")?` in decode. board_store.rs `store_task`: `trouble = $42`, `json_text(&t.trouble, t.trouble == TroubleRecord::default())`.
-  - `facts_in`: `trouble: t.trouble.clone()`. `Facts.resuming` = `t.hold_note` has `untold().is_some()`; set it in `step` just before `observe`, because `Loaded::resume` changes the note in the same transaction after the facts were read.
-  - `step`: after `observe` apply to the stored task: `evidence.forget(&seen.forget)`, `evidence.add(seen.tell_conflict)`, `trouble = seen.record`; keep `seen.trouble` by id beside `evidence` and call `t.trouble.moved(to, cause, trouble)` in `Loaded::moved`, also in its RejectedToTodo branch, which returns early. `write_back` compares `t != old`, so `advance` then counts a changed record by itself.
-  - `Loaded::report`: refuse for `StillConflicts` as for `StillFailed` (put the old `reported_at` back); its error must carry both failures and conflicts. GitHub may say unknown then: name a pull request whose head is still in `evidence.conflicts`, not only `PrReport.conflict`. Give `PrReport` the base.
+  - queue_store.rs: `StoredTask.trouble: TroubleRecord`; `trouble` in COLUMNS (line 28) and `json_of(row, "trouble")?` beside `evidence` (334). board_store.rs `store_task` (1464): `trouble = $42`, last bind `json_text(&t.trouble, t.trouble == TroubleRecord::default())`.
+  - `facts_in` (1077): `trouble: t.trouble.clone()`. In `step` (331), just before `observe`: `facts.resuming` = the stored task's `hold_note` has `untold().is_some()`.
+  - `step`, after `observe`: on the stored task `evidence.forget(&seen.forget)`, `evidence.add(seen.tell_conflict)`, `trouble = seen.record`; keep `(seen.evidence, seen.trouble)` by id for `moved` (384), which calls `t.trouble.moved(to, cause, trouble)` also in its RejectedToTodo branch (returns early). `write_back` compares the whole task, so a changed record counts by itself.
+  - New `Loaded::trouble_left(id) -> Trouble`: open ones of `pulls(id)` (PrFacts, decisions_store.rs:256) that are failing (`checks`, `checks_key`), or conflict, or are `conflict_unknown` with the head in `task.evidence.0[key].conflicts`. Use the task's evidence, not `facts`: those are stale after `step`.
+  - `Loaded::report` (275): refuse StillFailed and StillConflicts alike (put the old `reported_at` back), `Err(self.trouble_left(id))` instead of `Vec<Failure>`.
+  - `Advanced.conflicts: Vec<String>`: in `change_beside` (1287) push the task when `t.trouble.told` is Some and differs from `old.trouble.told`. `PrReport.base` from `details.base`.
   T009, messages (orch/coordination/board.rs):
-  - `tell` (line 234): the loop over StillFailed also takes StillConflicts (cause `conflict_not_resolved`, same `:still:<at>` key); a task in IMPLEMENT, not on hold, with a new `trouble.told` gets `returned:<task>:conflict:<n>`, cause `conflict`. `tell_again` (boot) tells `told` again.
-  - `returned_body` (357): for a move, prs/checks/conflict/base come from `trouble.returned`, for a told conflict from `told.trouble`, for the still causes from the reports. Add `prs[].base`; `next` has the method of contracts/agent-tools-and-events.md, both steps for both kinds. `rule`, `go_ahead`, `cleared` belong to later milestones.
-  - `tell_resumed` (413): `conflict_not_resolved` beside `checks_still_failed`; with GOES_ON and a conflict in `trouble.returned`, cause `conflict`. `still_failed` (1006) names conflicts too; new refusal `conflict_not_resolved`; `reported` (1114) maps it. Add its row beside `checks_still_failed` in crates/micold-core/src/platform/mcp/errors.rs:316 and in docs/user-guide/agent-tools.md.
-  T007: reuse `World`, `each`, `report`, `store_read`, `read_at`, `message` of tests/orchestrator/board.rs (`bodies`, `bounced`, `at_the_bounce_limit`, `order` are private there: make them pub(super)). The bounce-limit answer test is at line 1775, the boot test at 584.
-  T004: helpers are in tests/orchestrator/worker_pods.rs (`Stand`) and worker_pods/done.rs (`with_pull_request`, `worker_calls`). Reads go over HTTP to MICOLD_GITHUB_API_URL, read at each call, and `no_github()` sets it once for the whole test process to a closed port; there is no fake `gh` program. A loopback fake must keep other tests unanswered. MICOLD_PR_POLL_SECS sets the poll interval.
-  Running cargo: a hook refuses a foreground call with a timeout over 250 s; `timeout 235` in a call of 245 s keeps to it and a second run continues the build. No OOM in part 4.
+  - `returned_body(board, task, cause, &Trouble)`: `prs` = first each PR of the trouble (head, checks, conflict, base from it; review and behind from the report of the same pr), then the reports with a review, or behind with cause `behind`, that are not in it (checks [], conflict false, base of the report). Sources: `tell_move` gives `trouble.returned` (none and cause checks_failed/conflict, as before the upgrade: `trouble_left`); a told conflict gives `told.trouble`; the still causes give `trouble_left`.
+  - `next` from steps joined with ", and ": cause (note, review, behind, planned as today; plan_invalid returns alone), "fix what failed" for checks, "merge <base> into your branch (no rebase, no force push), resolve the conflict" for a conflict; then ", push, then call report_pr again", and the clause on checks without a name when checks failed. One helper gives the method, also to the refusal. `<base>`: `origin/<base>` or `its base branch`; for different bases name each with its pull request. `planned` and `goes_on` without trouble keep today's text.
+  - `tell` (234): the loop at 268 takes StillConflicts too, cause `conflict_not_resolved`, same `:still:<at>` key. For `done.conflicts`: new `tell_conflict`, key `returned:<task>:conflict:<n>`, cause `conflict`, not when on hold. A conflict told in this very run is left out of the still message (one message per trouble). `tell_again` (816 loop) tells `told` again for a task in IMPLEMENT whose judged is not Unread; the key keeps it single.
+  - `tell_resumed` (413): still = both causes. With GOES_ON and a conflict of `trouble.returned` that is still in `trouble_left` at the same head: cause `conflict` with those PRs, else `goes_on` with no trouble. `Told.report` as for StillFailed. At its end also call `tell_conflict`: a told one that a crash left untold before the hold.
+  - `still_failed` (1006) takes the Trouble: with checks `checks_still_failed` as today, plus the conflicts with the method; without, `conflict_not_resolved` naming `repo#12 at h1` and the method. `reported` (1114) maps it. Row beside `checks_still_failed` in crates/micold-core/src/platform/mcp/errors.rs:316 and docs/user-guide/agent-tools.md:810, and the text at :563-570.
+  - `rule`, `go_ahead`, `cleared` belong to later milestones.
+  T004: helpers are in tests/orchestrator/worker_pods.rs (`Stand`) and worker_pods/done.rs (`with_pull_request`, `worker_calls`). Reads go over HTTP to MICOLD_GITHUB_API_URL, read at each call, and `no_github()` (557) sets it once for the whole test process to a closed port; there is no fake `gh` program. A loopback fake must keep other tests unanswered. MICOLD_PR_POLL_SECS sets the poll interval.
+  Running cargo: the variables of the prompt, `timeout 220` in a call of 245 s. Third-party crates are built now; a change of the orchestrator tests builds and runs in under 220 s. No OOM in part 5.
 escalation: None.
 followups: []
 tokens:
