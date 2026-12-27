@@ -106,10 +106,10 @@ Each area PR: tests first (geometry or e2e and spec 019 assertions for the L1 st
 
 ### M5.6 settings (US4)
 
-- [ ] T056 [US4] Write failing tests: Settings sections fill the full width as a card grid on a wide window, fewer columns when narrow, no empty area beside a tall column (`e2e/settings-layout.spec.ts`, geometry spec).
-- [ ] T057 [US4] Restructure `apps/client/src/features/settings/`, `components/SettingsCard.tsx`, `SectionIndex.tsx` to the card grid on `AppCard`, `AppTextField`, `AppButton`.
-- [ ] T058 [US4] Restyle to theme A; prune suppressions; update the `e2e/settings-*.spec.ts` and spec 019 assertions, keeping behavior tests unchanged.
-- [ ] T059 [US4] Document in `docs/development/client.md`; user guide settings pages or `docs-not-needed`.
+- [X] T056 [US4] Write failing tests: Settings sections fill the full width as a card grid on a wide window, fewer columns when narrow, no empty area beside a tall column (`e2e/settings-layout.spec.ts`, geometry spec).
+- [X] T057 [US4] Restructure `apps/client/src/features/settings/`, `components/SettingsCard.tsx`, `SectionIndex.tsx` to the card grid on `AppCard`, `AppTextField`, `AppButton`.
+- [X] T058 [US4] Restyle to theme A; prune suppressions; update the `e2e/settings-*.spec.ts` and spec 019 assertions, keeping behavior tests unchanged.
+- [X] T059 [US4] Document in `docs/development/client.md`; user guide settings pages or `docs-not-needed`.
 
 ### M5.7 setup and onboarding (US5)
 

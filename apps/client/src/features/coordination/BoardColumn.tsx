@@ -41,7 +41,7 @@ export function BoardColumn({ title, label, count, limit, paused, onHold = 0, ma
       style={{ ...(wide ? { width: "100%" } : { width: WIDTH }), gap: spacing.sm, padding: spacing.sm, borderRadius: shape.medium, borderWidth: 1, borderColor: theme.colors.outlineVariant, alignSelf: "flex-start" }}
     >
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
-        <AppText role="bodyStrong" level={4}>
+        <AppText role="bodyStrong" accessibilityRole="header" level={4}>
           {title}
         </AppText>
         <AppText role="label" testID={`${testID}-count`}>

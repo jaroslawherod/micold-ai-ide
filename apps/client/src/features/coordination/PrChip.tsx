@@ -98,7 +98,7 @@ export function PrsList({ coordinator }: { coordinator: string }) {
   if (mine.length === 0) return null;
   return (
     <View testID="coordinator-prs" style={{ gap: spacing.xs }}>
-      <AppText role="bodyStrong" level={3}>
+      <AppText role="bodyStrong" accessibilityRole="header" level={3}>
         {t("pr.title")}
       </AppText>
       {mine.map((p) => (

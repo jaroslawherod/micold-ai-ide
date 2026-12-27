@@ -95,7 +95,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
   const counts = (c: BoardColumnView) => (c.limit === undefined ? t("board.count", { count: c.count }) : t("board.countOfLimit", { count: c.count, limit: c.limit }));
   return (
     <View testID={id} style={{ gap: spacing.sm }}>
-      <AppText role="bodyStrong" level={3}>
+      <AppText role="bodyStrong" accessibilityRole="header" level={3}>
         {name}
       </AppText>
       {board && !board.require_approval ? <Mark testID={`${id}-unapproved`} icon="shield-off-outline" text={t("board.mergesWithoutApproval")} /> : null}

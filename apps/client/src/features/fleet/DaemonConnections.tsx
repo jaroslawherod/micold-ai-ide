@@ -6,8 +6,8 @@
 // come in as a prop. The last-seen time is relative, the full time in its tooltip (2174 FR-017).
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import { Button, Text } from "react-native-paper";
 import { CLAUDE_STATE_CAPABILITY, type Daemon, type DaemonDetail } from "@micold/protocol";
+import { AppButton, AppPill, AppText } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SettingsCard } from "../../ui/SettingsCard";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -55,11 +55,11 @@ export function DaemonConnections({ daemons }: { daemons: readonly Daemon[] }) {
   return (
     <SettingsCard testID="settings-daemons" title={t("settings.daemons.connections")}>
       {loadFailure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.daemons.loadFailed", { reason: t(loadFailure) })}
-        </Text>
+        </AppText>
       ) : null}
-      {rows.length === 0 ? <Text variant="bodyMedium">{t("settings.daemons.none")}</Text> : null}
+      {rows.length === 0 ? <AppText>{t("settings.daemons.none")}</AppText> : null}
       {rows.map(({ daemon, detail }) => (
         <DaemonRow key={daemon.id} daemon={daemon} detail={detail} canRevoke={canRevoke} onRevoked={() => setRound((n) => n + 1)} />
       ))}
@@ -83,83 +83,65 @@ function DaemonRow({ daemon, detail, canRevoke, onRevoked }: { daemon: Daemon; d
   return (
     <View testID={`daemon-row-${daemon.id}`} style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-        <Text variant="bodyLarge">{daemon.name}</Text>
-        <Text variant="labelMedium" testID={`daemon-status-${daemon.id}`}>
-          {t(statusLabel(daemon.status))}
-        </Text>
-        <Button compact disabled={busy || !online} onPress={() => run(() => orchestrator.reconnectDaemon(daemon.id), () => undefined)} accessibilityLabel={t("settings.daemons.reconnect")}>
-          {t("settings.daemons.reconnect")}
-        </Button>
-        <Button compact disabled={busy || online} onPress={() => setConfirming(true)} accessibilityLabel={t("common.forget")}>
-          {t("common.forget")}
-        </Button>
+        <AppText role="bodyStrong">{daemon.name}</AppText>
+        <AppPill label={t(statusLabel(daemon.status))} tone={online ? "success" : daemon.status === "needs-update" ? "warning" : "neutral"} textTestID={`daemon-status-${daemon.id}`} />
+        <AppButton label={t("settings.daemons.reconnect")} disabled={busy || !online} onPress={() => run(() => orchestrator.reconnectDaemon(daemon.id), () => undefined)} />
+        <AppButton label={t("common.forget")} disabled={busy || online} onPress={() => setConfirming(true)} />
         {canRevoke && cert && cert.state !== "revoked" ? (
-          <Button compact disabled={busy} onPress={() => setRevoking(true)} accessibilityLabel={t("settings.daemons.revoke", { name: daemon.name })}>
-            {t("common.revoke")}
-          </Button>
+          <AppButton label={t("common.revoke")} disabled={busy} onPress={() => setRevoking(true)} accessibilityLabel={t("settings.daemons.revoke", { name: daemon.name })} />
         ) : null}
       </View>
       {cert ? (
-        <Text variant="bodySmall" testID={`daemon-cert-${daemon.id}`}>
+        <AppText role="caption" tone="muted" testID={`daemon-cert-${daemon.id}`}>
           {certLine(t, cert, now, formatDateTime)}
-        </Text>
+        </AppText>
       ) : null}
       {detail ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, flexWrap: "wrap" }}>
-          <Text variant="bodySmall">{t("settings.daemons.details", { kind: detail.kind === "kubernetes" ? detail.kind : t("settings.daemons.unsupportedKind", { kind: detail.kind }), version: detail.protocolVersion })} ·</Text>
+          <AppText role="caption" tone="muted">{t("settings.daemons.details", { kind: detail.kind === "kubernetes" ? detail.kind : t("settings.daemons.unsupportedKind", { kind: detail.kind }), version: detail.protocolVersion })} ·</AppText>
           {detail.lastSeen ? (
             <>
-              <Text variant="bodySmall">{t("settings.daemons.lastSeen")}</Text>
+              <AppText role="caption" tone="muted">{t("settings.daemons.lastSeen")}</AppText>
               <RelativeTime at={detail.lastSeen * 1000} testID={`daemon-last-seen-${daemon.id}`} />
             </>
           ) : (
-            <Text variant="bodySmall">{t("settings.daemons.neverSeen")}</Text>
+            <AppText role="caption" tone="muted">{t("settings.daemons.neverSeen")}</AppText>
           )}
         </View>
       ) : null}
       {detail ? <ClaudeStateLine daemon={daemon.id} name={daemon.name} report={detail.claudeState} online={online} canCheck={detail.capabilities.includes(CLAUDE_STATE_CAPABILITY)} /> : null}
       {detail?.envNotice?.length && !noticeSeen ? (
         <View style={{ gap: spacing.xs }}>
-          <Text testID={`daemon-env-notice-${daemon.id}`} accessibilityRole="alert" variant="bodySmall">
+          <AppText role="caption" testID={`daemon-env-notice-${daemon.id}`} accessibilityRole="alert">
             {t("settings.daemons.envNotice", { names: detail.envNotice.join(", ") })}
-          </Text>
+          </AppText>
           <View style={{ flexDirection: "row" }}>
-            <Button compact disabled={busy} onPress={() => run(() => orchestrator.dismissEnvNotice(daemon.id), () => setNoticeSeen(true))} accessibilityLabel={t("settings.daemons.envNoticeDismiss", { name: daemon.name })}>
-              {t("settings.daemons.envNoticeDismiss", { name: daemon.name })}
-            </Button>
+            <AppButton label={t("settings.daemons.envNoticeDismiss", { name: daemon.name })} disabled={busy} onPress={() => run(() => orchestrator.dismissEnvNotice(daemon.id), () => setNoticeSeen(true))} />
           </View>
         </View>
       ) : null}
       {confirming ? (
         <View testID={`daemon-forget-confirm-${daemon.id}`} style={{ gap: spacing.xs }}>
-          <Text variant="bodyMedium">{t("settings.daemons.forgetBody", { name: daemon.name })}</Text>
+          <AppText>{t("settings.daemons.forgetBody", { name: daemon.name })}</AppText>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <Button compact disabled={busy} onPress={() => run(() => orchestrator.forgetDaemon(daemon.id), () => setConfirming(false))} accessibilityLabel={t("settings.daemons.forgetAction")}>
-              {t("settings.daemons.forgetAction")}
-            </Button>
-            <Button compact disabled={busy} onPress={() => setConfirming(false)} accessibilityLabel={t("common.cancel")}>
-              {t("common.cancel")}
-            </Button>
+            <AppButton label={t("common.cancel")} disabled={busy} onPress={() => setConfirming(false)} />
+            <AppButton label={t("settings.daemons.forgetAction")} emphasis="destructive" disabled={busy} onPress={() => run(() => orchestrator.forgetDaemon(daemon.id), () => setConfirming(false))} />
           </View>
         </View>
       ) : null}
       {revoking ? (
         <View testID={`daemon-revoke-confirm-${daemon.id}`} style={{ gap: spacing.xs }}>
-          <Text variant="bodyMedium">{t("settings.daemons.revokeBody", { name: daemon.name })}</Text>
+          <AppText>{t("settings.daemons.revokeBody", { name: daemon.name })}</AppText>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <Button compact disabled={busy} onPress={() => run(() => orchestrator.revokeDaemon(daemon.id, REVOKE_REASON), () => (setRevoking(false), onRevoked()))} accessibilityLabel={t("settings.daemons.revokeConfirm")}>
-              {t("settings.daemons.revokeConfirm")}
-            </Button>
-            <Button compact disabled={busy} onPress={() => setRevoking(false)} accessibilityLabel={t("common.cancel")}>
-              {t("common.cancel")}
-            </Button>
+            <AppButton label={t("common.cancel")} disabled={busy} onPress={() => setRevoking(false)} />
+            <AppButton label={t("settings.daemons.revokeConfirm")} emphasis="destructive" disabled={busy} onPress={() => run(() => orchestrator.revokeDaemon(daemon.id, REVOKE_REASON), () => (setRevoking(false), onRevoked()))} />
           </View>
         </View>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
     </View>
   );

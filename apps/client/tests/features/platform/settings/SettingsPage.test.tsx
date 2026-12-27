@@ -8,7 +8,7 @@ import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId } from "@micold/protocol";
-import { SETTINGS_SECTIONS, SettingsPage, currentSection, sectionOf, topsOf, type SettingsSectionId } from "../../../../src/features/platform/settings/SettingsPage";
+import { SETTINGS_SECTIONS, SettingsPage, currentSection, rowsOf, sectionOf, topsOf, type SettingsSectionId } from "../../../../src/features/platform/settings/SettingsPage";
 import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { preferences } from "../../../../src/platform/preferences";
@@ -83,14 +83,35 @@ describe("Settings page", () => {
     expect(currentSection(tops, 9999)).toBe("daemons");
   });
 
+  it("keeps the marked one of two cards that share a row, and marks the row's first otherwise", () => {
+    const tops = { account: 20, appearance: 20, projects: 300 };
+    expect(currentSection(tops, 0)).toBe("account");
+    expect(currentSection(tops, 0, false, "appearance")).toBe("appearance");
+    expect(currentSection(tops, 290, false, "appearance")).toBe("projects");
+    expect(currentSection(tops, 0, false, "projects")).toBe("account");
+  });
+
+  it("puts two short neighbours in one row of a wide window, and any other section in its own", () => {
+    expect(rowsOf(SETTINGS_SECTIONS, true)).toEqual([["account", "appearance"], ["projects"], ["coordinators"], ["daemons"], ["integrations"], ["tokens"], ["users"]]);
+    expect(rowsOf(SETTINGS_SECTIONS, false)).toEqual(SETTINGS_SECTIONS.map((id) => [id]));
+  });
+
   it("marks the last section when the column is scrolled to its end", () => {
     expect(currentSection({ account: 0, appearance: 300, tokens: 3300 }, 3000, true)).toBe("tokens");
   });
 
   it("works out each card's top from the heights of the cards above it", () => {
-    expect(topsOf({ account: 100, appearance: 200, projects: 50 }, 16, 24)).toEqual({ account: 16, appearance: 140, projects: 364 });
+    const stacked = [["account"], ["appearance"], ["projects"]] as const;
+    expect(topsOf({ account: 100, appearance: 200, projects: 50 }, stacked, 16, 24)).toEqual({ account: 16, appearance: 140, projects: 364 });
     // A card not laid out yet leaves the ones after it unknown.
-    expect(topsOf({ account: 100, projects: 50 }, 16, 24)).toEqual({ account: 16 });
+    expect(topsOf({ account: 100, projects: 50 }, stacked, 16, 24)).toEqual({ account: 16 });
+  });
+
+  it("gives the cards of one row the same top, and the next row the tallest one's end", () => {
+    const rows = [["account", "appearance"], ["projects"], ["daemons"]] as const;
+    expect(topsOf({ account: 100, appearance: 200, projects: 50, daemons: 10 }, rows, 16, 24)).toEqual({ account: 16, appearance: 16, projects: 240, daemons: 314 });
+    // A row with a card not laid out yet has no top, and neither have the rows after it.
+    expect(topsOf({ account: 100, projects: 50 }, rows, 16, 24)).toEqual({});
   });
 
   it("goes back with its back control", async () => {

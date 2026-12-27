@@ -104,6 +104,14 @@ taller than the window goes in an `AppDialogScroll`. `ConfirmDialog` asks for a 
 removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a value), never Paper's `Menu`;
 `tests/lint/kitOnly.test.ts` keeps Paper's `Dialog`, `Menu` and `Searchbar` inside the kit.
 
+### Settings
+
+`features/platform/settings/SettingsPage.tsx` draws the section index as tabs (`SectionIndex`) over one scrolling grid.
+A section is a card (`SettingsCard level="section"`); a group is a block under a divider, never a second card. The
+sections in `SHORT` share a row two at a time (`rowsOf`), and `topsOf` / `currentSection` follow rows, not cards.
+A full-width card puts its groups in `SettingsColumns` (CSS columns: the groups stay siblings, so a resize keeps
+unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the grid.
+
 ### Shell chrome
 
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then

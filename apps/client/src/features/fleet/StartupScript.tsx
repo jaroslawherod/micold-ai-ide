@@ -4,8 +4,8 @@
 // change applies. A container or pod daemon, or one with no configuration file, stays read only.
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { Button, Text } from "react-native-paper";
 import type { DaemonId, DaemonStartup, DaemonStartupScript, StartupReason, StartupRun } from "@micold/protocol";
+import { AppButton, AppText } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -92,59 +92,55 @@ export function StartupScript({ daemon }: { daemon: DaemonId }) {
   const reason = last?.reason ? t(REASONS[last.reason.kind], { detail: last.reason.detail ?? "" }) : null;
   return (
     <View testID={`settings-startup-${daemon}`} style={{ gap: spacing.xs }}>
-      <Text variant="titleSmall">{t("settings.startup.title")}</Text>
-      <Text variant="bodySmall">{t("settings.startup.hint")}</Text>
+      <AppText role="bodyStrong">{t("settings.startup.title")}</AppText>
+      <AppText role="caption" tone="muted">{t("settings.startup.hint")}</AppText>
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.startup.loadFailed", { reason: t(failure) })}
-        </Text>
+        </AppText>
       ) : null}
-      {startup && !startup.configured ? <Text variant="bodyMedium">{t("settings.startup.none")}</Text> : null}
+      {startup && !startup.configured ? <AppText>{t("settings.startup.none")}</AppText> : null}
       {startup?.policy ? (
-        <Text variant="bodySmall" selectable testID={`startup-policy-${daemon}`}>
+        <AppText role="caption" tone="muted" selectable testID={`startup-policy-${daemon}`}>
           {startup.policy}
-        </Text>
+        </AppText>
       ) : null}
-      {startup?.configured && !last ? <Text variant="bodyMedium">{t("settings.startup.neverRan")}</Text> : null}
+      {startup?.configured && !last ? <AppText>{t("settings.startup.neverRan")}</AppText> : null}
       {last ? (
-        <Text variant="bodyMedium" testID={`startup-last-${daemon}`}>
+        <AppText testID={`startup-last-${daemon}`}>
           {t("settings.startup.last", { outcome: t(OUTCOMES[last.outcome]), reason: reason ? ` (${reason})` : "", time: new Date(last.finishedAt * 1000).toLocaleString() })}
-        </Text>
+        </AppText>
       ) : null}
       {last && last.output.length > 0 ? (
-        <View style={{ gap: 2 }}>
-          <Text variant="labelSmall">{t("settings.startup.output")}</Text>
-          <Text variant="bodySmall" selectable testID={`startup-output-${daemon}`} style={{ fontFamily: "monospace" }}>
+        <View style={{ gap: spacing.xs }}>
+          <AppText role="caption" tone="muted">{t("settings.startup.output")}</AppText>
+          <AppText role="code" selectable testID={`startup-output-${daemon}`}>
             {last.output.join("\n")}
-          </Text>
+          </AppText>
         </View>
       ) : null}
       {startup?.restartNeeded ? (
-        <Text variant="bodySmall" testID={`startup-restart-${daemon}`}>
+        <AppText role="caption" tone="muted" testID={`startup-restart-${daemon}`}>
           {t("settings.startup.restartNeeded")}
-        </Text>
+        </AppText>
       ) : null}
       {editable === false ? (
-        <Text variant="bodySmall" testID={`startup-read-only-${daemon}`}>
+        <AppText role="caption" tone="muted" testID={`startup-read-only-${daemon}`}>
           {t("settings.startup.notEditable")}
-        </Text>
+        </AppText>
       ) : null}
       {opening.failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t("settings.startup.loadFailed", { reason: t(opening.failure) })}
-        </Text>
+        </AppText>
       ) : null}
       {editing ? (
         <StartupScriptForm daemon={daemon} initial={editing.script} onDone={saved} onCancel={() => setEditing(null)} />
       ) : (
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing.xs }}>
-          <Button compact onPress={refresh} accessibilityLabel={t("settings.startup.refresh")}>
-            {t("settings.startup.refresh")}
-          </Button>
+          <AppButton label={t("settings.startup.refresh")} onPress={refresh} />
           {editable === true ? (
-            <Button compact disabled={opening.busy} onPress={edit} accessibilityLabel={t("settings.startup.edit")}>
-              {t("settings.startup.edit")}
-            </Button>
+            <AppButton label={t("settings.startup.edit")} disabled={opening.busy} onPress={edit} />
           ) : null}
         </View>
       )}

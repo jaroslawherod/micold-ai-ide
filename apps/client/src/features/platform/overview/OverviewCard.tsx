@@ -53,7 +53,7 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
       accessibilityLabel={t("overview.card", { project: project.name, name: locationTitle(location, t), sessions: row.sessions.length })}
       style={{ width, opacity: stale ? 0.6 : 1 }}
     >
-      <AppCard grow gap="xs">
+      <AppCard fill gap="xs">
         <Pressable
           testID="overview-card-open"
           accessibilityRole="button"
