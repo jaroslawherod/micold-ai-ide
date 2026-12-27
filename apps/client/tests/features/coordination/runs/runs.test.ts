@@ -44,6 +44,12 @@ describe("worktreeRuns", () => {
     expect(e.notRunning.map((x) => x.session.id)).toEqual(["s1", "s0", "s2"]);
   });
 
+  it("does not rank a finished worker as needing the user (3075)", () => {
+    const child = { unit: "u", session: "s0", coordinator: "c", project: "p", workspace: [], state: "done" as const, last_activity: 0, prs: [], ready_to_close: false };
+    const r = worktreeRuns({ ...snap([{ state: "waiting" }, { state: "waiting" }]), children: [child] }, loc);
+    expect(r.running.map((x) => x.session.id)).toEqual(["s1", "s0"]);
+  });
+
   it("puts every session in exactly one group for every state and reachability (SC-004)", () => {
     for (const state of STATES)
       for (const reachable of [true, false, undefined])

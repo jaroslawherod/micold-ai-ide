@@ -1,0 +1,97 @@
+flow: bugfix
+issue: 3075
+slug: worker-needs-you
+input: "Bugfix 3075: Stopped and coordinator-run workers all show as needing the user"
+labels:
+  - "bug"
+  - "flow:bugfix"
+  - "area:ui"
+  - "in-progress"
+effort: default
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-y0q1pn
+started: 2026-12-27
+phase: bugfix
+next_step: Orchestrator runs review A from /tmp/scratch-3075/review-a-prompt.txt; then push and PR
+prs: []
+milestones:
+  - id: M1
+    tasks: T134-T136
+    tier: light
+    deliverable: One needs-you rule for workers and stopped sessions, with jest, e2e and user guide
+    state: running
+tasks:
+  - id: bugfix
+    unit: Bugfix 3075
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: spec files only
+  - id: M1
+    unit: Milestone M1 3075
+    model: sonnet
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: jest, typecheck, lint, chromium e2e
+        status: run
+        result: "green: jest 3192 passed; typecheck and lint clean; e2e needs-you-workers, overview, sidebar, desk, coordinator-workers, runs 69 passed; new spec failed before the fix"
+      - gate: check-doc-set-complete, check-criteria-observables
+        status: run
+        result: passed
+      - gate: scoped-gate (Rust)
+        status: excluded
+        reason: no Rust or script change
+decisions:
+  - id: D1
+    phase: bugfix
+    question: Fix in the daemon or the client
+    answer: Client only, one shared rule; the daemon flag and wire format stay
+    by: agent-resolved
+    evidence: "bugs/BUG-3075.md#decision"
+  - id: D2
+    phase: bugfix
+    question: Count a worker with an unreachable pod
+    answer: No; triage leaves offline daemons out, so it stays in the offline note and on the coordinator desk
+    by: agent-resolved
+    evidence: "patch review F1"
+  - id: D3
+    phase: bugfix
+    question: Two notifications for an escalated question
+    answer: toNotify leaves out a worker whose pending question is one the question notification announces
+    by: agent-resolved
+    evidence: "patch review F2"
+  - id: D4
+    phase: bugfix
+    question: State label of a finished worker (A1)
+    answer: Shown as idle through shownState; wire state and user sessions unchanged
+    by: agent-resolved
+    evidence: "orchestrator decision"
+reviews:
+  - review: Bug patch
+    round: 1
+    scope: BUG-3075
+    head: 0150fede8f94ac6bcc11ff2498d73d5ce941fafb
+    snapshot: "523c567f2cc21c973135b67501ffb3dd790eec85:0150fede8f94ac6bcc11ff2498d73d5ce941fafb"
+    verdict: "CHANGES (F1 F2 MAJOR, F3 MINOR; all fixed in spec, data-model, tasks and BUG record)"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "9e8d99193132117579ee1cd20e26108086068440:f93302854afbc6d931c5410dd418977abd2fe6d7"
+    head: f93302854afbc6d931c5410dd418977abd2fe6d7
+    verdict: "CHANGES (F1 F2 MAJOR, F3-F5 MINOR; all fixed)"
+  - review: Review A
+    round: 2
+    scope: M1
+    head: d103d2e35493f356e46d0f3628da2c54cd55625c
+    verdict: CLEAN
+declined: []
+handover: None.
+escalation: None.
+followups: []
