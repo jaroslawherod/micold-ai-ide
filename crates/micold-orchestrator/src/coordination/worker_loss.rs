@@ -377,6 +377,29 @@ pub(crate) async fn refuse_on_hold(
     .await
 }
 
+/// `request` refused when it stops the session of a coordinator (#3001 FR-005): its supervisor would
+/// start another one in its place, without the conversation and the waiting messages.
+pub(crate) async fn refuse_on_coordinator(
+    tokens: Option<Arc<TokenService>>,
+    request: &RequestBody,
+) -> Result<(), ApiError> {
+    let (RequestBody::StopSession { session, .. }, Some(tokens)) = (request, tokens) else {
+        return Ok(());
+    };
+    let session = session.clone();
+    blocking(move || {
+        let live = tokens.coordinator_runtime.live().map_err(internal)?;
+        if live.iter().all(|r| r.session.as_ref() != Some(&session)) {
+            return Ok(());
+        }
+        Err(ApiError::refused(
+            "coordinator_session",
+            "a coordinator's session is not stopped on its own: another one would take its place",
+        ))
+    })
+    .await
+}
+
 /// `request` refused when it changes a daemon that was made for one worker (FR-028): what a user
 /// put there would go with the pod, and the pod's end is decided by its work.
 pub(crate) async fn refuse_on_worker(

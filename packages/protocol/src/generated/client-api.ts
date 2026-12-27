@@ -423,6 +423,115 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      /**
+       * The turn, from the session's input.
+       */
+      turn: number;
+      type: "stop_turn";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "stop_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The indexes of the pictures that stay.
+       */
+      keep: number[];
+      /**
+       * How many pictures it had when the edit began.
+       */
+      pictures: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      /**
+       * Its new text.
+       */
+      text: string;
+      type: "edit_queued";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "remove_queued";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "take_queued";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "release_queue";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The prompt's id, from `permission_requested`.
+       */
+      prompt: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "read_permission_input";
+    }
+  | {
+      /**
        * The answer.
        */
       choice: PermissionChoice;
@@ -2126,6 +2235,11 @@ export type ServerMessage1 =
        */
       entries: ContentEntry[];
       /**
+       * Its turn, hold and waiting messages (#3001); absent when the daemon holds none, which
+       * is an agent that is not running and nothing that waits.
+       */
+      input?: SessionInputView | null;
+      /**
        * The models the agent reported it accepts, when it has (#1737 FR-002); absent means
        * the client offers its fixed shortcuts.
        */
@@ -2148,8 +2262,34 @@ export type ServerMessage1 =
        * The session.
        */
       session: string;
+      /**
+       * This open's number, as its `session_input` pushes carry it: a client drops one of an
+       * earlier open (#3001 R2). `0`, from an orchestrator that sends none, is left out.
+       */
+      stream?: number;
       type: "transcript_opened";
     }
+  | {
+      /**
+       * The state.
+       */
+      input: SessionInputView;
+      /**
+       * The session.
+       */
+      session: string;
+      /**
+       * The `stream` of the open whose relay sent it.
+       */
+      stream: number;
+      type: "session_input";
+    }
+  | (TakenMessage & {
+      type: "queued_taken";
+    })
+  | (WholeInput & {
+      type: "permission_input";
+    })
   | {
       /**
        * The entries, oldest first.
@@ -3228,6 +3368,31 @@ export type CommandKindName = "skill" | "custom" | "built_in" | "app";
  * Why a command needs the terminal, by identity: the client words it (FR-003).
  */
 export type TerminalReason = "config" | "mcp" | "agents" | "login" | "logout" | "cli";
+/**
+ * Where a session's turn stands.
+ */
+export type TurnView =
+  | {
+      phase: "not_running";
+    }
+  | {
+      phase: "idle";
+    }
+  | {
+      phase: "busy";
+      /**
+       * Whether a stop was asked for it.
+       */
+      stop: StopView;
+      /**
+       * The turn, as `stop_turn` names it.
+       */
+      turn: number;
+    };
+/**
+ * Where a stop of a turn stands.
+ */
+export type StopView = "none" | "asked" | "overdue";
 /**
  * What a [`PermissionPrompt`] asks.
  */
@@ -4509,6 +4674,11 @@ export interface ContentEntry {
    */
   cli_exited?: boolean;
   /**
+   * The turn ended because it was stopped (#3001 FR-004): `text` is empty, the client says so
+   * in its user's language. Only with `turn_end`.
+   */
+  interrupted?: boolean;
+  /**
    * A tool result the agent marked as an error, such as a refused call: the client ends the
    * call's subagent run as failed (#2232 FR-002).
    */
@@ -5499,6 +5669,53 @@ export interface SessionCommand {
   terminal_only?: TerminalReason | null;
 }
 /**
+ * What a structured session's windows show of its input.
+ */
+export interface SessionInputView {
+  /**
+   * The daemon holds the queue: none of it is sent until it is released.
+   */
+  hold: boolean;
+  /**
+   * The messages that wait, in delivery order.
+   */
+  queue: QueuedView[];
+  /**
+   * The turn in progress, if any.
+   */
+  turn: TurnView;
+}
+/**
+ * One message that waits.
+ */
+export interface QueuedView {
+  /**
+   * The entry, as the queue requests name it.
+   */
+  id: number;
+  /**
+   * Its pictures, in order, without their bytes.
+   */
+  pictures: QueuedPicture[];
+  /**
+   * Its whole text.
+   */
+  text: string;
+}
+/**
+ * A picture of a message that waits.
+ */
+export interface QueuedPicture {
+  /**
+   * Its file name.
+   */
+  name: string;
+  /**
+   * Its size in bytes.
+   */
+  size: number;
+}
+/**
  * One model the agent reported it accepts. No effort support: the effort chip has its own.
  */
 export interface ReportedModelRow {
@@ -5581,6 +5798,28 @@ export interface PromptOption {
    * The label, sent back as the answer.
    */
   label: string;
+}
+/**
+ * A waiting message taken back into the prompt: its text and pictures, no longer in the queue.
+ */
+export interface TakenMessage {
+  /**
+   * Its pictures, in order, as `send_prompt` takes them.
+   */
+  images: PromptImage[];
+  /**
+   * Its whole text.
+   */
+  text: string;
+}
+/**
+ * The whole input of a permission request that waits, its JSON as text.
+ */
+export interface WholeInput {
+  /**
+   * The input.
+   */
+  text: string;
 }
 /**
  * One branch a worktree can be created on (#2061 M4a).

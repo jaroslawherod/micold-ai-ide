@@ -7,7 +7,7 @@
 // and the composer sits below it, so it stays at the bottom of the session pane (2174 FR-027); the
 // view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
 import React, { useEffect, useRef, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { ActivityIndicator, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId, type SessionState } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
@@ -18,6 +18,7 @@ import { AppIcon } from "../../../ui/AppIcon";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import type { AppTheme } from "../../../theme/buildTheme";
+import { isWide, TURN_OVERDUE_HEIGHT, TURN_STRIP_HEIGHT } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AvatarMark } from "./AvatarMark";
 import { ToolCard } from "./ToolCard";
@@ -25,9 +26,12 @@ import { streamRefusalMessage } from "../../../platform/api/errors";
 import { Composer } from "./Composer";
 import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
+import { QueueCard } from "./QueueCard";
 import { formatModelId } from "./modelName";
 import { Markdown } from "./markdown";
+import { nextOpen } from "./opens";
 import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
+import { TurnStrip } from "./TurnStrip";
 import { groupByRole, withoutEchoedResult } from "./groups";
 import { spawnTree, type SpawnRun } from "./spawnTree";
 import { AskCard } from "./AskCard";
@@ -75,6 +79,7 @@ function Marker({ children, testID }: { children: string; testID?: string }) {
 /** A text entry, a status line, or a muted note (thinking, a raw line collapsed behind a toggle). */
 function Entry({ entry }: { entry: ContentEntry }) {
   const t = useT();
+  const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   const note = noteLabel(entry.kind);
   const truncated = entry.truncated ? (
@@ -88,6 +93,15 @@ function Entry({ entry }: { entry: ContentEntry }) {
     return (
       <View testID="transcript-entry" accessible>
         <Marker testID={entry.kind === "model_changed" ? "transcript-model-changed" : "transcript-model-refused"}>{line}</Marker>
+      </View>
+    );
+  }
+  // #3001: a turn the user stopped is neither finished nor failed; how its agent ended adds nothing.
+  if (entry.interrupted) {
+    return (
+      <View testID="transcript-entry" accessible style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+        <AppIcon name="stop-circle-outline" size={ICON_SIZE} color={colors.onSurfaceVariant} />
+        <Marker testID="transcript-interrupted">{t("transcript.interrupted")}</Marker>
       </View>
     );
   }
@@ -275,8 +289,12 @@ export interface TranscriptViewProps {
   sessionState?: SessionState;
   /** The session title, shown in the run header. */
   title?: string;
+  /** It is a coordinator's own session (#3001). */
+  coordinator?: boolean;
   /** Little height is left for it: its least height is smaller, so that the composer stays in view. */
   tight?: boolean;
+  /** How much taller the view wants to be, in px, while `tight`: for the turn and the waiting messages (#3001). */
+  onWantsHeight?: (height: number) => void;
 }
 
 const NO_AGENTS: readonly AgentRow[] = [];
@@ -289,11 +307,19 @@ export const ENTRY_PAGE = 200;
  * phone's desk, #2989), where it gives up more so that the composer stays in view. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 const TRANSCRIPT_MIN_HEIGHT_TIGHT = 40;
+/** Below this height a `tight` view leaves out its header, so that the prompt stays in reach (#3001). */
+const HEADER_MIN_VIEW_HEIGHT = 300;
 
-export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, coordinator = false, tight = false, onWantsHeight }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
+  const [opened, setOpened] = useState(0);
+  const composer = useRef<{ focus(): void } | null>(null);
+  const focusComposer = () => composer.current?.focus();
+  const reopen = useRef(() => {});
+  const [height, setHeight] = useState<number | null>(null);
+  const [queueWants, setQueueWants] = useState(0);
   const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
   const [showRaw, setShowRaw] = useState(false);
   // How many pages of older entries are open, and the seq of the first main-flow entry drawn: the
@@ -319,6 +345,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         if (handle !== h) return;
         const step = onTranscriptEvent(current, event);
         apply(step.state);
+        if (event.type === "opened") setOpened(nextOpen());
         if (step.reopen) open();
       });
     };
@@ -326,12 +353,15 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
     // The raw toggle renumbers the entries: the window is found again from the newest, as wide as it was.
     anchor.current = null;
     open();
+    reopen.current = () => {
+      apply(reopenTranscript(current));
+      open();
+    };
     const offConnection = orchestrator.connection.subscribe((c) => {
       setConnected(c.kind === "connected");
       // Back from a drop: open again, also after a refusal that a new connection may clear.
       if (c.kind !== "connected" || (current.connection !== "disconnected" && current.connection !== "refused")) return;
-      apply(reopenTranscript(current));
-      open();
+      reopen.current();
     });
     return () => {
       offConnection();
@@ -342,6 +372,9 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   }, [orchestrator, daemon, project, sessionId, showRaw]);
   useEffect(() => setPages(1), [daemon, project, sessionId]);
 
+  const overdue = state.input?.turn.phase === "busy" && state.input.turn.stop === "overdue";
+  const wants = queueWants + (!tight || state.input?.turn.phase !== "busy" ? 0 : overdue ? TURN_OVERDUE_HEIGHT : TURN_STRIP_HEIGHT);
+  useEffect(() => onWantsHeight?.(wants), [onWantsHeight, wants]);
   // What stops the conversation shows above it (R-STATE-3): the lost connection, or why it was refused.
   const trouble =
     state.connection === "disconnected"
@@ -408,16 +441,21 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   };
   markDrawn(shownMain);
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !drawn.has(h.prompt.tool_use_id));
+  const cramped = tight && height !== null && height < HEADER_MIN_VIEW_HEIGHT;
+  // A phone gives the room of its gaps to the queue, the turn and the composer (#3001).
+  const wide = isWide(useWindowDimensions().width);
   return (
-    <View testID="transcript-view" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
-      <TranscriptHeader
-        {...(title ? { title } : {})}
-        status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length, working: sessionState === "working" })}
-        usage={usageOf(state.entries)}
-        activity={activityOf(state.entries)}
-        showRaw={showRaw}
-        onShowRaw={setShowRaw}
-      />
+    <View testID="transcript-view" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap: cramped ? spacing.xs : wide ? spacing.md : spacing.sm }}>
+      {cramped ? null : (
+        <TranscriptHeader
+          {...(title ? { title } : {})}
+          status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length, working: sessionState === "working" })}
+          usage={usageOf(state.entries)}
+          activity={activityOf(state.entries)}
+          showRaw={showRaw}
+          onShowRaw={setShowRaw}
+        />
+      )}
       {trouble ? <AppBanner tone="error" text={trouble} testID="transcript-banner" /> : null}
       <View style={{ flex: 1, minHeight: tight ? TRANSCRIPT_MIN_HEIGHT_TIGHT : TRANSCRIPT_MIN_HEIGHT }}>
       <ScrollView
@@ -456,11 +494,17 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         </View>
       ) : null}
       </View>
+      <QueueCard column={COLUMN} key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} opened={opened} tight={tight} giveWay={tight && overdue} onWantsHeight={setQueueWants} focusComposer={focusComposer} reopen={() => reopen.current()} />
+      {state.input?.turn.phase === "busy" ? (
+        <View style={COLUMN}>
+          <TurnStrip daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} brief={cramped} coordinator={coordinator} focusComposer={focusComposer} />
+        </View>
+      ) : null}
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <WhenMayChange>
         <ScrollView testID="composer-scroll" style={{ ...COLUMN, flexGrow: 0, flexShrink: 1 }}>
-          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} tight={tight} />
+          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} tight={tight} oneLine={cramped} fieldRef={composer} />
         </ScrollView>
       </WhenMayChange>
     </View>

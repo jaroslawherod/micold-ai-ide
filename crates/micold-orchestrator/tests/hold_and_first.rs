@@ -671,6 +671,20 @@ async fn a_held_worker_is_driven_by_nobody_and_reads_later_what_was_said() {
     rig.call_as(&session, "ask_coordinator", question)
         .await
         .unwrap();
+    let mut ws = rig.api.client().await;
+    let snapshot = rig.snapshot().await;
+    let mut sessions = snapshot["sessions"].as_array().unwrap().iter();
+    let location = sessions.find(|s| s["id"] == json!(session)).unwrap()["location_id"].clone();
+    let mut locations = snapshot["locations"].as_array().unwrap().iter();
+    let project = locations.find(|l| l["id"] == location).unwrap()["project_id"].clone();
+    // A message that waits when the hold comes (#3001 E8).
+    let sent = ws
+        .ask(
+            json!({"id": 2, "type": "send_prompt", "daemon": "d1", "session": session,
+            "text": "waits behind the turn"}),
+        )
+        .await;
+    assert_eq!(sent["type"], "ok", "{sent}");
     rig.order("hold_task", &task).await;
     // Its last turn may not be over yet: what it says does not count.
     let done = json!({"outcome": "succeeded"});
@@ -681,23 +695,34 @@ async fn a_held_worker_is_driven_by_nobody_and_reads_later_what_was_said() {
     })
     .await;
 
-    let snapshot = rig.snapshot().await;
-    let mut sessions = snapshot["sessions"].as_array().unwrap().iter();
-    let location = sessions.find(|s| s["id"] == json!(session)).unwrap()["location_id"].clone();
-    let mut locations = snapshot["locations"].as_array().unwrap().iter();
-    let project = locations.find(|l| l["id"] == location).unwrap()["project_id"].clone();
-    let mut ws = rig.api.client().await;
+    let open = json!({"id": 3, "type": "open_transcript", "daemon": "d1", "project": project,
+        "session": session});
+    let held = ws.ask(open.clone()).await["input"].clone();
+    assert_eq!(held["queue"][0]["text"], "waits behind the turn", "{held}");
+    let entry = held["queue"][0]["id"].clone();
     for ask in [
         json!({"id": 5, "type": "send_review", "daemon": "d1", "project": project,
             "location": location}),
         json!({"id": 6, "type": "send_prompt", "daemon": "d1", "session": session,
             "text": "go", "images": []}),
         json!({"id": 7, "type": "restart_session", "daemon": "d1", "session": session}),
+        json!({"id": 8, "type": "release_queue", "daemon": "d1", "session": session}),
+        json!({"id": 9, "type": "edit_queued", "daemon": "d1", "session": session,
+            "entry": entry, "text": "go", "keep": [], "pictures": 0}),
     ] {
         let answer = ws.ask(ask.clone()).await;
         assert_eq!(answer["type"], "error", "{ask}: {answer}");
         assert_eq!(answer["reason"], "on_hold", "{ask}: {answer}");
     }
+    assert_eq!(ws.ask(open.clone()).await["input"], held);
+    let removed = ws
+        .ask(
+            json!({"id": 10, "type": "remove_queued", "daemon": "d1", "session": session,
+            "entry": entry}),
+        )
+        .await;
+    assert_eq!(removed["type"], "ok", "{removed}");
+    assert_eq!(ws.ask(open).await["input"]["queue"], json!([]));
     let worker = json!({"session": session, "text": "mind the tests"});
     let sent = rig.call("send_session_input", worker).await.unwrap();
     assert_eq!(sent["on_hold"], true, "{sent}");
@@ -712,6 +737,8 @@ async fn a_held_worker_is_driven_by_nobody_and_reads_later_what_was_said() {
     at_work(&dir).await;
     rig.told_once(&task).await;
     assert_eq!(structured::starts(&dir), 2);
+    let stdin = structured::stdin_lines(&dir).join("\n");
+    assert!(!stdin.contains("waits behind the turn"), "{stdin}");
     let read = rig.reads(&task).await;
     let bodies: Vec<&str> = read.iter().map(|(_, body)| body.as_str()).collect();
     for said in ["mind the tests", "left"] {

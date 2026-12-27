@@ -341,6 +341,30 @@ mod prompt_input {
         }
     }
 
+    /// #3001: an older orchestrator sends no `pictures`: it is read as "not checked".
+    #[test]
+    fn a_queue_edit_without_pictures_reads_as_none() {
+        let edit = ClientMsg::QueueEdit {
+            req: 1,
+            session: sid(),
+            entry: QueueEntryId(4),
+            text: "edited".into(),
+            keep: vec![0],
+            pictures: Some(1),
+        };
+        let mut frame = serde_json::to_value(&edit).expect("json");
+        let body = frame
+            .as_object_mut()
+            .and_then(|o| o.values_mut().next())
+            .and_then(|v| v.as_object_mut())
+            .expect("the variant's fields");
+        assert!(body.remove("pictures").is_some());
+        assert!(matches!(
+            serde_json::from_value(frame).expect("reads"),
+            ClientMsg::QueueEdit { pictures: None, .. }
+        ));
+    }
+
     #[test]
     fn the_interrupt_and_the_queue_edits_round_trip() {
         let entry = QueueEntryId(4);
@@ -355,6 +379,7 @@ mod prompt_input {
                 entry,
                 text: "edited".into(),
                 keep: vec![0, 2],
+                pictures: Some(3),
             },
             ClientMsg::QueueRemove {
                 req: 2,

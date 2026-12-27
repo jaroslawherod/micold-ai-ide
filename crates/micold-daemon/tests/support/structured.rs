@@ -56,6 +56,9 @@ const STAND_IN: &str = "claude";
 ///   not return while stdin is open;
 /// - `ignore-interrupt <file>`: `on-message-gated <file>`, named for what the tests use it for: an
 ///   interrupt is recorded and nothing else is done with it, so only `turn-<n>` ends a turn;
+/// - `on-message-stoppable <file>\t<interrupted>`: a turn per later stdin `user` line that ends either
+///   way: with `<file>` once `turn-<n>` exists, or as `on-interrupt <interrupted>` once an interrupt
+///   came, so one process is stopped and then answers (#3001);
 /// - `initialize` waits for the daemon's `initialize` control request and answers it with
 ///   `command-initialize.jsonl`'s recorded answer for its `request_id` (#943 R12);
 ///   `initialize error <code> <text>` refuses it instead. Without the directive it is never answered
@@ -376,6 +379,11 @@ fn main() {
                 on_message(&lines_rx, &mut out, arg, &replies, true)
             }
             "on-interrupt" => on_interrupt(&lines_rx, &mut out, arg),
+            "on-message-stoppable" => {
+                if let Some((file, interrupted)) = arg.split_once('\t') {
+                    on_message_stoppable(&lines_rx, &mut out, file, interrupted);
+                }
+            }
             "prompt" => prompt(&args, arg),
             "prompt-async" => {
                 let (args, file) = (args.clone(), arg.to_string());
@@ -453,19 +461,55 @@ fn on_message(
 /// `control_response` lines (P-4).
 fn on_interrupt(lines: &mpsc::Receiver<String>, out: &mut impl Write, file: &str) {
     while let Ok(line) = lines.recv() {
-        if !line.contains("\"control_request\"") || !line.contains("\"interrupt\"") {
+        interrupted(&line, out, file);
+    }
+}
+
+/// `line` as `on-interrupt <file>` takes it; `false` for one that is no interrupt.
+fn interrupted(line: &str, out: &mut impl Write, file: &str) -> bool {
+    if !line.contains("\"control_request\"") || !line.contains("\"interrupt\"") {
+        return false;
+    }
+    let id = string_after(line, "request_id").unwrap_or_default();
+    let _ = writeln!(
+        out,
+        "{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"{id}\",\"response\":{{\"still_queued\":[]}}}}}}"
+    );
+    let text = std::fs::read_to_string(file).expect("read the fixture");
+    for piece in text.split_inclusive('\n') {
+        if !piece.contains("\"control_response\"") {
+            let _ = out.write_all(piece.as_bytes());
+            let _ = out.flush();
+        }
+    }
+    true
+}
+
+/// One turn per later stdin `user` line, the n-th ended with `file` once `turn-<n>` exists or with
+/// `stopped` once an interrupt came ([`interrupted`]).
+fn on_message_stoppable(
+    lines: &mpsc::Receiver<String>,
+    out: &mut impl Write,
+    file: &str,
+    stopped: &str,
+) {
+    let mut n = 0;
+    while let Ok(line) = lines.recv() {
+        if !line.contains("\"type\":\"user\"") {
             continue;
         }
-        let id = string_after(&line, "request_id").unwrap_or_default();
-        let _ = writeln!(
-            out,
-            "{{\"type\":\"control_response\",\"response\":{{\"subtype\":\"success\",\"request_id\":\"{id}\",\"response\":{{\"still_queued\":[]}}}}}}"
-        );
-        let text = std::fs::read_to_string(file).expect("read the fixture");
-        for piece in text.split_inclusive('\n') {
-            if !piece.contains("\"control_response\"") {
-                let _ = out.write_all(piece.as_bytes());
+        n += 1;
+        let gate = format!("turn-{n}");
+        loop {
+            if std::path::Path::new(&gate).exists() {
+                let _ = out.write_all(&std::fs::read(file).expect("read the fixture"));
                 let _ = out.flush();
+                break;
+            }
+            match lines.recv_timeout(std::time::Duration::from_millis(5)) {
+                Ok(line) if interrupted(&line, out, stopped) => break,
+                Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
         }
     }
