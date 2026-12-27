@@ -62,9 +62,11 @@
   sessions, and what the orchestrator kept about it for its projects goes. The daemon's volume, its conversations
   and its certificate are untouched, and it is listed again if it links again.
 - **Stale**: not seen for 30 days (30 times 24 hours) or more.
-- **Barred**: can never link again under its id: its access was revoked, it is of a removed runtime, or
-  the orchestrator made it, it had linked, and its volume is gone or was emptied, so that nothing holds
-  its identity.
+- **Enrolled**: the daemon was given its certificate, which is on its volume. Each id enrolls once, before its
+  first link; one that enrolled need not have linked.
+- **Barred**: can never link again under its id: its access was revoked, it is of a removed runtime, a person
+  removed it, or the orchestrator made it, it had enrolled, and its volume is gone or was emptied, so that nothing
+  holds its identity.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -117,6 +119,9 @@ project and start a session, with no daemon request sent by the client.
     its projects and conversations.
 14. **Given** the only user's daemon was made by the orchestrator and is barred, **When** the orchestrator looks,
     **Then** a new one is made and started, and the barred one's volume is not deleted.
+15. **Given** a fresh install where the first start of the daemon that the orchestrator made enrolls it but fails
+    before it links (it is too slow, or its version is not supported), **When** later tries run and the cause is
+    gone, **Then** the same daemon links on the volume of the first start, and no second one is made.
 
 ---
 
@@ -198,7 +203,8 @@ look at the list, then let the first dial in again.
 - **A daemon with a wrong version that keeps dialing**: it is seen, so it stays listed as needing an update, until
   FR-013 has rebuilt it.
 - **The install configures an image whose version is not supported**: the tries of FR-013 go on with pauses of at
-  most 15 minutes, and the client shows the cause, until the configured image changes.
+  most 15 minutes until the configured image changes. The client shows the cause only when no daemon is online;
+  otherwise the cause is on the daemon's record, which the client API lists, and in the audit trail.
 - **A daemon listed but never linked**: its 30 days count from when it was first listed. For one listed before
   the upgrade, whose first listing nobody recorded, they count from the first start after the upgrade.
 - **A stored last-seen time in the future** (the clock was wrong): not stale until 30 days after that time.
@@ -213,13 +219,18 @@ look at the list, then let the first dial in again.
   again.
 - **A stale user's daemon that stays listed because a coordinator needs it**: a self-run one does not count as
   existing, so the user still gets a daemon; one the orchestrator made is started again (FR-009).
+- **A link that is lost for a moment, or an orchestrator that restarts beside running daemons**: a user's daemon
+  that ran counts as online for FR-009 and FR-012 until it has been away for 5 minutes, so that a second one is not
+  started while the first links again.
+- **A daemon recorded as running whose pod is gone** (deleted by hand, or with its node): it counts as stopped, not
+  by a person.
 - **Several user's daemons that could be started (failed, stopped or stale), and none online**: the orchestrator
   tries one of them, the one that was last seen most recently, or the one added last when none ever linked. One
   that a person stopped less than an hour ago is left out.
 - **A daemon a person added with settings that cannot work**: its start is tried again and the cause is shown;
   when an operator edits or removes it through the API, the next try or a new daemon takes its place.
 - **A person stops a start under way**: the daemon counts as stopped by that person (FR-009), not as failed.
-  When the orchestrator had made that start by itself and the daemon has ever linked, its volume stays (FR-027).
+  When the orchestrator had made that start by itself and the daemon has enrolled, its volume stays (FR-027).
 - **A user has a stale daemon's session open when it is forgotten**: the client leaves it as it does today when
   a daemon is forgotten, without an error page.
 - **Several browsers and roles**: every open client (Chromium, Firefox, Safari; owner, operator, viewer) shows
@@ -269,14 +280,15 @@ look at the list, then let the first dial in again.
   was cut off by a restart of the orchestrator is a failed start. Each failed try leaves nothing behind that a
   failed start does not leave today, except what FR-027 keeps.
 - **FR-027**: No start, retry or rebuild that the orchestrator makes by itself (FR-007, FR-009, FR-012, FR-013)
-  may delete the volume of a daemon that has ever linked, whatever the storage setting says and however the start
-  ends: it fails, a restart cuts it off, or a person stops it while it is under way. Only a person's removal of
-  the daemon still deletes the volume.
+  may delete the volume of a daemon that has enrolled, also when it has never linked, whatever the storage setting
+  says and however the start ends: it fails, a restart cuts it off, or a person stops it while it is under way.
+  Of the ways such a start can end, none deletes it; what a person's removal, start or Replace deletes does not
+  change.
 - **FR-013**: When a user's daemon that the orchestrator made dials with a version the orchestrator does not
   support, the orchestrator MUST rebuild it by itself on the image the install now configures, on the same volume,
   whether or not another user's daemon is online. A rebuild that fails, or after which the version is still not
   supported, is a failed start with that cause, and is tried again with the pauses of FR-012, also while another
-  is online. A self-run daemon, and a coordinator's or worker's, are not rebuilt by this feature.
+  is online, until it links or someone stops or removes it; after a stop FR-009 applies. A self-run daemon, and a coordinator's or worker's, are not rebuilt by this feature.
 - **FR-014**: What the orchestrator does by itself under FR-007, FR-009, FR-012 and FR-013 MUST be in the audit
   trail, told apart from a person's action. Repeated tries of the same failure need not each be recorded.
 - **FR-015**: Where the client has no online daemon to work with (the empty project list, adding a project,
@@ -354,7 +366,7 @@ look at the list, then let the first dial in again.
   conversations, within 10 seconds of the link.
 - **SC-005**: On every start of an existing install with an online user's daemon, 0 daemons are added.
 - **SC-006**: Over any number of starts the orchestrator makes by itself, stopped ones included, 0 volumes of daemons
-  that have ever linked are deleted.
+  that have enrolled are deleted.
 
 ## Assumptions
 
