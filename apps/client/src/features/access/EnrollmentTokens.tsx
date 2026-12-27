@@ -144,7 +144,7 @@ function CreatedBody({ created, slot }: { created: EnrollmentTokenCreated; slot:
   const when = (seconds: number) => formatDateTime(new Date(seconds * 1000));
   return (
     <View style={{ gap: spacing.sm }}>
-      <AppText role="caption" accessibilityRole="alert">
+      <AppText accessibilityRole="alert">
         {t("settings.enroll.once", { expires: when(created.expiresAt) })}
       </AppText>
       <CopyField testID="enroll-token-secret" label={t("settings.enroll.tokenLabel")} value={created.token} />
