@@ -361,6 +361,7 @@ picks the kind from `flow`.
 | `followups` | list | yes |  |
 | `cleanup` | text | yes |  |
 | `tokens` | text | no | the Tokens line of the run |
+| `wall` | text | no | the Wall line of the run: total seconds and seconds per kind, from time-report.sh --done-line |
 
 ```yaml
 # schema: plan-done

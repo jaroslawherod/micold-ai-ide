@@ -1,0 +1,8 @@
+flow: chore
+issue: 103
+started: 2026-12-16
+phase: done
+tokens:
+  - {phase: chore, kind: unit, unit: orchestrator, model_name: sonnet-4-6, effort_level: medium, executes: self, input: 1, cache_read: 20, cache_write: 3, output: 4, cost_eq: 7, wall_s: 1, tool_calls: 1, rebuilds: 0}
+phase_times:
+  - {phase: chore, kind: work, started_at: "2026-12-16T11:00:00Z", ended_at: "2026-12-16T11:10:00Z", wall_seconds: 600}

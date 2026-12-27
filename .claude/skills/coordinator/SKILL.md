@@ -121,10 +121,35 @@ check it with `schema.sh validate bot-ledger <file>`. Each unit is one `bot-row`
 "Message format") gets `done_received: true`; a cleaned unit gets `worktree_deleted: true` (see
 "Cleanup of done units"), and a done unit left in place gets `left_reason`. A context reset adds
 today's date to `resets`. Events (`started`, `merged`, `done`, `answered`, `restart`, `reset`,
-`deleted`, `left`) go to `events` with their time; notes with a date to `notes`; `Cap`, `Priority`
+`deleted`, `left`, `failure`) go to `events` with their time; notes with a date to `notes`; `Cap`, `Priority`
 and the owner's focus are the header fields `cap`, `priority`, `focus`; cleaned units go to
 `removed`. A bot whose session ended is continued with `resume`: [resume.md](resume.md); continue,
 never rebuild.
+
+**Causes (#2724).** When a unit fails, stops or waits for a reason below, write the event with it, once
+per occurrence: `bot-ledger.sh event <bot> <event> <unit> --cause <cause> --text "<what happened>"`
+(`failure` when no other event kind fits; a failure of your own shell or `gh` goes to the unit you were
+handling).
+
+| Cause | When |
+|---|---|
+| `parent-lost` | a worktree's `parent` is gone, so the ownership check refuses |
+| `delete-unconfirmed` | `delete_worktree` waits for the owner |
+| `cap-breach` | more live units than `cap`; `queue.sh resume-check` writes its refusal itself |
+| `oom` | the host or a session was killed for memory |
+| `restart` | a dead child or the daemon was restarted |
+| `stalled` | a live child does nothing and is not waiting for CI or an answer |
+| `ci-infra` | CI is red for a reason outside the diff (a registry limit, a red `main`) |
+| `verdict-refused` | the merge guard refused a missing or stale review verdict |
+| `bash-blocked` | a shell is stuck in a worktree it may not use |
+| `invalid-message` | a message failed `schema.sh receive` |
+| `gh-auth` | `gh` has no credentials |
+| `orphan` | a unit has no live parent session |
+| `watcher-dead` | a unit's `wait-merge.sh` is gone while its PR is open |
+
+`scripts/autopilot/bot-status.sh --failures --ledger .orchestrator/<bot-name>.yml [--since <date>]` counts them per
+week. An event without a cause is counted by the keywords of its text, but a `started`, `merged`, `done`,
+`answered` or `deleted` one only by its cause: give it one when it reports a failure.
 
 **Owner.** The header field `owner` is the session id of the bot acting on the ledger. On a start or
 wake by `/coordinator <bot-name>`, right after the ledger is created or read, run `whoami` and
@@ -185,7 +210,7 @@ a refusal prints `refused: <why>` and exits 1.
 | `list` | the queue in order: position, issue, flow, goal, blocked-by |
 | `next` | the first row whose `blocked_by` issues are all closed (`refused: none` when there is none) |
 | `pop --gate PASS\|FAIL "<reason>"` | takes the `start_capacity` verdict (`PASS` when `admit` is true, else `FAIL` with its `reason`; the flag is required, exit 2 without it), checks the ledger's `cap` against the live rows, prints `next` and marks it `starting`; `refused: FAIL ...` leaves the row `queued` |
-| `resume-check <unit>` | before every `start_session` of an existing unit: passes (`ok`) when the ledger's live rows except the unit's own are below `cap`; else exit 1, `refused: cap-breach: N running, cap C`, noted in the ledger. Do not resume on a refusal. It calls no `supervisor.sh` command |
+| `resume-check <unit>` | before every `start_session` of an existing unit: passes (`ok`) when the ledger's live rows except the unit's own are below `cap`; else exit 1, `refused: cap-breach: N running, cap C`, logged as a `failure` event. Do not resume on a refusal. It calls no `supervisor.sh` command |
 
 1. Waiting units are ledger rows in state `queued N` (N is the order). A parked unit that is queued
    again keeps its worktree and session id: run `queue.sh resume-check <bot> <unit>`, then resume it with `start_session` (not on a refusal), then
@@ -326,8 +351,10 @@ Create the messages the bot sends with `schema.sh new <kind>`.
   (scope, cost, credentials, security or other), `blocks`.
 - `a` (bot -> child, only to the asking session): `answer`, `by` (owner or bot), `evidence`.
 - `done` (child -> bot): `result` (merged, closed or dropped), `prs` (each `pr` with its merge
-  `sha`), `criteria`, `followups`, `cleanup`, `tokens`.
-- `plan-done` (a plan unit -> bot, instead of `done`): `flow: plan`, `tasks` (issue numbers in dependency order), `epic_open: true`, `mode`, `tracker`; `prs` stays empty in `issue` mode.
+  `sha`), `criteria`, `followups`, `cleanup`, `tokens`, `wall`. Record it with
+  `bot-ledger.sh event <bot> done <unit> --done <file>`, which keeps its two measurement lines for
+  `token-report.sh --done .orchestrator/<bot-name>.yml`.
+- `plan-done` (a plan unit -> bot, instead of `done`): `flow: plan`, `tasks` (issue numbers in dependency order), `epic_open: true`, `mode`, `tracker`, `tokens`, `wall`; `prs` stays empty in `issue` mode. Record it with the same `event … done` command.
 - `clear` (child -> bot): `reason` and `state_path`, where the child recorded its state.
 - `status` (child -> bot): `state`, `summary`, `pr`, `next`. `blocked` (child -> bot): `blocker`,
   `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,
@@ -440,8 +467,8 @@ last PR. Steps 1 to 3 verify that.
 7. **Record.** Set `worktree_deleted: true` in the ledger row, next to `done_received`, and add a `deleted` event.
 
 If `delete_worktree` needs user confirmation (`needs_confirmation`) and nobody answers, record it
-once: `bot-ledger.sh row <bot> <unit> left_reason=delete-unconfirmed` and a `left` event with the
-text `delete-unconfirmed`. A row that already carries `delete-unconfirmed` is pending: do not call
+once: `bot-ledger.sh row <bot> <unit> left_reason=delete-unconfirmed` and a `left` event with
+`--cause delete-unconfirmed`. A row that already carries `delete-unconfirmed` is pending: do not call
 `delete_worktree` for it again, on this tick or a later one. `bot-status.sh` lists the pending
 deletes on one `pending deletes:` line. The owner's confirmation stays (D7); once the owner has
 answered, the worktree is deleted by the owner's reply or by `delete_worktree` run on their say-so,
@@ -535,6 +562,6 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
 
 ## Finish
 
-When every row is `done`, `failed` or `unreachable`, print the status (`bot-status.sh`) and a one-line summary
+When every row is `done`, `failed` or `unreachable`, print the status (`bot-status.sh`), the failure counts (`bot-status.sh --failures`) and a one-line summary
 per unit (PR link or reason). Finished units are cleaned as in "Cleanup of done units": delete only
 merged, handed-off (`done_received`), issue-closed (or epic left open), owned, clean worktrees, and list the ones you deleted and the ones you left, with the reason.
