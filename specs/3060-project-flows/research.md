@@ -1,0 +1,212 @@
+# Research: Other projects can use the flow
+
+Each entry: the decision, why, and what was rejected. Facts were checked at 1817bc0 plus this branch.
+"Probe" means the runs described in R2, made with the real Claude Code 2.1.358, the version both images pin.
+
+## R1. One Python program combines and checks (concern 4)
+
+**Decision.** The program `micold-flow` in the framework repository, Python 3.11 or later with the
+standard library only (`tomllib`), is the only implementation of the rules for a project's files. The
+orchestrator runs it at a start, a developer and a project's CI run it as a command, and the worker runs it
+to carry out the steps. The orchestrator, daemon and client stay Rust and TypeScript: Rust reads GitHub,
+stores the result, refuses the start, launches the worker and drives the hand-off.
+
+**Why.** The owner decided Python with TOML and no extra packages. One program gives FR-024 its "same rules
+and same text" without a second implementation to keep equal. The program is no part of Micold's core: it
+must work in a repository that never saw Micold, and M4 of the epic runs the flow without the board.
+
+**Conflict with Principle V** ("core logic, daemons and the orchestrator MUST be implemented in Rust").
+Recorded as a justified exception in plan.md, *Complexity Tracking*. Its limits: the program holds the rules
+of the file format and nothing else; it keeps no state of Micold's, opens no socket, runs no command of a
+project at a start, and hands Rust one typed JSON document ([contracts/bundle.md](contracts/bundle.md)).
+
+**Rejected.** *Rust in `micold-core` with a second binary*: meets Principle V to the letter and gives spans
+from `toml` for free, but every project's CI would need a Micold binary for its platform, the framework
+repository could not be used or tested by itself, and it overrides the owner's decision. *Rust for the start
+and Python for the command*: two implementations of one rule set. *Checking in the worker*: the refusal must
+come before a worker starts (FR-020).
+
+**Consequences.**
+- The orchestrator image needs Python. Its last stage moves from `gcr.io/distroless/cc-debian12:nonroot` to
+  `gcr.io/distroless/python3-debian12:nonroot` (exists; built on the cc image; Python 3.11), pinned by digest.
+- `tomllib` gives a line for a syntax error but none for a value. The program has a small index from table
+  and key to line, made by a scan that knows strings and comments. A key written inline gets the line of the
+  statement that holds it.
+- The orchestrator runs it with `python3 -I`, an empty environment, a temporary directory that holds only the
+  fetched files, a limit of 3 s and of 256 MiB of memory. A run that fails in any other way than with its
+  documented answers is a refusal *could not be checked*, never the light preset.
+
+## R2. How the framework and the frozen steps reach a session (concerns 2 and 3)
+
+**Probe.** A throwaway home directory, a worktree whose branch holds `.claude/agents/flow-review.md` and
+`.claude/skills/lint/`, and a local server in place of the Anthropic API that records each request.
+
+| Question | Seen |
+|---|---|
+| Does a read-only folder named by `CLAUDE_CODE_PLUGIN_SEED_DIR`, in the seed layout, load a plugin with no network? | Yes, with `enabledPlugins` in `--settings`. **But** in the first session of a fresh home directory the plugin was listed and its skill was not; from the second session on it was there |
+| Does the same folder load with `--plugin-dir <seed>/cache/micold/micold-flow/<version>`? | Yes, with its skill, in the first session too |
+| Does an agent given with `--agents` win over one of the same name on the branch? | Yes. The request of the reviewer held the frozen instructions. Without the flag the branch's agent ran (the control) |
+| Does it run with exactly the model, effort and tools given? | Yes: the request named the given model, `effort: low`, and just the two tools |
+| Can it have an MCP server? | Yes, both with the definition inline in the agent and by the name of a server given with `--mcp-config` |
+| Can it preload a frozen skill beside a branch's skill of the same name? | Yes. A plugin's skill has its plugin's name in front (`task-flow:lint`), so the branch cannot replace it; the request held the frozen text only |
+
+**Decision.**
+1. Both images hold the framework in the seed layout at `/opt/micold-flow/seed`, owned by root and read-only,
+   and set `CLAUDE_CODE_PLUGIN_SEED_DIR`, so that a person's own session can enable the plugin. A worker is
+   started with `--plugin-dir` on the plugin's folder in it, because a fresh worker pod is exactly the case
+   where the seed alone misses the skill. This keeps the owner's seed folder and does not depend on the gap.
+2. The daemon writes the stored flow of the task to a folder outside every worktree and starts the CLI with
+   `--plugin-dir <folder>` (skills, as plugin `task-flow`), `--agents <json>` (each step that runs as a fresh
+   agent), and `--mcp-config <file>` (the MCP servers the steps name, as the default branch defines them,
+   renamed `flow_<name>` so that a server of the branch cannot take their place).
+3. Scripts and rubrics are read from that folder. It is written again at each launch, its files are read-only,
+   and the runner compares a step's files with the digest in the manifest before it runs it.
+
+**Not proven here, first task of M1:** the same with a worker's own launch arguments, in both images, and in
+a resumed session.
+
+**Rejected.** *Settings of the repository*: they install no plugin, and a branch can edit them.
+*Agents as files of a plugin*: Claude Code ignores `mcpServers` in a plugin's agents. *Copying the frozen
+files over the worktree*: dirties the branch, and the worker edits them.
+
+## R3. Where the framework lives, and what does not depend on that (concern 1, FR-027) — **provisional**
+
+**Decision, on the recommended answer to Q1: public, Apache-2.0.** The source is
+`jaroslawherod/micold-flow`. Each release attaches one file, `micold-flow.pyz` (a Python zip application with
+the default steps inside), and the repository is a GitHub action. This repository **vendors** a release:
+`packaging/micold-flow/` holds the release's files as plain text and `pin.toml` with the version, commit and
+digest. `scripts/flow/vendor.sh <version>` renews it and `scripts/checks/flow-vendor.sh` fails when files and
+digest differ. Image builds and tests read only the vendored copy.
+
+**Why.** Images stay built from this monorepo (constitution, *Distribution*); a contributor and a pull request
+from a fork build without a secret or the network; and nothing but FR-024's download depends on who can see
+the other repository.
+
+**If the owner answers "private".** Only two things change: the release workflow of this repository also
+attaches `micold-flow.pyz` from the vendored copy, and the guide's CI example downloads it from Micold's
+releases instead of using the action. No secret is needed in CI either way, since the vendored copy is here.
+
+**Creation.** A cloud thread can create a private repository only, so M1 starts with a private one, or with
+the one the owner made. Until the owner switches it to public the download for other projects does not work,
+and nothing else waits. When the repository cannot be made at all, M1 develops in `packaging/micold-flow/`
+and the files become the first commit of the repository later.
+
+**Rejected.** *A git submodule or a download during the image build*: needs access and the network in every
+build. *A package on PyPI*: one more account and release path; the single file needs none.
+
+## R4. Reading the default branch at a start (FR-014, FR-023, SC-008)
+
+**Decision.** The orchestrator reads through GitHub's REST API with the project's token, by the sender it
+already uses (`GhRest`, `trackers/github_writes.rs`): the default branch, its head commit, then the trees of
+that commit down to `.micold` and `.claude/skills`, then the blobs of `.micold/flow/**`,
+`.micold/prompts/worker.md`, `.mcp.json` and of the skills that steps name, at most eight at once. A tree entry
+that is a link or a submodule is passed on as such, and the check refuses it. The whole read has 10 s; SC-008's
+5 s is measured in the e2e test against the fake GitHub.
+
+Any answer but 200, or a 404 for `.micold` in a tree that was read, is *could not be read*. A harness repository
+that is not on GitHub cannot be read and is refused with that reason: the framework assumes GitHub (FR-012),
+and FR-023 allows the light preset only for a branch that was read.
+
+**Rejected.** *The recursive tree of the repository*: GitHub cuts it short in large repositories. *A tarball*:
+loads the whole repository. *A daemon's clone*: may be old, and a worker's pod has none before it starts.
+
+## R5. When the flow is fixed, and where it is kept (FR-015, FR-016)
+
+**Decision.** The files are read and checked in the judge that `start_task::admit` calls before a place is
+taken, after the access check. The combined flow is written to a new table `task_flows`, one row for each task,
+in the board transaction of `claim`. A new start replaces the row; nothing else writes it. The daemon gets it
+over the link before the session starts and keeps a copy on its volume; the orchestrator sends it again when
+the daemon does not have that digest.
+
+**Why.** Judge first, claim second is the order #2816 made for the same reason: GitHub may be slow and no place
+is held meanwhile. A row in PostgreSQL or SQLite survives a lost pod and a restart of the orchestrator.
+
+**Rejected.** *Storing only the commit*: the framework's version and default steps would then not be fixed, and
+a rewritten branch would lose the commit. *A file on the daemon's volume only*: gone with the pod.
+
+## R6. Who decides the next step in the worker (FR-002 to FR-009)
+
+**Decision.** The runner, `micold-flow next|run|done|verdict|report`
+([contracts/runner.md](contracts/runner.md)). It evaluates the conditions, counts attempts, runs command
+steps with their time limit and environment, compares the worktrees before and after a review, and sends the
+worker back to `check` when the commit changed after the review. Its journal is a file beside the frozen flow.
+The worker's system prompt holds a short table of the actions and the rule "ask `micold-flow next`"; the text of
+a step is read when its turn comes.
+
+**Why.** Order, three attempts, "same commit" and "nothing changed" are decisions a program makes the same way
+each time, and a scripted model can drive it in a test. A long prompt would also pass Linux's limit of 128 KiB
+for one argument.
+
+**Rejected.** *Instructions only*: attempts and conditions would rest on the model's memory, and compaction
+loses it. *The orchestrator as the runner*: that is M2 of the epic (steps on the card, required steps).
+
+The runner is no proof against a worker that lies about a step; the spec puts that out of scope.
+
+## R7. An issue that is not ready (FR-013)
+
+**Decision.** A new worker tool `report_not_ready(missing)`. Its use case moves the item to TODO with a new
+`MoveCause::NotReady`, closes the unit, keeps the reason in the task's `flow_refusal`, sets `auto_start_held`
+as for a failed start (`queue_store::set_held`) and ends the **First** mark. No attempt is counted, since only
+`RejectTodo` counts one.
+
+**Rejected.** *`report_plan_invalid`*: keeps the unit and its place in Plan. *`report_done(failed)`*: ends the task.
+
+## R8. The hand-off (FR-028 to FR-033)
+
+**Decision.** A step function `micold_core::coordination::hand_off::step` over
+`due → running → ended | given_up`, stored in a table `task_hand_offs`, driven by the look at the sessions
+(`board_sessions.rs`). `clear_away` in `merge_gate.rs` and `unclosed` in `board_sessions.rs` leave out a unit
+whose hand-off is open; `Loaded::wants_session` is true for it. So resuming, waiting for room and delivering
+messages are the paths of today. The worker ends it with a new tool `report_hand_off(outcome, body)`; the
+runtime then reads the issue itself and tells the coordinator when it is open. Limits: 30 minutes for a try,
+counted from the delivered prompt; two tries.
+
+A task without a stored flow (started before the upgrade) gets no hand-off and closes as today.
+
+**Rejected.** *Keeping the item open until the hand-off ended*: it would hold back tasks that come after it
+(FR-030). *Trusting the worker's word on the issue*: a replaced `hand-off` may leave it open (FR-029).
+
+## R9. A message after the hand-off (FR-034, #2947) — **provisional**
+
+**Decision, on the recommended answer to Q2: refuse with a reason.** One pure function,
+`hand_off::message_to_finished(state) -> Deliver | Refuse(reason)`, is asked by `send_session_input` and by each
+other path that stores a message for a worker. The refusal has the code `task_finished` and says that a new
+task is the way on.
+
+**If the owner answers "reopen".** The function gets a third answer, `Reopen`, and one more milestone builds
+it (a new attempt, a place in Implement, a new branch). Nothing built here is thrown away.
+
+## R10. A session a person started by hand (FR-035)
+
+**Decision.** A field `person_since` on the unit. The web entry point that starts a session of a unit whose
+task is finished sets it and clears `Parking`. It is cleared when the person stops the session or its CLI
+exits, not when a pod is lost. While it is set, the stop of finished workers and the removal of the pod in
+`worker_pods.rs` leave the unit alone.
+
+**Rejected.** *Telling hand-started sessions by the missing parked mark alone*: the mark also goes when the
+runtime resumes a worker.
+
+## R11. What the worker is told (FR-017 to FR-019)
+
+**Decision.** `prompts/worker.md` keeps what the runtime needs (tools, phases and their reports, questions,
+approval, credentials, holds, full context) and loses the text that actions now carry: its *Handoff* section and
+how to plan and build. The combined flow's table and the project's addition follow it. For a task with a stored
+flow the daemon reads no file of the worktree, and `first_prompt` leaves out its PLAN paragraph. The text of
+today stays as `prompts/worker_before_flows.md`, used only for a worker task without a stored flow, and is
+removed in a follow-up once no such task can be left.
+
+This repository gets `.micold/prompts/worker.md` with the replace marker and today's text without *Handoff*,
+in the milestone that turns flows on. `role_prompt_contract.rs` reads it too, so that it names real tools only.
+
+## R12. End-to-end tests
+
+**Decision.** Two layers, as the constitution splits them.
+- *Real sockets, each pull request*: `crates/micold-orchestrator/tests/orchestrator/flow_*.rs` on the `Stand` of
+  `worker_pods.rs`: the real orchestrator, a real daemon, the vendored `micold-flow`, a fake GitHub. In place of
+  `claude` runs a scripted worker that reads its launch arguments and calls the real runner and tools.
+- *The real `claude`*: the script `scripts/checks/flow-plugin-smoke.sh` runs the CLI of each image against a
+  recording model server (R2's probe as a script) in the image job, and the kind suite `workers` takes the non-Rust
+  project through a real pod. So the stand-in hides no missing CLI and no changed flag (Principle I).
+
+**Rejected.** *Everything on kind*: minutes for each case, and only the image and the launch need a cluster.
+*A real model*: costs money, needs a secret and is not repeatable.

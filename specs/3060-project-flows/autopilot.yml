@@ -12,11 +12,17 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ktcp82
 started: 2026-12-27
-phase: clarify
-next_step: "Owner answers the escalation (FR-027, FR-034); the clarify unit applies them, runs round 2 if a requirement changed, then returns DONE; next unit: plan"
+phase: plan
+next_step: "Dispatch the plan review (round 1, model opus, prompt in the unit's return), apply its findings and record the verdict; then the tasks unit. Owner answers to FR-027 and FR-034 go into spec.md, research.md R3 and R9, and the provisional marks; needed before M4"
 prs: []
 milestones: []
 tasks:
+  - id: PLAN
+    unit: Plan 3060
+    model: opus
+    effort: high
+    executes: unit
+    state: running
   - id: SPEC
     unit: Spec 3060
     model: opus
@@ -82,6 +88,36 @@ decisions:
     answer: "Confirmed: steps run only in the worker (FR-010) and To do has none; the board shows Plan meanwhile"
     by: agent-resolved
     evidence: "docs/user-guide/coordinators.md, board table"
+  - id: D10
+    phase: plan
+    question: "FR-027 and FR-034 without the owner's answer?"
+    answer: "Provisional: public Apache-2.0 repository, and refuse with a reason. The framework is vendored here, so images and CI do not depend on who can see it; the message rule is one function"
+    by: agent-resolved
+    evidence: "coordinator's brief for this unit; research.md R3, R9"
+  - id: D11
+    phase: plan
+    question: "Python for combining and checking, against constitution Principle V?"
+    answer: "Python 3.11 standard library, as the owner decided, as a justified exception limited to the file format, the combining and the runner; state, start and launch stay Rust"
+    by: agent-resolved
+    evidence: "constitution, Governance: complexity is removed or justified and recorded; plan.md, Complexity Tracking; research.md R1"
+  - id: D12
+    phase: plan
+    question: "Does the seed folder alone give a worker the plugin?"
+    answer: "No: in the first session of a fresh home directory its skill is missing. The images keep the seed folder and the worker is started with --plugin-dir on the plugin in it"
+    by: agent-resolved
+    evidence: "probe with Claude Code 2.1.358 against a recording model server, research.md R2"
+  - id: D13
+    phase: plan
+    question: "What of a project whose harness repository is not on GitHub?"
+    answer: "Its start is refused as unreadable: FR-023 allows the light preset only for a branch that was read"
+    by: agent-resolved
+    evidence: "spec.md FR-012, FR-023; research.md R4"
+  - id: D14
+    phase: plan
+    question: "How many pull requests?"
+    answer: "Three here (M1; M2 with M3; M4) and one in micold-flow; the design ships in the first"
+    by: agent-resolved
+    evidence: "the owner asks for as few as the plan allows; constitution, Task-size gate; plan.md, Milestones"
 reviews:
   - review: Spec 3060
     round: 1
@@ -95,6 +131,11 @@ reviews:
     snapshot: "53c13726eb01411de62abedc90a8d0add1e2758c:4359934782ba89bf1fa5f2b2ae776ab3f60402d5"
     head: 9d8e22366422d76aa2bb7e7c290ddcb4476b68e3
     verdict: "CHANGES: 1 MAJOR, 3 MINOR, all applied (F1 to F4); no third round needed"
+  - review: Plan 3060
+    round: 1
+    scope: design
+    snapshot: "41af6ecd39f5b6acb3b8ded5715e83c990f0edb1:b5de43d53795a28159f832dd0f5db36b28749d95"
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: None.
 escalation: "Clarify round 1, two questions for the owner. Answers go into spec.md (FR-027, FR-034), Clarifications and decisions; then unit clarify continues.\n\nQ1 (FR-027). Category 1, product or scope decision, and 3, outward action. Is the new repository micold-flow public or private?\nOptions:\n- Public (Recommended), under the licence of this repository (Apache-2.0). Contributors and CI build the worker image without a secret, and every project's CI gets the check, show and copy commands from it.\n- Private, as epic #3059 says, with the commands published with Micold's public releases. Costs: the owner adds a read token as a CI secret here and renews it; GitHub gives no secrets to pull requests from forks, so their image builds and e2e tests fail; contributors cannot build the worker image; the text is still readable by all in the public image.\nEvidence: epic #3059 Scope says \"new private repository, micold-flow, built into the worker image\"; this repository is public (gh api: visibility public) and its workflows use only GITHUB_TOKEN, no other secret; ghcr.io/jaroslawherod/micold-daemon answers an anonymous tag list with 200; constitution, Distribution: open source, images built from this monorepo; spec FR-024 needs the commands without access to a private repository.\nAction needed from the owner: create the empty repository jaroslawherod/micold-flow with the chosen visibility and give Claude's GitHub access to it, before the plan's first milestone (for Private also the CI secret). Not needed to answer.\n\nQ2 (FR-034, #2947). Category 1. What happens to a coordinator's message to a worker whose task is Done and whose hand-off has ended?\nOptions:\n- Refuse at once with a reason (Recommended): the coordinator reads that the task is finished and makes a new task for more work. Also when a person's hand-started session still runs there.\n- Reopen the task: it leaves Done, takes a place in Implement again, and its worker resumes. Costs: the pull request is merged and the pod usually removed, so it needs a new branch, pod and pull request; tasks that came after it have already started; the closed issue must be opened again.\nEvidence: #2947 \"the rule is the user's to choose; file with the recommendation refuse with a reason\"; docs/user-guide/coordinators.md, Closing: the pod of a Done task is removed; spec FR-030 and FR-033: messages are still delivered until the hand-off ended."
