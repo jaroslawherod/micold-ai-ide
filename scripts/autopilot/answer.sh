@@ -4,7 +4,7 @@
 # (schema.sh decision-add) and `escalation: None.`.
 #
 # Usage: answer.sh [--by <who>] <ledger> <answer-text>     (the text after the word `resume`)
-#   --by <who>: the By cell of every row (default `user`; `supervisor` for `resume --by supervisor`)
+#   --by <who>: the By cell of every row (default `user`)
 #   a batch (`### Q<n>` subsections) takes one line per question, `<n>. <answer>` or `<n>: <answer>`
 # Exit: 0 recorded (rows printed) · 2 batch answer misses or repeats a question number (ledger
 #       unchanged) · 3 no open escalation (`ignored: no open escalation`, ledger unchanged)

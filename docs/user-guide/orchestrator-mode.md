@@ -530,7 +530,7 @@ the session stays running.
 ### Why a session has no MCP tools
 
 When a session's last start left out some or all of its MCP servers, the session view shows a line
-under the header saying why. It names upstreams, files and errors, never a token or a credential
+under the top bar saying why. It names upstreams, files and errors, never a token or a credential
 value. No line means the session is fully bound.
 
 | Notice | What it means | What you can do |

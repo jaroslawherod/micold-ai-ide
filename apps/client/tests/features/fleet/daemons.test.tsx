@@ -55,9 +55,17 @@ describe("daemon connections (#2061 M5g3a)", () => {
 
   it("reconnect takes the daemon offline and it comes back online", async () => {
     await openSettings();
-    await press(within(row("d1")).getByRole("button", { name: "Reconnect" }));
-    await waitFor(() => expect(screen.getByTestId("daemon-status-d1")).toHaveTextContent("Offline"));
-    await waitFor(() => expect(screen.getByTestId("daemon-status-d1")).toHaveTextContent("Online"), { timeout: 3000 });
+    // The mock daemon is offline only briefly: on a loaded runner real time can pass the whole window
+    // before the first look, so the clock is faked and moves only when told.
+    jest.useFakeTimers();
+    try {
+      await press(within(row("d1")).getByRole("button", { name: "Reconnect" }));
+      expect(screen.getByTestId("daemon-status-d1")).toHaveTextContent("Offline");
+      await act(async () => jest.advanceTimersByTime(1000));
+      expect(screen.getByTestId("daemon-status-d1")).toHaveTextContent("Online");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("shows the daemons in Polish", async () => {

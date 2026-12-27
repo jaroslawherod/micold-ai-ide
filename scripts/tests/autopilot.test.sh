@@ -880,11 +880,13 @@ check "ask.md skips AskUserQuestion over the cap" 0 'do not call' grep -A3 'Rest
 
 # Supervised escalation prose (US2 AC1-AC3, FR-010, FR-011b, FR-013, SC-003): tasks/ask.md and tasks/resume.md.
 AK="$ROOT/.claude/skills/speckit-autopilot/tasks/ask.md"; RM="$ROOT/.claude/skills/speckit-autopilot/tasks/resume.md"
+check "speckit-autopilot documents the supervised argument" 0 'supervised' grep -n -i 'trailing `supervised`' "$ROOT/.claude/skills/speckit-autopilot/SKILL.md"
+check "supervised.md: the ledger line is the one supervised.sh matches" 0 '^ok$' bash -c "grep -qF 'supervised: true' '$ROOT/.claude/skills/speckit-autopilot/rules/supervised.md' && grep -qF 'supervised: true' '$S/supervised.sh' && echo ok"
 check "ask.md: a supervised run asks through supervised.sh" 0 '^ok$' bash -c "grep -q 'supervised.sh <ledger>' '$AK' && grep -q 'exits 0' '$AK' && echo ok"
 check "ask.md: supervised sends the banner, no AskUserQuestion, ends the turn" 0 '^ok$' bash -c "grep -A3 'Supervised?' '$AK' | tr -s ' \n' '  ' | grep -qi 'no .AskUserQuestion' && grep -A3 'Supervised?' '$AK' | tr -s ' \n' '  ' | grep -qi 'end the turn' && echo ok"
 check "ask.md: no ledger or not supervised keeps asking as before" 0 '^ok$' bash -c "tr -s ' \n' '  ' < '$AK' | grep -qi 'No ledger yet or not supervised: ask as below' && echo ok"
 check "ask.md: the answer returns as resume <answer>" 0 '^ok$' bash -c "grep -q 'resume <answer>' '$AK' && echo ok"
-check "ask.md: a supervised run sends no notification, the supervisor does" 0 '^ok$' bash -c "grep -A5 'Supervised?' '$AK' | tr -s ' \n' '  ' | grep -qi 'no notification (the supervisor sends the only one)' && echo ok"
+check "ask.md: a supervised run sends no notification, its parent does" 0 '^ok$' bash -c "grep -A5 'Supervised?' '$AK' | tr -s ' \n' '  ' | grep -qi 'no notification (the parent session sends the only one)' && echo ok"
 check "ask.md: an unsupervised run still notifies" 0 '^ok$' bash -c "tr -s ' \n' '  ' < '$AK' | grep -qi 'ask as below, notification included' && echo ok"
 check "supervised.md: says who notifies" 0 'Who notifies' grep -n 'Who notifies' "$ROOT/.claude/skills/speckit-autopilot/rules/supervised.md"
 check "ask.md: supervised, answer.sh records the answer" 0 '^ok$' bash -c "grep -q 'answer.sh. records the answer' '$AK' && echo ok"
@@ -1196,7 +1198,6 @@ check "answer --by: no open escalation still exits 3" 3 '^ignored' "$A" --by sup
 l="$d/by4.yml"; esc_ledger "$l" "$BATCH"
 check "answer --by: a bad batch still exits 2" 2 'missing answer' "$A" --by supervisor "$l" '1. a'
 check "answer --by: without a value is a usage error" 2 'usage' "$A" --by
-check "resume.md: resume --by supervisor runs answer.sh --by supervisor" 0 '^ok$' bash -c "grep -q 'resume --by supervisor' '$RM' && grep -q 'answer.sh --by supervisor' '$RM' && echo ok"
 
 # Code diffs use the single-agent review; the staged flow was dropped (specs/1804-staged-review/shadow.md).
 RV="$ROOT/.claude/skills/speckit-autopilot/tasks/review.md"

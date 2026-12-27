@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
 import { ChoiceGroup } from "../../src/ui/ChoiceGroup";
-import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppPill, AppSpan, AppText, AppTextField } from "../../src/ui";
+import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppPill, AppPopover, AppSpan, AppText, AppTextField } from "../../src/ui";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
 
@@ -68,6 +68,19 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(screen.getByTestId("i").props.accessibilityRole).toBe("alert");
       expect(screen.getByTestId("h").props.accessibilityRole).toBe("header");
     });
+  });
+
+  it("AppPopover shows its anchor alone until opened", async () => {
+    await show(
+      <AppPopover label="Details" testID="pop" anchor={({ open }) => <AppButton testID="anchor" label="Open" onPress={open} />}>
+        <AppText testID="inside">content</AppText>
+      </AppPopover>,
+      scheme,
+    );
+    expect(screen.queryByTestId("inside")).toBeNull();
+    await act(async () => fireEvent.press(screen.getByTestId("anchor")));
+    expect(screen.getByTestId("pop").props).toMatchObject({ role: "dialog", accessibilityLabel: "Details" });
+    expect(screen.getByTestId("inside")).toBeTruthy();
   });
 
   it("AppText says its accessibility label in place of the text", async () => {

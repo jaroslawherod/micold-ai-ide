@@ -1,7 +1,7 @@
-// #3030 US2 (FR-007 to FR-010): the status at the foot of the coordinator list and its mark on the rail, in every
+// #3030 US2 (FR-007 to FR-010), 3069 US2: the status line at the foot of the coordinator list and its mark on the rail, in every
 // situation of specs/3030-desk-bottom/data-model.md, and the plan readings behind it.
 import React from "react";
-import { StyleSheet, Text } from "react-native";
+import { Text } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { daemonId, type Daemon, type DaemonId, type PlanUsage } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
@@ -9,7 +9,9 @@ import { PLAN_USAGE_REFRESH_MS, usePlanUsages } from "../../../../src/features/p
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { preferences } from "../../../../src/platform/preferences";
 import { renderWithApi } from "../../../support/renderWithApi";
-import { openDesk, push, type Mock } from "./support";
+import { openDesk, press, push, type Mock } from "./support";
+import { closedPercent, planEntries } from "../../../../src/features/coordination/desk/DeskStatus";
+import type { PlanReading } from "../../../../src/features/platform/navigation/PlanUsageStatus";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 const mockWindow = { width: 1440, height: 900, scale: 1, fontScale: 1 };
@@ -46,30 +48,68 @@ async function open(...held: [DaemonId, PlanUsage | null][]): Promise<Mock> {
   return mock;
 }
 const has = (id: string) => screen.queryByTestId(id) !== null;
+const line = () => screen.getByTestId("desk-status-line");
+const openPanel = () => press("desk-status-line");
+
+const reading = (...windows: [percent: number, warning?: boolean][]): PlanReading => {
+  const each = windows.map(([percent, warning = false]) => ({ percent, warning, line: `${percent}${warning ? "!" : ""}` }));
+  return { headline: { window: "w", percent: each[0]!.percent, after: [], line: "" }, all: each.map((w) => w.line).join("; "), warning: each.some((w) => w.warning), windows: each };
+};
+const named = (...ids: string[]) => ids.map((id) => ({ id: daemonId(id), name: id }));
+
+describe("the plan readings (3069 FR-014, FR-015)", () => {
+  it("shares one entry between daemons whose readings are written the same, and leaves out one without a reading", () => {
+    const readings = new Map([[D1, reading([9])], [D2, reading([9])], [daemonId("d3"), reading([9, true])]]);
+    expect(planEntries(named("d1", "d2", "d3", "d4"), readings).map((e) => e.names)).toEqual([["d1", "d2"], ["d3"]]);
+  });
+
+  it("closes on the highest window at or over its warning level, else the highest of all", () => {
+    const entries = (...r: PlanReading[]) => planEntries(named(...r.map((_, i) => `d${i}`)), new Map(r.map((x, i) => [daemonId(`d${i}`), x])));
+    expect(closedPercent(entries(reading([42], [10]), reading([70])))).toEqual({ percent: 70, warning: false });
+    expect(closedPercent(entries(reading([50, true]), reading([90])))).toEqual({ percent: 50, warning: true });
+    expect(closedPercent([])).toBeNull();
+  });
+});
 
 describe("the status under the list", () => {
-  it("says the connection, the daemons online and the plan, after All sessions, and the desk has no strip", async () => {
+  it("is one line with the connection, the daemons and the plan, after All sessions, and the desk has no strip", async () => {
     const mock = await open([D1, plan(420)]);
     await push(mock, daemon(D2, "offline"));
-    const status = within(screen.getByTestId("desk-status"));
     expect(screen.getByTestId("desk-status").props).toMatchObject({ role: "group", accessibilityLabel: "Status" });
-    expect(status.getByTestId("desk-status-connection")).toHaveTextContent("Connected");
-    expect(status.getByTestId("desk-status-daemons")).toHaveTextContent("1 of 2 daemons");
-    expect(status.getByTestId("desk-status-plan-d1")).toHaveTextContent("Plan: 5-hour 42%");
-    expect(status.getByTestId("desk-status-plan-d1").props.accessibilityLabel).toBe("Claude plan usage: Plan 5-hour: 42%; Plan weekly: 10%");
+    expect(screen.getByTestId("desk-status-connection")).toHaveTextContent("Connected");
+    expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("1 of 2");
+    expect(screen.getByTestId("desk-status-plan")).toHaveTextContent("Plan 42%");
+    expect(line().props).toMatchObject({ accessibilityRole: "button", accessibilityLabel: "Status: Connected · 1 of 2 · Plan 42%" });
     const order = screen.getAllByTestId(/^(all-sessions-entry|desk-status)$/).map((n) => n.props.testID);
     expect(order).toEqual(["all-sessions-entry", "desk-status"]);
     expect(has("status-bar")).toBe(false);
+    expect(has("desk-status-panel")).toBe(false);
   });
 
-  it("names the daemon of each plan when several are online, and only then", async () => {
-    const mock = await open([D1, plan(420)], [D2, plan(850)]);
-    expect(screen.getByTestId("desk-status-plan-d1")).toHaveTextContent(/^workstation/);
-    expect(screen.getByTestId("desk-status-plan-d2")).toHaveTextContent("build-boxPlan: 5-hour 85% · near the limit");
-    expect(screen.getByTestId("desk-status-plan-d2").props.accessibilityLabel).toMatch(/^Claude plan usage: build-box: /);
-    await push(mock, daemon(D2, "offline"));
+  it("opens a panel on a press, with every window of one daemon's plan", async () => {
+    await open([D1, plan(420)], [D2, null]);
+    await openPanel();
+    expect(screen.getByTestId("desk-status-popover").props).toMatchObject({ role: "dialog", accessibilityLabel: "Status" });
+    expect(screen.getByTestId("desk-status-panel-connection")).toHaveTextContent("Connected");
+    expect(screen.getByTestId("desk-status-panel-daemons")).toHaveTextContent("2 of 2 daemons online");
+    const entry = within(screen.getByTestId("desk-status-plan-d1"));
+    expect(entry.getByText("Plan, workstation")).toBeTruthy();
+    expect(entry.getByText("Plan 5-hour: 42%")).toBeTruthy();
+    expect(entry.getByText("Plan weekly: 10%")).toBeTruthy();
     expect(has("desk-status-plan-d2")).toBe(false);
-    expect(screen.getByTestId("desk-status-plan-d1")).toHaveTextContent(/^Plan:/);
+    expect(line().props.accessibilityState).toEqual({ expanded: true });
+  });
+
+  it("shows a shared plan once, saying how many daemons and which, and two entries for two readings", async () => {
+    const mock = await open([D1, plan(420)], [D2, plan(420)]);
+    await openPanel();
+    expect(screen.getByTestId("desk-status-plan-d1").props.accessibilityLabel).toBe("Plan, shared by 2 daemons: workstation, build-box");
+    expect(has("desk-status-plan-d2")).toBe(false);
+    await act(async () => mock.control.setPlanUsage(D2, plan(850)));
+    await push(mock, daemon(D2, "offline"));
+    await push(mock, daemon(D2, "online"));
+    expect(screen.getByTestId("desk-status-plan-d2")).toHaveTextContent(/85% · near the limit/);
+    expect(screen.getByTestId("desk-status-plan")).toHaveTextContent("Plan 85% · near the limit");
   });
 
   it.each([[799, false], [800, true]])("at %i tenths of a percent, with the level at 80 %, the warning is %s", async (usedTenths, warns) => {
@@ -80,8 +120,10 @@ describe("the status under the list", () => {
   it("says a plan's reset, and leaves out a window past it", async () => {
     const at = Math.floor(Date.now() / 1000);
     await open([D1, plan(420, { windows: [{ key: "five_hour", name: "5-hour", usedTenths: 900, resetsAt: at - 60 }, { key: "seven_day", name: "Weekly", usedTenths: 100, resetsAt: at + 3600 }], headline: 1 })], [D2, null]);
-    expect(screen.getByTestId("desk-status-plan-d1")).toHaveTextContent(/Plan: weekly 10% · resets .+/);
-    expect(has("desk-status-plan-d2")).toBe(false);
+    expect(screen.getByTestId("desk-status-plan")).toHaveTextContent("Plan 10%");
+    await openPanel();
+    expect(screen.getByTestId("desk-status-plan-d1")).toHaveTextContent(/Plan weekly: 10% · resets .+/);
+    expect(screen.queryByText(/90%/)).toBeNull();
   });
 
   it("before the first data says only that it is connected, and with no daemon 0 of 0", async () => {
@@ -93,7 +135,8 @@ describe("the status under the list", () => {
     expect(screen.getByTestId("desk-status-connection")).toHaveTextContent("Connected");
     expect(has("desk-status-daemons")).toBe(false);
     await act(async () => give({ ...snapshot, daemons: [] }));
-    expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("0 of 0 daemons");
+    expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("0 of 0");
+    expect(has("desk-status-plan")).toBe(false);
   });
 
   it("not connected it says only that; the rest comes back with the connection", async () => {
@@ -101,38 +144,31 @@ describe("the status under the list", () => {
     await act(async () => mock.control.dropConnection());
     expect(screen.getByTestId("desk-status-connection")).toHaveTextContent("Not connected");
     expect(has("desk-status-daemons")).toBe(false);
-    expect(has("desk-status-plans")).toBe(false);
+    expect(has("desk-status-plan")).toBe(false);
+    await openPanel();
+    expect(screen.getByTestId("desk-status-panel")).toHaveTextContent("Not connected");
+    expect(has("desk-status-plan-d1")).toBe(false);
     await act(async () => mock.control.restoreConnection());
     await act(async () => {});
-    expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("2 of 2 daemons");
+    expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("2 of 2");
     expect(has("desk-status-plan-d1")).toBe(true);
   });
 
   it("shows a viewer the same", async () => {
     const mock = await open([D1, plan(420)]);
     await act(async () => mock.control.setRole("viewer"));
-    expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("2 of 2 daemons");
-    expect(has("desk-status-plan-d1")).toBe(true);
+    expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("2 of 2");
+    expect(has("desk-status-plan")).toBe(true);
   });
 
   it("says it in Polish", async () => {
     localeStore.getState().setLocale("pl");
-    await open([D1, plan(850)]);
-    expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("2 z 2 demonów");
-    expect(screen.getByTestId("desk-status-plan-d1")).toHaveTextContent("workstationPlan: 5-godzinny 85% · blisko limitu");
-  });
-
-  it.each([[900, 96], [420, 63]])("in a window %i px high the plans take at most %i px, and scroll by keyboard only when they pass it", async (height, most) => {
-    mockWindow.height = height;
-    await open([D1, plan(420)]);
-    const area = () => screen.getByTestId("desk-status-plans");
-    expect(StyleSheet.flatten(area().props.style).maxHeight).toBe(most);
-    expect(area().props).toMatchObject({ role: "region", accessibilityLabel: "Claude plan usage" });
-    await act(async () => fireEvent(area(), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 260, height: 40 } } }));
-    await act(async () => fireEvent(area(), "contentSizeChange", 260, 40));
-    expect(area().props.tabIndex).toBeUndefined();
-    await act(async () => fireEvent(area(), "contentSizeChange", 260, 200));
-    expect(area().props.tabIndex).toBe(0);
+    await open([D1, plan(850)], [D2, plan(850)]);
+    expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("2 z 2");
+    expect(screen.getByTestId("desk-status-plan")).toHaveTextContent("Plan 85% · blisko limitu");
+    await openPanel();
+    expect(screen.getByTestId("desk-status-panel-daemons")).toHaveTextContent("Online: 2 z 2 demonów");
+    expect(screen.getByTestId("desk-status-plan-d1")).toHaveTextContent(/^Plan wspólny dla 2 demonów/);
   });
 });
 
@@ -146,8 +182,8 @@ describe("the mark on the rail", () => {
     expect(has("desk-status")).toBe(false);
     expect(mark().props.accessibilityLabel).toBe("Status: Connected · 2 of 2 daemons\nworkstation: Plan 5-hour: 42%; Plan weekly: 10%");
     await act(async () => fireEvent.press(mark()));
-    expect(screen.getByTestId("tooltip")).toHaveTextContent(/2 of 2 daemons.*Plan 5-hour: 42%/s);
-    await act(async () => fireEvent.press(mark()));
+    expect(screen.getByTestId("desk-status-panel-daemons")).toHaveTextContent("2 of 2 daemons online");
+    expect(screen.getByTestId("desk-status-plan-d1")).toBeTruthy();
     const glyphs = [glyph()];
     await act(async () => mock.control.setPlanUsage(D1, plan(900)));
     await act(async () => mock.control.dropConnection());

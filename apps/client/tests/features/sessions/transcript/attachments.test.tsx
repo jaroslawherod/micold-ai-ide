@@ -10,6 +10,7 @@ import { admitPicture, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE, type Picture } f
 import { usageOf } from "../../../../src/features/sessions/transcript/usage";
 import type { PickedFile } from "../../../../src/platform/files";
 import { localeStore } from "../../../../src/i18n/localeStore";
+import { openDetails, WithBar } from "../../../support/bar";
 import { renderWithApi } from "../../../support/renderWithApi";
 import { status } from "../../../support/entries";
 
@@ -71,9 +72,10 @@ describe("transcript header", () => {
       { id: "a1", agentType: "Explore", running: true },
       { id: "a2", running: false },
     ];
-    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} agents={agents} />, mock);
+    const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} agents={agents} /></WithBar>, mock);
     await view;
     await send({ type: "opened", entries: [status(1, { input_tokens: 1200, output_tokens: 300, cost_usd: 0.0125 })] });
+    await openDetails();
     expect(screen.getByTestId("transcript-usage")).toHaveTextContent("1,200 input tokens, 300 output tokens · $0.01 · 0 tool calls · 0 subagents");
     expect(screen.getAllByTestId("agent-row").map((r) => within(r).getByText(/./).props.children)).toEqual(["Explore, running", "Agent, finished"]);
     await act(async () => localeStore.getState().setLocale("pl"));
@@ -81,13 +83,14 @@ describe("transcript header", () => {
     expect(screen.getAllByTestId("agent-row").map((r) => within(r).getByText(/./).props.children)).toEqual(["Explore, w toku", "Agent, zakończony"]);
   });
 
-  it("shows the header with its status and counts before any usage, and no usage figures", async () => {
+  it("shows the state and counts in the bar before any usage, and no usage figures", async () => {
     const { mock, send } = scripted();
-    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} sessionState="working" />, mock);
+    const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} sessionState="working" /></WithBar>, mock);
     await view;
     await send({ type: "opened", entries: [status(1)] });
-    expect(screen.getByTestId("transcript-header")).toBeTruthy();
     expect(screen.getByText("Running")).toBeTruthy();
+    expect(screen.getByTestId("bar-figures")).toHaveTextContent("0 tool calls");
+    await openDetails();
     expect(screen.getByTestId("transcript-usage")).toHaveTextContent("0 tool calls · 0 subagents");
     expect(screen.getByRole("switch", { name: "Raw events" })).toBeTruthy();
   });

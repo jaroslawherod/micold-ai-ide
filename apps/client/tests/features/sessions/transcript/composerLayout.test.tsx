@@ -14,6 +14,7 @@ import { enterSends } from "../../../../src/platform/composerKeys";
 import { isMac } from "../../../../src/platform/keyboard";
 import { boxWidth, focusPrompt, pickFromComposerMenu } from "../../../support/composer";
 import { colors, shape } from "../../../../src/theme/tokens.generated";
+import { WithBar } from "../../../support/bar";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/keyboard", () => {
@@ -30,7 +31,7 @@ async function show(effort?: string, props: Partial<React.ComponentProps<typeof 
   let emit: (e: TranscriptEvent) => void = () => undefined;
   mock.api.orchestrator.openTranscript = () => ({ close: () => undefined, onEvent: (cb) => ((emit = cb), () => undefined) });
   mock.api.orchestrator.setEffort = async (_ref, e) => void efforts.push(e);
-  const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} {...(effort ? { effort } : {})} {...props} />, mock);
+  const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} {...(effort ? { effort } : {})} {...props} /></WithBar>, mock);
   await view;
   await act(async () => {});
   await act(async () => emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "text", text: "hello" }] }));
@@ -213,20 +214,19 @@ describe("composer layout", () => {
       expect(styleOf("transcript-area").minHeight).toBe(96);
       await palette();
       expect(styleOf("transcript-area").minHeight).toBe(0);
-      expect(screen.getByTestId("transcript-header")).toBeTruthy();
       await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), ""));
       expect(styleOf("transcript-area").minHeight).toBe(96);
     });
 
-    it("a low view has no header and no least transcript, with or without notes", async () => {
+    it("a low view has no least transcript, with or without notes", async () => {
       await show();
       await viewHeight(TRANSCRIPT_LOW_HEIGHT - 1);
-      expect(screen.queryByTestId("transcript-header")).toBeNull();
       expect(styleOf("transcript-area").minHeight).toBe(0);
       await palette();
-      expect(screen.queryByTestId("transcript-header")).toBeNull();
+      expect(styleOf("transcript-area").minHeight).toBe(0);
+      await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), ""));
       await viewHeight(TRANSCRIPT_LOW_HEIGHT);
-      expect(screen.getByTestId("transcript-header")).toBeTruthy();
+      expect(styleOf("transcript-area").minHeight).toBe(96);
     });
 
     it("draws the jump button only where the transcript has room for it", async () => {
