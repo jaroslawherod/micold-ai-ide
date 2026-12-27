@@ -94,7 +94,13 @@ pub fn run(
                 continue;
             }
         }
-        if !pr.ready {
+        // A report that arrived meanwhile cleared the mark: there is nothing to remind of.
+        if !pr.ready
+            || !prs
+                .prs
+                .links()
+                .is_ok_and(|links| links.iter().any(|l| l.unit == id && l.only_monitored))
+        {
             continue;
         }
         // One event for each pull request, for good.

@@ -985,6 +985,7 @@ fn a_parked_unit_is_on_no_ladder_and_never_stuck() {
             let telling = Telling {
                 outbox: &outbox,
                 about: &|_| Some(About::default()),
+                look_up: &|_, _| (),
             };
             supervisor.observe(&env, &telling, "d1", row)
         };

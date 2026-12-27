@@ -467,7 +467,7 @@ pub(crate) fn apply_read_since(
         let on_hold = env.prs.held_item_units().map_err(internal)?;
         let mut of_items = links
             .iter()
-            .filter(|l| l.monitor == m.id && open.contains(&l.unit))
+            .filter(|l| l.monitor == m.id && !l.only_monitored && open.contains(&l.unit))
             .peekable();
         let quiet = of_items.peek().is_some() && of_items.all(|l| on_hold.contains(&l.unit));
         let told = |e: &&PrEvent| !quiet || **e == PrEvent::PrMerged;
