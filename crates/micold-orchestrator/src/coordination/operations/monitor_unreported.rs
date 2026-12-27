@@ -232,8 +232,9 @@ fn still_waits(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coordination::operations::fixtures::{repos, Board};
-    use crate::coordination::operations::{record_plan, report_pr};
+    use crate::coordination::operations::ask_coordinator::{self, Question};
+    use crate::coordination::operations::fixtures::{askers, repos, Board};
+    use crate::coordination::operations::{hold_task, record_plan, report_pr};
     use micold_core::coordination::message::MessageStore as _;
     use micold_core::fleet::store::UnitStore as _;
     use micold_core::platform::process::RunOutcome;
@@ -268,6 +269,17 @@ mod tests {
     }
 
     fn look(board: &Board, unit: &str, gh: Gh, fit: bool) -> Looked {
+        look_while(board, unit, gh, fit, &|| {})
+    }
+
+    /// [`look`], with `during` done while GitHub answers.
+    fn look_while(
+        board: &Board,
+        unit: &str,
+        gh: Gh,
+        fit: bool,
+        during: &(dyn Fn() + Sync),
+    ) -> Looked {
         let coordination = &board.coordination;
         let now = coordination.now();
         let prs = PrEnv {
@@ -283,7 +295,10 @@ mod tests {
                 repo: GithubRepo::from_remote_url("https://github.com/octo/repo"),
                 token: Some(SecretToken::new("token")),
             },
-            runner_of: &move |_| Box::new(gh),
+            runner_of: &move |_| {
+                during();
+                Box::new(gh)
+            },
             fit: &|| fit,
             now: &|| now,
         };
@@ -391,5 +406,50 @@ mod tests {
         let looked = look(&board, &id, Gh(Some(false)), true);
         assert!(!looked.monitored && looked.pointers.is_empty());
         assert_eq!(events(&board), 0);
+    }
+
+    #[test]
+    fn a_hold_a_report_or_a_question_that_arrives_during_the_lookup_drops_its_result() {
+        for case in ["hold", "report", "question"] {
+            let board = Board::new();
+            let id = implementing(&board);
+            let coordination = &board.coordination;
+            let units = coordination.units.units().unwrap();
+            let task = loaded(&coordination.queue_env()).unwrap().tasks[0]
+                .task
+                .id
+                .clone();
+            let during = || {
+                let env = coordination.queue_env();
+                match case {
+                    "hold" => {
+                        let [by, _] = askers();
+                        hold_task::run(&env, &by, &task).unwrap();
+                    }
+                    "report" => {
+                        let prs = PrEnv {
+                            prs: &coordination.prs,
+                            messages: &*coordination.messages,
+                            units: &*coordination.units,
+                            now: coordination.now(),
+                        };
+                        report_pr::run(&prs, &env, &units[0], &repos, None, 5).unwrap();
+                    }
+                    _ => {
+                        let question = Question {
+                            request_id: "q".into(),
+                            subject: "s",
+                            body: "b",
+                            options: Vec::new(),
+                        };
+                        ask_coordinator::run(&env, &units[0], "s1", question).unwrap();
+                    }
+                }
+            };
+            look_while(&board, &id, Gh(Some(false)), true, &during);
+            assert_eq!(events(&board), 0, "{case}");
+            let links = coordination.prs.links().unwrap();
+            assert!(links.iter().all(|l| !l.only_monitored), "{case}");
+        }
     }
 }

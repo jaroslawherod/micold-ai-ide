@@ -1,12 +1,8 @@
 # #2900 working notes
 
-- Workspace limit 2 GiB: `micold-core` does not even type-check here. Do NOT build locally; `cargo fmt` only, CI compiles and tests.
-- No subagent while anything builds. Unreported PRs are monitored only (user decision, ledger D10).
-
-## Done
-- T001-T008, T016-T020: written, never compiled locally
-- T011, T012: partial service and supervisor tests (main paths)
+- The workspace limit has been 2-4 GiB: build with one job, no debuginfo, one build at a time, no subagent meanwhile.
+- Unreported PRs are monitored only (user decision, ledger D10).
+- T001-T020 done. In a test orchestrator the clock stands still and structured turns need `spawn_input_driver`.
 
 ## Left
-- CI on the PR, review A and B, report_pr, handoff
-- Not written: T009, T010 (fake GitHub script + end-to-end test), the rest of T011-T015: file as a follow-up
+- #3073 green in CI, then ready, report_pr, handoff on #2900.

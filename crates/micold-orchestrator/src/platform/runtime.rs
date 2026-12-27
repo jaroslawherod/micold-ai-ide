@@ -49,6 +49,7 @@ use micold_core::platform::client_api::messages::{
 use micold_core::platform::daemon_config::DatabaseConfig;
 use micold_core::platform::metrics::Metrics;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::trackers::github::GhRunner;
 
 /// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
 const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
@@ -257,6 +258,7 @@ impl Shared {
                     Arc::clone(&services.coordination),
                     unit.clone(),
                     key.to_owned(),
+                    LookupSources::of_github(),
                 );
             },
         };
@@ -1955,6 +1957,38 @@ impl Drop for LookupOver {
     }
 }
 
+/// Where a lookup reads: the repository and token of a repository label, and the runner of a token.
+struct LookupSources {
+    source_of: SourceOf,
+    runner_of: RunnerOf,
+}
+
+/// The repository and token of a repository label of a project.
+type SourceOf = Box<dyn Fn(&CoordinationService, &str, &str) -> pr_watch::Source + Send>;
+
+/// What runs GitHub's requests with a token.
+type RunnerOf = Box<
+    dyn Fn(micold_core::access::scoped_credential::SecretToken) -> Box<dyn GhRunner> + Send + Sync,
+>;
+
+impl LookupSources {
+    /// The registry's repositories, the stored tokens and GitHub.
+    fn of_github() -> Self {
+        let base = micold_daemon::trackers::github_http::base_url();
+        Self {
+            source_of: Box::new(|coordination, project, label| {
+                let rows = coordination.projects().rows.list().unwrap_or_default();
+                pr_watch::source_in(coordination, &rows, project, label)
+            }),
+            runner_of: Box::new(move |token| {
+                Box::new(micold_daemon::trackers::github_http::HttpGh::new(
+                    &base, token,
+                ))
+            }),
+        }
+    }
+}
+
 /// Looks for the pull requests that `unit` did not report at the turn end `key` (#2900), on a thread
 /// of its own: it reads GitHub, and the caller reads a daemon's messages.
 fn start_lookup(
@@ -1962,6 +1996,7 @@ fn start_lookup(
     coordination: Arc<CoordinationService>,
     unit: micold_core::coordination::unit::StoredUnit,
     key: String,
+    sources: LookupSources,
 ) {
     let over = LookupOver {
         supervision,
@@ -1974,8 +2009,6 @@ fn start_lookup(
     };
     handle.spawn_blocking(move || {
         let coordination = &over.coordination;
-        let rows = coordination.projects().rows.list().unwrap_or_default();
-        let base = micold_daemon::trackers::github_http::base_url();
         let prs = pr_watch::PrEnv {
             prs: &coordination.prs,
             messages: &*coordination.messages,
@@ -1983,14 +2016,8 @@ fn start_lookup(
             now: coordination.now(),
         };
         let lookup = monitor_unreported::Lookup {
-            source_of: &|label| {
-                pr_watch::source_in(coordination, &rows, &unit.record.project, label)
-            },
-            runner_of: &|token| {
-                Box::new(micold_daemon::trackers::github_http::HttpGh::new(
-                    &base, token,
-                ))
-            },
+            source_of: &|label| (sources.source_of)(coordination, &unit.record.project, label),
+            runner_of: &*sources.runner_of,
             fit: &|| {
                 let now = coordination.now();
                 over.supervision.lookup_found(&over.unit, &over.key, now)
@@ -2011,6 +2038,63 @@ fn start_lookup(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+    use micold_core::coordination::unit::NewUnit;
+    use micold_core::fleet::store::UnitStore as _;
+    use micold_core::platform::process::RunOutcome;
+    use std::sync::mpsc;
+
+    /// Answers once the test lets it.
+    #[derive(Debug)]
+    struct Held(Arc<Mutex<mpsc::Receiver<()>>>);
+
+    impl GhRunner for Held {
+        fn run(&self, _: Vec<String>, _: std::time::Duration) -> RunOutcome {
+            let _ = self.0.lock().unwrap().recv();
+            RunOutcome::TimedOut {
+                stderr: String::new(),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_caller_does_not_wait_for_github() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        let coordination =
+            tokio::task::spawn_blocking(move || crate::coordination::service::alone(&path))
+                .await
+                .unwrap();
+        let new = NewUnit::new("p", "w", "d1").unwrap();
+        let store = Arc::clone(&coordination);
+        let unit = tokio::task::spawn_blocking(move || {
+            store.units.start_unit(new).unwrap();
+            store.units.units().unwrap().remove(0)
+        })
+        .await
+        .unwrap();
+        let (release, held) = mpsc::channel();
+        let held = Arc::new(Mutex::new(held));
+        let sources = LookupSources {
+            source_of: Box::new(|_, _, _| pr_watch::Source {
+                repo: micold_core::trackers::github::GithubRepo::from_remote_url(
+                    "https://github.com/octo/repo",
+                ),
+                token: Some(micold_core::access::scoped_credential::SecretToken::new(
+                    "t",
+                )),
+            }),
+            runner_of: Box::new(move |_| Box::new(Held(Arc::clone(&held)))),
+        };
+        let supervision = Arc::new(unit_supervision::UnitSupervisor::default());
+        // Returns while the runner blocks: the release below comes after it.
+        start_lookup(supervision, coordination, unit, "k".into(), sources);
+        release.send(()).unwrap();
+    }
 }
 
 #[cfg(test)]
