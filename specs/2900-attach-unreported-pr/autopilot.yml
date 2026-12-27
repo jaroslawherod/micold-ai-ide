@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-e2e67d1e
 started: 2026-12-27
-phase: clarify
-next_step: "Run the clarify unit. Spec, plan, tasks and code ship in ONE PR at the end of the milestone: no design PR."
+phase: plan
+next_step: "Plan unit, continued: review round 1 of the plan (rubrics/plan.md, opus), fix, record the verdict, then tasks unit. Everything ships in ONE PR: no design PR."
 prs: []
 milestones: []
 tasks:
@@ -69,6 +69,12 @@ decisions:
     answer: "Yes, by the project's own rule, as after a report."
     by: agent-resolved
     evidence: "the recorded plan: treat it like the worker's report_pr; docs/user-guide/coordinators.md#Approval and merge"
+  - id: D8
+    phase: clarify
+    question: "Run the clarify step?"
+    answer: "Skipped: the spec has no open marker."
+    by: supervisor
+    evidence: "the Plan unit's prompt; no NEEDS CLARIFICATION in spec.md"
 reviews:
   - review: Spec 2900
     round: 1
@@ -95,7 +101,10 @@ phase_times:
     started_at: "2026-12-27T17:37:55Z"
     ended_at: "2026-12-27T17:43:34Z"
     wall_seconds: 339
-handover: None.
+handover: |
+  Done: branch-start (origin/main merged), plan.md, research.md, data-model.md, contracts/agent-tools.md and quickstart.md written and committed. Clarify skipped (D8).
+  Next: review round 1 of the plan with rubrics/plan.md on opus (no round has run), fix, record the verdict, set next_step to `tasks unit`, return DONE.
+  Open findings: none. PR: none.
 escalation: None.
 followups: []
 tokens:
