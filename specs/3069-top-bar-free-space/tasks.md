@@ -64,8 +64,8 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 ## Phase 8: User Story 7, All sessions without dead space (P3, M2)
 
-- [ ] T031 [US7] Tests (`masonry()` table test, group and DOM order, focus kept on group change, no foot bar, sidebar status, SC-204) in `tests/features/platform/overview/` and `e2e/overview.spec.ts`; delete `statusBar.test.tsx` and move the status-bar assertions of the `navigation` and `pseudo` browser specs
-- [ ] T032 [US7] `masonry()` in `overview/Overview.tsx`; delete `navigation/StatusBar.tsx`; `DeskStatus` as `footer` and `DeskStatusMark` as `railFoot` (collapsed sidebar, tested) in `shell/useShellDrawer.tsx`
+- [x] T031 [US7] Tests (`masonry()` table test, group and DOM order, focus kept on group change, no foot bar, sidebar status, SC-204) in `tests/features/platform/overview/` and `e2e/overview.spec.ts`; delete `statusBar.test.tsx` and move the status-bar assertions of the `navigation` and `pseudo` browser specs
+- [x] T032 [US7] `masonry()` in `overview/Overview.tsx`; delete `navigation/StatusBar.tsx`; `DeskStatus` as `footer` and `DeskStatusMark` as `railFoot` (collapsed sidebar, tested) in `shell/useShellDrawer.tsx`
 
 ## Phase 9: User Story 8, short waiting list (P3, M2)
 

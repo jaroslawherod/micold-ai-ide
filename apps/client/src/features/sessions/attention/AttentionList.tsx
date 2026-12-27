@@ -32,7 +32,7 @@ export function AttentionList({ open, onOpenSession }: AttentionListProps) {
   const connection = useSnapshot((s) => s.connection);
   useAttentionNotifications(open, onOpenSession);
   const [all, setAll] = useState(false);
-  // The same set as the status bar's "Need you: N" and the Overview's group (FR-002).
+  // The same set as the All sessions filter and the Overview's group (FR-002).
   const listed = snapshot ? triage(snapshot, connection, open).needsYou : [];
   if (listed.length === 0) return null;
   return (

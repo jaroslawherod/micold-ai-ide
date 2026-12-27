@@ -5,7 +5,7 @@
 // sessions running in parallel a count badge sits in the header's corner, out of the flow, and opens
 // the worktree's Runs screen (#1956 FR-007).
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
 import type { LocationRowModel, SessionRowModel } from "../sidebar/store";
@@ -31,6 +31,10 @@ export interface OverviewCardProps {
   row: LocationRowModel;
   stale: boolean;
   width: number;
+  /** Where the card stands, once the grid is packed (3069 FR-206). */
+  place?: ViewStyle;
+  /** The card's own height, for the packing. */
+  onLayout?(e: LayoutChangeEvent): void;
   /** The lines in display order (most urgent first); the row's own order without it. */
   sessions?: SessionRowModel[];
   onOpenSession?: (id: SessionId) => void;
@@ -41,7 +45,7 @@ export interface OverviewCardProps {
   onOpenRuns?: (id: LocationId) => void;
 }
 
-export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpenSession, onOpenChanges, runCount = 0, onOpenRuns }: OverviewCardProps) {
+export function OverviewCard({ row, stale, width, place, onLayout, sessions = row.sessions, onOpenSession, onOpenChanges, runCount = 0, onOpenRuns }: OverviewCardProps) {
   const t = useT();
   const theme = useTheme() as AppTheme;
   const ring = useFocusRing(theme.colors.primary);
@@ -51,7 +55,8 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
       testID="overview-card"
       role="group"
       accessibilityLabel={t("overview.card", { project: project.name, name: locationTitle(location, t), sessions: row.sessions.length })}
-      style={{ width, borderRadius: 12, backgroundColor: theme.extraColors.surfaceContainerHighest, opacity: stale ? 0.6 : 1 }}
+      onLayout={onLayout}
+      style={[{ width, borderRadius: 12, backgroundColor: theme.extraColors.surfaceContainerHighest, opacity: stale ? 0.6 : 1 }, place]}
     >
       <Pressable
         testID="overview-card-open"

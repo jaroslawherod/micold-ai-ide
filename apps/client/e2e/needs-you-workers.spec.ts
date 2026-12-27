@@ -33,7 +33,6 @@ test("only the worker that waits for you is counted and listed as needing you", 
   await openAllSessions(page);
   const filter = page.getByTestId("session-filter-needs-you");
   await expect(filter).toHaveText(`Needs you ${before + 1}`);
-  await expect(page.getByTestId("need-you-jump")).toHaveText(`Need you: ${before + 1}`);
   const line = (unit: string, state: string) => page.getByLabel(`Open worker ${unit}, ${state}`);
   await expect(line("asks", "Waiting for you")).toBeVisible();
   await expect(line("done", "Idle")).toBeVisible();

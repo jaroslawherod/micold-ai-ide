@@ -1,12 +1,14 @@
 // The navigation drawer's contents for a page that shows it (2174 FR-021, #2232 FR-005): the New session
-// FAB, the way to the coordinators (#2989), the Overview destination with the tree's filter, and the sidebar. The home page and Settings build
-// it here, so the drawer behaves the same on both.
+// FAB, the way to the coordinators (#2989), the Overview destination with the tree's filter, the sidebar and
+// the status at its foot (3069 FR-207). The home page and Settings build it here, so the drawer behaves the
+// same on both.
 import React, { useState } from "react";
 import type { LocationId, SessionId } from "@micold/protocol";
 import { View } from "react-native";
 import { Drawer } from "react-native-paper";
 import { useRouter } from "expo-router";
 import { windowDesk } from "../../coordination/desk/address";
+import { DeskStatus, DeskStatusMark, useDeskStatus } from "../../coordination/desk/DeskStatus";
 import { NewSessionFab } from "./NewSessionFab";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import { useT } from "../../../i18n/IntlProvider";
@@ -42,6 +44,7 @@ export function useShellDrawer(input: ShellDrawerInput): ShellDrawer {
   const toDesk = () => router.push(windowDesk() as never);
   // The sidebar tree's filter (2174 FR-020): its box is in the drawer's header, which stays while the tree scrolls.
   const [filter, setFilter] = useState("");
+  const status = useDeskStatus();
   // A viewer has no New session entry point (#1736 FR-004): the FAB is not mounted.
   const fab = (variant: "extended" | "icon") => (
     <WhenMayChange>
@@ -56,6 +59,8 @@ export function useShellDrawer(input: ShellDrawerInput): ShellDrawer {
   return {
     fab: fab("extended"),
     railFab: fab("icon"),
+    railFoot: <DeskStatusMark status={status} />,
+    footer: <DeskStatus status={status} />,
     destinations: [
       { id: "coordinators", icon: "account-tie-outline", label: t("coordinator.section.title"), onPress: toDesk },
       { id: "overview", icon: "view-dashboard-outline", label: t("overview.title"), selected: input.onList, onPress: input.onOverview },

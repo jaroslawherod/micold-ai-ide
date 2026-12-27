@@ -102,9 +102,9 @@ for (const size of [WIDE, PHONE])
       await whole(page.getByTestId("composer-box"));
       expect(await below(page)).toEqual([]);
       await expect(strip).toHaveCount(0);
-      // All sessions keeps it.
+      // All sessions has none either (3069 FR-207).
       await openAllSessions(page);
-      await expect(strip).toBeVisible();
+      await expect(strip).toHaveCount(0);
     });
 
     test("E2 attach, commands, mode, effort, model, expand and send work by pointer, each within two presses", async ({ page }) => {

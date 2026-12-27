@@ -1,10 +1,12 @@
 // The Overview (2174 US1, FR-004): a triage board. Its title and the filters, each with its count, are
 // the top bar's (3069 FR-004); then the groups in the
 // order needs you, errors, working, idle, each a header and its worktree cards. Headers and cards
-// share one wrapping container, keyed, so a card that changes group moves without remounting and its
-// focused line keeps focus. Card widths follow the column rule (FR-012, research R13).
+// share one container, keyed, so a card that changes group moves without remounting and its focused
+// line keeps focus. Card widths follow the column rule (FR-012, research R13). Once every height is
+// known they are packed, each as tall as its content (3069 FR-206, `masonry`); until then they wrap.
 import React, { useState } from "react";
-import { Pressable, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
+import { masonry } from "./masonry";
 import { Button, Text, useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
 import { OverviewCard } from "./OverviewCard";
@@ -89,6 +91,15 @@ export function Overview({
       collapsedLabel: t("overview.filter.chosen", { name: chosen.count === undefined ? chosen.label : `${chosen.label} ${chosen.count}` }),
     },
   });
+  // What the grid holds, in board order: the measured heights decide where each one goes.
+  const [heights, setHeights] = useState<Record<string, number>>({});
+  const items = (shown?.groups ?? []).flatMap((group) => [{ key: `group-${group.id}`, full: true }, ...group.cards.map((card) => ({ key: card.row.key, full: false }))]);
+  const packed = items.every((i) => heights[i.key] !== undefined) ? masonry(items.map((i) => ({ height: heights[i.key]!, full: i.full })), columns, CARD_GAP) : undefined;
+  const places = new Map<string, ViewStyle>(packed?.spots.map((spot, at) => [items[at]!.key, { position: "absolute", top: spot.top, start: spot.column * (cardWidth + CARD_GAP) }]));
+  const measure = (key: string) => (e: LayoutChangeEvent) => {
+    const height = e.nativeEvent.layout.height;
+    setHeights((held) => (held[key] === height ? held : { ...held, [key]: height }));
+  };
   const nothing = filter !== "all" && shown !== undefined && shown.groups.length === 0 && !(asks && questions.length > 0);
   return (
     <View style={{ gap: spacing.sm }}>
@@ -143,13 +154,14 @@ export function Overview({
         onLayout={(e: LayoutChangeEvent) =>
           setMeasured(e.nativeEvent.layout.width)
         }
-        style={{ flexDirection: "row", flexWrap: "wrap", gap: CARD_GAP }}
+        style={packed ? { height: packed.height } : { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: CARD_GAP }}
       >
         {shown?.groups.flatMap((group) => [
           <View
             key={`group-${group.id}`}
             testID={`triage-group-${group.id}`}
-            style={{ width: "100%" }}
+            onLayout={measure(`group-${group.id}`)}
+            style={[{ width: "100%" }, places.get(`group-${group.id}`)]}
           >
             <Text variant="titleMedium" accessibilityRole="header">
               {t(GROUP[group.id])}
@@ -162,6 +174,8 @@ export function Overview({
               stale={card.stale}
               sessions={card.sessions}
               width={cardWidth}
+              place={places.get(card.row.key)}
+              onLayout={measure(card.row.key)}
               onOpenSession={onOpenSession}
               onOpenChanges={onOpenChanges}
               runCount={

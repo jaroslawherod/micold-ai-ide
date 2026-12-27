@@ -1,6 +1,6 @@
 // 2174 T009 (US1; FR-001, FR-003, SC-001, SC-006): the triage Overview in three browsers. Tab reaches
-// every card and session line with a visible focus ring, Enter and Space open what they show, and
-// "Need you: N" agrees with the needs-you group and opens its first session.
+// every card and session line with a visible focus ring, Enter and Space open what they show.
+// 3069 US7: cards as tall as their content, nothing under the list, and the status in the sidebar.
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 
@@ -49,17 +49,74 @@ test("Enter on a session line opens the session, Space on a card opens its Chang
   await expect(page.getByTestId("changes-header")).toBeVisible();
 });
 
-test("Need you: N equals the needs-you group and opens its first session", async ({ page }) => {
+const box = async (page: Page, id: string) => (await page.getByTestId(id).boundingBox())!;
+
+test("each card is as tall as its content and the next one follows it after the gap, at every width (3069 FR-206)", async ({ page }) => {
+  for (const width of [1920, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page);
+    await expect(page.getByTestId("overview-card").first()).toBeVisible();
+    await expect.poll(async () => page.getByTestId("overview-card").first().evaluate((el) => getComputedStyle(el).position)).toBe("absolute");
+    const cards = await page.getByTestId("overview-card").evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        const content = el.lastElementChild!.getBoundingClientRect();
+        return { x: Math.round(r.x), top: r.top, bottom: r.bottom, spare: r.height - content.height };
+      }),
+    );
+    expect(cards).toHaveLength(30);
+    for (const c of cards) expect(Math.abs(c.spare)).toBeLessThanOrEqual(1);
+    // In a column, the gap under a card is the grid's, except where a group's header comes between.
+    const headers = await page.locator('[data-testid^="triage-group-"]').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+    let pairs = 0;
+    for (const x of new Set(cards.map((c) => c.x))) {
+      const column = cards.filter((c) => c.x === x).sort((a, b) => a.top - b.top);
+      for (let i = 1; i < column.length; i += 1) {
+        const [above, below] = [column[i - 1]!, column[i]!];
+        if (headers.some((top) => top >= above.bottom && top < below.top)) continue;
+        expect(below.top - above.bottom, `column ${x}`).toBeCloseTo(16, 0);
+        pairs += 1;
+      }
+    }
+    expect(pairs).toBeGreaterThan(10);
+  }
+});
+
+test("no bar lies under All sessions or a session opened from it; the status is at the sidebar's foot (3069 SC-204)", async ({ page }) => {
   await signIn(page);
-  const jump = page.getByTestId("need-you-jump");
-  const counts = page.getByTestId("session-filter-needs-you");
-  await expect(counts).toHaveText(/^Needs you \d+$/);
-  const n = Number(/(\d+)$/.exec((await counts.textContent()) ?? "")?.[1]);
-  expect(n).toBeGreaterThan(0);
-  await expect(jump).toHaveText(`Need you: ${n}`);
-  const first = page.getByTestId("overview-card").first().getByTestId("overview-session").first();
-  const label = (await first.getAttribute("aria-label")) ?? "";
-  await jump.click();
-  await expect(page).toHaveURL(/\?session=/);
-  await expect(page.getByTestId("session-title")).toHaveText(label.replace(/^Open /, "").replace(/, [^,]+$/, ""));
+  /** How many boxes with something in them start under the content pane. */
+  const below = () =>
+    page.evaluate(() => {
+      const pane = document.querySelector('[data-testid="content-pane"]')!;
+      const end = pane.getBoundingClientRect().bottom;
+      return window.innerHeight - end;
+    });
+  for (const width of [1920, 1280, 600, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByTestId("status-bar")).toHaveCount(0);
+    expect(await below()).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByTestId("desk-status-connection")).toHaveText("Connected");
+  const drawer = await box(page, "drawer");
+  const line = await box(page, "desk-status-line");
+  expect(line.y + line.height).toBeGreaterThan(drawer.y + drawer.height - 30);
+  await page.getByTestId("desk-status-line").click();
+  await expect(page.getByTestId("desk-status-panel-daemons")).toHaveText(/^\d+ of \d+ daemons? online$/);
+  await page.keyboard.press("Escape");
+  await page.getByTestId("session-row").first().click();
+  await expect(page.getByTestId("session-title")).toBeVisible();
+  await expect(page.getByTestId("status-bar")).toHaveCount(0);
+  await expect(page.getByTestId("desk-status-line")).toBeVisible();
+  // Collapsed, the rail carries the status' mark, which opens the same panel.
+  await page.getByRole("button", { name: "Hide navigation" }).click();
+  await page.getByTestId("desk-status-mark").click();
+  await expect(page.getByTestId("desk-status-panel")).toBeVisible();
+});
+
+test("on a phone the drawer carries the status", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.getByTestId("nav-toggle").click();
+  await expect(page.getByTestId("desk-status-connection")).toHaveText("Connected");
 });

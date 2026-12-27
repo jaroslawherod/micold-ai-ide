@@ -39,6 +39,8 @@ function Probe({ args }: { args: ShellDrawerInput }) {
       {drawer.fab}
       {drawer.header}
       {drawer.body}
+      {drawer.footer}
+      {drawer.railFoot}
     </>
   );
 }
@@ -66,6 +68,12 @@ describe("useShellDrawer", () => {
     await act(async () => void fireEvent.press(screen.getByTestId("coordinators-destination")));
     expect(routerCalls.push.mock.calls).toEqual([[{ pathname: "/coordinator", params: { id: "c2" } }], [{ pathname: "/coordinator", params: { id: "c2" } }]]);
     window.sessionStorage.clear();
+  });
+
+  it("puts the status at the foot of the sidebar, and its mark at the foot of the rail (3069 FR-207)", async () => {
+    await mountDrawer(input());
+    expect(screen.getByTestId("desk-status-connection")).toHaveTextContent("Connected");
+    expect(screen.getByTestId("desk-status-mark")).toBeTruthy();
   });
 
   it("builds the home page's drawer: the Overview destination and New session go to the page, with the sidebar", async () => {
