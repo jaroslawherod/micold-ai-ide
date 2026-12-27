@@ -7,7 +7,6 @@ import {
   isNewSessionKey,
   isSessionStepKey,
   isSheetKey,
-  isSwitcherKey,
   shortcutKeys,
   useShortcuts,
   withShortcut,
@@ -35,11 +34,7 @@ describe("shortcut matchers", () => {
     expect(isSheetKey(k({ key: "?", altKey: true }))).toBe(false);
   });
 
-  it("the moved Ctrl/Cmd+K and Alt+arrow matchers behave as before", () => {
-    expect(isSwitcherKey(k({ key: "k", ctrlKey: true }))).toBe(true);
-    expect(isSwitcherKey(k({ key: "K", metaKey: true }))).toBe(true);
-    expect(isSwitcherKey(k({ key: "k" }))).toBe(false);
-    expect(isSwitcherKey(k({ key: "k", ctrlKey: true, shiftKey: true }))).toBe(false);
+  it("the Alt+arrow matchers behave as before", () => {
     expect(isSessionStepKey(k({ key: "ArrowDown", altKey: true }))).toBe(true);
     expect(isSessionStepKey(k({ key: "ArrowUp", altKey: true }))).toBe(true);
     expect(isSessionStepKey(k({ key: "ArrowDown", altKey: true, ctrlKey: true }))).toBe(false);
@@ -49,15 +44,20 @@ describe("shortcut matchers", () => {
   it("writes keys with Cmd and Option on macOS", () => {
     expect(shortcutKeys("newSession", true)).toBe("Option+N");
     expect(shortcutKeys("newSession", false)).toBe("Alt+N");
-    expect(shortcutKeys("switcher", true)).toBe("Cmd+K");
-    expect(shortcutKeys("switcher", false)).toBe("Ctrl+K");
   });
 
   it("every shortcut has a catalog label, so the sheet lists every one (SC-010)", () => {
     const ids = SHORTCUTS.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const s of SHORTCUTS) expect(Object.keys(en)).toContain(s.label);
-    for (const id of ["switcher", "next", "previous", "newSession", "sheet", "send", "newline", "olderMessage", "newerMessage", "close"]) expect(ids).toContain(id);
+    for (const id of ["next", "previous", "newSession", "sheet", "send", "newline", "olderMessage", "newerMessage", "close"]) expect(ids).toContain(id);
+  });
+
+  it("has no Go to and nothing on Ctrl+K or Cmd+K (3069 FR-018)", () => {
+    expect(SHORTCUTS.map((s) => s.id)).not.toContain("switcher");
+    for (const mods of [{ ctrlKey: true }, { metaKey: true }]) {
+      expect(SHORTCUTS.filter((s) => s.match?.(k({ key: "k", ...mods })))).toEqual([]);
+    }
   });
 
   it("names Up and Down of the composer's history, which the composer handles itself (2376 FR-013)", () => {
@@ -80,9 +80,10 @@ describe("useShortcuts", () => {
   };
 
   it("runs the matched handler and takes the key; a key with no handler is left alone", async () => {
-    const handlers = { switcher: jest.fn(), newSession: jest.fn(), sheet: jest.fn(), next: jest.fn(), previous: jest.fn() };
+    const handlers = { newSession: jest.fn(), sheet: jest.fn(), next: jest.fn(), previous: jest.fn() };
     const { unmount } = await renderHook(() => useShortcuts(handlers));
-    expect(press({ key: "k", ctrlKey: true }).defaultPrevented).toBe(true);
+    // Ctrl+K belongs to the browser or the terminal.
+    expect(press({ key: "k", ctrlKey: true }).defaultPrevented).toBe(false);
     press({ key: "n", code: "KeyN", altKey: true });
     press({ key: "?", shiftKey: true });
     press({ key: "ArrowDown", altKey: true });
@@ -90,12 +91,12 @@ describe("useShortcuts", () => {
     expect(press({ key: "x" }).defaultPrevented).toBe(false);
     for (const f of Object.values(handlers)) expect(f).toHaveBeenCalledTimes(1);
     await unmount();
-    press({ key: "k", ctrlKey: true });
-    expect(handlers.switcher).toHaveBeenCalledTimes(1);
+    press({ key: "?", shiftKey: true });
+    expect(handlers.sheet).toHaveBeenCalledTimes(1);
   });
 
-  it("skips Alt+N, ? and the steps in a text field and while an overlay is open; Ctrl+K still opens", async () => {
-    const handlers = { switcher: jest.fn(), newSession: jest.fn(), sheet: jest.fn(), next: jest.fn() };
+  it("skips Alt+N, ? and the steps in a text field and while an overlay is open", async () => {
+    const handlers = { newSession: jest.fn(), sheet: jest.fn(), next: jest.fn() };
     const { unmount } = await renderHook(() => useShortcuts(handlers));
     const field = document.createElement("input");
     document.body.appendChild(field);
@@ -105,12 +106,10 @@ describe("useShortcuts", () => {
     const off = push({ onDismiss: () => undefined });
     press({ key: "n", code: "KeyN", altKey: true });
     press({ key: "?" });
-    press({ key: "k", ctrlKey: true });
     off();
     expect(handlers.newSession).not.toHaveBeenCalled();
     expect(handlers.sheet).not.toHaveBeenCalled();
     expect(handlers.next).not.toHaveBeenCalled();
-    expect(handlers.switcher).toHaveBeenCalledTimes(1);
     press({ key: "?" });
     expect(handlers.sheet).toHaveBeenCalledTimes(1);
     field.remove();
@@ -118,12 +117,12 @@ describe("useShortcuts", () => {
   });
 
   it("leaves a key already taken alone", async () => {
-    const handlers = { switcher: jest.fn() };
+    const handlers = { sheet: jest.fn() };
     const { unmount } = await renderHook(() => useShortcuts(handlers));
-    const taken = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true });
+    const taken = new KeyboardEvent("keydown", { key: "?", cancelable: true });
     taken.preventDefault();
     document.dispatchEvent(taken);
-    expect(handlers.switcher).not.toHaveBeenCalled();
+    expect(handlers.sheet).not.toHaveBeenCalled();
     await unmount();
   });
 });

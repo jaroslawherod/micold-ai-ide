@@ -163,11 +163,6 @@
       "count": 2
     }
   },
-  "src/features/platform/shell/AppShell.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/features/platform/shell/NavigationRail.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -199,9 +194,6 @@
     }
   },
   "src/features/sessions/SessionContent.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 1
-    },
     "no-restricted-imports": {
       "count": 1
     }

@@ -1,5 +1,5 @@
 // 2174 T060 (US5 scenarios 1-2, FR-007, FR-014): the top app bar of the home screen holds, in order,
-// the navigation icon, the app name, Go to, Settings and the account menu, whose Sign out signs out
+// the navigation icon, the app name, Settings and the account menu, whose Sign out signs out
 // and lands on sign-in; the navigation icon hides and shows the sidebar and remembers it.
 import React from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
@@ -41,12 +41,12 @@ async function home(mock = createMockApi()) {
 let rerenderHome: (ui: React.ReactElement) => unknown = () => undefined;
 
 describe("app shell", () => {
-  it("holds the navigation icon, the app name, Go to, Settings and the account menu, in that order", async () => {
+  it("holds the navigation icon, the app name, the session filters, Settings and the account menu, in that order", async () => {
     await home();
     const bar = within(screen.getByTestId("top-app-bar"));
-    expect(bar.getAllByRole("button").map((b) => b.props.testID)).toEqual(["nav-toggle", "quick-switcher-open", "settings-open", "account-menu"]);
+    expect(bar.getAllByRole("button").map((b) => b.props.testID)).toEqual(["nav-toggle", ...["all", "needs-you", "errors", "working", "idle"].map((f) => `session-filter-${f}`), "settings-open", "account-menu"]);
     expect(bar.getByRole("link", { name: "Micold home" })).toBeOnTheScreen();
-    expect(bar.getByTestId("quick-switcher-open")).toHaveTextContent(/^Go to… Ctrl\+K$/);
+    expect(screen.queryByText(/Go to…/)).toBeNull();
     expect(bar.getByRole("button", { name: "Settings" })).toBeOnTheScreen();
     expect(bar.getByRole("button", { name: "Account" })).toBeOnTheScreen();
   });
@@ -54,12 +54,6 @@ describe("app shell", () => {
   it("shows no language picker", async () => {
     await home();
     expect(screen.queryByRole("radiogroup")).toBeNull();
-  });
-
-  it("opens the quick switcher from Go to", async () => {
-    await home();
-    await act(async () => fireEvent.press(screen.getByTestId("quick-switcher-open")));
-    expect(screen.getByTestId("quick-switcher-field")).toBeOnTheScreen();
   });
 
   it("opens the Settings page from the Settings icon", async () => {
@@ -88,7 +82,7 @@ describe("app shell", () => {
   ])("on %s the home link leaves the desk as it is, or opens it", async (_, params, path, pushes) => {
     loadPage(params as Record<string, string>, path);
     await renderWithApi(
-      <AppShell onGoTo={() => undefined}>
+      <AppShell>
         <Text>Page</Text>
       </AppShell>,
     ).view;
@@ -104,7 +98,7 @@ describe("app shell", () => {
       modalOpen: false, onModalOpen: () => {}, onModalClose: () => {}, view: "x", ...over,
     });
     const show = async (d: ShellDrawer) => {
-      await renderWithApi(<AppShell onGoTo={() => {}} drawer={d}><Text>Page</Text></AppShell>).view;
+      await renderWithApi(<AppShell drawer={d}><Text>Page</Text></AppShell>).view;
       await act(async () => {});
     };
 

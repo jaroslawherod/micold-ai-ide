@@ -111,7 +111,7 @@ describe("a viewer's shell", () => {
     for (const id of ["new-session-fab", "add-project-action"]) expect(screen.queryByTestId(id)).toBeNull();
     expect(mockShortcuts.handlers.newSession).toBeUndefined();
     // What stays: the shell and its other shortcuts.
-    expect(mockShortcuts.handlers.switcher).toBeDefined();
+    expect(mockShortcuts.handlers.sheet).toBeDefined();
   });
 
   it.each(CHANGERS)("keeps the New session FAB and Alt+N for %s", async (role) => {
@@ -134,7 +134,7 @@ describe("a viewer's other New session entry points", () => {
   it.each(READERS)("the Settings route registers no Alt+N and mounts no dialog for %s", async (role) => {
     await mount(<Settings />, mockAs(role));
     expect(mockShortcuts.handlers.newSession).toBeUndefined();
-    expect(mockShortcuts.handlers.switcher).toBeDefined();
+    expect(mockShortcuts.handlers.sheet).toBeDefined();
   });
 
   it.each(CHANGERS)("the Settings route keeps Alt+N for %s", async (role) => {

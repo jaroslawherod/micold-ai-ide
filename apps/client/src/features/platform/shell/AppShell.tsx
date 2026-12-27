@@ -58,8 +58,6 @@ export interface ShellDrawer {
 let closedOver: string | undefined;
 
 export interface AppShellProps {
-  /** Opens the quick switcher (also Ctrl/Cmd+K). */
-  onGoTo(): void;
   /** Opens New session on Alt+N (or says why it cannot); absent only where the shortcut does not apply. */
   onNewSession?(): void;
   /** Alt+Down / Alt+Up: the next or previous session. */
@@ -70,7 +68,7 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
-export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawer, children }: AppShellProps) {
+export function AppShell({ onNewSession, onStep, scrolled = false, drawer, children }: AppShellProps) {
   const t = useT();
   const theme = useTheme();
   const router = useRouter();
@@ -84,7 +82,6 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
   const setWidth = usePreferences((s) => s.setDrawerWidth);
   const [sheet, setSheet] = useState(false);
   useShortcuts({
-    switcher: onGoTo,
     sheet: () => setSheet(true),
     // A viewer has no New session: Alt+N does nothing (#1736 FR-004).
     newSession: mayChange ? onNewSession : undefined,

@@ -5,7 +5,6 @@ import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { daemonId, projectId, sessionId, type Project, type Session } from "@micold/protocol";
-import { QuickSwitcher } from "../../../src/features/platform/navigation/QuickSwitcher";
 import { AddProjectDialog } from "../../../src/features/workspaces/AddProjectDialog";
 import { ForgetProjectDialog } from "../../../src/features/workspaces/ForgetProjectDialog";
 import { NewWorktreeDialog } from "../../../src/features/workspaces/NewWorktreeDialog";
@@ -94,7 +93,6 @@ const cases: Case[] = [
     },
   },
   { name: "LargeEditor", testID: "large-editor", ui: (dismiss) => <LargeEditor initial="draft" onDone={() => undefined} onCancel={dismiss} /> },
-  { name: "QuickSwitcher", testID: "quick-switcher", ui: (dismiss) => <QuickSwitcher visible onDismiss={dismiss} onOpen={() => undefined} /> },
 ];
 
 async function show(c: Case) {

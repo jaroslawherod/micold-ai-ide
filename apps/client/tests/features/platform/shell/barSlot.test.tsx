@@ -1,7 +1,7 @@
 // 3069 T001 (contracts/bar-slot.md): the per-shell slot store the screens publish their bar parts to.
 import React, { useState } from "react";
 import { act, render, screen } from "@testing-library/react-native";
-import { Pressable, Text } from "react-native";
+import { Text } from "react-native";
 import { BarProvider, useBar, useBarPart, type BarPart, type BarSource } from "../../../../src/features/platform/shell/barSlot";
 
 function Publisher({ source, part, onRender }: { source: BarSource; part: BarPart | null; onRender?(): void }) {

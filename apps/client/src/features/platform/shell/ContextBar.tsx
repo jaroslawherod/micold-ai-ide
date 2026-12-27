@@ -4,10 +4,9 @@
 // only (barFit.ts); each piece's width is cached under its wording, so a dropped one is still known.
 import React, { useRef, useState } from "react";
 import { Pressable, View, type LayoutChangeEvent } from "react-native";
-import { Badge, SegmentedButtons, Text, useTheme } from "react-native-paper";
+import { Badge, SegmentedButtons, useTheme } from "react-native-paper";
 import { useT } from "../../../i18n/IntlProvider";
 import { useFocusRing } from "../../../platform/focusRing";
-import type { AppTheme } from "../../../theme/buildTheme";
 import { useLayout } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AppChip, AppMenu, AppPopover, AppText, StateMark } from "../../../ui";
@@ -28,7 +27,6 @@ export interface ContextBarProps extends Pick<TopAppBarProps, "navigation" | "ti
 
 export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: ContextBarProps) {
   const t = useT();
-  const theme = useTheme<AppTheme>();
   const { width, wide } = useLayout();
   const bar = useBar();
   const [widths, setWidths] = useState<Record<string, number>>({});
@@ -112,9 +110,11 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
                 {path.map((crumb) => (
                   <React.Fragment key={crumb.testID}>
                     <Crumb {...crumb} />
-                    <Text variant="labelLarge" aria-hidden style={{ color: theme.colors.onSurfaceVariant }}>
-                      ›
-                    </Text>
+                    <View aria-hidden>
+                      <AppText role="label" tone="muted">
+                        ›
+                      </AppText>
+                    </View>
                   </React.Fragment>
                 ))}
               </View>
@@ -260,9 +260,9 @@ function Crumb({ label, onPress, testID }: BarCrumb) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   const text = (
-    <Text testID={onPress ? undefined : testID} variant="labelLarge" numberOfLines={1} style={{ color: onPress ? theme.colors.primary : theme.colors.onSurfaceVariant }}>
+    <AppText testID={onPress ? undefined : testID} role="label" tone={onPress ? "accent" : "muted"} numberOfLines={1}>
       {label}
-    </Text>
+    </AppText>
   );
   if (!onPress) return text;
   return (
