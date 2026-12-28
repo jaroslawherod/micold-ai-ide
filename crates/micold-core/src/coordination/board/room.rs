@@ -59,6 +59,9 @@ pub struct PoolRoom {
     pub outside: BTreeSet<Outside>,
     /// The holders whose worker's pod still starts: a hold ends the start and frees the place.
     pub starting: BTreeSet<String>,
+    /// How many of the free ones are kept for workers whose session a user started (#2968): every
+    /// ask but a first task's leaves them.
+    pub reserved: u32,
 }
 
 /// What an item needs of host room when its worker has something to do.
@@ -100,6 +103,13 @@ impl Rooms {
             return 0;
         }
         self.pools.get(pool).map_or(0, |p| p.free)
+    }
+
+    /// The free places of `pool` for a first task, or for any other.
+    fn free_for(&self, pool: &Pool, first: bool) -> u32 {
+        let kept = self.pools.get(pool).filter(|_| !first);
+        self.free(pool)
+            .saturating_sub(kept.map_or(0, |p| p.reserved))
     }
 
     /// Takes a place for `task` in the pool of `of` with the most free ones.
@@ -150,6 +160,8 @@ pub(super) struct Need {
     takes: Vec<Kind>,
     /// A return: the bound of the phase counts, not its limit (#2814 FR-014).
     returning: bool,
+    /// It is a first task's: no place is kept from it for a worker that comes back (#2968).
+    first: bool,
 }
 
 /// How an ask is carried out.
@@ -215,7 +227,10 @@ fn host(board: &Board, item: &Item) -> Option<Kind> {
 /// One that was not looked at yet may be tried.
 pub fn host_room(board: &Board, item: &Item) -> bool {
     let need = |r: &Rooms| match r.needs.get(&item.id) {
-        Some(HostNeed::OneOf(pools)) => pools.iter().any(|p| r.free(p) > 0),
+        Some(HostNeed::OneOf(pools)) => {
+            let first = item.first.is_some();
+            pools.iter().any(|p| r.free_for(p, first) > 0)
+        }
         Some(HostNeed::Unreachable) => false,
         Some(HostNeed::Has) | None => true,
     };
@@ -230,6 +245,7 @@ fn start_need(board: &Board, item: &Item, target: Phase) -> Need {
         takes: kinds.clone(),
         kinds,
         returning: false,
+        first: item.first.is_some(),
     }
 }
 
@@ -251,6 +267,7 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
             kinds,
             takes,
             returning,
+            first: item.first.is_some(),
         };
         return Some((need, Step::Slot));
     }
@@ -269,6 +286,7 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
             takes: kinds.clone(),
             kinds,
             returning: true,
+            first: item.first.is_some(),
         };
         return Some((need, Step::Elsewhere));
     }
@@ -296,6 +314,7 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
         kinds,
         takes,
         returning,
+        first: item.first.is_some(),
     };
     Some((need, step))
 }
@@ -490,8 +509,9 @@ impl<'a> Reckoning<'a> {
         }
     }
 
-    fn pool(&self, pool: &Pool) -> u32 {
-        let free = self.board.rooms.as_ref().map_or(0, |r| r.free(pool));
+    fn pool(&self, pool: &Pool, first: bool) -> u32 {
+        let rooms = self.board.rooms.as_ref();
+        let free = rooms.map_or(0, |r| r.free_for(pool, first));
         free.saturating_sub(self.taken.get(pool).copied().unwrap_or(0))
     }
 
@@ -515,21 +535,21 @@ impl<'a> Reckoning<'a> {
     }
 
     /// The free places of `kind`.
-    fn free(&self, kind: &Kind, returning: bool) -> u32 {
+    fn free(&self, kind: &Kind, need: &Need) -> u32 {
         if let Kind::Host(pools) = kind {
-            return pools
-                .iter()
-                .fold(0, |sum: u32, pool| sum.saturating_add(self.pool(pool)));
+            return pools.iter().fold(0, |sum: u32, pool| {
+                sum.saturating_add(self.pool(pool, need.first))
+            });
         }
-        self.count(kind, returning)
+        self.count(kind, need.returning)
             .map_or(u32::MAX, |(held, most)| most.saturating_sub(held))
     }
 
     fn fits(&self, need: &Need) -> bool {
         let fresh = self.board.rooms.as_ref().is_some_and(|r| r.fresh);
-        need.kinds.iter().all(|kind| {
-            (fresh || !matches!(kind, Kind::Host(_))) && self.free(kind, need.returning) > 0
-        })
+        need.kinds
+            .iter()
+            .all(|kind| (fresh || !matches!(kind, Kind::Host(_))) && self.free(kind, need) > 0)
     }
 
     fn take(&mut self, kinds: &[Kind]) {
@@ -548,7 +568,7 @@ impl<'a> Reckoning<'a> {
                 }
                 Kind::AllProjects => self.active += 1,
                 Kind::Host(pools) => {
-                    if let Some(pool) = pools.iter().max_by_key(|p| self.pool(p)) {
+                    if let Some(pool) = pools.iter().max_by_key(|p| self.pool(p, true)) {
                         *self.taken.entry(pool.clone()).or_insert(0) += 1;
                     }
                 }
@@ -694,7 +714,7 @@ fn standing_obstacle(board: &Board, item: &Item) -> Option<Obstacle> {
 fn held_outside(r: &Reckoning<'_>, at: usize, need: &Need) -> Option<Vec<Outside>> {
     need.kinds
         .iter()
-        .filter(|k| !k.unknown() && r.free(k, need.returning) == 0)
+        .filter(|k| !k.unknown() && r.free(k, need) == 0)
         .find(|k| !r.leaving(k) && r.holders(k).iter().all(|h| *h == at))
         .map(|k| r.outside(k).into_iter().collect())
 }
@@ -733,7 +753,7 @@ fn waited_for(r: &Reckoning<'_>, asks: &[Ask], keeper: &Ask) -> BTreeSet<usize> 
     let lacking = |ask: &Ask| {
         let kinds = ask.need.kinds.iter();
         kinds
-            .filter(|k| !k.unknown() && r.free(k, ask.need.returning) == 0)
+            .filter(|k| !k.unknown() && r.free(k, &ask.need) == 0)
             .flat_map(|k| r.holders(k).iter().copied().collect::<Vec<_>>())
             .collect::<Vec<_>>()
     };
@@ -783,7 +803,11 @@ fn ways(r: &Reckoning<'_>, takes: &[Kind]) -> Vec<Vec<Kind>> {
         let options: Vec<Kind> = match kind {
             Kind::Host(pools) => {
                 let one = |p: &Pool| Kind::Host([p.clone()].into());
-                let free: Vec<Kind> = pools.iter().filter(|p| r.pool(p) > 0).map(one).collect();
+                let free: Vec<Kind> = pools
+                    .iter()
+                    .filter(|p| r.pool(p, true) > 0)
+                    .map(one)
+                    .collect();
                 if free.is_empty() {
                     pools.iter().map(one).collect()
                 } else {
@@ -826,9 +850,7 @@ fn held_up(
             let waited = at.is_some_and(|at| keeper.waits_for.contains(&at) || at == keeper.at);
             let need = &keeper.need;
             let lacks = need.kinds.iter().any(|k| {
-                !k.unknown()
-                    && way.iter().any(|t| k.touches(t))
-                    && left.free(k, need.returning) == 0
+                !k.unknown() && way.iter().any(|t| k.touches(t)) && left.free(k, need) == 0
             });
             if lacks && !waited {
                 return Some(keeper.at);
@@ -935,11 +957,7 @@ pub fn host_order(board: &Board) -> Vec<(String, bool)> {
             continue;
         }
         let item = &board.items[ask.at];
-        let fits = ask
-            .need
-            .kinds
-            .iter()
-            .all(|k| r.free(k, ask.need.returning) > 0);
+        let fits = ask.need.kinds.iter().all(|k| r.free(k, &ask.need) > 0);
         let earlier = before(board, keepers.clone(), Some(ask.at));
         let goes = fits && held_up(&r, &earlier, Some(ask.at), &ask.need.takes).is_none();
         if item.phase() != Some(Phase::Todo) {
@@ -1013,7 +1031,7 @@ pub fn first_room(board: &Board, task: &str) -> FirstRoom {
     let kinds: Vec<Kind> = need
         .kinds
         .iter()
-        .filter(|k| !k.unknown() && r.free(k, need.returning) == 0)
+        .filter(|k| !k.unknown() && r.free(k, &need) == 0)
         .cloned()
         .collect();
     let mut takers: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -1103,7 +1121,7 @@ pub(super) fn waits_for_host(board: &Board, item: &Item) -> bool {
     need(board, item).is_some_and(|(need, _)| {
         let slot = |k: &&Kind| !matches!(k, Kind::Host(_));
         let mut slots = need.kinds.iter().filter(slot);
-        slots.all(|k| r.free(k, need.returning) > 0) && need.kinds.iter().any(|k| !slot(&k))
+        slots.all(|k| r.free(k, &need) > 0) && need.kinds.iter().any(|k| !slot(&k))
     })
 }
 

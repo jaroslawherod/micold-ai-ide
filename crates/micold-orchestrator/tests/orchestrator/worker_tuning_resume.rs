@@ -200,6 +200,8 @@ async fn a_worker_whose_daemon_holds_while_it_starts_gets_its_session() {
         .await;
     let daemon = row.instance.as_ref().unwrap();
     let pod = Pod {
+        suspended: false,
+        ended: false,
         home: tempfile::tempdir().unwrap(),
         daemon: None,
     };

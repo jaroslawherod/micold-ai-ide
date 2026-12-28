@@ -280,6 +280,7 @@ impl Provisioner for FakeProvisioner {
 pub struct FakeMinter {
     revoked: Mutex<Vec<String>>,
     enrolled: Mutex<Vec<String>>,
+    unreadable: std::sync::atomic::AtomicBool,
     expired: std::sync::atomic::AtomicBool,
     revoke: Mutex<Option<Arc<Semaphore>>>,
 }
@@ -298,6 +299,12 @@ impl FakeMinter {
     /// `daemon_id` has enrolled: a further mint for it is refused [`MintError::Enrolled`].
     pub fn has_enrolled(&self, daemon_id: &str) {
         self.enrolled.lock().unwrap().push(daemon_id.to_owned());
+    }
+
+    /// The store of the enrollments cannot be read (#2968).
+    pub fn unreadable(&self) {
+        self.unreadable
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Each revocation from now on waits for a permit of `gate`.
@@ -339,7 +346,9 @@ impl EnrollmentMinter for FakeMinter {
 
     fn enrolled<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, bool> {
         let enrolled = self.enrolled.lock().unwrap().iter().any(|d| d == daemon_id);
-        Box::pin(async move { enrolled })
+        // One that cannot be told may have enrolled, as the real one says.
+        let unreadable = self.unreadable.load(std::sync::atomic::Ordering::Relaxed);
+        Box::pin(async move { enrolled || unreadable })
     }
 
     fn expired<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {

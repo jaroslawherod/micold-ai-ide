@@ -15,7 +15,7 @@ sends a request that exists. One migration, no new request, no new dependency.
 
 **Primary Dependencies**: those in place (sqlx, tokio, serde, schemars); none new
 
-**Storage**: SQLite or PostgreSQL through `SqlQueueStore`; migration 0046 in both dialects ([data-model.md](data-model.md))
+**Storage**: SQLite or PostgreSQL through `SqlQueueStore`; migration 0047 in both dialects ([data-model.md](data-model.md))
 
 **Testing**: `cargo test` (core units and random runs, orchestrator integration), Jest, Playwright
 
@@ -52,7 +52,7 @@ crates/micold-core/src/coordination/board/decision.rs   gate
 crates/micold-core/src/coordination/board/dead.rs       new: tests
 crates/micold-core/src/coordination/board/returns.rs    World: deaths and returns
 crates/micold-core/src/platform/client_api/messages.rs  TaskRow.slot_released
-crates/micold-orchestrator/migrations/{sqlite,postgres}/0046_dead_since.sql   new
+crates/micold-orchestrator/migrations/{sqlite,postgres}/0047_dead_since.sql   new
 crates/micold-orchestrator/src/coordination/
   board_store.rs, queue_store.rs    columns, facts, freed slot, go_on_due
   board_sessions.rs                 who runs again, seen_down, the kept note

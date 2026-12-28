@@ -473,11 +473,20 @@ async fn a_worker_that_is_over_is_read_until_its_pod_is_released() {
     std::fs::write(&draft, "x").unwrap();
     stand.close(&office, &row).await;
     stand
-        .worker_when("it is kept", |w| w.state == WorkerState::Kept)
+        .worker_when("it is kept without its pod", |w| {
+            w.state == WorkerState::Kept && w.pod == PodAt::Away
+        })
         .await;
     let kept = stand.diagnostics(&office, &row.unit).await;
     assert_eq!(kept["unit"], *row.unit);
     assert_eq!(kept["over"], "closed", "{kept}");
+    // Its work is saved once its session was started again.
+    let ask = json!({"id": 1, "type": "start_worker_session", "unit": row.unit});
+    let started = stand.api.client().await.ask(ask).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    stand
+        .worker_when("its pod is back", |w| w.pod == PodAt::Present)
+        .await;
     std::fs::remove_file(draft).unwrap();
     stand.push(&stand.worktree(&row));
     until("it is released", async || {

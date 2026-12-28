@@ -203,7 +203,8 @@ joined!(
 );
 joined!(
     /// What the pods of the coordinators and of their workers ask.
-    PodHost: CoordinatorHost, SendPrompt, StopSession, RemoveWorktree, WorkerDaemon, ListDaemons
+    PodHost: CoordinatorHost, SendPrompt, StopSession, RestartSession, RemoveWorktree, WorkerDaemon,
+        ListDaemons
 );
 joined!(
     /// What a coordinator's tools ask about its workers.

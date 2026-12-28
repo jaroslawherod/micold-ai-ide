@@ -26,6 +26,7 @@ const CAUSES: Readonly<Record<string, MessageId>> = {
   "worker.pod.listener_not_running": "coordinator.worker.cause.listenerNotRunning",
   "worker.pod.unreachable": "coordinator.worker.cause.unreachable",
   [WAITS_FOR_ROOM]: "coordinator.worker.cause.waitingForRoom",
+  "worker.pod.revoked": "coordinator.worker.cause.revoked",
   "worker.pod.lost": "coordinator.worker.cause.lost",
   [NOT_RESUMED]: "coordinator.worker.cause.notResumed",
 };
@@ -49,6 +50,12 @@ export const isUsers = (pod: WorkerPodView | null | undefined): pod is WorkerPod
 /** What a pod's state shows; nothing while its worker runs with its session, or in a state this build does not know. */
 export function podMark(pod: WorkerPodView): { icon: string; text: MessageId; values?: { attempt: number } } | undefined {
   if (pod.state === "starting" && pod.attempt) return { icon: STATES.starting.icon, text: "coordinator.worker.startingAttempt", values: { attempt: pod.attempt } };
+  const without = pod.without_pod;
+  if (without && pod.state !== "releasing") {
+    if (without.coming_back === "waiting_for_room") return { icon: "timer-sand", text: "coordinator.worker.comesBack.waitingForRoom" };
+    if (without.coming_back) return { icon: STATES.starting.icon, text: "coordinator.worker.comesBack.starting" };
+    return { icon: "content-save-outline", text: "coordinator.worker.withoutPod" };
+  }
   if (pod.state === "unreachable" && pod.cause === WAITS_FOR_ROOM) return { icon: "timer-sand", text: "coordinator.worker.waitingForRoom" };
   if (pod.state === "running" && pod.cause === NOT_RESUMED) return { icon: "alert-circle-outline", text: "coordinator.worker.notResumed" };
   return Object.hasOwn(STATES, pod.state) ? STATES[pod.state as keyof typeof STATES] : undefined;
