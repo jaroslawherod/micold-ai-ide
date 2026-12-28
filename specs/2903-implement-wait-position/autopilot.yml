@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-a7a32059
 started: 2026-12-28
 phase: plan
-next_step: "plan written, not reviewed: dispatch the plan review (rubric plan.md, round 1, opus), then tasks unit. The whole feature ships as ONE pull request at the end; open none before, never merge it"
+next_step: "tasks unit. The whole feature ships as ONE pull request at the end; open none before, never merge it"
 prs: []
 milestones: []
 tasks:
@@ -36,6 +36,16 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2903
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
 decisions:
   - id: D1
     phase: spec
@@ -49,6 +59,12 @@ decisions:
     answer: one more line, as coordinators get since BUG-2995
     by: agent
     evidence: specs/2814-kanban-phase-capacity/spec.md FR-038
+  - id: D3
+    phase: plan
+    question: is the second reminder line (FR-010) within the issue, and is go_on.rs needed for it
+    answer: yes to both; a parked worker that was resumed and then rests is the common case, and the smaller design in outbox.rs and messages.rs does not cover it
+    by: agent
+    evidence: research.md R2 and R8, plan review round 1
 reviews:
   - review: Spec 2903
     round: 1
@@ -62,8 +78,20 @@ reviews:
     snapshot: "1ce4525a87305141fc694eae73d6045279362762:6adbbde4f60485fbf89766868cccf5185c9a7dec"
     head: 149488532c86beb8cc3ba34f82be76c41678e9ff
     verdict: "CLEAN: 2 MINOR, both fixed"
+  - review: Plan 2903
+    round: 1
+    scope: design
+    snapshot: "df53456b8ecabad005063b4e90f9e6ca24fc9641:2ab25ff9718e21784674ffaf3edca2cbc982f298"
+    head: c0fab17c5e0edc9fad4e3a6a28f93dfb051e3592
+    verdict: "CHANGES: F1 to F3 MAJOR, F4 and F5 MINOR; all 5 fixed, none declined; FR-010 and US1 scenario 6 within the issue"
+  - review: Plan 2903
+    round: 2
+    scope: design
+    snapshot: "6603b8bb33010b1651935cbd8d8b3c7b96127617:827e87f49f5702d1efa9d67ad8105f5df90dc52a"
+    head: c0fab17c5e0edc9fad4e3a6a28f93dfb051e3592
+    verdict: "CLEAN: 1 MINOR, fixed"
 declined: []
-handover: "Unit Plan 2903, over the context cap before the review. Done: branch-start, plan.md, research.md, data-model.md, contracts/, quickstart.md (ui-design ran; its rules are cited in plan.md). Next: tasks/review.md round 1 with rubrics/plan.md, model opus; take a fresh snapshot first. The review must also cover spec FR-010 and US1 scenario 6 (added at clarify, never reviewed): are they within issue #2903 (research R8). Then fix, record the verdict, set next_step to \"tasks unit\" and this section to None. Points for the reviewer to check hardest: implement_line's choice of ask (Step::Move or Step::Slot), the same-second exclusion of research R4, and the look in retry_parked (board_tick must stay unedited). Open findings: none. PR: none."
+handover: None.
 escalation: None.
 followups: []
 phase_times:
