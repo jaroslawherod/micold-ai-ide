@@ -34,6 +34,8 @@ export interface DeskAddress {
   /** Shows a view, at `question` if named; in place of an open one, so that one Back is the chat. */
   openView(view: DeskViewId, question?: string): void;
   closeView(): void;
+  /** Leaves the view alone: a worker over it stays. */
+  dropView(): void;
   /** Leaves the view and the worker, as a tab does. */
   closeAll(): void;
   openDrawer(): void;
@@ -62,6 +64,10 @@ export function useDeskAddress(): DeskAddress {
       [go],
     ),
     closeView: useCallback(() => leave("view"), [leave]),
+    dropView: useCallback(() => {
+      if (now.current.worker) go("replace", without(now.current, "view", "question"));
+      else leave("view");
+    }, [go, leave]),
     closeAll: useCallback(() => {
       const { view: v, worker: w } = now.current;
       if (v && w) go("replace", without(now.current, "view", "question", "worker"));

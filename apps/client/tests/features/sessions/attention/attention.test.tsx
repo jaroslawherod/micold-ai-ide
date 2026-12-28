@@ -122,6 +122,23 @@ describe("attention list", () => {
     expect(screen.queryByTestId("attention-list")).toBeNull();
   });
 
+  // 3069 US8, FR-208: three until asked for the rest.
+  it("lists three with the total, and shows the rest until asked to shorten", async () => {
+    const { snap, flag } = await sidebar();
+    for (const s of snap.sessions.slice(0, 3)) await flag({ ...s, state: "idle" }, true);
+    expect(screen.getAllByTestId("attention-row")).toHaveLength(3);
+    expect(screen.queryByTestId("attention-more")).toBeNull();
+    for (const s of snap.sessions.slice(3, 5)) await flag({ ...s, state: "idle" }, true);
+    expect(screen.getAllByTestId("attention-row")).toHaveLength(3);
+    expect(screen.getByTestId("attention-count")).toHaveTextContent("5");
+    expect(screen.getByTestId("attention-more")).toHaveTextContent("Show 2 more");
+    await act(async () => fireEvent.press(screen.getByTestId("attention-more")));
+    expect(screen.getAllByTestId("attention-row")).toHaveLength(5);
+    expect(screen.getByTestId("attention-more")).toHaveTextContent("Show fewer");
+    await act(async () => fireEvent.press(screen.getByTestId("attention-more")));
+    expect(screen.getAllByTestId("attention-row")).toHaveLength(3);
+  });
+
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { snap, flag } = await sidebar();

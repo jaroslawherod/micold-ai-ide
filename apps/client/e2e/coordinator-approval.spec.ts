@@ -4,7 +4,7 @@
 // test pushes the row that the runtime would.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardColumn, boardPr, boardTask, BOARD_PROJECT, createCoordinator, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk } from "./helpers";
+import { BOARD_PROJECT, boardColumn, boardPr, boardTask, createCoordinator, enterTaskAction, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk, taskAction } from "./helpers";
 
 const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const NEXT = "ffeeddccbbaa00112233445566778899aabbccdd";
@@ -35,8 +35,7 @@ test("the owner approves with the keyboard; it merges and is done (s1, s3)", asy
   await expect(item(page, "review_ship", "a")).toContainText("Waits for the owner's approval");
   await expect(page.getByTestId("task-pr-a-9")).toBeVisible();
   await expect(page.getByTestId("task-since-a")).toBeVisible();
-  await page.getByRole("button", { name: "Approve task a" }).focus();
-  await page.keyboard.press("Enter");
+  await enterTaskAction(page, "a", "approve");
   await expect(dialog(page)).toContainText(HEAD.slice(0, 12));
   await page.getByTestId("decision-submit").focus();
   await page.keyboard.press("Enter");
@@ -57,33 +56,34 @@ test("a full column keeps the next green item in CI (s2)", async ({ page }) => {
 
 test("changes need a note and send the item back (s4, s12)", async ({ page }) => {
   await inReview(page, "a", 9);
-  await page.getByRole("button", { name: "Ask for changes to task a" }).click();
+  await (await taskAction(page, "a", "changes")).click();
   await expect(page.getByTestId("decision-submit")).toBeDisabled();
   await dialog(page).getByRole("textbox").fill("Rename the flag.");
   await page.getByTestId("decision-submit").click();
   await expect(item(page, "implement", "a")).toContainText("you asked for changes");
   // Back with the same commit: it needs a new approval.
   await pushChange(page, review("a", { decision: { ...APPROVED, kind: "changes" } }));
-  await expect(page.getByRole("button", { name: "Approve task a" })).toBeEnabled();
+  await expect(await taskAction(page, "a", "approve")).toBeEnabled();
 });
 
 test("changes wait for a place in Implement, and nobody decides meanwhile (s4)", async ({ page }) => {
   for (const id of ["x", "y", "z"]) await pushChange(page, boardTask(id, "implement", 0));
   await inReview(page, "a", 9);
-  await page.getByRole("button", { name: "Ask for changes to task a" }).click();
+  await (await taskAction(page, "a", "changes")).click();
   await dialog(page).getByRole("textbox").fill("Rename the flag.");
   await page.getByTestId("decision-submit").click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(item(page, "review_ship", "a")).toContainText("you asked for changes");
   await expect(page.getByTestId("task-returning-a")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Approve task a" })).toHaveCount(0);
+  await expect(await taskAction(page, "a", "hold")).toBeVisible();
+  await expect(page.getByTestId("task-approve-a")).toHaveCount(0);
 });
 
 test("a rejection closes the item or sends it back to To do (s5)", async ({ page }) => {
   await inReview(page, "a", 9);
   await inReview(page, "b", 10);
   for (const [id, choice] of [["a", "End the item"], ["b", "Back to To do"]] as const) {
-    await page.getByRole("button", { name: `Reject task ${id}` }).click();
+    await (await taskAction(page, id, "reject")).click();
     await page.getByRole("radio", { name: choice }).click();
     await dialog(page).getByRole("textbox").fill("Not now");
     await page.getByTestId("decision-submit").click();
@@ -96,7 +96,7 @@ test("a rejection closes the item or sends it back to To do (s5)", async ({ page
 
 test("a commit pushed meanwhile is shown before anything is sent, and voids an approval (s6)", async ({ page }) => {
   await inReview(page, "a", 9);
-  await page.getByRole("button", { name: "Approve task a" }).click();
+  await (await taskAction(page, "a", "approve")).click();
   await pushChange(page, boardPr(9, "u-a", NEXT));
   await expect(page.getByTestId("decision-stale")).toBeVisible();
   await expect(page.getByTestId("decision-submit")).toBeDisabled();
@@ -120,6 +120,8 @@ test("a conflict and a failed check bring it back; checks that run again hold it
 
 test("an overdue item is under Needs you with what it waits for (s8)", async ({ page }) => {
   await inReview(page, "a", 9, { review_overdue: true });
+  // The board starts without the right column (3069 FR-202).
+  await page.getByTestId("desk-side-toggle").click();
   const card = page.getByTestId("needs-you-review-a");
   await expect(card).toContainText("task a");
   await expect(card).toContainText("Waits for the owner's approval");
@@ -144,18 +146,20 @@ test("a rule of GitHub, a refused merge and a draft say so; a refused merge is t
   await expect(item(page, "review_ship", "d")).toContainText("The project's GitHub token may not do this.");
   await inReview(page, "r", 11, { decision: { ...APPROVED, error: "Merge is disabled" }, waiting: { cause: "merge_refused" } });
   await expect(page.getByTestId("task-decision-error-r")).toContainText("GitHub says: Merge is disabled");
-  await page.getByRole("button", { name: "Try the merge of task r again" }).click();
+  await (await taskAction(page, "r", "retry")).click();
   await expect(page.getByTestId("task-decision-error-r")).toHaveCount(0);
 });
 
 test("an operator cannot approve and reads why; a viewer decides nothing (s19)", async ({ page }) => {
   await inReview(page, "a", 9);
   await provisionMock(page, "setRole", "operator");
-  await expect(page.getByRole("button", { name: "Approve task a" })).toBeDisabled();
+  await expect(await taskAction(page, "a", "approve")).toBeDisabled();
   await expect(page.getByTestId("task-approve-why-a")).toHaveText("Only an owner can approve.");
-  await expect(page.getByRole("button", { name: "Reject task a" })).toBeEnabled();
+  await expect(page.getByTestId("task-reject-a")).toBeEnabled();
+  await page.keyboard.press("Escape");
   await provisionMock(page, "setRole", "viewer");
-  await expect(page.getByRole("button", { name: /^(Approve|Reject|Ask for changes to) task/ })).toHaveCount(0);
+  await expect(page.getByTestId("task-menu-a")).toHaveCount(0);
+  await expect(page.getByTestId(/^task-(approve|reject|changes)-/)).toHaveCount(0);
   await expect(item(page, "review_ship", "a")).toBeVisible();
 });
 
@@ -187,7 +191,7 @@ test("the dialog fits a phone and passes axe", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openDeskPart(page, "kanban");
   await page.getByRole("radio", { name: "Review and ship 1/10" }).click();
-  await page.getByRole("button", { name: "Reject task a" }).click();
+  await (await taskAction(page, "a", "reject")).click();
   await expect(dialog(page)).toBeVisible();
   const box = (await dialog(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);

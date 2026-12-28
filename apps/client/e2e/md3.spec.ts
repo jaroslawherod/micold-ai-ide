@@ -65,7 +65,11 @@ for (const scheme of ["light", "dark"] as const) {
     const drawer = await bg(page, "drawer");
     const content = await bg(page, "content-pane");
     const card = await bg(page, "overview-card");
-    expect(new Set([drawer, content, card]).size).toBe(3);
+    // R-CARD-1: a card takes `surfaceContainerLow`, the drawer's tone in theme A, and its hairline
+    // border (3069 M2 review); both stand off the content.
+    expect(card).toBe(drawer);
+    expect(card).not.toBe(content);
+    expect(await page.getByTestId("overview-card").first().evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
     // #2381 M5.9: menus and dialogs take the card surface, as the approved mockup draws them (the
     // drawer's tone in theme A), and are set apart by a 1 px border and a shadow, not by a tone of
     // their own.
@@ -80,7 +84,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByTestId("new-session-fab").click();
     const dialog = await floating("new-session-dialog-surface");
     for (const surface of [menu, dialog]) {
-      expect([content, card]).not.toContain(surface.fill);
+      expect(surface.fill).toBe(card);
       expect(surface.border).toBe("1px");
       expect(surface.shadow).not.toBe("none");
     }
