@@ -338,7 +338,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   | Cause | What to do |
   |---|---|
   | its worker waits for an answer | Answer the question. |
-  | it waits for your go-ahead | Its checks failed or it conflicts, and **Fix automatically** is off for it: answer under **Needs you**, or set it to **On**. |
+  | it waits for your go-ahead | Its checks failed or it conflicts, and **Fix automatically** is off for it: answer under **Needs you**, or turn it on. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Needs you**. Green checks of a new report clear it too. |
   | its worker failed, or stopped | Choose **Open worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
@@ -373,8 +373,9 @@ You change a project's limits in Settings › Projects
 
 You choose whether workers fix failed checks and merge conflicts without asking. Every coordinator has
 the switch **Fix failed checks and conflicts automatically** in the top bar's **details** (ⓘ), on unless
-you turn it off. Every unfinished task's card has **Fix automatically** with three choices: **Default**,
-which names the coordinator's value, **On** and **Off**. There is no setting for a project or for the
+you turn it off. Every unfinished task's card has the switch **Fix automatically**. It shows the value in
+force and **Follows the coordinator** until you flip it; then the task keeps its own value (**Set for
+this task**), and **Use coordinator's setting** takes it back. There is no setting for a project or for the
 whole installation. An owner or an operator changes both; a viewer sees them. No agent can change
 either: a coordinator can only read the value of each of its tasks. Both values survive restarts, and
 every change and every answer below is in the audit log.
@@ -395,7 +396,7 @@ conflict:
 - **Go on** returns the task for what the question named. This return does not count towards the three
   attempts.
 - **Leave it** closes the question and the task keeps waiting; the card says who left it. The same
-  trouble does not ask again. Set **Fix automatically** to **On** to let the worker fix it.
+  trouble does not ask again. Turn on **Fix automatically** to let the worker fix it.
 
 Only you can answer, only in the app: neither a coordinator nor a worker can, and there is no answer in
 your own words. The question shows the current trouble, so an answer to one that has since changed is

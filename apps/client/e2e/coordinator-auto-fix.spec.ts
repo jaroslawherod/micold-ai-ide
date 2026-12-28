@@ -29,6 +29,8 @@ const goAheadQuestion = {
   },
 };
 
+const taskSwitch = (page: Page) => page.getByRole("switch", { name: /^Fix automatically: task a\./ });
+
 async function desk(page: Page, size = WIDE) {
   await page.setViewportSize(size);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -58,16 +60,24 @@ test("the switch is set with the keyboard in two presses, and the tasks that fol
     await expect(toggle).not.toBeChecked();
   });
   await openDeskPart(page, "kanban");
-  await expect(page.getByTestId("task-auto-fix-a-default")).toHaveText("Default (off)");
+  const own = taskSwitch(page);
+  await expect(own).not.toBeChecked();
+  await expect(own).toHaveAccessibleName("Fix automatically: task a. Follows the coordinator");
 });
 
-test("a task's own value is one press on its card, with the keyboard", async ({ page }) => {
+test("a task's own value is one press on its card, and back again, with the keyboard", async ({ page }) => {
   await desk(page);
   await pushChange(page, boardTask("a", "ci", 0));
   await openDeskPart(page, "kanban");
-  await page.getByTestId("task-auto-fix-a-off").focus();
+  const own = taskSwitch(page);
+  await own.focus();
+  await page.keyboard.press("Space");
+  await expect(own).not.toBeChecked();
+  await expect(own).toHaveAccessibleName("Fix automatically: task a. Set for this task");
+  await page.getByRole("button", { name: "Use coordinator's setting: task a" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("task-auto-fix-a-off")).toBeChecked();
+  await expect(own).toBeChecked();
+  await expect(own).toBeFocused();
 });
 
 test("Go on is one press with the keyboard, and the task is its worker's again", async ({ page }) => {
@@ -84,7 +94,7 @@ test("Leave it keeps the task waiting and says who left it", async ({ page }) =>
   const card = await asked(page);
   await card.getByRole("button", { name: "Answer Leave it" }).click();
   await openDeskPart(page, "kanban");
-  await expect(page.getByTestId("task-block-a-go_ahead")).toContainText("left it; set Fix automatically to On");
+  await expect(page.getByTestId("task-block-a-go_ahead")).toContainText("left it; turn on Fix automatically");
 });
 
 test("a viewer reads the question and the values, and changes none", async ({ page }) => {
@@ -96,7 +106,7 @@ test("a viewer reads the question and the values, and changes none", async ({ pa
     await expect(page.getByRole("switch", { name: "Fix failed checks and conflicts automatically" })).toBeDisabled();
   });
   await openDeskPart(page, "kanban");
-  await expect(page.getByTestId("task-auto-fix-a-on")).toBeDisabled();
+  await expect(taskSwitch(page)).toBeDisabled();
 });
 
 test.describe("on a touch phone", () => {
@@ -116,8 +126,10 @@ test.describe("on a touch phone", () => {
     await page.getByTestId("desk-menu").tap();
     await page.getByTestId("desk-open-board").tap();
     await page.locator('[data-testid$="-show-ci"]').tap();
-    await page.getByTestId("task-auto-fix-a-off").tap();
-    await expect(page.getByTestId("task-auto-fix-a-off")).toBeChecked();
+    await taskSwitch(page).tap();
+    await expect(taskSwitch(page)).not.toBeChecked();
+    await page.getByTestId("task-auto-fix-a-reset").tap();
+    await expect(taskSwitch(page)).toBeChecked();
   });
 });
 
