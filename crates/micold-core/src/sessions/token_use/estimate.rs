@@ -32,23 +32,66 @@ const CODE_CHARS: &str = "{}();=<>[]/\\|";
 
 /// Whether a text is sized as code.
 pub fn is_code(text: &str) -> bool {
-    todo!()
+    if text.starts_with(['{', '[']) {
+        return true;
+    }
+    let (mut all, mut code) = (0, 0);
+    for c in text.chars().take(CODE_SAMPLE) {
+        all += 1;
+        code += usize::from(CODE_CHARS.contains(c));
+    }
+    code * 100 > all * CODE_PERCENT
 }
 
 /// The estimate of `bytes` of prose or code, without an envelope.
 pub fn tokens_of(bytes: u64, code: bool) -> u64 {
-    todo!()
+    let per_token = if code {
+        CODE_BYTES_PER_TOKEN_X100
+    } else {
+        PROSE_BYTES_PER_TOKEN_X100
+    };
+    (bytes * 100).div_ceil(per_token)
 }
 
 /// The estimate of a block, which follows from its sizes alone.
 pub fn estimate(block: &StepBlock) -> u64 {
-    todo!()
+    let text = || tokens_of(block.bytes, block.code);
+    match block.kind {
+        StepKind::Text => text(),
+        StepKind::Message | StepKind::Result => text() + ENVELOPE,
+        StepKind::Image => IMAGE,
+        StepKind::Answer => block.tokens.unwrap_or(0),
+        StepKind::Reference => block.tokens.unwrap_or_else(|| match block.bytes {
+            0 => REFERENCE,
+            _ => text(),
+        }),
+    }
 }
 
 /// Over the steps after a boundary that grew, the median of how far the sum of the estimates is
 /// from the reported growth, in thousandths of it, rounded down.
 pub fn median_difference(steps: &[Step]) -> Option<u64> {
-    todo!()
+    // Ratios in billionths, so that rounding to thousandths happens once, at the end.
+    const SCALE: u128 = 1_000_000_000;
+    let mut ratios: Vec<u128> = steps
+        .iter()
+        .filter(|s| !s.boundary && s.room > 0 && !s.blocks.is_empty())
+        .map(|s| {
+            let sum: u64 = s.blocks.iter().map(estimate).sum();
+            let room = s.room.unsigned_abs();
+            u128::from(sum.abs_diff(room)) * SCALE / u128::from(room)
+        })
+        .collect();
+    if ratios.is_empty() {
+        return None;
+    }
+    ratios.sort_unstable();
+    let middle = ratios.len() / 2;
+    let median = match ratios.len() % 2 {
+        0 => (ratios[middle - 1] + ratios[middle]) / 2,
+        _ => ratios[middle],
+    };
+    Some((median / (SCALE / 1_000)) as u64)
 }
 
 #[cfg(test)]

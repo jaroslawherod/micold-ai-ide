@@ -24,7 +24,7 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 ## Phase 2: M1 foundation, analysis in core (analysis.md)
 
 - [x] T003 [P] Failing tests in `TU/split.rs` and `TU/estimate.rs`: `split` (§3: sum exact, ties to the earlier, all weights 0, n = 0), both examples of 1,001 tokens and of 3,000; the estimate of prose, code, a message, an image (§2), with bytes just around the 3% bound; `median_difference` (§8: the example, an even number, a boundary and a step without growth left out, none). Verify: red.
-- [ ] T004 `TU/split.rs`, `TU/estimate.rs`: the constants of context-scope in one place, with its MIT notice (research.md R4). Verify: T003 green.
+- [x] T004 `TU/split.rs`, `TU/estimate.rs`: the constants of context-scope in one place, with its MIT notice (research.md R4). Verify: T003 green.
 - [ ] T005 [P] Failing tests in `TU/labels.rs` for §6: each prefix that is skipped, each program with a subcommand, `other command`, web origin, path in the repository, in the home, outside; the cut at 96 and 64 bytes inside a multi-byte character; a credential goes through `crates/micold-core/src/sessions/secret_mask.rs`; no argument of a command ever comes out. Verify: red.
 - [ ] T006 `TU/labels.rs`. Verify: T005 green.
 - [ ] T007 Failing tests in `TU/transcript.rs` for §1: grouping by id, the largest `output_tokens` also behind a tool result, the two write kinds, what is skipped, *complete*, each way a context ends, *made at*, copied ids, an unreadable line, an unknown `type`. Verify: red.
