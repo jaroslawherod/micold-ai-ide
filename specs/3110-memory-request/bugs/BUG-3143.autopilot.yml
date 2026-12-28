@@ -11,15 +11,15 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-539ck2
 started: 2026-12-28
-phase: M2
-next_step: "review A, then push and update #3142"
-prs: []
+phase: done
+next_step: handoff
+prs: [3142]
 milestones:
   - id: M2
     tasks: T033-T039
     tier: full
     deliverable: "a template's CPU limit may be above its request, and pods get both as written"
-    state: running
+    state: pr
 tasks:
   - id: B
     unit: Bugfix unit
@@ -67,7 +67,26 @@ reviews:
     head: a52054e766178f4b74440a57186f07a8bef697ee
     snapshot: "f5256e1aaefe703b9e367a154dbcace21655978f:a52054e766178f4b74440a57186f07a8bef697ee"
     verdict: "CLEAN, 1 MINOR fixed, prose only"
+  - review: A code-review medium
+    round: 2
+    scope: M2
+    snapshot: "17677bbe3ff81ba7839525d43062f30a6f45702e:05558a0427ce0041270d923f5b5dda1466ba21e2"
+    head: 05558a0427ce0041270d923f5b5dda1466ba21e2
+    verdict: CLEAN
+  - review: A code-review medium
+    round: 1
+    scope: M2
+    snapshot: "147d6f5e896cc49c9a289e874f9e9456a58f6f46:8b4696da2e0b0a403c79fd67ca78e86e5505a2e4"
+    head: 8b4696da2e0b0a403c79fd67ca78e86e5505a2e4
+    verdict: "CHANGES: 1 MAJOR fixed (CPU wait for room), 1 pre-existing left as followup"
+  - review: A code-review medium
+    round: 2
+    scope: M2
+    snapshot: "17677bbe3ff81ba7839525d43062f30a6f45702e:05558a0427ce0041270d923f5b5dda1466ba21e2"
+    head: 05558a0427ce0041270d923f5b5dda1466ba21e2
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
-followups: []
+followups:
+  - "Pre-existing (#3110): a confirmed memory raise that lifts a memory request previously cut to the limit, where the template sets it below its limit, is not reported as waiting for room (worker_resize.rs larger_as_confirmed)"
