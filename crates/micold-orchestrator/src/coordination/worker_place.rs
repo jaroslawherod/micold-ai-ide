@@ -58,9 +58,12 @@ impl WorkerPods {
         let asked = row.clone();
         let took = self
             .db(move |coordination| {
-                coordination.queue.saw_cluster(&cluster);
-                let kept = super::queue::kept_host_room(&coordination.queue_env(), None);
-                if kept.map_err(|e| e.message)?.contains_key(&Pool::Pods) {
+                let env = coordination.queue_env();
+                let kept = || super::queue::kept_host_room(&env, None);
+                let kept = coordination.queue.with_cluster(&cluster, kept);
+                let kept = kept.transpose().map_err(|e| e.message)?;
+                // Before the first look nobody knows whether a first task waits.
+                if kept.is_none_or(|kept| kept.contains_key(&Pool::Pods)) {
                     return Ok(TookPlace::Waits);
                 }
                 let now = coordination.now();

@@ -24,6 +24,7 @@ use micold_orchestrator::coordination::beside_store::{Beside, LastStart};
 use micold_orchestrator::coordination::board_store::Reads;
 use micold_orchestrator::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore;
 use micold_orchestrator::coordination::coordinators_store::SqlCoordinatorStore;
+use micold_orchestrator::coordination::host_room::Look;
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
@@ -574,6 +575,30 @@ fn a_write_over_another_place_or_wish_takes_everything_back() {
     });
 }
 
+/// #2968 FR-007: a look that began before a task was marked to run first knows no cluster. When it ends
+/// while who takes a place reads the board, the board is read again: the first task keeps its place.
+#[test]
+fn a_look_without_the_cluster_does_not_hide_the_first_task() {
+    each(|rig| {
+        let look = || Look {
+            own_pods: true,
+            ..Look::default()
+        };
+        let mut asked = 0;
+        assert_eq!(rig.queue.with_cluster(&places(1), || asked += 1), None);
+        assert_eq!(asked, 0, "nothing was looked at yet");
+        rig.queue.saw(look());
+        let answer = rig.queue.with_cluster(&places(1), || {
+            asked += 1;
+            if asked == 1 {
+                rig.queue.saw(look());
+            }
+            asked
+        });
+        assert_eq!(answer, Some(2));
+    });
+}
+
 /// #2968 FR-005, FR-007: one without a pod takes no place, keeps one once it is wanted, and takes it
 /// in the order of the book.
 #[test]
@@ -622,6 +647,16 @@ fn a_worker_without_a_pod_frees_its_place_and_takes_it_again_in_its_turn() {
         assert_eq!(rig.insert("u2", 2), kept);
         let take = |limit| rig.pods.take_place(&wanted, &places(limit), 260).unwrap();
         assert_eq!(take(1), TookPlace::Waits);
+        // A first task that was started a moment ago has its phase, and its pod's row comes next.
+        let first = rig.started_task();
+        let mark = |order: &str| {
+            let sql = format!("UPDATE queue_tasks SET first_order = {order} WHERE id = '{first}'");
+            let run = async { sqlx::query(&sql).execute(rig.db.pool()).await };
+            rig.db.block_on(run).unwrap().unwrap();
+        };
+        mark("1");
+        assert_eq!(take(2), TookPlace::Waits, "it goes first");
+        mark("NULL");
         assert_eq!(take(2), TookPlace::Done);
         assert_eq!(take(3), TookPlace::Changed, "once");
         assert_eq!(rig.pods.get("u1").unwrap().unwrap().pod, PodAt::Resuming);

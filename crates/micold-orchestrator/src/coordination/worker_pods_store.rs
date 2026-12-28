@@ -237,7 +237,8 @@ impl SqlWorkerPodStore {
     }
 
     /// Take a place in `cluster` for the worker of `row`, which is away and whose session a user
-    /// started, in one transaction: not in a quiet time, in which a pod would find no node.
+    /// started, in one transaction: not in a quiet time, in which a pod would find no node, and not
+    /// while a first task that was just started has its phase and not yet its pod's row.
     pub fn take_place(
         &self,
         row: &WorkerRecord,
@@ -255,8 +256,18 @@ impl SqlWorkerPodStore {
             .bind(now)
             .fetch_optional(&mut *tx)
             .await?;
+            let starts: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM queue_tasks t WHERE t.tenant_id = $1 \
+                 AND t.first_order IS NOT NULL AND t.phase <> 'todo' AND t.unit_id IS NULL \
+                 AND NOT EXISTS (SELECT 1 FROM worker_pods p WHERE p.tenant_id = $1 \
+                 AND p.task_id = t.id AND p.state IN ('starting', 'running', 'unreachable'))",
+            )
+            .bind(tenant.clone())
+            .fetch_one(&mut *tx)
+            .await?;
             let book = self.book_in(&mut tx, cluster).await?;
-            if quiet.is_some() || book.judge(Asks::ComeBack(&row.unit)).is_err() {
+            let judged = book.judge(Asks::ComeBack(&row.unit));
+            if quiet.is_some() || starts > 0 || judged.is_err() {
                 return Ok(TookPlace::Waits);
             }
             let write = PodWrite::put(row, row.admitted(now));

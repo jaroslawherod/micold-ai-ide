@@ -130,12 +130,22 @@ impl SqlQueueStore {
         *last = Some(Arc::new(look));
     }
 
-    /// Keeps `cluster` in the last look, which has none when no first task waited at it: one that was
-    /// marked since then keeps its place from the start that read this.
-    pub(super) fn saw_cluster(&self, cluster: &Cluster) {
-        let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
-        if let Some(look) = last.as_mut().filter(|look| look.own_pods) {
-            Arc::make_mut(look).cluster = Some(cluster.clone());
+    /// The answer of `ask` to a board that knows `cluster`; `None` before the first look. The last look
+    /// has no cluster when no first task waited at it: one that was marked since then keeps its place
+    /// from who read this. A look that began before that mark may end while `ask` reads the board and
+    /// take the cluster away again: then it is asked once more.
+    pub fn with_cluster<T>(&self, cluster: &Cluster, mut ask: impl FnMut() -> T) -> Option<T> {
+        loop {
+            {
+                let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
+                let look = last.as_mut()?;
+                Arc::make_mut(look).cluster = Some(cluster.clone());
+            }
+            let answer = ask();
+            let last = self.look.read().unwrap_or_else(|e| e.into_inner());
+            if last.as_ref().is_none_or(|look| look.cluster.is_some()) {
+                return Some(answer);
+            }
         }
     }
 

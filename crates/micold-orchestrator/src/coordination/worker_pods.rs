@@ -413,10 +413,11 @@ impl WorkerPods {
                 if there_is_one(coordination, &row)? {
                     return Ok(None);
                 }
-                coordination.queue.saw_cluster(&cluster);
                 let env = coordination.queue_env();
-                let kept = super::queue::kept_host_room(&env, row.task.as_deref());
-                if let Some(title) = kept.map_err(|e| e.message)?.remove(&Pool::Pods) {
+                let kept = || super::queue::kept_host_room(&env, row.task.as_deref());
+                let kept = coordination.queue.with_cluster(&cluster, kept);
+                let kept = kept.transpose().map_err(|e| e.message)?;
+                if let Some(title) = kept.and_then(|mut kept| kept.remove(&Pool::Pods)) {
                     return Ok(Some(Inserted::KeptForFirst(title)));
                 }
                 let inserted = coordination.worker_pods.insert(&row, &cluster);
