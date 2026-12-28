@@ -236,6 +236,12 @@ impl PlayedListener {
         self.most.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// The pods that are there now, with those that end.
+    fn there(&self) -> usize {
+        let pods = self.pods.lock().unwrap();
+        pods.values().filter(|pod| !pod.ended).count()
+    }
+
     /// What the listener says of the suspended instance of `daemon`, whose pod ends.
     fn suspend(&self, pods: &mut BTreeMap<String, Pod>, daemon: &str) -> DaemonInstanceStatus {
         let mut lingers = self.lingers.load(std::sync::atomic::Ordering::SeqCst);
@@ -1637,7 +1643,7 @@ impl Stand {
     fn in_turn(&self, row: &WorkerRecord) -> bool {
         let pods = self.listener.pods.lock().unwrap();
         let daemon = pods[row.instance.as_ref().unwrap()].daemon.as_ref();
-        !daemon.unwrap().state.sessions_in_turn().is_empty()
+        daemon.is_some_and(|daemon| !daemon.state.sessions_in_turn().is_empty())
     }
 
     /// Push the branch of `worktree` to the played remote.
@@ -1704,7 +1710,15 @@ impl Stand {
     /// Whether every daemon that is online answered within the last `seconds` of the clock.
     async fn heard(&self, seconds: i64) -> bool {
         let daemons = self.api.orchestrator.daemons().await;
-        let mut online = daemons.iter().filter(|d| d["health"] == "online");
+        // One whose pod was just given back stays online until its silence was noticed.
+        let pods = self.listener.pods.lock().unwrap();
+        let there = |d: &Value| {
+            let pod = d["id"].as_str().and_then(|id| pods.get(id));
+            pod.is_none_or(|pod| !pod.suspended)
+        };
+        let mut online = daemons
+            .iter()
+            .filter(|d| d["health"] == "online" && there(d));
         online.all(|d| d["last_seen"].as_i64().unwrap() >= self.now() - seconds)
     }
 

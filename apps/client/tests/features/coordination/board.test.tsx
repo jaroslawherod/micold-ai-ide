@@ -514,7 +514,7 @@ describe("tasks on hold and first tasks (#2956 US4)", () => {
     expect(screen.getByTestId("task-hold-mark-a")).toHaveTextContent(/On hold · jaro · so that Task b runs first$/);
     expect(screen.getByTestId("task-hold-stopping-a")).toBeTruthy();
     expect(screen.getByTestId("task-hold-mark-d")).toHaveTextContent(/the coordinator$/);
-    expect(screen.getByTestId("task-hold-pod-d")).toBeTruthy();
+    expect(screen.getByTestId("task-d")).not.toHaveTextContent(/keeps its place/);
     expect(screen.getByTestId("task-resumed-c")).toHaveTextContent(/waits for a free place$/);
     // The column is not empty, though nothing counts in it.
     expect(inColumn("plan").queryByText("No items")).toBeNull();

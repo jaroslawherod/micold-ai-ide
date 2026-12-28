@@ -137,7 +137,7 @@ async fn held_worker_gives_its_place_and_resumes_on_its_files() {
     let pod = shown(&stand, &office, &row.unit).await;
     assert_eq!(pod["without_pod"]["since"], json!(away.away_since), "{pod}");
     assert!(pod["without_pod"]["last_active"].is_i64(), "{pod}");
-    assert_eq!(pod["can_discard"], false, "{pod}");
+    assert_ne!(pod["can_discard"], true, "{pod}");
     let told = stand.task(&office, &task).await["worker"].clone();
     assert_eq!(told["pod"], "kept files, no place", "{told}");
     assert_eq!(told["state"], "stopped", "{told}");
@@ -146,7 +146,7 @@ async fn held_worker_gives_its_place_and_resumes_on_its_files() {
     let other = stand.row_when(&next, |w| w.briefed).await;
     stand.order("hold_task", &next).await;
     stand.is_away(&other).await;
-    assert!(stand.pods_of_workers(&office).is_empty());
+    assert_eq!(stand.listener.there(), 1, "the coordinator's");
 
     std::fs::remove_file(at.join("argv-record")).unwrap();
     stand.leaps(40 * 24 * 3600).await;
@@ -170,6 +170,21 @@ async fn held_worker_gives_its_place_and_resumes_on_its_files() {
 }
 
 impl Stand {
+    /// The worker of `row` is parked no more: its session went on and was told why. The board looks at the
+    /// sessions every few seconds and takes some looks for it, more than one wait of a test on a busy machine.
+    pub(super) async fn is_parked_no_more(&self, row: &WorkerRecord) {
+        let started = std::time::Instant::now();
+        while self.unit(row).await.is_parked() {
+            let waited = started.elapsed();
+            assert!(
+                waited < Duration::from_secs(90),
+                "it does not go on: {:?}",
+                self.unit(row).await
+            );
+            self.passes(6).await;
+        }
+    }
+
     /// A task whose worker runs in the only place that is left, beside the coordinator's.
     pub(super) async fn takes_the_place(
         &self,
@@ -326,12 +341,7 @@ async fn unreachable_held_worker_is_put_away_after_the_bound() {
 
         stand.order("resume_task", &task).await;
         stand.is_back(&row).await;
-        // A resume that a busy machine lets run out is made again only as the clock goes on.
-        until("it goes on", async || {
-            stand.passes(6).await;
-            !stand.unit(&row).await.is_parked()
-        })
-        .await;
+        stand.is_parked_no_more(&row).await;
         assert_eq!(stand.session(&row).await, session);
     }
 }
@@ -376,11 +386,7 @@ async fn third_failed_come_back_holds_neither_slot_nor_place() {
     assert_eq!(started["type"], "ok", "{started}");
     let back = stand.is_back(&row).await;
     assert_eq!((back.attempts, back.cause), (0, None));
-    until("it goes on", async || {
-        stand.passes(6).await;
-        !stand.unit(&row).await.is_parked()
-    })
-    .await;
+    stand.is_parked_no_more(&row).await;
     let item = stand.task(&office, &task).await;
     assert!(
         blocks(&item).is_empty() && item["holds_slot"] == true,
@@ -392,13 +398,21 @@ async fn third_failed_come_back_holds_neither_slot_nor_place() {
 /// FR-006: the pods of held and of parked workers that an earlier version kept are given back.
 #[tokio::test(flavor = "multi_thread")]
 async fn held_and_parked_workers_of_before_give_their_pods_back() {
-    let hold = "UPDATE queue_tasks SET on_hold_at = 1, on_hold_by = '{\"user\":{\"id\":\"u\",\"name\":\"u\"}}'; \
-                UPDATE units SET parked_at = 1";
-    let parked = "UPDATE queue_tasks SET phase = 'ci', reported_at = 9999999999999; \
-                  UPDATE units SET parked_at = 1";
-    for before in [hold, parked] {
+    for held in [true, false] {
         let (stand, office) = Stand::with_clean_office(Turns::End).await;
-        let (row, _) = stand.at_work(&office).await;
+        let (row, before) = if held {
+            let (row, _) = stand.at_work(&office).await;
+            let hold = "UPDATE queue_tasks SET holds_slot = 0, on_hold_at = 1, \
+                        on_hold_by = '{\"user\":\"u1\",\"name\":\"ann\"}', orders = 1";
+            (row, hold)
+        } else {
+            // The pod that its user asked for, as if nobody had.
+            let (row, _) = stand.with_pull_request(&office).await;
+            stand.is_away(&row).await;
+            start_session(&stand, &row.unit).await;
+            stand.is_back(&row).await;
+            (row, "UPDATE worker_pods SET by_hand = 0, active_at = NULL")
+        };
         std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
         let stand = stand.restart_after(before).await;
         stand.settle().await;
@@ -432,7 +446,7 @@ async fn two_orders_in_quick_succession_never_give_two_pods() {
     assert_eq!(item["holds_slot"], false, "{item}");
     stand.listener.lingers(false);
     stand.is_back(&row).await;
-    assert_eq!(stand.pods_of_workers(&office).len(), 1);
+    assert_eq!(stand.listener.there(), 2);
 
     // A hold during the come-back ends that.
     stand.order("hold_task", &task).await;

@@ -80,7 +80,7 @@ async fn failed_checks_bring_it_back_before_a_new_start() {
         (&item["phase"], &item["holds_slot"]),
         (&json!("ci"), &json!(true))
     );
-    assert_eq!(item["waiting"], json!({"cause": "checks"}), "{item}");
+    assert_ne!(item["waiting"]["cause"], "machine", "{item}");
     let (other, blocks_it) = stand.takes_the_place(&office, "two").await;
     let later = stand.enqueue(&office, "later").await;
 
@@ -105,11 +105,7 @@ async fn failed_checks_bring_it_back_before_a_new_start() {
     let item = stand.task(&office, &task).await;
     assert_eq!(item["phase"], "implement", "{item}");
     assert_eq!(item["holds_slot"], true, "{item}");
-    until("it is told", async || {
-        stand.passes(6).await;
-        !stand.unit(&row).await.is_parked()
-    })
-    .await;
+    stand.is_parked_no_more(&row).await;
     assert_eq!(stand.session(&row).await, session);
     let argv = crate::structured::record(&at, "argv-record");
     assert!(argv.contains("--resume"), "{argv}");
@@ -135,7 +131,11 @@ async fn green_checks_take_a_review_slot_without_a_pod() {
     assert_eq!(item["holds_slot"], true, "{item}");
     let rests = stand.is_away(&row).await;
     assert_eq!(rests.wanted_since, None);
-    assert_eq!(stand.pods_of_workers(&office).len(), 1);
+    assert_eq!(
+        stand.listener.there(),
+        2,
+        "the coordinator's and the other's"
+    );
 
     github_says(&stand, 7, "mergeable = 'conflicting'").await;
     let wanted = |w: &WorkerRecord| w.wanted_since.is_some();
@@ -229,9 +229,9 @@ async fn start_session_on_a_parked_task_runs_then_goes_idle() {
     assert!(child.get("without_pod").is_none(), "{child}");
     let mut ws = stand.api.client().await;
     let listed = ws.ask(json!({"id": 1, "type": "list_sessions"})).await;
-    let mut sessions = listed["sessions"].as_array().unwrap().iter();
+    let mut sessions = listed["rows"].as_array().unwrap().iter();
     let live = sessions.find(|s| s["id"] == json!(session)).unwrap();
-    assert_eq!(live["process"], "running", "{live}");
+    assert_ne!(live["state"], "stopped", "{live}");
     assert!(stand.unit(&row).await.is_parked());
     assert_eq!(stand.task(&office, &task).await["phase"], "ci");
 

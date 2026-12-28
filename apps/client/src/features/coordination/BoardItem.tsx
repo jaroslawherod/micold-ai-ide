@@ -31,6 +31,7 @@ import { StartRefusal } from "./StartRefusal";
 import { TaskAutoFix } from "./TaskAutoFix";
 import { useItemText } from "./useItemText";
 import { WorkerPodState } from "./WorkerPod";
+import { podOnBoard } from "./worker";
 
 export interface BoardItemProps {
   task: TaskRow;
@@ -142,7 +143,6 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         </View>
       ) : null}
       {task.hold?.stopping ? <Mark testID={`task-hold-stopping-${id}`} icon="timer-sand" text={t("board.hold.stopping")} /> : null}
-      {task.hold && task.pod ? <Mark testID={`task-hold-pod-${id}`} icon="server-outline" text={t("board.hold.pod")} /> : null}
       {first ? <Mark testID={`task-first-mark-${id}`} icon="flag-outline" text={first} /> : null}
       {lacks ? <Mark testID={`task-first-lacks-${id}`} icon="timer-sand" text={lacks} /> : null}
       {holders.map((h) => (
@@ -160,7 +160,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         />
       ))}
       {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
-      <WorkerPodState pod={task.pod} ended={task.start_cause} testID={`task-pod-${id}`} />
+      <WorkerPodState pod={podOnBoard(task)} ended={task.pod ? null : task.start_cause} testID={`task-pod-${id}`} />
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
       {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}
       {task.merged_without_approval ? <Mark testID={`task-unapproved-${id}`} icon="shield-alert-outline" tone="danger" text={t("board.mergedWithoutApproval")} /> : null}

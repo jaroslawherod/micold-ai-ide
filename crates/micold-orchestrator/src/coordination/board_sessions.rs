@@ -776,7 +776,9 @@ fn bring_back(
         }
         failures += 1;
     }
-    if !(env.room)(&h.unit.daemon) {
+    // A pod of its own is there for it alone, and has its place; what its daemon says of its room comes a
+    // while after the pod is back, and giving it back meanwhile would only bring it back again (#2968).
+    if h.pod.is_none() && !(env.room)(&h.unit.daemon) {
         let resumed = h.task.hold_note.as_ref().and_then(HoldNote::untold);
         if let Some(since) = resumed {
             // It gave its slot and place back with the hold, so it holds neither without the other.

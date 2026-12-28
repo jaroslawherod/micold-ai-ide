@@ -43,7 +43,8 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
   ];
   const row = (c: ChildRow): AppTableRow => {
     const project = projectLabel(c.project, snapshot?.projects);
-    const name = snapshot?.tasks?.find((task) => task.unit === c.unit)?.title ?? project;
+    const task = snapshot?.tasks?.find((x) => x.unit === c.unit);
+    const name = task?.title ?? project;
     const session = snapshot?.sessions.find((x) => x.id === c.session);
     const runsOn = session ? shownChoice(session) : null;
     const state = t(childStateKey(c.state));
@@ -60,7 +61,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
             </AppText>
           </Opener>
           <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
-          {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={project} /> : null}
+          {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={project} held={task?.hold != null} /> : null}
         </React.Fragment>,
         // Its chip and button keep their own width.
         <View key="state" style={{ alignItems: "flex-start", gap: spacing.xs }}>
