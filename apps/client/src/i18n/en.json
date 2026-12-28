@@ -235,6 +235,7 @@
   "effort.xhigh": "Extra high",
   "effort.max": "Max",
   "effort.failed": "The effort was not changed.",
+  "effort.invalid": "{level} is not an effort level. Use one of: {levels}.",
   "refusal.invalidEffort": "That effort level is not valid.",
   "effort.current": "Effort: {level}",
   "model.current": "Model: {model}",
