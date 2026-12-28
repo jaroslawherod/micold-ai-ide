@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "M3a: review round 2 (A and B, the fix diff), then M3b, T059 to T065. No PR before M3c"
+next_step: "M3a: review round 3 (one prompt for A and B, the fix diff; the last counted round), then M3b, T059 to T065. No PR before M3c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -111,6 +111,9 @@ tasks:
       - gate: "after the fixes of round 1"
         status: run
         result: "daemon lib 557, task_flows 5 and 12 targets of sessions, holds, hooks and launches; core protocol and mcp 104; orchestrator lib 460, hold_and_first 9; the touched modules of its suite 235 passed, 1 failed under load as before M3a (worker_pods, a close after a restart); clippy, fmt, imports, documentation-set clean"
+      - gate: "after the fixes of round 2"
+        status: run
+        result: "daemon task_flows 6, auto_resume 12, hold_resume and session_records_restore, lib tests of resume, workspace, hold and flow 73; orchestrator board_sessions, flow_worker, ws_session_token, workspace_access 90; clippy of core, daemon and orchestrator, fmt, imports clean"
       - gate: "tests of the whole workspace, the whole suite orchestrator again"
         status: excluded
         reason: "rules/gate.md: a unit runs the touched parts, CI runs all"
@@ -1085,7 +1088,31 @@ reviews:
     snapshot: "9d29efa6e0f139f5f08fd5739ba4b00f31e67f35:6225dff50d026a0b4a067228503b8ba028fc6dbd"
     head: 6225dff50d026a0b4a067228503b8ba028fc6dbd
     verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M3a
+    round: 2
+    scope: M3a
+    snapshot: "9d29efa6e0f139f5f08fd5739ba4b00f31e67f35:6225dff50d026a0b4a067228503b8ba028fc6dbd"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (A-F1 to A-F3), all fixed; A-F3 by limiting the sentence of the contract"
+  - review: Review B M3a
+    round: 2
+    scope: M3a
+    snapshot: "9d29efa6e0f139f5f08fd5739ba4b00f31e67f35:6225dff50d026a0b4a067228503b8ba028fc6dbd"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (B-F1 to B-F3), all fixed"
+  - review: Review A M3a
+    round: 3
+    scope: M3a
+    snapshot: "8b04c686e940834a7039e0f39a8fce314fe91238:c1d07237f5f05e850ef299079702b253e5477e27"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M3a
+    round: 3
+    scope: M3a
+    snapshot: "8b04c686e940834a7039e0f39a8fce314fe91238:c1d07237f5f05e850ef299079702b253e5477e27"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
-handover: "M3a is on the branch, no PR; the findings of round 1 are fixed in 6225dff and round 2 is due, on sonnet (prompts in /tmp/scratch-3060/review-A-M3a-r2.md and review-B-M3a-r2.md). A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. M2a and M2b are reviewed. For M3b: T061 names the full path of bin/micold-flow (the seed's plugin folder, StoredFlows::plugin) and D35; render_flow in role_prompt.rs has the worker's text, whose words M3b rewrites; the card already shows not_ready, which M3b fills (FR-013), and project-flows.md needs the row for an issue that is not ready. T060 and T066 extend flow_worker.rs: its helpers are by_flow, goes_on_in_a_new_pod and Launched. The intro of project-flows.md says that workers do not follow a flow yet: change it when M3b and M3c are done. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. person_since and task_hand_offs have columns and no code yet (M4). Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M3a is on the branch, no PR; the findings of round 2 are fixed and round 3, the last counted one, is due: one prompt for both concerns in /tmp/scratch-3060/review-M3a-r3.md, a BLOCKER or MAJOR in it is an escalation. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. M2a and M2b are reviewed. For M3b: T061 names the full path of bin/micold-flow (the seed's plugin folder, StoredFlows::plugin) and D35; render_flow in role_prompt.rs has the worker's text, whose words M3b rewrites; the card already shows not_ready, which M3b fills (FR-013), and project-flows.md needs the row for an issue that is not ready. T060 and T066 extend flow_worker.rs: its helpers are by_flow, goes_on_in_a_new_pod and Launched. The intro of project-flows.md says that workers do not follow a flow yet: change it when M3b and M3c are done. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. person_since and task_hand_offs have columns and no code yet (M4). Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []
