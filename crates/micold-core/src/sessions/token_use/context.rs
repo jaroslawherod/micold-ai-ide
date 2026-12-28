@@ -764,7 +764,154 @@ impl Context {
 
     /// Fits the open request, which is complete, to its figures. `None` when none is open.
     pub fn fit(&mut self, request: &Request) -> Option<Fitted> {
-        todo!()
+        let mut new = self.open.take()?;
+        self.calls(&request.calls);
+        let boundary = self.open_boundary;
+        if boundary {
+            // Startup blocks hold their rank in place of record ids.
+            new.sort_by_key(|b| match (&b.identity, b.uuids.first()) {
+                (Some(_), Some(rank)) => rank.parse().unwrap_or(MESSAGE),
+                _ => MESSAGE,
+            });
+        }
+        let usage = request.usage;
+        let total = usage.input + usage.write_5m + usage.write_1h + usage.read;
+        let kept: u64 = self.blocks.iter().map(|b| b.tokens).sum();
+        let room = total as i64 - kept as i64;
+        let estimates: Vec<u64> = new.iter().map(|b| b.tokens).collect();
+        let sum: u64 = estimates.iter().sum();
+        let step = Step {
+            context: self.index,
+            boundary,
+            room,
+            blocks: new.iter().map(|b| b.step).collect(),
+        };
+        for block in &mut self.blocks {
+            block.added = false;
+        }
+        for block in &mut new {
+            block.added = true;
+        }
+        let mut unexplained = 0;
+        if room > 0 {
+            let room = room as u64;
+            let fits = sum >= room || (!boundary && room <= 2 * sum);
+            if fits && sum > 0 {
+                for (block, share) in new.iter_mut().zip(split(room, &estimates)) {
+                    block.tokens = share;
+                }
+            } else {
+                unexplained = room - sum;
+            }
+        }
+        self.blocks.append(&mut new);
+        if unexplained > 0 {
+            let step = StepBlock {
+                kind: StepKind::Text,
+                bytes: 0,
+                code: false,
+                tokens: None,
+            };
+            let mut rest = block(not_explained(), step);
+            rest.tokens = unexplained;
+            rest.startup = self.begun == 1;
+            rest.added = true;
+            self.blocks.push(rest);
+        }
+        if room <= 0 {
+            self.take_off((kept + sum).saturating_sub(total));
+        }
+        let sources = self.sources(usage);
+        let startup = if self.begun == 1 {
+            self.startup_of_first()
+        } else {
+            Vec::new()
+        };
+        let mut answer = block(
+            conversation(PartKind::Answers, ""),
+            StepBlock {
+                kind: StepKind::Answer,
+                bytes: 0,
+                code: false,
+                tokens: Some(usage.output),
+            },
+        );
+        answer.uuids = request.uuids.clone();
+        self.new.insert(0, answer);
+        Some(Fitted {
+            context: total,
+            sources,
+            startup,
+            step,
+        })
+    }
+
+    /// Takes `surplus` off: first from what is not explained, then from messages, then from
+    /// startup blocks, in proportion to size.
+    fn take_off(&mut self, mut surplus: u64) {
+        let group = |b: &Block| {
+            if b.owner.part == PartKind::NotExplained {
+                0
+            } else if !b.startup {
+                1
+            } else {
+                2
+            }
+        };
+        for wanted in 0..3 {
+            let sizes: Vec<u64> = self
+                .blocks
+                .iter()
+                .map(|b| if group(b) == wanted { b.tokens } else { 0 })
+                .collect();
+            let take = surplus.min(sizes.iter().sum());
+            if take == 0 {
+                continue;
+            }
+            for (block, share) in self.blocks.iter_mut().zip(split(take, &sizes)) {
+                block.tokens -= share;
+            }
+            surplus -= take;
+        }
+    }
+
+    /// The kinds of each block, in the order sent: what the cache holds is a prefix.
+    fn sources(&self, usage: Kinds) -> Vec<(Owner, Kinds)> {
+        let mut left = [usage.read, usage.write_1h, usage.write_5m, usage.input];
+        let mut sources: BTreeMap<Owner, Kinds> = BTreeMap::new();
+        for block in &self.blocks {
+            let mut tokens = block.tokens;
+            let mut taken = [0; 4];
+            for (taken, left) in taken.iter_mut().zip(&mut left) {
+                *taken = tokens.min(*left);
+                *left -= *taken;
+                tokens -= *taken;
+            }
+            if block.tokens > 0 {
+                let kinds = sources.entry(block.owner.clone()).or_default();
+                kinds.read += taken[0];
+                kinds.write_1h += taken[1];
+                kinds.write_5m += taken[2];
+                kinds.input += taken[3];
+            }
+        }
+        if usage.output > 0 {
+            sources
+                .entry(conversation(PartKind::Answers, ""))
+                .or_default()
+                .output += usage.output;
+        }
+        sources.into_iter().collect()
+    }
+
+    fn startup_of_first(&self) -> Vec<(Owner, u64)> {
+        let mut startup: BTreeMap<Owner, u64> = BTreeMap::new();
+        for block in &self.blocks {
+            if block.owner.part != PartKind::Messages && block.tokens > 0 {
+                *startup.entry(block.owner.clone()).or_default() += block.tokens;
+            }
+        }
+        startup.into_iter().collect()
     }
 }
 
@@ -1127,6 +1274,12 @@ mod fit_tests {
         c.record(&json!({"type": "attachment", "cwd": "/repo", "attachment": attachment}));
     }
 
+    /// A startup text of 100 tokens.
+    fn startup(c: &mut Context) {
+        attach(c, json!({"type": "instructions", "files": [
+            {"path": "/repo/CLAUDE.md", "type": "Project", "content": "d".repeat(226)}]}));
+    }
+
     fn user(c: &mut Context, uuid: &str, bytes: usize) {
         c.record(&json!({"type": "user", "uuid": uuid, "message": {"content": "p".repeat(bytes)}}));
     }
@@ -1235,10 +1388,10 @@ mod fit_tests {
         assert_eq!(median_difference(&steps), Some(100));
     }
 
-    /// A context whose first request has a date (100 tokens) and a message of 1,030.
+    /// A context whose first request has CLAUDE.md (100 tokens) and a message of 1,030.
     fn begun(total: u64) -> Context {
         let mut c = Context::new(0, None, Setup::default());
-        attach(&mut c, json!({"type": "date", "date": "d".repeat(226 - 24)}));
+        startup(&mut c);
         user(&mut c, "a", 2260);
         c.begin();
         fit(&mut c, &request("m1", 0, total, 0));
@@ -1276,10 +1429,10 @@ mod fit_tests {
         next(&mut c, "m2", 1_200);
         assert_eq!(size_of(&c, PartKind::NotExplained), 0);
         assert_eq!(size_of(&c, PartKind::Messages), 977 + 123);
-        assert_eq!(size_of(&c, PartKind::OwnInstructions), 100);
+        assert_eq!(size_of(&c, PartKind::Instructions), 100);
         next(&mut c, "m3", 50);
         assert_eq!(size_of(&c, PartKind::Messages), 0);
-        assert_eq!(size_of(&c, PartKind::OwnInstructions), 50);
+        assert_eq!(size_of(&c, PartKind::Instructions), 50);
     }
 
     #[test]
@@ -1298,14 +1451,14 @@ mod fit_tests {
     #[test]
     fn a_block_on_a_border_has_two_kinds() {
         let mut c = Context::new(0, None, Setup::default());
-        attach(&mut c, json!({"type": "date", "date": "d".repeat(226 - 24)}));
+        startup(&mut c);
         user(&mut c, "a", 226);
         c.begin();
         let mut r = request("m1", 30, 50, 0);
         r.usage.write_5m = 40;
         r.usage.input = 110;
         let fitted = fit(&mut c, &r);
-        let startup = Kinds {
+        let first = Kinds {
             read: 30,
             write_1h: 50,
             write_5m: 20,
@@ -1316,7 +1469,7 @@ mod fit_tests {
             input: 110,
             ..Kinds::default()
         };
-        assert_eq!(kinds_of(&fitted, PartKind::OwnInstructions), startup);
+        assert_eq!(kinds_of(&fitted, PartKind::Instructions), first);
         assert_eq!(kinds_of(&fitted, PartKind::Messages), message);
     }
 }
