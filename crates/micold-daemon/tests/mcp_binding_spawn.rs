@@ -1141,8 +1141,10 @@ async fn each_launch_of_a_worker_has_the_rule_of_the_latest_order() {
     state.start_session(id, LaunchMode::Resume).unwrap();
     says(2, WAITS, FIXES).await;
 
+    // Quit and resume, not a second crash: supervision does not respawn again this soon.
+    quit(&state, id).await;
     order_with_rule(&mut client, sandbox.repo(), None).await;
-    crash(&state, id).await;
+    state.start_session(id, LaunchMode::Resume).unwrap();
     says(3, FIXES, WAITS).await;
     kill(&state, id);
 }

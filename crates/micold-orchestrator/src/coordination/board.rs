@@ -43,6 +43,8 @@ const NOT_RESOLVED: &str = "conflict_not_resolved";
 const STILL_FAILED: &str = "checks_still_failed";
 /// The event of a coordinator whose item is BLOCKED (FR-036).
 pub const ITEM_BLOCKED_EVENT: &str = "item_blocked";
+/// The event type that tells a coordinator a worker it was told of runs again (#3095).
+pub const ITEM_UNBLOCKED_EVENT: &str = "item_unblocked";
 /// The event of a coordinator whose item's pull requests have no check (FR-018).
 pub const NO_CHECKS_EVENT: &str = "no_checks";
 /// The event of a coordinator whose item waits long in REVIEW/SHIP (FR-046).
@@ -772,6 +774,43 @@ fn tell_mark(
         ),
         ITEM_BLOCKED_EVENT,
         &format!("item blocked: {}", task.task.title),
+        &body.to_string(),
+    )
+}
+
+/// A mark of a worker that does not go on, which went as the worker runs again.
+pub(super) struct Unmarked {
+    pub(super) task: String,
+    pub(super) cause: BlockCause,
+    /// Since when it held, Unix seconds.
+    pub(super) since: i64,
+}
+
+/// Tells the coordinator, once per mark, that the worker of `mark` runs again (#3095).
+pub(super) fn tell_unblocked(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    mark: &Unmarked,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let Some(task) = board.task(&mark.task) else {
+        return Ok(None);
+    };
+    let body = json!({
+        "task": task_value(task, board),
+        "cause": mark.cause.as_str(),
+        "next": "its worker runs again: there is nothing to do, and do not close its unit",
+    });
+    store_event(
+        &env.message_env(),
+        &task.task.coordinator,
+        &format!(
+            "{ITEM_UNBLOCKED_EVENT}:{}:{}:{}",
+            mark.task,
+            mark.cause.as_str(),
+            mark.since
+        ),
+        ITEM_UNBLOCKED_EVENT,
+        &format!("item unblocked: {}", task.task.title),
         &body.to_string(),
     )
 }

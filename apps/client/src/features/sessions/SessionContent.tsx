@@ -151,7 +151,8 @@ export function SessionContent({
           },
         }
       : {}),
-    ...(mark ? { state: { ...mark, label: t(mark.label) } } : {}),
+    // Still in the bar, unlike the sidebar's rows (#3104).
+    ...(mark ? { state: { ...mark, label: t(mark.label), pulse: false } } : {}),
     ...(session?.reachable === false ? { notes: [{ testID: "session-unreachable", text: t("session.unreachable"), icon: "lan-disconnect", tone: "danger" as const }] } : {}),
     ...(choices || env
       ? {
