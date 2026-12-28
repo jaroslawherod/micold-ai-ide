@@ -60,7 +60,9 @@ crates/micold-orchestrator/src/coordination/
   holds.rs                          resume
   board.rs                          Projects, still_blocked
   queue.rs                          list_queue, TaskRow
-  web.rs, ../platform/ws.rs         note_ended_session
+  board_sessions_store.rs           unpark_unit clears go_on_due
+  unit_supervision.rs               observe: seen_down of a failed unit
+crates/micold-orchestrator/src/fleet/directory.rs       watched_daemons: failed units too
 apps/client/src/features/coordination/{BoardItem,BoardColumn}.tsx, board.ts, src/i18n/{en,pl}.json
 docs/user-guide/{coordinators,agent-tools}.md, specs/2814-*/spec.md, specs/2956-*/spec.md
 ```

@@ -94,16 +94,15 @@ reviews:
     verdict: "CLEAN: 1 MINOR, fixed"
 declined: []
 handover: |
-  Done: plan.md, research.md, data-model.md, contracts/board.md and quickstart.md are written and committed. ui-design ran; no deviation.
-  Next: check the unverified points below, then dispatch plan review round 1 (opus, rubrics/plan.md), act on it, set next_step to
+  Done: plan artifacts written; the five unverified points were checked against the code. 3 and 5 hold as written. 2 was wrong: stop_session and
+  start_session of a session run in its daemon, so R5 now takes seen_down from the summaries a daemon pushes, and note_ended_session is gone.
+  4 was half wrong: bring_back and the go_on note would both tell a parked worker, so R8 now sends the note only to one that is not parked.
+  1 holds (InterruptedResumable is Down, WaitingForMemory is Starting), with the open point below.
+  Open: the watch of a daemon reopens 1 to 30 s after a daemon restart (fleet/watch.rs BACKOFF_*). Check whether the resume sweep
+  (micold-daemon/src/sessions/resume.rs) can have a session live before that. If so, a failed worker keeps its mark (FR-009) and R5 needs a sign
+  of the daemon's restart.
+  Next: settle the open point, then dispatch plan review round 1 (opus, rubrics/plan.md; no round was run yet), act on it, set next_step to
   tasks unit, return DONE with PR none. No PR in the plan unit.
-  Unverified, check by grep before the review:
-  1. R5: whether a daemon that restarts lists its sessions as down or starting before they are live. If not, a failed worker brought back
-     by a daemon restart keeps its mark (FR-009), and R5 needs another source.
-  2. R5: the call sites of RestartSession and StopSession outside platform/ws.rs and coordination/web.rs (the coordinator's tools).
-  3. R9: that start_worker_session has the rights of owners and operators, also for another coordinator's task (US3 scenario 6).
-  4. R8: that send_go_on works for a unit that is parked and brought back, and that bring_back clears the parking.
-  5. R6: that sessions_looked_at and board_changed run in the watch_worker_exits loop, and that Projects::read can take a new field.
 escalation: None.
 followups: []
 phase_times:

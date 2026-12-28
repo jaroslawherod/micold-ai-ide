@@ -44,13 +44,17 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
 
 ## R5. A failed worker that was restarted unseen
 
-- **Decision**: `units.seen_down` (migration 0036) is what lets `started_again` take back a failed worker. It is now also set (a) for a failed unit
-  whose session is `Starting`, and (b) after a restart or a stop of the session that the orchestrator carried out:
-  `CoordinationService::note_ended_session` (new), called after success for `RestartSession`, `StopSession` and `StartWorkerSession` and the
-  coordinator's own session tools.
-- **Rationale**: a client and a coordinator reach a daemon only through the orchestrator, so (b) sees every ordered restart, however fast.
-  `Starting` covers a process that the daemon starts again itself.
-- **Rejected**: taking back every failed worker that is live (spec, *Runs again*: a worker marked failed while live stays failed).
+- **Decision**: `units.seen_down` (migration 0036) is what lets `started_again` take back a failed worker. Today only a look at the sessions
+  sets it, every 10 seconds. It is now also set (a) by that look for a failed unit whose session is `Starting`, and (b) by
+  `UnitSupervision::observe` in `orch/unit_supervision.rs`, for a failed unit when the summary that its daemon pushed has any lifecycle other
+  than `Running`. `watched_daemons` in `micold-orchestrator/src/fleet/directory.rs` keeps a watch on the daemon of a failed unit too, not only
+  on that of a running one.
+- **Rationale**: `fleet/watch.rs` hands every `CatalogChanged` and `SessionChanged` of a daemon to `observe`, and a daemon announces each start with
+  such a push (`begin_start`, then `broadcast_catalog`). So (b) sees a restart whoever ordered it: a client, a coordinator, or a session's
+  `stop_session` and `start_session`, which its daemon carries out without the orchestrator. A daemon that restarts lists its sessions
+  as `InterruptedResumable` or `WaitingForMemory` (`Down` and `Starting`) before they are live.
+- **Rejected**: a note at the orchestrator's own restart and stop requests (it misses the session tools that run in the daemon);
+  taking back every failed worker that is live (spec, *Runs again*: a worker marked failed while live stays failed).
 
 ## R6. Shared daemons (FR-018)
 
@@ -84,6 +88,9 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
 - **Decision**: a transition from `Released` to `AfterHold` sets `units.go_on_due` in the board transaction. `run` keeps the note while the item
   has `waits_since`, and sends it when the item wants its session and the session is live. A move clears it, because the move tells the worker itself.
   `go_on_due` counts as `due` only when the item wants its session, so a waiting item does not list the daemons on every tick.
+- A worker that was parked while it waited is told by `bring_back`, not by the note: `run` sends the note only for a unit that is not parked,
+  and `unpark_unit` clears `go_on_due` with the parking. Otherwise both would tell it. `started_again` unparks before it sets the
+  note, so its order stays.
 - **Rejected**: the note of a hold (`HoldNote`): its text names a person who put the task on hold.
 
 ## R9. The restart uses `start_worker_session`
@@ -91,6 +98,8 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
 - **Decision**: the card sends the existing `start_worker_session { unit }`. It finds the daemon and the session itself, needs the rights
   of `restart_session`, and restarts a live session.
 - **Rejected**: `restart_session { daemon, session }` (the card would have to find the daemon of a session that may not be in the snapshot).
+- `start_worker_session` has the access class of `restart_session` (owner and operator, never a viewer) and asks for no coordinator, so it works
+  for a task of another coordinator (US3 scenario 6).
 - *On its way* ends with the answer. Until the mark goes the action is there again; a second restart then is harmless (Edge Cases, two users).
 
 ## R10. Items that are dead when the release is installed
