@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "M3a: review round 1 (A and B), then M3b, T059 to T065. No PR before M3c"
+next_step: "M3a: review round 2 (A and B, the fix diff), then M3b, T059 to T065. No PR before M3c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -108,6 +108,9 @@ tasks:
       - gate: "suites of the changed declarations"
         status: run
         result: "documentation-set, ci-plan, check-ci-paths, e2e-inventory green"
+      - gate: "after the fixes of round 1"
+        status: run
+        result: "daemon lib 557, task_flows 5 and 12 targets of sessions, holds, hooks and launches; core protocol and mcp 104; orchestrator lib 460, hold_and_first 9; the touched modules of its suite 235 passed, 1 failed under load as before M3a (worker_pods, a close after a restart); clippy, fmt, imports, documentation-set clean"
       - gate: "tests of the whole workspace, the whole suite orchestrator again"
         status: excluded
         reason: "rules/gate.md: a unit runs the touched parts, CI runs all"
@@ -709,6 +712,18 @@ decisions:
     answer: "{{task}} is the board's task ID; the index goes in as it was written, nothing in it is replaced"
     by: agent-resolved
     evidence: "role_prompt.rs render_flow"
+  - id: D66
+    phase: milestones
+    question: "The flow's instructions and those added to the project's workers can be longer together than one argument: lower a limit or measure?"
+    answer: "Measure at each launch and refuse with both sizes; each limit stays, as both are in use"
+    by: agent-resolved
+    evidence: "review A round 1 of M3a, A-F4; state.rs ai_cli_extra"
+  - id: D67
+    phase: milestones
+    question: "BASH_MAX_TIMEOUT_MS for every flow, although it replaces a higher limit of the project (A-F8)?"
+    answer: "Yes, documented: without it the branch could lower the limit and end a step that is within its time"
+    by: agent-resolved
+    evidence: "T005; contracts/runner.md, Long commands"
 reviews:
   - review: Spec 3060
     round: 1
@@ -1046,7 +1061,31 @@ reviews:
     snapshot: "b5284286f95b4ad3a3adc6d748a757bb66cbe721:8dcbfffd7ad6c02e14202abf10c7ab604ad73b17"
     head: 8dcbfffd7ad6c02e14202abf10c7ab604ad73b17
     verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M3a
+    round: 1
+    scope: M3a
+    snapshot: "b5284286f95b4ad3a3adc6d748a757bb66cbe721:8dcbfffd7ad6c02e14202abf10c7ab604ad73b17"
+    head: 6225dff50d026a0b4a067228503b8ba028fc6dbd
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR (A-F1 to A-F8), all fixed; A-F8 by documenting the exception"
+  - review: Review B M3a
+    round: 1
+    scope: M3a
+    snapshot: "b5284286f95b4ad3a3adc6d748a757bb66cbe721:8dcbfffd7ad6c02e14202abf10c7ab604ad73b17"
+    head: 6225dff50d026a0b4a067228503b8ba028fc6dbd
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR (B-F1 to B-F4), all fixed"
+  - review: Review A M3a
+    round: 2
+    scope: M3a
+    snapshot: "9d29efa6e0f139f5f08fd5739ba4b00f31e67f35:6225dff50d026a0b4a067228503b8ba028fc6dbd"
+    head: 6225dff50d026a0b4a067228503b8ba028fc6dbd
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M3a
+    round: 2
+    scope: M3a
+    snapshot: "9d29efa6e0f139f5f08fd5739ba4b00f31e67f35:6225dff50d026a0b4a067228503b8ba028fc6dbd"
+    head: 6225dff50d026a0b4a067228503b8ba028fc6dbd
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
-handover: "M3a is on the branch, no PR; round 1 of its reviews is due (prompts in /tmp/scratch-3060/review-A-M3a.md and review-B-M3a.md). M2a and M2b are reviewed. For M3b: T061 names the full path of bin/micold-flow (the seed's plugin folder, StoredFlows::plugin) and D35; render_flow in role_prompt.rs has the worker's text, whose words M3b rewrites; the card already shows not_ready, which M3b fills (FR-013), and project-flows.md needs the row for an issue that is not ready. T060 and T066 extend flow_worker.rs: its helpers are by_flow, goes_on_in_a_new_pod and Launched. A daemon that runs in a test's process needs set_task_flows, else a start with a flow finds no host. The intro of project-flows.md says that workers do not follow a flow yet: change it when M3b and M3c are done. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. person_since and task_hand_offs have columns and no code yet (M4). Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M3a is on the branch, no PR; the findings of round 1 are fixed in 6225dff and round 2 is due, on sonnet (prompts in /tmp/scratch-3060/review-A-M3a-r2.md and review-B-M3a-r2.md). A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. M2a and M2b are reviewed. For M3b: T061 names the full path of bin/micold-flow (the seed's plugin folder, StoredFlows::plugin) and D35; render_flow in role_prompt.rs has the worker's text, whose words M3b rewrites; the card already shows not_ready, which M3b fills (FR-013), and project-flows.md needs the row for an issue that is not ready. T060 and T066 extend flow_worker.rs: its helpers are by_flow, goes_on_in_a_new_pod and Launched. The intro of project-flows.md says that workers do not follow a flow yet: change it when M3b and M3c are done. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. person_since and task_hand_offs have columns and no code yet (M4). Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []
