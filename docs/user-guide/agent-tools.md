@@ -45,7 +45,7 @@ These tools make changes, exactly as the sidebar does:
 | `report_review_comment` | Reports the outcome of one comment of a review you sent the session: applied, or answered with a reply saying why not. See [Reporting on review comments](#reporting-on-review-comments) |
 | `send_parent_input` | Types text into the calling session's parent, without a session id, as `send_session_input` does. See [Messaging the parent](#messaging-the-parent) |
 
-#### Called by a coordinator
+### Called by a coordinator
 
 A coordinator's `create_worktree` and `create_session` name the project (`project / worktree`
 refs) and go through the orchestrator, which places the worker; see
@@ -59,7 +59,7 @@ for the worker: it answers within 10 seconds with the `ref` and the `state` `sta
 session runs. Until then a tool that needs the session, such as `send_session_input`, is refused `starting`. `delete_worktree` on a unit that is starting cancels the start; on
 one that runs it ends the session, and the answer says `released`, `kept` (with the unsaved work) or `checking`.
 
-#### Starting the worktree's session with it
+### Starting the worktree's session with it
 
 A worktree's session is defined when the worktree starts. Give `create_worktree` an `ai_cli` (one
 of the AI CLIs `create_session` accepts), a `prompt`, or both, with either form of the call, and the
@@ -80,7 +80,7 @@ the error names the worktree, which then has no session; `create_session` starts
 `create_session` adds its one session. A worktree holds at most one session, so a `create_session`
 for it after this one is refused with a conflict that names the existing session.
 
-#### Creating a worktree from a type, ticket and name
+### Creating a worktree from a type, ticket and name
 
 `create_worktree` takes either a literal `branch` (with `mode`, `remote` and an optional directory
 `name`) or the inputs of the new-worktree form, never both:
@@ -120,7 +120,7 @@ closed, is a pull request or does not exist, the project has no GitHub remote, `
 installed or not signed in, the sign-in cannot see the repository, GitHub cannot be reached or its
 rate limit is reached, or GitHub does not answer within 10 seconds.
 
-#### What a `github_issue` call reports
+### What a `github_issue` call reports
 
 When a `github_issue` call creates the worktree, its result also carries an `issue` object, so the
 agent knows what it is starting on. It holds the issue's `number` and, for each kind the issue has,
@@ -166,7 +166,7 @@ the app, as any worktree deletion does, and is refused while the worktree has ru
 unless the assistant asks to stop them. It can still list everything and create, start, stop and
 delete sessions.
 
-#### Which worktree created this one (`parent`)
+### Which worktree created this one (`parent`)
 
 Each worktree an assistant creates records the worktree whose session created it, its parent: a
 session in worktree `W` makes `W` the parent, and a session in the project folder makes `default`
@@ -196,7 +196,7 @@ same name; that is a new worktree with no children. One residual case: a worktre
 re-added under the same name outside the app (with `git`) between two refreshes of the list looks
 like the same worktree, so its children keep it as their parent.
 
-#### Giving a worktree a parent (`adopt_worktree`)
+### Giving a worktree a parent (`adopt_worktree`)
 
 An assistant that runs other worktrees acts only on those that name its own worktree as `parent`. A
 worktree with no parent, or whose parent was removed, is therefore not messaged, resumed or cleaned

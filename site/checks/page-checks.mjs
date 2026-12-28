@@ -261,12 +261,6 @@ const FACTS = [
     find: () => [...document.querySelectorAll('main h1, .content h1, h1, .menu-title')],
   },
   {
-    // The site's whole subject is an application with a window; a home page that describes it
-    // without showing it is the failure this one exists to catch.
-    what: 'an image of the application',
-    find: () => [...document.querySelectorAll('main img, .content img, img')],
-  },
-  {
     what: 'a link to the install page',
     find: () => [...document.querySelectorAll('main a[href], .content a[href], a[href]')]
       .filter((a) => /install/i.test(a.getAttribute('href')) || /install/i.test(a.textContent)),

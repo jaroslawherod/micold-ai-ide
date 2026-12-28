@@ -84,12 +84,13 @@ the download links and the screenshots all describe one shipped version.
 
 ## Republishing without a release
 
-Both inputs are optional on a manual run:
+All three inputs are optional on a manual run:
 
 ```bash
 gh workflow run pages.yml                                            # newest release + this ref's prose
 gh workflow run pages.yml -f release_tag=micold-ai-ide-v0.10.0       # that tag, prose included
 gh workflow run pages.yml -f docs_ref=main                           # newest release, prose from main
+gh workflow run pages.yml -f site_ref=main -f docs_ref=main          # newest release, site and prose from main
 ```
 
 - `release_tag` decides which application is built and captured. It defaults to the newest published
@@ -98,6 +99,14 @@ gh workflow run pages.yml -f docs_ref=main                           # newest re
   published without cutting a new one. On the automatic run it defaults to the release tag, so a
   publication is reproducible from the tag alone. On a manual run it defaults to the ref the
   dispatch names, which is what makes the recipe below a test of your branch rather than of `main`.
+- `site_ref` decides where the site's own machinery comes from (theme, `book.toml`, checks). It
+  defaults to the release tag. Pass it when a release's publication failed on the site itself, so the
+  fix can be published without another release.
+
+## The daily check
+
+The workflow also runs every day on the default branch, with that branch's site and prose. It runs
+every check and never deploys, so a page that breaks one is seen before a release tries to publish it.
 
 ## Trying a change to the pipeline before it publishes
 
@@ -114,7 +123,7 @@ a branch's site can be downloaded and served for review without ever going in fr
 That is the only way to see a publication before it is one: the capture needs a display, ffmpeg and a
 release build, so nothing short of a run produces the pages.
 
-Runs are serialised with `concurrency: {group: pages, cancel-in-progress: true}`: two releases in
+Publications are serialised with `concurrency: {group: pages, cancel-in-progress: true}`: two releases in
 quick succession cannot interleave, and the newer one wins.
 
 ## When a publication fails
