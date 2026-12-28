@@ -44,3 +44,9 @@ declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-28T07:53:14Z"
+    ended_at: "2026-12-28T07:58:45Z"
+    wall_seconds: 331
