@@ -2,15 +2,15 @@
 // the client words it itself and shows it in the existing error banner, never the server's message.
 // Mock build, in chromium, firefox and webkit.
 import { expect, test } from "@playwright/test";
-import { openSettings, signIn } from "./helpers";
+import { signIn } from "./helpers";
 
 test("a rate_limited refusal shows the rate-limit copy in the error banner", async ({ page }) => {
   await signIn(page);
   await page.evaluate(() => (globalThis as unknown as { __micoldMock: { rateLimitNext(): void } }).__micoldMock.rateLimitNext());
-  await openSettings(page, "daemons");
-  const section = page.getByTestId("settings-enrollment");
-  await section.scrollIntoViewIfNeeded();
-  await section.getByRole("button", { name: "Create token" }).click();
+  await page.getByTestId("add-project-action").click();
+  const dialog = page.getByTestId("add-project-dialog");
+  await dialog.getByRole("textbox").fill("https://github.com/acme-org/other");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText("Too many requests from this tab. Wait a moment and try again.")).toBeVisible();
 });
 

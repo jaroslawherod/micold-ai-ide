@@ -41,14 +41,6 @@ export interface MockControl {
   failProvisionStart(failure: { step: ProvisionStep; cause: string; reason?: string } | null): void;
   /** Sets the active sessions of a provisioned daemon: a stop asks to confirm them (#1957 FR-006). */
   setProvisionedSessions(daemon: string, sessions: string[]): void;
-  /** How long a start stays on each step, from now on (default `MOCK_PROVISION_STEP_MS`) (#1957). */
-  setProvisionStepMs(ms: number): void;
-  /** While held, a start stays on its step until `advanceProvisionStep` runs, so a test paces it without a clock (#1957). */
-  holdProvisionSteps(hold: boolean): void;
-  /** Finishes the step each held start is on, and moves it to the next one (#1957). */
-  advanceProvisionStep(): void;
-  /** What the next removal could not clean up, as its `leftovers` (#1957 FR-021). */
-  setProvisionedLeftovers(leftovers: string[]): void;
   pushChange(change: ChangeInput): void;
   /** A question as the orchestrator holds it now: what its answer became (#2989). */
   question(requestId: string): QuestionRow | undefined;
@@ -72,10 +64,6 @@ export interface MockControl {
   setRole(role: CallerRole): void;
   /** Ends a project's clone by URL (#2081): ready with its root worktree, or failed for `reason`. */
   finishClone(project: ProjectId, reason?: CloneReason): void;
-  /** Sets what `getStartup` reads for a daemon (default: no start script). */
-  setStartup(daemon: DaemonId, startup: DaemonStartup): void;
-  /** Makes a daemon's start script read-only, as a daemon with no configuration file or a container or pod daemon is (#2061 M6a3b). */
-  setStartupEditable(daemon: DaemonId, editable: boolean): void;
   /** Sets what the daemon holds (#2126 M6); `null` makes it a daemon too old to report it (`unsupported`, the default). */
   setHeldTokens(daemon: DaemonId, tokens: HeldTokenEntry[] | null): void;
   /** Sets the tasks a daemon restart interrupted (#2126 M9). */
@@ -86,7 +74,7 @@ export interface MockControl {
   dropConnectionRateLimited(): void;
   /** The orchestrator says `going_away` and closes 1012: the connection redials at once and reconnects, with nothing shown (#1742 US3). */
   goingAway(): void;
-  /** Answers the next enrollment-token request with the `rate_limited` refusal of the session request limit (#1742 US2.6). */
+  /** Answers the next enrollment-token request, or project added by its URL, with the `rate_limited` refusal of the session request limit (#1742 US2.6). */
   rateLimitNext(): void;
   /** Holds every terminal opened from now on in `opening` (no `opened` event) until `releaseTerminalOpen` (#2232 FR-003). */
   holdTerminalOpen(): void;
@@ -104,10 +92,6 @@ export interface MockControl {
   setEnvNotice(daemon: DaemonId, names: string[]): void;
   /** Sets the memory state a daemon reports (#2383, FR-013); `null` clears it. */
   setMemory(daemon: DaemonId, memory: MemorySnapshot | null): void;
-  /** Sets the Claude sign-in state a daemon reports (#1952 FR-007); `null` clears it, as a daemon that never reported. */
-  setClaudeState(daemon: DaemonId, report: ClaudeStateReport | null): void;
-  /** Sets what a daemon says it can do (default: the Claude state check); without `claude-state/1` a refresh is refused `unsupported`, as from an older daemon. */
-  setCapabilities(daemon: DaemonId, capabilities: string[]): void;
   /** Marks a session "lost to OOM" and/or "waiting for memory", as a daemon restart after an OOM kill does (#2383); the feed upserts it. */
   setSessionMemoryState(session: SessionId, state: { lostToOom?: boolean; waitingForMemory?: boolean }): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
@@ -144,10 +128,6 @@ export interface MockControl {
   setTaskPlan(task: string, plan: TaskPlan): void;
   /** The pull requests, by key, that wait for a review a rule of GitHub requires (#2814 FR-044). */
   setReviewRequired(prs: string[]): void;
-  /** Marks a fixture daemon's certificate as expiring at `expiresAt` (Unix seconds), or revoked (#1729 FR-022). */
-  setDaemonCert(daemon: DaemonId, cert: DaemonCert | null): void;
-  /** Redeems a pending token as a new daemon `daemon`, as `micold-daemon enroll` does, and links it (#1729 SC-001). */
-  enrollDaemon(tokenId: string, daemon: DaemonId): void;
 }
 
 const DEFAULT_PROVIDERS: AuthProvider[] = [
@@ -254,19 +234,31 @@ const WORKER_CHANGES_PAGE = 50;
 /** How many entries `seedLongTranscript` adds. */
 export const LONG_TRANSCRIPT_ENTRIES = 1500;
 
+/** The id of the daemon of a mock that starts as a fresh install (`?mock-daemons=waiting`). */
+export const MOCK_MADE_DAEMON = "prov-mock1";
+
+/** That daemon's row: starting, failed to start, or stopped by a person. */
+function madeDaemon(mode: "waiting" | "failed" | "none"): ProvisionedSummary {
+  const row = { id: MOCK_MADE_DAEMON, name: "daemon-mock", kind: "kubernetes" as const };
+  if (mode === "none") return { ...row, desired: "stopped", state: "stopped" };
+  if (mode === "waiting") return { ...row, desired: "running", state: "starting", step: "create_pod" };
+  return { ...row, desired: "running", state: "failed", failure: { step: "await_pod", cause: "image_pull", reason: "the image registry.example/daemon:1 cannot be pulled", elapsed_ms: 1000 } };
+}
+
 export function createMockApi(): { api: Api; control: MockControl } {
   let largeDiffLines = 0;
   // Used at runtime, so no minifier can drop the string the bundle check looks for.
   (globalThis as Record<string, unknown>)[MOCK_SENTINEL] = true;
   let snap: Snapshot = { ...buildFixture(), defaultModels: { coordinator: null, worker: null } };
   // `?mock-daemons=offline`: every daemon starts offline, so a flow with no daemon online can be driven (#2198 FR-009).
-  if (typeof globalThis.location !== "undefined" && new URLSearchParams(globalThis.location.search).get("mock-daemons") === "offline") {
-    snap = { ...snap, daemons: snap.daemons.map((d) => ({ ...d, status: "offline" as const })) };
-  }
+  // `waiting`, `failed` and `none`: a fresh install whose one daemon (`MOCK_MADE_DAEMON`) starts, failed to start or was stopped (#3074).
+  const mode = typeof globalThis.location === "undefined" ? null : new URLSearchParams(globalThis.location.search).get("mock-daemons");
+  if (mode === "offline") snap = { ...snap, daemons: snap.daemons.map((d) => ({ ...d, status: "offline" as const })) };
+  else if (mode === "waiting" || mode === "failed" || mode === "none") snap = { ...snap, daemons: [], projects: [], locations: [], sessions: [], provisioned: [madeDaemon(mode)] };
   // `?mock-coordinators=<name>,<name>`: running coordinators (`coord-1`, ...) that a reload finds again (#2989).
   const seeded = (typeof globalThis.location === "undefined" ? "" : (new URLSearchParams(globalThis.location.search).get("mock-coordinators") ?? "")).split(",").filter(Boolean);
   if (seeded.length > 0) {
-    const coordinators = seeded.map((name, i) => ({ id: `coord-${i + 1}`, name, projects: ["remote:github.com/acme-org/app"], runtime: { attempts: 0, state: "running", session: snap.sessions[i]!.id } }));
+    const coordinators = seeded.map((name, i) => ({ id: `coord-${i + 1}`, name, projects: ["remote:github.com/acme-org/app"], runtime: { attempts: 0, state: "running", session: snap.sessions[i]?.id ?? null } }));
     snap = { ...snap, coordinators };
   }
   const log: Change[] = [];
@@ -337,8 +329,6 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const envNotices = new Map<DaemonId, string[]>();
   const memories = new Map<DaemonId, MemorySnapshot>();
   const claudeStates = new Map<DaemonId, ClaudeStateReport>();
-  const capabilities = new Map<DaemonId, string[]>();
-  const capabilitiesOf = (daemon: DaemonId) => capabilities.get(daemon) ?? [CLAUDE_STATE_CAPABILITY];
   const githubTokens = new Map<DaemonId, GithubTokensState>();
   // #2126 M6: what each daemon holds; a daemon with no entry is too old to report it.
   const heldTokens = new Map<DaemonId, HeldTokenEntry[]>();
@@ -547,6 +537,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
   let rateLimited = false;
+  const withinRate = () => {
+    if (!rateLimited) return;
+    rateLimited = false;
+    throw new ApiError("rate_limited", "session_rate");
+  };
   let promptRefused = false;
   // Enrollment tokens and certificates (#1729 M3): fixture daemons hold a valid certificate until a test changes it.
   let isOwner = true;
@@ -556,13 +551,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let provisionerKinds: ProvisionerKind[] = [{ kind: "kubernetes", offered: true }];
   let provisionFailure: { step: ProvisionStep; cause: string; reason?: string } | null = null;
   let provisionSerial = 0;
-  let provisionStepMs = MOCK_PROVISION_STEP_MS;
   const provisioned = new Map<string, { row: ProvisionedSummary; settings: KindSettings; attempt: StartStep[]; failure?: ProvisionedSummary["failure"] }>();
   const provisionedSessions = new Map<string, string[]>();
-  let provisionLeftovers: string[] = [];
   const provisionTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  let provisionHold = false;
-  const heldProvisionSteps = new Map<string, () => void>();
   const putProvisioned = (id: string, row: ProvisionedSummary) => {
     provisioned.get(id)!.row = row;
     pushBatch([{ kind: "upsert", entity: { type: "provisioned", value: { ...row } } }]);
@@ -580,27 +571,25 @@ export function createMockApi(): { api: Api; control: MockControl } {
     entry.attempt = [...entry.attempt.slice(0, index), { step, done: false, elapsedMs: 0 }];
     putProvisioned(id, { ...rest, state: "starting", desired: "running", step });
     const finishStep = () => {
-      heldProvisionSteps.delete(id);
       const e = provisioned.get(id);
       if (!e) return;
       if (provisionFailure?.step === step) {
         const failed = provisionFailure;
         provisionFailure = null;
-        const failure = { step, cause: failed.cause, reason: failed.reason ?? failed.cause, elapsed_ms: provisionStepMs * (index + 1) };
+        const failure = { step, cause: failed.cause, reason: failed.reason ?? failed.cause, elapsed_ms: MOCK_PROVISION_STEP_MS * (index + 1) };
         e.failure = failure;
         const { step: _s, ...row } = e.row;
         putProvisioned(id, { ...row, state: "failed", failure });
         return;
       }
-      e.attempt[index] = { step, done: true, elapsedMs: provisionStepMs };
+      e.attempt[index] = { step, done: true, elapsedMs: MOCK_PROVISION_STEP_MS };
       if (index + 1 < PROVISION_STEPS.length) stepProvisionStart(id, index + 1);
       else {
         const { step: _s, ...row } = e.row;
         putProvisioned(id, { ...row, state: "running", desired: "running" });
         }
     };
-    if (provisionHold) heldProvisionSteps.set(id, finishStep);
-    else provisionTimers.set(id, setTimeout(finishStep, provisionStepMs));
+    provisionTimers.set(id, setTimeout(finishStep, MOCK_PROVISION_STEP_MS));
   };
   const invalidSettings = (settings: KindSettings, name: string) => {
     const fields = [];
@@ -643,10 +632,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const startupScripts = new Map<DaemonId, StartupScript>();
   // The daemon-wide environment allowlists (#2175, FR-045), by daemon; a daemon without an entry has an empty one.
   const daemonEnvAllowlists = new Map<DaemonId, string[]>();
-  const readOnlyStartups = new Set<DaemonId>();
   const startupScriptOf = (daemon: DaemonId): DaemonStartupScript => {
     const script = startupScripts.get(daemon);
-    return script ? { editable: !readOnlyStartups.has(daemon), script: { ...script } } : { editable: !readOnlyStartups.has(daemon) };
+    return script ? { editable: true, script: { ...script } } : { editable: true };
   };
   // The echo terminal: every session's output so far, and its open streams' listeners.
   const output = new Map<SessionId, Uint8Array[]>();
@@ -1179,6 +1167,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Projects and worktrees (#2061 M4b). A path must be absolute with no `..`; one with a
       // `not-a-repo` part is not a git repository.
       async addProjectByUrl(daemon, url) {
+        withinRate();
         const match = /^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(url.trim());
         if (!match) throw new ApiError("refused", "invalid_url");
         const [owner = "", name = ""] = [match[1], match[2]].map((part) => part?.toLowerCase());
@@ -1209,15 +1198,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Daemon connections (#2061 M5g3a). A fixture daemon is a linked kubernetes daemon; a test turns one
       // offline with `pushChange` before it can be forgotten.
       async listDaemonDetails() {
-        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "kubernetes", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [...capabilitiesOf(d.id)], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}), ...(claudeStates.has(d.id) ? { claudeState: { ...claudeStates.get(d.id)! } } : {}) }));
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "kubernetes", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [CLAUDE_STATE_CAPABILITY], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}), ...(claudeStates.has(d.id) ? { claudeState: { ...claudeStates.get(d.id)! } } : {}) }));
       },
       // Enrollment (#1729 FR-019): the Owner's tokens, kept in memory with their secrets dropped.
       async createEnrollmentToken(request = {}) {
         if (!isOwner) throw new ApiError("forbidden");
-        if (rateLimited) {
-          rateLimited = false;
-          throw new ApiError("rate_limited", "session_rate");
-        }
+        withinRate();
         const ttl = request.ttlSeconds ?? 3600;
         if (ttl < 300 || ttl > 86_400) throw new ApiError("refused", "ttl_out_of_range");
         enrollSerial += 1;
@@ -1293,7 +1279,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         provisioned.delete(daemon);
         provisionedSessions.delete(daemon);
         pushBatch([{ kind: "remove", entity: { type: "provisioned", id: daemon } }]);
-        return { outcome: "removed", leftovers: provisionLeftovers };
+        return { outcome: "removed", leftovers: [] };
       },
       async getStartAttempt(daemon) {
         const entry = provisionedEntry(daemon);
@@ -1508,7 +1494,6 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       // The check runs now: the daemon's state as set, or an own sign-in when none was set, checked at the wall clock.
       async refreshClaudeState(daemon) {
-        if (!capabilitiesOf(daemon).includes(CLAUDE_STATE_CAPABILITY)) throw new ApiError("refused", "unsupported");
         const report: ClaudeStateReport = { ...(claudeStates.get(daemon) ?? { state: "signed_in", method: "own_sign_in" }), checked_at: Math.floor(Date.now() / 1000) };
         claudeStates.set(daemon, report);
         return { ...report };
@@ -1543,11 +1528,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async getDaemonEnvAllowlist(daemon) {
         if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
-        return { editable: !readOnlyStartups.has(daemon), names: [...(daemonEnvAllowlists.get(daemon) ?? [])] } satisfies DaemonEnvAllowlist;
+        return { editable: true, names: [...(daemonEnvAllowlists.get(daemon) ?? [])] } satisfies DaemonEnvAllowlist;
       },
       async setDaemonEnvAllowlist(daemon, names) {
         if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
-        if (readOnlyStartups.has(daemon)) throw new ApiError("refused", "not_editable");
         const kept = mockEnvNames(names);
         if (settingsFailure) throw new ApiError("refused", "io_failed");
         daemonEnvAllowlists.set(daemon, kept);
@@ -1564,7 +1548,6 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async setStartupScript(daemon, script) {
         // As the daemon does (#2061 M6a3b): checked first, then saved; it runs at the next start.
         if (!snap.daemons.some((d) => d.id === daemon)) throw new ApiError("refused", "not_permitted");
-        if (readOnlyStartups.has(daemon)) throw new ApiError("refused", "not_editable");
         if (script?.source.kind === "inline" && script.source.text.trim() === "") throw new ApiError("refused", "invalid_startup");
         if (script?.source.kind === "file" && !script.source.path.startsWith("/")) throw new ApiError("refused", "invalid_startup");
         if (settingsFailure) throw new ApiError("refused", "io_failed");
@@ -2185,13 +2168,6 @@ export function createMockApi(): { api: Api; control: MockControl } {
       if (memory) memories.set(daemon, { ...memory });
       else memories.delete(daemon);
     },
-    setCapabilities: (daemon, next) => {
-      capabilities.set(daemon, [...next]);
-    },
-    setClaudeState: (daemon, report) => {
-      if (report) claudeStates.set(daemon, { ...report });
-      else claudeStates.delete(daemon);
-    },
     setProviders: (next) => {
       providers = next.map((p) => ({ ...p }));
     },
@@ -2221,13 +2197,6 @@ export function createMockApi(): { api: Api; control: MockControl } {
       if (usage) planUsage.set(daemon, usage);
       else planUsage.delete(daemon);
     },
-    setStartup: (daemon, startup) => {
-      startups.set(daemon, startup);
-    },
-    setStartupEditable: (daemon, editable) => {
-      if (editable) readOnlyStartups.delete(daemon);
-      else readOnlyStartups.add(daemon);
-    },
     setOwner: (owner) => {
       isOwner = owner;
     },
@@ -2238,10 +2207,6 @@ export function createMockApi(): { api: Api; control: MockControl } {
     setTaskPlan: (task, plan) => {
       taskPlans.set(task, plan);
     },
-    setDaemonCert: (daemon, cert) => {
-      if (cert) daemonCerts.set(daemon, cert);
-      else daemonCerts.delete(daemon);
-    },
     setProvisionerKinds: (kinds) => {
       provisionerKinds = kinds.map((k) => ({ ...k }));
     },
@@ -2250,26 +2215,6 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setProvisionedSessions: (daemon, sessions) => {
       provisionedSessions.set(daemon, [...sessions]);
-    },
-    setProvisionStepMs: (ms) => {
-      provisionStepMs = ms;
-    },
-    holdProvisionSteps: (hold) => {
-      provisionHold = hold;
-    },
-    advanceProvisionStep: () => {
-      for (const finish of [...heldProvisionSteps.values()]) finish();
-    },
-    setProvisionedLeftovers: (leftovers) => {
-      provisionLeftovers = [...leftovers];
-    },
-    enrollDaemon: (tokenId, daemon) => {
-      const found = enrollTokens.find((t) => t.tokenId === tokenId);
-      if (found?.state !== "pending") return;
-      found.state = "redeemed";
-      found.usedByDaemon = daemon;
-      daemonCerts.set(daemon, { state: "valid", expiresAt: MOCK_NOW + 86_400 });
-      pushBatch([{ kind: "upsert", entity: { type: "daemon", value: { id: daemon, name: daemon, status: "online" } } }]);
     },
     setInterruptedTasks: (tasks) => {
       interruptedTasks = tasks.map((t) => ({ ...t }));

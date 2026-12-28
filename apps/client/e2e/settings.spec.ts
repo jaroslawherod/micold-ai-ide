@@ -1,6 +1,6 @@
 // 2174 T067 (US4, FR-013-FR-017, SC-008): Settings is a page with its own address that the browser's
 // Back leaves; Polski and Dark apply at once and survive a reload; System follows the browser's scheme
-// live; a last-seen time is relative with the full time on hover.
+// live. It has no section for the daemons, and the address of the one it had opens its first (#3074).
 import { expect, test } from "@playwright/test";
 import { openSettings, signIn } from "./helpers";
 
@@ -26,9 +26,9 @@ test("Settings has its own address, its sections, and Back returns to where the 
   const before = page.url();
   await page.getByTestId("settings-open").click();
   await expect(page).toHaveURL(/\/settings/);
-  for (const id of ["account", "appearance", "projects", "daemons", "integrations", "tokens"]) await expect(page.getByTestId(`settings-section-${id}`)).toBeVisible();
-  await page.getByTestId("settings-section-daemons").click();
-  await expect(page).toHaveURL(/section=daemons/);
+  for (const id of ["account", "appearance", "projects", "integrations", "tokens"]) await expect(page.getByTestId(`settings-section-${id}`)).toBeVisible();
+  await page.getByTestId("settings-section-integrations").click();
+  await expect(page).toHaveURL(/section=integrations/);
   await page.goBack();
   await expect(page).toHaveURL(before);
   await expect(page.getByTestId("session-content")).toBeVisible();
@@ -42,15 +42,20 @@ test("a section's address opens it after sign-in", async ({ page }) => {
 });
 
 for (const [size, width, height] of [["wide", 1280, 800], ["narrow", 390, 844]] as const) {
-  test(`a daemon has the worktree guard and terminal history switches, no Notifications (${size})`, async ({ page }) => {
+  test(`the address of the Daemons section that is gone opens Account (${size})`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
     await page.setViewportSize({ width, height });
     await page.goto("/settings?section=daemons");
     await page.getByRole("button", { name: /GitHub/ }).click();
-    const card = page.getByTestId("settings-body-daemons");
-    await expect(card.getByRole("switch", { name: "Worktree guard" }).first()).toBeVisible();
-    await expect(card.getByRole("switch", { name: "Save terminal history" }).first()).toBeVisible();
-    await expect(card.getByRole("switch", { name: "Notifications" })).toHaveCount(0);
+    await expect(page.getByTestId("settings-body-account")).toBeInViewport();
+    await expect(page.getByTestId("settings-section-account")).toHaveAttribute("aria-current", "location");
+    await expect(page.getByTestId("settings-section-daemons")).toHaveCount(0);
+    await expect(page.getByTestId("settings-body-daemons")).toHaveCount(0);
+    await expect(page.getByRole("switch", { name: /Worktree guard|Save terminal history/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Add provisioned daemon|Create token|Reconnect|Forget|Revoke.*)$/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    expect(errors).toEqual([]);
   });
 }
 
@@ -84,17 +89,3 @@ test("System follows the browser's scheme live", async ({ page }) => {
   await page.getByTestId("theme-choice").getByRole("radio", { name: "Light" }).click();
   await expect.poll(() => background(page)).toBe(light);
 });
-
-test("a daemon's last-seen time is relative, with the full date and time on hover", async ({ page }) => {
-  await signIn(page);
-  await openSettings(page, "daemons");
-  const seen = page.getByTestId("daemon-last-seen-d1");
-  await expect(seen).toHaveText(/ago$/);
-  await seen.hover();
-  await expect(page.getByTestId("tooltip")).toHaveText(/\d{4}/);
-  await page.mouse.move(0, 0);
-  await expect(page.getByTestId("tooltip")).toHaveCount(0);
-  await seen.focus();
-  await expect(page.getByTestId("tooltip")).toBeVisible();
-});
-

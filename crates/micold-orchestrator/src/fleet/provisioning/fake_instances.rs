@@ -37,6 +37,13 @@ impl FakeInstances {
         }
     }
 
+    /// `name` is being deleted, and the listener's finalizer still holds it.
+    pub fn set_deleting(&self, name: &str) {
+        if let Some(view) = self.objects.lock().unwrap().get_mut(name) {
+            view.deleting = true;
+        }
+    }
+
     /// The instance `name`, as stored.
     pub fn instance(&self, name: &str) -> Option<InstanceView> {
         self.objects.lock().unwrap().get(name).cloned()
@@ -105,6 +112,7 @@ impl InstanceApi for FakeInstances {
                     spec: spec.clone(),
                     status: None,
                     generation: 1,
+                    deleting: false,
                 },
             );
             *self.creates.lock().unwrap() += 1;

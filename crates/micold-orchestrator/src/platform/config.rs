@@ -79,7 +79,7 @@ pub struct ProvisioningSettings {
     pub advertise_url: Option<String>,
     /// The only namespace the Kubernetes adapter writes.
     pub pod_namespace: Option<String>,
-    /// The daemon image a pod starts from when the settings name none.
+    /// The image of the daemon that the `pod` backend makes by itself (#3074).
     pub pod_image: Option<String>,
     /// Which backend makes the daemons: one per deployment (#2689, FR-015).
     pub backend: Backend,
@@ -165,6 +165,8 @@ pub const PROVISION_LISTENER_LEASE_ENV: &str = "MICOLD_PROVISION_LISTENER_LEASE"
 pub const PROVISION_POD_NAMESPACE_ENV: &str = "MICOLD_PROVISION_POD_NAMESPACE";
 /// The in-cluster URL a provisioned daemon dials.
 pub const PROVISION_ADVERTISE_URL_ENV: &str = "MICOLD_PROVISION_ADVERTISE_URL";
+/// The image of the daemon that the `pod` backend makes by itself (#3074).
+pub const PROVISION_POD_IMAGE_ENV: &str = "MICOLD_PROVISION_POD_IMAGE";
 
 impl ProvisioningSettings {
     /// The chart's environment on top of the file: a namespace in `env` switches provisioning on
@@ -178,6 +180,9 @@ impl ProvisioningSettings {
         }
         if let Some(url) = set(PROVISION_ADVERTISE_URL_ENV) {
             self.advertise_url.get_or_insert(url);
+        }
+        if let Some(image) = set(PROVISION_POD_IMAGE_ENV) {
+            self.pod_image.get_or_insert(image);
         }
         match set(PROVISION_BACKEND_ENV).as_deref() {
             Some("pod") => self.backend = Backend::Pod,
@@ -1636,6 +1641,24 @@ mod tests {
         );
         let empty = |_: &str| Some(String::new());
         assert!(!ProvisioningSettings::default().with_env(empty).enabled);
+    }
+
+    /// #3074 FR-011: the daemon that the pod backend makes by itself needs an image from somewhere.
+    #[test]
+    fn the_chart_names_the_pod_backends_image_and_the_file_wins() {
+        let image = |image: &'static str| {
+            move |name: &str| (name == PROVISION_POD_IMAGE_ENV).then(|| image.to_owned())
+        };
+        let chart = ProvisioningSettings::default().with_env(image("chart/daemon:2"));
+        assert_eq!(chart.pod_image.as_deref(), Some("chart/daemon:2"));
+        let empty = ProvisioningSettings::default().with_env(image(""));
+        assert_eq!(empty.pod_image, None);
+        let file = ProvisioningSettings {
+            pod_image: Some("file/daemon:1".to_owned()),
+            ..ProvisioningSettings::default()
+        };
+        let both = file.with_env(image("chart/daemon:2"));
+        assert_eq!(both.pod_image.as_deref(), Some("file/daemon:1"));
     }
 
     #[test]

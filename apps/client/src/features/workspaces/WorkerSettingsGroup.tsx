@@ -178,7 +178,7 @@ function Setting({ row: s }: { row: WorkerSettingRow }) {
         </AppText>
       ) : null}
       {s.script?.tail.trim() ? (
-        <Folded label={t("settings.startup.output")}>
+        <Folded label={t("workerSettings.script.output")}>
           <PlainText testID={`worker-setting-output-${s.setting}`} text={s.script.tail} />
         </Folded>
       ) : null}

@@ -188,7 +188,7 @@ describe("Sidebar", () => {
     await view;
     expect(screen.getByText("Loading projects…")).toBeTruthy();
     await act(async () => resolve({ seq: 0, daemons: [], projects: [], locations: [], sessions: [] }));
-    expect(screen.getByText("No daemons are connected yet.")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-no-daemon")).toHaveTextContent("Waiting for Micold's workspace");
   });
 
   it("says so for a daemon with no projects, and when the list cannot be loaded", async () => {

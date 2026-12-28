@@ -3,7 +3,7 @@ import React from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
 import { act, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
-import { locationId, type TaskRow } from "@micold/protocol";
+import { daemonId, locationId, type TaskRow } from "@micold/protocol";
 import { Desk } from "../../../src/features/coordination/desk/Desk";
 import { RunsView } from "../../../src/features/coordination/runs/RunsView";
 import { coordinatorTabKey } from "../../../src/features/coordination/useCoordinatorTab";
@@ -60,7 +60,7 @@ describe("All sessions' look (#2381 M5.8)", () => {
 
   it("says that there is nothing to show as the kit's empty state", async () => {
     const mock = createMockApi();
-    mock.api.orchestrator.getSnapshot = async () => ({ seq: 0, daemons: [], projects: [], locations: [], sessions: [] });
+    mock.api.orchestrator.getSnapshot = async () => ({ seq: 0, daemons: [{ id: daemonId("d1"), name: "one", status: "online" }], projects: [], locations: [], sessions: [] });
     await show(overview, mock);
     expect(screen.getByRole("header", { name: "No worktrees to show." })).toBeTruthy();
     expect(screen.getByRole("button", { name: "New session" })).toBeTruthy();

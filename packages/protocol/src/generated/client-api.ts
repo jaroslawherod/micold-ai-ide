@@ -4520,6 +4520,11 @@ export interface ProvisionedSummary {
    */
   kind: ProvisionKind;
   /**
+   * This user's daemon can never link again (#3074): its access was revoked or its volume is gone,
+   * so it does not count as one that exists. Left out when `false`.
+   */
+  lost?: boolean;
+  /**
    * Its name.
    */
   name: string;

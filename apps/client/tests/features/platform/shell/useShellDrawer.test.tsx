@@ -17,7 +17,7 @@ const input = (over: Partial<ShellDrawerInput> = {}): ShellDrawerInput => ({
   onList: true,
   open: undefined,
   view: "list",
-  online: true,
+  noDaemon: undefined,
   onNewSession: jest.fn(),
   onOverview: jest.fn(),
   onOpenSession: jest.fn(),
