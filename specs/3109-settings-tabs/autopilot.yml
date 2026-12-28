@@ -11,10 +11,20 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-g5953f
 started: 2026-12-28
-phase: plan
-next_step: "Run the plan review round 1 (opus) with /tmp/scratch-settings/plan-review-prompt.txt, act on it, then the tasks unit"
+phase: tasks
+next_step: "Run the review in /tmp/scratch-settings/tasks-review-prompt.txt (plan round 2 and tasks round 1), act on it, open the design PR, then milestone M1"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T010
+    tier: full
+    deliverable: "Settings shows one section per tab, by mouse or keyboard, a section built only when its tab is first opened"
+    state: pending
+  - id: M2
+    tasks: T011-T029
+    tier: full
+    deliverable: "A section's data is requested only when its tab is first opened, with a loading indicator or the reason in its place"
+    state: pending
 tasks:
   - id: spec
     unit: Spec 3109
@@ -31,11 +41,24 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: ui-design
         status: run
-        result: "analysis run inline by the plan unit; rule ids quoted in plan.md; no deviation"
+        result: "analysis run inline by the plan unit; rule ids quoted in plan.md; two deviations (one section at a time, requested in #3109; no retry in ReadNote, FR-007), listed in plan.md after plan review round 1"
+  - id: tasks
+    unit: Tasks 3109
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: speckit-analyze
+        status: run
+        result: "1 CRITICAL (M1 too large: split into M1 and M2), 1 HIGH (no indicator per daemon: added), 6 lower; fixed in the artifacts"
+      - gate: spec-checklist
+        status: run
+        result: "checklists/requirements.md: every item already ticked"
 decisions: []
 reviews:
   - review: Spec review
@@ -55,7 +78,7 @@ reviews:
     scope: design
     snapshot: "377b162402874b09e3832c8967d7a99327e1dec0:defd61f9cca50430f075dd5615a55ad4daddf734"
     head: defd61f9cca50430f075dd5615a55ad4daddf734
-    verdict: "pending: the orchestrator runs the reviewer"
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR (opus); all fixed in 1700f02; round 2 to run with the tasks review"
 declined: []
 handover: None.
 escalation: None.

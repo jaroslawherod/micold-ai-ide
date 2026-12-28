@@ -17,7 +17,7 @@ loading indicator, then data or the reason, asked again when the tab is opened a
 **Testing**: Jest (`apps/client/tests`), Playwright on the mock export (`apps/client/e2e`; Chromium, Firefox, WebKit),
 the kind stack's browser check (`scripts/e2e/e2e-desk-browser.mjs`).
 **Scope**: `apps/client`, test hooks in `packages/protocol/src/mock`, docs. No server, daemon, wire, token or Rust
-change, no new dependency. **Milestones**: one (M1).
+change, no new dependency. **Milestones**: two (M1, M2).
 **Constraints**: the existing section tests keep their assertions on what a section offers (FR-013); a hidden section
 must not lose text on a refresh.
 
@@ -43,7 +43,7 @@ Rules from `docs/development/ui-design-rules.md`. The mockup covers this page: t
 (`#settings-light`, `#settings-dark`) of `specs/2381-ui-design-rules/mockups/layout-1.html` show the title bar, the tab
 row and, under it, section cards in three columns. The title bar, the tab row and the cards keep that look.
 
-**Deviations** (two; the same PR records both in `ui-design-rules.md`, which otherwise says the mockup wins):
+**Deviations** (two; the pull request of the milestone that brings each records it in `ui-design-rules.md`, which otherwise says the mockup wins):
 
 1. One section at a time in place of the card grid. The user asked for it in #3109 ("redesign the settings to use real
    tabs with lazy load"), and that request is the approval a change of the look needs.
@@ -120,7 +120,7 @@ Labels never wrap. Both schemes come from the same roles (R-THEME-1). Before/aft
 | Read | Today | Change |
 |---|---|---|
 | Token list (`OrchestratorTokensProvider`) | on page open | The provider stays above the panels, on `useLazyRead`; `useOrchestratorTokens` calls `ensure()` when its section is shown. So whichever of Tokens and Projects opens first asks, once; a failure is asked again from either. Projects shows its projects once the first answer came, good or bad, and has its own `ReadNote` for the tokens. |
-| Daemon settings (`DaemonSettingsProvider`) | on page open | Moves inside Integrations, its only reader. Its effect also runs when shown and clears a failure before asking again. |
+| Daemon settings (`DaemonSettingsProvider`) | on page open | Moves inside Integrations, its only reader. Its effect also runs when shown and clears a failure before asking again. A daemon's card holds an `AppLoading` while it has neither settings nor a failure. |
 | Project list (`OrchestratorProjects`) | on mount, every 5 s | Keeps its save numbering. Runs only while shown; shown again it reads at once (FR-009); hiding does not drop a first read under way, and no second read starts while one runs. `ReadNote`-like: indicator before the first answer; the banner with Retry stays. |
 | Viewer's projects (`ViewerProjectRepositories`) | silent; read again when the sidebar's project set changes | `useRead` + `ReadNote`; the empty text of Projects when there are none. A change of the sidebar's project set calls `reload()`, so the list on screen stays until the new one lands. |
 | Upstream credentials and their projects (`OrchestratorUpstreams`), per project (`ProjectMcpGroup`) | silent wait | `useRead` + `ReadNote` each. |
@@ -136,7 +136,8 @@ read's `failure` (the error's message id, set on a refusal that is asked again, 
 `useNoDaemonRead()`, returning `{ notice, pending, failure }`; `useNoDaemon()` stays for its other callers.
 Integrations shows: an `AppLoading` only while `connected`, no daemon online, `notice` unknown and no `failure`
 (`pending`, the first offer read); the reason in its place once that read failed; the notice once known. On a lost
-connection it shows nothing, as today: `ConnectionBanner` speaks.
+connection it shows nothing, as today: `ConnectionBanner` speaks. The call moves into the Integrations body (today every
+section makes it) and asks only while that panel is shown.
 
 Account and Appearance read nothing. Reads that follow a word of the feed (worker settings, a daemon that comes online)
 go on in opened tabs as today; only the timer stops (FR-009).
@@ -207,8 +208,13 @@ apps/client/e2e/, scripts/e2e/e2e-desk-browser.mjs (the changed specs: Design 4)
 No data model or contract document: no stored data and no interface outside the client changes; the props above are
 the contract of the primitives.
 
-## Milestone
+## Milestones
 
-**M1, the whole feature, one PR.** Order inside it: mock hooks; `useRead`, `AppLoading`, `ReadNote`; `AppTabs` and
-`AppTabPanel`; the page; the section reads, one file at a time; end-to-end tests; docs. The parts do not ship apart: tabs
-without lazy reads would only hide the work (story 2), and lazy reads need the panels.
+The whole feature is well over one milestone's size (about 800 changed lines), so it ships as two, each one issue's
+(#3109) pull request.
+
+- **M1, real tabs** (stories 1 and 3): `ShownContext`, `AppTabs` and `AppTabPanel`, the page, the changed
+  end-to-end specs, docs. A section is built on first opening, so its own reads are lazy already; the token list and
+  daemon settings are still read on page open, as today.
+- **M2, loaded when opened** (story 2): mock hooks, `useRead`, `AppLoading`, `ReadNote`, the reads table, the lazy
+  end-to-end cases and the kind check, docs.
