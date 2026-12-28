@@ -198,7 +198,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
     setTab(next);
   };
   const { openView } = address;
-  const openWorker = (child: ChildRow) => address.openWorker(child.unit);
+  const openWorker = (child: ChildRow) => address.openWorker(child.unit, child.coordinator);
   const openBoard = () => (phone ? openView("board") : openTab("kanban"));
   const needs = <NeedsYou coordinator={c.id} focus={side ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} />;
   const queue = <QueueList coordinator={c.id} />;

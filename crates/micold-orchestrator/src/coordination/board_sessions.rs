@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 
 use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState, Phase};
 use micold_core::coordination::coordinator::SessionPicks;
+use micold_core::coordination::message::MessageKind;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::platform::client_api::messages::{
@@ -145,6 +146,32 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit], rows: &'a [WorkerRecord]
         .collect()
 }
 
+/// Whether the parked worker of `h` has an answer to read that came after it was parked (#2899):
+/// it is resumed for that turn and parked again once idle. An answer it was resumed for and did not
+/// acknowledge is older than the next park, so it resumes nothing again.
+fn owes_answer(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    h: &Held<'_>,
+) -> Result<bool, CoordinatorCallError> {
+    let Some(parked_at) = h.unit.parking.at else {
+        return Ok(false);
+    };
+    if !board.answer_resumes(&h.task.task.id) {
+        return Ok(false);
+    }
+    let all = env
+        .messages
+        .list(&h.task.task.coordinator)
+        .map_err(internal)?;
+    Ok(all.iter().any(|(m, s)| {
+        m.message.kind == MessageKind::Answer
+            && m.message.to_session.as_deref() == Some(h.session)
+            && m.created_at >= parked_at
+            && s.acked_at.is_none()
+    }))
+}
+
 /// Whether the worker of a finished item is still to be stopped: not parked yet, or parked with the
 /// stop not seen to be made (#2886).
 fn to_stop(unit: &StoredUnit) -> bool {
@@ -265,7 +292,10 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         }
     }
     let rows = queue.queue.worker_rows().map_err(internal)?;
-    let held = held(&board, &units, &rows);
+    let mut held = held(&board, &units, &rows);
+    for h in &mut held {
+        h.wants = h.wants || owes_answer(queue, &board, h)?;
+    }
     let mut ended = ended(&board, &units);
     // A worker lost with its pod is stopped, so it is not among the held: its mark stays until its
     // session is there again (#2915 FR-024).
