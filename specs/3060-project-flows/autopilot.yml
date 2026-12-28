@@ -843,6 +843,18 @@ reviews:
     snapshot: "5d76a1eec8f7b5d7de354796f85a90ebe4c0565c:c1c0fff8219991d9204d803c51170083edf745cb"
     head: c1c0fff8219991d9204d803c51170083edf745cb
     verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M2a
+    round: 3
+    scope: M2a
+    snapshot: "5d76a1eec8f7b5d7de354796f85a90ebe4c0565c:c1c0fff8219991d9204d803c51170083edf745cb"
+    head: c1c0fff8219991d9204d803c51170083edf745cb
+    verdict: "CLEAN: 2 MINOR (a refusal of the by-name look, and its 5xx, untested), fixed in M2b"
+  - review: Review B M2a
+    round: 3
+    scope: M2a
+    snapshot: "5d76a1eec8f7b5d7de354796f85a90ebe4c0565c:c1c0fff8219991d9204d803c51170083edf745cb"
+    head: c1c0fff8219991d9204d803c51170083edf745cb
+    verdict: CLEAN
 declined: []
 handover: "M2a is on the branch, no PR; the findings of its reviews A and B, rounds 1 and 2, are all fixed (none declined) and round 3, one narrow review of both concerns on the fix diff, is due. For M2b: T049 is done and ticked; T048 sees its tests red with flow_refusal of task_row in queue.rs set to None for one run; the card also shows more, the number of mistakes beyond those listed (D52). For M3a and M3b: T061 names the full path of bin/micold-flow and D35. SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
