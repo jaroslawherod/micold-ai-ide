@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -14,12 +15,13 @@ use micold_core::access::enroll::{CreateToken, EnrollmentService};
 use micold_core::fleet::announce::LinkVerdict;
 use micold_core::fleet::provisioning::settings::KubernetesSettings;
 use micold_core::fleet::provisioning::{
-    FailureCause, KindSettings, ProvisionFailure, ProvisionKind, StateKind, Step,
+    FailureCause, FailureRecord, KindSettings, ProvisionFailure, ProvisionKind, ProvisionState,
+    StateKind, Step,
 };
 use micold_core::fleet::record::{DaemonRecord, TenantId};
-use micold_core::fleet::store::RegistryStore as _;
+use micold_core::fleet::store::{RegistryStore as _, StoreError};
 use micold_core::fleet::upkeep::{FIRST_TRY_SECS, SETTLE_SECS, STALE_SECS};
-use micold_core::platform::client_api::messages::RequestBody;
+use micold_core::platform::client_api::messages::{ProvisionedCoordinator, RequestBody};
 use micold_core::platform::protocol::routing::WireDaemonId;
 use micold_core::platform::protocol::version::PROTOCOL_VERSION;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
@@ -27,7 +29,8 @@ use micold_orchestrator::coordination::coordinator_runtime_store::{
 };
 use micold_orchestrator::fleet::provisioned_store::{MadeFor, ProvisionedRow, SqlProvisionedStore};
 use micold_orchestrator::fleet::provisioning::{
-    Behavior, FakeMinter, FakeProvisioner, LinkOutcomeSink, ProvisioningService, TargetState,
+    Behavior, CoordinatorOwners, FakeMinter, FakeProvisioner, LinkOutcomeSink, ProvisioningService,
+    TargetState,
 };
 use micold_orchestrator::fleet::registry_store::SqlRegistryStore;
 use micold_orchestrator::platform::runtime::{returning, Clock as _};
@@ -450,7 +453,7 @@ async fn a_failed_start_is_tried_again_with_what_is_configured_then() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_revoked_and_an_emptied_daemon_are_lost_and_another_is_made() {
     let mut running = added("prov-revoked", "owner");
-    running.state = micold_core::fleet::provisioning::ProvisionState::Running;
+    running.state = ProvisionState::Running;
     let mut emptied = running.clone();
     (emptied.id, emptied.name) = ("prov-emptied".into(), "emptied".into());
     let given = Given {
@@ -534,6 +537,56 @@ async fn a_store_that_does_not_answer_changes_nothing() {
     run_sql(dir, "ALTER TABLE away RENAME TO provisioned_daemons").await;
     rig.listed_when(&[]).await;
     assert_eq!(rig.rows().await.len(), 1);
+}
+
+/// The coordinators' store, which answers from when it is told to: no daemon is a coordinator's.
+struct Owners(AtomicBool);
+
+impl CoordinatorOwners for Owners {
+    fn owner_of(&self, _: &str) -> Result<Option<ProvisionedCoordinator>, StoreError> {
+        match self.0.load(Ordering::SeqCst) {
+            true => Ok(None),
+            false => Err(StoreError::Unavailable {
+                target: "coordinators".into(),
+                reason: "it is away".into(),
+            }),
+        }
+    }
+
+    fn coordinator(&self, _: &str) -> Option<ProvisionedCoordinator> {
+        None
+    }
+}
+
+/// A coordinator's daemon of before #2915 says nowhere in its row whose it is: while that cannot be
+/// read, it is not taken for a user's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_whose_owner_cannot_be_read_is_not_started() {
+    let rig = Rig::with(Given {
+        rows: vec![added("prov-a", "owner")],
+        ..Given::default()
+    })
+    .await;
+    let dir = rig.given.dir.path();
+    let owners = Arc::new(Owners(AtomicBool::new(false)));
+    rig.service.set_owners(owners.clone());
+    read(dir, move |db| {
+        let failure = FailureRecord {
+            step: Step::AwaitLink,
+            cause: "link_timeout".into(),
+            reason: String::new(),
+            elapsed_ms: 0,
+        };
+        let failed = ProvisionState::Failed { failure };
+        let store = SqlProvisionedStore::new(db, TenantId::default());
+        store.set_state("prov-a", &failed, None, START).unwrap();
+    })
+    .await;
+    rig.later(DAY);
+    some_looks().await;
+    assert_eq!(rig.only_in(StateKind::Failed).await.attempt, 0);
+    owners.0.store(true, Ordering::SeqCst);
+    rig.only_in(StateKind::Running).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -772,7 +825,7 @@ async fn a_forgotten_daemon_that_links_again_is_listed_with_what_it_has() {
     let home = tempfile::tempdir().unwrap();
     let mut row = added("prov-a", "orchestrator");
     row.attempt = 1;
-    row.state = micold_core::fleet::provisioning::ProvisionState::Running;
+    row.state = ProvisionState::Running;
     row.desired = micold_orchestrator::fleet::provisioned_store::Desired::Running;
     let rig = Rig::with(Given {
         rows: vec![row],
@@ -790,12 +843,13 @@ async fn a_forgotten_daemon_that_links_again_is_listed_with_what_it_has() {
     let certificate = tokio::task::spawn_blocking(move || enrollment.enrolled(&id)).await;
     let certificate = certificate.unwrap().unwrap().expect("it is still enrolled");
     assert_eq!(certificate.revoked_at, None);
+    // What an enrollment asks about a daemon whose certificate expired; this one's has not.
     let may_return = read(rig.given.dir.path(), |db| {
         let rows = Arc::new(SqlProvisionedStore::new(db, TenantId::default()));
         returning(&rows)("prov-a")
     })
     .await;
-    assert!(may_return, "also after its certificate expired (#3064)");
+    assert!(may_return, "its row lets it back in (#3064)");
 
     // A person stops it and starts it again: the same daemon on its volume.
     let supervisor = rig.service.supervisor();

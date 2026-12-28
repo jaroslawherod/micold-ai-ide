@@ -170,7 +170,7 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
 /// owner's to stop, remove, replace, edit or start, and its row shows the coordinator's state.
 pub trait CoordinatorOwners: Send + Sync {
     /// The coordinator whose current instance is `daemon`; blocks on the store.
-    fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator>;
+    fn owner_of(&self, daemon: &str) -> Result<Option<ProvisionedCoordinator>, StoreError>;
 
     /// Coordinator `id` itself, whose worker a daemon was made for (#2915); blocks on the store.
     fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator>;
@@ -281,14 +281,27 @@ impl ProvisioningService {
         let _ = self.owners.set(owners);
     }
 
-    /// The coordinator owning `daemon`, if any.
-    pub(crate) async fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
-        let owners = Arc::clone(self.owners.get()?);
+    /// The coordinator owning `daemon`, if any; none, with a line in the log, when that was not read.
+    async fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
+        self.read_owner_of(daemon).await.unwrap_or_else(|error| {
+            tracing::warn!(error, "the owner of a provisioned daemon was not read");
+            None
+        })
+    }
+
+    /// The coordinator owning `daemon`, if any; the error says why that was not read.
+    pub(crate) async fn read_owner_of(
+        &self,
+        daemon: &str,
+    ) -> Result<Option<ProvisionedCoordinator>, String> {
+        let Some(owners) = self.owners.get().map(Arc::clone) else {
+            return Ok(None);
+        };
         let daemon = daemon.to_owned();
         tokio::task::spawn_blocking(move || owners.owner_of(&daemon))
             .await
-            .ok()
-            .flatten()
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
     }
 
     async fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator> {

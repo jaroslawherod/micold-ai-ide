@@ -21,7 +21,7 @@ use micold_orchestrator::fleet::provisioning::pod::{
     availability, PodConfig, PodProvisioner, StepBounds,
 };
 use micold_orchestrator::fleet::provisioning::{
-    Availability, FakeMinter, LinkOutcome, LinkOutcomeSink, Refusal, Supervisor,
+    Availability, FakeMinter, LinkOutcome, LinkOutcomeSink, Provisioner as _, Refusal, Supervisor,
 };
 use serde_json::json;
 use store_support::SqliteBackend;
@@ -33,6 +33,7 @@ struct Rig {
     cluster: Arc<FakeCluster>,
     minter: Arc<FakeMinter>,
     links: Arc<LinkOutcomeSink>,
+    target: Arc<PodProvisioner>,
     supervisor: Supervisor,
 }
 
@@ -60,6 +61,7 @@ fn rig_with(availability: Availability) -> Rig {
     );
     config.bounds = bounds();
     let provisioner = PodProvisioner::new(cluster.clone(), config);
+    let target = provisioner.clone();
     let supervisor = Supervisor::new(
         Arc::clone(&store),
         vec![provisioner.clone()],
@@ -78,6 +80,7 @@ fn rig_with(availability: Availability) -> Rig {
         cluster,
         minter,
         links,
+        target,
         supervisor,
     }
 }
@@ -149,6 +152,13 @@ impl Rig {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         });
+    }
+
+    /// The claim of an earlier start of `id`.
+    fn has_a_volume(&self, id: &str) {
+        let ours = labels(id);
+        let ours: Vec<(&str, &str)> = ours.iter().map(|(k, v)| (k.as_ref(), v.as_ref())).collect();
+        self.cluster.seed(ObjectKind::Pvc, &names(id).pvc, &ours);
     }
 
     fn failure(&self, id: &str) -> FailureRecord {
@@ -360,6 +370,7 @@ fn a_start_by_itself_deletes_no_volume_of_a_daemon_that_enrolled() {
     let rig = rig();
     rig.store.insert(&row("d1")).unwrap();
     rig.minter.has_enrolled("d1");
+    rig.has_a_volume("d1");
     for attempt in 1..=2 {
         rig.again_by_itself("d1");
         assert_eq!(rig.failure("d1").step, Step::AwaitLink, "attempt {attempt}");
@@ -399,4 +410,55 @@ fn a_start_by_itself_of_a_daemon_that_never_enrolled_leaves_nothing_behind() {
     rig.again_by_itself("d1");
     assert_eq!(rig.failure("d1").step, Step::AwaitLink);
     rig.nothing_left();
+}
+
+/// #3074 (FR-008, spec *Terms*): an id enrolls once, so a daemon whose volume is gone or holds no
+/// certificate can never link again. The start says so instead of trying for ever.
+#[test]
+fn a_start_of_an_enrolled_daemon_without_its_volume_says_that_it_is_lost() {
+    let rig = rig();
+    for by_itself in [true, false] {
+        let id = format!("gone-{by_itself}");
+        rig.minter.has_enrolled(&id);
+        if by_itself {
+            rig.store.insert(&row(&id)).unwrap();
+            rig.again_by_itself(&id);
+        } else {
+            rig.run(&id);
+        }
+        assert_eq!(rig.failure(&id).cause, "volume_replaced", "{id}");
+        rig.nothing_left();
+    }
+
+    rig.store.insert(&row("emptied")).unwrap();
+    rig.minter.has_enrolled("emptied");
+    rig.has_a_volume("emptied");
+    rig.cluster
+        .set_pod_status(json!({"phase": "Pending", "initContainerStatuses": [
+        {"name": "identity", "state": {"terminated": {"exitCode": 1,
+            "message": "the volume holds no certificate of this daemon"}}}]}));
+    rig.again_by_itself("emptied");
+    let failure = rig.failure("emptied");
+    assert_eq!(
+        (failure.step, failure.cause.as_str()),
+        (Step::AwaitPod, "volume_replaced")
+    );
+    assert_eq!(rig.cluster.names(ObjectKind::Pvc), [names("emptied").pvc]);
+}
+
+/// #3074 (FR-013): the daemon of a pod that is being deleted may dial once more, and does not run.
+#[test]
+fn a_pod_that_is_being_deleted_may_not_run() {
+    let rig = rig();
+    let may_run = || rig.rt.block_on(rig.target.may_run(&row("d1")));
+    assert!(!may_run(), "none is there");
+    let ours = labels("d1");
+    let ours: Vec<(&str, &str)> = ours.iter().map(|(k, v)| (k.as_ref(), v.as_ref())).collect();
+    let pod = names("d1").pod;
+    rig.cluster.seed(ObjectKind::Pod, &pod, &ours);
+    assert!(may_run());
+    rig.cluster.set_deleting(ObjectKind::Pod, &pod);
+    assert!(!may_run());
+    rig.cluster.set_unreachable(true);
+    assert!(may_run(), "the cluster does not say");
 }

@@ -46,6 +46,8 @@ pub struct InstanceView {
     pub status: Option<DaemonInstanceStatus>,
     /// `metadata.generation`: bumped by every spec change.
     pub generation: i64,
+    /// Whether `metadata.deletionTimestamp` is set: the listener still takes its pod down.
+    pub deleting: bool,
 }
 
 /// Why an instance call failed.
@@ -151,6 +153,7 @@ fn view_of(object: &kube::api::DynamicObject) -> Option<InstanceView> {
             .get("status")
             .and_then(|s| serde_json::from_value(s.clone()).ok()),
         generation: object.metadata.generation.unwrap_or(0),
+        deleting: object.metadata.deletion_timestamp.is_some(),
     })
 }
 
@@ -715,6 +718,17 @@ impl Provisioner for CrdProvisioner {
                 }
                 Ok(_) => TargetState::Absent,
                 Err(_) => TargetState::Unknown,
+            }
+        })
+    }
+
+    fn may_run<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            match self.instances.get(&instance_name(&daemon.id)).await {
+                Ok(view) => view.is_some_and(|view| {
+                    view.spec.daemon_id == daemon.id && !view.deleting && !view.spec.suspended
+                }),
+                Err(_) => true,
             }
         })
     }

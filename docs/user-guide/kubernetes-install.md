@@ -101,7 +101,8 @@ made by itself fails to start, and its cause names that setting.
 
 ### Room for coordinators and workers
 
-The users' own daemon takes one place of the template, and the room of a coordinator's pod: count it once beside the tables below.
+With the default `crd` backend the users' own daemon takes one place of the template, and the room of a coordinator's pod: count it
+once beside the tables below. With `provisioner.backend: pod` it takes 2 CPU and 4 GiB of memory.
 A coordinator has one pod, and each of its workers one more
 ([A pod for each worker](coordinators.md#a-pod-for-each-worker)). The chart's template gives them these limits, which are
 also what they request (a coordinator may use more CPU than that while its node has it free):

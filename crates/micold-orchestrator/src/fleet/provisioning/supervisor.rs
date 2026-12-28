@@ -21,6 +21,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::TaskTracker;
 
+use super::audit::BY_ITSELF;
 use super::{
     Availability, CreatedResource, EnrollmentMinter, Ledger, LinkOutcomeSink, Provisioner,
     RoomPolicy, StartRun, Started, TargetState,
@@ -307,6 +308,7 @@ fn cause_name(cause: &FailureCause) -> &'static str {
         FailureCause::ListenerNotRunning => "listener_not_running",
         FailureCause::ImagePull => "image_pull",
         FailureCause::StorageFailed => "storage_failed",
+        FailureCause::VolumeReplaced => CAUSE_VOLUME_REPLACED,
         FailureCause::NoRoom(Room::Place) => "no_room_place",
         FailureCause::NoRoom(Room::Node) => "no_room_node",
         FailureCause::NoRoom(Room::Quota) => "no_room_quota",
@@ -443,14 +445,16 @@ impl Supervisor {
             ProvisionState::Failed { failure } => Some(failure.clone()),
             _ => None,
         };
-        // After these the instance stays, and its daemon may link before this start.
-        let resumed = last_failure.as_ref().is_some_and(|failure| {
-            by_itself
-                || matches!(
-                    failure.cause.as_str(),
-                    "interrupted" | "listener_not_running"
-                )
-        });
+        // After these the instance stays, and its daemon may link before this start. The orchestrator's
+        // own start asks: what failed may have been a person's, and that is undone.
+        let resumed = match &last_failure {
+            Some(failure) => {
+                let kept = ["interrupted", "listener_not_running"];
+                kept.contains(&failure.cause.as_str())
+                    || (by_itself && self.may_run(provisioner.as_ref(), &row).await)
+            }
+            None => false,
+        };
         if !resumed {
             inner.links.forget(id);
         }
@@ -471,13 +475,21 @@ impl Supervisor {
         let fresh = Progress::new(first_step(row.kind)).row(attempt, now, None);
         inner
             .db(move |s| {
-                s.set_state(&owned, &state, shown.as_ref(), now)?;
+                // In this order: `Starting` and not wanted is a start that a person stopped.
                 s.set_desired(&owned, Desired::Running, now)?;
+                s.set_state(&owned, &state, shown.as_ref(), now)?;
                 s.save_attempt(&owned, &fresh)?;
                 Ok(())
             })
             .await?;
         Ok((provisioner, row, now))
+    }
+
+    /// [`Provisioner::may_run`], within the time a target has to answer.
+    async fn may_run(&self, provisioner: &dyn Provisioner, row: &ProvisionedRow) -> bool {
+        tokio::time::timeout(TARGET_DEADLINE, provisioner.may_run(row))
+            .await
+            .unwrap_or(true)
     }
 
     /// Cancel the start (or other operation) under way on `id`; `false` when none is.
@@ -502,11 +514,20 @@ impl Supervisor {
         }
     }
 
-    /// Stop daemon `id`. A start under way is cancelled instead.
+    /// Stop daemon `id`. A start under way is cancelled instead, and that is stored before the
+    /// answer: a restart carries it out ([`Self::restore`]).
     pub async fn stop(&self, id: &str) -> Result<(), Refusal> {
         let row = self.row(id).await?;
         if row.state.kind() == StateKind::Starting && self.cancel(id) {
-            return Ok(());
+            let (id, now) = (id.to_owned(), self.0.now());
+            let stored = self.0.db(move |s| {
+                let row = s.get(&id)?;
+                if row.is_some_and(|row| row.state.kind() == StateKind::Starting) {
+                    s.set_desired(&id, Desired::Stopped, now)?;
+                }
+                Ok(())
+            });
+            return Ok(stored.await?);
         }
         row.state
             .check_transition(StateKind::Stopping)
@@ -542,12 +563,27 @@ impl Supervisor {
     }
 
     /// The daemon of `id` linked and is accepted: a mismatch is over, and so is a failure of a user's
-    /// daemon, unless a person stopped its start (#3074 FR-013).
+    /// daemon, unless a person stopped its start, or it was undone and its pod dials once more while
+    /// it goes (#3074 FR-013).
     pub async fn linked(&self, id: &str) {
+        let Ok(asked) = self.row(id).await else {
+            return;
+        };
+        // Before the slot is taken: a slow target turns no operation away.
+        if asked.state.kind() == StateKind::Failed && asked.made_for == MadeFor::Owner {
+            let Ok(provisioner) = self.0.provisioner(asked.kind) else {
+                return;
+            };
+            if !self.may_run(provisioner.as_ref(), &asked).await {
+                return;
+            }
+        }
         self.move_when(id, ProvisionState::Running, |row| match &row.state {
             ProvisionState::VersionMismatch { .. } => true,
             ProvisionState::Failed { failure } => {
-                row.made_for == MadeFor::Owner && failure.cause != CAUSE_CANCELLED
+                // Another start may have failed since.
+                let same = (row.attempt, &row.state) == (asked.attempt, &asked.state);
+                same && row.made_for == MadeFor::Owner && failure.cause != CAUSE_CANCELLED
             }
             _ => false,
         })
@@ -645,7 +681,8 @@ impl Supervisor {
     }
 
     /// At orchestrator start (FR-022): a start that was under way is `Failed {interrupted}` with
-    /// its ledger intact; a stop or remove under way resumes; a `Running` daemon re-links by itself,
+    /// its ledger intact, or `Failed {cancelled}` and then stopped when a person had stopped it
+    /// (#3074 FR-009); a stop or remove under way resumes; a `Running` daemon re-links by itself,
     /// and its target is made again only when it is not there (BUG-2829), in the background.
     pub async fn restore(&self) -> Result<(), StoreError> {
         let inner = &self.0;
@@ -654,10 +691,17 @@ impl Supervisor {
         for row in rows {
             match &row.state {
                 ProvisionState::Starting { step, since, .. } => {
+                    let held = row.made_for == MadeFor::Owner && row.desired == Desired::Stopped;
+                    let (cause, reason) = if held {
+                        (CAUSE_CANCELLED, FailureCause::Cancelled.text())
+                    } else {
+                        let reason = "the orchestrator restarted while the start was under way";
+                        ("interrupted", reason.to_owned())
+                    };
                     let record = FailureRecord {
                         step: *step,
-                        cause: "interrupted".into(),
-                        reason: "the orchestrator restarted while the start was under way".into(),
+                        cause: cause.to_owned(),
+                        reason,
                         elapsed_ms: now.saturating_sub(*since).saturating_mul(1000),
                     };
                     let (id, attempt) = (row.id.clone(), row.attempt);
@@ -675,13 +719,16 @@ impl Supervisor {
                             if let Some(mut last) =
                                 s.attempts(&id)?.into_iter().find(|a| a.attempt == attempt)
                             {
-                                last.outcome = "interrupted".into();
+                                last.outcome = cause.to_owned();
                                 last.finished_at = Some(now);
                                 s.save_attempt(&id, &last)?;
                             }
                             Ok(())
                         })
                         .await?;
+                    if held {
+                        let _ = self.resume(row, Op::Stop).await;
+                    }
                 }
                 ProvisionState::Stopping => {
                     let _ = self.resume(row, Op::Stop).await;
@@ -931,6 +978,8 @@ async fn run_start(
             inner
                 .db_best_effort(move |s| {
                     s.save_attempt(&id, &saved)?;
+                    // A stop that came too late for this start stored that it is not wanted.
+                    s.set_desired(&id, Desired::Running, now)?;
                     if let Some(target) = &started.target_ref {
                         s.set_target_ref(&id, Some(target), now)?;
                     }
@@ -981,8 +1030,11 @@ async fn run_start(
             let state = ProvisionState::Failed {
                 failure: record.clone(),
             };
-            // #2689 FR-009: the listener being down uses up no attempt; the next start reuses it.
-            let release = listener_down.then_some(row.attempt);
+            // #2689 FR-009: the listener being down uses up no attempt; the next start reuses it. The
+            // first one of a daemon that the orchestrator made stays: 0 says that nobody started it
+            // yet, and a person's stop would be undone (#3074 FR-009).
+            let kept = row.created_by == BY_ITSELF && row.attempt == 1;
+            let release = (listener_down && !kept).then_some(row.attempt);
             // A failed start of the orchestrator's own is tried again, so the daemon is still wanted:
             // it is let back in with an expired certificate (`runtime.rs::returning`).
             let desired = if by_itself && !cancelled {

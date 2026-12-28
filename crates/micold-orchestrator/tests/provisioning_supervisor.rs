@@ -18,6 +18,7 @@ use micold_orchestrator::fleet::listener::lease::MemoryLease;
 use micold_orchestrator::fleet::provisioned_store::{
     AttemptRow, Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
 };
+use micold_orchestrator::fleet::provisioning::audit::BY_ITSELF;
 use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner};
 use micold_orchestrator::fleet::provisioning::fake_instances::FakeInstances;
 use micold_orchestrator::fleet::provisioning::{
@@ -95,7 +96,10 @@ fn row(id: &str, state: ProvisionState, attempt: u64) -> ProvisionedRow {
         name: format!("daemon {id}"),
         kind: ProvisionKind::Kubernetes,
         settings: settings(),
-        desired: Desired::Stopped,
+        desired: match state {
+            ProvisionState::Starting { .. } => Desired::Running,
+            _ => Desired::Stopped,
+        },
         state,
         attempt,
         failure: None,
@@ -572,6 +576,84 @@ fn a_link_around_the_next_try_is_not_lost() {
     assert_eq!(rig.state("d2").kind(), StateKind::Failed, "turned away");
     gate.add_permits(1);
     eventually(|| rig.state("d2") == ProvisionState::Running);
+}
+
+/// #3074 (FR-013): the daemon of a start that a person made and that was undone may dial once more
+/// while its pod goes. Nothing is behind that link: the row does not run, and the next start waits
+/// for its own daemon.
+#[test]
+fn a_link_after_a_persons_failed_start_was_undone_counts_for_nothing() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.minter.has_enrolled("d1");
+    rig.fake
+        .default_behavior(failing(FailureCause::LinkTimeout));
+    rig.run("d1");
+    rig.fake.target_of("d1", TargetState::Absent);
+    assert!(!rig.links.report("d1", LinkOutcome::Accepted));
+    rig.block(rig.supervisor.linked("d1"));
+    assert_eq!(rig.failure("d1").cause, "link_timeout");
+
+    assert!(!rig.links.report("d1", LinkOutcome::Accepted));
+    rig.fake.default_behavior(Behavior::AwaitLink);
+    rig.by_itself("d1");
+    assert_eq!(rig.failure("d1").cause, "link_timeout");
+}
+
+/// #3074 (FR-009): with the listener down a start uses up no attempt, but a daemon that the
+/// orchestrator made has been tried: once a person stops it, it is not taken for one never started.
+#[test]
+fn a_daemon_the_orchestrator_made_keeps_its_first_attempt() {
+    let rig = rig();
+    let made = ProvisionedRow {
+        created_by: BY_ITSELF.to_owned(),
+        ..row("d1", ProvisionState::Stopped, 0)
+    };
+    rig.store.insert(&made).unwrap();
+    rig.fake
+        .default_behavior(failing(FailureCause::ListenerNotRunning));
+    let attempt = |rig: &Rig| rig.store.get("d1").unwrap().unwrap().attempt;
+    for _ in 0..2 {
+        rig.by_itself("d1");
+        assert_eq!(attempt(&rig), 1);
+    }
+    rig.block(rig.supervisor.linked("d1"));
+    rig.block(rig.supervisor.stop("d1")).unwrap();
+    rig.idle("d1");
+    assert_eq!(rig.state("d1"), ProvisionState::Stopped);
+    assert_eq!(attempt(&rig), 1);
+}
+
+/// #3074 (FR-009): the orchestrator ends between a person's stop of a start and what the start makes
+/// of it. The next one carries the stop out.
+#[test]
+fn a_stop_of_a_start_survives_a_restart() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    let serving = rig.supervisor.serving_guard();
+    // It does not look at the cancel.
+    let gate = Arc::new(Semaphore::new(0));
+    rig.fake.default_behavior(Behavior::Gate(gate));
+    rig.start("d1").unwrap();
+    rig.waits("d1");
+    rig.block(rig.supervisor.stop("d1")).unwrap();
+    drop(serving);
+    rig.block(rig.supervisor.ended());
+    assert_eq!(rig.state("d1").kind(), StateKind::Starting);
+
+    let next = Supervisor::new(
+        Arc::clone(&rig.store),
+        vec![rig.fake.clone()],
+        rig.minter.clone(),
+        Arc::clone(&rig.links),
+        Arc::new(|| 1_000),
+    );
+    rig.block(next.restore()).unwrap();
+    rig.block(next.idle("d1"));
+    assert_eq!(rig.state("d1"), ProvisionState::Stopped);
+    assert_eq!(rig.desired("d1"), Desired::Stopped);
+    assert_eq!(rig.fake.calls(), ["start d1", "stop d1"]);
+    assert_eq!(rig.store.attempts("d1").unwrap()[0].outcome, "cancelled");
 }
 
 /// #3074 T007 (research R7): the listener's endpoint says that the volume is another one, while a

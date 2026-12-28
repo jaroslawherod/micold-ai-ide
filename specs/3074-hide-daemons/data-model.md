@@ -32,6 +32,7 @@ it carries out an effect; `rows()` puts them on the snapshot's rows as `lost`. A
 | `owned` | the current daemons of the coordinators in `coordinator_runtime.live()`, and rows made for a worker of one of them; read only when a record is stale; not known = forget none |
 
 `emptied` is `Supervisor::target` = `Emptied`, asked only for a row that is `running` or `failed` and not linked.
+`attempt` of a row the orchestrator made never goes back to 0, also when the listener was down and the start used none up.
 
 ## Terms the step computes
 
@@ -65,8 +66,12 @@ restart the first try comes after the first minute. The count goes when the daem
 stopped, attempt 0 (a restart came between the two) --rule 2--> starting
 starting --> failed --rule 2, after the pause--> starting ...
 failed  --the daemon links (new)--> running                 not when the cause is `cancelled`; also for a link that
-                                                            came while the failed start was being closed
+                                                            came while the failed start was being closed. Not when
+                                                            its instance or pod is gone or going down: that is the
+                                                            last dial of a start that was undone
 running --person's stop that fails--> failed{stop_failed}   stays until a person starts it or it links
-starting --person's stop--> failed{cancelled}               stays until a person starts it
+starting --person's stop--> failed{cancelled}               stays until a person starts it. `desired` = `stopped` is
+                                                            stored before the answer: a restart before the start ended
+                                                            makes it `failed{cancelled}`, then `stopped`
 failed{volume_replaced}, emptied, revoked: lost             rule 1 makes another
 ```

@@ -91,7 +91,7 @@ impl DaemonLookup for StoreLookup {
     }
 
     fn volume_replaced<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, ()> {
-        use micold_core::fleet::provisioning::{FailureRecord, ProvisionState, Step};
+        use micold_core::fleet::provisioning::{FailureCause, FailureRecord, ProvisionState, Step};
         let (rows, id) = (Arc::clone(&self.rows), daemon_id.to_owned());
         Box::pin(async move {
             let _ = tokio::task::spawn_blocking(move || {
@@ -99,8 +99,7 @@ impl DaemonLookup for StoreLookup {
                     failure: FailureRecord {
                         step: Step::AwaitPod,
                         cause: micold_core::fleet::upkeep::CAUSE_VOLUME_REPLACED.to_owned(),
-                        reason: "the daemon's volume was replaced and it cannot enrol again"
-                            .to_owned(),
+                        reason: FailureCause::VolumeReplaced.text(),
                         elapsed_ms: 0,
                     },
                 };

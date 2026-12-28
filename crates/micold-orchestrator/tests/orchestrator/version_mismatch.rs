@@ -248,8 +248,7 @@ async fn version_mismatch_a_silent_link_is_closed_and_the_id_listed_needs_update
     silent.expect_closed().await;
 }
 
-/// #3074 FR-017: a daemon that dials and is refused for its version was seen then, whichever check
-/// refused it.
+/// #3074 FR-017: a daemon that dials and is refused was seen then, whichever check refused it.
 #[tokio::test]
 async fn version_mismatch_a_refused_dial_is_last_seen_then() {
     let orchestrator = Orchestrator::start().await;
@@ -272,4 +271,16 @@ async fn version_mismatch_a_refused_dial_is_last_seen_then() {
     linked.hello_with(other_hash, PACKAGE_VERSION).await;
     linked.next().await;
     assert_eq!(seen().await, first + 7200);
+
+    orchestrator.clock.advance(Duration::from_secs(3600));
+    let dial = FakeDaemon::dial(&orchestrator).await;
+    let mut linked = dial.accepted(&announcement("a")).await;
+    linked.hello_with(SCHEMA_HASH, "0.0.0-other-build").await;
+    assert!(matches!(
+        linked.next().await,
+        DaemonMsg::Refused {
+            reason: RefusalReason::BuildMismatch { .. }
+        }
+    ));
+    assert_eq!(seen().await, first + 10800);
 }

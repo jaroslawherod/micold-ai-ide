@@ -64,7 +64,8 @@
   fails, which `Supervisor::target` reports as `Emptied`.
 - **Decision**: a failed start of a user's daemon keeps a `volume_replaced` that the endpoint wrote while it ran; the listener
   asks again with every try to make the workload, so the record comes back when a step of the start wrote over it.
-  The step reads both signs, and makes another daemon as soon as it sees one.
+  The step reads both signs, and makes another daemon as soon as it sees one. The pod backend has no listener: a start of a
+  daemon that enrolled ends with `volume_replaced` itself, when its claim is gone or the pod's identity check fails.
 - **Rejected**: a stored flag: it would have to be cleared when an administrator puts the volume back. A new link outcome
   that ends the waiting start: it would also change how a coordinator's start ends.
 

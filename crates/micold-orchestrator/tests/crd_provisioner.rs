@@ -16,7 +16,7 @@ use micold_core::fleet::store::StoreError;
 use micold_core::platform::cancel::CancelToken;
 use micold_orchestrator::fleet::listener::lease::{LeaseApi, LeaseRecord, MemoryLease};
 use micold_orchestrator::fleet::provisioned_store::{Desired, MadeFor, ProvisionedRow};
-use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner};
+use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner, InstanceApi as _};
 use micold_orchestrator::fleet::provisioning::fake_instances::FakeInstances;
 use micold_orchestrator::fleet::provisioning::worker_settings::{
     refer_to_settings, SettingsOfWorker,
@@ -689,4 +689,24 @@ async fn a_start_by_itself_that_is_cancelled_leaves_its_instance() {
     rig.cancel.cancel();
     assert_eq!(cause(start.await.unwrap()), FailureCause::Cancelled);
     assert!(rig.instances.instance(&name()).is_some());
+}
+
+/// #3074 (FR-013): the daemon of an instance that goes down may dial once more, and does not run.
+#[tokio::test(start_paused = true)]
+async fn an_instance_that_goes_down_may_not_run() {
+    let rig = own_rig().await;
+    let may_run = || async { rig.provisioner.may_run(&row()).await };
+    assert!(!may_run().await, "none is there");
+    let _start = rig.start();
+    advance(1).await;
+    assert!(may_run().await);
+    rig.instances.set_down(true);
+    assert!(may_run().await, "the API does not say");
+    rig.instances.set_down(false);
+    rig.provisioner.stop(&row()).await.unwrap();
+    assert!(!may_run().await, "suspended");
+    rig.instances.set_suspended(&name(), false).await.unwrap();
+    rig.instances.set_deleting(&name());
+    assert!(!may_run().await, "its finalizer still holds it");
+    assert_eq!(rig.provisioner.state(&row()).await, TargetState::Present);
 }

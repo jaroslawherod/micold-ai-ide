@@ -112,7 +112,7 @@ impl Loop {
             Some(service) => service.list().await.map_err(|e| e.to_string())?,
             None => Vec::new(),
         };
-        let (users, told) = self.users(&rows, &linked, &revoked).await;
+        let (users, told) = self.users(&rows, &linked, &revoked).await?;
         let owned = if listed.iter().any(|daemon| upkeep.is_stale(daemon, now)) {
             self.owned(&rows).await
         } else {
@@ -166,22 +166,23 @@ impl Loop {
     }
 
     /// The rows made for a user, and whether the cluster answered for each it was asked about: one
-    /// that should run and is not linked may be on a volume that lost its identity.
+    /// that should run and is not linked may be on a volume that lost its identity. An error when it
+    /// was not read whose one is.
     async fn users(
         &self,
         rows: &[ProvisionedRow],
         linked: &BTreeSet<String>,
         revoked: &BTreeSet<String>,
-    ) -> (Vec<UserRow>, bool) {
+    ) -> Result<(Vec<UserRow>, bool), String> {
         let Some(service) = &self.service else {
-            return (Vec::new(), true);
+            return Ok((Vec::new(), true));
         };
         let users = rows.iter().filter(|row| row.made_for == MadeFor::Owner);
         let users = join_all(users.map(|row| async move {
             // A coordinator's daemon of before #2915 has no role in its row.
             let by_orchestrator = row.created_by == BY_ITSELF;
-            if !by_orchestrator && service.owner_of(&row.id).await.is_some() {
-                return None;
+            if !by_orchestrator && service.read_owner_of(&row.id).await?.is_some() {
+                return Ok(None);
             }
             let kind = row.state.kind();
             let ask =
@@ -205,12 +206,13 @@ impl Loop {
                 revoked: revoked.contains(&row.id),
                 emptied: target == TargetState::Emptied,
             };
-            Some((user, target != TargetState::Unknown))
+            Ok(Some((user, target != TargetState::Unknown)))
         }))
         .await;
+        let users = users.into_iter().collect::<Result<Vec<_>, String>>()?;
         let told = users.iter().flatten().all(|(_, told)| *told);
         let users = users.into_iter().flatten().map(|(user, _)| user).collect();
-        (users, told)
+        Ok((users, told))
     }
 
     /// The daemons of the coordinators that exist and of their workers; `None` when that cannot be

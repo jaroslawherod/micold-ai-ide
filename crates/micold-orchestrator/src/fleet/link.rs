@@ -245,8 +245,8 @@ where
     served
 }
 
-/// `daemon` dialed and is refused for its version: it is seen all the same (#3074, FR-017). In the
-/// lock of the refusal, so it is never listed without the time.
+/// `daemon` dialed with a valid identity and is refused: it is seen all the same (#3074, FR-017).
+/// In the lock of the refusal, so it is never listed without the time.
 fn seen(registry: &mut Registry, shared: &Shared, daemon: &WireDaemonId) -> Option<Snapshot> {
     registry.seen(daemon, shared.wall_secs())
 }
@@ -461,8 +461,8 @@ where
         let mismatch = matches!(reason, RefusalReason::VersionMismatch { .. });
         shared.update(|registry| {
             let (action, snapshot) = registry.claim_failed(link, claim_failure(&reason));
-            let seen = mismatch.then(|| seen(registry, shared, &announcement.id));
-            (action, seen.flatten().or(snapshot))
+            let seen = seen(registry, shared, &announcement.id);
+            (action, seen.or(snapshot))
         });
         report_link(
             shared,

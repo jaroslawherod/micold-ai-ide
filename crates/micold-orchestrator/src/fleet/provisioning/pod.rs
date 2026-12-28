@@ -9,8 +9,8 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use micold_core::access::redact::scrub;
 use micold_core::fleet::provisioning::pod::{
-    self, EnrollInputs, PodInputs, DAEMON_LABEL, DEFAULT_HELPER_IMAGE, MANAGED_BY_LABEL,
-    MANAGED_BY_VALUE,
+    self, EnrollInputs, PodInputs, DAEMON_LABEL, DEFAULT_HELPER_IMAGE, IDENTITY_CONTAINER,
+    MANAGED_BY_LABEL, MANAGED_BY_VALUE,
 };
 use micold_core::fleet::provisioning::{
     validate, AllowedSecret, FailureCause, FieldError, KindSettings, ProvisionEvent,
@@ -319,6 +319,17 @@ impl PodProvisioner {
                 )
             }
         };
+        if grant.is_none() {
+            // Made anew, its volume would hold no certificate (#3074).
+            let volume = self.cluster.get(ObjectKind::Pvc, &names.pvc);
+            let volume = self.call(Step::CreateVolume, &run.cancel, volume).await?;
+            if volume.is_none() {
+                return Err(ProvisionFailure::new(
+                    Step::CreateVolume,
+                    FailureCause::VolumeReplaced,
+                ));
+            }
+        }
         // Register before the pod exists, so its link cannot be missed.
         let link = run.links.expect(&id);
         let manifest = pod::build(&PodInputs {
@@ -401,10 +412,11 @@ pub(crate) fn classify_pod(status: &Value) -> PodProgress {
                 "init container {name} exited with {code}: {}",
                 text(&terminated["message"])
             ));
-            let cause = if name == "clone" {
-                FailureCause::CloneFailed
-            } else {
-                FailureCause::Internal
+            let cause = match name {
+                "clone" => FailureCause::CloneFailed,
+                // Its own exit code, not one of a container that was killed.
+                IDENTITY_CONTAINER if code == 1 => FailureCause::VolumeReplaced,
+                _ => FailureCause::Internal,
             };
             return PodProgress::Failed(
                 ProvisionFailure::new(Step::AwaitPod, cause).with_output(message),
@@ -613,6 +625,16 @@ impl Provisioner for PodProvisioner {
                 Ok(Ok(Some(view))) if is_ours(&view, &daemon.id) => TargetState::Present,
                 Ok(Ok(_)) => TargetState::Absent,
                 _ => TargetState::Unknown,
+            }
+        })
+    }
+
+    fn may_run<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let name = pod::names(&daemon.id).pod;
+            match self.cluster.get(ObjectKind::Pod, &name).await {
+                Ok(view) => view.is_some_and(|view| is_ours(&view, &daemon.id) && !view.deleting),
+                Err(_) => true,
             }
         })
     }
