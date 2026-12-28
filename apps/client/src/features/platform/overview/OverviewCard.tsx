@@ -52,7 +52,7 @@ export interface OverviewCardProps {
 export function OverviewCard({ row, stale, width, place, onLayout, sessions = row.sessions, onOpenSession, onOpenChanges, runCount = 0, onOpenRuns }: OverviewCardProps) {
   const t = useT();
   const theme = useTheme() as AppTheme;
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   const { location, project } = row;
   return (
     <View
@@ -107,7 +107,7 @@ export function OverviewCard({ row, stale, width, place, onLayout, sessions = ro
 function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: SessionId) => void }) {
   const t = useT();
   const theme = useTheme<AppTheme>();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   const { session } = line;
   const name = sessionLabel(session, t);
   const state = shownState(session, useWorkerRow(session.id));
