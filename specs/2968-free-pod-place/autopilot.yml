@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-w6itzx
 started: 2026-12-27
 phase: milestones
-next_step: "M1 (T001-T034) is implemented and pushed; reviews A, B and ui-review of round 1, then fixes and the PR."
+next_step: "M1: the findings of review round 1 are fixed and pushed; one combined re-check of round 2, then the PR."
 prs:
   - pr: 3082
     purpose: design (merged as d3e6bfa52)
@@ -48,16 +48,16 @@ tasks:
     gates:
       - gate: core-tests
         status: run
-        result: "4223 passed; 4 failed only because this container runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers twice)"
+        result: "before review round 1: 4223 passed; 4 failed only because this container runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers twice). After the fixes: the worker rules (74) and lib tests of coordination (342) passed"
       - gate: orchestrator-tests
         status: run
-        result: "2100 passed, 1 failed: access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token, a flaky log capture in code that this branch does not touch; it passes alone"
+        result: "--test orchestrator on the fixed code: 1297 passed, 0 failed. Before review round 1, all targets: 2100 passed, 1 failed: access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token, a flaky log capture in code that this branch does not touch; it passes alone"
       - gate: clippy-fmt
         status: run
-        result: "clippy -D warnings on micold-core, micold-orchestrator and micold-e2e with all targets, and cargo fmt: clean"
+        result: "clippy -D warnings on micold-core, micold-orchestrator and micold-e2e with all targets, and cargo fmt: clean, also after the fixes"
       - gate: client
         status: run
-        result: "292 suites, 3195 tests passed; typecheck and lint clean; api-types --check: current"
+        result: "before review round 1: 292 suites, 3195 tests passed; typecheck and lint clean; api-types --check: current. After the fixes: the coordination tests (387), typecheck and lint"
       - gate: client-e2e
         status: run
         result: "Playwright on Chromium: coordinator-workers 8 passed, desk passed"
@@ -68,8 +68,8 @@ tasks:
         status: excluded
         reason: "no cluster in this container: row W3 is compiled (cargo check) and runs in CI"
       - gate: tests-first
-        status: excluded
-        reason: "Not kept for the core rules, the driver and the listener: their tests were written with or after the code. Shown red afterwards: a fault in put_away fails 15 tests of worker_pods, and workerPod.test.tsx fails 7 on the old component"
+        status: run
+        result: "Deviation: the tests of the core rules, the driver, the listener and the provisioner were written with or after the code. Each was then run against a fault in what it is about and failed; recorded in tdd/cycle-log.md. a_suspended_coordinator_counts_as_before guards unchanged code and had no fault run"
       - gate: workspace-tests
         status: excluded
         reason: "left to CI, per the unit's instructions"
@@ -177,8 +177,27 @@ reviews:
     snapshot: "0ba13865cdeaca5212b77672c849ec63177c6fb6:7e4553d6a93db091f4cd091ab0deed306695bdc7"
     head: 7e4553d6a93db091f4cd091ab0deed306695bdc7
     verdict: MINOR-ONLY one wording fix applied
+  - review: code-review
+    round: 1
+    scope: M1
+    snapshot: "f0dd8ec1afc19733edff54d278c795ea90ea76ba:aa530b5f26e58d0697513d3ac0e606da1dab912f"
+    head: 295054a9bfbeb32634d8a0a60a8c5562e28dfd41
+    verdict: "CHANGES: A1-A2 major, A3-A4 minor; A1-A3 fixed, A4 is a followup"
+  - review: conformance
+    round: 1
+    scope: M1
+    snapshot: "f0dd8ec1afc19733edff54d278c795ea90ea76ba:aa530b5f26e58d0697513d3ac0e606da1dab912f"
+    head: 295054a9bfbeb32634d8a0a60a8c5562e28dfd41
+    verdict: "CHANGES: B1-B4 major, B5 minor; all fixed"
+  - review: ui-review
+    round: 1
+    scope: M1
+    snapshot: "f0dd8ec1afc19733edff54d278c795ea90ea76ba:aa530b5f26e58d0697513d3ac0e606da1dab912f"
+    head: 295054a9bfbeb32634d8a0a60a8c5562e28dfd41
+    verdict: "CHANGES: U1 blocker, U2-U3 minor; all fixed"
 declined: []
-handover: "M1 is implemented and pushed; no PR yet. REVIEW-NEEDED, round 1, all three on the pushed head: /tmp/scratch-2968/review-a-prompt.txt (code-review high, opus), /tmp/scratch-2968/review-b-prompt.txt (conformance, sonnet), /tmp/scratch-2968/ui-review-prompt.txt (sonnet). PR title and body: /tmp/scratch-2968/pr-title.txt and pr-body.md; put the verdicts into the body. Next: fix the findings on this branch, record the verdicts, open the PR."
+handover: "Round 1 of M1 is fixed and pushed; no PR yet. REVIEW-NEEDED, round 2: one combined re-check (sonnet) with /tmp/scratch-2968/review-r2-prompt.txt. Found while fixing, beside the findings: a come-back overtook a first task (FR-007), and an answer of nothing unsaved was thrown away while the daemon linked; both are in tdd/cycle-log.md and in the prompt. PR title and body: /tmp/scratch-2968/pr-title.txt and pr-body.md; put the verdicts of round 2 into the body. Next: record them, open the PR."
 escalation: None.
 followups:
   - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"
+  - "Review A4 of M1, a gap in plan Design 3: a kept worker whose pod can never be scheduled (no node, quota) and whose session is started keeps starting the tenant-wide quiet time and reserves a place, because no room is no failed attempt"
