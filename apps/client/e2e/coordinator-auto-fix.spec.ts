@@ -139,6 +139,8 @@ test.describe("on a touch phone", () => {
     await expect(taskSwitch(page)).not.toBeChecked();
     await page.getByTestId("task-auto-fix-a-reset").tap();
     await expect(taskSwitch(page)).toBeChecked();
+    await page.getByText("Follows the coordinator").tap();
+    await expect(taskSwitch(page)).not.toBeChecked();
   });
 });
 

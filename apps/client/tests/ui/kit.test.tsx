@@ -146,6 +146,15 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       await act(async () => void fireEvent(screen.getByTestId("s"), "valueChange", false));
       expect(flip).toHaveBeenCalledWith(false);
     });
+
+    it("takes a press on its words, which are a larger target than the switch, unless disabled", async () => {
+      const flip = jest.fn();
+      await show(<><SwitchRow label="Words" caption="More" value={false} onChange={flip} /><SwitchRow label="Still" caption="More" value={false} onChange={flip} disabled /></>, scheme);
+      await act(async () => void fireEvent.press(screen.getByText("Still")));
+      expect(flip).not.toHaveBeenCalled();
+      await act(async () => void fireEvent.press(screen.getByText("Words")));
+      expect(flip).toHaveBeenCalledWith(true);
+    });
   });
 
   describe("AppPill", () => {

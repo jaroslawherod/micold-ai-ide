@@ -1,6 +1,6 @@
 // A setting that is on or off (#3072): its words, a quieter line under them, and Paper's switch.
 import React, { type Ref } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Switch } from "react-native-paper";
 import { spacing } from "../theme/tokens.generated";
 import { AppText } from "./AppText";
@@ -13,7 +13,7 @@ export interface SwitchRowProps {
   value: boolean;
   onChange(value: boolean): void;
   disabled?: boolean;
-  /** Quiets the label where the row is a detail of what holds it, such as a card. */
+  /** Makes the label small where the row is a detail of what holds it, such as a card. */
   muted?: boolean;
   /** The switch's name, when the label alone does not say which; the caption is read after it. */
   accessibilityLabel?: string;
@@ -25,12 +25,13 @@ export interface SwitchRowProps {
 export function SwitchRow({ label, caption, value, onChange, disabled = false, muted = false, accessibilityLabel = label, switchRef, testID }: SwitchRowProps) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: TOUCH_TARGET }}>
-      <View style={{ flex: 1 }}>
-        <AppText {...(muted ? { role: "caption" as const, tone: "muted" as const } : {})}>{label}</AppText>
+      {/* The switch is low (R-DENS-1), so its words flip it too. Not for the keyboard or a screen reader, which have it. */}
+      <Pressable accessible={false} focusable={false} disabled={disabled} onPress={() => onChange(!value)} style={{ flex: 1, minHeight: TOUCH_TARGET, justifyContent: "center" }}>
+        <AppText {...(muted ? { role: "caption" as const } : {})}>{label}</AppText>
         <AppText role="caption" tone="muted">
           {caption}
         </AppText>
-      </View>
+      </Pressable>
       <Switch
         value={value}
         disabled={disabled}
