@@ -210,8 +210,8 @@ test("the coordinator desk mirrors and passes axe", async ({ page }) => {
   await seedChildren(page);
   const state = await page.getByTestId("child-state-u1").boundingBox();
   const chip = await page.getByTestId("child-project-u1").boundingBox();
-  // Right to left: the project chip starts the row on the right, the state follows to its left.
-  expect(state!.x).toBeLessThan(chip!.x);
+  // Right to left: the columns run from the right, so the Project column follows State to its left.
+  expect(chip!.x).toBeLessThan(state!.x);
   await axe();
   // #2989: the right column is at the left of the chat, and on a phone the badge and menu at the left of the name.
   const column = (await page.getByTestId("desk-side").boundingBox())!;
@@ -223,11 +223,13 @@ test("the coordinator desk mirrors and passes axe", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await axe();
   await page.setViewportSize(size);
+  // The board shares the Workers view's choice and is checked without the column.
+  await page.getByTestId("desk-side-toggle").click();
   // #2814: the board's columns, its items and their controls mirror too.
   await seedBoard(page);
-  const up = await page.getByTestId("task-up-t3").boundingBox();
-  const cancel = await page.getByTestId("task-cancel-t3").boundingBox();
-  expect(cancel!.x).toBeLessThan(up!.x);
+  const menu = await page.getByTestId("task-menu-t3").boundingBox();
+  const title = await page.getByTestId("task-title-t3").boundingBox();
+  expect(menu!.x).toBeLessThan(title!.x);
   await axe();
   // #2814 US4: the decision dialog's buttons run from right to left.
   await openDecision(page);

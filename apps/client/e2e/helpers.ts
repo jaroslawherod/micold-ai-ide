@@ -39,10 +39,19 @@ export async function startInLocale(page: Page, locale: string): Promise<void> {
   await page.addInitScript((code) => window.localStorage.setItem("micold.locale", code), locale);
 }
 
+/** Opens Settings from the top bar: its button, or an entry of the bar's menu where the bar lacks room (3069 FR-011). */
+export async function openSettingsPage(page: Page): Promise<void> {
+  const entry = page.getByTestId("settings-open");
+  const menu = page.getByTestId("desk-menu").or(page.getByTestId("session-menu")).or(page.getByTestId("bar-menu"));
+  await expect(entry.or(menu).first()).toBeVisible();
+  if (!(await entry.isVisible())) await menu.click();
+  await entry.click();
+  await expect(page.getByTestId("settings-page")).toBeVisible();
+}
+
 /** Opens Settings › `section` from the top app bar, on any width (2174 FR-013). */
 export async function openSettings(page: Page, section: string): Promise<void> {
-  await page.getByTestId("settings-open").click();
-  await expect(page.getByTestId("settings-page")).toBeVisible();
+  await openSettingsPage(page);
   await page.getByTestId(`settings-section-${section}`).click();
   await expect(page.getByTestId(`settings-body-${section}`)).toBeVisible();
 }
@@ -55,16 +64,11 @@ export async function pickLocale(page: Page, name: string): Promise<void> {
   await expect(page.getByTestId("overview-pane")).toBeVisible();
 }
 
-type Mock = { storePromptTemplate(daemon: string, text: string): void; setStartupEditable(daemon: string, editable: boolean): void };
+type Mock = { storePromptTemplate(daemon: string, text: string): void };
 
 /** Stores daemon `d1`'s default prompt template in the mock (mock builds only). */
 export async function storePromptTemplate(page: Page, text: string): Promise<void> {
   await page.evaluate((t) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.storePromptTemplate("d1", t), text);
-}
-
-/** Sets whether the mock's daemon `d1` lets its start script be edited (mock builds only). */
-export async function setStartupEditable(page: Page, editable: boolean): Promise<void> {
-  await page.evaluate((e) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.setStartupEditable("d1", e), editable);
 }
 
 /** Opens the first (structured) session after the mock gave it a seeded history (2296 M1). */
@@ -88,18 +92,9 @@ export async function pickFromComposerMenu(page: Page, item: "attach" | "command
   if (choice !== undefined) await page.getByTestId(`composer-menu-${item}-${choice}`).click();
 }
 
-type ProvisionMock = {
-  setProvisionerKinds(kinds: { kind: string; offered: boolean; reason?: string }[]): void;
-  failProvisionStart(failure: { step: string; cause: string; reason?: string } | null): void;
-  setProvisionedSessions(daemon: string, sessions: string[]): void;
-  setProvisionedLeftovers(leftovers: string[]): void;
-  setProvisionStepMs(ms: number): void;
-  holdProvisionSteps(hold: boolean): void;
-  advanceProvisionStep(): void;
-  setRole(role: string): void;
-};
+type ProvisionMock = { setRole(role: string): void };
 
-/** Calls one of the mock's provisioning or role hooks (#1957; mock builds only). */
+/** Calls one of the mock's role hooks (#1957; mock builds only). */
 export async function provisionMock<K extends keyof ProvisionMock>(page: Page, hook: K, ...args: Parameters<ProvisionMock[K]>): Promise<void> {
   await page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
 }
@@ -119,7 +114,7 @@ export async function createCoordinator(page: Page, name: string): Promise<void>
   await dialog.getByTestId("new-coordinator-name").locator("input").or(dialog.getByRole("textbox").first()).first().fill(name);
   await dialog.getByRole("checkbox").first().click();
   await dialog.getByTestId("new-coordinator-submit").click();
-  await expect(page.getByTestId("desk-header")).toContainText(name);
+  await expect(page.getByTestId("coordinator-name")).toContainText(name);
   // The dialog's fade-out over the page would read as low contrast to axe.
   await expect(dialog).toHaveCount(0);
 }
@@ -168,8 +163,11 @@ export async function seedChildren(page: Page): Promise<void> {
       },
     },
   });
-  // On a wide desk the question is at the side of the workers.
-  if ((page.viewportSize()?.width ?? 1280) >= 1100) await expect(page.getByTestId("question-rq-1")).toBeVisible();
+  // On a wide desk the Workers view starts without the right column (3069 FR-202), which has the question.
+  if ((page.viewportSize()?.width ?? 1280) >= 1100) {
+    await page.getByTestId("desk-side-toggle").click();
+    await expect(page.getByTestId("question-rq-1")).toBeVisible();
+  }
   await expect(page.getByTestId("child-state-u1")).toBeVisible();
 }
 
@@ -202,7 +200,7 @@ export async function openDecision(page: Page): Promise<void> {
   await openDeskPart(page, "kanban");
   await pushChange(page, boardPr(90, "u-dlg", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"));
   await pushChange(page, boardTask("dlg", "review_ship", 90, { unit: "u-dlg", waiting: { cause: "decision" } }));
-  await page.getByTestId("task-reject-dlg").click();
+  await (await taskAction(page, "dlg", "reject")).click();
   await expect(page.getByTestId("decision-dialog")).toBeVisible();
 }
 
@@ -219,4 +217,35 @@ export async function seedBoard(page: Page): Promise<void> {
   const fill = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replaceAll('"project_board"', '"project-board"').replaceAll('"$coordinator"', '"coord-1"').replaceAll('"$project"', JSON.stringify(BOARD_PROJECT)));
   for (const change of all.steps.flatMap((s) => s.push ?? [])) await pushChange(page, fill(change) as Record<string, unknown>);
   await expect(page.getByTestId("task-t3")).toBeVisible();
+}
+
+/** Runs `check` with the top bar's details panel open (3069 FR-006), and closes it again. */
+export async function withDetails(page: Page, check: () => Promise<void>): Promise<void> {
+  await page.getByTestId("bar-details").click();
+  await expect(page.getByTestId("bar-details-panel")).toBeVisible();
+  await check();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("bar-details-panel")).toHaveCount(0);
+}
+
+/** Opens a session from All sessions: the card of project-11's `worktree`, its line `session` (the first without it). */
+export async function openFromOverview(page: Page, worktree: string, session?: string): Promise<void> {
+  const card = page.getByTestId("overview-card").and(page.locator(`[aria-label^="project-11: ${worktree}"]`));
+  const lines = card.getByTestId("overview-session");
+  await (session ? lines.filter({ hasText: session }) : lines).first().click();
+}
+
+/** An action of the card of task `id`, in the card's one menu (3069 FR-205), which this opens. */
+export async function taskAction(page: Page, id: string, name: string): Promise<Locator> {
+  const item = page.getByTestId(`task-${name}-${id}`);
+  if ((await item.count()) === 0) await page.getByTestId(`task-menu-${id}`).click();
+  return item;
+}
+
+/** The same with the keyboard alone: the menu's button and then the item, each by Enter. */
+export async function enterTaskAction(page: Page, id: string, name: string): Promise<void> {
+  await page.getByTestId(`task-menu-${id}`).focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId(`task-${name}-${id}`).focus();
+  await page.keyboard.press("Enter");
 }

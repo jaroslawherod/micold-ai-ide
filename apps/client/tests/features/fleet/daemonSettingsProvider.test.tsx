@@ -21,8 +21,8 @@ async function mount(mock: ReturnType<typeof createMockApi>, first: readonly Dae
 }
 
 describe("DaemonSettingsProvider", () => {
-  it("offers a daemon the worktree guard and terminal history only", () => {
-    expect(SWITCHES.filter(([, , section]) => section === "daemons").map(([name]) => name)).toEqual(["worktreeGuard", "saveTerminalHistory"]);
+  it("offers a daemon's integration switches only (#3074)", () => {
+    expect(SWITCHES.map(([name]) => name)).toEqual(["pullRequests", "githubIssues", "jira"]);
   });
 
   it("reads a daemon again when it goes offline and comes back", async () => {

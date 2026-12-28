@@ -11,6 +11,7 @@ import { coordinatorTabKey } from "../../../src/features/coordination/useCoordin
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+import { openTaskMenu, pressThroughMenu } from "../../support/taskMenu";
 
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 
@@ -41,7 +42,7 @@ async function mounted() {
   const push = (...tasks: TaskRow[]) => act(async () => mock.control.pushBatch(tasks.map((value) => ({ kind: "upsert" as const, entity: { type: "task" as const, value } }))));
   const pr = (tid: string, over: Partial<PrRow> = {}) =>
     act(async () => mock.control.pushBatch([{ kind: "upsert", entity: { type: "pr", value: { key: `${PROJECT}/app#9`, coordinator: id, project: PROJECT, repository: "app", number: 9, state: "open", ci: "passing", review: "none", units: [`u-${tid}`], head: HEAD.slice(0, 7), head_full: HEAD, ...over } } }]));
-  const press = (testID: string) => act(async () => void fireEvent.press(screen.getByTestId(testID)));
+  const press = pressThroughMenu;
   const older = (tid: string, over: Partial<PrRow> = {}) => pr(tid, { key: `${PROJECT}/app#5`, number: 5, head_full: NEXT, ...over });
   const note = (text: string) => act(async () => void fireEvent.changeText(screen.getByTestId("decision-note"), text));
   const decide = jest.spyOn(mock.api.orchestrator, "decideTask");
@@ -64,6 +65,7 @@ describe("deciding about an item (#2814 US4, FR-041)", () => {
     expect(decide).toHaveBeenCalledWith("a", "approve", [{ repository: "app", number: 9, head: HEAD }], undefined);
     expect(screen.queryByTestId("decision-dialog")).toBeNull();
     expect(screen.getByTestId("task-decision-a")).toHaveTextContent(/Approved by you$/);
+    await openTaskMenu("a");
     for (const action of ["approve", "changes", "reject"]) expect(screen.queryByTestId(`task-${action}-a`)).toBeNull();
   });
 
@@ -148,12 +150,14 @@ describe("deciding about an item (#2814 US4, FR-041)", () => {
     await act(async () => mock.control.setRole("operator"));
     expect(screen.getByTestId("decision-submit")).toBeDisabled();
     await press("decision-cancel");
+    await openTaskMenu("a");
     expect(screen.getByTestId("task-approve-a")).toBeDisabled();
     expect(screen.getByTestId("task-approve-why-a")).toHaveTextContent("Only an owner can approve.");
     expect(screen.getByTestId("task-changes-a")).not.toBeDisabled();
     await press("task-reject-a");
     await act(async () => mock.control.setRole("viewer"));
     expect(screen.queryByTestId("decision-dialog")).toBeNull();
+    await openTaskMenu("a");
     for (const action of ["approve", "changes", "reject"]) expect(screen.queryByTestId(`task-${action}-a`)).toBeNull();
     // The fake backend refuses it as the orchestrator does.
     await act(async () => mock.control.setRole("operator"));
@@ -164,6 +168,7 @@ describe("deciding about an item (#2814 US4, FR-041)", () => {
     const { item, push, pr } = await mounted();
     await push(item("a"));
     await pr("a", { state: "closed" });
+    await openTaskMenu("a");
     expect(screen.getByTestId("task-approve-a")).toBeDisabled();
     expect(screen.getByTestId("task-approve-why-a")).toHaveTextContent("There is no open pull request to approve.");
     await pr("a", { head_full: null });
@@ -188,6 +193,7 @@ describe("deciding about an item (#2814 US4, FR-041)", () => {
     await push(item("a"));
     await older("a");
     await pr("a", { state: "closed" });
+    await openTaskMenu("a");
     expect(screen.getByTestId("task-approve-a")).toBeDisabled();
     expect(screen.getByTestId("task-approve-why-a")).toHaveTextContent("There is no open pull request to approve.");
     await press("task-changes-a");
@@ -208,6 +214,7 @@ describe("deciding about an item (#2814 US4, FR-041)", () => {
     expect(await stored("a")).toMatchObject({ phase: "review_ship", returning: true, waiting: { cause: "phase", phase: "implement" }, decision: { kind: "changes" } });
     expect(screen.queryByTestId("decision-dialog")).toBeNull();
     expect(screen.getByTestId("task-returning-a")).toBeTruthy();
+    await openTaskMenu("a");
     for (const action of ["approve", "changes", "reject"]) expect(screen.queryByTestId(`task-${action}-a`)).toBeNull();
     await expect(mock.api.orchestrator.decideTask("a", "approve", [{ repository: "app", number: 9, head: HEAD }])).rejects.toMatchObject({ reason: "already_decided" });
   });
@@ -246,6 +253,7 @@ describe("deciding about an item (#2814 US4, FR-041)", () => {
   it("offers a decision in REVIEW/SHIP only, on the coordinator's own items, and again after earlier changes", async () => {
     const { second, item, push, pr, press, stored } = await mounted();
     await push(item("c", { phase: "ci" }), item("d", { phase: "done", holds_slot: false }), item("o", { coordinator: second }), item("m", { decision: { kind: "auto", at: 7, merging: true } }));
+    for (const id of ["c", "o", "m"]) await openTaskMenu(id);
     for (const id of ["c", "o", "m"]) expect(screen.queryByTestId(`task-reject-${id}`)).toBeNull();
     await push(item("a", { decision: { kind: "changes", by: "Ann", at: 7, merging: false } }));
     await pr("a");
@@ -280,6 +288,7 @@ describe("what an item in review shows (#2814 FR-044, FR-046, FR-047)", () => {
     const retry = jest.spyOn(mock.api.orchestrator, "retryMerge");
     await push(item("a", { decision: { ...approve, error: "Resource not accessible" }, waiting: { cause: "merge_refused" } }), item("b", { decision: approve, waiting: { cause: "checks" } }));
     expect(screen.getByTestId("task-decision-error-a")).toHaveTextContent(/GitHub says: Resource not accessible$/);
+    await openTaskMenu("b");
     expect(screen.queryByTestId("task-retry-b")).toBeNull();
     await press("task-retry-a");
     expect(retry).toHaveBeenCalledWith("a");
@@ -288,12 +297,14 @@ describe("what an item in review shows (#2814 FR-044, FR-046, FR-047)", () => {
     await push(item("d", { decision: { ...approve, error: "no_access" }, waiting: { cause: "draft" } }));
     expect(screen.getByTestId("task-wait-d")).toHaveTextContent(/The pull request is still a draft$/);
     expect(screen.getByTestId("task-decision-error-d")).toHaveTextContent(/The project's GitHub token may not do this\.$/);
+    await openTaskMenu("d");
     expect(screen.getByTestId("task-retry-d")).toBeTruthy();
   });
 
   it("tries again also while a merge that was sent cannot be read back", async () => {
     const { item, push, press, stored } = await mounted();
     await push(item("a", { decision: { ...approve, merging: true, error: "unavailable" }, waiting: null }), item("b", { decision: { ...approve, merging: true }, waiting: null }));
+    await openTaskMenu("b");
     expect(screen.queryByTestId("task-retry-b")).toBeNull();
     await press("task-retry-a");
     expect((await stored("a")).decision).toEqual({ ...approve, merging: true });
@@ -310,6 +321,8 @@ describe("what an item in review shows (#2814 FR-044, FR-046, FR-047)", () => {
   it("puts an overdue item under Needs you with what it waits for, and in the badge", async () => {
     const { second, item, push, press } = await mounted();
     await push(item("a", { review_overdue: true }), item("b"), item("o", { coordinator: second, review_overdue: true }));
+    // The board starts without the right column (3069 FR-202).
+    await press("desk-side-toggle");
     expect(screen.queryByTestId("needs-you-empty")).toBeNull();
     const card = within(screen.getByTestId("needs-you-review-a"));
     expect(card.getByText("Task a")).toBeTruthy();

@@ -5,7 +5,7 @@ has an issue.** Its number is the run's ID: the feature flow's spec directory is
 `specs/<issue>-<slug>`, a bugfix record is `BUG-<issue>`, and the bug and chore ledgers carry it
 in their name.
 
-- **Mandatory:** load the skill `autopilot-issue` before filing any issue (text, bot or plan task) and when a started
+- **Mandatory:** load the skill `autopilot-issue` before filing any issue (text, parent session or plan task) and when a started
   issue has no type label (`bug`, `enhancement`, `documentation`, `chore`), no `flow:*` label or no acceptance
   criteria: add what is missing from it, or ask the user once. A worker has only the issue to go on.
 - **Started from an issue** (`#<n>`, an issue URL):
@@ -23,11 +23,11 @@ in their name.
 - **From the issue template:** fill `scripts/autopilot/schema.sh new issue` (`goal`, `scope`,
   `acceptance`, `depends`, `flow`, `effort`, `labels`; [formats](../schemas/formats.md)) and
   run `scripts/autopilot/issue.sh file <branch> <issue.yml>`: it validates, renders the body and
-  sets `flow:*` and `effort:*` from the fields. The bot files its issues the same way; `depends`
+  sets `flow:*` and `effort:*` from the fields. A parent session files its issues the same way; `depends`
   lists the issues that must merge first.
 - **Record** `#<n>` as the ledger's **Issue**: pass it to the first unit, with the labels read. When
   the first unit returns, comment the ledger's path and branch on the issue (`Ledger: <path>
-  (branch <branch>)`): the bot reads the unit's ledger from there, not from the transcript.
+  (branch <branch>)`): the parent reads the unit's ledger from there, not from the transcript.
 - **Switch:** `scripts/autopilot/issue.sh flow <n> <new-flow> [high|low]`
   ([../flows/switch.md](../flows/switch.md)).
 - **Status** (beside the labels): `start` and `done` set it themselves; the orchestrator also runs

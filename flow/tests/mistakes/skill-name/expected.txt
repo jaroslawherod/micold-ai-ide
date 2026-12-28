@@ -1,0 +1,2 @@
+.micold/flow/steps/mine/step.toml:4: "two words" is not the name of a skill
+.micold/flow/steps/mine/step.toml:4: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" is not the name of a skill

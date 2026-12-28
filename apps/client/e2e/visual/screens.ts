@@ -5,16 +5,17 @@
 // Kept: sign-in, overview (with and without a daemon), drawer, transcript with tool cards, offline banner,
 // session and composer menus, changes of a worktree, the new-session, add-project and new-worktree
 // dialogs (both steps of new-session), project setup, the forget and end-session confirmations, a select field's
-// menu, Settings (account, appearance and the full-width projects, daemons and tokens), the quick switcher; the
+// menu, Settings (account, appearance and the full-width projects and tokens, integrations); the
 // coordinator desk with its menu, a plan near its limit, its rail and its Edit dialog (#3030). M5 adds a screen here
 // when an area adds one.
 import type { Page } from "@playwright/test";
+import { openSettingsPage } from "../helpers";
 
 export interface Screen {
   name: string;
   /** Extra query for the mock build; `null` = not signed in. */
   query: string | null;
-  /** On the coordinator desk, with two running coordinators, instead of All sessions; `query` is not used. */
+  /** On the coordinator desk, with two running coordinators, instead of All sessions; a `query` takes the place of theirs. */
   desk?: true;
   /** On the desk: what the mock holds before the sign-in. */
   before?: (page: Page) => Promise<unknown>;
@@ -58,6 +59,11 @@ export const screens: Screen[] = [
   { name: "sign-in", query: null, steps: async (page) => { await page.getByRole("button", { name: /GitHub/ }).waitFor(); } },
   { name: "overview", query: "", steps: async () => {} },
   { name: "overview-no-daemon", query: "?mock-daemons=offline", steps: async () => {} },
+  // A fresh install while its daemon starts, failed to start or was stopped (#3074).
+  { name: "overview-waiting", query: "?mock-daemons=waiting", steps: async (page) => { await tid(page, "no-daemon-waiting").waitFor(); } },
+  { name: "overview-stopped", query: "?mock-daemons=none", steps: async (page) => { await tid(page, "no-daemon-none").waitFor(); } },
+  { name: "desk-start-failed", query: "?mock-daemons=failed", desk: true, steps: async (page) => { await tid(page, "no-daemon-failed").waitFor(); } },
+  { name: "add-project-start-failed", query: "?mock-daemons=failed", steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "add-project-action").click(); await tid(page, "add-project-dialog").getByTestId("no-daemon-failed").waitFor(); } },
   { name: "drawer-open", query: "", steps: async (page, narrow) => { await openNav(page, narrow); } },
   { name: "sidebar-tree", query: "", steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "sidebar-tree").evaluate((el) => el.scrollIntoView()); } },
   { name: "session-transcript", query: "", steps: async (page, narrow) => { await mock(page, "seedToolRun", "d1-p1-l1-s1"); await openFirstSession(page, narrow); } },
@@ -79,8 +85,8 @@ export const screens: Screen[] = [
   },
   { name: "composer-chip-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "model-chip").click(); } },
   { name: "desk", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page) => { await tid(page, "composer-box").waitFor(); } },
-  { name: "desk-menu", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-plan-d1").waitFor(); } },
-  { name: "desk-status-warning", query: "", desk: true, before: (page) => plan(page, 850), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-plan-d1").waitFor(); } },
+  { name: "desk-menu", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-line").waitFor(); } },
+  { name: "desk-status-warning", query: "", desk: true, before: (page) => plan(page, 850), steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "desk-status-line").click(); await tid(page, "desk-status-panel").waitFor(); } },
   { name: "desk-rail", query: "", desk: true, before: (page) => plan(page, 420), steps: async (page, narrow) => { if (!narrow) { await tid(page, "nav-toggle").click(); await tid(page, "desk-status-mark").focus(); await tid(page, "tooltip").waitFor(); } } },
   { name: "desk-edit", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "coordinator-edit").click(); await tid(page, "new-coordinator-dialog").waitFor(); } },
   {
@@ -101,17 +107,16 @@ export const screens: Screen[] = [
   { name: "new-session-details", query: "", steps: async (page) => { await openDetails(page); } },
   { name: "select-menu", query: "", steps: async (page) => { await openDetails(page); await tid(page, "new-session-mode-select").click(); } },
   { name: "end-session-dialog", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); await tid(page, "end-session-action").click(); await tid(page, "end-session-dialog").waitFor(); } },
-  ...["account", "appearance", "projects", "daemons", "tokens"].map((s) => ({
+  ...["account", "appearance", "projects", "integrations", "tokens"].map((s) => ({
     name: `settings-${s}`,
     query: "",
     steps: async (page: Page) => {
-      await tid(page, "settings-open").click();
+      await openSettingsPage(page);
       await tid(page, "settings-page").waitFor();
       await tid(page, `settings-section-${s}`).click();
       await tid(page, `settings-body-${s}`).waitFor();
     },
   })),
-  { name: "quick-switcher", query: "", steps: async (page) => { await page.keyboard.press("Control+k"); await tid(page, "quick-switcher").waitFor(); } },
 ];
 
 export const variants = [
@@ -126,7 +131,7 @@ export async function openScreen(page: Page, screen: Screen, narrow: boolean): P
   if (screen.query === null) {
     await page.goto("/");
   } else if (screen.desk) {
-    await page.goto("/?mock-coordinators=alpha,beta");
+    await page.goto(`/${screen.query || "?mock-coordinators=alpha,beta"}`);
     await page.getByRole("button", { name: /GitHub/ }).waitFor();
     await screen.before?.(page);
     await page.getByRole("button", { name: /GitHub/ }).click();

@@ -1,0 +1,5 @@
+.micold/flow/steps/mine/step.toml:4: "*" is not the name of a tool
+.micold/flow/steps/mine/step.toml:4: "Read, Write" is not the name of a tool
+.micold/flow/steps/mine/step.toml:4: "Read Write" is not the name of a tool
+.micold/flow/steps/mine/step.toml:4: "Read(a),Write(b)" is not the name of a tool
+.micold/flow/steps/mine/step.toml:4: "mcp__tracker__*" is not the name of a tool

@@ -1,0 +1,8 @@
+framework = 1
+preset = "light"
+
+[actions.check]
+after = { run = "make" }
+before = [{ run = "make", paths = "src" }]
+[actions.review]
+replace = { step = 3 }

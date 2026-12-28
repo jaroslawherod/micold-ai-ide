@@ -19,7 +19,7 @@ import { AppIcon } from "../../../ui/AppIcon";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { COMPOSER_COMMAND_MIN, COMPOSER_HEIGHT, COMPOSER_LEAST_HEIGHT, COMPOSER_NOTES_MIN, isWide, QUEUE_FOLDED_HEIGHT, TRANSCRIPT_LOW_HEIGHT, TURN_OVERDUE_HEIGHT } from "../../../theme/layout";
+import { COMPOSER_COMMAND_MIN, COMPOSER_HEIGHT, COMPOSER_LEAST_HEIGHT, COMPOSER_NOTES_MIN, isWide, QUEUE_FOLDED_HEIGHT, TRANSCRIPT_LOW_HEIGHT, TURN_OVERDUE_HEIGHT, COLUMN_WIDTH } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AvatarMark } from "./AvatarMark";
 import { ToolCard } from "./ToolCard";
@@ -31,13 +31,14 @@ import { QueueCard } from "./QueueCard";
 import { formatModelId } from "./modelName";
 import { Markdown } from "./markdown";
 import { nextOpen } from "./opens";
-import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
+import { useBarPart } from "../../platform/shell/barSlot";
+import { RunDetails, SubagentList } from "./TranscriptHeader";
 import { saysMore, TurnNotice, useRunningTurn } from "./TurnStrip";
 import { groupByRole, withoutEchoedResult } from "./groups";
 import { spawnTree, type SpawnRun } from "./spawnTree";
 import { AskCard } from "./AskCard";
 import { firstCallIds, inputSummary, oneLine, parseQuestions, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
-import { runStatus } from "./runStatus";
+import { RUN_MARK, runStatus } from "./runStatus";
 import { activityOf, usageOf } from "./usage";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
 import { DocsLink } from "../../../ui/DocsLink";
@@ -71,9 +72,11 @@ function noteLabel(kind: ContentEntry["kind"]): MessageId | null {
 /** A quiet one-line marker of the transcript: a status, a model change. */
 function Marker({ children, testID }: { children: string; testID?: string }) {
   return (
-    <AppText role="caption" tone="muted" italic selectable {...(testID ? { testID } : {})}>
-      {children}
-    </AppText>
+    <View style={{ maxWidth: COLUMN_WIDTH }}>
+      <AppText role="caption" tone="muted" italic selectable {...(testID ? { testID } : {})}>
+        {children}
+      </AppText>
+    </View>
   );
 }
 
@@ -137,12 +140,13 @@ function Entry({ entry }: { entry: ContentEntry }) {
         <Markdown source={entry.text} final={entry.role !== "assistant"} />
       )}
       {entry.sign_in_needed ? (
-        <>
+        // Prose, so at its width (3069 FR-201).
+        <View testID="transcript-sign-in" style={{ maxWidth: COLUMN_WIDTH, gap: spacing.xs }}>
           <AppText testID="transcript-sign-in-needed" tone="danger" selectable>
             {t("transcript.signInNeeded")}
           </AppText>
           <DocsLink url={CLAUDE_SETUP_DOCS_URL} label={t("claude.setupDocs")} testID="transcript-sign-in-docs" />
-        </>
+        </View>
       ) : null}
       {truncated}
     </View>
@@ -267,9 +271,8 @@ function Empty() {
 const ICON_SIZE = 16;
 const EMPTY_ICON_SIZE = 24;
 
-/** The conversation's readable width, in px (R-TCARD-1), centred; the composer below it spans the pane (#3030). */
-export const COLUMN_WIDTH = 720;
-const COLUMN = { width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const;
+/** The conversation spans the pane (3069 FR-201); its prose alone keeps the readable width (markdown/blocks.tsx). */
+const COLUMN = { width: "100%" } as const;
 
 export interface TranscriptViewProps {
   daemon: DaemonId;
@@ -288,8 +291,6 @@ export interface TranscriptViewProps {
   agents?: readonly AgentRow[];
   /** The session row's state; the header reads Running only while it is `working` (BUG-2514). */
   sessionState?: SessionState;
-  /** The session title, shown in the run header. */
-  title?: string;
   /** Little height is left for it: its least height is smaller, so that the composer stays in view. */
   tight?: boolean;
   /** The coordinator whose session this is (#3030 FR-006): the composer names it, and its turn's notice does not
@@ -312,7 +313,6 @@ export const ENTRY_PAGE = 200;
 const TRANSCRIPT_MIN_HEIGHT = 96;
 const TRANSCRIPT_MIN_HEIGHT_TIGHT = 40;
 /** The view's header and its banner on a phone, as measured. */
-const HEADER_HEIGHT = 56;
 const BANNER_HEIGHT = 62;
 /** Below these heights a folded queue gives its place to what the composer says, or to a turn that does not stop: both
  * and the composer's row, or the composer and a line, do not fit. */
@@ -325,7 +325,7 @@ const JUMP_ROOM = 70;
 /** Whether the app's own banner says that the connection is lost (ConnectionBanner.tsx): not in a rollout's redial. */
 const bannerSays = (c: ConnectionState): boolean => c.kind !== "connected" && !(c.kind === "reconnecting" && c.rollout);
 
-export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false, coordinator, onWantsHeight, onFresh }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, tight = false, coordinator, onWantsHeight, onFresh }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -432,7 +432,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   // The queue's list gives way before the last lines of the conversation do; these only for the composer, and for
   // the form of a waiting message, whose Save would be out of view.
   const lines = low || tight ? TRANSCRIPT_MIN_HEIGHT_TIGHT : TRANSCRIPT_MIN_HEIGHT;
-  const left = (room ?? 0) - (low ? 0 : HEADER_HEIGHT + gap) - (trouble ? BANNER_HEIGHT + gap : 0) - COMPOSER_HEIGHT - (notes ? COMPOSER_NOTES_MIN : 0);
+  const left = (room ?? 0) - (trouble ? BANNER_HEIGHT + gap : 0) - COMPOSER_HEIGHT - (notes ? COMPOSER_NOTES_MIN : 0);
   const areaLeast = queueEditing ? 0 : parts > 0 ? Math.max(0, Math.min(lines, left)) : low || notes || trouble ? 0 : lines;
   // Each prompt under its tool call; one whose call is not shown (yet) after the entries.
   const card = (h: (typeof state.prompts)[number]) => <PermissionCard key={`prompt-${h.prompt.id}`} daemon={daemon} sessionId={sessionId} held={h} enabled={answerable} />;
@@ -492,16 +492,27 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   };
   markDrawn(shownMain);
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !drawn.has(h.prompt.tool_use_id));
-  return (
-    <View testID="transcript-view" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap }}>
-      {low ? null : <TranscriptHeader
-        {...(title ? { title } : {})}
-        status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length, working: sessionState === "working" })}
-        usage={usageOf(state.entries)}
-        activity={activityOf(state.entries)}
+  // The run's part of the top bar (3069 FR-006, FR-023): the state, the figures and the details.
+  const status = runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length, working: sessionState === "working" });
+  const usage = usageOf(state.entries);
+  const activity = activityOf(state.entries);
+  const toolCalls = t("usage.toolCalls", { count: activity.toolCalls });
+  const cost = usage?.costUsd === undefined ? null : t("usage.cost", { cost: usage.costUsd });
+  useBarPart("run", {
+    subject: sessionId,
+    state: { ...RUN_MARK[status], label: t(`runStatus.${status}`), testID: "status-pill", live: true },
+    figures: [cost, toolCalls].filter((x) => x !== null).join(" · "),
+    details: (
+      <RunDetails
+        usage={[usage ? t("usage.tokens", { input: usage.inputTokens, output: usage.outputTokens }) : null, cost, toolCalls, t("usage.subagents", { count: activity.subagents })].filter((x) => x !== null).join(" · ")}
+        rawLabel={t("transcript.rawEvents")}
         showRaw={showRaw}
         onShowRaw={setShowRaw}
-      />}
+      />
+    ),
+  });
+  return (
+    <View testID="transcript-view" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap }}>
       {trouble ? <AppBanner tone="error" text={trouble} testID="transcript-banner" /> : null}
       <View testID="transcript-area" onLayout={(e) => setArea(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: areaLeast }}>
       <ScrollView

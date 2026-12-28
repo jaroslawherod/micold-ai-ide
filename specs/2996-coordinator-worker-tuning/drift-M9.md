@@ -35,3 +35,4 @@ One row for each file that `scripts/autopilot/plan-drift.sh <feature-dir> M9 <ba
 | `packages/protocol/tests/real/workerTuning.test.ts` | T066, T067 | the wire form of the three requests |
 | `packages/protocol/tests/workerTuning.test.ts` | T066, T067 | holds the mock to the contract |
 | `crates/micold-orchestrator/tests/orchestrator/worker_tuning_e2e.rs`, `apps/client/playwright.real.config.ts`, `mise.toml`, `docs/development/client.md` | T073 | no job runs a browser against a real orchestrator any more, so an ignored test plays the installation; `mise run client-e2e-real` |
+| `apps/client/eslint.config.js` | T069 | found at close: lint leaves out `dist-e2e`, the export that the browser tests make |

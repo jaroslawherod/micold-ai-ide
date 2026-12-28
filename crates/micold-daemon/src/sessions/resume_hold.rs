@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use micold_core::coordination::work_order::CAP_WORKER_HOLD;
 
-use crate::platform::config_load;
+use super::startup_script::worker_file;
 use crate::platform::state::DaemonState;
 
 /// Whether the daemon of the configuration file `config`, which started `starts` times in its pod,
@@ -16,7 +16,7 @@ use crate::platform::state::DaemonState;
 /// before (research R2), and without its count nobody could say what the start followed.
 #[must_use]
 pub fn holds(config: &Path, starts: Option<u64>) -> bool {
-    starts.is_some_and(|starts| starts > 1) && config_load::hold_resume(config)
+    starts.is_some_and(|starts| starts > 1) && worker_file(config).hold_resume
 }
 
 /// The daemon is linked to an orchestrator whose verdict `listed` its capabilities. One from before

@@ -1,0 +1,4 @@
+kind = "review"
+rubric = "rubric.md"
+[harness]
+mcp = ["micold", "trackr"]

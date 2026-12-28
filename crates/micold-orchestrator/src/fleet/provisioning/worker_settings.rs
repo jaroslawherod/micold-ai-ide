@@ -102,7 +102,7 @@ pub async fn write_change(
     api: &dyn WorkerSettingsApi,
     name: &str,
     seen: Option<&SettingsView>,
-    setting: Setting,
+    setting: &Setting,
     spec: &WorkerSettingsSpec,
 ) -> Result<(), NotStored> {
     let written = match seen {
@@ -125,7 +125,7 @@ pub async fn write_change(
 pub async fn settle_change(
     api: &dyn WorkerSettingsApi,
     (name, project): (&str, &str),
-    setting: Setting,
+    setting: &Setting,
     change: &str,
 ) -> Result<bool, String> {
     for _ in 0..FENCES {

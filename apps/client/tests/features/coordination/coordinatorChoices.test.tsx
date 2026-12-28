@@ -54,6 +54,7 @@ const save = () => press("new-coordinator-submit");
 describe("a coordinator's choices on the desk", () => {
   it.each([1440, 700, 390])("at %i shows them, and a change of the workers' default is sent alone and shown", async (width) => {
     const { mock, id } = await desk(width);
+    await press("bar-details");
     expect(own()).toHaveTextContent("Coordinator: model Opus, effort High");
     expect(workers()).toHaveTextContent("New workers: model Default, effort Default");
 
@@ -71,17 +72,10 @@ describe("a coordinator's choices on the desk", () => {
     await waitFor(() => expect(workers()).toHaveTextContent("New workers: model Sonnet, effort Default"));
   });
 
-  it.each([
-    [390, false],
-    [700, true],
-  ])("at %i, above the chat while a question waits: %s; in a view and once answered they show", async (width, shown) => {
+  it.each([390, 700])("at %i, keeps them in the details panel also while a question waits", async (width) => {
     const { mock, id } = await desk(width);
     await push(mock, { type: "question", value: questionRow(id, "q1") });
-    expect(screen.queryByTestId("coordinator-choices") !== null).toBe(shown);
-    await press("desk-needs-badge");
-    expect(own()).toBeTruthy();
-    await press("desk-view-back");
-    await push(mock, { type: "question", value: questionRow(id, "q1", { status: "answered", answered_by: { kind: "coordinator" }, answer: "next" }) });
+    await press("bar-details");
     expect(own()).toBeTruthy();
   });
 
@@ -90,6 +84,7 @@ describe("a coordinator's choices on the desk", () => {
     const session = (await mock.api.orchestrator.getSnapshot()).sessions.find((s) => s.kind === "structured")!;
     await push(mock, { type: "session", value: { ...session, model: "sonnet", reportedModel: "haiku", effort: "low" } as Session });
     await setRuntime(mock, id, { state: "running", attempts: 0, session: session.id });
+    await press("bar-details");
     expect(own()).toHaveTextContent("Coordinator: model Haiku, effort Low");
   });
 

@@ -620,6 +620,46 @@ fn private_file(path: &Path) -> std::io::Result<()> {
     options.open(path).map(drop)
 }
 
+/// Run `cmd`, which runs a script, at the head of its own process tree and bounded by `timeout`, which
+/// ends that whole tree, and hand every line it prints to `on_line` as it prints it. `Err` when it
+/// could not be started.
+pub fn run_script(
+    cmd: Command,
+    timeout: Duration,
+    on_line: impl FnMut(Stream, &str),
+) -> std::io::Result<ScriptEnd> {
+    let child = StreamingChild::spawn(cmd)?;
+    // The watchdog: `done` is dropped when the run ends, which wakes it without a timeout.
+    let terminator = child.terminator();
+    let fired = Arc::new(AtomicBool::new(false));
+    let (done, stopped) = std::sync::mpsc::channel::<()>();
+    let watchdog = {
+        let fired = Arc::clone(&fired);
+        std::thread::spawn(move || {
+            if matches!(
+                stopped.recv_timeout(timeout),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            ) {
+                fired.store(true, Ordering::SeqCst);
+                terminator.terminate();
+            }
+        })
+    };
+    let mut lines = LineSplitter::new(on_line);
+    let kind = child.run(|stream, chunk| lines.push(stream, chunk));
+    lines.finish();
+    drop(done);
+    let _ = watchdog.join();
+    if fired.load(Ordering::SeqCst) {
+        return Ok(ScriptEnd::TimedOut);
+    }
+    Ok(match kind {
+        ExitKind::Code(code) => ScriptEnd::Exited(code),
+        ExitKind::Signal(signal) => ScriptEnd::Signal(signal),
+        ExitKind::WaitFailed(message) => ScriptEnd::SpawnFailed(message),
+    })
+}
+
 /// Run `script` in `shell` from `cwd`, bounded by `timeout`, hand every line it prints to
 /// `on_line` as it prints it, and report what it exported (#1533, contract startup-run S2).
 ///
@@ -660,44 +700,12 @@ pub fn run_and_diff(
     }
     let mut cmd = script_command(&script, shell, &dump, &before, &extra);
     cmd.current_dir(cwd);
-    let child = match StreamingChild::spawn(cmd) {
-        Ok(child) => child,
+    let end = match run_script(cmd, timeout, on_line) {
+        Ok(end) => end,
         Err(e) => {
             let _ = std::fs::remove_file(&dump);
             let _ = std::fs::remove_file(&before);
             return failed(format!("{}: {e}", shell.display()));
-        }
-    };
-
-    // The watchdog: `done` is dropped when the run ends, which wakes it without a timeout.
-    let terminator = child.terminator();
-    let fired = Arc::new(AtomicBool::new(false));
-    let (done, stopped) = std::sync::mpsc::channel::<()>();
-    let watchdog = {
-        let fired = Arc::clone(&fired);
-        std::thread::spawn(move || {
-            if matches!(
-                stopped.recv_timeout(timeout),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-            ) {
-                fired.store(true, Ordering::SeqCst);
-                terminator.terminate();
-            }
-        })
-    };
-    let mut lines = LineSplitter::new(on_line);
-    let kind = child.run(|stream, chunk| lines.push(stream, chunk));
-    lines.finish();
-    drop(done);
-    let _ = watchdog.join();
-
-    let end = if fired.load(Ordering::SeqCst) {
-        ScriptEnd::TimedOut
-    } else {
-        match kind {
-            ExitKind::Code(code) => ScriptEnd::Exited(code),
-            ExitKind::Signal(signal) => ScriptEnd::Signal(signal),
-            ExitKind::WaitFailed(message) => ScriptEnd::SpawnFailed(message),
         }
     };
     let exports = if end == ScriptEnd::Exited(0) {

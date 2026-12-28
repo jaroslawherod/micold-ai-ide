@@ -19,7 +19,9 @@ use micold_core::fleet::announce::{
 use micold_core::fleet::announce::{CertChallenge, CertFrame, CERT_RENEW_CAPABILITY, EDGE_MCP};
 use micold_core::fleet::edge::crd::Reason as EdgeReason;
 use micold_core::fleet::provisioning::LinkRefusedReason;
-use micold_core::fleet::registry::{Claim, ClaimFailure, ConfirmRefused, LinkAction, LinkToken};
+use micold_core::fleet::registry::{
+    Claim, ClaimFailure, ConfirmRefused, LinkAction, LinkToken, Registry, Snapshot,
+};
 use micold_core::fleet::resume::RESUME_WINDOW;
 use micold_core::platform::metrics::{Channel, Direction, Gauge};
 use micold_core::platform::protocol::codec::{raw_frame_codec, DaemonCodec, Frame};
@@ -206,7 +208,15 @@ where
         tracing::warn!(id = %announcement.id, "edge link without a certificate refused");
         return refuse(&mut framed, RefuseReason::BadCertificate, &announcement).await;
     }
-    let claim = shared.registry().claim(&announcement, shared.now());
+    let claim = {
+        let mut registry = shared.registry();
+        match registry.claim(&announcement, shared.now()) {
+            Claim::NeedsUpdate { snapshot } => Claim::NeedsUpdate {
+                snapshot: seen(&mut registry, &shared, &announcement.id).unwrap_or(snapshot),
+            },
+            claim => claim,
+        }
+    };
     let link = match claim {
         Claim::Reserved { link, snapshot } => {
             shared.save(Some(snapshot));
@@ -233,6 +243,12 @@ where
     let served = after_claim(&shared, framed, link, &announcement, identity).await;
     shared.update(|registry| registry.closed(link));
     served
+}
+
+/// `daemon` dialed with a valid identity and is refused: it is seen all the same (#3074, FR-017).
+/// In the lock of the refusal, so it is never listed without the time.
+fn seen(registry: &mut Registry, shared: &Shared, daemon: &WireDaemonId) -> Option<Snapshot> {
+    registry.seen(daemon, shared.wall_secs())
 }
 
 /// What the certificate step at connect came to (#1729 R12, FR-016).
@@ -442,12 +458,17 @@ where
     };
     if let Err(reason) = handshake::evaluate_introduction(&intro, &expectation) {
         // Released before the refusal is written, so a listing read after it sees the outcome.
-        shared.update(|registry| registry.claim_failed(link, claim_failure(&reason)));
+        let mismatch = matches!(reason, RefusalReason::VersionMismatch { .. });
+        shared.update(|registry| {
+            let (action, snapshot) = registry.claim_failed(link, claim_failure(&reason));
+            let seen = seen(registry, shared, &announcement.id);
+            (action, seen.or(snapshot))
+        });
         report_link(
             shared,
             &announcement.id.to_string(),
             refused_outcome(&reason),
-            matches!(reason, RefusalReason::VersionMismatch { .. }),
+            mismatch,
         );
         return send_bounded(&mut framed, Frame::Control(DaemonMsg::Refused { reason })).await;
     }
@@ -792,7 +813,7 @@ where
                         // Only this daemon's confirmed link reports: a replaced or unconfirmed
                         // link's frame is not its facts.
                         if shared.registry().confirmed_link(daemon) == Some(link) {
-                            shared.facts().store(daemon.as_str(), link, facts, shared.now(), shared.wall_secs());
+                            shared.facts().store(daemon.as_str(), link, *facts, shared.now(), shared.wall_secs());
                         }
                     }
                     Inbound::AreaBundle(part) => {
@@ -1038,7 +1059,7 @@ enum Inbound {
         args: String,
     },
     /// A daemon's `DaemonFacts` from a link that announced `daemon-facts/1` (#2452).
-    Facts(micold_core::fleet::facts::DaemonFacts),
+    Facts(Box<micold_core::fleet::facts::DaemonFacts>),
     /// A daemon's area backup from a link that announced `coordinator-area-backup/1` (#2460 M4).
     AreaBundle(micold_daemon::fleet::orchestrator_link::area_parts::Part),
     Goodbye,
@@ -1092,7 +1113,7 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
                 tool,
                 args,
             },
-            Ok(ClientMsg::DaemonFacts { facts }) if facts_cap => Inbound::Facts(facts),
+            Ok(ClientMsg::DaemonFacts { facts }) if facts_cap => Inbound::Facts(Box::new(facts)),
             Ok(ClientMsg::CoordinatorAreaBundle {
                 coordinator,
                 head,
@@ -1197,6 +1218,7 @@ mod tests {
             cores: 4,
             git_author: false,
             measured: Default::default(),
+            worker: Default::default(),
         }
     }
 
@@ -1219,7 +1241,7 @@ mod tests {
     #[test]
     fn a_facts_frame_is_kept_only_from_a_daemon_that_announced_the_capability() {
         let payload = frame(&ClientMsg::DaemonFacts { facts: facts() });
-        assert!(matches!(read(true, &payload), Inbound::Facts(got) if got == facts()));
+        assert!(matches!(read(true, &payload), Inbound::Facts(got) if *got == facts()));
         assert!(matches!(read(false, &payload), Inbound::Handled));
     }
 

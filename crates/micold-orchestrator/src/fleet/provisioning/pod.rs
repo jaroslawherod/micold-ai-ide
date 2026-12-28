@@ -9,8 +9,8 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use micold_core::access::redact::scrub;
 use micold_core::fleet::provisioning::pod::{
-    self, EnrollInputs, PodInputs, DAEMON_LABEL, DEFAULT_HELPER_IMAGE, MANAGED_BY_LABEL,
-    MANAGED_BY_VALUE,
+    self, EnrollInputs, PodInputs, DAEMON_LABEL, DEFAULT_HELPER_IMAGE, IDENTITY_CONTAINER,
+    MANAGED_BY_LABEL, MANAGED_BY_VALUE,
 };
 use micold_core::fleet::provisioning::{
     validate, AllowedSecret, FailureCause, FieldError, KindSettings, ProvisionEvent,
@@ -94,6 +94,10 @@ pub struct PodProvisioner {
     config: PodConfig,
 }
 
+/// Why a start without an image fails: the install names none.
+const NO_IMAGE: &str = "no daemon image is configured: set MICOLD_PROVISION_POD_IMAGE, or \
+                        pod_image in the [provisioning] table of the configuration file";
+
 impl PodProvisioner {
     /// A provisioner over `cluster`.
     pub fn new(cluster: Arc<dyn Cluster>, config: PodConfig) -> Arc<Self> {
@@ -117,7 +121,8 @@ impl PodProvisioner {
 
     /// Create one object and record it. A restart finds this daemon's own volume and secrets
     /// from the last start: the volume is kept as it is (and not recorded, so a rollback leaves
-    /// it), a stale secret is replaced.
+    /// it), a stale secret is replaced, and so is a pod that a start left which was cut off or was
+    /// the orchestrator's own (#3074).
     async fn create(
         &self,
         run: &StartRun,
@@ -129,7 +134,7 @@ impl PodProvisioner {
         let Err(failure) = first else { return first };
         let name = body["metadata"]["name"].as_str().unwrap_or_default();
         if failure.cause != FailureCause::NameClash
-            || !matches!(kind, ObjectKind::Secret | ObjectKind::Pvc)
+            || !matches!(kind, ObjectKind::Secret | ObjectKind::Pvc | ObjectKind::Pod)
         {
             return Err(failure);
         }
@@ -276,6 +281,13 @@ impl PodProvisioner {
         let id = run.daemon.id.clone();
         let names = pod::names(&id);
         (run.events)(ProvisionEvent::Entered(Step::CreateSecrets));
+        if settings.image.trim().is_empty() {
+            // Only the daemon that the orchestrator makes by itself can lack one (#3074).
+            return Err(
+                ProvisionFailure::new(Step::CreateSecrets, FailureCause::Internal)
+                    .with_output(NO_IMAGE),
+            );
+        }
         // A sign-in secret the settings allow must exist before anything is created.
         for secret in &settings.allowed_secrets {
             if let AllowedSecret::SignIn { cli } = secret {
@@ -307,6 +319,17 @@ impl PodProvisioner {
                 )
             }
         };
+        if grant.is_none() {
+            // Made anew, its volume would hold no certificate (#3074).
+            let volume = self.cluster.get(ObjectKind::Pvc, &names.pvc);
+            let volume = self.call(Step::CreateVolume, &run.cancel, volume).await?;
+            if volume.is_none() {
+                return Err(ProvisionFailure::new(
+                    Step::CreateVolume,
+                    FailureCause::VolumeReplaced,
+                ));
+            }
+        }
         // Register before the pod exists, so its link cannot be missed.
         let link = run.links.expect(&id);
         let manifest = pod::build(&PodInputs {
@@ -322,7 +345,7 @@ impl PodProvisioner {
                 ca_sha256: &grant.ca_sha256,
                 token: grant.token.expose(),
             }),
-            worker: false,
+            worker: None,
         });
         self.create(
             &run,
@@ -389,10 +412,11 @@ pub(crate) fn classify_pod(status: &Value) -> PodProgress {
                 "init container {name} exited with {code}: {}",
                 text(&terminated["message"])
             ));
-            let cause = if name == "clone" {
-                FailureCause::CloneFailed
-            } else {
-                FailureCause::Internal
+            let cause = match name {
+                "clone" => FailureCause::CloneFailed,
+                // Its own exit code, not one of a container that was killed.
+                IDENTITY_CONTAINER if code == 1 => FailureCause::VolumeReplaced,
+                _ => FailureCause::Internal,
             };
             return PodProgress::Failed(
                 ProvisionFailure::new(Step::AwaitPod, cause).with_output(message),
@@ -601,6 +625,16 @@ impl Provisioner for PodProvisioner {
                 Ok(Ok(Some(view))) if is_ours(&view, &daemon.id) => TargetState::Present,
                 Ok(Ok(_)) => TargetState::Absent,
                 _ => TargetState::Unknown,
+            }
+        })
+    }
+
+    fn may_run<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let name = pod::names(&daemon.id).pod;
+            match self.cluster.get(ObjectKind::Pod, &name).await {
+                Ok(view) => view.is_some_and(|view| is_ours(&view, &daemon.id) && !view.deleting),
+                Err(_) => true,
             }
         })
     }

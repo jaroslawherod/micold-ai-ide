@@ -1,0 +1,3 @@
+.micold/flow/steps/mine/step.toml:4: mcp does not name the server of the tool "mcp__wiki__find"
+.micold/flow/steps/mine/step.toml:4: mcp does not name the server of the tool "mcp__trackers"
+.micold/flow/steps/mine/step.toml:4: mcp does not name the server of the tool "mcp__micold__report"

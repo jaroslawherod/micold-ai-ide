@@ -114,16 +114,17 @@ unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the g
 
 ### Shell chrome
 
-`features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then
-the actions), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
-`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border; only on `/sessions`) and
-the quick switcher. The desk's status is `features/coordination/desk/DeskStatus.tsx`: under the coordinator list, and as a mark
-in the collapsed rail's `foot`. Both read plan usage through `usePlanUsages`, in `PlanUsageStatus.tsx`.
+`features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon and home link; `ContextBar` fills the rest
+from the slot in `barSlot.tsx`, where screens publish their identity, state, views, details and menu with
+`useBarPart`; `barFit.ts` says what is given up when room runs out), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
+The status is `features/coordination/desk/DeskStatus.tsx`: one line at the foot of the sidebar (the coordinator list, and
+All sessions' tree through `useShellDrawer`), and a mark in the collapsed rail's `foot`, both opening one `AppPopover`.
+It reads plan usage through `usePlanUsages`, in `features/platform/navigation/PlanUsageStatus.tsx`.
 
 ### Transcript and tool cards
 
 `features/sessions/transcript/TranscriptView.tsx` puts the conversation in a centred column of
-`COLUMN_WIDTH` (720 px, R-TCARD-1); the composer spans the pane, as do the header and the `AppBanner` that says why a
+`COLUMN_WIDTH` (720 px, R-TCARD-1); the composer spans the pane, as does the `AppBanner` that says why a
 transcript is disconnected or was refused. The start and the end of a transcript stay in the conversation: opening, empty,
 closed. A `ToolCard` derives its fold from the call's status (a failed one is open) until the reader presses it; from
 then on their choice stands. Markdown text is `AppText`, its emphasis, code and links `AppSpan` inside it.
@@ -141,9 +142,9 @@ the model chip gives way to it (`e2e/desk-bottom.spec.ts`).
 
 The composer is two scroll areas: `composer-notes`, what it has to say, above `composer-scroll` with the box. When height is
 short they give way in this order, so that the whole box stays in view: the conversation (no least height while there are notes,
-or in a view under `TRANSCRIPT_LOW_HEIGHT`, which also has no header), then the notes down to `COMPOSER_NOTES_MIN` or what the box
+or in a view under `TRANSCRIPT_LOW_HEIGHT`), then the notes down to `COMPOSER_NOTES_MIN` or what the box
 leaves, then the box, which scrolls in its own area to its row of controls. One whole notice or command (`COMPOSER_NOTICE_MIN`,
-`COMPOSER_COMMAND_MIN`) stays above even then, and a session on the desk under `SESSION_LOW_HEIGHT` has no header. The constants are in `src/theme/layout.ts`, with what they were
+`COMPOSER_COMMAND_MIN`) stays above even then. The constants are in `src/theme/layout.ts`, with what they were
 measured from; `e2e/desk-bottom.spec.ts` E12 and E14 pin the result.
 
 ### Changes view
@@ -154,10 +155,16 @@ the session behind it (`?session=…&changes=…`, `features/platform/navigation
 `ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
 `AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.
 
+### No daemon online
+
+`features/fleet/noDaemon.ts` says why no daemon is online: `waiting` (one is on its way, or the state is not known yet), `failed`
+(the start failed, with its reason; it is tried again) or `none` (none is connected and the orchestrator makes none). `NoDaemonNotice`
+draws it in place of the content (Overview, desk, **Add project**, **New session**, Settings › Integrations); a control or a tooltip
+with room for one line uses `useNoDaemonTitle()`. In a dialog pass `t` and `state` in, since a Paper `Portal` keeps only the theme.
+The mock shows each state with `?mock-daemons=waiting|failed|none`; `e2e/no-daemon.spec.ts` covers them.
+
 ### Setup and onboarding
 
 `app/sign-in.tsx` is one flat `AppCard`, centred, at most 400 px wide. With one configured provider its button is
 `primary`; with several they are all `tonal`, so that none is favoured. A failed load or sign-in is an error
-`AppBanner` holding the retry. The enrollment token section (`features/access/EnrollmentTokens.tsx`, inside
-Settings › Daemons) creates a token in an `AppDialog` whose values (`CopyField`, mono, wrapping) scroll in an
-`AppDialogScroll`. A build without a client shows an error `AppBanner` (`platform/api/ApiProvider.tsx`).
+`AppBanner` holding the retry. A build without a client shows an error `AppBanner` (`platform/api/ApiProvider.tsx`).

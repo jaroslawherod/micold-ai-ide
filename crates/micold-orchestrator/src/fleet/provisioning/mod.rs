@@ -37,6 +37,11 @@ pub use supervisor::{Clock, Refusal, Supervisor};
 /// without a row in `provisioned_daemons` is gone for good.
 pub const PROVISIONED_ID_PREFIX: &str = "prov-";
 
+/// The id of a daemon about to be added.
+pub(crate) fn new_id() -> String {
+    format!("{PROVISIONED_ID_PREFIX}{}", uuid::Uuid::new_v4().simple())
+}
+
 /// Asks a daemon which sessions it runs (stop confirmation, replace, FR-006, FR-007a).
 pub trait DaemonProbe: Send + Sync {
     /// The ids of the sessions `daemon` runs; `None` when that cannot be told.
@@ -189,6 +194,9 @@ pub struct StartRun {
     pub links: Arc<LinkOutcomeSink>,
     /// What this attempt created.
     pub ledger: Ledger,
+    /// The orchestrator starts it by itself (#3074 FR-027): nothing is undone here, however the
+    /// start ends, and a daemon that is only slow is waited for longer.
+    pub by_itself: bool,
 }
 
 /// One kind of target the orchestrator can provision a daemon on (FR-001). The `Supervisor` is the
@@ -230,6 +238,11 @@ pub trait Provisioner: Send + Sync {
     }
     /// What the target holds now.
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState>;
+    /// Whether `daemon` may be running there: not when nothing is there, or when it is being taken
+    /// down, so that its daemon may dial once more. `true` when the target does not say.
+    fn may_run<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, bool> {
+        Box::pin(async move { self.state(daemon).await != TargetState::Absent })
+    }
     /// Delete what a failed or cancelled attempt created. The names that could not be deleted are
     /// the error.
     fn rollback<'a>(

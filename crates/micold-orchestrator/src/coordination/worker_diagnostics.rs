@@ -11,17 +11,21 @@ use micold_core::coordination::worker_resize::{
     answer as resize_answer, Answer, HeldSeen, Resize, SizesSeen,
 };
 use micold_core::coordination::worker_settings_view::{
-    in_session, name, size, untold, Project, Setting, SettingView, Source, UNKNOWN,
+    in_session, name, size, texts, untold, Project, Setting, SettingView, Source, UNKNOWN,
 };
 use micold_core::coordination::worker_tuning::{
     cpu_of, cpu_value, memory_of, memory_value, EvidenceKind, EvidenceRecord, Health, WorkerFailure,
 };
 use micold_core::fleet::daemon_instance::names::instance_name;
-use micold_core::fleet::daemon_instance::worker_settings::{effective_cpu, effective_memory};
+use micold_core::fleet::daemon_instance::worker_settings::{
+    effective_cpu, effective_memory, source_hash,
+};
 use micold_core::fleet::daemon_instance::{
     DaemonInstanceStatus, DaemonTemplateSpec, WorkerSettingsSpec,
 };
 use micold_core::fleet::store::UnitStore;
+use micold_core::fleet::worker_report::WorkerReport;
+use micold_core::platform::client_api::worker_tuning::ScriptRun;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
@@ -30,8 +34,8 @@ use super::coordinator_calls::{
 };
 use super::daemons::ListSessions;
 use super::placing::row_of;
-use super::worker_evidence::absence_from;
-use super::worker_evidence_store::LastChanges;
+use super::worker_evidence::{absence_from, value_hash};
+use super::worker_evidence_store::{LastChanges, SettingReport, SettingReports};
 use super::worker_pods::{cause_text, WorkerPods};
 use crate::coordination::service::CoordinationService;
 use crate::fleet::provisioning::worker_settings::SettingsView;
@@ -150,7 +154,7 @@ impl Cluster {
     /// that nobody told.
     fn size(
         &self,
-        which: Setting,
+        which: &Setting,
         running: Option<&str>,
         changes: &LastChanges,
         not_read: &str,
@@ -179,7 +183,44 @@ impl Cluster {
         size(which, running, &now, of_template, project, allowed)
     }
 
-    fn project<'a>(&'a self, changes: &'a LastChanges, which: Setting) -> Project<'a> {
+    /// The texts and the variables that the worker of `row` was made with, as far as its `report`
+    /// tells that; what the project has now waits for its next pod else.
+    fn texts_of(
+        &self,
+        row: Option<&WorkerRecord>,
+        report: &WorkerReport,
+        changes: &LastChanges,
+    ) -> Vec<SettingView> {
+        let Some(row) = row else { return Vec::new() };
+        if self.values.is_none() {
+            return vec![untold(&Setting::StartupScript, UNKNOWN)];
+        }
+        let next = row.state == WorkerState::Starting && report.settings_source.is_none();
+        let has_all = next || report.settings_source == Some(source_hash(self.spec()));
+        let script = report.script.as_ref().map(|script| &script.hash);
+        let mut all = texts(self.spec(), changes);
+        for view in &mut all {
+            let Some(setting) = Setting::parse(&view.setting) else {
+                continue;
+            };
+            let is_script = setting == Setting::StartupScript;
+            let ran = is_script
+                && script.is_some()
+                && script == value_hash(&setting, self.spec()).as_ref();
+            if !has_all && !ran {
+                let waits = std::mem::replace(view, untold(&setting, UNKNOWN));
+                view.waiting_value = Some(waits.value);
+                continue;
+            }
+            let mut out = report.not_in_effect.iter().flatten();
+            if let Some(out) = out.find(|out| out.setting == view.setting) {
+                view.is_out(out.because, &row.project);
+            }
+        }
+        all
+    }
+
+    fn project<'a>(&'a self, changes: &'a LastChanges, which: &Setting) -> Project<'a> {
         Project {
             spec: self.spec(),
             last: changes.get(which.as_str()),
@@ -321,11 +362,13 @@ async fn diagnostics(
         }
         let (memory, cpu) = running(row, status.as_ref(), &health);
         let settings = [
-            cluster.size(Setting::Memory, memory.as_deref(), &known.changes, word),
-            cluster.size(Setting::Cpu, cpu.as_deref(), &known.changes, word),
-            in_session(Setting::Model, &model, of_project.0),
-            in_session(Setting::Effort, &effort, of_project.1),
+            cluster.size(&Setting::Memory, memory.as_deref(), &known.changes, word),
+            cluster.size(&Setting::Cpu, cpu.as_deref(), &known.changes, word),
+            in_session(&Setting::Model, &model, of_project.0),
+            in_session(&Setting::Effort, &effort, of_project.1),
         ];
+        let texts = cluster.texts_of(row, &health.report, &known.changes);
+        let settings: Vec<_> = settings.into_iter().chain(texts).collect();
         let (last, m) = (&health.measurements, &health.measurements.measured);
         let mib = |mib: Option<u64>| or(mib.map(memory_value), word);
         let milli = |milli: Option<u64>| or(milli.map(cpu_value), word);
@@ -350,6 +393,9 @@ async fn diagnostics(
             "disk_free": mib(m.disk_free_mib),
             "settings": settings,
         });
+        if let Some(script) = &health.report.script {
+            answer["startup_script"] = json!(ScriptRun::from(script));
+        }
         if let Some(over) = row.and_then(|row| row.over) {
             answer["over"] = over.as_str().into();
         }
@@ -486,28 +532,50 @@ fn no_word(coordination: &CoordinationService) -> &'static str {
     }
 }
 
-/// What the next workers of `project` get, whose newest changes are `last`, and what the cluster says
-/// of it.
+/// What the next workers of `project` get, whose newest changes are `last` and whose workers told
+/// `reports`, and what the cluster says of it.
 pub(super) async fn project_settings(
     coordination: &CoordinationService,
     project: &str,
     last: &LastChanges,
-) -> (Cluster, [SettingView; 4]) {
+    reports: &SettingReports,
+) -> (Cluster, Vec<SettingView>) {
     let word = no_word(coordination);
     let cluster = match coordination.worker_service() {
         Some(pods) => Cluster::read(pods, coordination, project).await,
         None => Cluster::NOTHING,
     };
-    let named = |which| match (&cluster.values, word) {
+    let named = |which: &Setting| match (&cluster.values, word) {
         (None, UNKNOWN) => untold(which, UNKNOWN),
         _ => name(which, cluster.project(last, which)),
     };
-    let settings = [
-        cluster.size(Setting::Memory, None, last, word),
-        cluster.size(Setting::Cpu, None, last, word),
-        named(Setting::Model),
-        named(Setting::Effort),
+    let mut settings = vec![
+        cluster.size(&Setting::Memory, None, last, word),
+        cluster.size(&Setting::Cpu, None, last, word),
+        named(&Setting::Model),
+        named(&Setting::Effort),
     ];
+    match (&cluster.values, word) {
+        (Some(_), _) => settings.extend(texts(cluster.spec(), last)),
+        (None, word) => settings.push(untold(&Setting::StartupScript, word)),
+    }
+    for view in &mut settings {
+        let of = Setting::parse(&view.setting);
+        // One about a value of before is over, whoever changed it.
+        let is_its = |report: &&SettingReport| {
+            of.as_ref()
+                .and_then(|of| value_hash(of, cluster.spec()))
+                .as_ref()
+                == Some(&report.value_hash)
+        };
+        let Some(report) = reports.get(&view.setting).filter(is_its) else {
+            continue;
+        };
+        view.script = report.script.as_ref().map(Into::into);
+        if let Some(because) = report.because {
+            view.is_out(because, project);
+        }
+    }
     (cluster, settings)
 }
 
@@ -518,7 +586,7 @@ async fn settings(
     named: String,
     before: Option<String>,
 ) -> Result<Value, CoordinatorCallError> {
-    let (project, open, coordinator, last, evidence, page) =
+    let (project, open, coordinator, (last, reports), evidence, page) =
         blocking(coordination, move |coordination| {
             let row = row_of(&rows, &named);
             let key = row.map_or_else(
@@ -535,6 +603,7 @@ async fn settings(
             let record = authorize(stores, &caller, "list_worker_settings", &key)?;
             let store = &coordination.worker_evidence;
             let last = store.last_changes(&key.identity).map_err(internal)?;
+            let reports = store.reports(&key.identity).map_err(internal)?;
             let evidence = store.of_project(&key.identity, coordination.now());
             let evidence = evidence.map_err(internal)?;
             let id = record.id.as_str().to_owned();
@@ -542,10 +611,11 @@ async fn settings(
             let open = super::worker_proposals::listed(&proposals.map_err(internal)?, &id);
             let page =
                 super::worker_settings::page(coordination, &key.identity, before.as_deref())?;
-            Ok((key, open, id, last, evidence, page))
+            Ok((key, open, id, (last, reports), evidence, page))
         })
         .await?;
-    let (cluster, settings) = project_settings(coordination, &project.identity, &last).await;
+    let (cluster, settings) =
+        project_settings(coordination, &project.identity, &last, &reports).await;
     let word = no_word(coordination);
     let limits = cluster.template.as_ref().map(|template| {
         let limits = template.limits();
@@ -555,19 +625,34 @@ async fn settings(
     let shown: Vec<Value> = shown
         .map(|record| of_record(record, &coordinator))
         .collect();
+    let mut changes = super::worker_settings::listed(page.0, &cluster);
+    for change in &mut changes {
+        for value in [&mut change.old_value, &mut change.new_value] {
+            *value = text_named(&change.setting, value.take());
+        }
+    }
     let mut answer = json!({
         "project": project.name,
         "settings": settings,
         "limits": or(limits, word),
         "evidence": shown,
         "proposals": open,
-        "changes": super::worker_settings::listed(page.0, &cluster),
+        "changes": changes,
         "more_changes": page.1,
     });
     if evidence.len() > EVIDENCE {
         answer["older_evidence"] = (evidence.len() - EVIDENCE).into();
     }
     Ok(answer)
+}
+
+/// `value` of `setting` in a list for a coordinator: a long text by its size, since a page of them would
+/// be megabytes; the one in force is whole in the settings.
+pub(super) fn text_named(setting: &str, value: Option<String>) -> Option<String> {
+    match Setting::parse(setting).filter(Setting::is_long) {
+        Some(setting) => value.map(|value| setting.in_words(Some(&value))),
+        None => value,
+    }
 }
 
 /// `record` for `coordinator`: that of another one's worker says only what FR-040 lists.

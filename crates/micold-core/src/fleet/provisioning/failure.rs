@@ -111,6 +111,9 @@ pub enum FailureCause {
     ImagePull,
     /// The volume could not be made or bound within the bound.
     StorageFailed,
+    /// The volume is gone or holds no certificate of a daemon that enrolled: an id enrolls once, so
+    /// it can never link again (#3074).
+    VolumeReplaced,
     /// The cluster had no room for the pod within the bound (#2915): no failed attempt.
     NoRoom(Room),
 }
@@ -178,6 +181,9 @@ impl FailureCause {
             }
             FailureCause::ImagePull => "the daemon image could not be pulled".into(),
             FailureCause::StorageFailed => "the daemon volume could not be made or bound".into(),
+            FailureCause::VolumeReplaced => {
+                "the daemon's volume was replaced and it cannot enrol again".into()
+            }
             FailureCause::NoRoom(Room::Place) => "the template's instance limit is reached".into(),
             FailureCause::NoRoom(Room::Node) => "no node has room for the pod".into(),
             FailureCause::NoRoom(Room::Quota) => "the namespace's quota is used up".into(),
@@ -195,6 +201,7 @@ impl FailureCause {
                 | FailureCause::ListenerNotRunning
                 | FailureCause::TimedOut { .. }
                 | FailureCause::LinkTimeout
+                | FailureCause::VolumeReplaced
                 | FailureCause::LinkRefused(_)
         )
     }
@@ -315,6 +322,7 @@ mod tests {
             (FailureCause::Unsupported, "not supported"),
             (FailureCause::Internal, "unexpectedly"),
             (FailureCause::ListenerNotRunning, "listener is not running"),
+            (FailureCause::VolumeReplaced, "cannot enrol again"),
         ];
         for (cause, needle) in cases {
             let text = cause.text();

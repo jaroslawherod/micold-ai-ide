@@ -1,6 +1,6 @@
 // Terminal extras (#2061 M5g2, T154): a URL in terminal output opens in a new tab without an opener,
 // and two terminal sessions show side by side, the open one active; clicking into the other opens it.
-// 2174 T026 (US8 scenarios 4-5): a placeholder until the first output, and Paste in the header row.
+// 2174 T026 (US8 scenarios 4-5): a placeholder until the first output, and Paste in the bar's menu.
 import { expect, test, type Page } from "@playwright/test";
 import { pushChange, signIn } from "./helpers";
 
@@ -55,6 +55,8 @@ test("two terminal sessions side by side: the open one active, a click into the 
   await signIn(page);
   await openTerminal(page);
   const first = (await title(page).textContent()) ?? "";
+  // Side by side and Paste are in the bar's menu (3069 FR-008).
+  await page.getByTestId("session-menu").click();
   await page.getByTestId("terminal-split-open").click();
   await page.getByTestId("terminal-split-choice").first().click();
   const panes = page.locator('[data-testid="terminal-pane"]:visible');
@@ -75,8 +77,10 @@ test("two terminal sessions side by side: the open one active, a click into the 
   // The pane clicked into, still shown beside, no longer takes the keys (review A F1).
   expect(await page.evaluate(() => !!document.activeElement?.closest(".xterm"))).toBe(false);
 
+  await page.getByTestId("session-menu").click();
   await page.getByTestId("terminal-split-close").click();
   await expect(panes).toHaveCount(1);
+  await page.getByTestId("session-menu").click();
   await expect(page.getByTestId("terminal-split-open")).toBeVisible();
 });
 
@@ -92,7 +96,8 @@ test("a new terminal shows a placeholder until its first output, and Paste in th
   await expect(page.locator(".xterm:visible .xterm-rows")).toContainText("echo hi");
   await expect(placeholder).toHaveCount(0);
 
-  await expect(page.getByTestId("session-header").getByRole("button", { name: "Paste", exact: true })).toBeVisible();
+  await page.getByTestId("session-menu").click();
+  await expect(page.getByTestId("terminal-paste")).toHaveText(/Paste/);
 });
 
 // #2198 M2: a terminal survives switching sessions (FR-005), no terminal text draws above a dialog

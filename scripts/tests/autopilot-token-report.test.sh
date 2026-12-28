@@ -73,21 +73,11 @@ ok "a broken ledger does not fail the report" "$rc" "0"
 ok "both ledger places are read" "$(sed -n 's/^runs: \([0-9]*\).*/\1/p' "$tmp/tree.md")" "2"
 ok "the skipped ledger is named" "$(grep -c "^warning: skipped $TREE/102-broken/autopilot.yml: " "$tmp/tree.err")" "1"
 
-# --done reads the bot ledger: the Tokens line of a done event, in the event's week
-B="$ROOT/scripts/autopilot/bot-ledger.sh"
-printf 'bot: b\nprojects: [default]\ncap: 3\npriority: p\nlast_tick: "t"\nunits:\n  - {unit: u2484, project: default, issue: 2484, goal: g, depth: 1, flow: chore, model: sonnet, state: done, queue: 0, done_received: true, worktree_deleted: false, resets: []}\n' >"$tmp/bot.yml"
-"$B" event "$tmp/bot.yml" done u2484 --at 2026-12-16T10:00:00Z --done "$ROOT/scripts/tests/fixtures/schema/done-valid.yml"
-ok "the bot records both lines" "$("$ROOT/scripts/autopilot/schema.sh" json "$tmp/bot.yml" | jq -r '.events[0] | "\(.tokens)|\(.wall)"')" "Tokens: #2484 flow=chore input=1 cache_read=2 cache_write=3 output=4 cost_eq=5|Wall: #2484 flow=chore wall_s=60 work=60"
-"$R" --done "$tmp/bot.yml" "$TREE" >"$tmp/bot.md" 2>/dev/null
-ok "token-report --done reads the bot ledger" "$(grep -c '^| #2484 | 1 | 2 | 3 | 4 | 5 |' "$tmp/bot.md")" "1"
-ok "its week is the event's" "$(grep -c '^| 2026-W51 | 12 | 122 | 11 | 10 | 62 |' "$tmp/bot.md")" "1"
-# a plan unit's message is a plan-done: it is validated as one, and its lines are kept too
-PD="$ROOT/scripts/autopilot/schema.sh"
-{ "$PD" new plan-done; printf 'tokens: "Tokens: #2286 flow=plan input=1"\nwall: "Wall: #2286 flow=plan wall_s=60"\n'; } >"$tmp/pd.yml"
-"$B" event "$tmp/bot.yml" done u2484 --done "$tmp/pd.yml"
-ok "a plan-done message is recorded with both lines" "$("$PD" json "$tmp/bot.yml" | jq -r '.events[1] | "\(.tokens)|\(.wall)"')" "Tokens: #2286 flow=plan input=1|Wall: #2286 flow=plan wall_s=60"
-sed -i '/^mode:/d' "$tmp/pd.yml"
-ok "an invalid plan-done message is refused" "$("$B" event "$tmp/bot.yml" done u2484 --done "$tmp/pd.yml" 2>&1)" "refused: --done: invalid mode: missing"
-echo "msg: DONE" >"$tmp/bad.yml"
-ok "an invalid done message is refused" "$("$B" event "$tmp/bot.yml" done u2484 --done "$tmp/bad.yml" 2>&1 | cut -d: -f1-2)" "refused: --done"
+# --done reads the Tokens line of a run whose ledger is gone (an issue comment)
+S="$ROOT/scripts/autopilot/schema.sh"
+echo "Tokens: #2484 flow=chore input=1 cache_read=2 cache_write=3 output=4 cost_eq=5" >"$tmp/comment.txt"
+"$R" --done "$tmp/comment.txt" "$TREE" >"$tmp/msg.md" 2>/dev/null
+ok "token-report --done reads a Tokens line beside the ledgers" "$(grep -c '^| #2484 | 1 | 2 | 3 | 4 | 5 |' "$tmp/msg.md")" "1"
+{ "$S" new plan-done; printf 'tokens: "Tokens: #2286 flow=plan input=1"\nwall: "Wall: #2286 flow=plan wall_s=60"\n'; } >"$tmp/pd.yml"
+ok "a plan-done message may carry both lines" "$("$S" validate plan-done "$tmp/pd.yml")" "valid plan-done"
 exit $fail

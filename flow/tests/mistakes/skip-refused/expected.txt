@@ -1,0 +1,7 @@
+.micold/flow/flow.toml:5: write-plan cannot be skipped
+.micold/flow/flow.toml:7: build cannot be skipped
+.micold/flow/flow.toml:9: open-pr cannot be skipped
+.micold/flow/flow.toml:11: on-red cannot be skipped
+.micold/flow/flow.toml:13: on-changes cannot be skipped
+.micold/flow/flow.toml:15: on-conflict cannot be skipped
+.micold/flow/flow.toml:17: hand-off cannot be skipped

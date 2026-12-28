@@ -45,6 +45,25 @@ else
   fail "provisioner.enabled renders ($(cat "$work/on.err"))"
 fi
 
+# #3074: the pod backend makes the user's daemon from the image the default template gets.
+image_of() { grep -A1 'name: MICOLD_PROVISION_POD_IMAGE$' "$1" | grep -o 'value: .*'; }
+if render podown "${PG[@]}" "${LISTENERS[@]}" --set provisioner.enabled=true --set provisioner.backend=pod; then
+  [ "$(image_of "$work/podown.yaml")" = 'value: "micold-daemon:ci"' ] && ok "backend pod: the template's image reaches the orchestrator" || fail "backend pod: the template's image reaches the orchestrator (got $(image_of "$work/podown.yaml"))"
+else
+  fail "backend pod renders ($(cat "$work/podown.err"))"
+fi
+if render poddef "${PG[@]}" "${LISTENERS[@]}" --set provisioner.enabled=true --set provisioner.backend=pod \
+  --set daemonTemplates.default.image= --set daemons.image=registry.example/daemon:3; then
+  [ "$(image_of "$work/poddef.yaml")" = 'value: "registry.example/daemon:3"' ] && ok "backend pod: without one it is the release's daemon image" || fail "backend pod: without one it is the release's daemon image (got $(image_of "$work/poddef.yaml"))"
+else
+  fail "backend pod without a template image renders ($(cat "$work/poddef.err"))"
+fi
+if render crdown "${PG[@]}" "${LISTENERS[@]}" --set provisioner.enabled=true --set provisioner.backend=crd; then
+  refute "backend crd: no pod image" "$work/crdown.yaml" 'MICOLD_PROVISION_POD_IMAGE'
+else
+  fail "backend crd renders ($(cat "$work/crdown.err"))"
+fi
+
 if render own "${PG[@]}" "${LISTENERS[@]}" --set provisioner.enabled=true; then
   check "an empty namespace is the release namespace" "$work/own.yaml" '^  namespace: micold$'
   check "an empty advertise URL derives the link Service URL" "$work/own.yaml" 'value: "https://micold-orchestrator-link\.micold\.svc:[0-9]+"'

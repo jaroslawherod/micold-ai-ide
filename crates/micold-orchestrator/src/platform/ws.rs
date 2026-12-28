@@ -75,6 +75,8 @@ pub const IDLE: Duration = Duration::from_secs(40);
 pub const MALFORMED_LIMIT: u32 = 5;
 /// How long a connection may take to finish its upgrade before it is dropped.
 pub const HANDSHAKE: Duration = Duration::from_secs(10);
+/// How often the orchestrator looks after the daemons (#3074).
+const UPKEEP: Duration = Duration::from_secs(5);
 /// How long a socket may take to send its first frame (FR-002).
 pub const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Sockets served at once, upgrading or open; a connection beyond them is dropped at accept.
@@ -126,6 +128,8 @@ pub struct ApiOptions {
     pub facts: Option<crate::fleet::facts::FactsProbe>,
     /// How often a starting coordinator's dedicated pod is looked at (#2460 M2); tests shorten it.
     pub pod_poll: Duration,
+    /// How often the orchestrator looks after the daemons by itself (#3074); tests shorten it.
+    pub upkeep_poll: Duration,
     /// The review, tracker and workspace operations; the orchestrator sets them when it starts.
     /// Without them their requests are refused `unsupported`.
     pub operations: Option<runtime::Operations>,
@@ -151,6 +155,7 @@ impl Default for ApiOptions {
             shutdown: super::shutdown::Shutdown::default(),
             facts: None,
             pod_poll: crate::coordination::coordinator_hooks::POLL,
+            upkeep_poll: UPKEEP,
             operations: None,
         }
     }

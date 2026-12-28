@@ -36,6 +36,9 @@ orchestrator:
     # are the `coordinator` shard's.
     - name: MICOLD_E2E_SHARED_COORDINATORS
       value: "1"
+    # #3074: as in deploy/environments/e2e/auth.yaml, whose list this one replaces.
+    - name: MICOLD_E2E_NO_USER_DAEMON
+      value: "1"
 listener:
   replicas: 1
 # The template's env is daemons.env (the template sets none of its own).

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use super::settings::{AllowedSecret, KubernetesSettings};
+use crate::fleet::worker_file::{WorkerFile, WORKER_FILE};
 
 /// The label every object carries, so the orchestrator finds what it created.
 pub const MANAGED_BY_LABEL: &str = "app.kubernetes.io/managed-by";
@@ -116,8 +117,8 @@ pub struct PodInputs<'a> {
     pub helper_image: &'a str,
     /// The enrollment to perform on first start; none when the volume already holds one.
     pub enrollment: Option<EnrollInputs<'a>>,
-    /// Whether it is a worker's pod (#2996): it gets a `worker.toml` beside `daemon.toml`.
-    pub worker: bool,
+    /// What a worker's pod is made with (#2996): it gets this as `worker.toml` beside `daemon.toml`.
+    pub worker: Option<&'a WorkerFile>,
 }
 
 /// The objects of one start.
@@ -361,8 +362,8 @@ fn secret_object(name: &str, inputs: &PodInputs<'_>, data: Value) -> Value {
 /// `daemon.toml` refuses a key it does not know (#2996).
 fn config_files(inputs: &PodInputs<'_>) -> Value {
     let mut files = json!({"daemon.toml": config_toml(inputs)});
-    if inputs.worker {
-        files["worker.toml"] = json!("hold_resume = true\n");
+    if let Some(worker) = inputs.worker {
+        files[WORKER_FILE] = json!(worker.to_text());
     }
     files
 }
@@ -437,10 +438,14 @@ mod tests {
     }
 
     fn manifest(settings: &KubernetesSettings, enrolled: bool) -> PodManifest {
-        manifest_of(settings, enrolled, false)
+        manifest_of(settings, enrolled, None)
     }
 
-    fn manifest_of(settings: &KubernetesSettings, enrolled: bool, worker: bool) -> PodManifest {
+    fn manifest_of(
+        settings: &KubernetesSettings,
+        enrolled: bool,
+        worker: Option<&WorkerFile>,
+    ) -> PodManifest {
         build(&PodInputs {
             daemon_id: "d-42",
             daemon_name: "build box",
@@ -637,9 +642,14 @@ mod tests {
     fn a_workers_config_secret_has_a_second_file_and_the_same_first_one() {
         let files =
             |worker| manifest_of(&settings(), true, worker).config_secret["stringData"].clone();
-        let (plain, worker) = (files(false), files(true));
+        let file = WorkerFile {
+            startup_script: Some("true\n".into()),
+            ..WorkerFile::of(None)
+        };
+        let (plain, worker) = (files(None), files(Some(&file)));
         assert!(plain.get("worker.toml").is_none(), "{plain}");
-        assert_eq!(worker["worker.toml"], "hold_resume = true\n");
+        let written = worker["worker.toml"].as_str().unwrap();
+        assert_eq!(WorkerFile::parse(written), Ok(file));
         assert_eq!(worker["daemon.toml"], plain["daemon.toml"]);
         let text = worker["daemon.toml"].as_str().unwrap();
         crate::platform::daemon_config::parse(text, "daemon.toml").expect("no unknown key");

@@ -111,7 +111,7 @@ describe("a viewer's shell", () => {
     for (const id of ["new-session-fab", "add-project-action"]) expect(screen.queryByTestId(id)).toBeNull();
     expect(mockShortcuts.handlers.newSession).toBeUndefined();
     // What stays: the shell and its other shortcuts.
-    expect(mockShortcuts.handlers.switcher).toBeDefined();
+    expect(mockShortcuts.handlers.sheet).toBeDefined();
   });
 
   it.each(CHANGERS)("keeps the New session FAB and Alt+N for %s", async (role) => {
@@ -134,7 +134,7 @@ describe("a viewer's other New session entry points", () => {
   it.each(READERS)("the Settings route registers no Alt+N and mounts no dialog for %s", async (role) => {
     await mount(<Settings />, mockAs(role));
     expect(mockShortcuts.handlers.newSession).toBeUndefined();
-    expect(mockShortcuts.handlers.switcher).toBeDefined();
+    expect(mockShortcuts.handlers.sheet).toBeDefined();
   });
 
   it.each(CHANGERS)("the Settings route keeps Alt+N for %s", async (role) => {
@@ -278,7 +278,7 @@ describe("a viewer's Settings page", () => {
     await mount(page, mockAs(role));
     expect(screen.getByTestId("read-only-notice")).toBeTruthy();
     expect(screen.getByTestId("settings-back")).toBeTruthy();
-    for (const id of ["account", "appearance", "projects", "daemons", "integrations", "tokens"]) expect(screen.queryByTestId(`settings-body-${id}`)).toBeNull();
+    for (const id of ["account", "appearance", "projects", "integrations", "tokens"]) expect(screen.queryByTestId(`settings-body-${id}`)).toBeNull();
     expect(screen.queryByTestId("settings-index")).toBeNull();
   });
 
@@ -296,7 +296,7 @@ describe("a viewer's Settings page", () => {
   it.each(CHANGERS)("shows the sections, not the notice, for %s", async (role) => {
     await mount(page, mockAs(role));
     expect(screen.queryByTestId("read-only-notice")).toBeNull();
-    expect(screen.getByTestId("settings-body-daemons")).toBeTruthy();
+    expect(screen.getByTestId("settings-body-integrations")).toBeTruthy();
     expect(screen.getByTestId("settings-index")).toBeTruthy();
   });
 
@@ -306,6 +306,6 @@ describe("a viewer's Settings page", () => {
     expect(screen.getByTestId("read-only-notice")).toBeTruthy();
     await act(async () => mock.control.setRole("owner"));
     expect(screen.queryByTestId("read-only-notice")).toBeNull();
-    expect(screen.getByTestId("settings-body-daemons")).toBeTruthy();
+    expect(screen.getByTestId("settings-body-integrations")).toBeTruthy();
   });
 });

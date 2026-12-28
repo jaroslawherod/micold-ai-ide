@@ -544,8 +544,8 @@ The orchestrator and the daemon talk over a versioned contract. When the two run
 agree on it, the orchestrator refuses the link, naming both versions, rather than misbehave subtly. The
 daemon keeps its sessions running and dials again every 15 seconds.
 
-- A daemon the orchestrator made is shown as **Version mismatch** in **Settings > Daemons**, with
-  **Replace** to rebuild it on the orchestrator's image
+- A daemon the orchestrator made is `version_mismatch` in `list_provisioned_daemons`, and `replace_provisioned_daemon` rebuilds
+  it on the orchestrator's image
   ([Version mismatch and Replace](user-guide/provisioned-daemons.md#version-mismatch-and-replace)).
 - An upgrade of the chart does not move daemons whose image your values name, and the default backend
   (`crd`) needs one named: set `daemons.image`, or `daemonTemplates.<name>.image`, to the new version in the

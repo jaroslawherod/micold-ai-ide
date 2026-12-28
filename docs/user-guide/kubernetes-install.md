@@ -86,16 +86,23 @@ enrollment reply carries no link address.
 
 ### Daemons in pods of their own
 
-The chart runs no fixed daemons. Each daemon is a pod the orchestrator provisions when you add it
+The chart runs no fixed daemons. Each daemon is a pod the orchestrator provisions
 (see [Daemon templates](daemon-templates.md) and [Kubernetes daemons](kubernetes-daemons.md)): it
-has its own volume and dials `<release>-orchestrator-link` over mTLS. Provisioning needs
+has its own volume and dials `<release>-orchestrator-link` over mTLS. The first one, on which the users work,
+[is made by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself) when the orchestrator starts. Provisioning needs
 `link.enabled`, `orchestrator.enroll.enabled`, `state.mode: postgres`, `daemons.image` (a shell and
 git) or an `image` on every template, and, with the default `crd` backend, the CA Secret. The values `daemons.mode`, `count`, `storage`, `enroll`, `demo`, `resources`,
 `seedImage`, `startGateMode`, `startGateMaxLoad` and `envByIndex` are gone; an upgrade that still
 sets one fails the values check.
 
+With `provisioner.backend: pod` there is no template to take the image from, so the chart gives the orchestrator the image of the
+template named by `provisioner.crd.template`, else `daemons.image`, as `MICOLD_PROVISION_POD_IMAGE`. Without an image the daemon that is
+made by itself fails to start, and its cause names that setting.
+
 ### Room for coordinators and workers
 
+With the default `crd` backend the users' own daemon takes one place of the template, and the room of a coordinator's pod: count it
+once beside the tables below. With `provisioner.backend: pod` it takes 2 CPU and 4 GiB of memory.
 A coordinator has one pod, and each of its workers one more
 ([A pod for each worker](coordinators.md#a-pod-for-each-worker)). The chart's template gives them these limits, which are
 also what they request (a coordinator may use more CPU than that while its node has it free):
@@ -110,7 +117,7 @@ also what they request (a coordinator may use more CPU than that while its node 
 | 1 | 5 | 8 GiB |
 | 3 | 13 | 20 GiB |
 | 6 | 25 | 38 GiB |
-| 9 (the default 10 places) | 37 | 56 GiB |
+| 8 (the default 10 places, one with the users' daemon) | 33 | 50 GiB |
 
 The room must be there per node: a worker needs one node with 4 CPU and 6 GiB free. When there is less, starts wait and
 the board says so; nothing fails. For a smaller cluster lower `daemonTemplates.default.roles.worker`, or
@@ -131,6 +138,13 @@ A user can confirm a value above the largest one, after a warning; when you lowe
 changed limit restarts no pod. Count the larger size in the table above, and in the `ResourceQuota`. A worker whose
 larger pod finds no room waits for it and is shown as such; its files stay on its volume.
 
+**What else a project can have.** A user can also confirm a start-up script, variables and
+[additions to the harness](coordinators.md#additions-to-the-harness) for the workers of a project. They need nothing in `values.yaml`.
+They are in the project's `WorkerSettings` object beside its sizes, and each worker's pod gets them in its configuration Secret. The
+script runs with the rights and the network of the worker's pod: what it fetches must be reachable from there
+([Limit coordinator and worker pods](#limit-coordinator-and-worker-pods)), and it has the pod's memory and volume. Its time, up to 10 minutes,
+comes before the session; the worker is online meanwhile. No credential can be in them: give those to the template.
+
 **While the listener is down** a worker's new pod is not scheduled: it stays `Pending` at its gate, since nobody can say
 that it has the project's values. Workers that run go on. The pods start by themselves when a listener is back;
 `listener.replicas: 2` keeps one there during a node's restart.
@@ -145,8 +159,8 @@ chart, in the orchestrator's cluster. Each replica enrolls once with a one-time 
 certificate on its own volume, dials the link Service over mTLS, and never mounts `ca.key`.
 
 1. Turn on `link.enabled` and `orchestrator.enroll.enabled`.
-2. Make one enrollment token per replica in Settings > Daemons and store them in a Secret, key
-   `token-<ordinal>`:
+2. Make one enrollment token per replica with the request `create_enrollment_token`
+   ([one complete example](enrolling-daemons.md#one-complete-example)) and store them in a Secret, key `token-<ordinal>`:
    `kubectl -n <namespace> create secret generic micold-daemon-tokens --from-file=token-0=./token-0 --from-file=token-1=./token-1`.
 3. Set `daemonExample.caSha256` in the example's ConfigMap to the SHA-256 of the orchestrator CA
    certificate. It is a fingerprint, not a secret. Compute it from the CA certificate you gave
@@ -157,7 +171,9 @@ certificate on its own volume, dials the link Service over mTLS, and never mount
 
 A release name other than `micold` changes the two Service names in the example
 (`<release>-orchestrator-enroll`, `<release>-orchestrator-link`). A pod that restarts keeps its
-certificate and does not enroll again, because its token is spent.
+certificate and does not enroll again, because its token is spent. One that was away longer than its certificate lasts
+(24 hours by default) is enrolled again with a new token, and is then a new daemon
+([Renewal](enrolling-daemons.md#renewal-and-identity-on-the-link)).
 
 ### Link certificate renewal restarts the pod
 
@@ -258,7 +274,7 @@ metadata address. The setting is off until you choose it, and while it is off an
 provisioner is on), the notes after an install or upgrade warn. It does
 not need `networkPolicy.enabled`, and turning it on or off, or changing its exceptions, restarts no pod.
 
-It covers every daemon pod the orchestrator makes: coordinators, workers and daemons you add in the web client. All follow
+It covers every daemon pod the orchestrator makes: coordinators, workers, the daemon made by itself and those an owner adds. All follow
 the same rules:
 
 | A daemon pod may connect to | On |
