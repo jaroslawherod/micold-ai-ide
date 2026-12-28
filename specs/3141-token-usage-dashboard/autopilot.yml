@@ -1,0 +1,81 @@
+flow: feature
+issue: 3141
+slug: token-usage-dashboard
+input: "Issue #3141: Token usage dashboard: Micold vs project harness, per task phase, tool outputs, suggested changes. jaro 2026-12-28: \"I would like to have analyze how much tokens is consumed by project harness and how much is injected by micold; how much tokens was consumed per task by plan, implementation, CI and CI fixes; how much tokens is used to parse tool outputs. Suggest more to perform more detailed tuning and suggested changes\", then \"start work on it\"."
+labels:
+  - enhancement
+  - "flow:feature"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-duu3a2
+started: 2026-12-28
+phase: spec
+next_step: "Review round 1 of spec.md with /tmp/s/spec-review-prompt.txt (opus); then act on it, and clarify."
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 3141
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Which figure is tokens, when nearly all of a long session are cache reads?"
+    answer: "The sum of the four reported kinds, shown apart, with a price-weighted figure beside it; suggestions are ordered by the weighted one"
+    by: agent-resolved
+    evidence: "scripts/autopilot/autopilot-tokens.py cost_eq"
+  - id: D2
+    phase: spec
+    question: "Which parts does a task have beyond the five of the issue?"
+    answer: "Conflict fixes, Review and ship, Other; without them the parts do not add up"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board.rs MoveCause: Conflict, Behind; flow/steps/hand-off runs after the merge"
+  - id: D3
+    phase: spec
+    question: "Whose is text that the project wrote and Micold delivers, and whose is the user's own Claude Code configuration?"
+    answer: "The project's; the latter counts as Claude Code with its own line"
+    by: agent-resolved
+    evidence: "docs/user-guide/coordinators.md Additions to the harness; issue scope"
+  - id: D4
+    phase: spec
+    question: "Can the cost of parsing tool outputs be measured?"
+    answer: "Only as size added plus carrying cost; reasoning about an output is not reported apart, and the page says so"
+    by: agent-resolved
+    evidence: "issue scope; context-scope docs/format-claude-code.md usage keys"
+  - id: D5
+    phase: spec
+    question: "How long is the history kept, and how large may it get?"
+    answer: "No limit in time, at most 1 MB per session with exact totals; kept when project, coordinator or daemon goes"
+    by: agent-resolved
+    evidence: "jaro's rule: orchestrator state must never be lost"
+  - id: D6
+    phase: spec
+    question: "How many suggestion rules, and which bounds?"
+    answer: "Six, each with a token figure, bounds from context-scope where it has them, and nothing under 1% of the view's total"
+    by: agent-resolved
+    evidence: "context-scope thresholds.md (8000, 3, 4000) and its evaluation: 36% of findings useful"
+  - id: D7
+    phase: spec
+    question: "What is before and after?"
+    answer: "The user marks a suggestion done with a date; medians of ended tasks started before and after, at least 3 a side"
+    by: agent-resolved
+    evidence: "issue scope: nothing is applied automatically, so only the user knows the date"
+  - id: D8
+    phase: spec
+    question: "What is the page called?"
+    answer: "Token use; Tokens is the settings page of access tokens"
+    by: agent-resolved
+    evidence: "docs/user-guide/web-client.md Tokens"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
