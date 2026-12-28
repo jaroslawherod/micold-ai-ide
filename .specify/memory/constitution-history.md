@@ -6,6 +6,19 @@ every run read only the principles. Newest report first; prepend the next one he
 ```text
 SYNC IMPACT REPORT
 ==================
+Version change: 4.4.0 -> 4.5.0
+Bump rationale: MINOR -- Principle IX's list of the top level gains the flow framework in `flow/` (#3060).
+  It materially expands what the principle permits there, a narrow and named expansion like those of
+  1.5.0, 1.7.0 and 4.3.0, and is no wording change. The framework serves projects that never use
+  Micold and has its own language and layout: `packaging/` holds build files of images, `packages/`
+  is the pnpm workspace, `scripts/` holds this repository's own tools. No principle is removed or
+  redefined. Approved by the owner, 2026-12-27.
+Templates requiring updates: none.
+```
+
+```text
+SYNC IMPACT REPORT
+==================
 Version change: 4.3.0 -> 4.4.0
 Bump rationale: MINOR -- Principle IX gains five design rules for operations (#3000, the pilot of
   the architecture review): entry points only translate, a use case names only the interfaces it

@@ -479,3 +479,16 @@ fn default_models_frames_print_back_as_written() {
     let parsed: Snapshot = serde_json::from_value(snapshot.clone()).expect("a snapshot");
     prints_back(snapshot, serde_json::to_value(parsed).unwrap());
 }
+
+/// #3074 T005: an older client reads a row as before, and one without `lost` is not lost.
+#[test]
+fn a_provisioned_row_leaves_lost_out_when_it_is_not() {
+    use micold_core::platform::client_api::messages::ProvisionedSummary;
+    let sent = json!({
+        "id": "prov-a", "name": "a", "kind": "kubernetes", "desired": "running", "state": "running",
+    });
+    let mut row: ProvisionedSummary = serde_json::from_value(sent.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&row).unwrap(), sent);
+    row.lost = true;
+    assert_eq!(serde_json::to_value(&row).unwrap()["lost"], true);
+}

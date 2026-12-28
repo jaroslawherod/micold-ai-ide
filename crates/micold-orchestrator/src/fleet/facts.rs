@@ -20,7 +20,7 @@ use micold_core::platform::protocol::routing::WireDaemonId;
 use crate::platform::runtime::Shared;
 
 /// One daemon's last report.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct StoredFacts {
     pub facts: DaemonFacts,
     /// When the orchestrator received it, on its injected clock.
@@ -84,7 +84,7 @@ impl FactsBook {
     /// What `daemon` reported last; also of one that is away, until it links again.
     #[must_use]
     pub fn of(&self, daemon: &str) -> Option<StoredFacts> {
-        self.held_map().get(daemon).copied()
+        self.held_map().get(daemon).cloned()
     }
 
     /// The ids that hold a report.
@@ -113,7 +113,7 @@ impl FactsBook {
                     && age.is_some_and(|age| age <= FACTS_STALE);
                 FactsView {
                     daemon: record.id,
-                    facts: stored.map(|s| s.facts),
+                    facts: stored.map(|s| s.facts.clone()),
                     age,
                     health: record.health,
                     placeable,
@@ -182,6 +182,7 @@ mod tests {
             cores: 4,
             git_author: false,
             measured: Default::default(),
+            worker: Default::default(),
         }
     }
 

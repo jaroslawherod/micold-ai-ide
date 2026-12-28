@@ -22,19 +22,20 @@ installs the last four at the versions the project uses). It creates a kind clus
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
-orchestrator**, then open **Settings > Daemons** and choose **Add provisioned daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
-to the orchestrator. The stack runs no fixed daemons (#2838).
+orchestrator** and add a project. The daemon it is on [is made by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself): it starts in
+a pod of its own and is online once it has linked to the orchestrator. The stack runs no fixed daemons (#2838).
 
 Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
-`deploy/environments/local/micold.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
+`deploy/environments/local/micold.yaml`) a coordinator's pod and that of the daemon made by itself have 500m CPU and 8Gi of memory each, and a worker's 1 CPU and
 2Gi, requests equal to limits. A daemon whose sessions (a large build, say) pass the memory limit is stopped by the
 cluster and restarted, taking its running sessions with it: raise the limit for such work
 ([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.
 
-The template has 8 places, so one coordinator and 7 workers run at once. Their pods request 7.5 CPUs and 22 GiB of
-memory, so allow about 9 CPUs and 24 GiB for the container runtime with the rest of the cluster. With less, the stack
+The template has 8 places, so beside the daemon made by itself one coordinator and 6 workers run at once. Their pods request 7 CPUs and 28 GiB of
+memory, so allow about 9 CPUs and 30 GiB for the container runtime with the rest of the cluster. With less, the stack
 still works: a pod that does not fit waits, and its task goes back to **Todo**. A second coordinator takes a place and
-8 GiB.
+8 GiB. When you work with coordinators only, [stop the daemon made by itself](provisioned-daemons.md#stopping-one): it stays
+stopped and gives its memory back.
 
 The command returns once the stack is up, and the stack keeps running in the cluster. Both
 addresses are published by the cluster itself, on `127.0.0.1` only, so nothing has to stay open in
@@ -58,7 +59,7 @@ one. A kept cluster made for another directory, or before this directory existed
 a message to delete it first.
 
 - `MICOLD_LOCAL_DAEMONS` is no longer supported: the stack runs no fixed daemons, so any value is refused before the
-  cluster is touched. Coordinators and daemons you add in the web client get their own pods. Old `daemon-pvc-<i>`
+  cluster is touched. Coordinators and the daemon made by itself get their own pods. Old `daemon-pvc-<i>`
   data directories are left alone.
 - `MICOLD_LOCAL_EPHEMERAL=1` makes the command stay, and delete the cluster when you press
   `Ctrl+C` (the data directory stays).
@@ -232,17 +233,17 @@ already had keep the kind they were created with.
 - **Not signed in**: when Claude Code on the daemon is not signed in, its reply says `Not logged in`
   and the transcript adds how to sign it in (`claude auth login` on the daemon's machine), which a
   structured transcript cannot do itself, with a link to the guide's setup section (Claude Code
-  routes). **Settings → Daemons → Connections** shows each daemon's sign-in state before you start
-  a session (see [the daemon configuration file](daemon-configuration.md#seeing-whether-claude-code-is-signed-in)).
+  routes). To see it before you start a session, see
+  [the daemon configuration file](daemon-configuration.md#seeing-whether-claude-code-is-signed-in).
 - **A start that failed**: a session whose start failed shows **This session did not start:** with
   the daemon's reason (the CLI not installed, its folder gone, or what the CLI said when it exited).
 
 - **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
   Your prompts sit in a bubble at the end of the line; the agent's replies start at the other end
   beside one Micold avatar for each run of replies, with no "You" or "Assistant" caption lines
-  (screen readers still hear whose message it is). In a wide window the conversation is one
-  centered column of a readable width; in a narrow one it uses the full width, as the prompt box always does. Status
-  lines are muted. A long entry may be shortened, and the client says so.
+  (screen readers still hear whose message it is). The conversation is as wide as its pane, as the
+  prompt box is: tables, code blocks and tool cards use all of it, while paragraphs and lists keep a
+  readable width at the start side. Status lines are muted. A long entry may be shortened, and the client says so.
 - **Formatting**: the agent's replies, your own prompts and the plan on a permission card render
   markdown: headings, bold, italic, strikethrough, inline code, code blocks, quotes, nested and
   numbered lists, task lists with their checked state, and tables. A wide table or a long code line
@@ -462,7 +463,8 @@ The Overview is the page of **All sessions**, one press from the [coordinator de
 on. The top bar has the filters **All**, **Needs you**, **Errors**, **Working** and **Idle**, each with
 its count; where there is too little room they are one control that names the chosen filter. **All**
 lists the groups in that order, each with the worktree cards whose most urgent session is in it; another
-filter lists only its group. Stopped sessions count as idle, and a group with no card is left out. When
+filter lists only its group. Each card is as tall as its sessions make it, and the next one stacks under the
+shortest column. Stopped sessions count as idle, and a group with no card is left out. When
 a session changes state the card moves to its new group and the counts change, without a reload.
 Sessions of an offline daemon stay on their (dimmed) cards but are not counted; a line says how many.
 
@@ -472,7 +474,26 @@ Sessions of an offline daemon stay on their (dimmed) cards but are not counted; 
   running in parallel (working or waiting for you); pressing it opens that worktree's Runs screen.
 - **Keyboard**: **Tab** moves through each card and each of its session lines with a visible focus
   ring; **Enter** or **Space** opens what has focus.
-- With no session at all, the Overview says so and offers **New session** and **Add project**.
+- With no session at all, the Overview says so and offers **New session** and **Add project**. With no daemon online it says
+  [why](#while-no-daemon-is-online) instead.
+
+## While no daemon is online
+
+A daemon runs your projects and sessions. Where the orchestrator makes daemons, you do nothing for it: on a new install
+[one is made by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself). While none is online, the Overview, the
+coordinator desk, **Add project**, **New session** and the parts of Settings that need one say which of these holds:
+
+- **Waiting for Micold's workspace**: a daemon is being made or is starting, or one that ran is not linked right now. The page
+  becomes usable by itself when it is connected; there is no need to reload.
+- **Micold could not start its workspace**, with the reason: the start failed and is tried again by itself, with pauses of up
+  to 15 minutes. When the reason names the configuration, such as the image or the storage class, the person who runs
+  the install corrects it there.
+- **No daemon is connected**: the one there is was stopped, one that its operator runs is not linked, or this install makes
+  none by itself. The person who runs the install connects one: [a daemon you run yourself](enrolling-daemons.md), or a
+  request to [start the stopped one](provisioned-daemons.md#starting-one).
+
+A daemon that was not seen for 30 days leaves the list by itself
+([what that means](enrolling-daemons.md#daemons-that-are-gone-for-30-days)).
 
 ## A worktree's runs
 
@@ -513,10 +534,12 @@ the daemon flagged it for your attention. Two kinds of session are held to less.
 not need you. A coordinator's worker needs you only while it waits for your own answer (a permission
 prompt or a question) or its pod is kept for your decision: a finished turn reads **Idle**, not
 **Waiting for you**. A worker whose pod is unreachable is not counted; the offline note and the
-coordinator desk show it. The status bar's **Need you: N** (on the pages of **All sessions**), the Overview's **Needs
-you** group and the **Needs attention** list above the sidebar all count the same sessions, and the
-session open in your pane is never one of them. On the coordinator desk **All sessions** says how many wait. Press **Need you: N** to open the first session of
-the **Needs you** group; it does nothing when no session needs you.
+coordinator desk show it. The **Needs you** filter and group of the
+Overview and the **Needs attention** list above the sidebar all count the same sessions, and the
+session open in your pane is never one of them. On the coordinator desk **All sessions** says how many wait.
+
+The **Needs attention** list says how many sessions there are and shows the first three, so that the
+tree below stays in view; **Show N more** lists them all, and **Show fewer** shortens the list again.
 
 Flagged sessions also carry a **Needs you** flag on their sidebar row and run row, by the same rule. Choose **Allow notifications**
 (there, or at the end of "Needs you" on the coordinator desk) once to get a browser notification when a
@@ -674,16 +697,16 @@ until you open a session in another worktree or reload; closing the drawer with 
 has not listed yet is kept, and the session opens once it appears.
 
 When you choose an agent there (not **Terminal**), the **First prompt** field of the **Details** step shows the daemon's
-default prompt template (Settings, **Default first prompt**), or the project's own **Default prompt** when it has one, filled in for the new worktree: its
-issue or ticket number and title, branch, type and name, and for a GitHub issue its body as plain text (a Jira ticket has none).
-Change it as you like; **Start** sends exactly what the field holds. Leave it empty to send nothing.
-With no template on the daemon, and in a worktree that already existed, the field starts empty. The issue's title and body are filled in only while
-the branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
-first message at once, and it shows once at the top of the transcript. In a terminal the prompt is typed once the agent is ready for input; it is
-not typed when the agent would first ask whether to trust the folder, or when it is not ready within
-the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
-says why (see
-[agent tools](agent-tools.md), *The first prompt*).
+default prompt template (`default_prompt_template` in [its settings](enrolling-daemons.md#requests-to-the-client-api)), or
+the project's own **Default prompt** when it has one, filled in for the new worktree: its issue or ticket number and
+title, branch, type and name, and for a GitHub issue its body as plain text (a Jira ticket has none). Change it as you
+like; **Start** sends exactly what the field holds. Leave it empty to send nothing. With no template on the daemon, and in
+a worktree that already existed, the field starts empty. The issue's title and body are filled in only while the branch
+keeps the name made from the issue. A **Structured transcript** session gets the prompt as its first message at once, and
+it shows once at the top of the transcript. In a terminal the prompt is typed once the agent is ready for input; it is not
+typed when the agent would first ask whether to trust the folder, or when it is not ready within the daemon's first-prompt
+wait. No prompt is sent when the session fails to start. The daemon's log says why (see [agent tools](agent-tools.md),
+*The first prompt*).
 
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
 directory is gone), **locked**, or **can be pruned**.
@@ -854,7 +877,7 @@ a slightly different tone from the page, with a thin line between them. On the c
 - **New session**, a floating action button with a plus icon. It opens the New session dialog on its
   list, with the worktree selected in the tree picked if there is one. While no daemon is online it is greyed out and
   its tooltip says why.
-- **Coordinators**, which leads back to the coordinator desk.
+- **Coordinators**, which leads back to the coordinator desk and counts what waits for you on the coordinators.
 - **Overview**, which shows the Overview; it is highlighted while the Overview is shown.
 - A **filter** box: type part of a project's name, a worktree's name or branch, or a session's name, and
   the tree shows only the rows that match, with the rows above them opened so you can see where they
@@ -977,7 +1000,7 @@ menu or the phone's drawer is open, so they never take a character you are typin
 key marked N whatever your keyboard layout; **AltGr+N**, which types a letter such as *ń* on some
 layouts, does not open New session. Tooltips name the shortcut of the control they describe: **New
 session** shows *(Alt+N)*. With no daemon online, **Alt+N**
-opens no dialog and a short message says so. In a terminal that has the keyboard, **?** and **Alt+N**
+opens no dialog and a short message says [why](#while-no-daemon-is-online). In a terminal that has the keyboard, **?** and **Alt+N**
 go to the terminal, not to the page.
 
 ## Right-to-left pages
@@ -1001,17 +1024,9 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
   highlighted in the sidebar.
 - **Where you are.** The top bar shows a session's project and worktree (and daemon, with more than
   one) before its name.
-- **Status bar.** On the pages of **All sessions**, the line at the foot of the page shows whether the client is connected and, while
-  it is, how many daemons are online, how many sessions there are, and how many need you. The coordinator desk has no
-  such line: its [list of coordinators](coordinators.md#connection-and-plan-usage) has one status line for it.
-- **Claude plan usage.** After the counts on **All sessions**, each online daemon shows its Claude plan usage (on the desk it
-  is in the [status](coordinators.md#connection-and-plan-usage)): the
-  fullest limit window (for example the 5-hour or the weekly one), its percentage and when it
-  resets, checked again every minute. With several daemons online each is named first. A window at
-  or over 80 percent turns the label bold and red and adds "near the limit". The usage is always
-  read, and nothing shows until a session has reported it. An older daemon may have another warning
-  percentage, or the reading off. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
-  its reset is left out.
+- **Status.** At the foot of the sidebar, one line shows whether the client is connected, how many daemons are online
+  and the plan usage; press it for every daemon and limit window. It is the same line as on the coordinator desk
+  ([connection and plan usage](coordinators.md#connection-and-plan-usage)). Nothing lies under the page.
 
 ## Coordinators
 
@@ -1032,9 +1047,9 @@ for example `/settings?section=tokens`), so you can bookmark a section; opening 
 section.
 
 The page is one scrolling grid of cards across the window. Account and Appearance share a row, the other
-sections take a row each, and the groups of Daemons and Tokens stand in columns; below 600 px
+sections take a row each, and the groups of Tokens stand in columns; below 600 px
 everything is one column. Each of its sections (Account, Appearance, Projects,
-Coordinators, Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a block
+Coordinators, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a block
 under its own divider and title, so you see where one ends and the next starts. A screen
 reader lists every card and group as a named region, and Tab moves through them in the order you see them.
 The section index is a row of tabs under the title; it stays in place while the cards scroll and
@@ -1051,6 +1066,13 @@ on each). Each group has its own save button and saves on its own: when a save i
 reason shows in that group, and what you typed in the other groups stays. A project no daemon has
 any more says **Placed nowhere** and offers to delete it, after a confirmation naming the credentials
 that go with it. **Add a project by its identity**, at the end, adds one the sidebar does not have.
+
+**Default prompt** is the text a new session in that project starts from, **in place of** the daemon's default first prompt (it
+does not add to it). It may hold the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}` and `{name}`;
+write a literal brace as `{{` or `}}`. A count beside the box shows its length against the limit (8000 characters).
+**Save default prompt** stores it; a text with an unknown placeholder, a lone brace or too many characters is refused with
+the reason shown and nothing is stored. **Clear default prompt** removes it, and the daemon's default first prompt applies
+again. Only the users who may change the project's other settings can change it.
 
 The project list follows the sidebar: it loads when you open Settings, reloads when a project is
 added or forgotten (in this window or another), and checks again every 5 seconds while it is open.
@@ -1070,58 +1092,6 @@ Who you are signed in as, and **Sign out**.
   changes with it while the page is open; **Light** and **Dark** fix it. The client changes colour at
   once, and the choice is kept in this browser.
 
-### Daemons
-
-The daemons the orchestrator knows, then, for each online daemon, its switches for the worktree
-guard and saving terminal history, the agent a new session runs by default (shown, not changed
-here: always Claude Code; an older daemon may name another), its default first prompt, its environment include and its start script. Each
-switch is saved on that daemon as soon as you flip it, and shows what the daemon answered: when the
-daemon cannot write its settings file, the switch stays where it was and the page says it did not
-save.
-
-- **Default first prompt.** A box per daemon holds the text that a new worktree's first prompt
-  starts from, with the placeholders `{issue}`, `{issue_title}`, `{issue_body}`, `{branch}`, `{type}`
-  and `{name}`; write a literal brace as `{{` or `}}`. **Save prompt template** saves it as written
-  on that daemon; leave it empty for none. A template naming an unknown placeholder, or with a lone
-  brace, is not saved: the line under the box names the placeholder and lists the valid ones, and
-  the daemon keeps its previous template.
-  A new worktree's session step fills it in as its **First prompt** (see *Projects and worktrees*).
-- **Default prompt (per project).** A project's card in **Projects** has a **Default prompt** group:
-  a box holding the text a new session in that project starts from, **in place of** the daemon's
-  default first prompt (it does not add to it). It takes the same placeholders and the same rules; a
-  count beside the box shows its length against the limit (8000 characters). **Save default prompt**
-  stores it; a text with an unknown placeholder, a lone brace or too many characters is refused with
-  the reason shown and nothing is stored. **Clear default prompt** removes it, and the daemon's default
-  first prompt applies again. Only the users who may change the project's other settings can change it.
-- **Environment include.** Each daemon's section has a switch, a script path and a timeout in
-  seconds. While the switch is on, the daemon sources that shell script before it starts a session
-  and gives the session the variables the script sets (for example your version manager's `PATH`).
-  **Save** applies all three at once; the daemon keeps the timeout between 1 and 60 seconds and the
-  field shows what it kept. A change affects sessions started afterwards.
-- **Start script.** Each daemon's section shows the script the daemon runs when it starts, as its
-  configuration file sets it (script, shell, timeout, what happens on failure, when it runs), and how
-  this start's run went: ran, skipped, or failed with the reason (exit status, signal, timeout, could
-  not start, file unreadable) and the time. For a run that failed, the end of its output is shown;
-  for one that went well, none is. **Refresh start script** reads it again. A note says when the
-  daemon's configuration changed since it started, so it needs a restart. The script
-  cannot be changed here: it is set where the pod is provisioned
-  ([A start script for a pod](kubernetes-daemons.md#a-start-script-for-a-pod)).
-- **Daemons.** The **Connections** card at the top of the section lists every daemon the orchestrator knows, online or not, with
-  its kind, protocol version and when it last answered, as a relative time ("Last seen 3 hours
-  ago"); point at it or reach it with Tab for the full date and time. An entry whose kind was removed
-  (`host`, `ssh`, `container`) stays in the list and reads "runtime no longer supported". **Reconnect** ends a linked daemon's link;
-  the daemon dials again by itself within a few seconds, and the row shows it offline and online
-  again. **Forget** is for a daemon that is not linked: after you confirm it leaves the list and its
-  projects and sessions disappear from the web client. Nothing on the daemon's machine is removed,
-  and a daemon that is still running links again by itself. A linked daemon cannot be forgotten.
-  Adding a daemon you install yourself is not available here (enrollment is tracked in #1729); that
-  daemon is added in its `daemon.toml` (see [daemon configuration](../daemon.md)).
-- **Provisioned daemons.** Below Connections, a card lists the daemons the orchestrator creates
-  itself in its cluster. An owner adds one with **Add provisioned daemon** (name, image, CPU,
-  memory, storage, an optional project repository and the secrets it may receive), starts it and
-  watches the start's steps, and stops or removes it after a confirmation that names the sessions
-  or objects affected. A failed start shows its step and cause. Anyone else only reads the list.
-  See [provisioned daemons](provisioned-daemons.md).
 ### Integrations
 
 For each online daemon:

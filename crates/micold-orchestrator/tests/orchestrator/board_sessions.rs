@@ -1464,6 +1464,7 @@ impl World {
             cores: 1,
             git_author: false,
             measured: Default::default(),
+            worker: Default::default(),
         };
         let machine = Machine {
             facts: Some(facts),

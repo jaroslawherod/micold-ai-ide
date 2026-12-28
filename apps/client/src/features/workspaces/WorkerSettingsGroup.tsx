@@ -15,7 +15,8 @@ import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { AppBanner, AppButton, AppPill, AppText, type PillTone } from "../../ui";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { reasonText, revertText, settingName, valueText } from "../coordination/workerTuning";
+import { Folded, PlainText } from "../coordination/SettingText";
+import { isLong, isText, reasonText, revertText, runText, settingName, valueText } from "../coordination/workerTuning";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 
 const SOURCES: Record<NonNullable<WorkerSettingRow["source"]>, MessageId> = {
@@ -148,11 +149,17 @@ function Setting({ row: s }: { row: WorkerSettingRow }) {
     ...(s.source ? [t(SOURCES[s.source])] : []),
     ...(s.allowed ? [t("workerSettings.allowed", { min: valueText(t, s.setting, s.allowed.min), max: valueText(t, s.setting, s.allowed.max) })] : []),
   ].join(" · ");
+  // Of a text or a variable a word stands for the value only where the value itself cannot: without a source,
+  // and for one that no worker can get.
+  const none = isText(s.setting) && s.value === "none" && (s.mark === "not_in_effect" || s.source === "cluster");
+  const value = none ? null : s.value;
+  const unread = isText(s.setting) && !s.source;
+  const name = settingName(t, s.setting);
   return (
     <View testID={`worker-setting-${s.setting}`}>
       <View style={line}>
-        <AppText role="bodyStrong">{settingName(t, s.setting)}</AppText>
-        <AppText>{valueText(t, s.setting, s.value)}</AppText>
+        <AppText role="bodyStrong">{name}</AppText>
+        <AppText>{unread ? t(s.value === "unavailable" ? "workerTuning.value.unavailable" : "workerTuning.value.unknown") : valueText(t, s.setting, value)}</AppText>
         {s.mark ? <AppPill label={t(MARKS[s.mark])} tone={tone} /> : null}
       </View>
       {about ? (
@@ -164,6 +171,21 @@ function Setting({ row: s }: { row: WorkerSettingRow }) {
         <AppText role="caption" tone="muted">
           {t("workerSettings.because", { why: reasonText(t, s.because) })}
         </AppText>
+      ) : null}
+      {s.script ? (
+        <AppText role="caption" tone={s.script.result === "ok" ? "muted" : "danger"}>
+          {t("workerSettings.script.last", { how: runText(t, s.script) })}
+        </AppText>
+      ) : null}
+      {s.script?.tail.trim() ? (
+        <Folded label={t("workerSettings.script.output")}>
+          <PlainText testID={`worker-setting-output-${s.setting}`} text={s.script.tail} />
+        </Folded>
+      ) : null}
+      {!unread && isLong(s.setting, value) ? (
+        <Folded label={t("workerSettings.text")} spoken={t("workerSettings.text.of", { name })}>
+          <PlainText testID={`worker-setting-text-${s.setting}`} text={value} />
+        </Folded>
       ) : null}
     </View>
   );
@@ -189,6 +211,12 @@ function Change({ row: c, busy, working, onRevert, children }: { row: WorkerChan
       </View>
       {/* The reason of a revert is the server's own words: the line above says it. */}
       {c.reverts ? null : <AppText>{c.reason}</AppText>}
+      {isLong(c.setting, c.old_value) || isLong(c.setting, c.new_value) ? (
+        <Folded label={t("workerSettings.change.texts")} spoken={t("workerSettings.change.texts.of", { change: spoken })}>
+          {typeof c.old_value === "string" ? <Side label={t("workerSettings.change.before")} text={c.old_value} testID={`worker-change-old-${c.id}`} /> : null}
+          {typeof c.new_value === "string" ? <Side label={t("workerSettings.change.after")} text={c.new_value} testID={`worker-change-new-${c.id}`} /> : null}
+        </Folded>
+      ) : null}
       {onRevert ? (
         <View style={{ alignItems: "flex-start" }}>
           <AppButton label={t("workerSettings.revert")} accessibilityLabel={t("workerSettings.revert.of", { change: spoken })} disabled={busy} loading={working} testID={`worker-revert-${c.id}`} onPress={onRevert} />
@@ -198,3 +226,12 @@ function Change({ row: c, busy, working, onRevert, children }: { row: WorkerChan
     </View>
   );
 }
+
+const Side = ({ label, text, testID }: { label: string; text: string; testID: string }) => (
+  <View>
+    <AppText role="caption" tone="muted">
+      {label}
+    </AppText>
+    <PlainText testID={testID} text={text} />
+  </View>
+);

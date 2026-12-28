@@ -24,6 +24,7 @@ async fn a_minted_token_enrolls_its_daemon_once_and_no_other() {
         Arc::new(now),
     );
     let grant = minter.mint("d1").await.unwrap();
+    assert!(!minter.enrolled("d1").await, "a token alone enrolls nobody");
     assert_eq!(grant.enroll_url, "https://orch.test/v1/enroll");
     assert_eq!(grant.ca_sha256, rig.ca_sha256);
     let token = grant.token.expose().clone();
@@ -44,6 +45,9 @@ async fn a_minted_token_enrolls_its_daemon_once_and_no_other() {
             .is_err(),
         "single use"
     );
+    // #3074 T006: enrolled, also before its first link; its volume is not given up from here on.
+    assert!(minter.enrolled("d1").await);
+    assert!(!minter.enrolled("d2").await);
     // #2460 M1 C2: the enrolled daemon needs no new token; a start after a stop runs without one.
     assert_eq!(minter.mint("d1").await.err(), Some(MintError::Enrolled));
 }
@@ -73,4 +77,5 @@ async fn a_new_mint_and_a_revoke_leave_no_usable_token() {
         .enroll(&second, csr(Some("d1")).as_bytes(), now())
         .is_err());
     assert!(minter.mint("bad id").await.is_err());
+    assert!(minter.enrolled("bad id").await, "not known counts as yes");
 }

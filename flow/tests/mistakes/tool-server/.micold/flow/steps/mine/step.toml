@@ -1,0 +1,5 @@
+kind = "review"
+rubric = "rubric.md"
+[harness]
+tools = ["mcp__tracker__find", "mcp__wiki__find", "mcp__trackers", "mcp__micold__report"]
+mcp = ["tracker"]

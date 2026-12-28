@@ -5,7 +5,7 @@
 #
 #   compile        the binaries, in the Dockerfile's own builder image (glibc 2.36, what the runtime images
 #                  have) with a target dir and cargo home on the runner, which `Swatinem/rust-cache` keeps
-#                  between runs: e2e-bin/plain/ (the daemon, micold-fake-github, micold-fake-idp) and
+#                  between runs: e2e-bin/plain/ (the daemon, micold-fake-github, micold-fake-idp, micold-fake-model) and
 #                  e2e-bin/auth-test-control/ (the daemon with the e2e hook), and the micold-e2e suites, one test
 #                  binary each: e2e-bin/tests/<suite> (#2845; every kind job used to compile them, 2 to 3 min each)
 #   build          the five images from them (packaging/orchestrator/Dockerfile, --build-arg BIN_SOURCE=prebuilt),
@@ -51,8 +51,8 @@ build -p micold-orchestrator --bin micold-daemon
 install -m 0755 /build/target/release/micold-daemon "$out/plain/micold-daemon"
 build -p micold-orchestrator --bin micold-daemon --features auth-test-control
 install -m 0755 /build/target/release/micold-daemon "$out/auth-test-control/micold-daemon"
-build -p micold-e2e --bin micold-fake-github --bin micold-fake-idp
-install -m 0755 /build/target/release/micold-fake-github /build/target/release/micold-fake-idp "$out/plain/"
+build -p micold-e2e --bin micold-fake-github --bin micold-fake-idp --bin micold-fake-model
+install -m 0755 /build/target/release/micold-fake-{github,idp,model} "$out/plain/"
 # #2845: the suites the kind jobs run (every tests/<suite>/main.rs), in the `test` profile they always had, so with
 # debug assertions. No debuginfo: the binaries travel in the artifact, and a panic names its line without it.
 rm -rf "$out/tests" && mkdir -p "$out/tests"

@@ -18,6 +18,7 @@ use micold_orchestrator::fleet::listener::lease::MemoryLease;
 use micold_orchestrator::fleet::provisioned_store::{
     AttemptRow, Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
 };
+use micold_orchestrator::fleet::provisioning::audit::BY_ITSELF;
 use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner};
 use micold_orchestrator::fleet::provisioning::fake_instances::FakeInstances;
 use micold_orchestrator::fleet::provisioning::{
@@ -95,7 +96,10 @@ fn row(id: &str, state: ProvisionState, attempt: u64) -> ProvisionedRow {
         name: format!("daemon {id}"),
         kind: ProvisionKind::Kubernetes,
         settings: settings(),
-        desired: Desired::Stopped,
+        desired: match state {
+            ProvisionState::Starting { .. } => Desired::Running,
+            _ => Desired::Stopped,
+        },
         state,
         attempt,
         failure: None,
@@ -332,6 +336,394 @@ fn a_link_after_a_listener_not_running_failure_is_the_next_starts() {
         let cancel = micold_core::platform::cancel::CancelToken::new();
         let linked = rig.block(async { rig.links.expect("d1").wait(bound, &cancel).await });
         assert_eq!(linked.is_ok(), counts, "{cause:?}");
+    }
+}
+
+fn failing(cause: FailureCause) -> Behavior {
+    Behavior::Fail(ProvisionFailure::new(Step::CreatePod, cause))
+}
+
+impl Rig {
+    /// The orchestrator starts `id` by itself, to its end.
+    fn by_itself(&self, id: &str) {
+        self.block(self.supervisor.start_by_itself(id)).unwrap();
+        self.idle(id);
+    }
+
+    /// What was asked of the target of `id` after its last start.
+    fn after_the_start(&self, id: &str) -> Vec<String> {
+        let calls = self.fake.calls();
+        let start = format!("start {id}");
+        let last = calls.iter().rposition(|c| *c == start).expect("a start");
+        calls[last + 1..].to_vec()
+    }
+
+    /// Resolves once a start of `id` made its pod and waits.
+    fn waits(&self, id: &str) {
+        let pod = format!("pod-{id}");
+        eventually(|| {
+            let attempts = self.store.attempts(id).unwrap();
+            attempts[0].created_resources.contains(&pod)
+        });
+    }
+
+    fn desired(&self, id: &str) -> Desired {
+        self.store.get(id).unwrap().unwrap().desired
+    }
+}
+
+fn eventually(done: impl Fn() -> bool) {
+    for _ in 0..400 {
+        if done() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("it never came to it");
+}
+
+/// #3074 T006 (FR-027): the volume of a daemon that enrolled survives every end of a start that the
+/// orchestrator makes; one that never enrolled has nothing to keep.
+#[test]
+fn a_failed_start_by_itself_removes_only_a_daemon_that_never_enrolled() {
+    for cause in [
+        FailureCause::LinkTimeout,
+        FailureCause::ImagePull,
+        FailureCause::Internal,
+    ] {
+        let rig = rig();
+        rig.fake.default_behavior(failing(cause.clone()));
+        rig.add("new", ProvisionState::Stopped, 0);
+        rig.add("old", ProvisionState::Stopped, 0);
+        rig.minter.has_enrolled("old");
+        rig.by_itself("new");
+        assert_eq!(rig.after_the_start("new"), ["remove new"], "{cause:?}");
+        rig.by_itself("old");
+        assert_eq!(rig.after_the_start("old"), [""; 0], "{cause:?}");
+        assert_eq!(rig.minter.revoked(), ["new", "old"]);
+        assert_eq!(rig.desired("old"), Desired::Running, "it is still wanted");
+    }
+    // The listener resumes the instance when it is back.
+    let rig = rig();
+    rig.fake
+        .default_behavior(failing(FailureCause::ListenerNotRunning));
+    rig.add("new", ProvisionState::Stopped, 0);
+    rig.by_itself("new");
+    assert_eq!(rig.after_the_start("new"), [""; 0]);
+}
+
+/// #3074 T006 (FR-009, FR-027): a person stops the start that the orchestrator made.
+#[test]
+fn a_start_by_itself_that_a_person_stops_is_stopped_or_removed() {
+    let rig = rig();
+    rig.fake.default_behavior(Behavior::WaitForCancel);
+    rig.minter.has_enrolled("old");
+    for (id, then) in [("old", "stop old"), ("new", "remove new")] {
+        rig.add(id, ProvisionState::Stopped, 0);
+        rig.block(rig.supervisor.start_by_itself(id)).unwrap();
+        rig.waits(id);
+        rig.block(rig.supervisor.stop(id)).unwrap();
+        rig.idle(id);
+        assert_eq!(rig.after_the_start(id), [then]);
+        assert_eq!(rig.failure(id).cause, "cancelled");
+        assert_eq!(rig.desired(id), Desired::Stopped);
+    }
+}
+
+/// #3074 T006 (FR-012, FR-027): the orchestrator restarts in the middle of its start.
+#[test]
+fn a_start_cut_off_by_a_restart_touches_no_target() {
+    let rig = rig();
+    let starting = ProvisionState::Starting {
+        step: Step::AwaitLink,
+        since: 900,
+        waiting: None,
+    };
+    rig.add("d1", starting, 1);
+    rig.minter.has_enrolled("d1");
+    rig.block(rig.supervisor.restore()).unwrap();
+    assert_eq!(rig.failure("d1").cause, "interrupted");
+    rig.by_itself("d1");
+    assert_eq!(rig.state("d1"), ProvisionState::Running);
+    assert_eq!(rig.fake.calls(), ["start d1"]);
+}
+
+/// #3074 T006 (FR-015): the client keeps showing why while the next try runs.
+#[test]
+fn the_last_failure_stays_on_the_row_while_the_orchestrator_tries_again() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.minter.has_enrolled("d1");
+    let refused = ProvisionFailure::new(Step::AwaitPod, FailureCause::Internal);
+    let words = "looking\nthe template is full\n";
+    rig.fake
+        .default_behavior(Behavior::Fail(refused.with_output(words)));
+    rig.by_itself("d1");
+    let shown = |rig: &Rig| rig.store.get("d1").unwrap().unwrap().failure;
+    let why = shown(&rig).expect("it failed");
+    assert!(
+        why.reason.ends_with(": the template is full"),
+        "{}",
+        why.reason
+    );
+    rig.fake.default_behavior(Behavior::WaitForCancel);
+    rig.block(rig.supervisor.start_by_itself("d1")).unwrap();
+    rig.waits("d1");
+    assert_eq!(rig.state("d1").kind(), StateKind::Starting);
+    assert_eq!(shown(&rig), Some(why));
+    rig.supervisor.cancel("d1");
+    rig.idle("d1");
+    rig.start("d1").unwrap();
+    rig.waits("d1");
+    assert_eq!(shown(&rig), None, "a person's start clears it");
+    rig.supervisor.cancel("d1");
+    rig.idle("d1");
+    rig.fake.default_behavior(Behavior::Succeed);
+    rig.by_itself("d1");
+    assert_eq!(shown(&rig), None, "it runs");
+}
+
+/// #3074 T007 (FR-009): what a person stopped is told from what failed.
+#[test]
+fn a_failed_stop_and_a_start_that_fails_as_it_is_cancelled_say_that_a_person_stopped_it() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Running, 1);
+    let gate = Arc::new(Semaphore::new(0));
+    gate.close();
+    rig.fake.gate_stop(gate);
+    rig.block(rig.supervisor.stop("d1")).unwrap();
+    rig.idle("d1");
+    assert_eq!(rig.failure("d1").cause, "stop_failed");
+
+    rig.add("d2", ProvisionState::Stopped, 0);
+    rig.fake
+        .default_behavior(Behavior::FailOnCancel(ProvisionFailure::new(
+            Step::CreatePod,
+            FailureCause::QuotaExceeded,
+        )));
+    rig.start("d2").unwrap();
+    rig.waits("d2");
+    rig.block(rig.supervisor.stop("d2")).unwrap();
+    rig.idle("d2");
+    assert_eq!(rig.failure("d2").cause, "cancelled");
+}
+
+/// #3074 (FR-009): the stop comes while what a person's failed start made is deleted.
+#[test]
+fn a_stop_while_a_failed_start_is_rolled_back_says_that_a_person_stopped_it() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.fake.default_behavior(failing(FailureCause::ImagePull));
+    let gate = Arc::new(Semaphore::new(0));
+    rig.fake.gate_rollback(Arc::clone(&gate));
+    rig.start("d1").unwrap();
+    eventually(|| !rig.fake.rollbacks().is_empty());
+    rig.block(rig.supervisor.stop("d1")).unwrap();
+    gate.add_permits(1);
+    rig.idle("d1");
+    assert_eq!(rig.failure("d1").cause, "cancelled");
+    assert_eq!(rig.desired("d1"), Desired::Stopped);
+    assert_eq!(rig.store.attempts("d1").unwrap()[0].outcome, "cancelled");
+}
+
+/// #3074 (research R7): nothing runs on another volume, whether the start or the listener's endpoint
+/// says that it is one. The volume stays.
+#[test]
+fn a_start_by_itself_of_a_daemon_whose_volume_is_lost_leaves_no_pod() {
+    let rig = rig();
+    for id in ["d1", "d2"] {
+        rig.add(id, ProvisionState::Stopped, 0);
+        rig.minter.has_enrolled(id);
+    }
+    rig.fake
+        .default_behavior(failing(FailureCause::VolumeReplaced));
+    rig.by_itself("d1");
+    assert_eq!(rig.after_the_start("d1"), ["stop d1"]);
+
+    rig.fake.default_behavior(Behavior::AwaitLink);
+    rig.block(rig.supervisor.start_by_itself("d2")).unwrap();
+    rig.waits("d2");
+    rig.store
+        .set_state("d2", &failed_of("volume_replaced"), None, 1_000)
+        .unwrap();
+    rig.idle("d2");
+    assert_eq!(rig.after_the_start("d2"), ["stop d2"]);
+    assert_eq!(rig.failure("d2").cause, "volume_replaced");
+}
+
+fn failed_of(cause: &str) -> ProvisionState {
+    ProvisionState::Failed {
+        failure: FailureRecord {
+            step: Step::AwaitLink,
+            cause: cause.to_owned(),
+            reason: String::new(),
+            elapsed_ms: 0,
+        },
+    }
+}
+
+/// #3074 T007 (FR-013): a daemon that links runs, whatever its last start came to.
+#[test]
+fn a_users_daemon_that_links_is_running_also_after_a_failed_start() {
+    let rig = rig();
+    for cause in ["link_refused", "link_timeout", "stop_failed", "interrupted"] {
+        rig.add(cause, failed_of(cause), 1);
+        rig.block(rig.supervisor.linked(cause));
+        assert_eq!(rig.state(cause), ProvisionState::Running, "{cause}");
+        assert_eq!(rig.desired(cause), Desired::Running, "{cause}");
+    }
+    rig.add("held", failed_of("cancelled"), 1);
+    rig.block(rig.supervisor.linked("held"));
+    assert_eq!(rig.failure("held").cause, "cancelled");
+    for (id, made_for) in [
+        ("coordinator", MadeFor::Coordinator),
+        (
+            "worker",
+            MadeFor::Worker {
+                coordinator: "c1".to_owned(),
+            },
+        ),
+    ] {
+        let theirs = ProvisionedRow {
+            made_for,
+            ..row(id, failed_of("link_timeout"), 1)
+        };
+        rig.store.insert(&theirs).unwrap();
+        rig.block(rig.supervisor.linked(id));
+        assert_eq!(rig.failure(id).cause, "link_timeout", "{id}");
+    }
+}
+
+/// #3074 T007 (FR-013): the link comes between the look and the start, or as the start is closed.
+#[test]
+fn a_link_around_the_next_try_is_not_lost() {
+    let rig = rig();
+    rig.add("d1", failed_of("link_timeout"), 1);
+    rig.minter.has_enrolled("d1");
+    assert!(!rig.links.report("d1", LinkOutcome::Accepted));
+    rig.fake.default_behavior(Behavior::AwaitLink);
+    rig.by_itself("d1");
+    assert_eq!(rig.state("d1"), ProvisionState::Running, "just before");
+
+    rig.add("d2", ProvisionState::Stopped, 0);
+    rig.minter.has_enrolled("d2");
+    rig.fake
+        .default_behavior(failing(FailureCause::LinkTimeout));
+    let gate = Arc::new(Semaphore::new(0));
+    rig.minter.gate_revoke(Arc::clone(&gate));
+    rig.block(rig.supervisor.start_by_itself("d2")).unwrap();
+    eventually(|| rig.state("d2").kind() == StateKind::Failed);
+    assert!(rig.supervisor.is_busy("d2"), "the start is being closed");
+    assert!(!rig.links.report("d2", LinkOutcome::Accepted));
+    rig.block(rig.supervisor.linked("d2"));
+    assert_eq!(rig.state("d2").kind(), StateKind::Failed, "turned away");
+    gate.add_permits(1);
+    eventually(|| rig.state("d2") == ProvisionState::Running);
+}
+
+/// #3074 (FR-013): the daemon of a start that a person made and that was undone may dial once more
+/// while its pod goes. Nothing is behind that link: the row does not run, and the next start waits
+/// for its own daemon.
+#[test]
+fn a_link_after_a_persons_failed_start_was_undone_counts_for_nothing() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.minter.has_enrolled("d1");
+    rig.fake
+        .default_behavior(failing(FailureCause::LinkTimeout));
+    rig.run("d1");
+    rig.fake.target_of("d1", TargetState::Absent);
+    assert!(!rig.links.report("d1", LinkOutcome::Accepted));
+    rig.block(rig.supervisor.linked("d1"));
+    assert_eq!(rig.failure("d1").cause, "link_timeout");
+
+    assert!(!rig.links.report("d1", LinkOutcome::Accepted));
+    rig.fake.default_behavior(Behavior::AwaitLink);
+    rig.by_itself("d1");
+    assert_eq!(rig.failure("d1").cause, "link_timeout");
+}
+
+/// #3074 (FR-009): with the listener down a start uses up no attempt, but a daemon that the
+/// orchestrator made has been tried: once a person stops it, it is not taken for one never started.
+#[test]
+fn a_daemon_the_orchestrator_made_keeps_its_first_attempt() {
+    let rig = rig();
+    let made = ProvisionedRow {
+        created_by: BY_ITSELF.to_owned(),
+        ..row("d1", ProvisionState::Stopped, 0)
+    };
+    rig.store.insert(&made).unwrap();
+    rig.fake
+        .default_behavior(failing(FailureCause::ListenerNotRunning));
+    let attempt = |rig: &Rig| rig.store.get("d1").unwrap().unwrap().attempt;
+    for _ in 0..2 {
+        rig.by_itself("d1");
+        assert_eq!(attempt(&rig), 1);
+    }
+    rig.block(rig.supervisor.linked("d1"));
+    rig.block(rig.supervisor.stop("d1")).unwrap();
+    rig.idle("d1");
+    assert_eq!(rig.state("d1"), ProvisionState::Stopped);
+    assert_eq!(attempt(&rig), 1);
+}
+
+/// #3074 (FR-009): the orchestrator ends between a person's stop of a start and what the start makes
+/// of it. The next one carries the stop out.
+#[test]
+fn a_stop_of_a_start_survives_a_restart() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    let serving = rig.supervisor.serving_guard();
+    // It does not look at the cancel.
+    let gate = Arc::new(Semaphore::new(0));
+    rig.fake.default_behavior(Behavior::Gate(gate));
+    rig.start("d1").unwrap();
+    rig.waits("d1");
+    rig.block(rig.supervisor.stop("d1")).unwrap();
+    drop(serving);
+    rig.block(rig.supervisor.ended());
+    assert_eq!(rig.state("d1").kind(), StateKind::Starting);
+
+    let next = Supervisor::new(
+        Arc::clone(&rig.store),
+        vec![rig.fake.clone()],
+        rig.minter.clone(),
+        Arc::clone(&rig.links),
+        Arc::new(|| 1_000),
+    );
+    rig.block(next.restore()).unwrap();
+    rig.block(next.idle("d1"));
+    assert_eq!(rig.state("d1"), ProvisionState::Stopped);
+    assert_eq!(rig.desired("d1"), Desired::Stopped);
+    assert_eq!(rig.fake.calls(), ["start d1", "stop d1"]);
+    assert_eq!(rig.store.attempts("d1").unwrap()[0].outcome, "cancelled");
+}
+
+/// #3074 T007 (research R7): the listener's endpoint says that the volume is another one, while a
+/// start waits for the daemon that can never come.
+#[test]
+fn a_failed_start_leaves_a_lost_volume_on_the_row() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.minter.has_enrolled("d1");
+    rig.fake
+        .default_behavior(Behavior::FailOnCancel(ProvisionFailure::new(
+            Step::AwaitLink,
+            FailureCause::LinkTimeout,
+        )));
+    for by_itself in [true, false] {
+        if by_itself {
+            rig.block(rig.supervisor.start_by_itself("d1")).unwrap();
+        } else {
+            rig.start("d1").unwrap();
+        }
+        rig.waits("d1");
+        rig.store
+            .set_state("d1", &failed_of("volume_replaced"), None, 1_000)
+            .unwrap();
+        rig.supervisor.cancel("d1");
+        rig.idle("d1");
+        assert_eq!(rig.failure("d1").cause, "volume_replaced", "{by_itself}");
     }
 }
 

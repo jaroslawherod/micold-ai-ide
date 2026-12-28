@@ -544,8 +544,10 @@ crates/micold-daemon/src/platform/state.rs crate::sessions::hooks::GuardState::O
 crates/micold-daemon/src/platform/state.rs crate::sessions::hooks::HookReceiver
 crates/micold-daemon/src/platform/state.rs crate::sessions::hooks::StatusContext
 crates/micold-daemon/src/platform/state.rs crate::sessions::hooks::shell_quoted
+crates/micold-daemon/src/platform/state.rs crate::sessions::input_queues::Hold
 crates/micold-daemon/src/platform/state.rs crate::sessions::input_queues::InputQueues
 crates/micold-daemon/src/platform/state.rs crate::sessions::input_queues::Queues
+crates/micold-daemon/src/platform/state.rs crate::sessions::input_queues::Release
 crates/micold-daemon/src/platform/state.rs crate::sessions::live::LiveSessions
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission
 crates/micold-daemon/src/platform/state.rs crate::sessions::permission::Decided
@@ -560,6 +562,7 @@ crates/micold-daemon/src/platform/state.rs crate::sessions::plan_usage::Rejectio
 crates/micold-daemon/src/platform/state.rs crate::sessions::plan_usage::offer_line
 crates/micold-daemon/src/platform/state.rs crate::sessions::resume::Sweeps
 crates/micold-daemon/src/platform/state.rs crate::sessions::resume::Sweeps::default
+crates/micold-daemon/src/platform/state.rs crate::sessions::startup_script::WorkerStart
 crates/micold-daemon/src/platform/state.rs crate::sessions::structured::ClosedBy::Exit
 crates/micold-daemon/src/platform/state.rs crate::sessions::structured::ClosedBy::Result
 crates/micold-daemon/src/platform/state.rs crate::sessions::structured::EventStream

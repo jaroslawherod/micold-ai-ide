@@ -74,7 +74,7 @@ describe("without one of these", () => {
     const { daemons } = await mock.api.orchestrator.getSnapshot();
     await act(async () => mock.control.pushBatch(daemons.map((value) => ({ kind: "upsert" as const, entity: { type: "daemon" as const, value: { ...value, status: "offline" as const } } }))));
     await key("newSession");
-    expect(screen.getByTestId("no-daemon-toast")).toHaveTextContent(/daemon/);
+    expect(screen.getByTestId("no-daemon-toast")).toHaveTextContent(/No daemon is connected/);
     expect(screen.queryByTestId("new-session-dialog")).toBeNull();
     await act(async () => mock.control.pushBatch(daemons.map((value) => ({ kind: "upsert" as const, entity: { type: "daemon" as const, value } }))));
     await key("newSession");

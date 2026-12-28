@@ -35,6 +35,13 @@ pub fn main() {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(crate::sessions::session_exec::main(&rest));
     }
+    // `hook-guard <file>`: runs an added hook of a project's workers (#2996). Same reasons as
+    // `status-line`: no runtime, log or singleton, and stdout is the hook's answer.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("hook-guard")) {
+        let rest: Vec<std::ffi::OsString> = args.collect();
+        std::process::exit(crate::platform::runtime::hook_guard(&rest));
+    }
     // `enroll --token-file F ...`: enrolls this daemon with an orchestrator (#1729). Same reasons as
     // `status-line`: no runtime of the daemon's, no log or singleton, and stdout carries only the
     // `[orchestrator]` table to paste into `daemon.toml`.

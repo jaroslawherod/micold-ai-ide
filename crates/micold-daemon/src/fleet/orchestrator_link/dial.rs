@@ -399,7 +399,7 @@ where
                     if let Some(facts) = reporter.due() {
                         // A full queue drops this one and leaves it due: the next tick retries.
                         if out_tx
-                            .try_send(control_frame(&ClientMsg::DaemonFacts { facts }))
+                            .try_send(control_frame(&ClientMsg::DaemonFacts { facts: facts.clone() }))
                             .is_ok()
                         {
                             reporter.sent(&facts);

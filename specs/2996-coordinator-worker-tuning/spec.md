@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-25
 
-**Status**: Draft
+**Status**: Closed 2026-12-28 — shipped in PRs #2997 (design), #3009, #3058, #3103 and the close PR (some tests came after their code, see tdd/verification.md)
 
 **Input**: Issue #2996 "Let a coordinator diagnose its workers and tune their environment": "A coordinator cannot see why a
 worker fails (for example, it ran out of memory) and cannot change how workers run. It should read its workers' diagnostics

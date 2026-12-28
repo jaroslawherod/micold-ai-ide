@@ -5,11 +5,13 @@ import en from "../../../../src/i18n/en.json";
 import { coordinatorTabKey } from "../../../../src/features/coordination/useCoordinatorTab";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { childRow, openDesk, press, PROJECT, push, questionRow, run, setRuntime, taskRow, withCoordinators } from "./support";
+import { preferences } from "../../../../src/platform/preferences";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
 
 beforeEach(() => {
+  preferences.setState({ sideHidden: false, wideSideShown: false });
   window.localStorage.clear();
   window.sessionStorage.clear();
   localeStore.getState().setLocale("en");
@@ -96,6 +98,7 @@ it("a viewer has no menu", async () => {
 });
 
 it("the Workers tab leads to a worker's question at the side", async () => {
+  preferences.setState({ wideSideShown: true });
   const { mock, id } = await desk({ alpha: "children" });
   await run(mock, id);
   await push(mock, { type: "child", value: childRow(id, "u1", { state: "waiting_on_user", question: "q1" }) }, { type: "question", value: questionRow(id, "q1") });

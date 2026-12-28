@@ -1,7 +1,8 @@
 //! The client API's provisioning requests (#1957, contracts/client-api.md): owner check, audit,
 //! validation, the store and the `Supervisor`, behind one `handle` call.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use micold_core::access::audit::AuditStore;
 use micold_core::access::auth::Role;
@@ -17,7 +18,9 @@ use micold_core::platform::client_api::messages::{
 };
 use tokio::sync::Notify;
 
-use super::audit::{authorize_request, record_leftovers, ProvisionAction, RequestRefusal};
+use super::audit::{
+    authorize_request, record_by_itself, record_leftovers, ProvisionAction, RequestRefusal,
+};
 use super::supervisor::{Clock, Refusal};
 use super::{
     Availability, DaemonProbe, EnrollmentMinter, LinkOutcomeSink, Provisioner, Supervisor,
@@ -49,6 +52,8 @@ pub struct ProvisioningService {
     probe: OnceLock<Arc<dyn DaemonProbe>>,
     owners: OnceLock<Arc<dyn CoordinatorOwners>>,
     coordinator_template: OnceLock<CoordinatorTemplate>,
+    user_daemon: OnceLock<KindSettings>,
+    lost: Mutex<BTreeSet<String>>,
 }
 
 /// Where a coordinator's dedicated daemon comes from: the `crd` backend's template (#2460).
@@ -71,6 +76,18 @@ pub struct CoordinatorTemplate {
 fn internal(error: &StoreError) -> ApiError {
     tracing::warn!(%error, "provisioning: the store failed");
     ApiError::new(ErrorCode::Internal, "the provisioning store failed")
+}
+
+/// Run `work` on a blocking thread: the stores block.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, StoreError> + Send + 'static,
+) -> Result<T, StoreError> {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| {
+        Err(StoreError::Unavailable {
+            target: "provisioned daemons".into(),
+            reason: e.to_string(),
+        })
+    })
 }
 
 fn refused(reason: &str, message: impl Into<String>) -> ApiError {
@@ -145,6 +162,7 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
             MadeFor::Coordinator => Some(ProvisionedRole::Coordinator),
             MadeFor::Worker { .. } => Some(ProvisionedRole::Worker),
         },
+        lost: false,
     }
 }
 
@@ -152,7 +170,7 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
 /// owner's to stop, remove, replace, edit or start, and its row shows the coordinator's state.
 pub trait CoordinatorOwners: Send + Sync {
     /// The coordinator whose current instance is `daemon`; blocks on the store.
-    fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator>;
+    fn owner_of(&self, daemon: &str) -> Result<Option<ProvisionedCoordinator>, StoreError>;
 
     /// Coordinator `id` itself, whose worker a daemon was made for (#2915); blocks on the store.
     fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator>;
@@ -199,6 +217,8 @@ impl ProvisioningService {
             probe: OnceLock::new(),
             owners: OnceLock::new(),
             coordinator_template: OnceLock::new(),
+            user_daemon: OnceLock::new(),
+            lost: Mutex::default(),
         }
     }
 
@@ -213,19 +233,75 @@ impl ProvisioningService {
         self.coordinator_template.get().cloned()
     }
 
+    /// Make and start the user's daemon by itself, with `settings` (#3074, FR-007, FR-011); without
+    /// this the orchestrator makes none and starts none by itself.
+    pub fn set_user_daemon(&self, settings: KindSettings) {
+        let _ = self.user_daemon.set(settings);
+    }
+
+    /// The settings of the user's daemon that the orchestrator makes by itself, while its kind is
+    /// offered.
+    pub(crate) fn user_daemon(&self) -> Option<&KindSettings> {
+        let settings = self.user_daemon.get()?;
+        self.require_offered(settings.kind()).ok()?;
+        Some(settings)
+    }
+
+    /// The user's daemons that can never link again (#3074, FR-015): the snapshot says so.
+    pub fn set_lost(&self, lost: BTreeSet<String>) {
+        let mut held = self.lost();
+        if *held != lost {
+            *held = lost;
+            self.changed.notify_one();
+        }
+    }
+
+    fn lost(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.lost.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Audit `action` on `target` as the orchestrator's own (#3074, FR-014).
+    pub(crate) async fn audit_by_itself(
+        &self,
+        action: ProvisionAction,
+        target: &str,
+        detail: String,
+    ) -> Result<(), StoreError> {
+        let (audit, target, now) = (Arc::clone(&self.audit), target.to_owned(), self.now());
+        blocking(move || record_by_itself(audit.as_ref(), action, &target, &detail, now)).await
+    }
+
+    /// The time on the clock of the rows, unix seconds.
+    pub(crate) fn now(&self) -> u64 {
+        (self.clock)()
+    }
+
     /// How to tell a coordinator's dedicated daemon (#2460, FR-015); set once, at wiring.
     pub fn set_owners(&self, owners: Arc<dyn CoordinatorOwners>) {
         let _ = self.owners.set(owners);
     }
 
-    /// The coordinator owning `daemon`, if any.
+    /// The coordinator owning `daemon`, if any; none, with a line in the log, when that was not read.
     async fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
-        let owners = Arc::clone(self.owners.get()?);
+        self.read_owner_of(daemon).await.unwrap_or_else(|error| {
+            tracing::warn!(error, "the owner of a provisioned daemon was not read");
+            None
+        })
+    }
+
+    /// The coordinator owning `daemon`, if any; the error says why that was not read.
+    pub(crate) async fn read_owner_of(
+        &self,
+        daemon: &str,
+    ) -> Result<Option<ProvisionedCoordinator>, String> {
+        let Some(owners) = self.owners.get().map(Arc::clone) else {
+            return Ok(None);
+        };
         let daemon = daemon.to_owned();
         tokio::task::spawn_blocking(move || owners.owner_of(&daemon))
             .await
-            .ok()
-            .flatten()
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
     }
 
     async fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator> {
@@ -248,6 +324,21 @@ impl ProvisioningService {
         let inserted = self.db(move |s| s.insert(&row)).await;
         self.changed.notify_one();
         inserted
+    }
+
+    /// Every row, as stored.
+    pub(crate) async fn list(&self) -> Result<Vec<ProvisionedRow>, StoreError> {
+        self.db(SqlProvisionedStore::list).await
+    }
+
+    /// Give `id` the settings of its next start.
+    pub(crate) async fn set_settings(
+        &self,
+        id: &str,
+        settings: KindSettings,
+    ) -> Result<bool, StoreError> {
+        let (id, now) = (id.to_owned(), self.now());
+        self.db(move |s| s.set_settings(&id, &settings, now)).await
     }
 
     /// How to ask a daemon for its sessions; set once, when the registry exists.
@@ -329,7 +420,8 @@ impl ProvisioningService {
 
     /// Every provisioned daemon, as the snapshot lists it.
     pub async fn rows(&self) -> Result<Vec<ProvisionedSummary>, StoreError> {
-        let rows = self.db(SqlProvisionedStore::list).await?;
+        let rows = self.list().await?;
+        let lost = self.lost().clone();
         let mut summaries = Vec::with_capacity(rows.len());
         for row in &rows {
             let coordinator = match &row.made_for {
@@ -338,6 +430,7 @@ impl ProvisioningService {
             };
             summaries.push(ProvisionedSummary {
                 coordinator,
+                lost: lost.contains(&row.id),
                 ..summary_of(row)
             });
         }
@@ -346,14 +439,14 @@ impl ProvisioningService {
 
     /// The ids of the daemons that were made for workers.
     pub(crate) async fn of_workers(&self) -> Result<Vec<String>, StoreError> {
-        let rows = self.db(SqlProvisionedStore::list).await?.into_iter();
+        let rows = self.list().await?.into_iter();
         let of_worker = |row: &ProvisionedRow| matches!(row.made_for, MadeFor::Worker { .. });
         Ok(rows.filter(of_worker).map(|row| row.id).collect())
     }
 
     /// The daemons whose instance is recorded as running.
-    pub async fn with_an_instance(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
-        let rows = self.db(SqlProvisionedStore::list).await?;
+    pub async fn with_an_instance(&self) -> Result<BTreeSet<String>, StoreError> {
+        let rows = self.list().await?;
         Ok(rows
             .into_iter()
             .filter(|row| {
@@ -371,14 +464,7 @@ impl ProvisioningService {
         work: impl FnOnce(&SqlProvisionedStore) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
         let store = Arc::clone(&self.store);
-        tokio::task::spawn_blocking(move || work(&store))
-            .await
-            .unwrap_or_else(|e| {
-                Err(StoreError::Unavailable {
-                    target: "provisioned daemons".into(),
-                    reason: e.to_string(),
-                })
-            })
+        blocking(move || work(&store)).await
     }
 
     fn provisioner(&self, kind: ProvisionKind) -> Option<&Arc<dyn Provisioner>> {
@@ -591,33 +677,14 @@ impl ProvisioningService {
         name: String,
         settings: KindSettings,
     ) -> Result<ServerBody, ApiError> {
-        let id = format!(
-            "{}{}",
-            super::PROVISIONED_ID_PREFIX,
-            uuid::Uuid::new_v4().simple()
-        );
+        let id = super::new_id();
         self.authorize(role, actor, ProvisionAction::Add, &id)
             .await?;
         self.require_offered(settings.kind())?;
         if let Err(fields) = self.check(&name, &settings) {
             return Ok(ServerBody::InvalidSettings { fields });
         }
-        let now = (self.clock)();
-        let row = ProvisionedRow {
-            made_for: MadeFor::Owner,
-            id: id.clone(),
-            name,
-            kind: settings.kind(),
-            settings,
-            desired: Desired::Stopped,
-            state: ProvisionState::Stopped,
-            attempt: 0,
-            failure: None,
-            target_ref: None,
-            created_by: actor.to_owned(),
-            created_at: now,
-            updated_at: now,
-        };
+        let row = ProvisionedRow::added(id, name, settings, actor, (self.clock)());
         let stored = row.clone();
         match self
             .db(move |s| s.insert(&stored))

@@ -150,7 +150,7 @@ harness list only:
 
 Locally the scripts build their images themselves. In CI no e2e job compiles anything for its images:
 the `e2e-images` job runs `scripts/e2e/e2e-images.sh`, which compiles the daemon (plain and with
-`auth-test-control`), `micold-fake-github` and `micold-fake-idp` inside the Dockerfile's own builder image
+`auth-test-control`), `micold-fake-github`, `micold-fake-idp` and `micold-fake-model` inside the Dockerfile's own builder image
 (so they match the runtime images' glibc), with a target dir and cargo home that `Swatinem/rust-cache` keeps
 between runs (main saves it, a pull request restores it). It then builds the five images from those binaries
 (`packaging/orchestrator/Dockerfile --build-arg BIN_SOURCE=prebuilt`), tags them `micold-prebuilt/<key>:ci`
@@ -164,6 +164,12 @@ before; an image or a test binary that is missing fails the run naming it). `e2e
 check (`chart-check.sh --image`) on its image; the chart job builds one of its own, compiling inside the Dockerfile as a
 release does, only when there is none, when `packaging/orchestrator/Dockerfile`, `.dockerignore`, a `Cargo.toml`, `Cargo.lock`, a `build.rs` or `.cargo/` changed, and on the nightly. The web image of the local stack is still
 built there.
+
+When the flow framework (`flow/`), an image's build file, the check itself or its stand-in for the model changed, and
+on the nightly, `e2e-images` also runs `scripts/checks/flow-plugin-smoke.sh --images` (#3060): the orchestrator's image
+and both daemon images hold the framework, and the real `claude` in the daemon images follows frozen instructions, not
+the branch's, against `micold-fake-model` (`crates/micold-e2e/src/sessions/fake_model.rs`). To run it on an image of your own:
+`scripts/checks/flow-plugin-smoke.sh <image>`, after `scripts/e2e/e2e-images.sh compile`.
 
 A pull request runs two shards of `scripts/ci/ci-kube-shards.json` (#2852), about 13 minutes each:
 
@@ -290,14 +296,15 @@ other ports) to the NodePorts 30730 and 30731; the web Service takes 30731 (`web
 `orchestrator.api.nodePort` adds an `api-relay` container (`micold-daemon relay`) that carries 30730 to the API on the
 pod's loopback. Mappings are fixed at cluster creation, so a kept cluster without them is refused. The database is CloudNativePG,
 the web client is `packaging/web/Dockerfile`, and there are **no fixed daemons** (#2838): every daemon is a provisioned pod
-`micold-<id>` (container `daemon`, from a `DaemonInstance` the listener makes, #2689), added through the owner's client API.
+`micold-<id>` (container `daemon`, from a `DaemonInstance` the listener makes, #2689): one that the orchestrator makes by itself (#3074),
+and those that a coordinator needs or the owner adds through the client API.
 `MICOLD_LOCAL_DAEMONS` is refused. A daemon's requests and limits come from its `DaemonTemplate`
 (`daemonTemplates.<name>.roles` in the chart). `chart-local.test.sh` renders the production values with and without the overlay
 and fails on any difference outside the allowed groups; the `local` shard asserts the running pods. The local stack's script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
-the `local-a` to `local-d` shards of `kube-prod-e2e` (`scripts/e2e/e2e-kind-local.sh`). It adds a provisioned daemon through
-the client API (L16, L06) and also runs the black-box
+the `local-a` to `local-d` shards of `kube-prod-e2e` (`scripts/e2e/e2e-kind-local.sh`). It uses the daemon that the orchestrator made (L16) and stops it, since the runner's memory holds
+one pod of the `coordinator` entry at a time. It adds a provisioned daemon through the client API and runs the black-box
 session probe (L06, #2115, `scripts/local-stack/local-stack-session-probe.sh`) on it, with `MICOLD_PROBE_POD` and `MICOLD_PROBE_DAEMON`: with `MICOLD_LOCAL_FAKES=1`
 (`deploy/environments/local/fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
 (`deploy/e2e/fake-github/`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads

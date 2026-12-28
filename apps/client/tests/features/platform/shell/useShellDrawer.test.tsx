@@ -17,7 +17,7 @@ const input = (over: Partial<ShellDrawerInput> = {}): ShellDrawerInput => ({
   onList: true,
   open: undefined,
   view: "list",
-  online: true,
+  noDaemon: undefined,
   onNewSession: jest.fn(),
   onOverview: jest.fn(),
   onOpenSession: jest.fn(),
@@ -39,16 +39,18 @@ function Probe({ args }: { args: ShellDrawerInput }) {
       {drawer.fab}
       {drawer.header}
       {drawer.body}
+      {drawer.footer}
+      {drawer.railFoot}
     </>
   );
 }
 
-async function mountDrawer(args: ShellDrawerInput) {
+async function mountDrawer(args: ShellDrawerInput, mock = createMockApi()) {
   const rendered = renderWithApi(
     <SnapshotProvider>
       <Probe args={args} />
     </SnapshotProvider>,
-    createMockApi(),
+    mock,
   );
   await rendered.view;
   await act(async () => {});
@@ -66,6 +68,26 @@ describe("useShellDrawer", () => {
     await act(async () => void fireEvent.press(screen.getByTestId("coordinators-destination")));
     expect(routerCalls.push.mock.calls).toEqual([[{ pathname: "/coordinator", params: { id: "c2" } }], [{ pathname: "/coordinator", params: { id: "c2" } }]]);
     window.sessionStorage.clear();
+  });
+
+  it("counts on Coordinators what waits for the user on them, in the header and the rail", async () => {
+    const mock = createMockApi();
+    const { id } = await mock.api.orchestrator.createCoordinator("alpha", ["remote:github.com/acme-org/app"]);
+    await mountDrawer(input(), mock);
+    expect(screen.queryByTestId("coordinators-badge")).toBeNull();
+    expect(built!.waits).toBeFalsy();
+    for (const request_id of ["q1", "q2"])
+      await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "question", value: { request_id, coordinator: id, asker_session: "w1", asker_unit: "u1", subject: "Which base?", body: "", options: [], created_at: 1, escalated: true, status: "pending" } } }));
+    expect(screen.getByTestId("coordinators-badge")).toHaveTextContent("2");
+    expect(screen.getByLabelText("Coordinators, 2 items need you")).toBeTruthy();
+    expect(built!.destinations[0]!.badge).toEqual({ count: 2, label: "2 items need you" });
+    expect(built!.waits).toBe(true);
+  });
+
+  it("puts the status at the foot of the sidebar, and its mark at the foot of the rail (3069 FR-207)", async () => {
+    await mountDrawer(input());
+    expect(screen.getByTestId("desk-status-connection")).toHaveTextContent("Connected");
+    expect(screen.getByTestId("desk-status-mark")).toBeTruthy();
   });
 
   it("builds the home page's drawer: the Overview destination and New session go to the page, with the sidebar", async () => {

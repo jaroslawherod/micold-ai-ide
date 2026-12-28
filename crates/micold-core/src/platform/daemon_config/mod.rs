@@ -563,8 +563,8 @@ pub enum CliId {
 }
 
 impl CliId {
-    /// Every id, in the order [`crate::sessions::session::AiCli::ALL`] offers them (Settings → Daemons
-    /// lists the AI CLI section in this order, #1532).
+    /// Every id, in the order [`crate::sessions::session::AiCli::ALL`] offers them
+    /// (#1532).
     pub const ALL: [CliId; 5] = [
         CliId::ClaudeCode,
         CliId::Copilot,

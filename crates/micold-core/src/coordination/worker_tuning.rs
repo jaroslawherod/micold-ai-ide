@@ -15,6 +15,7 @@ use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::{DaemonInstanceStatus, EndReason, Phase, Reason};
 use crate::fleet::facts::DaemonFacts;
 use crate::fleet::kube_settings::Quantity;
+use crate::fleet::worker_report::{ScriptResult, WorkerReport};
 use crate::platform::memory::{is_high, Measured};
 
 /// How long a record is kept after its last time (FR-040).
@@ -198,6 +199,9 @@ pub struct Measurements {
     /// The other values.
     #[serde(flatten)]
     pub measured: Measured,
+    /// The run of the start-up script that was looked at last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_script: Option<String>,
     /// The newest end of its container that was looked at, in Unix seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_end: Option<i64>,
@@ -235,6 +239,8 @@ pub struct Health {
     pub memory_peak_at: Option<i64>,
     /// The last measured values.
     pub measurements: Measurements,
+    /// What its daemon said last of the settings of its project, masked.
+    pub report: WorkerReport,
 }
 
 impl Health {
@@ -245,8 +251,9 @@ impl Health {
         waits.find(|failure| failure.waits_until.is_some())
     }
 
-    /// It with what the worker's daemon reports, received at `at`, when that is newer: for a
-    /// reader between two looks, which store it only now and then.
+    /// It with the measured values that the worker's daemon reports, received at `at`, when they are
+    /// newer: for a reader between two looks, which store them only now and then. What it says of the
+    /// settings is not in it: a look stores that at once, and masks it.
     #[must_use]
     pub fn with_report(mut self, facts: &DaemonFacts, at: i64) -> Self {
         if self.measurements.at.is_none_or(|known| at >= known) {
@@ -367,6 +374,7 @@ pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
     let mut sightings = Vec::new();
     if let Some((facts, at)) = sources.facts {
         sightings.extend(measured(&mut health, facts, at));
+        sightings.extend(script(&mut health, facts, at));
     }
     if let Some(status) = sources.status {
         sightings.extend(ended(&mut health, status, sources));
@@ -374,7 +382,11 @@ pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
     }
     sightings.sort_by_key(|seen| seen.at);
 
-    let failures = sightings.iter().filter(|seen| seen.kind.is_failure());
+    // A script that failed keeps nobody from working: it has a message of its own, and hides no
+    // failure of the pod.
+    let of_pod =
+        |seen: &&Sighting| seen.kind.is_failure() && seen.kind != EvidenceKind::ScriptFailed;
+    let failures = sightings.iter().filter(of_pod);
     let failures: Vec<WorkerFailure> = failures
         .map(|seen| failure(seen, row, health.measurements.stuck))
         .collect();
@@ -525,6 +537,29 @@ fn measured(health: &mut Health, facts: &DaemonFacts, at: i64) -> Vec<Sighting> 
         health.measurements.take(facts, at);
     }
     seen
+}
+
+/// Take what its daemon says of the settings, and how the start-up script failed, when that is news.
+fn script(health: &mut Health, facts: &DaemonFacts, at: i64) -> Option<Sighting> {
+    // A daemon that says nothing of the values it has says nothing at all.
+    facts.worker.settings_source.as_ref()?;
+    health.report.clone_from(&facts.worker);
+    let report = facts.worker.script.as_ref()?;
+    let of_process = facts.measured.process_started_at.unwrap_or(0);
+    let source = format!("script:{of_process}:{}", report.hash);
+    let last = &mut health.measurements.last_script;
+    if last.as_ref() == Some(&source) {
+        return None;
+    }
+    *last = Some(source.clone());
+    (report.result != ScriptResult::Ok).then(|| Sighting {
+        kind: EvidenceKind::ScriptFailed,
+        measured: report.words(),
+        value_in_force: format!("script {}", report.hash.get(..12).unwrap_or(&report.hash)),
+        exit_code: report.exit_code,
+        at,
+        source,
+    })
 }
 
 /// How its container ended, when that is news.
@@ -689,6 +724,7 @@ mod tests {
             cores: 1,
             git_author: false,
             measured,
+            worker: Default::default(),
         }
     }
 
@@ -798,6 +834,35 @@ mod tests {
             (cpu_value(2000), cpu_value(2500)),
             ("2".into(), "2500m".into())
         );
+    }
+
+    /// FR-021: each run of a script that fails is evidence once, is no failure of the pod, and what
+    /// the daemon says is kept; one that ends well is no evidence.
+    #[test]
+    fn a_script_that_failed_is_counted_once_a_run_and_is_no_failure_of_the_pod() {
+        let ran = |process: u64, result: &str| {
+            let mut said = facts(|m| m.process_started_at = Some(process));
+            said.worker = serde_json::from_value(serde_json::json!({
+                "settings_source": "s",
+                "script": {"hash": "0123456789abcdef", "result": result, "exit_code": 3,
+                    "duration_ms": 1, "tail": "t"}
+            }))
+            .unwrap();
+            said
+        };
+        let mut watched = Watched::new();
+        let failed = ran(1, "failed");
+        let seen = (vec![EvidenceKind::ScriptFailed], vec![]);
+        assert_eq!(watched.measure(&failed), seen);
+        assert_eq!(watched.health.report, failed.worker);
+        assert_eq!(watched.health.failure, None);
+        assert_eq!(watched.measure(&failed), NOTHING);
+        assert_eq!(watched.measure(&ran(2, "timed_out")), seen, "another start");
+        assert_eq!(watched.measure(&ran(3, "ok")), NOTHING);
+        assert_eq!(watched.health.report, ran(3, "ok").worker);
+        // A daemon that is asked too early says nothing of it.
+        watched.measure(&facts(|_| {}));
+        assert_eq!(watched.health.report, ran(3, "ok").worker);
     }
 
     fn killed(at: i64, source: &str) -> Sighting {

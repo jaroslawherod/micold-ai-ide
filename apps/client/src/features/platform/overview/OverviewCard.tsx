@@ -5,7 +5,7 @@
 // sessions running in parallel a count badge sits in the header's corner, out of the flow, and opens
 // the worktree's Runs screen (#1956 FR-007).
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
 import type { LocationRowModel, SessionRowModel } from "../sidebar/store";
@@ -13,7 +13,7 @@ import { sessionLabel } from "../../sessions/label";
 import { useT } from "../../../i18n/IntlProvider";
 import { useFocusRing } from "../../../platform/focusRing";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing } from "../../../theme/tokens.generated";
 import { RunCountBadge } from "../../coordination/runs/RunCountBadge";
 import { stateLabel, StateIndicator } from "../../../ui/StateIndicator";
 import { shownState } from "../../sessions/attention/attention";
@@ -27,10 +27,17 @@ const LINE_HEIGHT = 32;
 /** Room kept at the header's end for the count badge, so a long name ends before it. */
 const BADGE_RESERVE = 40;
 
+/** A card's height before it is measured: its heading of three lines and its session lines. */
+export const estimatedCardHeight = (sessions: number): number => 96 + sessions * (LINE_HEIGHT + spacing.xs);
+
 export interface OverviewCardProps {
   row: LocationRowModel;
   stale: boolean;
   width: number;
+  /** Where the card stands, once the grid is packed (3069 FR-206). */
+  place?: ViewStyle;
+  /** The card's own height, for the packing. */
+  onLayout?(e: LayoutChangeEvent): void;
   /** The lines in display order (most urgent first); the row's own order without it. */
   sessions?: SessionRowModel[];
   onOpenSession?: (id: SessionId) => void;
@@ -41,7 +48,7 @@ export interface OverviewCardProps {
   onOpenRuns?: (id: LocationId) => void;
 }
 
-export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpenSession, onOpenChanges, runCount = 0, onOpenRuns }: OverviewCardProps) {
+export function OverviewCard({ row, stale, width, place, onLayout, sessions = row.sessions, onOpenSession, onOpenChanges, runCount = 0, onOpenRuns }: OverviewCardProps) {
   const t = useT();
   const theme = useTheme() as AppTheme;
   const ring = useFocusRing(theme.colors.primary);
@@ -51,7 +58,8 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
       testID="overview-card"
       role="group"
       accessibilityLabel={t("overview.card", { project: project.name, name: locationTitle(location, t), sessions: row.sessions.length })}
-      style={{ width, borderRadius: 12, backgroundColor: theme.extraColors.surfaceContainerHighest, opacity: stale ? 0.6 : 1 }}
+      onLayout={onLayout}
+      style={[{ width, borderRadius: shape.medium, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow, opacity: stale ? 0.6 : 1 }, place]}
     >
       <Pressable
         testID="overview-card-open"
@@ -61,7 +69,7 @@ export function OverviewCard({ row, stale, width, sessions = row.sessions, onOpe
         onFocus={ring.onFocus}
         onBlur={ring.onBlur}
         onPress={() => onOpenChanges?.(row)}
-        style={[StyleSheet.absoluteFill, { borderRadius: 12 }, ring.style]}
+        style={[StyleSheet.absoluteFill, { borderRadius: shape.medium }, ring.style]}
       />
       {onOpenRuns && !stale && runCount >= PARALLEL_MIN ? (
         // A sibling above the card's button, not inside it, and before the lines so focus follows the
@@ -112,7 +120,7 @@ function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: Se
       onBlur={ring.onBlur}
       onPress={() => onOpen?.(session.id)}
       style={({ pressed }) => [
-        { height: LINE_HEIGHT, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: 8 },
+        { height: LINE_HEIGHT, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: shape.small },
         pressed ? { backgroundColor: theme.colors.surfaceVariant } : null,
         ring.style,
       ]}

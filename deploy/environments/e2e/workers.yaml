@@ -21,6 +21,9 @@ orchestrator:
       value: http://fake-github:8080
     - name: MICOLD_AUTH_TEST_CONTROL
       value: 127.0.0.1:9199
+    # #3074: as in deploy/environments/e2e/auth.yaml, whose list this one replaces: W1 counts the three places.
+    - name: MICOLD_E2E_NO_USER_DAEMON
+      value: "1"
 listener:
   replicas: 1
 provisioner:

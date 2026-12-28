@@ -29,7 +29,7 @@ test("Back and Forward reopen the sessions opened before, without focusing the t
   await expect(page.getByTestId("overview-card").first()).toBeVisible();
 });
 
-test("Alt+ArrowDown opens the next session; the header shows its place and the status bar counts", async ({ page }) => {
+test("Alt+ArrowDown opens the next session; the header shows its place and the sidebar the status", async ({ page }) => {
   await signIn(page);
   await page.getByTestId("session-row").nth(0).click();
   const first = (await title(page).textContent()) ?? "";
@@ -38,7 +38,7 @@ test("Alt+ArrowDown opens the next session; the header shows its place and the s
   await expect(title(page)).not.toHaveText(first);
   await expect(page.getByTestId("breadcrumb-project")).toHaveText(/^project-\d+$/);
   await expect(page.getByTestId("breadcrumb-worktree")).toHaveText("default worktree");
-  await expect(page.getByTestId("status-bar")).toContainText(/Sessions: \d+/);
+  await expect(page.getByTestId("desk-status-daemons")).toHaveText(/^\d+ of \d+$/);
 });
 
 test("a copied session address opens that session, through sign-in", async ({ page }) => {

@@ -22,6 +22,11 @@ pub(super) fn memory(value: &str, evidence: &[&str]) -> Value {
         "evidence": evidence})
 }
 
+/// A proposal of `value` for `setting`, a script or a variable.
+pub(super) fn text(setting: &str, value: &str) -> Value {
+    json!({"project": A, "setting": setting, "value": value, "reason": "jq is missing"})
+}
+
 impl Stand {
     pub(super) async fn proposing() -> (Self, Office) {
         let (stand, office) = Stand::with_clean_office(Turns::End).await;
@@ -576,14 +581,26 @@ async fn a_proposal_is_refused_at_once_and_says_why() {
         (memory("8Gi", &["none"]), "needs_evidence"),
         (with("setting", json!("image")), "not_changeable"),
         (
-            with("setting", json!("startup_script")),
-            "not_supported_yet",
+            text("skill:a", "---\nallowed-tools: Bash\n---\n"),
+            "not_changeable",
+        ),
+        (text("hook:a", "exit 2"), "unknown_value"),
+        (
+            text("instructions", "use ghp_0123456789abcdefghij"),
+            "secret_refused",
         ),
         (with("value", json!("much")), "unknown_value"),
         (
             json!({"project": A, "setting": "model", "value": "gpt-9", "reason": "r"}),
             "unknown_value",
         ),
+        (text("env:NPM_TOKEN", "x"), "secret_refused"),
+        (text("env:PATH", "/x"), "secret_refused"),
+        (
+            text("startup_script", "T=ghp_0123456789abcdefghij"),
+            "secret_refused",
+        ),
+        (text("startup_script", &"x".repeat(65_537)), "too_large"),
         (with("value", json!("6Gi")), "no_change"),
         (with("remove", json!(true)), "invalid_argument"),
         (with("reason", json!(" ")), "invalid_argument"),
@@ -610,4 +627,107 @@ async fn a_proposal_is_refused_at_once_and_says_why() {
         "busy"
     );
     assert_eq!(stand.audited_settings().await, []);
+}
+
+/// US5.1, FR-021, FR-022: the user reads the whole script and what changes in it, and a confirmed one
+/// and each variable are values of their own in the cluster.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_is_shown_whole_with_its_difference_and_a_variable_beside_it() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    let (first, second) = (
+        "set -e\napt-get install -y jq\n",
+        "set -e\napt-get install -y yq\n",
+    );
+    stand
+        .confirmed(&office, &mut ws, text("startup_script", first))
+        .await;
+    stand
+        .confirmed(&office, &mut ws, text("env:CACHE", "/c"))
+        .await;
+    stand.confirmed(&office, &mut ws, text("env:CI", "1")).await;
+    stand
+        .confirmed(&office, &mut ws, text("env:CACHE", "/d"))
+        .await;
+
+    let id = stand
+        .proposed(&office, text("startup_script", second))
+        .await;
+    let asked = question(&mut ws, &id).await;
+    let subject = asked["subject"].as_str().unwrap();
+    assert!(
+        subject.contains("from a script of 2 lines to a script of 2 lines"),
+        "{subject}"
+    );
+    let proposal = &asked["proposal"];
+    assert_eq!(
+        (&proposal["old_value"], &proposal["new_value"]),
+        (&json!(first), &json!(second))
+    );
+    let lines = proposal["diff"]["hunks"][0]["lines"].as_array().unwrap();
+    let lines: Vec<_> = lines
+        .iter()
+        .map(|l| (l["kind"].as_str().unwrap(), l["text"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("context", "set -e"),
+            ("removed", "apt-get install -y jq"),
+            ("added", "apt-get install -y yq"),
+        ]
+    );
+    let name = &stand.listener.settings.names()[0];
+    let spec = stand.listener.settings.spec(name).unwrap();
+    assert_eq!(spec.startup_script.unwrap().value, first);
+    let env: Vec<_> = spec
+        .env
+        .iter()
+        .map(|v| (v.name.as_str(), v.value.as_str()))
+        .collect();
+    assert_eq!(env, [("CI", "1"), ("CACHE", "/d")]);
+    let listed = stand
+        .call(&office, "list_worker_settings", json!({"project": A}))
+        .await
+        .unwrap();
+    let rows = listed["settings"].as_array().unwrap();
+    let rows: Vec<_> = rows[4..]
+        .iter()
+        .map(|r| {
+            (
+                r["setting"].as_str().unwrap(),
+                r["value"].as_str().unwrap(),
+                r["source"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("startup_script", first, "project"),
+            ("env:CACHE", "/d", "project"),
+            ("env:CI", "1", "project"),
+        ]
+    );
+    let told = stand.answered(&office).await;
+    assert_eq!(told[0]["value"], "a script of 2 lines", "{told:?}");
+}
+
+/// FR-009: the value `default` of a replaced proposal is told from a removal, which is named so too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_removal_is_told_from_the_value_default() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    let mode = |value: &str| text("env:MODE", value);
+    stand.confirmed(&office, &mut ws, mode("a")).await;
+    stand.proposed(&office, mode("default")).await;
+    let removal = json!({"project": A, "setting": "env:MODE", "remove": true, "reason": "r"});
+    for (next, removes) in [(removal, Value::Null), (mode("b"), json!(true))] {
+        let id = stand.proposed(&office, next).await;
+        let proposal = &question(&mut ws, &id).await["proposal"];
+        assert_eq!(
+            (&proposal["replaces_value"], &proposal["replaces_removal"]),
+            (&json!("default"), &removes)
+        );
+    }
 }

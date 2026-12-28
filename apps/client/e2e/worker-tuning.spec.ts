@@ -87,6 +87,90 @@ for (const [name, size] of [["wide", WIDE], ["phone", PHONE]] as const) {
   });
 }
 
+// #2996 T095 (US5 s1, s5; US6 s2): the texts of delivery 2.
+const SCRIPT = { old: "set -e\napt-get install -y jq\n", next: "set -e\napt-get install -y jq protobuf-compiler\n" };
+const scriptDiff = {
+  kind: "text",
+  hunks: [{
+    old_start: 1, old_len: 2, new_start: 1, new_len: 2, section: "", old_no_newline: false, new_no_newline: false,
+    lines: [
+      { kind: "context", text: "set -e", old: 1, new: 1 },
+      { kind: "removed", text: "apt-get install -y jq", old: 2 },
+      { kind: "added", text: "apt-get install -y jq protobuf-compiler", new: 2 },
+    ],
+  }],
+};
+const setWorkers = (page: Page, view: Record<string, unknown>) =>
+  page.evaluate(([p, v]) => (globalThis as unknown as { __micoldMock: { setWorkerSettings(p: string, v: unknown): void } }).__micoldMock.setWorkerSettings(p as string, v), [BOARD_PROJECT, view] as const);
+
+for (const [name, size] of [["wide", WIDE], ["phone", PHONE]] as const) {
+  test(`${name}: a script is read whole and as a difference, confirmed and reverted (US5 s1)`, async ({ page }) => {
+    await desk(page, size);
+    await setWorkers(page, { settings: [{ setting: "startup_script", value: SCRIPT.old, source: "project" }], changes: [] });
+    await pushChange(page, proposal("p1", { setting: "startup_script", old_value: SCRIPT.old, new_value: SCRIPT.next, diff: scriptDiff }));
+    const shown = card(page, "p1");
+    await expect(shown).toHaveAccessibleName(/^Change the start-up script of the workers of /);
+    await expect(shown.getByTestId("proposal-diff-p1")).toContainText("- apt-get install -y jq");
+    await expect(shown.getByTestId("proposal-diff-p1")).toContainText("+ apt-get install -y jq protobuf-compiler");
+    await expect(shown.getByTestId("proposal-text-p1")).toHaveText(SCRIPT.next);
+    await inside(page);
+    await accessible(page, '[data-testid="question-p1"]');
+    await shown.getByRole("button", { name: "Confirm: Start-up script: 2 lines" }).click();
+    await expect(shown).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await openSettings(page, "projects");
+    const row = group(page).getByTestId("worker-setting-startup_script");
+    await row.getByRole("button", { name: "Show the text: Start-up script" }).click();
+    await expect(row).toContainText("protobuf-compiler");
+    await group(page).getByRole("button", { name: /^Show the texts: Start-up script/ }).click();
+    await expect(group(page).locator('[data-testid^="worker-change-old-"]')).toHaveText(SCRIPT.old);
+    await inside(page);
+    await group(page).getByRole("button", { name: /^Revert Start-up script: from 2 lines to 2 lines/ }).click();
+    await expect(group(page).getByTestId("worker-revert-outcome")).toContainText("Reverted.");
+    await expect(row).not.toContainText("protobuf-compiler");
+  });
+
+  test(`${name}: a long text folds out by the keyboard`, async ({ page }) => {
+    await desk(page, size);
+    const long = `# Tests\n${"Run every suite of the crate that you changed before you hand over your work.\n".repeat(60)}`;
+    await pushChange(page, proposal("p1", { setting: "skill:tests", old_value: null, new_value: long, evidence: [], user_asked: true, affects: { workers: 0, restarts: 0 } }));
+    const shown = card(page, "p1");
+    const fold = shown.getByRole("button", { name: "The whole new text (61 lines)" });
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(shown.getByTestId("proposal-text-p1")).toHaveCount(0);
+    await fold.focus();
+    await page.keyboard.press("Enter");
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect(shown.getByTestId("proposal-text-p1")).toContainText("before you hand over your work.");
+    await inside(page);
+    await page.getByTestId("proposal-confirm-p1").click();
+    await expect(shown).toHaveCount(0);
+  });
+
+  test(`${name}: the settings say what is not in effect and how the script ran (US5 s2, s5; US6 s2)`, async ({ page }) => {
+    await desk(page, size);
+    await setWorkers(page, {
+      settings: [
+        { setting: "startup_script", value: SCRIPT.next, source: "project", script: { result: "failed", exit_code: 100, duration_ms: 2500, tail: "E: Unable to locate package protobuf-compiler" } },
+        { setting: "env:CARGO_HOME", value: "/var/cache/cargo/registry/of/the/workers/of/this/project", source: "project", mark: "not_in_effect", because: "set by the repository github.com/acme-org/app" },
+        { setting: "mcp_server:docs", value: '{"command":"docs-server"}', source: "project" },
+      ],
+      changes: [],
+    });
+    await openSettings(page, "projects");
+    const script = group(page).getByTestId("worker-setting-startup_script");
+    await expect(script).toContainText("failed with exit code 100 after 2.5 seconds");
+    await script.getByRole("button", { name: "End of its output" }).click();
+    await expect(script).toContainText("Unable to locate package");
+    const variable = group(page).getByTestId("worker-setting-env:CARGO_HOME");
+    await expect(variable).toContainText("Not in effect");
+    await expect(variable).toContainText("the repository github.com/acme-org/app sets it itself");
+    await expect(group(page).getByTestId("worker-setting-mcp_server:docs")).toContainText("MCP server docs");
+    await inside(page);
+    await accessible(page, `[data-testid="project-group-workers-${BOARD_PROJECT}"]`);
+  });
+}
+
 test("a replaced proposal changes nothing, says so and shows the newer one (s9)", async ({ page }) => {
   await desk(page, WIDE);
   await pushChange(page, proposal("p1"));
