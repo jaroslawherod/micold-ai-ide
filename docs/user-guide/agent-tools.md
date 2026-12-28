@@ -681,11 +681,13 @@ Beside the messages above these are:
 | `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input`. When the pod failed, it has the `reason`, as `worker_failed` has it, and the time of the failure in `at`, and no `worker_failed` comes beside it |
 | `worker_idle` | the worker ended its turn, its task in PLAN or IMPLEMENT is unfinished and it has no question open: read its last output, then answer it or send it on |
 | `worker_waiting` | the worker stands at a permission prompt or a question for the user |
+| `worker_question` | the worker ended its turn with a question in its text and has none open; `question` is what it wrote. Answer it with `send_session_input`, as there is no open question for `answer_question`, and ask the user when the decision is the user's. It comes at once and in place of `worker_idle` |
 | `stuck` | the worker was silent in its turn for 15 minutes |
 | `context_full` | the worker's context is nearly full |
 | `escalated` | a worker without a task failed for good; with one, `item_blocked` says so |
 
-The first three come when the state lasted 30 seconds and nobody sent the worker anything meanwhile. `compacted`, which says that a worker
+`worker_interrupted`, `worker_idle` and `worker_waiting` come when the state lasted 30 seconds and nobody sent the worker anything
+meanwhile. `worker_question` does not wait. `compacted`, which says that a worker
 shortened its context, wakes nobody.
 
 ### How workers are doing, and what they run with
@@ -730,7 +732,8 @@ each pull request; a draft sends it nothing. A worker that does not react is tol
 coordinator as `worker_idle`. Left as they are: a pull request from a fork, on another branch or on
 the default branch, one that another coordinator watches, a task that has a reported open pull request (also one that came back from CI: report again), a task
 on hold, paused for a dependency or with an open question,
-and a worker that stands at a prompt, was cut off in its turn or runs a background agent.
+and a worker that stands at a prompt, was cut off in its turn, runs a background agent or ended its
+turn with a question in its text (`worker_question`).
 
 | Tool | Who calls it | What it does |
 |---|---|---|

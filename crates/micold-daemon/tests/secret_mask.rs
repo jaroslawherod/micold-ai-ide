@@ -346,13 +346,15 @@ fn a_structured_turns_end_masks_the_files() {
     let state = case.daemon();
     state.start_session(case.id(), LaunchMode::Fresh).unwrap();
     let files = case.recorded();
-    state.turn_closed(micold_daemon::sessions::structured::TurnClosed {
+    let closed = micold_daemon::sessions::structured::TurnClosed {
         session: case.id(),
         process: 1,
         turn: None,
         interrupted: false,
         by: micold_daemon::sessions::structured::ClosedBy::Result,
-    });
+        closing_text: None,
+    };
+    state.turn_closed(closed, None);
     eventually("both files masked", || {
         files.iter().all(|f| read(f) == masked_line())
     });
@@ -424,4 +426,27 @@ fn the_files_of_a_removed_session_are_masked() {
         // And they are gone: a later line is none of the daemon's business.
         assert!(state.masks_nothing(), "{how}: the tokens are kept");
     }
+}
+
+/// #2901 FR-013: the question with which a turn ends leaves the daemon in the session's summary.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_in_the_question_of_a_turn_is_masked_in_the_summary() {
+    let result = serde_json::json!({"type":"result","subtype":"success","is_error":false,
+        "result":format!("Is {OLD} or {NEW} the right one?")});
+    let case = Case::structured(&format!("{result}\n"));
+    let state = case.daemon();
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
+    state.start_session(case.id(), LaunchMode::Fresh).unwrap();
+    let asked = || {
+        let projects = state.catalog_snapshot().projects;
+        let mut all = projects.into_iter().flat_map(|p| p.sessions);
+        all.find(|s| s.id == case.id())?.closing_question
+    };
+    eventually("the question", || asked().is_some());
+    let (old, new) = ("*".repeat(OLD.len()), "*".repeat(NEW.len()));
+    assert_eq!(
+        asked().unwrap().text,
+        format!("Is {old} or {new} the right one?")
+    );
+    state.stop_session(case.id());
 }
