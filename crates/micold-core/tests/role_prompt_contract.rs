@@ -185,6 +185,21 @@ fn the_coordinator_prompt_names_every_setting_it_can_propose() {
     }
 }
 
+/// #2996 FR-036: the coordinator can name the changes of a project's settings, and say who takes one back.
+#[test]
+fn the_coordinator_prompt_tells_of_the_list_of_changes() {
+    let text = include_str!("../prompts/coordinator.md");
+    let said = text
+        .lines()
+        .find(|line| {
+            line.contains("`list_worker_settings(project)`") && line.contains("newest first")
+        })
+        .expect("the prompt says that list_worker_settings lists the changes, newest first");
+    for part in ["changes", "the user can revert", "in force"] {
+        assert!(said.contains(part), "`{part}` is missing: {said}");
+    }
+}
+
 #[test]
 fn a_tool_written_without_arguments_is_still_a_catalogued_tool() {
     let listing = catalog();
