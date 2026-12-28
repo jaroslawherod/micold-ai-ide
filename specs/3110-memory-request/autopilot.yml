@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-5r8ud6
 started: 2026-12-28
-phase: spec
-next_step: "Run spec review round 2 (sonnet, fresh context) on the fix diff since round 1; its snapshot: b67a3af054cfcf6605d5c9b7334abc42764cc4f0:411eea12de028e5eba37acfccfaaf852ddfb9eae. Clarify ran on the revised spec: no question, no open doubt. After a clean round: plan"
+phase: plan
+next_step: "Run plan review round 1 (opus, fresh context) with /tmp/scratch-3110/plan-review-prompt.txt. Clean: tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -21,11 +21,21 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
         reason: "spec only, no code changed"
+  - id: P
+    unit: Plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "plan only, no code changed"
 decisions:
   - id: D1
     phase: spec
@@ -81,6 +91,18 @@ decisions:
     answer: "Not by doubling, since the limit bounds it; by evidence or the user's word when it raises the request"
     by: agent-resolved
     evidence: "spec review round 1 F3; crates/micold-core/src/coordination/worker_tuning/proposal.rs within(); spec.md FR-017"
+  - id: D10
+    phase: plan
+    question: "Does the end-to-end test on kind confirm the values in a browser?"
+    answer: "No. On kind the test sends the web app's requests; a browser confirms both against a real orchestrator and daemon. FR-021 and SC-001 reworded"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/ui/main.rs is a placeholder; constitution I: a cluster only for what a cluster can show; issue #3110 acceptance 4 and 5"
+  - id: D11
+    phase: plan
+    question: "How many milestones and pull requests?"
+    answer: "One milestone and one pull request, worked in three parts of one session each"
+    by: agent-resolved
+    evidence: "the user's preference for larger pull requests; constitution, task-size gate; plan.md Milestone"
 reviews:
   - review: Spec review
     round: 1
@@ -88,7 +110,19 @@ reviews:
     snapshot: "4468b0a4e272612d74caaa08a8aa47943aaaabca:33ca75960a4756e31d9f3f111899a104179873ef"
     head: 411eea12de028e5eba37acfccfaaf852ddfb9eae
     verdict: "CHANGES: 2 MAJOR 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "b67a3af054cfcf6605d5c9b7334abc42764cc4f0:411eea12de028e5eba37acfccfaaf852ddfb9eae"
+    head: 35c19aba0a98bbd9b41df19667a47fd59107bfc8
+    verdict: "CLEAN: 3 MINOR, fixed in the plan unit (FR-013, FR-018, edge cases)"
 declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-28T07:55:46Z"
+    ended_at: "2026-12-28T08:13:55Z"
+    wall_seconds: 1089
