@@ -3328,6 +3328,9 @@ pub struct WorkerProposal {
     /// The new value of the open proposal whose place it took; `default` when that removed one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces_value: Option<String>,
+    /// The proposal whose place it took removed the value: `default` is then no value of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replaces_removal: bool,
     /// Whom it reaches; nobody once it is not open.
     pub affects: ProposalAffects,
     /// The coordinator that made it.

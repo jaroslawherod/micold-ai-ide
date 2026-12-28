@@ -5541,6 +5541,10 @@ export interface WorkerProposal {
    */
   reason: string;
   /**
+   * The proposal whose place it took removed the value: `default` is then no value of its own.
+   */
+  replaces_removal?: boolean;
+  /**
    * The new value of the open proposal whose place it took; `default` when that removed one.
    */
   replaces_value?: string | null;

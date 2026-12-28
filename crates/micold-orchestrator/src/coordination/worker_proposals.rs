@@ -876,6 +876,7 @@ fn view(
     let text = |value: &Option<String>| value.clone().unwrap_or_default();
     let is_long = proposal.setting.is_long();
     let diff = is_long.then(|| text_diff(&text(&draft.old_value), &text(&draft.new_value)));
+    let replaces_removal = replaced.as_ref().is_some_and(Option::is_none);
     WorkerProposal {
         id: proposal.id,
         project: proposal.project,
@@ -888,6 +889,7 @@ fn view(
         user_asked: draft.user_asked,
         above_limit: draft.above_limit,
         replaces_value: replaced.map(|value| value.unwrap_or_else(|| CLI_DEFAULT.to_owned())),
+        replaces_removal,
         affects,
         coordinator: proposal.coordinator,
         state: proposal.state,

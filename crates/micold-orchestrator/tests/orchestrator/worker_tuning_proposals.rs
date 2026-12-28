@@ -712,3 +712,22 @@ async fn a_script_is_shown_whole_with_its_difference_and_a_variable_beside_it() 
     let told = stand.answered(&office).await;
     assert_eq!(told[0]["value"], "a script of 2 lines", "{told:?}");
 }
+
+/// FR-009: the value `default` of a replaced proposal is told from a removal, which is named so too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_removal_is_told_from_the_value_default() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    let mode = |value: &str| text("env:MODE", value);
+    stand.confirmed(&office, &mut ws, mode("a")).await;
+    stand.proposed(&office, mode("default")).await;
+    let removal = json!({"project": A, "setting": "env:MODE", "remove": true, "reason": "r"});
+    for (next, removes) in [(removal, Value::Null), (mode("b"), json!(true))] {
+        let id = stand.proposed(&office, next).await;
+        let proposal = &question(&mut ws, &id).await["proposal"];
+        assert_eq!(
+            (&proposal["replaces_value"], &proposal["replaces_removal"]),
+            (&json!("default"), &removes)
+        );
+    }
+}

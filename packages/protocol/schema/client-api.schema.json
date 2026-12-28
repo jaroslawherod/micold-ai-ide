@@ -15739,6 +15739,10 @@
           "description": "Why, in the coordinator's words: plain text.",
           "type": "string"
         },
+        "replaces_removal": {
+          "description": "The proposal whose place it took removed the value: `default` is then no value of its own.",
+          "type": "boolean"
+        },
         "replaces_value": {
           "description": "The new value of the open proposal whose place it took; `default` when that removed one.",
           "type": [
