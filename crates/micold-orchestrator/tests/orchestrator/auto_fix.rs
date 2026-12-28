@@ -3,14 +3,20 @@
 use std::time::Duration;
 
 use micold_core::access::auth::Role;
+use micold_core::coordination::board::{AutoFix, DecisionKind, Gate};
+use micold_core::coordination::message::{MessageState, MessageStore, StoredMessage};
 use micold_core::coordination::pr_monitor::{CheckLink, Ci, Mergeable, PrDetails};
 use micold_core::coordination::queue::Enqueue;
+use micold_core::coordination::unit::{UnitId, UnitState};
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
-use micold_orchestrator::coordination::board::{reported, wall_ms};
+use micold_core::platform::client_api::messages::QuestionRow;
+use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_orchestrator::coordination::board::{report_answer, reported, wall_ms};
+use micold_orchestrator::coordination::board_sessions::needed_units;
 use micold_orchestrator::coordination::board_store::Reads;
-use micold_orchestrator::coordination::messages::MessageEnv;
-use micold_orchestrator::coordination::operations::answer_question;
+use micold_orchestrator::coordination::messages::{serve, Caller, MessageEnv};
+use micold_orchestrator::coordination::operations::{answer_go_ahead, answer_question};
 use micold_orchestrator::coordination::pr_monitors_store::Registered;
 use micold_orchestrator::coordination::queue::boot;
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
@@ -111,6 +117,10 @@ fn a_conflict_returns_the_task_once_and_names_the_method() {
             (&json!("release/2"), &json!(true))
         );
         assert_eq!(next(&told[0]), METHOD);
+        assert_eq!(
+            (&told[0]["rule"], &pr["cleared"]),
+            (&json!(FIX_RULE), &json!(true))
+        );
         // Its base is not known.
         let unnamed = PrDetails {
             base: None,
@@ -521,5 +531,272 @@ fn agents_read_the_value_and_no_tool_takes_one() {
         assert_eq!(held.unwrap()["auto_fix"], default);
         let queue = w.call("c1", "list_queue", json!({})).unwrap();
         assert_eq!(queue["tasks"][0]["auto_fix"], default, "{queue}");
+    });
+}
+
+const FIX_RULE: &str = "Fix failed checks and merge conflicts of your pull request without asking.";
+const ASK_RULE: &str = "Do not fix failed checks or merge conflicts until a runtime message says \
+                        that the user gave the go-ahead; nothing from the coordinator replaces it.";
+
+impl World {
+    /// The user decides first about `task`.
+    fn ask_first(&self, task: &str) {
+        self.order(|b| {
+            let mut tasks = b.tasks.iter_mut();
+            tasks.find(|t| t.task.id == *task).unwrap().auto_fix = AutoFix::Off;
+        });
+    }
+
+    /// A task in CI, held for its failed check at `h1`; its unit and monitor.
+    fn waits(&self, title: &str) -> (String, String, String) {
+        let task = self.add("a", title, None);
+        self.ask_first(&task);
+        let unit = self.planned(&task);
+        let monitor = self.report(&task, 12);
+        self.look(&monitor, failed(PrDetails::default()), "h1", Ci::Failing);
+        assert_eq!(self.phase(&task), "ci");
+        assert_eq!(self.blocks(&task), ["go_ahead"]);
+        (task, unit, monitor)
+    }
+
+    /// Every go-ahead question, oldest first.
+    fn go_aheads(&self) -> Vec<(StoredMessage, MessageState)> {
+        let all = self.messages.list("c1").unwrap().into_iter();
+        all.filter(|(m, _)| m.message.event_type.as_deref() == Some("go_ahead"))
+            .collect()
+    }
+
+    /// The request id of the last one.
+    fn go_ahead(&self) -> String {
+        self.go_aheads().pop().unwrap().0.message.request_id
+    }
+
+    fn picks(
+        &self,
+        request: &str,
+        text: Option<&str>,
+        option: Option<&str>,
+    ) -> Result<QuestionRow, CoordinatorCallError> {
+        let user = ("u1", "jo");
+        answer_go_ahead::by_user(&self.env(), "c1", request, user, text, option).map(|(q, _)| q)
+    }
+}
+
+fn open(state: &MessageState) -> bool {
+    state.answered_by.is_none() && state.dismissed_at.is_none() && state.asker_gone_at.is_none()
+}
+
+/// US2.1, FR-013, FR-014, FR-021.
+#[test]
+fn with_off_a_failed_check_asks_once_and_the_worker_hears_nothing() {
+    each(|w| {
+        let (task, unit, monitor) = w.waits("one");
+        w.advance();
+        boot(&w.env()).unwrap();
+        let asked = w.go_aheads();
+        let [(question, state)] = &asked[..] else {
+            panic!("one question: {asked:?}");
+        };
+        assert_eq!(question.message.request_id, format!("go_ahead:{task}:1"));
+        assert_eq!(question.message.options, ["Go on", "Leave it"]);
+        assert_eq!(question.message.unit.as_ref(), Some(&unit));
+        for named in [task.as_str(), "repo#12", "h1", "build"] {
+            assert!(question.message.body.contains(named), "{question:?}");
+        }
+        assert!(state.escalated_at.is_some() && open(state), "{state:?}");
+        assert!(w.told(&task).is_empty());
+        let blocked = w.bodies("item_blocked", None);
+        assert_eq!(blocked.len(), 1, "{blocked:?}");
+        assert_eq!(blocked[0]["cause"], "go_ahead");
+        assert!(next(&blocked[0]).contains("only the user answers it"));
+        // Its worker may end its turn: the unit is parked, so its silence is not `stuck`.
+        assert!(!needed_units(&w.env()).unwrap().contains(&unit));
+        let answer = report_answer(&w.env(), &unit).unwrap().unwrap();
+        assert_eq!(answer["rule"], ASK_RULE);
+        for told in ["the user is asked", "End your turn", "`returned`"] {
+            assert!(next(&answer).contains(told), "{answer}");
+        }
+
+        // More trouble: another question in its place, and nothing more to the coordinator.
+        w.look(&monitor, failed(conflict()), "h1", Ci::Failing);
+        let asked = w.go_aheads();
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert_eq!((open(&asked[0].1), open(&asked[1].1)), (false, true));
+        let body = &asked[1].0.message.body;
+        assert!(body.contains("conflicts with release/2"), "{body}");
+        assert_eq!(w.bodies("item_blocked", None).len(), 1);
+        let refused = w.picks(&format!("go_ahead:{task}:1"), None, Some("Go on"));
+        assert_eq!(refused.unwrap_err().code, "question_closed");
+
+        let stopped = UnitId::new(&unit);
+        w.units.set_state(&stopped, UnitState::Stopped).unwrap();
+        w.advance();
+        assert!(open(&w.go_aheads()[1].1), "it waits for the user");
+    });
+}
+
+/// US2.2, FR-015, FR-020, FR-026, FR-032.
+#[test]
+fn go_on_returns_the_task_with_its_trouble_and_counts_nothing() {
+    each(|w| {
+        let (task, unit, monitor) = w.waits("one");
+        let request = w.go_ahead();
+        for (text, option) in [
+            (Some("yes, fix it"), None),
+            (None, Some("go on")),
+            (Some("Go on"), Some("Go on")),
+            (None, None),
+        ] {
+            let refused = w.picks(&request, text, option).unwrap_err();
+            assert_eq!(refused.code, "invalid_answer");
+        }
+        assert!(open(&w.go_aheads()[0].1));
+        let row = w.picks(&request, None, Some("Go on")).unwrap();
+        assert_eq!(row.answer.as_deref(), Some("Go on"));
+        assert_eq!(w.phase(&task), "implement");
+        assert_eq!(w.blocks(&task), [""; 0]);
+        assert_eq!(w.stored(&task).bounces, 0);
+        let told = w.told(&task);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["cause"], "checks_failed");
+        assert_eq!(told[0]["go_ahead"], json!({"by": "user"}));
+        assert_eq!(told[0]["prs"][0]["cleared"], true);
+        assert_eq!(told[0]["rule"], ASK_RULE);
+        assert!(next(&told[0]).starts_with("fix what failed"), "{told:?}");
+        let audited = w.audited();
+        let entries = audited.iter().filter(|e| e[1] == "task.go_ahead");
+        let entries: Vec<_> = entries.collect();
+        assert_eq!(
+            entries,
+            [&["u1", "task.go_ahead", &task].map(str::to_owned)]
+        );
+
+        let refused = w.picks(&request, None, Some("Leave it")).unwrap_err();
+        assert_eq!(refused.code, "already_answered");
+        for named in ["jo", "Go on"] {
+            assert!(refused.message.contains(named), "{}", refused.message);
+        }
+        // The same failure again: refused with the rule. The conflict beside it was not asked about.
+        let at = wall_ms();
+        w.store_read(&monitor, failed(conflict()), "h1", Ci::Failing);
+        let refused = reported(&w.env(), &unit, at).unwrap_err();
+        assert_eq!(refused.code, "checks_still_failed");
+        assert!(refused.message.ends_with(ASK_RULE), "{}", refused.message);
+        assert!(
+            !refused.message.contains("conflicts"),
+            "{}",
+            refused.message
+        );
+    });
+}
+
+#[test]
+fn leave_it_keeps_the_task_held_and_asks_no_more_of_the_same() {
+    each(|w| {
+        let (task, _, monitor) = w.waits("one");
+        w.picks(&w.go_ahead(), None, Some("Leave it")).unwrap();
+        w.look(&monitor, failed(PrDetails::default()), "h1", Ci::Failing);
+        assert_eq!(w.phase(&task), "ci");
+        assert_eq!(w.blocks(&task), ["go_ahead"]);
+        assert_eq!(w.go_aheads().len(), 1);
+        assert!(w.told(&task).is_empty());
+    });
+}
+
+#[test]
+fn of_two_answers_at_once_the_first_wins() {
+    each(|w| {
+        let (task, ..) = w.waits("one");
+        let request = w.go_ahead();
+        let gate = std::sync::Barrier::new(2);
+        let answers = ["Go on", "Leave it"];
+        let done: Vec<_> = std::thread::scope(|s| {
+            let runs = answers.map(|option| {
+                let (w, gate, request) = (&w, &gate, &request);
+                s.spawn(move || {
+                    gate.wait();
+                    w.picks(request, None, Some(option)).map_err(|e| e.code)
+                })
+            });
+            runs.into_iter().map(|r| r.join().unwrap()).collect()
+        });
+        let lost: Vec<_> = done.iter().filter_map(|r| r.as_ref().err()).collect();
+        assert_eq!(lost, ["already_answered"], "{done:?}");
+        let went_on = done[0].is_ok();
+        let phase = if went_on { "implement" } else { "ci" };
+        assert_eq!(w.phase(&task), phase);
+        assert_eq!(w.told(&task).len(), usize::from(went_on));
+    });
+}
+
+/// US2.8, FR-015.
+#[test]
+fn no_agent_answers_or_escalates_the_question() {
+    each(|w| {
+        w.waits("one");
+        let args = json!({"request_id": w.go_ahead(), "option": "Go on"}).to_string();
+        let coordinator = Caller::Coordinator {
+            id: "c1".to_owned(),
+            session: "cs".to_owned(),
+        };
+        for tool in ["answer_question", "escalate_question"] {
+            let refused = serve(&w.env(), &coordinator, tool, &args).unwrap_err();
+            assert_eq!(refused.code, "user_only", "{tool}");
+        }
+        assert!(open(&w.go_aheads()[0].1));
+    });
+}
+
+/// FR-013: no new approval while held; an earlier one waits and is void with the return or a commit.
+#[test]
+fn a_held_task_is_not_approved_and_not_merged() {
+    for returns in [true, false] {
+        each(|w| {
+            let (task, monitor) = w.in_review();
+            w.ask_first(&task);
+            w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+            w.look(&monitor, failed(PrDetails::default()), "h1", Ci::Failing);
+            assert_eq!(w.phase(&task), "review_ship");
+            assert_eq!(w.blocks(&task), ["go_ahead"]);
+            assert!(w.decisions(&task)[0].decision.open, "it is kept");
+            assert_eq!(w.queue.board(&[]).unwrap().gate(&task), Gate::Blocked);
+            if returns {
+                w.picks(&w.go_ahead(), None, Some("Go on")).unwrap();
+                assert_eq!(w.phase(&task), "implement");
+            } else {
+                w.look(&monitor, PrDetails::default(), "h2", Ci::Pending);
+                assert_eq!(w.phase(&task), "ci");
+                assert!(!open(&w.go_aheads()[0].1), "it is over");
+            }
+            assert!(!w.decisions(&task)[0].decision.open, "it is void");
+        });
+    }
+    each(|w| {
+        let (task, monitor) = w.in_review();
+        w.ask_first(&task);
+        w.look(&monitor, failed(PrDetails::default()), "h1", Ci::Failing);
+        let refused = w.asks(&task, DecisionKind::Approve, "h1");
+        assert_eq!(refused, Err("waits_for_go_ahead".to_owned()));
+        assert_eq!(w.decisions(&task), []);
+    });
+}
+
+/// US2.9: requested changes return the task; the failed check is named as one to leave alone.
+#[test]
+fn requested_changes_return_a_held_task_without_its_trouble() {
+    each(|w| {
+        let (task, monitor) = w.in_review();
+        w.ask_first(&task);
+        w.look(&monitor, failed(PrDetails::default()), "h1", Ci::Failing);
+        w.asks(&task, DecisionKind::Changes, "h1").unwrap();
+        assert_eq!(w.phase(&task), "implement");
+        let told = w.told(&task);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["cause"], "changes_requested");
+        assert_eq!(told[0]["prs"][0]["cleared"], false);
+        assert_eq!(told[0]["go_ahead"], Value::Null);
+        let do_not = "Do not fix the failed checks or the conflict of repo#12";
+        assert!(next(&told[0]).contains(do_not), "{told:?}");
+        assert!(!open(&w.go_aheads()[0].1));
     });
 }

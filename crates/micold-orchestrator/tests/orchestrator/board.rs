@@ -2144,7 +2144,7 @@ fn jaro() -> OrderedBy {
 }
 
 impl World {
-    fn order<R>(&self, f: impl FnOnce(&mut Loaded) -> R) -> R {
+    pub(super) fn order<R>(&self, f: impl FnOnce(&mut Loaded) -> R) -> R {
         let units = self.units.units().unwrap();
         let reads = Reads {
             units: &units,
@@ -2252,7 +2252,7 @@ fn crew() -> OrderedBy {
 
 impl World {
     /// The audit log: who did what to which task.
-    fn audited(&self) -> Vec<Vec<String>> {
+    pub(super) fn audited(&self) -> Vec<Vec<String>> {
         let sql = "SELECT actor, action, target FROM audit_log ORDER BY seq";
         text_rows(&self.db, sql)
     }
