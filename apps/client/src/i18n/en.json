@@ -1303,6 +1303,7 @@
   "board.block.prClosed": "its pull request was closed without a merge",
   "board.block.unreachable": "its worker cannot be reached for now",
   "board.block.waitingForRoom": "its worker waits for room for a larger pod",
+  "board.block.goAhead": "waits for your go-ahead",
   "board.wait.phase": "Paused: waits for a free place in {phase}",
   "board.wait.checks": "Waits for the checks",
   "board.wait.noChecks": "The pull request has no checks yet",

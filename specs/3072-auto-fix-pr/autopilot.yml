@@ -173,8 +173,15 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M1 and M2 done, CI on draft PR #3097 (label full-ci) verifies them. M3 (T017-T024) started; the commits on the branch say how far it is.
-  Not done for M1 to M3: review A (code-review high) and review B (conformance), as the unit runs without subagents.
+  M1 and M2 done, CI on draft PR #3097 (label full-ci) verifies them. M3: T018 and T020 (core) done and green (134 tests of coordination::board); the orchestrator loads the value (`Loaded::refresh_facts` in board_store.rs), so OFF holds the task, but NOTHING ASKS YET.
+  Core API: `TroubleRecord.{asked(), stopped(), answer(n, GoAhead, by, now, &prs), hold}`, `HoldState`, `GoAhead::{ALL, label, as_str}`, `Observation.given` (`cleared`, `by`). All OFF rows of *Transitions* are in; M4 has left: trouble that is remembered while checks are pending or unreadable, `go_ahead_ended`, its tests.
+  Done of T021: BLOCK_KEY `go_ahead` and its strings in en.json and pl.json. Of T022: `item_blocked` text in `tell_mark`, `blocked_next` in board.rs. An uncounted return adds nothing to failure_log.
+  Next, in this order:
+  (1) T021: `TaskRow.go_ahead`, `QuestionRow.go_ahead` (contracts/client-api.md), then `mise run api-types`: the new BlockCause already makes its check red. Then the mock and api.ts.
+  (2) T022 in `change_beside` (board_store.rs), beside `dismiss_bounce_question`: for each changed task, where `old.trouble.asked() != t.trouble.asked()`, dismiss the old question unless answered and store the new one escalated through `loaded.told`. `close_questions` (messages.rs:1118) skips event type go_ahead; unit_supervision parks a held unit; `decide` refuses an approval with waits_for_go_ahead; e2e T017 and store tests T019.
+  (3) T023: operations/answer_go_ahead.rs calls `TroubleRecord::answer` inside `board::change`.
+  (4) T024: `trouble_of` and `returned_body` in board.rs drop `cleared` and `by` of `Given`: pass the whole `Given`; add `rule`.
+  Not done for M1 to M3: review A (code-review high) and review B (conformance), as the unit runs without subagents. The core tests of M3 were written with the code, not seen red.
   Cargo: CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, `timeout 235 scripts/dev/build-lock.sh cargo ...`, one target at a time; rerun after a timeout.
   A test over the socket waits for a value with `shows` in auto_fix.rs, as the feed follows an answer with a small delay.
 escalation: None.

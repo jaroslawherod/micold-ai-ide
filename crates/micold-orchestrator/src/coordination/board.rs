@@ -713,6 +713,10 @@ fn tell_mark(
             "its pull request was closed unmerged: have it opened again, or name another one of the \
              same repository with watch_pr and `task`, or close the unit"
         }
+        BlockCause::GoAhead => {
+            "tell the user: the question is on this coordinator's page in the Micold client, under \
+             Needs you; only the user answers it, you cannot"
+        }
     };
     let after = task.task.after.as_deref().and_then(|a| board.task(a));
     let body = json!({
@@ -1279,6 +1283,10 @@ fn blocked_next(cause: BlockCause) -> &'static str {
         BlockCause::Unreachable | BlockCause::WaitingForRoom => {
             "you could not be reached for a while. The mark goes by itself now that you are back; \
              end your turn"
+        }
+        BlockCause::GoAhead => {
+            "its checks fail or it conflicts, and the user is asked whether you fix it. End your \
+             turn; a `returned` event in your inbox says when to go on"
         }
         BlockCause::WorkerFailed | BlockCause::WorkerStopped | BlockCause::WorkspaceLost => {
             "its worker or its workspace is recorded as lost. The coordinator is told and decides; \

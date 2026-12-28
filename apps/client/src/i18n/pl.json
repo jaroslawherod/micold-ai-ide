@@ -1303,6 +1303,7 @@
   "board.block.prClosed": "pull request zamknięto bez scalenia",
   "board.block.unreachable": "z pracownikiem chwilowo nie można się połączyć",
   "board.block.waitingForRoom": "wykonawca czeka na miejsce na większy pod",
+  "board.block.goAhead": "czeka na Twoją zgodę",
   "board.wait.phase": "Wstrzymane: czeka na wolne miejsce w fazie {phase}",
   "board.wait.checks": "Czeka na wyniki testów",
   "board.wait.noChecks": "Pull request nie ma jeszcze żadnych testów",

@@ -9,8 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
     absorb, merged_without_approval, observe, settle, wants_session, AutoFix, BlockCause, Board,
-    Change, Checks, Ending, Evidence, Facts, FirstMark, Item, ItemState, Judged, MoveCause, Open,
-    Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
+    Change, Checks, Ending, Evidence, Facts, FirstMark, Given, Item, ItemState, Judged, MoveCause,
+    Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want,
+    Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
@@ -347,10 +348,23 @@ impl Loaded {
         }
     }
 
+    /// Puts the auto-fix value in force of each item, and `now`, into its facts: a change of the
+    /// caller may have set another value (#3072).
+    fn refresh_facts(&mut self, now: i64) {
+        for t in &self.tasks {
+            if let Some(facts) = self.facts.get_mut(&t.task.id) {
+                let coordinator = self.auto_fix.get(&t.task.coordinator).copied();
+                facts.ask_first = !t.auto_fix.in_force(coordinator.unwrap_or(true));
+                facts.now = now;
+            }
+        }
+    }
+
     /// Observes every item, then settles the board. The changes, those of the caller first.
     fn step(&mut self, reads: Reads<'_>) -> Vec<Change> {
         let mut changes = std::mem::take(&mut self.moves);
         self.end_auto(reads.now);
+        self.refresh_facts(reads.now);
         for id in std::mem::take(&mut self.let_go) {
             // Its mark holds while it has bounces (FR-035).
             if let Some(item) = self.item_mut(&id) {
@@ -398,7 +412,7 @@ impl Loaded {
                     t.evidence.add(seen.tell_conflict.clone());
                     t.trouble.clone_from(&seen.record);
                 }
-                found.insert(id.clone(), (seen.evidence.clone(), seen.trouble.clone()));
+                found.insert(id.clone(), (seen.evidence.clone(), seen.given.clone()));
                 changes.extend(absorb(&mut self.board, id, &seen, reads.now));
             }
         }
@@ -408,8 +422,8 @@ impl Loaded {
                 item, to, cause, ..
             } = change
             {
-                let (evidence, trouble) = found.remove(item).unwrap_or_default();
-                self.moved(item, *to, *cause, evidence, trouble);
+                let (evidence, given) = found.remove(item).unwrap_or_default();
+                self.moved(item, *to, *cause, evidence, given);
             }
         }
         changes.extend(settled);
@@ -423,14 +437,7 @@ impl Loaded {
 
     /// Keeps what a move of the rules rests on: the evidence, so that it returns the item once, and
     /// what failed. Work that goes back is reported, and a plan that does not hold recorded, again.
-    fn moved(
-        &mut self,
-        id: &str,
-        to: Phase,
-        cause: MoveCause,
-        evidence: Evidence,
-        trouble: Trouble,
-    ) {
+    fn moved(&mut self, id: &str, to: Phase, cause: MoveCause, evidence: Evidence, given: Given) {
         let failing = self.reports(id).iter().filter(|r| r.failing);
         let failing: Vec<Failure> = failing.map(|r| r.failure.clone()).collect();
         let max = self
@@ -442,7 +449,8 @@ impl Loaded {
         let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) else {
             return;
         };
-        t.trouble.moved(to, cause, trouble);
+        let counted = given.by.is_none();
+        t.trouble.moved(to, cause, given);
         if cause == MoveCause::RejectedToTodo {
             // The next start has a branch, a unit and pull requests of its own (research R8).
             t.evidence = Evidence::default();
@@ -452,7 +460,8 @@ impl Loaded {
             return;
         }
         t.evidence.add(evidence);
-        if cause == MoveCause::ChecksFailed {
+        // The user knows of what it went on for (#3072 FR-020).
+        if cause == MoveCause::ChecksFailed && counted {
             t.failure_log.extend(failing);
             let over = t.failure_log.len().saturating_sub(max);
             t.failure_log.drain(..over);
@@ -903,7 +912,7 @@ impl SqlQueueStore {
         }
         let unstopped = self.unstopped.read();
         let unstopped = unstopped.unwrap_or_else(|e| e.into_inner()).clone();
-        Ok(Loaded {
+        let mut loaded = Loaded {
             unstopped,
             starting,
             approval_off,
@@ -923,7 +932,9 @@ impl SqlQueueStore {
             reports,
             decisions,
             ..Loaded::default()
-        })
+        };
+        loaded.refresh_facts(now);
+        Ok(loaded)
     }
 
     /// The worker `unit` of a task that goes on after a hold ([`goes_on`]) runs again, parked, whether

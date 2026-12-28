@@ -31,9 +31,9 @@ The task is *held for the go-ahead* in the first three states: mark `BlockCause:
 
 - `PrFacts`: `checks: Vec<CheckLink>`, `conflict_unknown: bool`, `base: Option<String>`. `fingerprint` does not change.
 - `PrEvidence`: `behind: BTreeSet<String>` (R3).
-- `Facts`: `auto_fix: bool`, `trouble: TroubleRecord`. `Facts::default()` in tests has ON.
+- `Facts`: `ask_first: bool` (the value in force is OFF, so the default is ON), `now`, `trouble: TroubleRecord`.
 - `Judged`: `StillConflicts`.
-- `Observation`: `record: TroubleRecord`, `ask: bool`, `uncounted: bool`, `tell_conflict: Evidence`, `forget: Evidence` (conflicts that cleared).
+- `Observation`: `record: TroubleRecord` (a question is to be asked when its `asked()` differs from the stored one), `given: Given`, `uncounted: bool`, `tell_conflict: Evidence`, `forget: Evidence` (conflicts that cleared).
 - `Item`: `uncounted: bool`; `enter` clears it.
 - `BlockCause::GoAhead`, text `go_ahead`.
 - `PrDetails.base`.
