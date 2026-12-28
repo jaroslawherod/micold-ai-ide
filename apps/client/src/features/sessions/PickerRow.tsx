@@ -31,7 +31,7 @@ export interface PickerRowProps {
 
 export function PickerRow({ title, branch, project, count, status, problem, selected, selectable, label, onPress, testID }: PickerRowProps) {
   const theme = useTheme();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   const ref = useRef<Measurable | null>(null);
   // An arrow key moves the selection to a row that may be outside the list's window.
   useEffect(() => {

@@ -89,7 +89,7 @@ interface RowProps<T extends TreeItem> {
 
 function RowView<T extends TreeItem>({ item, label, testID, tabStop, selected, current, rtl, dimmed, onKey, onToggle, onPress, onFocusRow, rowRef, render }: RowProps<T>) {
   const theme = useTheme();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   return (
     <Pressable
       testID={testID}
