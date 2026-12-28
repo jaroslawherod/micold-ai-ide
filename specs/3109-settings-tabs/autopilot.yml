@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-g5953f
 started: 2026-12-28
 phase: milestones
-next_step: "Run the combined review A+B of M1 (prompt in /tmp/scratch-settings/m1-review-prompt.txt), act on it, then milestone M2"
+next_step: "Milestone M3 (T025-T040), then one combined review A+B with the UI review of the whole diff (D3)"
 prs: []
 milestones:
   - id: M1
@@ -24,7 +24,7 @@ milestones:
     tasks: T011-T024
     tier: full
     deliverable: "A section's data is requested only when its tab is first opened, and timers run only while it is shown"
-    state: queued
+    state: running
   - id: M3
     tasks: T025-T040
     tier: full
@@ -86,6 +86,31 @@ tasks:
       - gate: kind-stack
         status: excluded
         reason: "no cluster in this container; only an attribute name changed in e2e-desk-browser.mjs"
+  - id: M2
+    unit: Milestone M2 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: jest
+        status: run
+        result: "whole client and protocol run: 291 suites, 3353 tests passed. The new cases failed before the code, except two that the old page passed too: the user list asked once, and the offer read landing while hidden"
+      - gate: typecheck-lint
+        status: run
+        result: "tsc and eslint of apps/client clean"
+      - gate: e2e-chromium
+        status: run
+        result: "the no-request case failed on the build before the change (listGithubTokens and getSettings sent at Account), passes after; settings-tabs.spec.ts 14 of 14; the settings, no-daemon, worker-tuning, smoke, default-models and shortcuts specs 109 passed, 1 skipped"
+      - gate: tdd-run
+        status: excluded
+        reason: "the before_implement hook works from tdd/test-list.md, which this feature has none of; red then green was done by hand from the test tasks T011-T017"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "no Firefox or WebKit build in this container; CI on the PR runs them"
+      - gate: kind-stack
+        status: excluded
+        reason: "no cluster in this container; the new check of e2e-desk-browser.mjs (T023) passed node --check only and has never run"
 decisions:
   - id: D1
     phase: tasks
@@ -99,6 +124,12 @@ decisions:
     answer: "router.setParams in app/(app)/settings.tsx, in place of router.replace; plan.md Design 2 corrected"
     by: agent-resolved
     evidence: "settings-tabs.spec.ts: with replace the page was built anew and text, scroll place and focus were lost; with setParams they stay and one Back still leaves"
+  - id: D3
+    phase: milestones
+    question: "When is a milestone reviewed?"
+    answer: "Not one by one: the reviews of M1 and M2 are deferred to one combined review of the whole diff after M3"
+    by: agent-resolved
+    evidence: "decided by the orchestrator in the dispatch of M2; the milestones ship in one pull request (D1)"
 reviews:
   - review: Spec review
     round: 1
@@ -135,7 +166,7 @@ reviews:
     scope: M1
     snapshot: "61d8e1e559ae469338954aa11cac29feec72fcf8:7fe5dcb3625a168df0fd8bc35fcdafad13cef1cb"
     head: 7fe5dcb3625a168df0fd8bc35fcdafad13cef1cb
-    verdict: "pending: the orchestrator runs the reviewer"
+    verdict: "pending: deferred to the combined review after M3 (D3)"
 declined: []
 handover: None.
 escalation: None.

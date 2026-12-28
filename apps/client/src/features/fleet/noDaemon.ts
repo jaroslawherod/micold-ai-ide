@@ -1,12 +1,13 @@
 // What the client says while no daemon is online (#3074 FR-015, contracts/ui.md): one is waited for, its start
 // failed, or none is connected. It follows the snapshot; whether provisioning is offered is asked once while no
-// daemon is online, for every place that shows it.
-import { useEffect } from "react";
+// daemon is online, for every place that shows it, and only while one of them is on screen (#3109).
+import { useEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { ApiError, type OrchestratorApi, type ProvisionedSummary, type Snapshot } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 import { useApi } from "../../platform/api/ApiProvider";
+import { useShown } from "../../platform/shown";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 
 export type NoDaemon = { state: "waiting" } | { state: "failed"; cause: string } | { state: "none" };
@@ -52,8 +53,11 @@ const RETRY_MS = 5_000;
 
 interface Offer {
   offered?: boolean;
-  /** Asks until it is answered, for as long as one place wants to know; returns the way to stop. */
-  ask(): () => void;
+  /**
+   * Asks until it is answered, for as long as one place wants to know; returns the way to stop, which ends the
+   * tries and lets a read under way land. A place that is `back` takes the answer there is.
+   */
+  ask(back: boolean): () => void;
 }
 
 const offers = new WeakMap<OrchestratorApi, StoreApi<Offer>>();
@@ -64,25 +68,32 @@ function offerOf(orchestrator: OrchestratorApi): StoreApi<Offer> {
   if (known) return known;
   let asking = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let round = 0;
+  let running = false;
+  /** The last read was answered. */
+  let answered = false;
   const store = createStore<Offer>()((set) => {
     const read = () => {
-      const mine = ++round;
-      const current = () => mine === round && asking > 0;
+      running = true;
+      answered = false;
+      const land = (offered: boolean) => {
+        running = false;
+        answered = true;
+        set({ offered });
+      };
       orchestrator.listProvisioners().then(
-        (kinds) => current() && set({ offered: kinds.some((k) => k.offered) }),
+        (kinds) => land(kinds.some((k) => k.offered)),
         (err: unknown) => {
-          if (!current()) return;
           // An orchestrator that predates provisioning offers none.
-          if (err instanceof ApiError && err.code === "unknown_type") set({ offered: false });
-          else timer = setTimeout(read, RETRY_MS);
+          if (err instanceof ApiError && err.code === "unknown_type") return land(false);
+          running = false;
+          if (asking > 0) timer = setTimeout(read, RETRY_MS);
         },
       );
     };
     return {
-      ask() {
+      ask(back) {
         asking += 1;
-        if (asking === 1) read();
+        if (asking === 1 && !running && !(back && answered)) read();
         return () => {
           asking -= 1;
           if (asking === 0) clearTimeout(timer);
@@ -101,7 +112,16 @@ export function useNoDaemon(): NoDaemon | null {
   const offer = offerOf(orchestrator);
   const offered = useStore(offer, (s) => s.offered);
   const missing = snapshot !== null && onlineDaemons(snapshot).length === 0;
-  useEffect(() => (missing ? offer.getState().ask() : undefined), [missing, offer]);
+  const shown = useShown();
+  // Whether this place asked since no daemon is online: hidden and shown again, it is back.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!missing) asked.current = false;
+    if (!missing || !shown) return undefined;
+    const back = asked.current;
+    asked.current = true;
+    return offer.getState().ask(back);
+  }, [missing, shown, offer]);
   return missing ? noDaemonOf(snapshot, offered) : null;
 }
 

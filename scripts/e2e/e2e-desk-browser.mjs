@@ -3,7 +3,8 @@
 // two coordinators in the page, sees the defaults in the first one's header, that a reload keeps the second one
 // selected and that "All sessions" has a way back to it, sees each run with a composer that names it, and with the
 // status under the list and no strip (#3030), that the right column stays hidden after a reload, what the Workers
-// view says, that "All sessions" carries the status in its sidebar and no bar (#3069), that nothing on the desk or in Settings asks for a daemon (#3074), and removes both in the page. The CI runner's memory holds one local
+// view says, that "All sessions" carries the status in its sidebar and no bar (#3069), that nothing on the desk or in Settings asks for a daemon (#3074), that Settings sends
+// no request for a section before its tab is opened (#3109), and removes both in the page. The CI runner's memory holds one local
 // coordinator pod at a time (8Gi each), so the second one runs after the first is removed. The defaults are set back
 // at the end: the rows after this one share the stack.
 // Usage: MICOLD_DESK_URL=<sign-in link> node e2e-desk-browser.mjs <timeout s>
@@ -37,6 +38,46 @@ async function details(check) {
   await check();
   await page.keyboard.press("Escape");
   await expect(id("bar-details-panel")).toHaveCount(0);
+}
+
+/** What a section of Settings asks the orchestrator for (#3109); the page around the sections sends none of it.
+ * Not `list_provisioners`: the desk asks it too while no daemon is online. */
+const SECTION_READS = [
+  "list_github_tokens",
+  "list_project_registry",
+  "list_upstream_credentials",
+  "get_settings",
+  "get_label_mapping",
+  "get_held_tokens",
+  "get_github_tokens",
+  "list_interrupted_tasks",
+  "list_users",
+];
+// The names of the requests on the page's sockets, never what is in them.
+let sent = [];
+page.on("websocket", (socket) =>
+  socket.on("framesent", ({ payload }) => {
+    const text = String(payload);
+    sent.push(...SECTION_READS.filter((name) => text.includes(`"type":"${name}"`)));
+  }),
+);
+
+/** Settings opens at Account with no request for a section, and Tokens asks for its own when it is opened (#3109 FR-006). */
+async function lazySettings() {
+  await id("settings-open").click();
+  await see(id("settings-body-account"));
+  // What the page before it asked for is over; then a while in which a section's read would show.
+  sent = [];
+  await id("settings-section-appearance").click();
+  await see(id("settings-body-appearance"));
+  await page.waitForTimeout(3_000);
+  expect(sent).toEqual([]);
+  await id("settings-section-tokens").click();
+  await see(id("settings-body-tokens"));
+  await expect.poll(() => sent, { timeout: 30_000 }).toEqual(expect.arrayContaining(["list_github_tokens", "list_upstream_credentials"]));
+  expect(sent.filter((name) => ["get_settings", "get_label_mapping", "list_users"].includes(name))).toEqual([]);
+  await id("settings-back").click();
+  await see(id("desk"));
 }
 
 async function create(name) {
@@ -136,6 +177,8 @@ try {
   await page.getByRole("button", { name: /Local orchestrator/ }).click();
   await see(id("desk"), 60_000);
   say("signed in; the app opens on the desk");
+  await lazySettings();
+  say("Settings asks for a section only when its tab is opened");
   await pickDefaults({ coordinator: "Opus", worker: "Haiku" });
   say("the default models are stored in Settings");
   await create(NAMES[0]);

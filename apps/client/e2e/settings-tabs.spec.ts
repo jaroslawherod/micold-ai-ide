@@ -1,6 +1,7 @@
-// #3109 (US1, US3, FR-001 to FR-005, FR-010 to FR-012, SC-001, SC-004, SC-005): Settings has real tabs: one
-// section on the page, the address as the selection, one Back out, text and place kept, the row by keyboard
-// alone and on a phone, and no axe fault on any tab. Runs in chromium, firefox and webkit.
+// #3109 (US1 to US3, FR-001 to FR-007, FR-010 to FR-012, FR-014, SC-001, SC-002, SC-004, SC-005): Settings has
+// real tabs: one section on the page, the address as the selection, one Back out, text and place kept, nothing
+// asked for a section before its tab is opened, the row by keyboard alone and on a phone, and no axe fault on
+// any tab. Runs in chromium, firefox and webkit.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { openSettings, openSettingsPage, provisionMock, signIn } from "./helpers";
@@ -81,6 +82,60 @@ test("a tab opens at its top the first time and where it was left after, with th
   await expect.poll(() => at("projects")).toBe(420);
   expect((await page.getByTestId("settings-index").boundingBox())!.y).toBe(row.y);
   await expect(page.getByTestId("settings-back")).toBeInViewport();
+});
+
+/** The requests the page sent since the last look (mock builds only). */
+const requests = (page: Page) => page.evaluate(() => (globalThis as unknown as { __micoldMock: { requestLog(): string[] } }).__micoldMock.requestLog());
+/** What each section asks for when it is first opened. The token list is one for Projects and Tokens, so the first of them asks. */
+const READS: Record<(typeof SECTIONS)[number], string[]> = {
+  account: [],
+  appearance: [],
+  projects: ["listGithubTokens", "listProjectRegistry", "listProjectWarnings", "listUpstreamCredentials", "workerSettings"],
+  coordinators: [],
+  integrations: ["getLabelMapping", "getSettings"],
+  tokens: ["getGithubTokens", "getHeldTokens", "listGithubTokens", "listInterruptedTasks", "listProjectRegistry", "listUpstreamCredentials"],
+  users: ["listUsers"],
+};
+const ALL_READS = new Set(Object.values(READS).flat());
+
+test("nothing is asked for a section before its tab is opened, and nothing again when it is opened again", async ({ page }) => {
+  // It waits out two rounds of the project list's check.
+  test.slow();
+  await signIn(page);
+  await expect(page.getByTestId("session-row").first()).toBeVisible();
+  await requests(page);
+  await openSettingsPage(page);
+  const asked = async () => (await requests(page)).filter((name) => ALL_READS.has(name));
+  // Long enough for a read that starts late, and for one round of the project list's 5 s check.
+  await page.waitForTimeout(5_500);
+  await tab(page, "appearance").click();
+  await showsOnly(page, "appearance");
+  await page.waitForTimeout(300);
+  expect(await asked()).toEqual([]);
+  const seen = new Set<string>();
+  for (const id of ["coordinators", "tokens", "integrations", "users", "projects"] as const) {
+    await tab(page, id).click();
+    await showsOnly(page, id);
+    const got = new Set<string>();
+    const fresh = READS[id].filter((name) => name !== "listGithubTokens" || !seen.has(name));
+    await expect.poll(async () => (await asked()).forEach((name) => got.add(name)) ?? fresh.filter((name) => !got.has(name))).toEqual([]);
+    await page.waitForTimeout(300);
+    for (const name of await asked()) got.add(name);
+    expect([...got].filter((name) => !READS[id].includes(name))).toEqual([]);
+    for (const name of got) seen.add(name);
+  }
+  // Left, the project list is not checked any more; opened again, it alone is read.
+  await tab(page, "account").click();
+  await showsOnly(page, "account");
+  await requests(page);
+  await page.waitForTimeout(5_500);
+  expect(await asked()).toEqual([]);
+  for (const id of ["tokens", "integrations", "users", "projects"] as const) {
+    await tab(page, id).click();
+    await showsOnly(page, id);
+    await page.waitForTimeout(300);
+    expect(await asked()).toEqual(id === "projects" ? ["listProjectRegistry"] : []);
+  }
 });
 
 test("every section is reached by keyboard alone, and arrows open nothing", async ({ page }) => {

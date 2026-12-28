@@ -2,10 +2,10 @@
 // window of its own, a top bar with a way back, and a tab per section (Account, Appearance, Projects,
 // Coordinators, Integrations, Tokens, and Users for an owner) over the panel of the selected one. The bar and
 // the tabs stay while a panel scrolls. `?section=` is the selection: a pick changes the address, never a copy
-// of it here. A section is built when its tab is first opened. Each online daemon's settings are read once
-// for the page, whichever sections show them.
-import { userProjects } from "@micold/protocol";
-import React, { useState, type ReactNode } from "react";
+// of it here. A section is built when its tab is first opened, and asks for its data then; the token list,
+// which Projects and Tokens share, is read by the first of them.
+import { userProjects, type Snapshot } from "@micold/protocol";
+import React, { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Divider, useTheme } from "react-native-paper";
 import { AppButton, AppTabPanel, AppTabs, AppText } from "../../../ui";
@@ -106,13 +106,13 @@ function SettingsTabs({ section, onSection }: { section: SettingsSectionId; onSe
         testID="settings-index"
       />
       <Divider />
-      <SettingsData>
+      <OrchestratorTokensProvider>
         {SETTINGS_SECTIONS.filter((id) => id === section || (opened.has(id) && listed.includes(id))).map((id) => (
           <AppTabPanel key={id} id={id} idPrefix="settings" shown={id === section} label={listed.includes(id) ? undefined : t(TITLES[id])} testID={`settings-panel-${id}`}>
             <SettingsSection id={id} />
           </AppTabPanel>
         ))}
-      </SettingsData>
+      </OrchestratorTokensProvider>
     </>
   );
 }
@@ -131,17 +131,6 @@ function ViewerSettings() {
   );
 }
 
-/** What more than one section reads, once for the page: each online daemon's settings and the orchestrator's tokens. */
-export function SettingsData({ children }: { children: ReactNode }) {
-  const snapshot = useSnapshot((s) => s.snapshot);
-  const online = (snapshot?.daemons ?? []).filter((d) => d.status === "online");
-  return (
-    <DaemonSettingsProvider daemons={online.map((d) => d.id)}>
-      <OrchestratorTokensProvider>{children}</OrchestratorTokensProvider>
-    </DaemonSettingsProvider>
-  );
-}
-
 /** One section: its card and what is in it. */
 export function SettingsSection({ id }: { id: SettingsSectionId }) {
   const t = useT();
@@ -153,12 +142,6 @@ export function SettingsSection({ id }: { id: SettingsSectionId }) {
 }
 
 function SectionBody({ id }: { id: SettingsSectionId }) {
-  const t = useT();
-  const snapshot = useSnapshot((s) => s.snapshot);
-  const known = snapshot?.daemons ?? [];
-  const online = known.filter((d) => d.status === "online");
-  const state = useNoDaemon();
-  const noDaemon = state ? <NoDaemonNotice t={t} state={state} /> : null;
   switch (id) {
     case "account":
       return <AccountSection />;
@@ -169,27 +152,43 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
     case "coordinators":
       return <DefaultModelsSettings />;
     case "integrations":
-      return (
-        <>
-          {noDaemon}
-          {online.map((d) => (
-            <IntegrationsSettings key={d.id} daemon={d} projects={userProjects(snapshot?.projects ?? []).filter((p) => p.daemonId === d.id && !p.clone)} />
-          ))}
-        </>
-      );
+      return <IntegrationsSection />;
     case "users":
       return <Users />;
     case "tokens":
-      return (
-        <SettingsColumns>
-          <OrchestratorGithubTokens weight={2} />
-          <OrchestratorUpstreams weight={3} />
-          {online.map((d) => (
-            <DaemonTokens key={d.id} daemon={d} />
-          ))}
-        </SettingsColumns>
-      );
+      return <TokensSection />;
   }
+}
+
+const onlineIn = (snapshot: Snapshot | null) => (snapshot?.daemons ?? []).filter((d) => d.status === "online");
+
+/** Why no daemon is online, or each online one's integrations: the only section that asks for either. */
+function IntegrationsSection() {
+  const t = useT();
+  const snapshot = useSnapshot((s) => s.snapshot);
+  const online = onlineIn(snapshot);
+  const noDaemon = useNoDaemon();
+  return (
+    <DaemonSettingsProvider daemons={online.map((d) => d.id)}>
+      {noDaemon ? <NoDaemonNotice t={t} state={noDaemon} /> : null}
+      {online.map((d) => (
+        <IntegrationsSettings key={d.id} daemon={d} projects={userProjects(snapshot?.projects ?? []).filter((p) => p.daemonId === d.id && !p.clone)} />
+      ))}
+    </DaemonSettingsProvider>
+  );
+}
+
+function TokensSection() {
+  const online = onlineIn(useSnapshot((s) => s.snapshot));
+  return (
+    <SettingsColumns>
+      <OrchestratorGithubTokens weight={2} />
+      <OrchestratorUpstreams weight={3} />
+      {online.map((d) => (
+        <DaemonTokens key={d.id} daemon={d} />
+      ))}
+    </SettingsColumns>
+  );
 }
 
 function AccountSection() {

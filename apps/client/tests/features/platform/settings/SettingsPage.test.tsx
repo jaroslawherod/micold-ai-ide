@@ -183,6 +183,41 @@ describe("Settings page", () => {
     expect(read.mock.calls.map(([id]) => id).sort()).toEqual(online.map((d) => d.id).sort());
   });
 
+  // #3109 (FR-006, FR-007, SC-002). The whole list of a tab, so a read that moves above the panels fails here.
+  const READS: Record<SettingsSectionId, string[]> = {
+    account: [],
+    appearance: [],
+    projects: ["listGithubTokens", "listProjectRegistry", "listProjectWarnings", "listUpstreamCredentials", "workerSettings"],
+    coordinators: [],
+    integrations: ["getLabelMapping", "getSettings"],
+    tokens: ["getGithubTokens", "getHeldTokens", "listGithubTokens", "listInterruptedTasks", "listProjectRegistry", "listUpstreamCredentials"],
+    users: ["listUsers"],
+  };
+  it.each(SETTINGS_SECTIONS)("asks for the data of %s when its tab is opened, not before", async (id) => {
+    const { mock } = await open("account");
+    const sent = () => [...new Set(mock.control.requestLog())];
+    expect(sent().filter((name) => name !== "getSnapshot")).toEqual([]);
+    await pick(id);
+    const first = sent();
+    expect(first.sort()).toEqual(READS[id]);
+    // Opened again: nothing but the project list, which is read on every return (FR-009).
+    await pick("account");
+    await pick(id);
+    expect(sent()).toEqual(id === "projects" ? ["listProjectRegistry"] : []);
+  });
+
+  it("asks nothing for Account and Appearance with no daemon online either", async () => {
+    const mock = createMockApi();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    jest.spyOn(mock.api.orchestrator, "getSnapshot").mockResolvedValue({ ...snap, daemons: [], projects: [], locations: [], sessions: [] });
+    mock.control.requestLog();
+    await open("account", mock);
+    await pick("appearance");
+    expect(mock.control.requestLog()).toEqual([]);
+    await pick("integrations");
+    expect(mock.control.requestLog()).toEqual(["listProvisioners"]);
+  });
+
   // #3074 FR-001, FR-002, FR-026: daemons are the orchestrator's to look after.
   it.each(["owner", "operator", "viewer"] as const)("has no Daemons section and none of its controls, for an %s", async (role) => {
     const mock = createMockApi();

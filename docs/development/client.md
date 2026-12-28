@@ -110,7 +110,12 @@ removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a valu
 the only selection: a pick calls `router.setParams`, never `replace`, which would build the page anew. A section is built
 when its tab is first opened and then stays mounted and hidden, so its unsaved text and its saves stay; a part that works
 on a timer reads `useShown()` (`src/platform/shown.ts`). To add a section, add its id, its title and its body there; its
-own reads start on its first opening. A test of a section renders it with `openSections` (`tests/support/settings.tsx`).
+own reads start on its first opening. A read goes through `useRead` (`src/platform/api/useRead.ts`): it asks when its
+panel is first shown, keeps its value while it is read again (`reload()`), takes a save's answer (`set()`) and asks
+again on a return only after a failure. What two sections share is a `useLazyRead` above the panels, which each of them
+asks for with `useEnsured` (the token list). `control.requestLog()` of the mock names the requests sent, so a test sees
+that a section asks for nothing early. A test of a section renders it with `openSections` (`tests/support/settings.tsx`),
+a test of what hiding and showing it does with `openPanels`.
 A section is a card (`SettingsCard level="section"`); a group is a block under a divider, never a second card.
 A full-width card puts its groups in `SettingsColumns` (CSS columns: the groups stay siblings, so a resize keeps
 unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the columns, `e2e/settings-tabs.spec.ts` the tabs.

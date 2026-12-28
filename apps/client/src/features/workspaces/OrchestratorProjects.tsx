@@ -3,7 +3,7 @@
 // that may run it; edit its repository, branch, git author and Jira settings (#2126 M8, FR-026).
 // Works with no daemon connected: the registry is the orchestrator's.
 // #2277 M1 (FR-003, FR-005 to FR-007): the list follows the sidebar. It reloads when the snapshot's
-// project set changes and every 5 s while open, says so with a retry when it cannot load, marks a
+// project set changes and every 5 s while shown (#3109 FR-009), says so with a retry when it cannot load, marks a
 // project placed nowhere, and deletes one after a confirmation naming the credentials going with it.
 // #2277 M2 (FR-013, FR-014): each project is its own card (`ProjectCard`), each group saving alone.
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -17,12 +17,13 @@ import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../../platform/api/errors";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
+import { useShown } from "../../platform/shown";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { ProjectCard } from "./ProjectCard";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { WorkerSettingsGroup } from "./WorkerSettingsGroup";
 
-/** How often the open list reloads (FR-005: a change shows within 5 s). */
+/** How often the list on screen reloads (FR-005: a change shows within 5 s). */
 export const REGISTRY_POLL_MS = 5_000;
 
 /** The sidebar's project set, as one string that changes when a project is added or forgotten. */
@@ -55,27 +56,45 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
   const sidebar = useSnapshot((s) => projectSet(s.snapshot));
   const [identity, setIdentity] = useState("");
   const { busy, failure, run } = useRequest();
-  // Reloaded when the tokens change (a removal clears mappings, an owner changes the choice), when
-  // the sidebar's projects change, every REGISTRY_POLL_MS while open, and on a retry.
-  useEffect(() => {
-    let current = true;
+  const shown = useShown();
+  /** The read under way; one that was dropped is not it any more. */
+  const running = useRef<object | null>(null);
+  const read = useCallback(() => {
+    if (running.current) return;
+    const mine = {};
+    running.current = mine;
     const started = saves.current;
-    orchestrator.listProjectRegistry().then(
-      (list) => {
-        if (!current || saves.current !== started) return;
-        setProjects(byIdentity(list));
-        setLoadFailure(null);
-      },
-      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
-    );
-    return () => {
-      current = false;
+    const land = (then: () => void) => {
+      if (running.current !== mine) return;
+      running.current = null;
+      then();
     };
-  }, [orchestrator, tokens, sidebar, reload]);
+    orchestrator.listProjectRegistry().then(
+      (list) =>
+        land(() => {
+          if (saves.current !== started) return;
+          setProjects(byIdentity(list));
+          setLoadFailure(null);
+        }),
+      (err: unknown) => land(() => setLoadFailure(errorKeyOf(err))),
+    );
+  }, [orchestrator]);
+  // Read anew when the tokens change (a removal clears mappings, an owner changes the choice), when the
+  // sidebar's projects change, and on a retry: a read under way since before is older and is dropped.
+  useEffect(
+    () => () => {
+      running.current = null;
+    },
+    [read, tokens, sidebar, reload],
+  );
+  // Read while shown only: at once, also on a return, and every REGISTRY_POLL_MS; never over a read under way,
+  // which hiding does not drop.
   useEffect(() => {
-    const timer = setInterval(() => setReload((n) => n + 1), REGISTRY_POLL_MS);
+    if (!shown) return undefined;
+    read();
+    const timer = setInterval(read, REGISTRY_POLL_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [shown, read, tokens, sidebar, reload]);
   const retry = useCallback(() => setReload((n) => n + 1), []);
   const onList = useCallback((list: RegistryProjectEntry[]) => {
     saves.current += 1;

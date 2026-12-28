@@ -32,23 +32,23 @@
 
 ### Tests
 
-- [ ] T011 Test `control.requestLog()` (`jest.spyOn` still works) in `packages/protocol/tests/mockRequestLog.test.ts`
-- [ ] T012 [US2] Add to `e2e/settings-tabs.spec.ts`: no request for a section before its tab opens (`requestLog`), Account and Appearance send none, none again on reopening; see it fail
-- [ ] T013 [P] Test `useLazyRead` and `useRead` in `tests/platform/api/useRead.test.tsx`: ask once, ensure, reload keeps the value, set drops a read under way, only the latest lands, one lands while hidden, failure kept while asked again, asked again when shown after a failure, a reload that fails with a value on screen is asked again on reopening and the value stays, new `read` starts over
-- [ ] T014 [P] [US2] Tests in `tests/features/trackers/orchestratorTokens.test.tsx` and `tests/features/fleet/daemonSettingsProvider.test.tsx`: token list asked once by Tokens or Projects, asked again after a failure from either; daemon settings asked only by Integrations, again when shown after a failure
-- [ ] T015 [US2] Tests in `tests/features/workspaces/orchestratorProjects.test.tsx` (fake timers: no poll while hidden, read on return, one first read, text kept) and `tests/features/access/Users.test.tsx` (asked once, kept on screen while read again, asked again after a failure)
-- [ ] T016 [US2] Test in `tests/features/fleet/noDaemon.test.tsx`: the offer read is asked only by an open Integrations; hiding stops only its 5 s retry, a read under way still lands, and a return while one runs starts no second
-- [ ] T017 [US2] Test in `tests/features/platform/settings/SettingsPage.test.tsx`: spied API calls per opened tab; Account and Appearance send none, also with no daemon online (SC-002)
+- [x] T011 Test `control.requestLog()` (`jest.spyOn` still works) in `packages/protocol/tests/mockRequestLog.test.ts`
+- [x] T012 [US2] Add to `e2e/settings-tabs.spec.ts`: no request for a section before its tab opens (`requestLog`), Account and Appearance send none, none again on reopening; see it fail
+- [x] T013 [P] Test `useLazyRead` and `useRead` in `tests/platform/api/useRead.test.tsx`: ask once, ensure, reload keeps the value, set drops a read under way, only the latest lands, one lands while hidden, failure kept while asked again, asked again when shown after a failure, a reload that fails with a value on screen is asked again on reopening and the value stays, new `read` starts over
+- [x] T014 [P] [US2] Tests in `tests/features/trackers/orchestratorTokens.test.tsx` and `tests/features/fleet/daemonSettingsProvider.test.tsx`: token list asked once by Tokens or Projects, asked again after a failure from either; daemon settings asked only by Integrations, again when shown after a failure
+- [x] T015 [US2] Tests in `tests/features/workspaces/orchestratorProjects.test.tsx` (fake timers: no poll while hidden, read on return, one first read, text kept) and `tests/features/access/Users.test.tsx` (asked once, kept on screen while read again, asked again after a failure)
+- [x] T016 [US2] Test in `tests/features/fleet/noDaemon.test.tsx`: the offer read is asked only by an open Integrations; hiding stops only its 5 s retry, a read under way still lands, and a return while one runs starts no second
+- [x] T017 [US2] Test in `tests/features/platform/settings/SettingsPage.test.tsx`: spied API calls per opened tab; Account and Appearance send none, also with no daemon online (SC-002)
 
 ## Phase 4: US2, implementation (M2)
 
-- [ ] T018 Implement `requestLog` in `packages/protocol/src/mock/index.ts`
-- [ ] T019 Add `src/platform/api/useRead.ts`
-- [ ] T020 [US2] `src/features/trackers/OrchestratorGithubTokens.tsx` (provider on `useLazyRead`, `ensure()` when shown) and `src/features/fleet/DaemonSettingsSection.tsx` (provider inside Integrations, asking again when shown after a failure)
-- [ ] T021 [US2] `src/features/workspaces/OrchestratorProjects.tsx` (poll while shown) and `src/features/access/{Users,useUsers}` on `useRead` (the role check is there since M1)
-- [ ] T022 [US2] `src/features/fleet/noDaemon.ts` (asking only while shown, `ask()` starts none while one runs, hiding stops only the retry) and `useNoDaemon` moved into the Integrations body of `SettingsPage.tsx`
-- [ ] T023 [US2] `scripts/e2e/e2e-desk-browser.mjs`: no section request on the socket until Tokens is opened
-- [ ] T024 [P] `docs/user-guide/web-client.md` (Settings: a section loads when first opened; the list checks only while shown) and `docs/development/client.md` (Settings: reads)
+- [x] T018 Implement `requestLog` in `packages/protocol/src/mock/index.ts`
+- [x] T019 Add `src/platform/api/useRead.ts`
+- [x] T020 [US2] `src/features/trackers/OrchestratorGithubTokens.tsx` (provider on `useLazyRead`, `ensure()` when shown) and `src/features/fleet/DaemonSettingsSection.tsx` (provider inside Integrations, asking again when shown after a failure)
+- [x] T021 [US2] `src/features/workspaces/OrchestratorProjects.tsx` (poll while shown) and `src/features/access/{Users,useUsers}` on `useRead` (the role check is there since M1)
+- [x] T022 [US2] `src/features/fleet/noDaemon.ts` (asking only while shown, `ask()` starts none while one runs, hiding stops only the retry) and `useNoDaemon` moved into the Integrations body of `SettingsPage.tsx`
+- [x] T023 [US2] `scripts/e2e/e2e-desk-browser.mjs`: no section request on the socket until Tokens is opened
+- [x] T024 [P] `docs/user-guide/web-client.md` (Settings: a section loads when first opened; the list checks only while shown) and `docs/development/client.md` (Settings: reads)
 
 ## Phase 5: US2 An indicator or a reason for every wait, tests (milestone M3)
 

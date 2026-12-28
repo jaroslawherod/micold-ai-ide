@@ -37,7 +37,6 @@ function NotAllowed() {
 function OwnerUsers() {
   const users = useUsers();
   const t = useT();
-  if (users.status === "loading") return null;
   if (users.status === "forbidden") return <NotAllowed />;
   if (users.status === "unavailable") {
     return (
@@ -46,14 +45,17 @@ function OwnerUsers() {
       </AppText>
     );
   }
-  if (users.status === "failed") {
-    return (
-      <AppText role="caption" tone="danger" accessibilityRole="alert">
-        {t("users.loadFailed", { reason: t(users.reason) })}
-      </AppText>
-    );
-  }
-  return <UserList users={users.users} reload={users.reload} />;
+  // A list that could not be read again stays, under the reason.
+  return (
+    <>
+      {users.failure ? (
+        <AppText role="caption" tone="danger" accessibilityRole="alert">
+          {t("users.loadFailed", { reason: t(users.failure) })}
+        </AppText>
+      ) : null}
+      {users.users ? <UserList users={users.users} reload={users.reload} /> : null}
+    </>
+  );
 }
 
 function UserList({ users, reload }: { users: UserSummary[]; reload(): void }) {

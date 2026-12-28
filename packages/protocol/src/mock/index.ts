@@ -35,6 +35,8 @@ type ChangeInput = Change extends infer C ? (C extends Change ? Omit<C, "seq"> :
 export type SignInOutcome = "signedIn" | AuthFailureReason;
 
 export interface MockControl {
+  /** The names of the orchestrator requests sent since the last look, in order; a subscription is none (#3109 FR-014). */
+  requestLog(): string[];
   /** Sets the provisioner kinds `listProvisioners` answers (default: kubernetes offered) (#1957). */
   setProvisionerKinds(kinds: ProvisionerKind[]): void;
   /** The next provisioned start ends `failed` at `step` with `cause` (once; `null` clears it) (#1957). */
@@ -2090,7 +2092,24 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
   };
 
+  // Each method in place, so a `jest.spyOn` over it still calls through to here.
+  let requests: string[] = [];
+  const methods = api.orchestrator as unknown as Record<string, unknown>;
+  for (const [name, method] of Object.entries(methods)) {
+    if (typeof method !== "function") continue;
+    methods[name] = (...args: unknown[]) => {
+      const answer: unknown = method.apply(api.orchestrator, args);
+      if (answer instanceof Promise) requests.push(name);
+      return answer;
+    };
+  }
+
   const control: MockControl = {
+    requestLog: () => {
+      const sent = requests;
+      requests = [];
+      return sent;
+    },
     pushChange: (c) => pushBatch([c]),
     question: (requestId) => snap.questions?.find((q) => q.request_id === requestId),
     endTranscript: (session) => tell(session, { type: "closed" }),

@@ -1,38 +1,23 @@
-// The owner's user list (#1953 FR-001): read on mount and again on `reload`. `forbidden` marks a
-// user who is not an owner, and an orchestrator that predates the read (`unknown_type`) counts as
-// not offering it; neither shows the users screen.
-import { useCallback, useEffect, useState } from "react";
-import { ApiError, type UserSummary } from "@micold/protocol";
+// The owner's user list (#1953 FR-001): read when its section is shown and again on `reload`, the list staying
+// on screen meanwhile (#3109 FR-007). `forbidden` marks a user who is not an owner, and an orchestrator that
+// predates the read (`unknown_type`) counts as not offering it; neither shows the users screen.
+import { useCallback } from "react";
+import type { UserSummary } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import type { MessageId } from "../../i18n/catalog";
-import { errorKeyOf } from "../../platform/api/errors";
+import { errorMessageId } from "../../platform/api/errors";
+import { useRead } from "../../platform/api/useRead";
 
 export type UsersState =
-  | { status: "loading" }
   | { status: "forbidden" }
   | { status: "unavailable" }
-  | { status: "failed"; reason: MessageId }
-  | { status: "ready"; users: UserSummary[]; reload(): void };
+  /** `users` is undefined before the first answer; `failure` is why the last read failed. */
+  | { status: "offered"; users: UserSummary[] | undefined; failure: MessageId | null; reload(): void };
 
 export function useUsers(): UsersState {
   const { orchestrator } = useApi();
-  const [state, setState] = useState<UsersState>({ status: "loading" });
-  const [round, setRound] = useState(0);
-  const reload = useCallback(() => setRound((n) => n + 1), []);
-  useEffect(() => {
-    let current = true;
-    orchestrator.listUsers().then(
-      (users) => current && setState({ status: "ready", users, reload }),
-      (err: unknown) => {
-        if (!current) return;
-        if (err instanceof ApiError && err.code === "forbidden") setState({ status: "forbidden" });
-        else if (err instanceof ApiError && err.code === "unknown_type") setState({ status: "unavailable" });
-        else setState({ status: "failed", reason: errorKeyOf(err) });
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator, reload, round]);
-  return state;
+  const { value: users, failure, reload } = useRead(useCallback(() => orchestrator.listUsers(), [orchestrator]));
+  if (failure === errorMessageId("forbidden")) return { status: "forbidden" };
+  if (failure === errorMessageId("unknown_type")) return { status: "unavailable" };
+  return { status: "offered", users, failure, reload };
 }

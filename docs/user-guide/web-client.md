@@ -1053,6 +1053,10 @@ block under its own divider and title, so you see where one ends and the next st
 it as a named region. The row stays in place while a section scrolls, and scrolls sideways when the window is
 narrow.
 
+A section is loaded when you open its tab for the first time, not when you open Settings. A tab you come back to
+shows what it has at once, and is asked for again when it could not be read the last time. Only the project list
+also checks by itself ([Projects](#projects)).
+
 What you typed and did not save stays while you switch between tabs, and a tab you come back to is where you
 left it. Leaving Settings or reloading the page drops unsaved text. However many tabs you open, one **Back**
 leaves Settings.
@@ -1079,9 +1083,9 @@ the reason shown and nothing is stored. **Clear default prompt** removes it, and
 again. Only the users who may change the project's other settings can change it.
 
 The project list follows the sidebar: it loads when you open the Projects tab, reloads when a project is
-added or forgotten (in this window or another), and checks again every 5 seconds while it is open.
-When it cannot be read it says so and offers **Retry loading projects**, instead of saying there are
-no projects.
+added or forgotten (in this window or another), and checks again every 5 seconds while its tab is the
+one shown and at once when you come back to it. When it cannot be read it says so and offers
+**Retry loading projects**, instead of saying there are no projects.
 
 ### Account
 

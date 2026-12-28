@@ -11,6 +11,7 @@ import { SnapshotProvider } from "../../../src/features/platform/sidebar/Snapsho
 import { useT } from "../../../src/i18n/IntlProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+import { openPanels } from "../../support/settings";
 
 type Row = Partial<ProvisionedSummary>;
 const row = (id: string, state: string, over: Row = {}): ProvisionedSummary => ({ id: `prov-${id}`, name: `daemon-${id}`, kind: "kubernetes", desired: "running", state, ...over });
@@ -166,6 +167,66 @@ describe("NoDaemonNotice (#3074 FR-015)", () => {
     await act(async () => jest.advanceTimersByTime(5_000));
     expect(ask).toHaveBeenCalledTimes(2);
     expect(screen.getAllByTestId("no-daemon-waiting")).toHaveLength(3);
+  });
+
+  // #3109 (FR-006, FR-009): in Settings only Integrations says it, so only Integrations asks.
+  describe("in Settings", () => {
+    const held = (mock: ReturnType<typeof createMockApi>) => {
+      const asks: { answer(): void; fail(): void }[] = [];
+      const ask = jest.spyOn(mock.api.orchestrator, "listProvisioners").mockImplementation(
+        () => new Promise((resolve, reject) => asks.push({ answer: () => resolve([{ kind: "kubernetes", offered: true }] as never), fail: () => reject(new ApiError("timeout")) })),
+      );
+      return { ask, answer: (at: number) => act(async () => asks[at]!.answer()), fail: (at: number) => act(async () => asks[at]!.fail()) };
+    };
+
+    it("is asked by an open Integrations only, once", async () => {
+      const mock = await mockWith([]);
+      const { ask, answer } = held(mock);
+      const { show: open } = await openPanels("account", mock);
+      for (const id of ["appearance", "projects", "coordinators", "tokens", "users"] as const) await open(id);
+      expect(ask).not.toHaveBeenCalled();
+      await open("integrations");
+      await answer(0);
+      expect(screen.getByTestId("no-daemon-waiting")).toBeTruthy();
+      await open("account");
+      await open("integrations");
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("no-daemon-waiting")).toBeTruthy();
+    });
+
+    it("lands while hidden, and a return while it is asked sends no second request", async () => {
+      const mock = await mockWith([]);
+      const { ask, answer } = held(mock);
+      const { show: open } = await openPanels("integrations", mock);
+      await open("account");
+      await open("integrations");
+      await open("account");
+      expect(ask).toHaveBeenCalledTimes(1);
+      await answer(0);
+      expect(screen.getByTestId("no-daemon-waiting", { includeHiddenElements: true })).toBeTruthy();
+    });
+
+    it("is not tried again while hidden, and at once on a return", async () => {
+      const mock = await mockWith([]);
+      jest.useFakeTimers();
+      const { ask, fail } = held(mock);
+      const { show: open } = await openPanels("integrations", mock);
+      await fail(0);
+      await open("account");
+      await act(async () => jest.advanceTimersByTime(20_000));
+      expect(ask).toHaveBeenCalledTimes(1);
+      await open("integrations");
+      expect(ask).toHaveBeenCalledTimes(2);
+      // Failed while hidden: no try is planned until the return.
+      await open("account");
+      await fail(1);
+      await act(async () => jest.advanceTimersByTime(20_000));
+      expect(ask).toHaveBeenCalledTimes(2);
+      await open("integrations");
+      await fail(2);
+      await act(async () => jest.advanceTimersByTime(5_000));
+      expect(ask).toHaveBeenCalledTimes(4);
+    });
   });
 
   it("does not ask while a daemon is online", async () => {

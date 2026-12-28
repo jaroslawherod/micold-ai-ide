@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react-
 import { ApiError, daemonId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { localeStore } from "../../../src/i18n/localeStore";
-import { openSettings as openSections } from "../../support/settings";
+import { openPanels, openSettings as openSections } from "../../support/settings";
 
 jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
@@ -159,6 +159,59 @@ describe("the list follows the sidebar (#2277)", () => {
     await mock.api.orchestrator.updateProject(other, { defaultBranch: "main" });
     await open(openSections(mock));
     expect(screen.getByTestId(`orchestrator-project-${other}`)).toBeTruthy();
+  });
+
+  // #3109 (FR-007, FR-009).
+  it("does not check while hidden, reads at once on a return and keeps what was typed", async () => {
+    const mock = createMockApi();
+    const load = jest.spyOn(mock.api.orchestrator, "listProjectRegistry");
+    const { show } = await openPanels("projects", mock);
+    expect(load).toHaveBeenCalledTimes(1);
+    await tick(5_000);
+    expect(load).toHaveBeenCalledTimes(2);
+    await type("Daemon for app", "d1");
+    await show("account");
+    const other = "remote:github.com/acme-org/other";
+    await mock.api.orchestrator.updateProject(other, { defaultBranch: "main" });
+    await tick(20_000);
+    expect(load).toHaveBeenCalledTimes(2);
+    await show("projects");
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId(`orchestrator-project-${other}`)).toBeTruthy();
+    expect(screen.getByLabelText("Daemon for app").props.value).toBe("d1");
+    await tick(5_000);
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+
+  it("sends one first read, however often it is left and opened before the answer, which lands while hidden", async () => {
+    const mock = createMockApi();
+    const list = await mock.api.orchestrator.listProjectRegistry();
+    let answer!: () => void;
+    const load = jest.spyOn(mock.api.orchestrator, "listProjectRegistry").mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(list))));
+    const { show } = await openPanels("projects", mock);
+    await tick(12_000);
+    await show("account");
+    await show("projects");
+    await show("account");
+    expect(load).toHaveBeenCalledTimes(1);
+    await act(async () => answer());
+    expect(screen.getByTestId(`orchestrator-project-${APP}`, { includeHiddenElements: true })).toBeTruthy();
+  });
+
+  it("drops a read under way when the sidebar's projects change, hidden too, and reads anew on the return", async () => {
+    const mock = createMockApi();
+    const list = await mock.api.orchestrator.listProjectRegistry();
+    let answer!: () => void;
+    const load = jest.spyOn(mock.api.orchestrator, "listProjectRegistry").mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(list))));
+    const { show } = await openPanels("projects", mock);
+    await show("account");
+    await act(async () => mock.api.orchestrator.addProject(D1, "/srv/tool"));
+    await act(async () => {});
+    expect(load).toHaveBeenCalledTimes(1);
+    await show("projects");
+    expect(load).toHaveBeenCalledTimes(2);
+    await act(async () => answer());
+    expect(screen.getByTestId(`orchestrator-project-${TOOL}`)).toBeTruthy();
   });
 
   it("keeps the list and its unsaved edits when one reload fails, and says so inline", async () => {

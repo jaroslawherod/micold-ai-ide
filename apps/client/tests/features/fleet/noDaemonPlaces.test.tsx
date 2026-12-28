@@ -6,7 +6,7 @@ import { act, screen } from "@testing-library/react-native";
 import { daemonId, projectId, type ProvisionedSummary, type Snapshot } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { Overview } from "../../../src/features/platform/overview/Overview";
-import { SettingsData, SettingsSection } from "../../../src/features/platform/settings/SettingsPage";
+import { SettingsSection } from "../../../src/features/platform/settings/SettingsPage";
 import { useSessionActions } from "../../../src/features/platform/shell/useSessionActions";
 import { Sidebar } from "../../../src/features/platform/sidebar/Sidebar";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
@@ -140,7 +140,7 @@ describe("without an online daemon (#3074)", () => {
   });
 
   it("Settings, Integrations shows the message", async () => {
-    await show(<SettingsData><SettingsSection id="integrations" /></SettingsData>);
+    await show(<SettingsSection id="integrations" />);
     expect(screen.getByTestId("no-daemon-waiting")).toBeTruthy();
   });
 });

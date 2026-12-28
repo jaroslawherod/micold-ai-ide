@@ -10,7 +10,7 @@ import { SettingsPage } from "../../../src/features/platform/settings/SettingsPa
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
-import { openSections } from "../../support/settings";
+import { openPanels, openSections } from "../../support/settings";
 
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
@@ -108,6 +108,43 @@ describe("Users section (#1953 US1)", () => {
   it("lays each row out in a line when wide", async () => {
     await openUsers(createMockApi(), 900);
     expect(StyleSheet.flatten(screen.getByTestId("user-row-u2-layout").props.style).flexDirection).toBe("row");
+  });
+
+  // #3109 (FR-007).
+  it("asks for the list once, however often it is opened", async () => {
+    const mock = createMockApi();
+    const list = jest.spyOn(mock.api.orchestrator, "listUsers");
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+    const { show } = await openPanels("users", mock);
+    await show("account");
+    await show("users");
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+  });
+
+  it("asks again when it is opened after a failure, and says why until then", async () => {
+    const mock = createMockApi();
+    const list = jest.spyOn(mock.api.orchestrator, "listUsers").mockRejectedValueOnce(new ApiError("timeout"));
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+    const { show } = await openPanels("users", mock);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    await show("account");
+    expect(list).toHaveBeenCalledTimes(1);
+    await show("users");
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+  });
+
+  it("keeps the list while it is read again, also when that fails, which it says", async () => {
+    const mock = await openUsers();
+    let fail!: () => void;
+    jest.spyOn(mock.api.orchestrator, "listUsers").mockReturnValueOnce(new Promise((_, reject) => (fail = () => reject(new ApiError("timeout")))));
+    await press(within(screen.getByTestId("user-row-u2")).getByRole("radio", { name: "Operator" }));
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+    await act(async () => fail());
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+    expect(screen.getByRole("alert")).toBeTruthy();
   });
 
   it("offers the Users tab to an owner without asking for the list, which its panel does (#3109 FR-002)", async () => {
