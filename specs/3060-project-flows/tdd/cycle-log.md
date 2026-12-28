@@ -355,3 +355,16 @@ commit. None is a red from before the code. `lib` and `conn` as above; `orch` is
   `supervision_giveup`; core lib, protocol and mcp 104; orchestrator lib 460, `hold_and_first` 9; the modules of the suite `orchestrator` that the fixes touch: 235
   passed, 1 failed. That one, `worker_pods::a_close_goes_on_after_a_restart_and_a_failed_deletion` (a placement of the closed worker is still there), is older:
   alone it passes, and with 8 at a time it fails in 8 of 24 runs here and in 10 of 24 runs of the build from before M3a.
+
+### M3a, after round 2 of the reviews
+
+Seen after the program was written too, by breaking one behaviour at a time.
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| `WorkspaceHold` resumes nothing on a daemon that kept its list | conn `a_worker_over_several_repositories_resumes_after_a_restart_once_they_are_known` | `1 of 2 starts` |
+| the resume at the start does not leave such a session out | the same | `assertion failed: !shop.state.resume_attempts_spent(session)` |
+| the new session is looked for in the repository's worktree | orch `a_new_session_over_several_repositories_whose_answer_was_lost_is_taken` | the unit still has its old session |
+
+- The restart in the first test is a second `DaemonState` on the `projects.json`, the flows and the conversations that the first left, more often than a
+  session has tries, with the resume of the start each time and the real messages after it.

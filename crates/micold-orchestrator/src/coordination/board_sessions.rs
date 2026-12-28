@@ -21,6 +21,7 @@ use micold_core::platform::protocol::messages::{
     CoordinatorCallError, OperationResult, TaskFlowRef,
 };
 use micold_core::sessions::structured::model::ModelChoice;
+use micold_core::workspaces::project::CoordinatorAreaTag;
 
 use super::board::{advance, change, tell_resumed, Projects};
 use super::daemons::BoardHost;
@@ -802,12 +803,15 @@ fn replace(
         tracing::warn!(task, "board: no workspace for a new session");
         return Ok(());
     };
+    // The new session goes on by the flow of the one it replaces.
+    let flow = (env.flow_of)(task).map_err(internal)?;
+    let place = place_of_new(snapshot, h.unit, flow.is_some(), location);
     // A session that was made and not stored, as its answer was lost or this process ended, is the
     // one that was not there before: it is taken, and no session a user has there.
     let known = queue.queue.replace_known(unit).map_err(internal)?;
     let left = match &known {
         None => None,
-        Some(known) => made(env, snapshot, h, &location.id, known)?,
+        Some(known) => made(env, snapshot, h, place, known)?,
     };
     // A create that was made and not seen yet may be listed late: wait some claims for it, then
     // make another (the stored list is then taken again).
@@ -817,9 +821,7 @@ fn replace(
     let new = match left {
         Some(session) => session,
         None => {
-            // The new session goes on by the flow of the one it replaces, which its daemon may have
-            // lost with it.
-            let flow = (env.flow_of)(task).map_err(internal)?;
+            // Its daemon may have lost the flow with the session.
             if let Some(flow) = &flow {
                 let given = env.directory.put_task_flow(&h.unit.daemon, flow);
                 if let Err(error) = env.handle.block_on(given) {
@@ -829,7 +831,7 @@ fn replace(
             }
             let there = snapshot.sessions.iter();
             let there: Vec<String> = there
-                .filter(|s| s.location_id == location.id)
+                .filter(|s| place == Some(&s.location_id))
                 .map(|s| s.id.clone())
                 .collect();
             let store = |known| queue.queue.set_replace_known(unit, queue.now, known);
@@ -903,6 +905,29 @@ fn replace(
     Ok(())
 }
 
+/// The id of the location where [`replace`] makes the new session: the root of a workspace that is laid
+/// out again ([`workspace_of`]), which is not listed while it has no session, or else `location`.
+fn place_of_new<'s>(
+    snapshot: &'s Snapshot,
+    unit: &StoredUnit,
+    by_flow: bool,
+    location: &'s Location,
+) -> Option<&'s str> {
+    if !by_flow || unit.workspace.is_none() {
+        return Some(&location.id);
+    }
+    let area = CoordinatorAreaTag::of_workspace(&root_name(&unit_key(
+        &unit.record.project,
+        &unit.record.worktree,
+    )));
+    let mut projects = snapshot.projects.iter();
+    let root = projects
+        .find(|p| p.daemon_id == unit.daemon && p.coordinator.as_deref() == Some(&*area))?;
+    let mut locations = snapshot.locations.iter();
+    let at = locations.find(|l| l.project_id == root.id && l.is_default)?;
+    Some(&at.id)
+}
+
 /// The workspace of `unit` as it was laid out at its start, for another session there by `flow`; `None`
 /// for a unit over one repository. Without a flow its daemon may be of a release that starts no second
 /// session this way.
@@ -928,18 +953,18 @@ fn workspace_of(
     })
 }
 
-/// The agent session at `location` that is neither one of `known` nor a unit's.
+/// The agent session at `location`, if it is listed, that is neither one of `known` nor a unit's.
 fn made(
     env: &SessionsEnv<'_>,
     snapshot: &Snapshot,
     h: &Held<'_>,
-    location: &str,
+    location: Option<&str>,
     known: &[String],
 ) -> Result<Option<String>, CoordinatorCallError> {
     let units = env.queue.units.units().map_err(internal)?;
     let taken = |id: &str| units.iter().any(|u| u.session_id.as_deref() == Some(id));
     let found = snapshot.sessions.iter().find(|s| {
-        s.location_id == location
+        location == Some(&*s.location_id)
             && s.kind == SessionKind::Structured
             && !known.contains(&s.id)
             && !taken(&s.id)

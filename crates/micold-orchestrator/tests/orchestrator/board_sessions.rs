@@ -122,12 +122,46 @@ impl Fake {
         snapshot.sessions.push(session_row(session, &location));
     }
 
+    /// The workspace root `unit`, as a daemon lists it.
+    fn root(&self, unit: &str) {
+        let mut snapshot = self.snapshot.lock().unwrap();
+        snapshot.projects.push(Project {
+            id: "d1:root".to_owned(),
+            daemon_id: "d1".to_owned(),
+            name: unit.to_owned(),
+            clone: None,
+            identity: "root".to_owned(),
+            coordinator: Some(format!("workspace-{unit}")),
+        });
+        snapshot.locations.push(Location {
+            id: "d1:root#".to_owned(),
+            project_id: "d1:root".to_owned(),
+            name: unit.to_owned(),
+            branch: String::new(),
+            is_default: true,
+            status: LocationStatus::Clean,
+            parent_id: None,
+        });
+    }
+
     fn called(&self) -> Vec<String> {
         std::mem::take(&mut *self.calls.lock().unwrap())
     }
 
     fn call(&self, text: String) {
         self.calls.lock().unwrap().push(text);
+    }
+}
+
+/// The flow of `task`.
+fn flow_of(task: &str) -> HandedFlow {
+    HandedFlow {
+        flow: TaskFlowRef {
+            task: TaskId::new(task),
+            digest: "d1ge57".to_owned(),
+        },
+        bundle: "{}".to_owned(),
+        context: "{}".to_owned(),
     }
 }
 
@@ -215,7 +249,11 @@ impl LayOutWorkspace for Fake {
             ask.name, ask.project
         ));
         *self.asked.lock().unwrap() = Some(ask);
+        let cut = *self.cut.lock().unwrap();
         async move {
+            if cut {
+                return Err(ApiError::new(ErrorCode::Timeout, "no answer"));
+            }
             Ok(OperationResult::WorkspaceProvisioned {
                 session: new,
                 plan: Default::default(),
@@ -606,6 +644,22 @@ impl World {
     }
 
     /// Lets a resume whose session never comes back run out of its three tries.
+    /// The work of `unit` spans two repositories: their labels and locations.
+    fn over_two(&self, unit: &str) -> Value {
+        let sources = json!([["api", "d1:api#f"], ["web", "d1:web#f"]]);
+        let workspace =
+            json!({"repositories": ["api", "web"], "harness": "web", "sources": sources});
+        let stored = self.db.block_on(async {
+            sqlx::query("UPDATE units SET workspace = $1 WHERE id = $2")
+                .bind(workspace.to_string())
+                .bind(unit.to_owned())
+                .execute(self.db.pool())
+                .await
+        });
+        assert_eq!(stored.unwrap().unwrap().rows_affected(), 1);
+        sources
+    }
+
     fn give_up(&mut self) {
         *self.fake.dead.lock().unwrap() = true;
         for _ in 0..3 {
@@ -1115,14 +1169,7 @@ fn a_return_without_room_on_the_machine_waits_and_says_so() {
 fn the_session_that_replaces_one_runs_by_the_flow_of_its_task() {
     each(|mut w| {
         let (task, _, _, monitor) = w.parked();
-        w.flow = Some(HandedFlow {
-            flow: TaskFlowRef {
-                task: TaskId::new(&*task),
-                digest: "d1ge57".to_owned(),
-            },
-            bundle: "{}".to_owned(),
-            context: "{}".to_owned(),
-        });
+        w.flow = Some(flow_of(&task));
         w.read(&monitor, "h1", Ci::Failing);
         w.give_up();
         w.fake.called();
@@ -1138,25 +1185,8 @@ fn the_session_that_replaces_one_runs_by_the_flow_of_its_task() {
 fn the_session_that_replaces_one_over_several_repositories_is_laid_out_again() {
     each(|mut w| {
         let (task, unit, _, monitor) = w.parked();
-        let sources = json!([["api", "d1:api#f"], ["web", "d1:web#f"]]);
-        let workspace =
-            json!({"repositories": ["api", "web"], "harness": "web", "sources": sources});
-        let stored = w.db.block_on(async {
-            sqlx::query("UPDATE units SET workspace = $1 WHERE id = $2")
-                .bind(workspace.to_string())
-                .bind(unit.clone())
-                .execute(w.db.pool())
-                .await
-        });
-        assert_eq!(stored.unwrap().unwrap().rows_affected(), 1);
-        w.flow = Some(HandedFlow {
-            flow: TaskFlowRef {
-                task: TaskId::new(&*task),
-                digest: "d1ge57".to_owned(),
-            },
-            bundle: "{}".to_owned(),
-            context: "{}".to_owned(),
-        });
+        let sources = w.over_two(&unit);
+        w.flow = Some(flow_of(&task));
         w.read(&monitor, "h1", Ci::Failing);
         w.give_up();
         w.fake.called();
@@ -1171,6 +1201,48 @@ fn the_session_that_replaces_one_over_several_repositories_is_laid_out_again() {
         let new = uuid::Uuid::from_u128(7).to_string();
         assert_eq!(w.unit(&unit).session_id, Some(new));
     });
+}
+
+/// #3060: that session is made at the workspace's root. When the answer was lost it is found there, also
+/// where the daemon does not know the replaced one any more, and no second one is made.
+#[test]
+fn a_new_session_over_several_repositories_whose_answer_was_lost_is_taken() {
+    for replaced_is_listed in [true, false] {
+        each(|mut w| {
+            let (task, unit, session, monitor) = w.parked();
+            w.over_two(&unit);
+            w.flow = Some(flow_of(&task));
+            w.fake
+                .root(&root_name(&format!("a / {}", task_branch(&task))));
+            {
+                let mut snapshot = w.fake.snapshot.lock().unwrap();
+                let old = snapshot.sessions.iter_mut().find(|s| s.id == session);
+                old.unwrap().location_id = "d1:root#".to_owned();
+            }
+            w.read(&monitor, "h1", Ci::Failing);
+            w.give_up();
+            if !replaced_is_listed {
+                w.fake.snapshot.lock().unwrap().sessions.clear();
+            }
+            w.fake.called();
+            *w.fake.cut.lock().unwrap() = true;
+            w.look();
+            assert_eq!(
+                w.fake.called().len(),
+                2,
+                "{replaced_is_listed}: the flow, and one is made"
+            );
+            assert_eq!(w.unit(&unit).session_id, Some(session.clone()));
+
+            let new = uuid::Uuid::from_u128(7).to_string();
+            let made = session_row(&new, "d1:root#");
+            w.fake.snapshot.lock().unwrap().sessions.push(made);
+            w.now += 60;
+            w.look();
+            assert_eq!(w.fake.called(), Vec::<String>::new(), "no second one");
+            assert_eq!(w.unit(&unit).session_id, Some(new));
+        });
+    }
 }
 
 #[test]

@@ -39,6 +39,10 @@ Events in the coordinator's inbox: `start_refused` as today for auto-start, once
   `allow_additional_session`: the daemon has the worktrees and the access before the first launch.
 - The daemon refuses a launch, with the reason on the session, when the task's facts name several repositories and it does
   not know their worktrees; when the `--settings` file could not be written; and when the instructions do not fit (below).
+  When it starts a crashed process again, such a reason is in its log alone: the try counts as a crash, and after the last one
+  the session shows that it was given up.
+- After a restart, a daemon that keeps its list of sessions resumes one over several repositories only once `WorkspaceHold` has
+  named them. Until then it makes no try, so none is counted, and `list_sessions` says what the session waits for.
 - A flow is removed when a worktree of its worker is deleted and no session that is left runs by it.
 - A daemon announces `task-flow/1`. One that does not (an older image) makes the start fail with the release it needs: the
   refusal `daemon_too_old` of `start_task`, or the cause of `worker_start_failed` for a worker with a pod of its own. A newer

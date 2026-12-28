@@ -5,22 +5,26 @@
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::SinkExt;
 use micold_core::coordination::task_flow::digest;
-use micold_core::coordination::work_order::TaskId;
+use micold_core::coordination::work_order::{TaskId, WorkspaceAccess};
 use micold_core::fleet::worker_file::WorkerFile;
+use micold_core::platform::memory::NoSource;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, OperationResult, TaskFlowRef,
 };
 use micold_core::sessions::additions::Additions;
 use micold_core::sessions::session::{AiCli, PermissionMode, SessionId, SessionKind};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
 use micold_daemon::coordination::task_flows::StoredFlows;
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::hooks::HookReceiver;
+use micold_daemon::sessions::resume::{launch_resume, startup, ResumeConfig};
 use serde_json::{json, Value};
 
 #[path = "support/conn.rs"]
@@ -183,6 +187,15 @@ async fn a_session_starts_on_the_flow_it_names_or_not_at_all() {
     assert_eq!((starts(dir), listed(session).flow_missing), (ran, None));
 }
 
+/// A daemon that keeps its list of projects and sessions in `data`.
+fn daemon_on(data: &Path) -> Arc<DaemonState> {
+    let store = JsonFileStore::at(data.join("projects.json"));
+    let state = mcp::state_over_store(Box::new(store), data);
+    state.set_pasted_data_dir(data.to_owned());
+    state.set_task_flows(Arc::new(StoredFlows::installed(data)));
+    state
+}
+
 /// A daemon whose project has the worktrees `one`, `two` and `three`.
 struct Shop {
     data: tempfile::TempDir,
@@ -195,15 +208,18 @@ struct Shop {
 impl Shop {
     async fn open() -> Self {
         fake_stream_cli();
+        conversations();
         let (data, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let dir = project.path().canonicalize().unwrap();
         mcp::init_repo(&dir);
         for name in ["one", "two", "three"] {
             stream_script(&mcp::add_worktree(&dir, name), "");
         }
-        let state = mcp::state_over(vec![(dir, true, vec![])], data.path());
-        state.set_pasted_data_dir(data.path().to_owned());
-        state.set_task_flows(Arc::new(StoredFlows::installed(data.path())));
+        let store = JsonFileStore::at(data.path().join("projects.json"));
+        store
+            .save(&mcp::workspace_over(vec![(dir, true, vec![])]))
+            .unwrap();
+        let state = daemon_on(data.path());
         let client = connect_link(&state).await;
         Self {
             data,
@@ -219,6 +235,51 @@ impl Shop {
         let hooks = HookReceiver::bind(shop.data.path().join("hooks")).await;
         shop.state.set_hooks(hooks.unwrap().0);
         shop
+    }
+
+    /// Its daemon ends as one that is killed, and another starts on what it left on the disk.
+    async fn restarts(&mut self) {
+        self.state.flush_session_records();
+        self.state = daemon_on(self.data.path());
+        let hooks = HookReceiver::bind(self.data.path().join("hooks")).await;
+        self.state.set_hooks(hooks.unwrap().0);
+        self.state.present_interrupted_resumable_at_startup();
+        let launch = launch_resume(&self.state);
+        startup(
+            &self.state,
+            ResumeConfig::default(),
+            &NoSource,
+            None,
+            &launch,
+        )
+        .await;
+        self.client = connect_link(&self.state).await;
+    }
+
+    /// The orchestrator hands the access of the session over `two` and `three` again.
+    async fn hold(&mut self, session: SessionId) {
+        let worktrees = self.two_and_three();
+        self.asks(|req| ClientMsg::WorkspaceHold {
+            req,
+            unit: "u-2".to_owned(),
+            session,
+            worktrees,
+            harness: "shop".to_owned(),
+            access: WorkspaceAccess {
+                task_id: TaskId::new("workspace-u-2"),
+                git_identity: None,
+                grants: Vec::new(),
+            },
+        })
+        .await;
+    }
+
+    fn two_and_three(&self) -> Vec<(String, String)> {
+        let at = |name: &str| self.at(name).to_string_lossy().into_owned();
+        vec![
+            ("shop".to_owned(), at("two")),
+            ("docs".to_owned(), at("three")),
+        ]
     }
 
     fn dir(&self) -> PathBuf {
@@ -297,11 +358,7 @@ impl Shop {
 
     /// A session over the worktrees `two` and `three`, and its folder.
     async fn session_over_two(&mut self, flow: &TaskFlowRef) -> (SessionId, PathBuf) {
-        let at = |name: &str| self.at(name).to_string_lossy().into_owned();
-        let worktrees = vec![
-            ("shop".to_owned(), at("two")),
-            ("docs".to_owned(), at("three")),
-        ];
+        let worktrees = self.two_and_three();
         let made = self.asks(|req| ClientMsg::WorkspaceProvision {
             req,
             unit: "u-2".to_owned(),
@@ -341,6 +398,34 @@ impl Shop {
         let mut all = all.flat_map(|p| p.sessions);
         format!("{:?}", all.find(|s| s.id == session).unwrap().lifecycle)
     }
+}
+
+/// The CLI wrote down a conversation of `session` in `cwd`, which a restart goes on with.
+fn has_talked(cwd: &Path, session: SessionId) {
+    let folder: String = cwd
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let dir = conversations().join("projects").join(folder);
+    std::fs::create_dir_all(&dir).unwrap();
+    let said = r#"{"type":"user","message":{"role":"user","content":"go on"}}"#;
+    std::fs::write(
+        dir.join(format!("{}.jsonl", session.0)),
+        format!("{said}\n"),
+    )
+    .unwrap();
+}
+
+/// Where the CLI keeps its conversations, for the whole process.
+fn conversations() -> &'static Path {
+    static HOME: OnceLock<tempfile::TempDir> = OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("CLAUDE_CONFIG_DIR", home.path());
+        home
+    })
+    .path()
 }
 
 /// The CLI was started `times` times in `dir`: the daemon answers before it has written that down.
@@ -415,6 +500,64 @@ async fn a_second_session_of_a_workspace_knows_its_repositories_too() {
     assert_ne!(first, second);
     has_run(&root, ran + 1).await;
     assert_eq!(repositories(&root), known);
+}
+
+/// A daemon that keeps its list over a restart knows the session at once, and the repositories only from
+/// the orchestrator: the session waits for them, spends no try on it, and then resumes by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_over_several_repositories_resumes_after_a_restart_once_they_are_known() {
+    let mut shop = Shop::with_hooks().await;
+    let flow = shop.has_flow("t-2", &["shop", "docs"], "").await;
+    let (session, root) = shop.session_over_two(&flow).await;
+    has_run(&root, 1).await;
+    let alone = shop.has_flow("t-1", &["shop"], "").await;
+    let other = shop.session_in("one", &alone).await;
+    has_run(&shop.at("one"), 1).await;
+    for (cwd, id) in [(&root, session), (&shop.at("one"), other)] {
+        has_talked(cwd, id);
+    }
+
+    // More restarts than tries, each before the orchestrator is back.
+    let tries = usize::from(ResumeConfig::default().max_attempts) + 1;
+    for _ in 0..tries {
+        shop.restarts().await;
+        assert!(shop.state.awaits_repositories(session));
+        assert!(!shop.state.awaits_repositories(other));
+        assert!(!shop.state.resume_attempts_spent(session));
+        let why = shop.state.resume_skips(&root);
+        assert!(why[&session].contains("repositories"), "{why:?}");
+        shop.state.reset_resume_attempts(other);
+    }
+    has_run(&shop.at("one"), 1 + tries).await;
+    assert_eq!(starts(&root), 1);
+    // Started by hand meanwhile, it does not run without them either.
+    let start = shop.state.start_session(session, LaunchMode::Resume);
+    let why = start.unwrap_err().to_string();
+    assert!(why.contains("several repositories"), "{why}");
+
+    shop.hold(session).await;
+    has_run(&root, 2).await;
+    let env = record(&root, "env-record");
+    let known = env
+        .lines()
+        .rfind(|line| line.starts_with("MICOLD_FLOW_REPOS="));
+    let known = known.unwrap();
+    assert!(known.contains("shop") && known.contains("docs"), "{known}");
+    let runs = || shop.failure(session).contains("Running");
+    assert!(mcp::wait_until(Duration::from_secs(10), runs).await);
+    assert!(shop.state.resume_skips(&root).is_empty());
+
+    // What it is told again starts nothing.
+    shop.hold(session).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(starts(&root), 2);
+
+    // One that was stopped stays so.
+    shop.state.stop_session(session);
+    shop.restarts().await;
+    shop.hold(session).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(starts(&root), 2);
 }
 
 /// Contracts/runtime.md: the flow's instructions and those that the project added to its workers are one

@@ -828,8 +828,9 @@ fn managed_deny() -> Vec<String> {
 
 /// The tag of unit `unit`'s workspace root, which keeps it out of the projects a link announces.
 fn workspace_tag(unit: &str, name: &str) -> micold_core::workspaces::project::CoordinatorAreaTag {
-    micold_core::workspaces::project::CoordinatorAreaTag {
-        coordinator: format!("workspace-{unit}"),
+    use micold_core::workspaces::project::CoordinatorAreaTag;
+    CoordinatorAreaTag {
+        coordinator: CoordinatorAreaTag::of_workspace(unit),
         name: name.to_owned(),
     }
 }
@@ -1749,7 +1750,8 @@ impl DaemonState {
 
     /// Hold the access of unit `unit`'s workspace session again (`WorkspaceHold`, #2816, FR-013,
     /// FR-014). After a restart the root is listed again with its recorded sessions, which the
-    /// caller resumes: `Ok(true)` then. A unit whose session this daemon does not have is
+    /// caller resumes: `Ok(true)` then, and also when a daemon that kept its list had the session wait
+    /// for this ([`Self::awaits_repositories`]). A unit whose session this daemon does not have is
     /// `NotFound`, and holds nothing. **Blocking**.
     pub fn hold_workspace(
         &self,
@@ -1776,6 +1778,7 @@ impl DaemonState {
             crate::workspaces::workspace_root::workspace_plan(worktrees, harness, &managed_deny())?;
         // Before its session is listed: from then on a resume sweep may start it.
         self.begin_workspace_task(access, &root)?;
+        let waited = self.awaits_repositories(session);
         self.note_workspace(session, worktrees, plan.deny);
         let restored = self.area_of(&root).is_none()
             && self.restore_tagged_project(&root, workspace_tag(unit, unit)) > 0;
@@ -1793,7 +1796,30 @@ impl DaemonState {
             self.end_vacant_locations();
             return Err(missing());
         }
-        Ok(restored)
+        // Its list was kept, so the sweep at the start left it out until now.
+        let resumes = !restored && waited && self.ran_before(session);
+        if resumes {
+            self.sweeps.restored(vec![session]);
+        }
+        Ok(restored || resumes)
+    }
+
+    fn ran_before(&self, session: SessionId) -> bool {
+        let inner = self.lock();
+        let found = inner.catalog.workspace().find_session(session);
+        found.is_some_and(|(_, s)| s.was_running && !s.archived)
+    }
+
+    /// Whether session `id` runs by a flow over several repositories that this daemon was not told of
+    /// since it started (#3060): it starts once [`Self::hold_workspace`] names them.
+    pub fn awaits_repositories(&self, id: SessionId) -> bool {
+        let project = {
+            let inner = self.lock();
+            let found = inner.catalog.workspace().find_session(id);
+            found.and_then(|(project, s)| s.flow.is_some().then(|| project.to_path_buf()))
+        };
+        let area = project.and_then(|project| self.area_of(&project));
+        area.is_some_and(|area| area.is_workspace()) && self.worktrees_of(id).is_empty()
     }
 
     /// Whether `coordinator`'s area is on this daemon, its lost worktree aside (#2460 M5).
