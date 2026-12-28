@@ -36,7 +36,7 @@ request > limit → request = limit, mark `cut_to_memory_limit`
 | `worker_evidence` | `request_in_force TEXT NOT NULL DEFAULT ''`: the request that the worker had; empty: the same as `value_in_force`; `unknown`: not known when the record was made (R5), which equals no request in force and so supports no raise of the request. `worker_evidence_once` is made again over `(tenant_id, unit, kind, value_in_force, request_in_force)`. New kind `evicted_for_memory` |
 | `worker_proposals` | `old_basis TEXT`: of a `memory_request`, what its old value comes from (R4); null for every other setting |
 
-`worker_changes`, `worker_settings_writes` and `worker_pods` do not change: a change of the request is a row with `setting = 'memory_request'`, and `measurements` is JSON, which gets `memory_request_mib?`. `worker_pods.resize_memory` is the limit of the pod under way, and for a worker that waits for room the size of R6.
+`worker_changes`, `worker_settings_writes` and `worker_pods` do not change: a change of the request is a row with `setting = 'memory_request'`, and `measurements` is JSON, which gets `memory_request_mib?`, and beside it `memory_request_limit_mib?`, the limit that the request was read beside (R5). `worker_pods.resize_memory` is the limit of the pod under way, and for a worker that waits for room the size of R6.
 
 ## Checks of a proposal
 

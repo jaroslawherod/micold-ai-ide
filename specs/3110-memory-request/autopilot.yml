@@ -11,10 +11,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-5r8ud6
 started: 2026-12-28
-phase: plan
-next_step: "Run plan review round 2 (sonnet, fresh context) with /tmp/scratch-3110/plan-review-r2-prompt.txt. Clean: tasks unit"
+phase: tasks
+next_step: "Review tasks.md (opus, fresh context) with /tmp/scratch-3110/tasks-review-prompt.txt. Then milestone M1 unit; no design PR (D14)"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T032
+    tier: full
+    deliverable: "a template can set a limit above its request, and a user sees both values of a project and changes each through its coordinator; the worker's pod has both."
+    state: pending
 tasks:
   - id: S
     unit: Spec unit
@@ -31,11 +36,21 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
         reason: "plan only, no code changed"
+  - id: T
+    unit: Tasks unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: in-review
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs only, no code changed"
 decisions:
   - id: D1
     phase: spec
@@ -115,6 +130,12 @@ decisions:
     answer: "No. It comes after relinkSeconds, 900 in that suite; T8 asserts the listener's refusal and the restart, worker_pods/resize.rs the state"
     by: agent-resolved
     evidence: "plan review round 1 F2; deploy/environments/e2e/workers.yaml; worker_resize.rs waiting_or_away"
+  - id: D14
+    phase: tasks
+    question: "Is there a design pull request before the code?"
+    answer: "No. Spec, plan, tasks and code merge in the one pull request of M1"
+    by: agent-resolved
+    evidence: "the user's preference for fewer CI round trips; plan.md Milestone; research.md R10"
 reviews:
   - review: Spec review
     round: 1
@@ -139,6 +160,12 @@ reviews:
     scope: design
     snapshot: "b5915ddc4752ea6b2418e89470a16bdcc2be3bc8:525979326fc933ae474a0b4158b00abf18376d8e"
     head: 525979326fc933ae474a0b4158b00abf18376d8e
+    verdict: "CLEAN: 1 MINOR (data-model.md, Measurements field for the limit read beside), fixed, prose only"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "8e0e87e79a630130ebef40ffd4e0eabc6e815c78:67db6aa8ceb7a8f12778d2ee3431449ccdb47998"
+    head: null
     verdict: pending
 declined: []
 handover: None.
