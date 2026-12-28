@@ -348,6 +348,24 @@ reviews:
     snapshot: "148407418dac78a6905d4dec05116ca437b88d0f:fbdcc800dc58288e7254de435ec52ff90654c0f6"
     head: fbdcc800dc58288e7254de435ec52ff90654c0f6
     verdict: "MINOR-ONLY: 1 MINOR, declined (a stop in the last store round-trips)"
+  - review: UI review
+    round: 1
+    scope: M2
+    snapshot: "a5a93b8f76e6df6f977fc94e53329a71f6cd127b:73d36961c5e85172a8f3684149fc6064d66d7d2d"
+    head: 73d36961c5e85172a8f3684149fc6064d66d7d2d
+    verdict: "CLEAN: 5 MINOR; F2 and F5 fixed, F1, F3 and F4 declined"
+  - review: Review A
+    round: 1
+    scope: M2
+    snapshot: "a5a93b8f76e6df6f977fc94e53329a71f6cd127b:73d36961c5e85172a8f3684149fc6064d66d7d2d"
+    head: 73d36961c5e85172a8f3684149fc6064d66d7d2d
+    verdict: pending
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "a5a93b8f76e6df6f977fc94e53329a71f6cd127b:73d36961c5e85172a8f3684149fc6064d66d7d2d"
+    head: 73d36961c5e85172a8f3684149fc6064d66d7d2d
+    verdict: pending
 declined:
   - milestone: M1
     review: A
