@@ -1728,8 +1728,19 @@ async fn a_process_after_a_cut_off_turn_asks_nothing() {
     asks(&state, id, "Should I push?").await;
     assert_ack(&window.request(message(2, id, "m2", vec![]), 2).await, "m2");
     std::fs::write(dir.join("die"), "").unwrap();
+    window
+        .sees(id, "not running", |s| s.phase == TurnPhase::NotRunning)
+        .await;
+    // The test drives the restart sweep, as the daemon's timer does.
+    let _ = std::fs::remove_file(dir.join("die"));
+    clear_records(dir);
     stream_script(dir, "await-stdin\n");
-    window.sees(id, "idle after the exit", idle).await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while structured::starts(dir) < 1 {
+        state.supervise_exited_sessions();
+        assert!(Instant::now() < deadline, "the crash was never restarted");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert_eq!(asked_of(&state, id), None);
     state.stop_session(id);
 }
