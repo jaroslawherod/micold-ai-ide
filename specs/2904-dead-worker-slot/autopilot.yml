@@ -93,7 +93,17 @@ reviews:
     head: c777e3cd722bba042d1133a979e948dfefc7834a
     verdict: "CLEAN: 1 MINOR, fixed"
 declined: []
-handover: None.
+handover: |
+  Done: plan.md, research.md, data-model.md, contracts/board.md and quickstart.md are written and committed. ui-design ran; no deviation.
+  Next: check the unverified points below, then dispatch plan review round 1 (opus, rubrics/plan.md), act on it, set next_step to
+  tasks unit, return DONE with PR none. No PR in the plan unit.
+  Unverified, check by grep before the review:
+  1. R5: whether a daemon that restarts lists its sessions as down or starting before they are live. If not, a failed worker brought back
+     by a daemon restart keeps its mark (FR-009), and R5 needs another source.
+  2. R5: the call sites of RestartSession and StopSession outside platform/ws.rs and coordination/web.rs (the coordinator's tools).
+  3. R9: that start_worker_session has the rights of owners and operators, also for another coordinator's task (US3 scenario 6).
+  4. R8: that send_go_on works for a unit that is parked and brought back, and that bring_back clears the parking.
+  5. R6: that sessions_looked_at and board_changed run in the watch_worker_exits loop, and that Projects::read can take a new field.
 escalation: None.
 followups: []
 phase_times:
