@@ -9,6 +9,7 @@ import { useFocusRing } from "../platform/focusRing";
 import type { AppTheme } from "../theme/buildTheme";
 import { isWide } from "../theme/layout";
 import { shape, spacing } from "../theme/tokens.generated";
+import { AppIcon } from "./AppIcon";
 import { IconAction } from "./IconAction";
 import { Tooltip } from "./Tooltip";
 
@@ -20,6 +21,10 @@ export interface AppChipProps {
   disabled?: boolean;
   /** For a chip that opens something: whether that is shown. */
   expanded?: boolean;
+  /** `link` for a chip that goes elsewhere; `text` for one that only says something: it is no stop. */
+  role?: "button" | "link" | "text";
+  /** A MaterialCommunityIcons name, before the label. */
+  icon?: string;
   /** For a chip that picks one of several: whether it is the chosen one (R-CHIP-1). */
   selected?: boolean;
   onClose?(): void;
@@ -31,9 +36,20 @@ export interface AppChipProps {
 /** Touch target (R-DENS-1): 30 px, 40 px on a phone. */
 const HEIGHT = 30;
 const HEIGHT_NARROW = 40;
+const ICON_SIZE = 16;
+
+/** Hears the pointer for the tooltip and claims no press: a chip that is only text stays a part of
+ * whatever it sits in (a Pressable here would take the press from the row around it). */
+function Hover({ onHoverIn, onHoverOut, children }: { onHoverIn?: (e: unknown) => void; onHoverOut?: (e: unknown) => void; children: React.ReactNode }) {
+  return (
+    <View onPointerEnter={onHoverIn} onPointerLeave={onHoverOut}>
+      {children}
+    </View>
+  );
+}
 
 export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>(function AppChip(
-  { label, accessibilityLabel = label, onPress, disabled = false, expanded, selected, onClose, closeLabel = "", testID },
+  { label, accessibilityLabel = label, onPress, disabled = false, expanded, selected, onClose, closeLabel = "", testID, role = "button", icon },
   ref,
 ) {
   const { colors, extraColors } = useTheme<AppTheme>();
@@ -59,6 +75,25 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
       {label}
     </Text>
   );
+  const content = icon ? (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+      <AppIcon name={icon} size={ICON_SIZE} color={ink} />
+      {text}
+    </View>
+  ) : (
+    text
+  );
+  if (role === "text") {
+    return (
+      <Tooltip title={accessibilityLabel} fit>
+        <Hover>
+          <View ref={ref} testID={testID} accessibilityRole="text" accessibilityLabel={accessibilityLabel} style={[box, { paddingHorizontal: spacing.sm }]}>
+            {content}
+          </View>
+        </Hover>
+      </Tooltip>
+    );
+  }
   if (onClose) {
     return (
       <View ref={ref} testID={testID} style={[box, { flexDirection: "row", alignItems: "center", justifyContent: "flex-start", paddingStart: spacing.sm, gap: spacing.xs }]}>
@@ -76,7 +111,7 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
         disabled={disabled}
         onFocus={ring.onFocus}
         onBlur={ring.onBlur}
-        accessibilityRole="button"
+        accessibilityRole={role}
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ disabled, expanded, ...(selected === undefined ? {} : { selected }) }}
         aria-expanded={expanded}
@@ -84,7 +119,7 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
         rippleColor={ink}
         style={[box, { paddingHorizontal: spacing.sm }, ring.style]}
       >
-        {text}
+        {content}
       </TouchableRipple>
     </Tooltip>
   );

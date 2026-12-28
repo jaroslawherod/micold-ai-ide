@@ -5,10 +5,11 @@
 // reached can only be discarded.
 import React, { useState } from "react";
 import { View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
 import type { StartEnd, WorkerLoss, WorkerPodView } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useChangingState, useMayChange } from "../../platform/api/useMayChange";
+import { AppButton } from "../../ui/AppButton";
+import { AppText } from "../../ui/AppText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { UnsavedWorkList } from "../../ui/UnsavedWorkList";
 import { useT } from "../../i18n/IntlProvider";
@@ -20,7 +21,6 @@ import { podCauseKey, podMark } from "./worker";
 /** The state of `pod`, or how the last start of the task `ended`; nothing of a worker that runs. */
 export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | null; ended?: StartEnd | null; testID: string }) {
   const t = useT();
-  const theme = useTheme();
   const mark = pod ? podMark(pod) : undefined;
   const because = (cause: string, detail?: string | null) => (detail ? `${t(podCauseKey(cause))} (${detail})` : t(podCauseKey(cause)));
   const text = mark
@@ -34,7 +34,7 @@ export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | n
   return (
     // Out of the flow while it is empty, so that it takes no gap.
     <View accessibilityLiveRegion="polite" style={text === null ? { position: "absolute" } : undefined}>
-      {text === null ? null : <Mark testID={testID} icon={mark?.icon ?? (failed ? "alert-circle-outline" : "timer-sand")} text={text} {...(failed ? { colour: theme.colors.error } : {})} />}
+      {text === null ? null : <Mark testID={testID} icon={mark?.icon ?? (failed ? "alert-circle-outline" : "timer-sand")} text={text} {...(failed ? { tone: "danger" as const } : {})} />}
     </View>
   );
 }
@@ -67,19 +67,15 @@ export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodVi
       {mayChange && pod.can_discard ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
           {pod.state === "kept" ? (
-            <Button mode="outlined" compact testID={`kept-start-${unit}`} accessibilityLabel={t("coordinator.worker.startSessionOf", { project })} onPress={start}>
-              {t("coordinator.worker.startSession")}
-            </Button>
+            <AppButton emphasis="tonal" testID={`kept-start-${unit}`} accessibilityLabel={t("coordinator.worker.startSessionOf", { project })} onPress={start} label={t("coordinator.worker.startSession")} />
           ) : null}
-          <Button mode="outlined" compact testID={`kept-discard-${unit}`} accessibilityLabel={t("coordinator.worker.discardOf", { project })} onPress={() => discard("")}>
-            {t("coordinator.worker.discard")}
-          </Button>
+          <AppButton emphasis="tonal" testID={`kept-discard-${unit}`} accessibilityLabel={t("coordinator.worker.discardOf", { project })} onPress={() => discard("")} label={t("coordinator.worker.discard")} />
         </View>
       ) : null}
       {failure && !asked ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID={`kept-failure-${unit}`}>
+        <AppText role="caption" tone="danger" accessibilityRole="alert" testID={`kept-failure-${unit}`}>
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
       {asked ? (
         <ConfirmDialog

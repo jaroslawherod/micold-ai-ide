@@ -3,12 +3,11 @@
 // nothing here writes to GitHub. The pane lists every PR the coordinator watches, `watch_pr` ones too.
 import React from "react";
 import { Linking, View } from "react-native";
-import { Chip, Text } from "react-native-paper";
 import type { PrRow } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
-import { CutText } from "../../ui";
+import { AppChip, AppText, CutText } from "../../ui";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { prLabel } from "./child";
 import { projectLabel } from "./coordinatorCauseKey";
@@ -78,18 +77,15 @@ export function PrChip({ label, repository, number, pr, short, testID }: PrChipP
   const text = say(name);
   const url = pr?.url;
   return (
-    <Chip
-      compact
-      // Its text is cut at the edge of a phone; the accessible name stays whole.
-      style={{ maxWidth: "100%" }}
+    // Its text is cut at the edge of a phone; the accessible name stays whole.
+    <AppChip
       testID={testID}
       icon={url ? "open-in-new" : undefined}
-      accessibilityRole={url ? "link" : "text"}
+      role={url ? "link" : "text"}
       accessibilityLabel={url ? t("pr.openOnGithub", { pr: text }) : text}
       onPress={url ? () => void Linking.openURL(url) : undefined}
-    >
-      {short === "ci" ? t("desk.pr", { number: String(number), ci }) : short ? say(`#${number}`) : text}
-    </Chip>
+      label={short === "ci" ? t("desk.pr", { number: String(number), ci }) : short ? say(`#${number}`) : text}
+    />
   );
 }
 
@@ -102,9 +98,9 @@ export function PrsList({ coordinator }: { coordinator: string }) {
   if (mine.length === 0) return null;
   return (
     <View testID="coordinator-prs" style={{ gap: spacing.xs }}>
-      <Text variant="titleSmall" role="heading" aria-level={3}>
+      <AppText role="bodyStrong" accessibilityRole="header" level={3}>
         {t("pr.title")}
-      </Text>
+      </AppText>
       {mine.map((p) => (
         <View key={p.key} style={{ gap: spacing.xs }}>
           <CutText role="caption" tone="muted">
@@ -119,15 +115,15 @@ export function PrsList({ coordinator }: { coordinator: string }) {
             testID={`pr-${p.repository}-${p.number}`}
           />
           {p.ci === "failing" && (p.failing_checks?.length ?? 0) > 0 ? (
-            <Text variant="bodySmall">
+            <AppText role="caption" tone="muted">
               {t("pr.failing", { checks: (p.failing_checks ?? []).join(", ") })}
-            </Text>
+            </AppText>
           ) : null}
           {p.ci === "unknown" && p.ci_reason ? (
-            <Text variant="bodySmall">{t(ciReasonKey(p.ci_reason))}</Text>
+            <AppText role="caption" tone="muted">{t(ciReasonKey(p.ci_reason))}</AppText>
           ) : null}
           {p.review === "changes_requested" ? (
-            <Text variant="bodySmall">{t("pr.review.changesRequested")}</Text>
+            <AppText role="caption" tone="muted">{t("pr.review.changesRequested")}</AppText>
           ) : null}
         </View>
       ))}
