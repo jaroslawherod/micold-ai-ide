@@ -1,4 +1,12 @@
 //! The question with which a turn's closing text ends (#2901).
+//!
+//! A CLI reports the last text of a turn. This finds the question that ends it, so that whoever
+//! drives the session can be told what it asks. It reads just enough markdown to know paragraphs,
+//! lists and code apart; it does not judge what a question means.
+
+use std::ops::Range;
+
+use unicode_segmentation::UnicodeSegmentation;
 
 /// The most characters of a question text, the marks of a cut included.
 pub const QUESTION_LIMIT: usize = 2_000;
@@ -6,9 +14,300 @@ pub const QUESTION_LIMIT: usize = 2_000;
 /// What stands where a question text was cut.
 const CUT: &str = "[…]";
 
-/// The question with which `text` ends.
-pub fn closing_question(_text: &str) -> Option<String> {
-    None
+/// The question with which `text` ends: the paragraph or list that holds it, with all that follows,
+/// in at most [`QUESTION_LIMIT`] characters. `None` when `text` does not end with a question.
+///
+/// What counts is the last paragraph, or the last item of a list and the paragraph directly before
+/// the list. Code blocks at the end are left out for that.
+pub fn closing_question(text: &str) -> Option<String> {
+    let mut blocks = blocks(text);
+    while blocks.last().is_some_and(|b| b.kind == Kind::Code) {
+        blocks.pop();
+    }
+    let last = blocks.pop()?;
+    let before = match last.kind {
+        Kind::List => blocks.pop().filter(|b| b.kind == Kind::Paragraph),
+        _ => None,
+    };
+    let asked_before = before.as_ref().and_then(|b| last_mark(text, b));
+    let asked_last = last_mark(text, &last);
+    let end = asked_last.or(asked_before)?;
+    let start = match before {
+        Some(before) if asked_before.is_some() => before.start,
+        _ => last.start,
+    };
+    Some(shortened(text[start..].trim_end(), end - start))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Paragraph,
+    List,
+    Code,
+}
+
+struct Block {
+    kind: Kind,
+    /// Where its first line starts, in bytes.
+    start: usize,
+    /// Its runs of text without a blank line, a new item or code between; of a list, those of its
+    /// last item only.
+    runs: Vec<Range<usize>>,
+}
+
+/// The list that the next line may continue.
+struct OpenList {
+    /// The indent of its first marker.
+    base: usize,
+    /// Where the text of the current item and of the items around it begins, outermost first.
+    contents: Vec<usize>,
+}
+
+struct Fence {
+    mark: char,
+    len: usize,
+    indent: usize,
+}
+
+fn blocks(text: &str) -> Vec<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut list: Option<OpenList> = None;
+    let mut fence: Option<Fence> = None;
+    // Whether the line before was text that this line may go on with, and whether it was blank.
+    let (mut in_text, mut after_blank) = (false, false);
+    let mut end = 0;
+    for line in text.split_inclusive('\n') {
+        let start = end;
+        end += line.len();
+        let (indent, line) = indented(line);
+        if let Some(open) = &fence {
+            if open.closed_by(indent, line) {
+                fence = None;
+            }
+            continue;
+        }
+        let was_blank = std::mem::replace(&mut after_blank, line.is_empty());
+        if line.is_empty() {
+            in_text = false;
+            continue;
+        }
+
+        if let Some(open) = &mut list {
+            while open.contents.len() > 1 && open.contents.last().is_some_and(|c| indent < *c) {
+                open.contents.pop();
+            }
+            let inside = indent > open.base;
+            let item = blocks.last_mut().expect("an open list is the last block");
+            if !in_text && open.contents.last().is_some_and(|c| indent >= c + 4) {
+                continue;
+            }
+            if is_break(line) || is_heading(line) {
+                in_text = false;
+                if inside {
+                    item.runs.push(start..end);
+                    continue;
+                }
+            } else if let Some(content) = marker(line) {
+                if !inside {
+                    item.runs.clear();
+                    open.contents.clear();
+                }
+                open.contents.push(indent + content);
+                fence = Fence::opened_by(indent, line[content..].trim_start());
+                in_text = fence.is_none();
+                if in_text {
+                    item.runs.push(start..end);
+                }
+                continue;
+            } else if inside || !was_blank {
+                fence = Fence::opened_by(indent, line);
+                match item.runs.last_mut() {
+                    _ if fence.is_some() => {}
+                    Some(run) if in_text => run.end = end,
+                    _ => item.runs.push(start..end),
+                }
+                in_text = fence.is_none();
+                continue;
+            }
+            list = None;
+        }
+
+        let (kind, goes_on) = if !in_text && indent >= 4 {
+            (Kind::Code, false)
+        } else if is_break(line) {
+            in_text = false;
+            continue;
+        } else if is_heading(line) {
+            in_text = false;
+            (Kind::Paragraph, false)
+        } else if let Some(content) = marker(line) {
+            list = Some(OpenList {
+                base: indent,
+                contents: vec![indent + content],
+            });
+            fence = Fence::opened_by(indent, line[content..].trim_start());
+            in_text = false;
+            (Kind::List, fence.is_none())
+        } else {
+            fence = Fence::opened_by(indent, line);
+            match fence {
+                Some(_) => (Kind::Code, false),
+                None => (Kind::Paragraph, true),
+            }
+        };
+        if in_text && goes_on {
+            if let Some(run) = blocks.last_mut().and_then(|b| b.runs.last_mut()) {
+                run.end = end;
+            }
+        } else {
+            let whole = start..end;
+            let is_text = kind != Kind::Code && fence.is_none();
+            blocks.push(Block {
+                kind,
+                start,
+                runs: is_text.then_some(whole).into_iter().collect(),
+            });
+        }
+        in_text = goes_on;
+    }
+    blocks
+}
+
+/// The columns by which `line` is indented, and the rest of it without the line end.
+fn indented(line: &str) -> (usize, &str) {
+    let rest = line.trim_start_matches([' ', '\t']);
+    let columns = line[..line.len() - rest.len()].chars().fold(0, |at, c| {
+        if c == '\t' {
+            at / 4 * 4 + 4
+        } else {
+            at + 1
+        }
+    });
+    (columns, rest.trim_end())
+}
+
+/// Whether `line` is a thematic break, such as `---` or `* * *`.
+fn is_break(line: &str) -> bool {
+    let Some(mark) = line.chars().next().filter(|c| "-*_".contains(*c)) else {
+        return false;
+    };
+    line.matches(mark).count() >= 3 && line.chars().all(|c| c == mark || c.is_whitespace())
+}
+
+fn is_heading(line: &str) -> bool {
+    let rest = line.trim_start_matches('#');
+    (1..=6).contains(&(line.len() - rest.len())) && (rest.is_empty() || rest.starts_with(' '))
+}
+
+/// Where the text of the list item begins that `line` starts, in bytes, or `None` when it starts
+/// none.
+fn marker(line: &str) -> Option<usize> {
+    let name = line.split([' ', '\t']).next()?;
+    let ordered = name.strip_suffix(['.', ')']).is_some_and(|n| {
+        let number = !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit());
+        number || (n.len() == 1 && n.as_bytes()[0].is_ascii_alphabetic())
+    });
+    if !ordered && !["-", "*", "+"].contains(&name) {
+        return None;
+    }
+    let rest = &line[name.len()..];
+    let gap = rest.len() - rest.trim_start().len();
+    // More than four spaces are one, and then indented code.
+    (gap > 0).then_some(name.len() + if gap > 4 { 1 } else { gap })
+}
+
+impl Fence {
+    fn opened_by(indent: usize, line: &str) -> Option<Self> {
+        let mark = line.chars().next().filter(|c| "`~".contains(*c))?;
+        let info = line.trim_start_matches(mark);
+        let len = line.len() - info.len();
+        // Backticks after the opening ones make it inline code.
+        (len >= 3 && !(mark == '`' && info.contains('`'))).then_some(Self { mark, len, indent })
+    }
+
+    fn closed_by(&self, indent: usize, line: &str) -> bool {
+        indent < self.indent + 4
+            && line.len() >= self.len
+            && line.trim_start_matches(self.mark).is_empty()
+    }
+}
+
+/// The end of the last question mark in `block` that ends a sentence, in bytes of `text`.
+fn last_mark(text: &str, block: &Block) -> Option<usize> {
+    block.runs.iter().rev().find_map(|run| {
+        let prose = without_code(&text[run.clone()]);
+        let mut marks = prose.rmatch_indices(['?', '？', '؟']);
+        marks.find_map(|(at, mark)| {
+            let end = at + mark.len();
+            let next = prose[end..]
+                .trim_start_matches(closes_after_a_mark)
+                .chars()
+                .next();
+            (mark == "？" || next.is_none_or(char::is_whitespace)).then_some(run.start + end)
+        })
+    })
+}
+
+/// Emphasis, a closing quote (`“` and `‘` close in German) or a closing bracket.
+fn closes_after_a_mark(c: char) -> bool {
+    "*_~\"'”’“‘»›«‹」』)]}）］｝】》〉".contains(c)
+}
+
+/// `run` with each inline code replaced by as many bytes of a letter, so that every position stays.
+fn without_code(run: &str) -> String {
+    let mut ticks: Vec<Range<usize>> = Vec::new();
+    for (at, _) in run.match_indices('`') {
+        match ticks.last_mut() {
+            Some(last) if last.end == at => last.end += 1,
+            _ => ticks.push(at..at + 1),
+        }
+    }
+    let mut prose = run.to_string();
+    let mut next = 0;
+    while let Some(open) = ticks.get(next) {
+        next += 1;
+        let close = ticks[next..].iter().position(|t| t.len() == open.len());
+        if let Some(close) = close {
+            let code = open.start..ticks[next + close].end;
+            prose.replace_range(code.clone(), &"x".repeat(code.len()));
+            next += close + 1;
+        }
+    }
+    prose
+}
+
+/// `text` in at most [`QUESTION_LIMIT`] characters, with [`CUT`] where something is left out. What
+/// ends at the byte `asked`, the last question mark, is always kept to its end.
+fn shortened(text: &str, asked: usize) -> String {
+    let len = text.chars().count();
+    if len <= QUESTION_LIMIT {
+        return text.to_string();
+    }
+    let asked = text[..asked].chars().count();
+    let one_cut = QUESTION_LIMIT - CUT.chars().count();
+    let two_cuts = one_cut - CUT.chars().count();
+    // In characters. A cut moves inwards to a grapheme's edge, but never past the question mark.
+    let mut edges = vec![0];
+    for grapheme in text.graphemes(true) {
+        edges.push(edges[edges.len() - 1] + grapheme.chars().count());
+    }
+    let end_at = |most: usize| edges[edges.partition_point(|e| *e <= most) - 1].max(asked);
+    let start_at = |least: usize| edges[edges.partition_point(|e| *e < least)].min(asked - 1);
+
+    let (start, end) = if asked <= one_cut {
+        (0, end_at(one_cut))
+    } else if len - asked <= one_cut / 2 {
+        (start_at(len - one_cut), len)
+    } else {
+        let end = end_at(asked + two_cuts / 2);
+        (start_at(end - two_cuts), end)
+    };
+    let kept = text.chars().skip(start).take(end - start);
+    let mut cut = String::new();
+    cut.push_str(if start > 0 { CUT } else { "" });
+    cut.extend(kept);
+    cut.push_str(if end < len { CUT } else { "" });
+    cut
 }
 
 #[cfg(test)]
@@ -155,7 +454,10 @@ mod tests {
         for (before, question) in [
             ("I am done.\n\n", "Shall I merge? I would."),
             ("I am done.\n", "- It is green.\n- Shall I merge?"),
-            ("I am done.\n\n", "Which way?\n\n- now\n- later\n\n```\na\n```"),
+            (
+                "I am done.\n\n",
+                "Which way?\n\n- now\n- later\n\n```\na\n```",
+            ),
             ("```\na\n```\n", "Shall I merge?"),
             ("# Result\n", "Shall I merge?"),
             ("I am done.\n\n---\n", "Shall I merge?"),
@@ -218,7 +520,10 @@ mod tests {
             let cut = closing_question(&text).unwrap();
             assert!(cut.chars().count() <= QUESTION_LIMIT);
             assert!(cut.chars().count() > QUESTION_LIMIT - 2 * FAMILY.chars().count());
-            let kept = cut.replace(CUT, "").replace("Which", "").replace(['?', ' '], "");
+            let kept = cut
+                .replace(CUT, "")
+                .replace("Which", "")
+                .replace(['?', ' '], "");
             assert_eq!(kept.replace(FAMILY, ""), "", "a family was split");
             assert!(cut.contains('?'));
         }

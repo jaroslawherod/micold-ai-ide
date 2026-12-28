@@ -429,7 +429,11 @@
 /// And 136 → 137 for #3072's rule of a worker: `WorkOrder.auto_fix` and `WorkspaceAccess.auto_fix`
 /// (defaulted fields: an older daemon ignores them and its workers keep the instructions it was
 /// built with; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 137;
+///
+/// And 137 → 138 for #2901's closing question: `SessionSummary.closing_question` (a defaulted
+/// field: an older daemon sends none, and its workers' questions are told of as before;
+/// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 138;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

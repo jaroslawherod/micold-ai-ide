@@ -21,8 +21,8 @@ supervisor over its store, with daemon summaries given to it, which is weaker th
 | A2 | A worker left idle after its question gets no second event and no `worker_idle` | US1-2 | example | PENDING | crates/micold-orchestrator/tests/unreported_pr.rs |
 | A3 | An answer by `send_session_input` starts a turn whose question raises a new event | US1-3 | example | PENDING | crates/micold-orchestrator/tests/unreported_pr.rs |
 | A4 | The event comes in every task phase and without a task, for a worker that is not parked | US1-4 | example | PENDING | `unit_supervision.rs` tests |
-| A5 | A question followed by a list of choices arrives with the choices | US1-5 | example | PENDING | `closing_question.rs` tests |
-| A6 | "Should I merge? I recommend yes." arrives with both sentences | US1-6 | example | PENDING | `closing_question.rs` tests |
+| A5 | A question followed by a list of choices arrives with the choices | US1-5 | example | DONE | `closing_question.rs` tests |
+| A6 | "Should I merge? I recommend yes." arrives with both sentences | US1-6 | example | DONE | `closing_question.rs` tests |
 | A7 | A turn end without a question gives no event, and `worker_idle` at the time of today | US2-1 | example | PENDING | `unit_supervision.rs` tests |
 | A8 | A turn end with an open question gives no event, also after that question is closed | US2-2 | example | PENDING | `unit_supervision.rs` tests |
 | A9 | A turn end after which something was sent to the worker gives no event | US2-3 | example | PENDING | `unit_supervision.rs` tests |
@@ -37,19 +37,19 @@ supervisor over its store, with daemon summaries given to it, which is weaker th
 
 | id | behavior | traces | kind | state | test |
 |----|----------|--------|------|-------|------|
-| U1 | A last paragraph with a sentence ending in `?`, `？` or `؟` is a question; emphasis, closing quotes and brackets after the mark are ignored; `？` needs no space | FR-002 | example | PENDING |  |
-| U2 | No question for: no text, a statement, a question only in an earlier paragraph, a mark inside a word or in inline or block code, a following paragraph that is no list | FR-002 | example | PENDING |  |
-| U3 | A list counts by its last item (with nested items) or the paragraph directly before it, and by no earlier item | FR-002 | example | PENDING |  |
-| U4 | A trailing code block is left out and the rule applied to the block before it, also a list | FR-002 | example | PENDING |  |
-| U5 | The text starts at the paragraph, else the list, that holds the question and runs to the end | FR-003 | example | PENDING |  |
-| U6 | 2,000 characters stay whole; 2,001 are cut with `[…]` to at most 2,000 | FR-004 | example | PENDING |  |
-| U7 | A cut keeps the end of the last question up to its mark, with long text before, after or both, or a question over the limit, and splits no grapheme | FR-004 | example | PENDING |  |
+| U1 | A last paragraph with a sentence ending in `?`, `？` or `؟` is a question; emphasis, closing quotes and brackets after the mark are ignored; `？` needs no space | FR-002 | example | DONE | a_last_paragraph_with_a_question_is_one, marks_quotes_and_brackets_after_the_question_mark_do_not_hide_it, the_question_marks_of_other_scripts_count |
+| U2 | No question for: no text, a statement, a question only in an earlier paragraph, a mark inside a word or in inline or block code, a following paragraph that is no list | FR-002 | example | DONE | a_text_that_ends_without_a_question_has_none, a_question_mark_in_a_word_or_in_code_does_not_count |
+| U3 | A list counts by its last item (with nested items) or the paragraph directly before it, and by no earlier item | FR-002 | example | DONE | a_list_counts_by_its_last_item_or_the_paragraph_before_it |
+| U4 | A trailing code block is left out and the rule applied to the block before it, also a list | FR-002 | example | DONE | a_code_block_at_the_end_is_left_out |
+| U5 | The text starts at the paragraph, else the list, that holds the question and runs to the end | FR-003 | example | DONE | the_text_starts_where_the_question_does_and_runs_to_the_end |
+| U6 | 2,000 characters stay whole; 2,001 are cut with `[…]` to at most 2,000 | FR-004 | example | DONE | two_thousand_characters_stay_whole_and_one_more_is_cut |
+| U7 | A cut keeps the end of the last question up to its mark, with long text before, after or both, or a question over the limit, and splits no grapheme | FR-004 | example | DONE | a_cut_keeps_the_last_question_up_to_its_mark, a_cut_splits_no_grapheme |
 
 ### `crates/micold-core/src/platform/protocol/messages.rs`
 
 | id | behavior | traces | kind | state | test |
 |----|----------|--------|------|-------|------|
-| U8 | `SessionSummary::closing_question` round-trips; an older frame without it reads as none; the protocol version is 138 | FR-001 | example | PENDING |  |
+| U8 | `SessionSummary::closing_question` round-trips; an older frame without it reads as none; the protocol version is 138 | FR-001 | example | DONE | a_session_summary_carries_its_closing_question_and_reads_an_older_frame_as_none, the_protocol_version_is_the_one_the_schema_hash_pins |
 
 ### `crates/micold-daemon (structured.rs, input_driver.rs, state.rs)`
 

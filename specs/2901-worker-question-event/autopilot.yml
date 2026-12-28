@@ -11,15 +11,15 @@ model: opus
 supervised: false
 worktree_branch: task-b25c31ed
 started: 2026-12-28
-phase: tasks
-next_step: "milestone M1 (T001-T014). Open the one pull request from this branch after implementation; never merge it or ask the user"
+phase: implement
+next_step: "milestone M1, continue at T005/T006 (see handover). Open the one pull request from this branch after implementation; never merge it or ask the user"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T014
     tier: full
     deliverable: "a worker whose turn ends with a question, with none open, gets its coordinator a worker_question event with the text within 10 seconds, in place of worker_idle."
-    state: queued
+    state: running
 tasks:
   - id: SPEC
     unit: Spec 2901
@@ -61,6 +61,22 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: M1
+    unit: Milestone M1 2901
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "not run yet; the core crate's tests: see handover"
+      - gate: workspace-tests
+        status: excluded
+        reason: left to CI on the pull request
+      - gate: visual
+        status: excluded
+        reason: no client change
 decisions:
   - id: D1
     phase: spec
@@ -142,7 +158,17 @@ reviews:
     head: 30f7911c359988b78b44bc7cc9922a85239bcf0b
     verdict: "CLEAN: 3 MINOR, all fixed, test wording only; speckit-analyze ordering findings (C1, C2, F1) fixed before the review"
 declined: []
-handover: None.
+handover: |
+  Done: T001-T004 (detector, wire field, protocol 138), committed and pushed. `cargo check --workspace --all-targets` is green.
+  Core tests: one failure, terminal_history_store `the_directory_is_0700_and_the_file_0600`: the pod's /tmp is setgid (2777), so the mode reads 2700; not this branch's code. cargo stopped there, so the core test binaries after it have not run: run the gate with TMPDIR set to a directory without setgid.
+  Environment: cargo is not on the PATH; run `export PATH="$HOME/.cargo/bin:$PATH"` in each shell. No LSP tool here.
+  Next: T005-T009, then T010-T014, then verify.md (scoped gate, review A high, review B). No PR: the close unit opens it.
+  Notes for T006/T008:
+  - TurnClosed (sessions/structured.rs) derives Debug and Copy: drop Copy, and give it a Debug without closing_text, as ClosingQuestion has.
+  - read_events: take `result` of a StructuredEvent::Result that is no error before `emit.emit(event)` moves it; its on_turn_end closure gets a fourth argument. turn_closed is in platform/state.rs next to pump_locked and follow_turn.
+  - note_process_started clears only inside its `process_started` branch: a new process after a cut-off turn.
+  - tests/structured_input.rs: scripts `await-stdin`, `replay <file>`, `await-file <name>`, `on-interrupt <file>`; fixture text-turn.jsonl ends with a `result` line; write a copy with another `result` for a question. a_turn_the_cli_began_itself_ends_with_its_result is the pattern for the broadcast case.
+  - tests/secret_mask.rs: Case::structured(script), case.daemon() with the tokens OLD and NEW.
 escalation: None.
 followups: []
 phase_times:
