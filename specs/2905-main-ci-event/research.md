@@ -19,13 +19,13 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
 - **Decision**: two lists every 40 seconds.
   1. `runs?branch={main}&per_page=30&exclude_pull_requests=true`, newest first. Further pages only while
      the page does not reach `read_to`, the creation time of the newest run at the last complete list.
-     At the first read and after a **gap** (the last complete list began more than one and a half cycles ago: a
-     start, an outage, no running coordinator) with `per_page=100`, back to the earlier of `read_to` and 24 hours ago.
+     At the first read and after a **gap** (`listed_at`, when the last complete list began, is more than one and a half
+     cycles ago: a start, an outage, no running coordinator) with `per_page=100`, back to the earlier of `read_to` and 24 hours ago.
   2. `runs?branch={main}&status=in_progress&per_page=100&exclude_pull_requests=true`.
 - **Rationale**: runs are listed by creation, and a re-run keeps its creation time, so the first list
   alone never shows a re-run of an older run. This is not rare: a `release` run created on 2026-09-13
   has attempt 4 waiting, started on 2026-12-23. The second list shows every such run while it
-  runs, and is nearly empty (1 run at the time of reading). A run seen unfinished before (`live`) and in
+  runs, and is nearly empty (1 run at the time of reading). A run last seen running (`live`) and in
   neither list as unfinished now has ended: when the first list does not show its result, it is read by its
   id. When that answer says that it only waits, it stays in `live` as waiting, and R4 looks at it.
 - After a gap the longer list finds the runs of the last 24 hours that were started again and ended meanwhile.

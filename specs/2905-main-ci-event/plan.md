@@ -60,7 +60,7 @@ over the SQL store with a scripted `GhRunner`; one end-to-end target over real s
 | File | What |
 |---|---|
 | `crates/micold-core/src/coordination/main_ci.rs` (new) | `RepoState` and its step functions: `next` (the request it needs), `take` (its answer), `tell` (the events for one coordinator); the request paths and the parsing of the answers |
-| `crates/micold-orchestrator/src/coordination/main_ci_store.rs` (new) | `SqlMainCiStore`: `load(repository)`, `save(repository, state, events)` in one transaction, with `messages_store::insert_in` |
+| `crates/micold-orchestrator/src/coordination/main_ci_store.rs` (new) | `SqlMainCiStore`: `load(repository)` (state and budget), `save_requests(repository, budget, state)` before a request is sent, `save(repository, state, events)` in one transaction, with `messages_store::insert_in` |
 | `crates/micold-orchestrator/src/coordination/main_ci_watch.rs` (new) | who watches what (`watched`), one cycle (`cycle_once`), the request budget (`Budget`), the loop (`watch`) |
 | `crates/micold-orchestrator/src/coordination/pr_watch.rs` | the reason of a failed answer moves out of `read_batch` into `reason_of`, which both use; behaviour as before |
 | `crates/micold-orchestrator/src/coordination/{mod,service}.rs` | the modules; the store as a field of `CoordinationService` |
@@ -96,7 +96,7 @@ scoped thread for each repository, so a slow one delays no other:
 3. For each coordinator to judge: `state.tell(coordinator)` compares the broken jobs of each *settled*
    workflow with its told jobs and answers the events. A workflow is settled when no unread run could
    change which of its jobs are broken ([data-model.md](data-model.md), *Settled*).
-4. Save the state and the events in one transaction, when anything changed; if a message cannot be
+4. Save the state and the events in one transaction; if a message cannot be
    inserted, nothing is saved. Then make the pointers
    (`messages::pointers_of`) and deliver them with `coordinator_calls::deliver_or_park`, as the PR
    poller does (FR-011).
@@ -156,7 +156,7 @@ workflows that still need one are judged later than 60 seconds, never wrongly. T
 - **Core unit** (`main_ci.rs`, `mod tests`): one test for each acceptance scenario and edge case that is
   a rule: job results of failed and passed runs, the nameless job, skipped jobs, an older run that ends
   later, re-runs, attempt 1 failed and unread while attempt 2 is in progress, two passed runs between two reads
-  (the recovery names the newer), a waiting run off the lists, a gap, cancelled runs, the first read and its 24 hours, a changed default branch, told jobs,
+  (the recovery names the newer), a waiting run off the lists, a gap (after an outage with failed cycles, and after a start), cancelled runs, the first read and its 24 hours, a changed default branch, told jobs,
   settled, 20 jobs with the new ones first, long and multi-byte names, parsing recorded answers.
 - **Orchestrator** (`crates/micold-orchestrator/tests/orchestrator/main_ci.rs`, new, in `main.rs`):
   `cycle_once` with a scripted `GhRunner` over a real store: two coordinators and a third without the

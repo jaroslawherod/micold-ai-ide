@@ -19,6 +19,7 @@ and stops the watching of that repository; it is not replaced, as that would tel
 | `branch` | the default branch it is about |
 | `since` | runs created before it do not count, but for the exceptions of R4 |
 | `read_to` | creation time of the newest run at the last complete list; none before the first |
+| `listed_at` | when the last complete list began, by our clock; set only when a list was read to its end, so an outage shows as a gap (R2) |
 | `ci` | workflow id to whether it runs on pushes |
 | `live` | id of each counting run last seen unfinished, and whether it was running or waiting |
 | `seen` | run id to the attempt whose result was taken; kept for runs of the last 24 hours, on the last list, in `unread` or holding a broken job |
