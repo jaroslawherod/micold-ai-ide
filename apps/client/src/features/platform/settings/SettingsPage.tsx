@@ -54,8 +54,8 @@ export function sectionOf(raw: string | undefined): SettingsSectionId {
   return (SETTINGS_SECTIONS as readonly string[]).includes(raw ?? "") ? (raw as SettingsSectionId) : "account";
 }
 
-/** The short sections: two of them in a row stand side by side in a wide window. */
-const SHORT: readonly SettingsSectionId[] = ["account", "appearance", "coordinators", "integrations"];
+/** The short sections: two of them in a row stand side by side in a wide window. None lays its groups in `SettingsColumns`, which counts on a full-width card. */
+const SHORT: readonly SettingsSectionId[] = ["account", "appearance", "coordinators"];
 /** How far below a card's top the view may be and still count it as the current one, in px. */
 const CURRENT_SLACK = 24;
 export interface SettingsPageProps {

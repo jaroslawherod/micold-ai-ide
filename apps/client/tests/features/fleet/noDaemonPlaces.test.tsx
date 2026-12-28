@@ -1,11 +1,13 @@
 // #3074 T026 (FR-015, contracts/ui.md): the places that need a daemon show the message while none is online,
 // in place of a form or an empty list.
 import React, { type ReactElement } from "react";
+import { Text } from "react-native";
 import { act, screen } from "@testing-library/react-native";
-import { daemonId, type ProvisionedSummary } from "@micold/protocol";
+import { daemonId, type ProvisionedSummary, type Snapshot } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { Overview } from "../../../src/features/platform/overview/Overview";
 import { SettingsSections } from "../../../src/features/platform/settings/SettingsPage";
+import { useSessionActions } from "../../../src/features/platform/shell/useSessionActions";
 import { Sidebar } from "../../../src/features/platform/sidebar/Sidebar";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { NewSessionDialog } from "../../../src/features/sessions/NewSessionDialog";
@@ -18,10 +20,10 @@ jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 
 const starting: ProvisionedSummary = { id: "prov-a", name: "daemon-a", kind: "kubernetes", desired: "running", state: "starting" };
 
-async function show(ui: ReactElement, over: { provisioned?: ProvisionedSummary[] } = {}) {
+async function show(ui: ReactElement, over: { provisioned?: ProvisionedSummary[]; daemons?: Snapshot["daemons"] } = {}) {
   const mock = createMockApi();
   const { seq } = await mock.api.orchestrator.getSnapshot();
-  jest.spyOn(mock.api.orchestrator, "getSnapshot").mockResolvedValue({ seq, daemons: [], projects: [], locations: [], sessions: [], provisioned: over.provisioned ?? [starting] });
+  jest.spyOn(mock.api.orchestrator, "getSnapshot").mockResolvedValue({ seq, daemons: over.daemons ?? [], projects: [], locations: [], sessions: [], provisioned: over.provisioned ?? [starting] });
   const { view } = renderWithApi(<SnapshotProvider>{ui}</SnapshotProvider>, mock);
   await view;
   await act(async () => {});
@@ -77,6 +79,38 @@ describe("without an online daemon (#3074)", () => {
     expect(screen.queryByText("No daemons are connected yet.")).toBeNull();
     await link();
     expect(screen.queryByTestId("sidebar-no-daemon")).toBeNull();
+  });
+
+  // FR-015, story 1 scenario 4: a coordinator's daemon takes no work of a person.
+  describe("while only a coordinator's daemon is online", () => {
+    const failed: ProvisionedSummary = { ...starting, state: "failed", failure: { step: "await_pod", cause: "internal", reason: "no room", elapsed_ms: 1 } };
+    const coordinator: ProvisionedSummary = { ...starting, id: "prov-c", name: "daemon-c", state: "running", role: "coordinator" };
+    const over = { provisioned: [coordinator, failed], daemons: [{ id: daemonId("prov-c"), name: "daemon-c", status: "online" as const }] };
+
+    it("Add project shows why the user's daemon failed, and then adds to that one alone", async () => {
+      const { link } = await show(<AddProjectDialog onDismiss={nothing} onAdded={nothing} />, over);
+      expect(screen.getByTestId("no-daemon-failed")).toHaveTextContent(/no room/);
+      expect(screen.queryByTestId("add-project-url")).toBeNull();
+      await link();
+      expect(screen.getByTestId("add-project-url")).toBeEnabled();
+      expect(screen.queryByText("daemon-c")).toBeNull();
+    });
+
+    it("New session shows it in place of 'Add a project first.'", async () => {
+      await show(<NewSessionDialog visible onDismiss={nothing} onCreated={nothing} />, over);
+      expect(screen.getByTestId("no-daemon-failed")).toHaveTextContent(/no room/);
+      expect(screen.queryByText("Add a project first.")).toBeNull();
+    });
+
+    it("the New session button says why it is disabled, until the user's daemon is online", async () => {
+      function Reason() {
+        return <Text testID="reason">{useSessionActions({ onOpen: nothing, onCreated: nothing }).noDaemon ?? "enabled"}</Text>;
+      }
+      const { link } = await show(<Reason />, over);
+      expect(screen.getByTestId("reason")).toHaveTextContent("Micold could not start its workspace");
+      await link();
+      expect(screen.getByTestId("reason")).toHaveTextContent("enabled");
+    });
   });
 
   it("Settings, Integrations shows the message", async () => {

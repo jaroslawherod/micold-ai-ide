@@ -193,7 +193,8 @@ To upgrade an installation:
    Do this **after** the upgrade, not before: the previous release writes the retired keys back each time it saves.
    The steps for a pod are in [When the daemon refuses to
    start](daemon-configuration.md#when-the-daemon-refuses-to-start).
-5. Add a daemon for each one you had with **Add provisioned daemon**, and your projects to it.
+5. The orchestrator makes the first daemon by itself. For each further one you had, send
+   `add_provisioned_daemon` ([Adding one](provisioned-daemons.md#adding-one)). Then add your projects to them.
 6. Delete what the old daemons left: the sandbox's containers and images; the pods, volume claims and Secrets
    the desktop application made (label `app.kubernetes.io/managed-by=micold-ai-ide`; the orchestrator's own
    objects carry the value `micold`); the claims of the chart's StatefulSet `<release>-daemon`; and the

@@ -1,6 +1,7 @@
 # Contract: the message for "no daemon is online"
 
-`useNoDaemon()` answers `null` while a daemon is online, before the first snapshot, while the connection is lost (its own
+"Online" here means a daemon that a person can work with (`onlineDaemons`): one whose `provisioned` row has a `role`, a
+coordinator's or a worker's, does not count, in every place below. `useNoDaemon()` answers `null` while such a daemon is online, before the first snapshot, while the connection is lost (its own
 banner says so) and while neither the rows nor `list_provisioners` settle the state. Else the first that holds, from the
 snapshot's **user's rows**: `provisioned` rows without `role` and without `lost` (contracts/client-api.md). A row is
 **stopped** when its state is `stopped`, or `failed` with the cause `cancelled` or `stop_failed`:
@@ -30,7 +31,7 @@ lost row alone (`waiting`).
 | Sidebar, above the tree; the tree keeps offline daemons | the title of the state as plain muted text, no banner, so an error is announced once |
 | Add project | the element instead of the form; Cancel stays |
 | New session | the element. With an online daemon and no project: "Add a project first." |
-| Settings > Integrations | the element, no card in the card |
+| Settings > Integrations | the element, no card in the card; above what an online coordinator's daemon has there |
 | New session button (disabled reason), Alt+N toast | the title; for `failed`: "Micold could not start its workspace" |
 
 No state has an action or names a place in the client. All change by themselves with the snapshot.

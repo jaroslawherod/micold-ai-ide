@@ -6,7 +6,7 @@ import type { LocationId, SessionId } from "@micold/protocol";
 import { Snackbar } from "react-native-paper";
 import { useT } from "../../../i18n/IntlProvider";
 import { useChangingState } from "../../../platform/api/useMayChange";
-import { useNoDaemonTitle } from "../../fleet/noDaemon";
+import { onlineDaemons, useNoDaemonTitle } from "../../fleet/noDaemon";
 import { NewSessionHost } from "../../sessions/NewSessionHost";
 import { neighbourSession } from "../navigation/matches";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
@@ -47,7 +47,7 @@ export function useSessionActions({ open, onOpen, onCreated, preferredLocation }
     [snapshot, open, onOpen],
   );
   const noDaemonTitle = useNoDaemonTitle();
-  const online = snapshot?.daemons.some((d) => d.status === "online") ?? false;
+  const online = snapshot !== null && onlineDaemons(snapshot).length > 0;
   // Alt+N with no daemon online opens no dialog and says why (#2198 FR-009). Before the first snapshot
   // nothing is known: no toast then.
   const [noDaemonToast, setNoDaemonToast] = useState(false);

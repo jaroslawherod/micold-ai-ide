@@ -25,9 +25,15 @@ const isUp = (row: ProvisionedSummary) => row.state === "starting" || row.state 
 /** A person stopped it, or tried to: it is not started again by itself. */
 const isStopped = (row: ProvisionedSummary) => row.state === "stopped" || (row.state === "failed" && (row.failure?.cause === "cancelled" || row.failure?.cause === "stop_failed"));
 
-/** The state for `snapshot`; null while a daemon is online, and while it is not known whether provisioning is `offered` and that decides. */
+/** The daemons online that a person can work with: not a coordinator's nor a worker's, which take no other work. */
+export function onlineDaemons({ daemons, provisioned = [] }: Pick<Snapshot, "daemons" | "provisioned">): Snapshot["daemons"] {
+  const held = new Set<string>(provisioned.filter((row) => row.role).map((row) => row.id));
+  return daemons.filter((d) => d.status === "online" && !held.has(d.id));
+}
+
+/** The state for `snapshot`; null while one of `onlineDaemons` is there, and while it is not known whether provisioning is `offered` and that decides. */
 export function noDaemonOf(snapshot: Snapshot, offered: boolean | undefined): NoDaemon | null {
-  if (snapshot.daemons.some((d) => d.status === "online")) return null;
+  if (onlineDaemons(snapshot).length > 0) return null;
   // The user's: not a coordinator's or a worker's, nor one that can never link again.
   const rows = (snapshot.provisioned ?? []).filter((row) => !row.role && !row.lost);
   const failed = rows.find((row) => row.failure && !isStopped(row) && !rows.some((other) => other !== row && isUp(other)));
@@ -84,13 +90,13 @@ function offerOf(orchestrator: OrchestratorApi): StoreApi<Offer> {
   return store;
 }
 
-/** Why there is no daemon to work with now; null while there is one, before the first snapshot and while the connection is lost. */
+/** Why there is no daemon to work with now; null while one of `onlineDaemons` is there, before the first snapshot and while the connection is lost. */
 export function useNoDaemon(): NoDaemon | null {
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => (s.connection.kind === "connected" ? s.snapshot : null));
   const offer = offerOf(orchestrator);
   const offered = useStore(offer, (s) => s.offered);
-  const missing = snapshot !== null && !snapshot.daemons.some((d) => d.status === "online");
+  const missing = snapshot !== null && onlineDaemons(snapshot).length === 0;
   useEffect(() => (missing ? offer.getState().ask() : undefined), [missing, offer]);
   return missing ? noDaemonOf(snapshot, offered) : null;
 }

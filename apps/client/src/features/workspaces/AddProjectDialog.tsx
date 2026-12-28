@@ -11,7 +11,7 @@ import { AppTextField } from "../../ui/AppTextField";
 import { useApi } from "../../platform/api/ApiProvider";
 import { Choice } from "../../ui/Choice";
 import { useT } from "../../i18n/IntlProvider";
-import { useNoDaemon } from "../fleet/noDaemon";
+import { onlineDaemons, useNoDaemon } from "../fleet/noDaemon";
 import { NoDaemonNotice } from "../fleet/NoDaemonNotice";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { isStale } from "../platform/sidebar/store";
@@ -22,7 +22,7 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => s.snapshot);
   const connection = useSnapshot((s) => s.connection);
-  const daemons = useMemo(() => snapshot?.daemons.filter((d) => d.status === "online" && !isStale(d.status, connection)) ?? [], [snapshot, connection]);
+  const daemons = useMemo(() => (snapshot ? onlineDaemons(snapshot).filter((d) => !isStale(d.status, connection)) : []), [snapshot, connection]);
   const noDaemon = useNoDaemon();
   const [picked, setPicked] = useState<string | undefined>(undefined);
   // The first daemon is checked by default and pinned like a pick: a daemon that went offline is not

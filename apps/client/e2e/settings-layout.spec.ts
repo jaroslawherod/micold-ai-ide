@@ -126,7 +126,7 @@ for (const [width, columns] of [[1920, 3], [1280, 3], [900, 2], [599, 1]] as con
     await openSettingsPage(page);
     await page.getByTestId("settings-section-projects").click();
     await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
-    for (const id of ["projects", "tokens"]) {
+    for (const id of ["projects", "integrations", "tokens"]) {
       const box = (await page.getByTestId(`settings-body-${id}`).boundingBox())!;
       expect(box.x).toBeLessThanOrEqual(21);
       expect(box.x + box.width).toBeGreaterThanOrEqual(width - 21 - 16); // A scroll bar takes its own room.

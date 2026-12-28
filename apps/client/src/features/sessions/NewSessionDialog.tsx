@@ -20,7 +20,7 @@ import { NewSessionPicker } from "./NewSessionPicker";
 import { newWorktreeProject, preselection, worktreeChoices } from "./worktreeChoices";
 import { useT } from "../../i18n/IntlProvider";
 import { useRequest } from "../../platform/api/useRequest";
-import { useNoDaemon } from "../fleet/noDaemon";
+import { onlineDaemons, useNoDaemon } from "../fleet/noDaemon";
 import { NoDaemonNotice } from "../fleet/NoDaemonNotice";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
@@ -76,7 +76,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   const daemonName = snapshot?.daemons.find((d) => d.id === daemon)?.name ?? daemon ?? "";
   // Why there is nothing to start in, if so.
   const noDaemon = useNoDaemon();
-  const noPlace = connection.kind !== "connected" ? "session.new.disconnected" : snapshot?.daemons.some((d) => d.status === "online") ? "session.new.noProject" : "noDaemon.waiting.title";
+  const noPlace = connection.kind !== "connected" ? "session.new.disconnected" : snapshot && onlineDaemons(snapshot).length > 0 ? "session.new.noProject" : "noDaemon.waiting.title";
   const pickerMessage = pending ? t("session.new.waitingLocation") : choices.length > 0 ? undefined : noDaemon ? <NoDaemonNotice t={t} state={noDaemon} /> : t(noPlace);
   const message = pickerMessage ?? (!choice ? t("session.new.locationGone") : undefined);
   const newWorktree = onNewWorktree && newWorktreeProject(choices, choice?.location.id, [preferredLocationId, openLocation]);

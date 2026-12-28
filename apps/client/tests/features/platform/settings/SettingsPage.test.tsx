@@ -91,7 +91,7 @@ describe("Settings page", () => {
   });
 
   it("puts two short neighbours in one row of a wide window, and any other section in its own", () => {
-    expect(rowsOf(SETTINGS_SECTIONS, true)).toEqual([["account", "appearance"], ["projects"], ["coordinators", "integrations"], ["tokens"], ["users"]]);
+    expect(rowsOf(SETTINGS_SECTIONS, true)).toEqual([["account", "appearance"], ["projects"], ["coordinators"], ["integrations"], ["tokens"], ["users"]]);
     expect(rowsOf(SETTINGS_SECTIONS, false)).toEqual(SETTINGS_SECTIONS.map((id) => [id]));
   });
 
