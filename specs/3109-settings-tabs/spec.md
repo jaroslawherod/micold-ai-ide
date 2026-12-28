@@ -31,7 +31,7 @@ the titled, bounded groups inside a section.
 
 ### Session 2026-12-28
 
-- Q: What shows when a person stops being an owner while on the Users tab? → A: The Users tab goes and the panel says they are not allowed, as for an address that names Users. _(agent-resolved: apps/client/src/features/platform/settings/SettingsPage.tsx#SettingsPage)_
+- Q: What shows when a person stops being an owner while on the Users tab? → A: An owner who becomes an operator loses the Users tab, and the panel says they are not allowed, as for an address that names Users; one who becomes a viewer gets the viewer's page. _(agent-resolved: apps/client/src/features/platform/settings/SettingsPage.tsx#SettingsPage)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -108,15 +108,20 @@ repeat at 360 px wide.
 ### Edge Cases
 
 - **The address names no known section** (a typo, or the removed Daemons section): Account opens, as today.
-- **The address names Users and the person is not an owner**: the panel says that they are not allowed, as today.
-  No Users tab shows, no tab is selected, and Tab lands on the first tab.
-- **A viewer**: sees the read-only notice and the read-only Projects, with no tabs, as today. While Projects waits
-  for its data it shows a loading indicator, and then the data or the reason it could not be read (FR-008).
+- **The address names Users and the person is an operator** (may change settings, but is not an owner): the panel
+  says that they are not allowed, as today. No Users tab shows, no tab is selected, and Tab lands on the first tab.
+- **A viewer**: sees the read-only notice and the read-only Projects, with no tabs, whatever section the address
+  names, Users included, as today. While Projects waits for its data it shows a loading indicator, and then the data
+  or the reason it could not be read (FR-008).
 - **The person's role is not known yet**: neither tabs nor a section show until it is, as today. The page shows a
-  loading indicator, announced to screen readers, in their place; then the section in the address opens.
+  loading indicator, announced to screen readers, in their place; then the section in the address opens. When the
+  connection that brings the role fails, the app's connection message above the page says so, as today; once the app
+  has stopped trying, that message, "Cannot reach the orchestrator" with its Retry, is what shows and the indicator
+  goes, until Retry starts a new attempt.
 - **The role changes while Settings is open**: tabs and content follow the new role without a reload. A person who
-  becomes an owner gets the Users tab; the tab they are on stays selected. A person who stops being an owner while
-  on Users loses the tab, and the panel says that they are not allowed, as for an address that names Users.
+  becomes an owner gets the Users tab; the tab they are on stays selected. An owner who becomes an operator while
+  on Users loses the tab, and the panel says that they are not allowed, as for an address that names Users. Anyone
+  who becomes a viewer, on Users or on any other tab, gets the viewer's page in place of the tabs.
 - **A section's data cannot be read**: its panel says why in place of the loading indicator, and asks again when
   the tab is opened again. Other tabs are not affected.
 - **Data two sections share** (the list of GitHub tokens, in Tokens and in Projects): it is requested by whichever
@@ -142,13 +147,14 @@ repeat at 360 px wide.
 **Tabs**
 
 - **FR-001**: Settings MUST show the section of the selected tab and no other. A section that is not selected MUST
-  NOT be visible, focusable or announced. The one case with no selected tab is an address that names Users for a
-  person who is not an owner: the panel then holds the Users section, which says they are not allowed.
+  NOT be visible, focusable or announced. The one case with no selected tab is an address that names Users for an
+  operator (a person who may change settings but is not an owner): the panel then holds the Users section, which says
+  they are not allowed. A viewer has neither tabs nor panels: they get the viewer's page, whatever the address names.
 - **FR-002**: The tabs MUST be the sections of today in today's order. Users MUST have a tab for an owner only, and
   whether to show it MUST NOT cost a request for the list of users.
 - **FR-003**: Picking a tab MUST select it and make the address name its section, without adding a step to the
-  browser's history. An address that names a section MUST open its tab, except Users for a person who is not an
-  owner (FR-001).
+  browser's history. An address that names a section MUST open its tab, except Users for an operator, and any
+  section for a viewer (FR-001).
 - **FR-004**: The row of tabs and the way back MUST stay in place while a panel scrolls. A tab opened for the first
   time MUST show from its top; a tab opened again MUST show where the person left it.
 - **FR-005**: Text typed and choices made but not saved in a tab MUST survive switching between tabs, until the
@@ -166,7 +172,7 @@ repeat at 360 px wide.
 - **FR-008**: Every part of a section that waits for its data MUST show a loading indicator, announced to screen
   readers, in its place. When the read fails, the reason MUST take the indicator's place. This covers a viewer's
   Projects too. While the person's role is not known, the page MUST show such an indicator in place of the tabs
-  and the panel.
+  and the panel, until the app stops trying to connect and its connection message gives the reason and a Retry.
 - **FR-009**: A section that refreshes its data by itself at intervals MUST do so only while it is shown, and MUST
   refresh when it is shown again. A refresh MUST NOT discard unsaved text.
 
