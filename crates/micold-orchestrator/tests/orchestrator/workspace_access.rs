@@ -18,7 +18,7 @@ use micold_core::workspaces::project_identity::ProjectIdentity;
 use micold_daemon::access::task_tokens::{ask_for, TASK_SOCK_ENV};
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::trackers::github_http::API_URL_ENV;
-use micold_orchestrator::access::project_access::project_of_location;
+use micold_orchestrator::access::project_access::unit_at_location;
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::platform::runtime::Services;
 use micold_orchestrator::platform::store::StoreHandle;
@@ -442,7 +442,9 @@ fn a_location_belongs_to_the_running_unit_or_else_to_the_last_one() {
         let repository = ProjectIdentity::new(lib.clone()).unwrap();
         let of = |daemon: &str, dir: &str| {
             let at = format!("{daemon}:{lib}#{dir}");
-            project_of_location(&services.coordination, daemon, &repository, &at, dir).unwrap()
+            let unit = unit_at_location(&services.coordination, daemon, &repository, &at, dir);
+            let project = unit.unwrap().map(|unit| unit.record.project);
+            project.unwrap_or_else(|| lib.clone())
         };
         assert_eq!(of("d1", "feat-x"), whose, "{units:?}");
         assert_eq!(of("d1", "feat-y"), lib, "another branch");

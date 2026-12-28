@@ -80,7 +80,7 @@ Paths: `core` = `crates/micold-core/src`, `orch` = `crates/micold-orchestrator/s
 - [ ] T032 [P] [US4] T5 tests in `crates/micold-orchestrator/tests/orchestrator/auto_fix.rs`: `for_task` on both start paths puts the value in the first order before a unit exists; a changed value re-sends the order with `Hold::Change`
 - [X] T033 [US4] `{{fix_rule}}` and `RoleFacts.auto_fix` in `core/coordination/role_prompt.rs`; section *Failed checks and merge conflicts* in `crates/micold-core/prompts/worker.md` with no other "Fix it" left; `prompts/coordinator.md` and `.claude/skills/coordinator/SKILL.md` text on the go-ahead question
 - [X] T034 [US4] `auto_fix` on `WorkOrder` and `WorkspaceAccess` in `core/coordination/work_order.rs` (contracts/daemon-order.md)
-- [ ] T035 [US4] Orchestrator fills it: `orch/fleet/directory.rs` (`for_task`, `hold_location` counts the field), `orch/coordination/worker_pods.rs`, `orch/coordination/operations/create_worktree.rs`, and re-send after a change in `orch/coordination/auto_fix.rs`
+- [X] T035 [US4] Orchestrator fills it: `orch/fleet/directory.rs` (`for_task`, `hold_location` counts the field), `orch/coordination/worker_pods.rs`, `orch/coordination/operations/create_worktree.rs`, and re-send after a change in `orch/coordination/auto_fix.rs`
 - [X] T036 [US4] Daemon: new `daemon/coordination/held_fix_rule.rs`, `daemon/coordination/work_orders.rs` (empty test counts the field), `daemon/platform/state.rs` (`role_prompt_launch_for`, `WorkspaceHold`, `end_task`)
 
 **Checkpoint**: US4 works.

@@ -480,17 +480,15 @@ impl WorkerPods {
     }
 
     /// The daemon link, acting for `coordinator`: what a worker is handed is handed in its name.
-    fn directory_for(&self, coordinator: &str) -> Result<Arc<InProcess>, String> {
+    fn directory_for(&self, coordinator: &str) -> Result<InProcess, String> {
         let shared = self
             .shared
             .upgrade()
             .ok_or("the orchestrator is stopping")?;
         let services = shared.services().cloned();
-        Ok(Arc::new(
-            InProcess::new(shared)
-                .with_services(services)
-                .acting_as(format!("coordinator:{coordinator}")),
-        ))
+        Ok(InProcess::new(shared)
+            .with_services(services)
+            .acting_as(format!("coordinator:{coordinator}")))
     }
 
     async fn look(self: &Arc<Self>, unit: &str, memory: &mut Memory) -> Looked {
@@ -966,7 +964,13 @@ impl WorkerPods {
     ) -> Option<StartSeen> {
         let daemon = row.instance.clone()?;
         let project = self.project(row).await.ok()?;
-        let directory = self.directory_for(&row.coordinator).ok()?;
+        // No unit is recorded yet that says which project and task the first order is for.
+        let directory = self
+            .directory_for(&row.coordinator)
+            .ok()?
+            .working_for(row.project.clone())
+            .for_task(row.task.clone());
+        let directory = Arc::new(directory);
         let snapshot = directory.list().await;
         if !listed(&daemon, &project, &snapshot) {
             // A daemon that linked again tells what it has a moment later. One that never does is

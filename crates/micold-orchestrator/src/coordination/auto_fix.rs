@@ -1,6 +1,8 @@
 //! Whether workers fix failed checks and conflicts without being asked (#3072): the value of a
 //! coordinator and the override of a task. Only a user sets them; agents read them with a task.
 
+use std::collections::BTreeSet;
+
 use micold_core::access::audit::MAX_DETAIL_BYTES;
 use micold_core::coordination::board::{observe, AutoFix, GoAhead, HoldEnd, HoldState};
 use micold_core::coordination::coordinator::CoordinatorError;
@@ -232,7 +234,57 @@ pub(super) fn auto_fix_value(t: &StoredTask, loaded: &Loaded) -> Value {
     json!({"in_force": AutoFix::from(in_force), "override": value})
 }
 
+/// Whose value changed (FR-026).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FixRuleChange {
+    /// A coordinator's: it concerns its tasks that set nothing of their own.
+    Coordinator(String),
+    /// One task's.
+    Task(String),
+}
+
 impl CoordinationService {
+    /// Whether the worker of `task` fixes its failed checks and conflicts without being asked;
+    /// `None` for a task that is gone. **Blocking.**
+    pub fn fix_rule_of_task(&self, task: &str) -> Result<Option<bool>, TokenFailure> {
+        self.fix_rule_in_force(self.queue.get(task)?)
+    }
+
+    /// See [`Self::fix_rule_of_task`], of the task whose worker is `unit`; `None` for a unit that
+    /// works on no task. **Blocking.**
+    pub fn fix_rule_of_unit(&self, unit: &str) -> Result<Option<bool>, TokenFailure> {
+        self.fix_rule_in_force(self.queue.of_unit(unit)?)
+    }
+
+    fn fix_rule_in_force(&self, task: Option<StoredTask>) -> Result<Option<bool>, TokenFailure> {
+        let Some(t) = task else {
+            return Ok(None);
+        };
+        let coordinator = self
+            .coordinators
+            .get(&CoordinatorId::new(&t.task.coordinator))?;
+        // As in `Loaded::auto_fix_of`.
+        let on = coordinator.is_none_or(|record| record.auto_fix);
+        Ok(Some(t.auto_fix.in_force(on)))
+    }
+
+    /// The units of the open tasks that `change` concerns. **Blocking.**
+    pub fn units_of_fix_rule(
+        &self,
+        change: &FixRuleChange,
+    ) -> Result<BTreeSet<String>, TokenFailure> {
+        let tasks = match change {
+            FixRuleChange::Task(task) => self.queue.get(task)?.into_iter().collect(),
+            FixRuleChange::Coordinator(id) => {
+                let mut tasks = self.queue.list(Some(id))?;
+                tasks.retain(|t| t.auto_fix == AutoFix::Default);
+                tasks
+            }
+        };
+        let open = tasks.into_iter().filter(StoredTask::is_open);
+        Ok(open.filter_map(|t| t.unit).collect())
+    }
+
     /// A user sets the value of `coordinator` (`set_coordinator_auto_fix`). The board runs with it in
     /// the same transaction, and the feed wakes. **Blocking.**
     pub fn set_coordinator_auto_fix(

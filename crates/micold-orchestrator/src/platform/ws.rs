@@ -40,6 +40,7 @@ use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
 use crate::access::authz;
 use crate::access::enroll_api;
 use crate::access::user_ops::wire_role;
+use crate::coordination::auto_fix::FixRuleChange;
 use crate::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::platform::runtime::Services;
@@ -1889,11 +1890,15 @@ impl Connection {
             }
             RequestBody::SetTaskAutoFix { task, value } => {
                 let (actor, _) = self.decider();
-                self.messages(id, move |c| {
-                    c.told(|s| s.set_task_auto_fix(&actor, &task, value))
-                        .map(|task| ServerBody::Task { task })
-                })
-                .await?
+                let changed = FixRuleChange::Task(task.clone());
+                let body = self
+                    .messages(id, move |c| {
+                        c.told(|s| s.set_task_auto_fix(&actor, &task, value))
+                            .map(|task| ServerBody::Task { task })
+                    })
+                    .await?;
+                self.hand_out_fix_rule(changed);
+                body
             }
             RequestBody::RunTaskFirst { task, hold } => {
                 let by = self.decider();
@@ -2122,12 +2127,16 @@ impl Connection {
             }
             RequestBody::SetCoordinatorAutoFix { coordinator, on } => {
                 let (actor, _) = self.decider();
-                self.token_store(id, move |s| {
-                    s.coordination
-                        .set_coordinator_auto_fix(&actor, &coordinator, on)
-                        .map(|coordinator| ServerBody::Coordinator { coordinator })
-                })
-                .await?
+                let changed = FixRuleChange::Coordinator(coordinator.clone());
+                let body = self
+                    .token_store(id, move |s| {
+                        s.coordination
+                            .set_coordinator_auto_fix(&actor, &coordinator, on)
+                            .map(|coordinator| ServerBody::Coordinator { coordinator })
+                    })
+                    .await?;
+                self.hand_out_fix_rule(changed);
+                body
             }
             RequestBody::SetDefaultModel { role, model } => {
                 let actor = self.actor();
@@ -2386,6 +2395,12 @@ impl Connection {
             ErrorCode::Forbidden,
             why,
         )))
+    }
+
+    /// Hand the workers that `change` concerns their new rule; the answer does not wait for it.
+    fn hand_out_fix_rule(&self, change: FixRuleChange) {
+        let directory = Arc::clone(&self.directory);
+        tokio::spawn(async move { directory.fix_rule_changed(change).await });
     }
 
     /// The id and name of this connection's user, for a decision about an item.
