@@ -2031,6 +2031,23 @@ fn a_failure_during_a_hold_is_told_once_and_to_the_worker_after_the_resume() {
     });
 }
 
+/// FR-007: whether a change is told of goes by the items of its own pull request, not by another
+/// item's that runs beside it (#2900: the same filter leaves out the links that are only monitored).
+#[test]
+fn a_held_items_failure_stays_quiet_while_another_item_has_a_pull_request() {
+    each(|mut w| {
+        let (task, _, _, monitor) = w.parked();
+        let (_, other) = w.implementing();
+        w.prs
+            .register(C, "a", "repo", 13, Some(&other), w.now)
+            .unwrap();
+        w.hold(&task);
+        w.now += 10;
+        w.read(&monitor, "h1", Ci::Failing);
+        assert_eq!(w.events("ci_failed"), []);
+    });
+}
+
 #[test]
 fn a_worker_that_was_cut_off_is_told_so_once_per_hold() {
     each(|mut w| {
