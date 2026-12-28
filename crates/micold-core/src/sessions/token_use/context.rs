@@ -69,43 +69,95 @@ const STARTUP: u8 = 2;
 const MESSAGE: u8 = 3;
 
 fn conversation(part: PartKind, name: &str) -> Owner {
-        todo!()
-    }
+    let thing = if name.is_empty() {
+        Thing::Other
+    } else {
+        Thing::Tool
+    };
+    Owner::new(Source::Conversation, part, thing, name)
+}
 
 fn own_instructions() -> Owner {
-        todo!()
-    }
+    Owner::new(
+        Source::ClaudeCode,
+        PartKind::OwnInstructions,
+        Thing::Other,
+        "",
+    )
+}
 
 fn not_explained() -> Owner {
-        todo!()
-    }
+    Owner::new(Source::ClaudeCode, PartKind::NotExplained, Thing::Other, "")
+}
 
 fn sha(text: &str) -> [u8; 32] {
-        todo!()
-    }
+    Sha256::digest(text.as_bytes()).into()
+}
 
 fn text_step(kind: StepKind, text: &str) -> StepBlock {
-        todo!()
+    StepBlock {
+        kind,
+        bytes: text.len() as u64,
+        code: is_code(text),
+        tokens: None,
     }
+}
 
 fn block(owner: Owner, step: StepBlock) -> Block {
-        todo!()
+    Block {
+        owner,
+        tokens: estimate(&step),
+        step,
+        startup: false,
+        added: false,
+        output: None,
+        identity: None,
+        uuids: Vec::new(),
     }
+}
 
 /// The text of a `content` that is a string or an array of text blocks.
 fn text_of(value: &Value) -> String {
-        todo!()
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items
+            .iter()
+            .filter_map(|i| i.as_str().or_else(|| i["text"].as_str()))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
     }
+}
 
 /// The bytes of `text` that are fixed texts of Micold's.
 fn runtime_bytes(text: &str) -> usize {
-        todo!()
+    let mut covered = vec![false; text.len()];
+    for fixed in RUNTIME_TEXTS {
+        for (at, found) in text.match_indices(fixed) {
+            covered[at..at + found.len()].fill(true);
+        }
     }
+    for noun in [" message", " messages"] {
+        let tail = format!("{noun}, call `read_inbox`");
+        for (at, _) in text.match_indices(&tail) {
+            let digits = text[..at]
+                .bytes()
+                .rev()
+                .take_while(u8::is_ascii_digit)
+                .count();
+            if digits > 0 {
+                covered[at - digits..at + tail.len()].fill(true);
+            }
+        }
+    }
+    covered.iter().filter(|c| **c).count()
+}
 
 /// Whether a user text is made of Micold's fixed texts alone.
 pub fn is_runtime_text(text: &str) -> bool {
-        todo!()
-    }
+    let text = text.trim();
+    !text.is_empty() && runtime_bytes(text) == text.len()
+}
 
 /// One context.
 #[derive(Clone, Default)]
@@ -136,140 +188,575 @@ pub struct Context {
 impl Context {
     /// The conversation (`index` 0, no agent type) or one subagent.
     pub fn new(index: u32, agent_type: Option<String>, setup: Setup) -> Self {
-        todo!()
+        Self {
+            index,
+            agent_type,
+            setup,
+            ..Self::default()
+        }
     }
 
     /// Takes a launch note: names and sizes for both, the prompt pieces for the conversation only.
     pub fn launch(&mut self, note: &LaunchNote) {
-        todo!()
+        self.note = note.clone();
+        if self.agent_type.is_some() {
+            return;
+        }
+        let mut kept = BTreeSet::new();
+        for (i, piece) in note.pieces.iter().enumerate() {
+            let identity = format!("piece:{i}:{:?}", piece.owner);
+            let step = StepBlock {
+                kind: StepKind::Text,
+                bytes: piece.bytes,
+                code: piece.code,
+                tokens: None,
+            };
+            let hash = sha(&format!("{} {}", piece.bytes, piece.code));
+            self.startup(&identity, hash, block(piece.owner.clone(), step), SYSTEM);
+            kept.insert(identity);
+        }
+        let gone: Vec<String> = self
+            .identities
+            .keys()
+            .filter(|k| k.starts_with("piece:") && !kept.contains(*k))
+            .cloned()
+            .collect();
+        for identity in gone {
+            self.remove(&identity);
+            self.identities.remove(&identity);
+        }
     }
 
     /// The new blocks that no request has sent yet.
     pub fn pending(&self) -> &[Block] {
-        todo!()
+        &self.new
     }
 
     /// All fitted blocks, in the order sent.
     pub fn blocks(&self) -> &[Block] {
-        todo!()
+        &self.blocks
     }
 
     /// The calls of an answer, for the owners of their results.
     pub fn calls(&mut self, calls: &[Call]) {
-        todo!()
+        for call in calls {
+            self.calls
+                .insert(call.id.clone(), (call.name.clone(), call.input.clone()));
+        }
     }
 
     fn labels(&self) -> Labels<'_> {
-        todo!()
+        Labels {
+            mask: &self.setup.mask,
+            root: &self.root,
+            home: &self.setup.home,
+        }
     }
 
     fn remove(&mut self, identity: &str) {
-        todo!()
+        let keep = |b: &Block| b.identity.as_deref() != Some(identity);
+        self.blocks.retain(keep);
+        self.new.retain(keep);
+        if let Some(open) = &mut self.open {
+            open.retain(keep);
+        }
     }
 
     /// A startup text: the same again is nothing, another replaces the block.
     fn startup(&mut self, identity: &str, hash: [u8; 32], mut block: Block, rank: u8) {
-        todo!()
+        match self.identities.insert(identity.to_owned(), hash) {
+            Some(known) if known == hash => return,
+            Some(_) => self.remove(identity),
+            None => {}
+        }
+        block.startup = true;
+        block.identity = Some(identity.to_owned());
+        block.uuids = vec![rank.to_string()];
+        self.new.push(block);
     }
 
     fn text(&mut self, identity: &str, owner: Owner, text: &str) {
-        todo!()
+        let block = block(owner, text_step(StepKind::Text, text));
+        self.startup(identity, sha(text), block, STARTUP);
     }
 
     /// A tool of the launch note or of the CLI.
     fn tool_owner(&self, name: &str) -> Owner {
-        todo!()
+        let labels = self.labels();
+        let Some((server, tool)) = name
+            .strip_prefix("mcp__")
+            .and_then(|rest| rest.split_once("__"))
+        else {
+            let name = labels.name(name);
+            return Owner::new(Source::ClaudeCode, PartKind::Tool, Thing::Tool, name);
+        };
+        let source = match self.note.servers.get(server) {
+            _ if server == "micold" => Source::Micold,
+            Some(source) => *source,
+            None if server.starts_with("micold-") => Source::Harness,
+            None => Source::ClaudeCode,
+        };
+        let server = labels.name(server);
+        match source {
+            Source::Micold => Owner::new(source, PartKind::Tool, Thing::Tool, labels.name(tool)),
+            Source::Harness => Owner::new(source, PartKind::McpServer, Thing::Server, server),
+            _ => Owner::new(
+                Source::ClaudeCode,
+                PartKind::UserConfiguration,
+                Thing::Server,
+                server,
+            ),
+        }
     }
 
     /// A skill or an agent.
     fn named(&self, thing: Thing, name: &str) -> Owner {
-        todo!()
+        let (part, found) = if thing == Thing::Agent {
+            (PartKind::Agent, self.note.agents.get(name))
+        } else {
+            (PartKind::Skill, self.note.skills.get(name))
+        };
+        let source = match found {
+            _ if name.starts_with("micold-flow:") => Some(Source::Micold),
+            _ if name.starts_with("project-additions:") => Some(Source::Harness),
+            found => found.copied(),
+        };
+        let name = self.labels().name(name);
+        let (source, part) = match source {
+            Some(Source::Micold) => (Source::Micold, PartKind::FlowInstructions),
+            Some(Source::Harness) => (Source::Harness, part),
+            Some(_) => (Source::ClaudeCode, PartKind::UserConfiguration),
+            None => (Source::ClaudeCode, PartKind::OwnInstructions),
+        };
+        Owner::new(source, part, thing, name)
     }
 
     fn under_root<'a>(&self, path: &'a str) -> Option<&'a str> {
-        todo!()
+        let root = self.root.trim_end_matches('/');
+        (!root.is_empty())
+            .then(|| path.strip_prefix(root))
+            .flatten()?
+            .strip_prefix('/')
     }
 
     /// The owner of a file that the agent reads, if it is one's.
     fn file_owner(&self, path: &str) -> Option<Owner> {
-        todo!()
+        if let Some(owner) = self.files.get(path) {
+            return Some(owner.clone());
+        }
+        if let Some((_, rest)) = path.split_once("/.claude/skills/") {
+            return Some(self.named(Thing::Skill, rest.split('/').next()?));
+        }
+        let relative = self.under_root(path)?;
+        let inside = relative.strip_prefix(".micold/")?;
+        let step = inside
+            .strip_prefix("flow/")
+            .and_then(|rest| rest.strip_suffix("/instructions.md"));
+        Some(match step {
+            Some(step) => self.flow_step(Source::Harness, step),
+            None => Owner::new(
+                Source::Harness,
+                PartKind::Instructions,
+                Thing::File,
+                self.labels().path(path),
+            ),
+        })
     }
 
     fn flow_step(&self, source: Source, step: &str) -> Owner {
-        todo!()
+        let name = self.labels().name(step);
+        Owner::new(source, PartKind::FlowStep, Thing::Step, name)
     }
 
     /// A `user` or `attachment` record.
     pub fn record(&mut self, record: &Value) {
-        todo!()
+        if self.root.is_empty() {
+            if let Some(cwd) = record["cwd"].as_str() {
+                self.root = cwd.to_owned();
+            }
+        }
+        if record["type"] == "attachment" {
+            self.attachment(record);
+        } else {
+            self.user(record);
+        }
     }
 
     fn message(&mut self, owner: Owner, step: StepBlock, record: &Value) {
-        todo!()
+        let mut block = block(owner, step);
+        block.uuids = record["uuid"]
+            .as_str()
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        self.new.push(block);
     }
 
     /// Text the user's record holds: what is Micold's apart from the rest.
     fn said(&mut self, text: &str, record: &Value, output: Option<ToolResult>) {
-        todo!()
+        if text.is_empty() {
+            return;
+        }
+        let runtime = runtime_bytes(text);
+        let rest = text.len() - runtime;
+        let micold = Owner::new(
+            Source::Micold,
+            PartKind::RuntimeMessages,
+            Thing::Other,
+            "",
+        );
+        if rest == 0 {
+            self.message(micold, text_step(StepKind::Message, text), record);
+        } else {
+            let code = is_code(text);
+            let step = |kind, bytes: usize| StepBlock {
+                kind,
+                bytes: bytes as u64,
+                code,
+                tokens: None,
+            };
+            if runtime > 0 {
+                self.message(micold, step(StepKind::Text, runtime), record);
+            }
+            let owner = conversation(PartKind::Messages, "");
+            self.message(owner, step(StepKind::Message, rest), record);
+        }
+        if let (Some(output), Some(last)) = (output, self.new.last_mut()) {
+            last.output = Some(output);
+        }
     }
 
     fn user(&mut self, record: &Value) {
-        todo!()
+        let Some(content) = content(record) else {
+            return;
+        };
+        let meta = record["isMeta"] == true;
+        if record["isCompactSummary"] == true {
+            let owner = conversation(PartKind::Messages, "");
+            let step = text_step(StepKind::Message, &text_of(content));
+            return self.message(owner, step, record);
+        }
+        if meta {
+            let skill = record["sourceToolUseID"]
+                .as_str()
+                .and_then(|id| self.calls.get(id))
+                .filter(|(name, _)| name == "Skill")
+                .and_then(|(_, input)| input["skill"].as_str());
+            let owner = skill.map_or_else(own_instructions, |s| self.named(Thing::Skill, s));
+            let step = text_step(StepKind::Message, &text_of(content));
+            return self.message(owner, step, record);
+        }
+        if let Some(text) = content.as_str() {
+            let output = notified_call(record).map(|call| ToolResult {
+                call: call.to_owned(),
+                tool: "Agent".to_owned(),
+                input: self
+                    .calls
+                    .get(call)
+                    .map_or(Value::Null, |(_, input)| input.clone()),
+                hash: sha(text),
+                failed: false,
+                is_return: true,
+            });
+            return self.said(text, record, output);
+        }
+        let mut said = String::new();
+        for item in content.as_array().into_iter().flatten() {
+            match item["type"].as_str() {
+                Some("tool_result") => self.tool_result(item, record),
+                Some("image") => {
+                    let owner = conversation(PartKind::Messages, "");
+                    let step = StepBlock {
+                        kind: StepKind::Image,
+                        bytes: 0,
+                        code: false,
+                        tokens: None,
+                    };
+                    self.message(owner, step, record);
+                }
+                _ => said.push_str(item["text"].as_str().unwrap_or_default()),
+            }
+        }
+        self.said(&said, record, None);
     }
 
     fn tool_result(&mut self, item: &Value, record: &Value) {
-        todo!()
+        let call = item["tool_use_id"].as_str().unwrap_or_default();
+        let (tool, input) = self.calls.get(call).cloned().unwrap_or_default();
+        let content = &item["content"];
+        let items = content.as_array().map_or(&[][..], Vec::as_slice);
+        for reference in items.iter().filter(|i| i["type"] == "tool_reference") {
+            let name = reference["tool_name"].as_str().unwrap_or_default();
+            let size = self.note.tools.iter().find(|t| t.name == name);
+            let step = StepBlock {
+                kind: StepKind::Reference,
+                bytes: size.map_or(0, |t| t.bytes),
+                code: size.is_some(),
+                tokens: None,
+            };
+            self.message(self.tool_owner(name), step, record);
+        }
+        let output = |text: &str| ToolResult {
+            call: call.to_owned(),
+            tool: tool.clone(),
+            input: input.clone(),
+            hash: sha(text),
+            failed: item["is_error"] == true,
+            is_return: tool == "Agent" && record["toolUseResult"]["isAsync"] != true,
+        };
+        for _ in items.iter().filter(|i| i["type"] == "image") {
+            let step = StepBlock {
+                kind: StepKind::Image,
+                bytes: 0,
+                code: false,
+                tokens: None,
+            };
+            let owner = conversation(PartKind::ToolOutputs, &self.labels().name(&tool));
+            self.message(owner, step, record);
+            if let Some(last) = self.new.last_mut() {
+                last.output = Some(output(""));
+            }
+        }
+        let text = text_of(content);
+        if text.is_empty() && !items.is_empty() {
+            return;
+        }
+        for (owner, step) in self.result_parts(&tool, &input, &text) {
+            self.message(owner, step, record);
+            if let Some(last) = self.new.last_mut() {
+                last.output = Some(output(&text));
+            }
+        }
     }
 
     /// Whose a tool's text is: the file's, the flow's, or the conversation's.
     fn result_parts(&self, tool: &str, input: &Value, text: &str) -> Vec<(Owner, StepBlock)> {
-        todo!()
+        let whole = |owner| vec![(owner, text_step(StepKind::Result, text))];
+        if tool == "Read" {
+            if let Some(owner) = input["file_path"]
+                .as_str()
+                .and_then(|p| self.file_owner(p))
+            {
+                return whole(owner);
+            }
+        }
+        let flow = tool == "Bash"
+            && input["command"]
+                .as_str()
+                .is_some_and(|c| c.contains("micold-flow"));
+        if !flow {
+            let name = self.labels().name(tool);
+            return whole(conversation(PartKind::ToolOutputs, &name));
+        }
+        let code = is_code(text);
+        let mut left = text.len() as u64;
+        let mut parts = Vec::new();
+        let mut add = |owner, bytes| {
+            let kind = if parts.is_empty() {
+                StepKind::Result
+            } else {
+                StepKind::Text
+            };
+            let step = StepBlock {
+                kind,
+                bytes,
+                code,
+                tokens: None,
+            };
+            parts.push((owner, step));
+        };
+        for (step, instructions) in &self.setup.flow_steps {
+            let instructions = instructions.trim();
+            let bytes = (instructions.len() as u64).min(left);
+            if !instructions.is_empty() && text.contains(instructions) {
+                left -= bytes;
+                add(self.flow_step(Source::Harness, step), bytes);
+            }
+        }
+        if left > 0 {
+            let owner = Owner::new(Source::Micold, PartKind::FlowStep, Thing::Step, "");
+            add(owner, left);
+        }
+        parts
     }
 
     fn attachment(&mut self, record: &Value) {
-        todo!()
+        let attachment = &record["attachment"];
+        let kind = attachment["type"].as_str().unwrap_or_default();
+        let rendered = text_of(&record["rendered"]);
+        let strings = |key: &str| -> Vec<String> {
+            attachment[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        match kind {
+            "prompt_snapshot" => self.snapshot(attachment),
+            "instructions" => {
+                for file in attachment["files"].as_array().into_iter().flatten() {
+                    self.instructions(file);
+                }
+            }
+            "skill_listing" => {
+                let mut skills: Vec<(String, String)> = Vec::new();
+                for line in attachment["content"].as_str().unwrap_or_default().lines() {
+                    match (line.strip_prefix("- "), skills.last_mut()) {
+                        (Some(item), _) => {
+                            let name = item.split_once(": ").map_or(item, |(name, _)| name);
+                            skills.push((name.to_owned(), line.to_owned()));
+                        }
+                        (None, Some((_, text))) => {
+                            text.push('\n');
+                            text.push_str(line);
+                        }
+                        (None, None) => {}
+                    }
+                }
+                for (name, text) in skills {
+                    let owner = self.named(Thing::Skill, &name);
+                    self.text(&format!("skill:{name}"), owner, &text);
+                }
+            }
+            "agent_listing_delta" => {
+                for (name, line) in strings("addedTypes").iter().zip(strings("addedLines")) {
+                    let owner = self.named(Thing::Agent, name);
+                    self.text(&format!("agent:{name}"), owner, &line);
+                }
+            }
+            "deferred_tools_delta" => {
+                for (name, line) in strings("addedNames").iter().zip(strings("addedLines")) {
+                    let owner = self.tool_owner(name);
+                    self.text(&format!("deferred:{name}"), owner, &line);
+                }
+            }
+            "environment" | "model" | "session_context" | "date" | "remote_session_change" => {
+                let text = if rendered.is_empty() {
+                    attachment.to_string()
+                } else {
+                    rendered
+                };
+                self.text(kind, own_instructions(), &text);
+            }
+            "invoked_skills" => {
+                for skill in attachment["skills"].as_array().into_iter().flatten() {
+                    let owner =
+                        self.named(Thing::Skill, skill["name"].as_str().unwrap_or_default());
+                    let text = skill["content"].as_str().unwrap_or_default();
+                    self.message(owner, text_step(StepKind::Text, text), record);
+                }
+            }
+            _ => {
+                let text = [&rendered, &text_of(&attachment["content"])]
+                    .into_iter()
+                    .find(|t| !t.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| attachment["text"].as_str().unwrap_or_default().to_owned());
+                if text.is_empty() {
+                    return;
+                }
+                let owner = if kind.starts_with("hook_") {
+                    let name = attachment["hookName"].as_str().unwrap_or_default();
+                    let source = self.note.hooks.get(name).copied();
+                    Owner::new(
+                        source.unwrap_or(Source::Harness),
+                        PartKind::Hook,
+                        Thing::Hook,
+                        self.labels().name(name),
+                    )
+                } else {
+                    own_instructions()
+                };
+                self.message(owner, text_step(StepKind::Text, &text), record);
+            }
+        }
     }
 
     fn instructions(&mut self, file: &Value) {
-        todo!()
+        let path = file["path"].as_str().unwrap_or_default();
+        let text = file["content"].as_str().unwrap_or_default();
+        let name = self.labels().path(path);
+        let owner = if file["type"] == "User" || self.under_root(path).is_none() {
+            let part = PartKind::UserConfiguration;
+            Owner::new(Source::ClaudeCode, part, Thing::File, name)
+        } else {
+            Owner::new(Source::Harness, PartKind::Instructions, Thing::File, name)
+        };
+        self.files.insert(path.to_owned(), owner.clone());
+        self.text(&format!("instructions:{path}"), owner, text);
     }
 
     fn snapshot(&mut self, attachment: &Value) {
-        todo!()
+        let system: String = attachment["systemPrompt"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if !system.is_empty() {
+            let pieces = match self.agent_type {
+                Some(_) => 0,
+                None => self.note.pieces.iter().map(|p| p.bytes).sum(),
+            };
+            let owner = match &self.agent_type {
+                Some(agent) if self.note.agents.contains_key(agent) => {
+                    self.named(Thing::Agent, agent)
+                }
+                _ => own_instructions(),
+            };
+            let left = (system.len() as u64).saturating_sub(pieces);
+            let step = StepBlock {
+                kind: StepKind::Text,
+                bytes: left,
+                code: is_code(&system),
+                tokens: None,
+            };
+            self.startup("system", sha(&left.to_string()), block(owner, step), SYSTEM);
+        }
+        for tool in attachment["tools"].as_array().into_iter().flatten() {
+            let name = tool["name"].as_str().unwrap_or_default();
+            let identity = format!("tool:{name}");
+            // The first tools come behind the first answer, though its request sent them.
+            let first = self.begun == 1 && self.open.is_some();
+            if !self.identities.contains_key(&identity) && self.begun > 0 && !first {
+                continue;
+            }
+            let text = tool.to_string();
+            let owner = self.tool_owner(name);
+            let block = block(owner, text_step(StepKind::Text, &text));
+            let before = self.new.len();
+            self.startup(&identity, sha(&text), block, TOOLS);
+            if first && self.new.len() > before {
+                if let (Some(block), Some(open)) = (self.new.pop(), self.open.as_mut()) {
+                    open.push(block);
+                }
+            }
+        }
     }
 
     /// A request began: what came before it is its new blocks.
     pub fn begin(&mut self) {
-        todo!()
+        self.begun += 1;
+        self.open_boundary = self.begun == 1 || std::mem::take(&mut self.compacted);
+        self.open = Some(std::mem::take(&mut self.new));
     }
 
     /// Whether a request began and is not fitted.
     pub fn is_open(&self) -> bool {
-        todo!()
+        self.open.is_some()
     }
 
     /// The history was compacted; the open request has to be fitted before.
     pub fn compact(&mut self, preserved: &[String]) {
-        todo!()
+        let keep = |b: &Block| b.startup || b.uuids.iter().any(|u| preserved.contains(u));
+        self.blocks.retain(keep);
+        self.new.retain(keep);
+        self.compacted = true;
     }
 
     /// Fits the open request, which is complete, to its figures. `None` when none is open.
     pub fn fit(&mut self, request: &Request) -> Option<Fitted> {
-        todo!()
-    }
-
-    /// Takes `surplus` off: first from what is not explained, then from messages, then from
-    /// startup blocks, in proportion to size.
-    fn take_off(&mut self, mut surplus: u64) {
-        todo!()
-    }
-
-    /// The kinds of each block, in the order sent: what the cache holds is a prefix.
-    fn sources(&self, usage: Kinds) -> Vec<(Owner, Kinds)> {
-        todo!()
-    }
-
-    fn startup_of_first(&self) -> Vec<(Owner, u64)> {
         todo!()
     }
 }
