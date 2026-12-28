@@ -11657,14 +11657,19 @@ mod spawn_env_tests {
     }
 
     /// The `PATH` in `vars`, stripped of the leading `gh_shim_bin_dir()` segment
-    /// `DaemonState::with_gh_shim_path` (#1531, T057) puts there — these pre-#1531 tests are about
-    /// the rest of the ordering.
+    /// `DaemonState::with_gh_shim_path` (#1531, T057) puts there and of the package prefix it ends
+    /// with (#2597) — these pre-#1531 tests are about the rest of the ordering.
     fn path_var(vars: &[(String, String)]) -> String {
         let raw = vars
             .iter()
             .find(|(k, _)| k == "PATH")
             .map(|(_, v)| v.clone())
             .expect("a PATH in the spawn environment");
+        let ours = std::env::var("HOME").map(|home| format!(":{home}/.local/apt/usr/bin:"));
+        let raw = match ours.ok().and_then(|ours| raw.find(&ours)) {
+            Some(at) => raw[..at].to_string(),
+            None => raw,
+        };
         match gh_shim_bin_dir() {
             Some(dir) => {
                 let prefix = format!("{}{}", dir.display(), ':');
@@ -11751,6 +11756,29 @@ mod spawn_env_tests {
             path.starts_with(&prefix),
             "PATH {path:?} does not start with the gh shim directory {shim_dir:?}"
         );
+    }
+
+    /// #2597: every spawn of a daemon that has `apt-get` gets `micold-apt` beside the `gh` shim, and
+    /// the user's package prefix at the end of its `PATH` and on its `LD_LIBRARY_PATH`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_spawn_env_reaches_the_rootless_package_prefix() {
+        let store = tempfile::tempdir().unwrap();
+        let state = daemon(store.path());
+        let cwd = tempfile::tempdir().unwrap();
+        let bin = gh_shim_bin_dir().expect("a data directory to put the helper in");
+        let has_apt = std::env::split_paths(&micold_core::sessions::provider::process_path())
+            .any(|dir| dir.join("apt-get").is_file() && dir.join("dpkg-deb").is_file());
+
+        let resolved = state.spawn_env_for(cwd.path());
+
+        let ends_with = |name: &str, tail: &str| {
+            let found = resolved.vars.iter().find(|(key, _)| key == name);
+            found.is_some_and(|(_, value)| value.ends_with(tail))
+        };
+        assert_eq!(ends_with("PATH", "/.local/apt/usr/sbin"), has_apt);
+        assert_eq!(ends_with("LD_LIBRARY_PATH", "/.local/apt/lib"), has_apt);
+        assert!(!has_apt || bin.join("micold-apt").is_file());
     }
 
     /// #1531: the `gh` shim directory is first on the `PATH` of every spawn (`spawn_env_for`, the one
