@@ -421,6 +421,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // #2956: the row an order is about, and the dependents whose wait changes with it.
   const orderable = (task: string): TaskRow => {
     if (!isOwner) throw new ApiError("forbidden");
+    return liveTask(task);
+  };
+  const liveTask = (task: string): TaskRow => {
     const row = (snap.tasks ?? []).find((t) => t.id === task);
     if (!row) throw new ApiError("refused", "not_found");
     if (ended(row)) throw new ApiError("refused", "task_finished");
@@ -1790,6 +1793,20 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
         return { id: next.id, name: next.name, projects: next.projects, choices };
       },
+      async setCoordinatorAutoFix(coordinator, on) {
+        // Owner and operator (#3072 FR-003).
+        if (role === "viewer") throw new ApiError("forbidden");
+        const view = coordinatorOf(coordinator);
+        const next: CoordinatorView = { ...view, auto_fix: on };
+        // The tasks without a value of their own follow.
+        const follows = (snap.tasks ?? []).filter((t) => t.coordinator === coordinator && (t.auto_fix?.value ?? "default") === "default");
+        const tasks = follows.map((t): TaskRow => ({ ...t, auto_fix: { value: "default", in_force: on } }));
+        if ((view.auto_fix ?? true) !== on) {
+          pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }, ...tasks.map((value): ChangeInput => ({ kind: "upsert", entity: { type: "task", value } }))]);
+        }
+        const { runtime: _runtime, ...row } = next;
+        return structuredClone(row);
+      },
       async setDefaultModel(of, model) {
         if (role === "viewer" || !isOwner) throw new ApiError("forbidden");
         if (settingsFailure) throw new ApiError("internal");
@@ -1923,6 +1940,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (row.first) pushFirst([], order);
         return structuredClone(next);
       },
+      async setTaskAutoFix(task, value) {
+        if (role === "viewer") throw new ApiError("forbidden");
+        const row = liveTask(task);
+        const all = (snap.coordinators ?? []).find((c) => c.id === row.coordinator)?.auto_fix ?? true;
+        const next: TaskRow = { ...row, auto_fix: { value, in_force: value === "default" ? all : value === "on" } };
+        if ((row.auto_fix?.value ?? "default") !== value) pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
+        return structuredClone(next);
+      },
       async resumeTask(task) {
         const row = orderable(task);
         if (!row.hold) return structuredClone(row);
@@ -2001,14 +2026,23 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (question.status !== "pending") throw new ApiError("refused", "question_closed");
         const text = "text" in answer ? answer.text.trim() : answer.option;
         if (text === "" || ("option" in answer && !question.options.includes(answer.option))) throw new ApiError("refused", "invalid_answer");
-        const next: QuestionRow = { ...question, status: "answered", answered_by: { kind: "user", name: "you" }, answer: text };
+        // A go-ahead takes no words of the user's own (#3072), and the answered question no longer says what it was about.
+        const { go_ahead: goAhead, ...asked } = question;
+        if (goAhead && !("option" in answer)) throw new ApiError("refused", "invalid_answer");
+        const next: QuestionRow = { ...asked, status: "answered", answered_by: { kind: "user", name: "you" }, answer: text };
         // As the orchestrator: the answer to the bounce limit's question sets the item's count to 0 (#2814 FR-035).
         const limited = question.user_only ? (snap.tasks ?? []).filter((t) => t.unit === question.asker_unit && t.blocks?.some((b) => b.cause === "bounce_limit")) : [];
         const freed = limited.map(({ bounces: _bounces, blocks, ...rest }): TaskRow => {
           const left = blocks!.filter((b) => b.cause !== "bounce_limit");
           return { ...rest, ...(left.length > 0 ? { blocks: left } : {}) };
         });
-        pushBatch([{ kind: "upsert", entity: { type: "question", value: next } }, ...freed.map((value) => ({ kind: "upsert" as const, entity: { type: "task" as const, value } }))]);
+        const held = goAhead ? (snap.tasks ?? []).filter((t) => t.id === goAhead.task && t.go_ahead) : [];
+        const answered = held.map(({ go_ahead: mark, blocks, ...rest }): TaskRow => {
+          if (text === "Leave it") return { ...rest, ...(blocks ? { blocks } : {}), go_ahead: { ...mark!, left_by: "you" } };
+          const left = (blocks ?? []).filter((b) => b.cause !== "go_ahead");
+          return { ...rest, ...(left.length > 0 ? { blocks: left } : {}), phase: "implement" };
+        });
+        pushBatch([{ kind: "upsert", entity: { type: "question", value: next } }, ...[...freed, ...answered].map((value) => ({ kind: "upsert" as const, entity: { type: "task" as const, value } }))]);
         return structuredClone(next);
       },
       async dismissQuestion(requestId) {

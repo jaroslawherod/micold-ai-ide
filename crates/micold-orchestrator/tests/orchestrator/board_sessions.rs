@@ -12,7 +12,7 @@ use micold_core::coordination::board::{
 };
 use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::message::{MessageKind, MessageStore, NewMessage, StatePatch};
-use micold_core::coordination::pr_monitor::{Ci, PrDetails, PrRead, PrState, Review};
+use micold_core::coordination::pr_monitor::{Ci, Mergeable, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord};
 use micold_core::fleet::facts::DaemonFacts;
@@ -2027,6 +2027,60 @@ impl World {
         self.outbox.missed();
         tell_missed(&self.env());
     }
+}
+
+/// #3072 FR-009: a conflict of a task that is on hold in IMPLEMENT is named once, by the message of the
+/// resume.
+#[test]
+fn a_conflict_during_a_hold_is_named_by_the_resume_alone() {
+    each(|mut w| {
+        let (task, unit) = w.implementing();
+        let made = w.prs.register(C, "a", "repo", 12, Some(&unit), w.now);
+        let Registered::Monitor(m) = made.unwrap() else {
+            panic!("watched elsewhere");
+        };
+        // Later than its plan, which is no news of the hold.
+        w.now += 10;
+        w.hold_and_stop(&task);
+        w.now += 10;
+        let read = PrRead::Read {
+            state: PrState::Open,
+            ci: Ci::Pending,
+            failing_checks: vec![],
+            review: Review::None,
+            head: Some("h1".to_owned()),
+            url: None,
+            details: Box::new(PrDetails {
+                mergeable: Mergeable::Conflicting,
+                base: Some("main".to_owned()),
+                ..PrDetails::default()
+            }),
+        };
+        let env = PrEnv {
+            prs: &w.prs,
+            messages: &w.messages,
+            units: &w.units,
+            now: w.now,
+        };
+        apply_read(&env, &m, &read).unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.events("returned"), []);
+        w.now += 10;
+        assert_eq!(w.go_on(&task).len(), 1);
+        advance(&w.env(), &Projects::default()).unwrap();
+        w.tell_again();
+        assert_eq!(w.events("returned"), []);
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 1, "{told:?}");
+        let body = &told[0].1;
+        assert_eq!(body["cause"], "conflict");
+        assert_eq!(body["prs"][0]["base"], "main");
+        let next = body["next"].as_str().unwrap();
+        assert!(
+            next.contains("merge origin/main into your branch (no rebase, no force push)"),
+            "{next}"
+        );
+    });
 }
 
 /// FR-007, FR-012: what happens to a held task is told to nobody while it is on hold, and its worker

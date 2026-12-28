@@ -271,6 +271,9 @@ pub struct WorkspaceAccess {
     pub git_identity: Option<GitIdentity>,
     /// One token per repository.
     pub grants: Vec<RepositoryGrant>,
+    /// See [`WorkOrder::auto_fix`]. Always written: the binary wire is positional.
+    #[serde(default)]
+    pub auto_fix: Option<bool>,
 }
 
 /// The issue a worktree is created for (FR-019): the daemon does only git work with it.
@@ -339,6 +342,12 @@ pub struct WorkOrder {
     /// author are that project's, and no default for the sessions here that come with no order.
     #[serde(default)]
     pub for_another_project: bool,
+    /// Whether the worker of the queued task here fixes failed checks and conflicts without asking
+    /// (#3072), for its instructions; only on the order of a location with such a task. The daemon
+    /// holds it with the task, in memory. Absent, the instructions are those of yes. An older reader
+    /// ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_fix: Option<bool>,
 }
 
 /// The part of a project's tracker setting a daemon follows (#2341): which tracker, and for GitHub
@@ -551,6 +560,7 @@ pub fn build_work_order(
             jira: entry.jira.clone(),
             tracker: entry.tracker.as_ref().map(OrderTracker::from),
             for_another_project: false,
+            auto_fix: None,
         },
         token,
     })
@@ -614,6 +624,7 @@ fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> Wor
         jira: entry.jira.clone(),
         tracker: entry.tracker.as_ref().map(OrderTracker::from),
         for_another_project: false,
+        auto_fix: None,
     }
 }
 

@@ -7,6 +7,7 @@ pub mod config_load;
 pub mod config_migrate;
 pub mod config_watch;
 pub mod data_lock;
+pub mod held_fix_rule;
 /// Bounded HTTP/1.1 request handling shared by the loopback listeners (hooks, tool server).
 pub mod http;
 pub mod idle;

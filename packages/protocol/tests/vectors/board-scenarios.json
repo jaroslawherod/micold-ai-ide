@@ -11,7 +11,11 @@
      "phase": "todo",
      "phase_since": 5,
      "holds_slot": true,
-     "position": 0
+     "position": 0,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t2",
@@ -21,7 +25,11 @@
      "phase": "todo",
      "phase_since": 5,
      "holds_slot": true,
-     "position": 1
+     "position": 1,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t3",
@@ -31,7 +39,11 @@
      "phase": "todo",
      "phase_since": 5,
      "holds_slot": true,
-     "position": 2
+     "position": 2,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t4",
@@ -42,7 +54,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 3,
-     "unit": "u4"
+     "unit": "u4",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t5",
@@ -53,7 +69,11 @@
      "phase_since": 5,
      "holds_slot": false,
      "position": 4,
-     "unit": "u5"
+     "unit": "u5",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     }
    ]
   },
@@ -75,7 +95,11 @@
       "phase": "todo",
       "phase_since": 5,
       "holds_slot": true,
-      "position": 0
+      "position": 0,
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
+      }
      }
     },
     "changes": [
@@ -105,7 +129,11 @@
         "phase": "todo",
         "phase_since": 5,
         "holds_slot": true,
-        "position": 0
+        "position": 0,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       }
      },
@@ -121,7 +149,11 @@
         "phase": "todo",
         "phase_since": 5,
         "holds_slot": true,
-        "position": 1
+        "position": 1,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "t3"
@@ -138,7 +170,11 @@
         "phase": "todo",
         "phase_since": 5,
         "holds_slot": true,
-        "position": 2
+        "position": 2,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "t1"
@@ -218,7 +254,11 @@
      "phase": "todo",
      "phase_since": 5,
      "holds_slot": true,
-     "position": 0
+     "position": 0,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t2",
@@ -232,7 +272,11 @@
       "cause": "dependency"
      },
      "after": "t1",
-     "position": 1
+     "position": 1,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t3",
@@ -243,7 +287,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 2,
-     "unit": "u3"
+     "unit": "u3",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     }
    ]
   },
@@ -264,7 +312,11 @@
       "phase": "cancelled",
       "phase_since": "$cancelled_at",
       "holds_slot": false,
-      "position": 0
+      "position": 0,
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
+      }
      }
     },
     "changes": [
@@ -280,7 +332,11 @@
         "phase": "cancelled",
         "phase_since": "$cancelled_at",
         "holds_slot": false,
-        "position": 0
+        "position": 0,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       }
      },
@@ -302,7 +358,11 @@
          }
         ],
         "after": "t1",
-        "position": 1
+        "position": 1,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       }
      }
@@ -382,7 +442,11 @@
       "recorded_at": 7,
       "posted": false
      },
-     "unit": "u1"
+     "unit": "u1",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t2",
@@ -393,7 +457,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 1,
-     "unit": "u2"
+     "unit": "u2",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     }
    ],
    "plans": [
@@ -512,7 +580,11 @@
      "phase": "cancelled",
      "phase_since": 5,
      "holds_slot": false,
-     "position": 0
+     "position": 0,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t2",
@@ -528,7 +600,11 @@
       {
        "cause": "dependency"
       }
-     ]
+     ],
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t3",
@@ -538,7 +614,11 @@
      "phase": "todo",
      "phase_since": 5,
      "holds_slot": true,
-     "position": 2
+     "position": 2,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t4",
@@ -552,6 +632,10 @@
      "after": "t3",
      "waiting": {
       "cause": "dependency"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     }
    ]
@@ -586,7 +670,11 @@
       "phase": "todo",
       "phase_since": 5,
       "holds_slot": true,
-      "position": 1
+      "position": 1,
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
+      }
      }
     },
     "changes": [
@@ -602,7 +690,11 @@
         "phase": "todo",
         "phase_since": 5,
         "holds_slot": true,
-        "position": 1
+        "position": 1,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       }
      }
@@ -668,6 +760,10 @@
      "unit": "u-t1",
      "waiting": {
       "cause": "decision"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     },
     {
@@ -682,6 +778,10 @@
      "unit": "u-t2",
      "waiting": {
       "cause": "decision"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     },
     {
@@ -696,6 +796,10 @@
      "unit": "u-t3",
      "waiting": {
       "cause": "decision"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     },
     {
@@ -710,6 +814,10 @@
      "unit": "u-t4",
      "waiting": {
       "cause": "decision"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     },
     {
@@ -720,7 +828,11 @@
      "phase": "todo",
      "phase_since": 5,
      "holds_slot": true,
-     "position": 4
+     "position": 4,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     }
    ],
    "prs": [
@@ -1001,6 +1113,10 @@
        "by": "$decided_by",
        "at": "$decided_at",
        "merging": false
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1027,6 +1143,10 @@
          "by": "$decided_by",
          "at": "$decided_at",
          "merging": false
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1082,6 +1202,10 @@
        "by": "$decided_by",
        "at": "$decided_at",
        "merging": false
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1119,6 +1243,10 @@
        "by": "$decided_by",
        "at": "$decided_at",
        "merging": false
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1142,6 +1270,10 @@
          "by": "$decided_by",
          "at": "$decided_at",
          "merging": false
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1180,6 +1312,10 @@
        "by": "$decided_by",
        "at": "$decided_at",
        "merging": false
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1203,6 +1339,10 @@
          "by": "$decided_by",
          "at": "$decided_at",
          "merging": false
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1240,6 +1380,10 @@
        "by": "$decided_by",
        "at": "$decided_at",
        "merging": false
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1262,6 +1406,10 @@
          "by": "$decided_by",
          "at": "$decided_at",
          "merging": false
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1299,7 +1447,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 0,
-     "unit": "u-t1"
+     "unit": "u-t1",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t2",
@@ -1310,7 +1462,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 1,
-     "unit": "u-t2"
+     "unit": "u-t2",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t3",
@@ -1321,7 +1477,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 2,
-     "unit": "u-t3"
+     "unit": "u-t3",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t4",
@@ -1335,6 +1495,10 @@
      "unit": "u-t4",
      "waiting": {
       "cause": "decision"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     },
     {
@@ -1349,6 +1513,10 @@
      "unit": "u-t5",
      "waiting": {
       "cause": "decision"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     }
    ],
@@ -1457,6 +1625,10 @@
        "by": "$decided_by",
        "at": "$decided_at",
        "merging": false
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1483,6 +1655,10 @@
          "by": "$decided_by",
          "at": "$decided_at",
          "merging": false
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1526,6 +1702,10 @@
        "by": "$decided_by",
        "at": "$decided_at",
        "merging": false
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1554,6 +1734,10 @@
          "by": "$decided_by",
          "at": "$decided_at",
          "merging": false
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1619,7 +1803,11 @@
      "phase": "todo",
      "phase_since": 5,
      "holds_slot": true,
-     "position": 0
+     "position": 0,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t2",
@@ -1633,6 +1821,10 @@
      "after": "t1",
      "waiting": {
       "cause": "dependency"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     },
     {
@@ -1644,7 +1836,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 2,
-     "unit": "u3"
+     "unit": "u3",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t4",
@@ -1655,7 +1851,11 @@
      "phase_since": 5,
      "holds_slot": false,
      "position": 3,
-     "unit": "u4"
+     "unit": "u4",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     }
    ]
   },
@@ -1745,7 +1945,11 @@
       "phase": "todo",
       "phase_since": 5,
       "holds_slot": true,
-      "position": 0
+      "position": 0,
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
+      }
      }
     },
     "changes": []
@@ -1773,6 +1977,10 @@
         "kind": "user",
         "name": "$decided_by"
        }
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1796,6 +2004,10 @@
           "kind": "user",
           "name": "$decided_by"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1816,6 +2028,10 @@
         "after": "t1",
         "waiting": {
          "cause": "on_hold_dependency"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1845,6 +2061,10 @@
         "kind": "user",
         "name": "$decided_by"
        }
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1879,7 +2099,11 @@
       "phase": "todo",
       "phase_since": 5,
       "holds_slot": true,
-      "position": 0
+      "position": 0,
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
+      }
      }
     },
     "changes": [
@@ -1895,7 +2119,11 @@
         "phase": "todo",
         "phase_since": 5,
         "holds_slot": true,
-        "position": 0
+        "position": 0,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       }
      },
@@ -1915,6 +2143,10 @@
         "after": "t1",
         "waiting": {
          "cause": "dependency"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1945,6 +2177,10 @@
         "kind": "user",
         "name": "$decided_by"
        }
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -1969,6 +2205,10 @@
           "kind": "user",
           "name": "$decided_by"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -1996,6 +2236,10 @@
       "waits_since": "$resumed_at",
       "waiting": {
        "cause": "machine"
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -2017,6 +2261,10 @@
         "waits_since": "$resumed_at",
         "waiting": {
          "cause": "machine"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2047,6 +2295,10 @@
         "kind": "user",
         "name": "$decided_by"
        }
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -2071,6 +2323,10 @@
           "kind": "user",
           "name": "$decided_by"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2095,6 +2351,10 @@
      "unit": "u-t1",
      "waiting": {
       "cause": "decision"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     }
    ],
@@ -2132,6 +2392,10 @@
         "kind": "user",
         "name": "$decided_by"
        }
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -2156,6 +2420,10 @@
           "kind": "user",
           "name": "$decided_by"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2259,6 +2527,10 @@
         "kind": "user",
         "name": "$decided_by"
        }
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -2288,6 +2560,10 @@
           "kind": "user",
           "name": "$decided_by"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2321,6 +2597,10 @@
         "waiting": {
          "cause": "phase",
          "phase": "implement"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2350,7 +2630,11 @@
           "cause": "waiting_for_room",
           "detail": "8Gi, 2 CPU"
          }
-        ]
+        ],
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "p1"
@@ -2373,6 +2657,10 @@
         "issue": {
          "repository": "a",
          "number": 7
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -2394,6 +2682,19 @@
         "unit": "u4",
         "waiting": {
          "cause": "checks"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        },
+        "blocks": [
+         {
+          "cause": "go_ahead"
+         }
+        ],
+        "go_ahead": {
+         "since": 7,
+         "left_by": "ann"
         }
        }
       },
@@ -2415,6 +2716,10 @@
         "unit": "u5",
         "waiting": {
          "cause": "no_checks"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -2436,6 +2741,10 @@
         "unit": "u6",
         "waiting": {
          "cause": "checks_failed"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -2458,6 +2767,10 @@
         "waiting": {
          "cause": "github_unreadable",
          "reason": "no_token"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -2480,6 +2793,10 @@
         "after": "p4",
         "waiting": {
          "cause": "dependency"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -2499,7 +2816,11 @@
         "holds_slot": true,
         "position": 8,
         "unit": "u9",
-        "session": "s9"
+        "session": "s9",
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "p8"
@@ -2521,7 +2842,11 @@
          {
           "cause": "project_unselected"
          }
-        ]
+        ],
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "p9"
@@ -2543,7 +2868,11 @@
          {
           "cause": "project_removed"
          }
-        ]
+        ],
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "t1"
@@ -2565,7 +2894,11 @@
          {
           "cause": "dependency"
          }
-        ]
+        ],
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "t2"
@@ -2582,7 +2915,11 @@
         "phase": "failed",
         "phase_since": 5,
         "holds_slot": false,
-        "position": 12
+        "position": 12,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "t3"
@@ -2599,7 +2936,11 @@
         "phase": "rejected",
         "phase_since": 5,
         "holds_slot": false,
-        "position": 13
+        "position": 13,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "e1"
@@ -2616,7 +2957,11 @@
         "phase": "done",
         "phase_since": 5,
         "holds_slot": false,
-        "position": 14
+        "position": 14,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "e2"
@@ -2633,7 +2978,11 @@
         "phase": "cancelled",
         "phase_since": 5,
         "holds_slot": false,
-        "position": 15
+        "position": 15,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "e3"
@@ -2658,7 +3007,11 @@
          }
         ],
         "bounces": 3,
-        "returning": true
+        "returning": true,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "e4"
@@ -2681,7 +3034,11 @@
          {
           "cause": "worker_failed"
          }
-        ]
+        ],
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "m1"
@@ -2704,7 +3061,11 @@
          {
           "cause": "worker_stopped"
          }
-        ]
+        ],
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "m2"
@@ -2727,7 +3088,11 @@
          {
           "cause": "workspace_lost"
          }
-        ]
+        ],
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "m3"
@@ -2751,7 +3116,11 @@
           "cause": "pr_closed"
          }
         ],
-        "parked": true
+        "parked": true,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "m4"
@@ -2774,7 +3143,11 @@
          "cause": "machine"
         },
         "bounces": 1,
-        "parked": true
+        "parked": true,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "m5"
@@ -2799,7 +3172,11 @@
         },
         "returning": true,
         "bounces": 1,
-        "parked": true
+        "parked": true,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "m6"
@@ -2825,7 +3202,11 @@
         "waiting": {
          "cause": "decision"
         },
-        "review_overdue": true
+        "review_overdue": true,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       }
      },
@@ -2851,6 +3232,10 @@
          "by": "Ann",
          "at": 7,
          "merging": false
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2877,6 +3262,10 @@
          "by": "Ann",
          "at": 7,
          "merging": false
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2904,6 +3293,10 @@
          "at": 7,
          "merging": false,
          "error": "Resource not accessible"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2931,6 +3324,10 @@
          "at": 7,
          "merging": false,
          "error": "no_access"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2953,6 +3350,10 @@
          "kind": "auto",
          "at": 7,
          "merging": true
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -2971,7 +3372,11 @@
         "holds_slot": false,
         "position": 58,
         "unit": "uq8",
-        "merged_without_approval": true
+        "merged_without_approval": true,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       }
      },
@@ -2993,6 +3398,10 @@
          "kind": "auto",
          "at": 7,
          "merging": false
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -3054,6 +3463,10 @@
         "after": "p4",
         "waiting": {
          "cause": "on_hold_dependency"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -3075,7 +3488,11 @@
      "phase": "todo",
      "phase_since": 5,
      "holds_slot": true,
-     "position": 0
+     "position": 0,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t2",
@@ -3089,6 +3506,10 @@
      "after": "t1",
      "waiting": {
       "cause": "dependency"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
      }
     },
     {
@@ -3100,7 +3521,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 2,
-     "unit": "u3"
+     "unit": "u3",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "t4",
@@ -3111,7 +3536,11 @@
      "phase_since": 5,
      "holds_slot": false,
      "position": 3,
-     "unit": "u4"
+     "unit": "u4",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "p5",
@@ -3122,7 +3551,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 4,
-     "unit": "u5"
+     "unit": "u5",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "p6",
@@ -3133,7 +3566,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 5,
-     "unit": "u6"
+     "unit": "u6",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     },
     {
      "id": "p7",
@@ -3144,7 +3581,11 @@
      "phase_since": 5,
      "holds_slot": true,
      "position": 6,
-     "unit": "u7"
+     "unit": "u7",
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
     }
    ]
   },
@@ -3312,7 +3753,11 @@
       "phase": "todo",
       "phase_since": 5,
       "holds_slot": true,
-      "position": 0
+      "position": 0,
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
+      }
      }
     },
     "changes": []
@@ -3496,6 +3941,10 @@
         "cause": "dependency",
         "on_hold": false
        }
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -3528,6 +3977,10 @@
           "cause": "dependency",
           "on_hold": false
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -3553,6 +4006,10 @@
           "name": "$decided_by"
          },
          "for_task": "t2"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -3601,6 +4058,10 @@
         "kind": "user",
         "name": "$decided_by"
        }
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -3626,6 +4087,10 @@
           "kind": "user",
           "name": "$decided_by"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -3658,6 +4123,10 @@
           "cause": "dependency",
           "on_hold": false
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -3688,6 +4157,10 @@
         "kind": "user",
         "name": "$decided_by"
        }
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -3712,6 +4185,10 @@
           "kind": "user",
           "name": "$decided_by"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -3744,6 +4221,10 @@
           "cause": "dependency",
           "on_hold": false
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -3770,6 +4251,10 @@
       "after": "t1",
       "waiting": {
        "cause": "dependency"
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
       }
      }
     },
@@ -3790,6 +4275,10 @@
         "after": "t1",
         "waiting": {
          "cause": "dependency"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       }
@@ -3820,7 +4309,11 @@
         "holds_slot": true,
         "position": 0,
         "unit": "u1",
-        "session": "s1"
+        "session": "s1",
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       }
      },
@@ -3838,7 +4331,11 @@
         "holds_slot": true,
         "position": 1,
         "unit": "u2",
-        "session": "s2"
+        "session": "s2",
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
        }
       },
       "after_key": "w1"
@@ -3897,6 +4394,10 @@
            }
           ]
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -3963,6 +4464,10 @@
            }
           ]
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -3991,6 +4496,10 @@
           "cause": "dependency",
           "on_hold": true
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -4018,6 +4527,10 @@
          "lacks": {
           "cause": "blocked"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -4045,6 +4558,10 @@
          "lacks": {
           "cause": "coordinator_stopped"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -4072,6 +4589,10 @@
          "lacks": {
           "cause": "start_failed"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -4100,6 +4621,10 @@
           "cause": "no_space",
           "next_try": 1700003600
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -4127,6 +4652,10 @@
          "lacks": {
           "cause": "coordinator_first"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
@@ -4154,10 +4683,367 @@
          "lacks": {
           "cause": "unreachable"
          }
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
         }
        }
       },
       "after_key": "f7"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "the user sets whether a task's failed checks and conflicts are fixed automatically",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "phase": "review_ship",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 0,
+     "unit": "u-t1",
+     "waiting": {
+      "cause": "decision"
+     },
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
+    },
+    {
+     "id": "t2",
+     "coordinator": "$coordinator",
+     "title": "task t2",
+     "project": "$project",
+     "phase": "todo",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 1,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
+    },
+    {
+     "id": "t3",
+     "coordinator": "$coordinator",
+     "title": "task t3",
+     "project": "$project",
+     "phase": "cancelled",
+     "phase_since": 5,
+     "holds_slot": false,
+     "position": 2,
+     "auto_fix": {
+      "value": "default",
+      "in_force": true
+     }
+    }
+   ],
+   "prs": [
+    {
+     "task": "t1",
+     "repository": "a",
+     "number": 11,
+     "head": "h1"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "owner",
+    "send": {
+     "type": "set_task_auto_fix",
+     "task": "t1",
+     "value": "off"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "review_ship",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 0,
+      "unit": "u-t1",
+      "waiting": {
+       "cause": "decision"
+      },
+      "auto_fix": {
+       "value": "off",
+       "in_force": false
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 0,
+        "unit": "u-t1",
+        "waiting": {
+         "cause": "decision"
+        },
+        "auto_fix": {
+         "value": "off",
+         "in_force": false
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "operator",
+    "send": {
+     "type": "set_task_auto_fix",
+     "task": "t1",
+     "value": "off"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "review_ship",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 0,
+      "unit": "u-t1",
+      "waiting": {
+       "cause": "decision"
+      },
+      "auto_fix": {
+       "value": "off",
+       "in_force": false
+      }
+     }
+    },
+    "changes": []
+   },
+   {
+    "role": "operator",
+    "send": {
+     "type": "set_task_auto_fix",
+     "task": "t2",
+     "value": "on"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t2",
+      "coordinator": "$coordinator",
+      "title": "task t2",
+      "project": "$project",
+      "phase": "todo",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 1,
+      "auto_fix": {
+       "value": "on",
+       "in_force": true
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 1,
+        "auto_fix": {
+         "value": "on",
+         "in_force": true
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "set_task_auto_fix",
+     "task": "t2",
+     "value": "default"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t2",
+      "coordinator": "$coordinator",
+      "title": "task t2",
+      "project": "$project",
+      "phase": "todo",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 1,
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 1,
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "set_task_auto_fix",
+     "task": "t2",
+     "value": "off"
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "set_task_auto_fix",
+     "task": "t3",
+     "value": "off"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_finished",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "set_task_auto_fix",
+     "task": "ghost",
+     "value": "off"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "reject_todo",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ],
+     "note": "start over"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "todo",
+      "phase_since": "$decided_at",
+      "holds_slot": true,
+      "position": 0,
+      "decision": {
+       "kind": "reject_todo",
+       "by": "$decided_by",
+       "at": "$decided_at",
+       "merging": false
+      },
+      "auto_fix": {
+       "value": "off",
+       "in_force": false
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": "$decided_at",
+        "holds_slot": true,
+        "position": 0,
+        "decision": {
+         "kind": "reject_todo",
+         "by": "$decided_by",
+         "at": "$decided_at",
+         "merging": false
+        },
+        "auto_fix": {
+         "value": "off",
+         "in_force": false
+        }
+       }
+      }
      }
     ]
    }

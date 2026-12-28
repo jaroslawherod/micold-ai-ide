@@ -44,7 +44,7 @@ fn by(kind: DecisionKind, user: &str, head: &str) -> NewDecision {
 
 impl World {
     /// A task in REVIEW/SHIP with pull request 12 at `h1`, and its monitor.
-    fn in_review(&self) -> (String, String) {
+    pub(super) fn in_review(&self) -> (String, String) {
         let task = self.add("a", "one", None);
         self.planned(&task);
         let monitor = self.report(&task, 12);
@@ -75,7 +75,7 @@ impl World {
         self.change(|b| b.decide(task, new, self.now)).0
     }
 
-    fn decisions(&self, task: &str) -> Vec<StoredDecision> {
+    pub(super) fn decisions(&self, task: &str) -> Vec<StoredDecision> {
         let board = self.queue.board(&[]).unwrap();
         board.decisions(task).cloned().collect()
     }
@@ -521,7 +521,12 @@ impl World {
 
 impl World {
     /// What user `ann` decides about `task`, with its audit entry.
-    fn asks(&self, task: &str, kind: DecisionKind, head: &str) -> Result<String, String> {
+    pub(super) fn asks(
+        &self,
+        task: &str,
+        kind: DecisionKind,
+        head: &str,
+    ) -> Result<String, String> {
         let entry = Mutex::new(String::new());
         let audit = |actor: &str, action: &str, _: &str, detail: &str| {
             *entry.lock().unwrap() = format!("{actor} {action} {detail}");

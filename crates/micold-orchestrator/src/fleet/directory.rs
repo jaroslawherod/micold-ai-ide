@@ -57,8 +57,10 @@ mod for_coordination;
 use super::ask::{Capabilities, DaemonAsk};
 use super::link_start::{root_name, unit_key};
 use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
-use crate::access::project_access::{foreign_repositories, project_of_location};
+use crate::access::project_access::{foreign_repositories, unit_at_location};
+use crate::coordination::auto_fix::FixRuleChange;
 use crate::coordination::coordinator_runtime::{blocking, internal};
+use crate::coordination::task_book::TaskRow;
 use crate::trackers::github_api::Issues;
 use crate::trackers::host::{self as tracker_host, GithubReads, TokenHandover, TokenHolders};
 use crate::trackers::lagging::TrackerSupport;
@@ -422,6 +424,12 @@ pub trait LinkDirectory: Send + Sync {
         let _ = identity;
         async {}.boxed()
     }
+    /// The user changed whether workers fix failed checks without being asked (#3072): those at
+    /// work are handed the new rule.
+    fn fix_rule_changed(&self, change: FixRuleChange) -> BoxFuture<'_, ()> {
+        let _ = change;
+        async {}.boxed()
+    }
     /// The upstream credential `name` changed: `Some(value)` replaced its value, `None` removed it
     /// (#2175 M16, FR-042). Every daemon holding it for work in hand is told.
     fn upstream_changed<'a>(
@@ -586,6 +594,28 @@ pub(crate) enum Hold {
     /// order is sent even with nothing to hand over, so the task stops serving what the project no
     /// longer maps.
     Change,
+}
+
+/// Whose rule about failed checks an order carries (#3072, contracts/daemon-order.md).
+enum Worker {
+    /// The task a start names, if it names one.
+    Task(Option<String>),
+    /// The task of a recorded unit.
+    Unit(String),
+}
+
+impl Worker {
+    /// The value in force; `None` where no task is worked on. **Blocking.**
+    fn fix_rule(
+        &self,
+        coordination: &crate::coordination::service::CoordinationService,
+    ) -> Result<Option<bool>, crate::trackers::tokens::TokenFailure> {
+        match self {
+            Self::Task(Some(task)) => coordination.fix_rule_of_task(task),
+            Self::Task(None) => Ok(None),
+            Self::Unit(unit) => coordination.fix_rule_of_unit(unit),
+        }
+    }
 }
 
 /// What [`InProcess::rehold_locations`] sent: the project paths ordered, and the conversations
@@ -1396,6 +1426,8 @@ pub struct InProcess {
     actor: String,
     /// The project a start is for, whose token and author its orders carry (#2816, research R5).
     working_for: Option<String>,
+    /// The queued task a start is for, whose rule about failed checks its orders carry (#3072).
+    task: Option<String>,
 }
 
 impl InProcess {
@@ -1414,12 +1446,19 @@ impl InProcess {
             units: None,
             actor: "orchestrator".to_owned(),
             working_for: None,
+            task: None,
         }
     }
 
     /// This directory, for a start on project `identity`: no unit says so before it is recorded.
     pub fn working_for(mut self, identity: String) -> Self {
         self.working_for = Some(identity);
+        self
+    }
+
+    /// This directory, for a start of the worker of `task`: no unit says so before it is recorded.
+    pub fn for_task(mut self, task: Option<String>) -> Self {
+        self.task = task;
         self
     }
 
@@ -1887,22 +1926,31 @@ impl InProcess {
         let (identity, asked, dir_name) = (found.identity.clone(), task.clone(), dir.to_owned());
         let actor = self.actor.clone();
         let (on, given) = (daemon.to_owned(), self.working_for.clone());
+        let named = self.task.clone();
         let location = location_id(project, Some(dir));
         let handed = tokio::task::spawn_blocking(move || {
-            let access = match given {
-                Some(access) => access,
-                None => project_of_location(
-                    &services.coordination,
-                    &on,
-                    &identity,
-                    &location,
-                    &dir_name,
-                )
-                .map_err(|e| crate::trackers::tokens::TokenFailure::Store(e.to_string()))?,
+            let unit = match given {
+                Some(_) => None,
+                None => {
+                    unit_at_location(&services.coordination, &on, &identity, &location, &dir_name)
+                        .map_err(|e| crate::trackers::tokens::TokenFailure::Store(e.to_string()))?
+                }
             };
-            services
+            let worker = match (&named, &unit) {
+                (None, Some(unit)) => Worker::Unit(unit.record.id.as_str().to_owned()),
+                _ => Worker::Task(named),
+            };
+            let auto_fix = worker.fix_rule(&services.coordination)?;
+            let access = given
+                .or(unit.map(|unit| unit.record.project))
+                .unwrap_or_else(|| identity.as_str().to_owned());
+            let handed = services
                 .projects
-                .location_order(&actor, &identity, &access, asked, &dir_name)
+                .location_order(&actor, &identity, &access, asked, &dir_name)?;
+            Ok::<_, crate::trackers::tokens::TokenFailure>(handed.map(|mut handed| {
+                handed.order.auto_fix = auto_fix;
+                handed
+            }))
         })
         .await
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
@@ -1914,12 +1962,14 @@ impl InProcess {
         let order = self.with_upstreams(daemon, handed.order).await?;
         let order = self.for_daemon(daemon, order);
         // An order that carries only the project's git author, or its tracker, books a task: the
-        // sessions commit as it (#2248) and follow its tracker (#2341).
+        // sessions commit as it (#2248) and follow its tracker (#2341). So does one with only the
+        // rule of the task's worker (#3072).
         let empty = hold != Hold::Change
             && handed.token.is_none()
             && order.upstreams.is_empty()
             && order.git_identity.is_none()
-            && order.tracker.is_none();
+            && order.tracker.is_none()
+            && order.auto_fix.is_none();
         let upstreamed = order.clone();
         let order = ClientMsg::WorkOrder {
             req: REQ,
@@ -2733,24 +2783,7 @@ impl InProcess {
             }
         }
         for row in held {
-            let found = Placed {
-                identity: &row.identity,
-                path: &row.path,
-            };
-            let sent = async {
-                let (mut conversation, _) = self.welcome(&row.daemon).await?;
-                self.hold_location(
-                    &mut conversation,
-                    &row.daemon,
-                    &row.project,
-                    &found,
-                    &row.dir,
-                    Hold::Change,
-                )
-                .await
-            }
-            .await;
-            if let Err(err) = sent {
+            if let Err(err) = self.rehold_row(&row).await {
                 if upstreams_only && err.reason.as_deref() == Some("upstream_unsupported") {
                     tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new upstreams; it keeps its git token");
                     continue;
@@ -2766,6 +2799,89 @@ impl InProcess {
                     };
                     self.tell_daemon(&row.daemon, &revoke).await;
                 }
+            }
+        }
+    }
+
+    /// Send the order of the running location `row` again.
+    async fn rehold_row(&self, row: &TaskRow) -> Result<(), ApiError> {
+        let found = Placed {
+            identity: &row.identity,
+            path: &row.path,
+        };
+        let (mut conversation, _) = self.welcome(&row.daemon).await?;
+        self.hold_location(
+            &mut conversation,
+            &row.daemon,
+            &row.project,
+            &found,
+            &row.dir,
+            Hold::Change,
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Hand the workers that `change` concerns their rule about failed checks again (#3072,
+    /// FR-026), best effort: a daemon that misses it has it with the next order, and what it holds
+    /// besides stays. Their sessions are not touched.
+    async fn rehold_fix_rule(&self, change: FixRuleChange) {
+        let Some(services) = self.services.clone() else {
+            return;
+        };
+        // An order that was built before the change is with its daemon first, so it does not
+        // replace the one sent here.
+        drop(self.shared.token_changes.write().await);
+        let read = tokio::task::spawn_blocking({
+            let services = Arc::clone(&services);
+            move || services.coordination.units_of_fix_rule(&change)
+        });
+        let concerned = match read.await {
+            Ok(Ok(units)) if units.is_empty() => return,
+            Ok(Ok(units)) => units,
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "the workers of a changed rule were not read");
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the workers of a changed rule were not read");
+                return;
+            }
+        };
+        let Some((units, rows)) = self.units_and_projects().await else {
+            return;
+        };
+        let of_change = |unit: &StoredUnit| concerned.contains(unit.record.id.as_str());
+        let mut repositories = BTreeSet::new();
+        for unit in units.iter().filter(|unit| of_change(unit)) {
+            let project = &unit.record.project;
+            repositories.insert(project.clone());
+            let foreign = foreign_repositories(&rows, project);
+            repositories.extend(foreign.iter().map(|one| one.as_str().to_owned()));
+        }
+        self.hold_workspaces_of(units, &rows, of_change).await;
+        let held: Vec<TaskRow> = repositories
+            .iter()
+            .flat_map(|identity| self.shared.tasks().held_of(identity))
+            .collect();
+        for row in held {
+            let (services, at) = (Arc::clone(&services), row.clone());
+            let there = tokio::task::spawn_blocking(move || {
+                let location = location_id(&at.project, Some(&at.dir));
+                let coordination = &services.coordination;
+                unit_at_location(coordination, &at.daemon, &at.identity, &location, &at.dir)
+            });
+            let sent = match there.await {
+                Ok(Ok(Some(unit))) if of_change(&unit) => {
+                    let sent = past_a_cut_link(HOLD_TRIES, || self.rehold_row(&row)).await;
+                    sent.map_err(|error| error.message)
+                }
+                Ok(Ok(_)) => continue,
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(error) => Err(error.to_string()),
+            };
+            if let Err(error) = sent {
+                tracing::warn!(daemon = %row.daemon, project = %row.project, error, "a running worker was not handed its new rule about failed checks");
             }
         }
     }
@@ -3182,7 +3298,9 @@ impl InProcess {
                     .iter()
                     .map(|(label, _)| label.clone())
                     .collect();
-                let access = self.workspace_access(project, &ask.unit, labels).await?;
+                let access = self
+                    .workspace_access(project, &ask.unit, labels, Worker::Task(self.task.clone()))
+                    .await?;
                 let handed = access.as_ref().map(token_names).unwrap_or_default();
                 self.audit_handed(project, handed).await;
                 access
@@ -3291,6 +3409,7 @@ impl InProcess {
         identity: &str,
         unit: &str,
         labels: Vec<String>,
+        worker: Worker,
     ) -> Result<Option<WorkspaceAccess>, ApiError> {
         let Some(services) = self.services.clone() else {
             return Ok(None);
@@ -3300,7 +3419,11 @@ impl InProcess {
         let internal =
             |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
         tokio::task::spawn_blocking(move || {
-            services.projects.workspace_access(&identity, &labels, task)
+            let mut access = services
+                .projects
+                .workspace_access(&identity, &labels, task)?;
+            access.auto_fix = worker.fix_rule(&services.coordination)?;
+            Ok::<_, crate::trackers::tokens::TokenFailure>(access)
         })
         .await
         .map_err(|e| internal(&e))?
@@ -3345,13 +3468,25 @@ impl InProcess {
         let Some((units, rows)) = self.units_and_projects().await else {
             return;
         };
+        let wanted = |unit: &StoredUnit| {
+            daemon.is_none_or(|d| d == unit.daemon)
+                && project.is_none_or(|p| p == unit.record.project)
+        };
+        self.hold_workspaces_of(units, &rows, wanted).await;
+    }
+
+    /// [`Self::hold_workspaces`] for the units that are `wanted`.
+    async fn hold_workspaces_of(
+        &self,
+        units: Vec<StoredUnit>,
+        rows: &[ProjectRow],
+        wanted: impl Fn(&StoredUnit) -> bool,
+    ) {
         for unit in last_of_each_root(units) {
-            let wanted = daemon.is_none_or(|d| d == unit.daemon)
-                && project.is_none_or(|p| p == unit.record.project);
-            if !wanted || !self.announced(&unit.daemon, CAP_WORKSPACE_ACCESS) {
+            if !wanted(&unit) || !self.announced(&unit.daemon, CAP_WORKSPACE_ACCESS) {
                 continue;
             }
-            let held = past_a_cut_link(HOLD_TRIES, || self.hold_workspace(&unit, &rows)).await;
+            let held = past_a_cut_link(HOLD_TRIES, || self.hold_workspace(&unit, rows)).await;
             let Err(error) = held else { continue };
             if error.reason.as_deref() == Some(GONE) {
                 tracing::debug!(daemon = %unit.daemon, project = %unit.record.project, "a session over several repositories is gone");
@@ -3373,7 +3508,12 @@ impl InProcess {
         let _no_change = self.shared.token_changes.read().await;
         let labels = workspace.sources.iter().map(|(label, _)| label.clone());
         let Some(access) = self
-            .workspace_access(project, &name, labels.collect())
+            .workspace_access(
+                project,
+                &name,
+                labels.collect(),
+                Worker::Unit(unit.record.id.as_str().to_owned()),
+            )
             .await?
         else {
             return Ok(());
@@ -4310,6 +4450,10 @@ impl LinkDirectory for InProcess {
 
     fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
         self.rehold_project(identity, true).boxed()
+    }
+
+    fn fix_rule_changed(&self, change: FixRuleChange) -> BoxFuture<'_, ()> {
+        self.rehold_fix_rule(change).boxed()
     }
 
     fn get_settings<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<Settings, ApiError>> {

@@ -548,6 +548,7 @@ async fn a_user_confirms_and_reverts_in_the_browser() {
     let mut browser = tokio::process::Command::new("npx");
     browser
         .args(["playwright", "test", "-c", "playwright.real.config.ts"])
+        .arg("worker-tuning")
         .current_dir(client)
         .env("MICOLD_REAL_ORCHESTRATOR", stand.api.addr.to_string())
         .env(

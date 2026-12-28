@@ -57,6 +57,14 @@ async fn coordinators(data: &Path) -> Vec<CoordinatorRecord> {
 
 /// The coordinator audit entries, oldest first, as `(actor, action, target, detail)`.
 async fn trail(data: &Path) -> Vec<(String, String, String, String)> {
+    audited(data, |action| action.starts_with("coordinator.")).await
+}
+
+/// The audit entries of the actions that `keep` takes, as [`trail`] gives them.
+pub(crate) async fn audited(
+    data: &Path,
+    keep: fn(&str) -> bool,
+) -> Vec<(String, String, String, String)> {
     let data = data.to_path_buf();
     tokio::task::spawn_blocking(move || {
         let audit = SqlAuditStore::new(
@@ -64,7 +72,7 @@ async fn trail(data: &Path) -> Vec<(String, String, String, String)> {
             TenantId::default(),
         );
         let mut entries = audit.recent(100, None).unwrap();
-        entries.retain(|e| e.action.starts_with("coordinator."));
+        entries.retain(|e| keep(&e.action));
         entries.reverse();
         entries
             .into_iter()
