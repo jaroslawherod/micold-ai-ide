@@ -1,5 +1,5 @@
 //! The evidence of the workers and what a worker's row keeps of its size and failures (#2996,
-//! migration 0040), over the SQL store. One transaction stores what one look at a worker found:
+//! migrations 0040 and 0043), over the SQL store. One transaction stores what one look at a worker found:
 //! the records, the row's columns, the messages to its coordinator and what the worker reported of
 //! the project's settings (migration 0042).
 
@@ -21,7 +21,7 @@ use sqlx::{AnyConnection, Row as _};
 use crate::platform::store::StoreHandle;
 
 const COLUMNS: &str = "id, project, coordinator, unit, task, kind, measured, value_in_force, \
-     exit_code, count, first_at, last_at, last_source";
+     exit_code, count, first_at, last_at, last_source, request_in_force";
 
 /// A message about a failure, stored unless an earlier one that says the same is unread (FR-005).
 #[derive(Debug, Clone)]
@@ -289,12 +289,14 @@ async fn see_in(
 ) -> Result<(), sqlx::Error> {
     let stored = sqlx::query(&format!(
         "SELECT {COLUMNS} FROM worker_evidence \
-         WHERE tenant_id = $1 AND unit = $2 AND kind = $3 AND value_in_force = $4"
+         WHERE tenant_id = $1 AND unit = $2 AND kind = $3 AND value_in_force = $4 \
+         AND request_in_force = $5"
     ))
     .bind(tenant.to_owned())
     .bind(row.unit.clone())
     .bind(sighting.kind.as_str())
     .bind(sighting.value_in_force.clone())
+    .bind(sighting.request_in_force.clone().unwrap_or_default())
     .fetch_optional(&mut *conn)
     .await?
     .as_ref()
@@ -316,7 +318,7 @@ async fn see_in(
     }
     sqlx::query(&format!(
         "INSERT INTO worker_evidence (tenant_id, {COLUMNS}) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)"
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)"
     ))
     .bind(tenant.to_owned())
     .bind(next.id)
@@ -332,6 +334,7 @@ async fn see_in(
     .bind(next.first_at)
     .bind(next.last.at)
     .bind(next.last.source)
+    .bind(next.last.request_in_force.unwrap_or_default())
     .execute(conn)
     .await
     .map(|_| ())
@@ -510,6 +513,9 @@ fn decode(row: &AnyRow) -> Result<EvidenceRecord, sqlx::Error> {
             kind: EvidenceKind::parse(&kind).unwrap_or(EvidenceKind::Unknown),
             measured: row.try_get("measured")?,
             value_in_force: row.try_get("value_in_force")?,
+            // Empty when it was the limit, or in a record from before it was kept.
+            request_in_force: Some(row.try_get("request_in_force")?)
+                .filter(|r: &String| !r.is_empty()),
             exit_code: whole("exit_code")?.and_then(|n| i32::try_from(n).ok()),
             at: row.try_get("last_at")?,
             source: row.try_get("last_source")?,

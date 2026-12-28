@@ -36,7 +36,7 @@ impl Stand {
         let args = json!({ "unit": row.unit });
         let read = self.call(office, "get_worker_diagnostics", args).await;
         let read = read.unwrap();
-        [2, 3].map(|at| {
+        [3, 4].map(|at| {
             let of = &read["settings"][at];
             let text = |field: &str| of[field].as_str().unwrap().to_owned();
             format!("{} {}", text("value"), text("source"))
@@ -145,7 +145,7 @@ async fn a_new_prompt_does_not_change_the_model_past_the_project() {
     let args = json!({ "unit": row.unit });
     let read = stand.call(&office, "get_worker_diagnostics", args).await;
     let read = read.unwrap();
-    assert_eq!(read["settings"][2]["value"], "default", "{read}");
+    assert_eq!(read["settings"][3]["value"], "default", "{read}");
     // What the project has, or has no value for, goes on to the session, whose stand-in `claude`
     // answers no such change.
     for named in [json!({"model": "opus"}), json!({"effort": "low"})] {

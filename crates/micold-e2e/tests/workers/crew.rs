@@ -90,6 +90,17 @@ impl<'a> Crew<'a> {
     pub(crate) fn reopen(&mut self, api: &'a Api) {
         self.api = api;
         (self.daemon, self.tools, self._forward) = office(api, &self.id, None);
+        // A pod that was made again has its binding file before its daemon is linked.
+        api.until(
+            "the coordinator's daemon linked",
+            Duration::from_secs(120),
+            || {
+                let read = self
+                    .tools
+                    .result("list_worker_settings", json!({"project": "repo"}));
+                (read["isError"] != true).then_some(())
+            },
+        );
     }
 
     /// What `get_coordinator_runtime` says of the coordinator; null while nothing answers.

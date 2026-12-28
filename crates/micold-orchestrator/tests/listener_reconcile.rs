@@ -1152,6 +1152,51 @@ async fn a_listener_restart_or_an_edit_outside_the_inputs_rolls_nothing_out() {
     assert_eq!(status_of(&w, &name).template_generation, Some(2));
 }
 
+/// #3110 FR-007: the objects as a release from before the memory request made them, by their hashes,
+/// under a listener of this one: no action, also for a worker that waits for room.
+#[tokio::test]
+async fn a_listener_upgrade_over_unchanged_values_makes_no_action() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("8Gi"));
+    let coordinator = w.store.create(coordinator("d1"));
+    let (worker, _) = w.runs("w1").await;
+    let marks = |name: &str| {
+        let annotations = &pod_template(&w, name)["metadata"]["annotations"];
+        [
+            "template-hash",
+            "worker-settings-hash",
+            "worker-settings-source",
+        ]
+        .map(|mark| {
+            annotations[format!("micold.dev/{mark}")]
+                .as_str()
+                .map(str::to_owned)
+        })
+    };
+    let made = |hash: &str| Some(hash.to_owned());
+    assert_eq!(marks(&coordinator), [made("1f4a9f3c8446a169"), None, None]);
+    assert_eq!(
+        marks(&worker),
+        [
+            made("2dd9bc013ff33adf"),
+            made("2b8361bf308cc463"),
+            made("33da485dc7481f03")
+        ]
+    );
+    let before = w.writes();
+    let upgraded = executor(&w.store, &w.cluster, &w.tokens);
+    for _ in 0..3 {
+        upgraded.reconcile_all().await.unwrap();
+    }
+    assert_eq!(w.writes(), before);
+    let applied = status_of(&w, &worker).applied.unwrap();
+    assert_eq!(
+        serde_json::to_value(applied).unwrap(),
+        json!({"settingsHash": "2b8361bf308cc463", "memory": (8 * GIB).to_string(), "cpu": "100m"}),
+        "the status is as it was"
+    );
+}
+
 #[tokio::test]
 async fn rollout_concurrency_one_rolls_one_instance_at_a_time() {
     let w = world(Retention::Delete);
@@ -1503,6 +1548,42 @@ async fn a_change_of_the_values_waits_for_the_next_pod() {
     assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
     assert_eq!(w.count("patch deployments"), 1);
     assert_eq!(w.count("create persistentvolumeclaims"), 1);
+}
+
+/// #3110 FR-001, FR-003, FR-008: the template's two numbers are in the worker's pod; a project's
+/// request reaches the next one and leaves the running one alone.
+#[tokio::test]
+async fn both_memory_values_reach_the_next_pod() {
+    let w = world(Retention::Delete);
+    let mut t = template(Retention::Delete);
+    t.roles.worker.memory.limits = Some("6Gi".into());
+    w.store.put_template("default", 2, t);
+    let (name, pod) = w.runs("w1").await;
+    let memory = |body: &Value| {
+        let resources = &body["spec"]["containers"][0]["resources"];
+        ["requests", "limits"].map(|what| {
+            let bytes: u64 = resources[what]["memory"].as_str().unwrap().parse().unwrap();
+            bytes >> 20
+        })
+    };
+    assert_eq!(memory(&w.live(&name).await.1), [128, 6144]);
+    let said = |applied: Option<AppliedSettings>| {
+        let applied = applied.unwrap();
+        (applied.memory, applied.memory_request)
+    };
+    let mib = |n: u64| (n << 20).to_string();
+    let applied = status_of(&w, &name).applied;
+    assert_eq!(said(applied), (mib(6144), Some(mib(128))));
+
+    let request = json!({"memoryRequest": {"value": "2Gi"}});
+    w.store.put_settings(VALUES, values(request));
+    w.passes(3).await;
+    assert_eq!(w.live(&name).await.0, pod, "the running one stays");
+    w.kill(&pod).await;
+    w.passes(3).await;
+    assert_eq!(memory(&w.live(&name).await.1), [2048, 6144]);
+    let applied = status_of(&w, &name).applied;
+    assert_eq!(said(applied), (mib(6144), Some(mib(2048))));
 }
 
 /// T055, FR-027, US4.1: a confirmed processor value is what the next pod asks for and may use, and

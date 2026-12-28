@@ -185,6 +185,23 @@ fn the_coordinator_prompt_names_every_setting_it_can_propose() {
     }
 }
 
+/// #3110 FR-019: what each memory value does, and when a coordinator changes which.
+#[test]
+fn a_coordinator_is_told_what_each_memory_value_does() {
+    let prompt = include_str!("../prompts/coordinator.md");
+    let line = |name: &str| {
+        let mut lines = prompt.lines();
+        let found = lines.find(|line| line.trim_start().starts_with(name));
+        found.unwrap_or_else(|| panic!("no line about {name}"))
+    };
+    let limit = line("- `memory`:");
+    assert!(limit.contains("killed"), "{limit}");
+    let request = line("- `memory_request`:");
+    for part in ["reserves", "`memory`", "no room", "evicted"] {
+        assert!(request.contains(part), "`{part}` is missing: {request}");
+    }
+}
+
 /// #2996 FR-036: the coordinator can name the changes of a project's settings, and say who takes one back.
 #[test]
 fn the_coordinator_prompt_tells_of_the_list_of_changes() {

@@ -214,7 +214,7 @@ fn is_told_as_cut_off(
             return false;
         }
         let body: Value = serde_json::from_str(&message.body).unwrap_or_default();
-        body["reason"] == failure.kind.as_str()
+        body["reason"] == failure.kind.reason()
             && (state.acked_at.is_none() || body["at"] == failure.at)
     })
 }
@@ -232,7 +232,7 @@ pub(super) fn health_of(coordination: &CoordinationService, unit: &str) -> Optio
 
 /// Add to the `body` of a message what `failure` it tells.
 pub(super) fn name_failure(body: &mut Value, failure: &WorkerFailure) {
-    body["reason"] = json!(failure.kind.as_str());
+    body["reason"] = json!(failure.kind.reason());
     if let Some(limit) = &failure.limit {
         body["limit"] = json!(limit);
     }
@@ -243,7 +243,7 @@ pub(super) fn name_failure(body: &mut Value, failure: &WorkerFailure) {
 
 /// `worker_failed` for `failure` of `row`'s worker.
 fn tell(coordination: &CoordinationService, row: &WorkerRecord, failure: &WorkerFailure) -> Tell {
-    let same = format!("{FAILED_EVENT}:{}:{}:", row.unit, failure.kind.as_str());
+    let same = format!("{FAILED_EVENT}:{}:{}:", row.unit, failure.kind.reason());
     let mut body = json!({
         "unit": row.unit,
         "task": row.task,

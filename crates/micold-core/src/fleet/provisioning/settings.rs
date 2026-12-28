@@ -44,6 +44,11 @@ pub struct KubernetesSettings {
     pub cpu_milli: u32,
     /// Memory request, bytes.
     pub memory_bytes: u64,
+    /// Memory limit, bytes, where it is another one than the request (#3110). It is only for a pod
+    /// of a template: no client sends it, and its absence keeps the hash of every other pod.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub memory_limit_bytes: Option<u64>,
     /// The credentials the pod may receive.
     #[serde(default)]
     pub allowed_secrets: Vec<AllowedSecret>,
@@ -151,6 +156,7 @@ mod tests {
             storage_class: None,
             cpu_milli: 2000,
             memory_bytes: 4 << 30,
+            memory_limit_bytes: None,
             allowed_secrets: vec![],
             project_repo: None,
         }
@@ -229,6 +235,23 @@ mod tests {
         assert_eq!(json["image"], "registry.example/daemon:1");
         let back: KindSettings = serde_json::from_value(json).unwrap();
         assert_eq!(back, kube());
+    }
+
+    /// #3110 R2.
+    #[test]
+    fn a_memory_limit_is_written_only_when_it_is_there_and_never_read() {
+        let absent = serde_json::to_value(pod()).unwrap();
+        assert!(absent.get("memory_limit_bytes").is_none(), "{absent}");
+        let apart = KubernetesSettings {
+            memory_limit_bytes: Some(6 << 30),
+            ..pod()
+        };
+        let json = serde_json::to_value(&apart).unwrap();
+        assert_eq!(json["memory_limit_bytes"], 6_u64 << 30);
+        let back: KubernetesSettings = serde_json::from_value(json).unwrap();
+        assert_eq!(back, pod());
+        let schema = serde_json::to_string(&schemars::schema_for!(KubernetesSettings)).unwrap();
+        assert!(!schema.contains("memory_limit_bytes"), "{schema}");
     }
 
     #[test]

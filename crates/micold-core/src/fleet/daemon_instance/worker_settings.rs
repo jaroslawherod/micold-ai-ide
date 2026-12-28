@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::spec::{memory_bytes, parse_cpu_milli, DaemonTemplateSpec};
+use super::spec::{apart, memory_bytes, parse_cpu_milli, DaemonTemplateSpec};
 use crate::coordination::coordinator::{NamedPicks, OfProject, SessionPicks, WorkerSession};
 use crate::coordination::worker_settings_view::CLI_DEFAULT;
 use crate::fleet::worker_file::WorkerFile;
@@ -82,9 +82,12 @@ pub struct WorkerSettingsSpec {
     /// The project's id; never changed.
     #[schemars(length(min = 1, max = 2048))]
     pub project: String,
-    /// Memory of a worker's pod.
+    /// Memory limit of a worker's pod.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<SizeSetting>,
+    /// Memory request of a worker's pod; without one it follows the limit (#3110).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_request: Option<SizeSetting>,
     /// Processor of a worker's pod.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu: Option<SizeSetting>,
@@ -153,6 +156,19 @@ pub enum LimitMark {
     CutToLimit,
     /// Above the largest limit and in force, as the user confirmed it.
     AboveLimit,
+    /// A memory request above the memory limit in force, which is in force instead (#3110).
+    CutToMemoryLimit,
+}
+
+/// What decided a size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SizeOf {
+    /// The project's value.
+    Project,
+    /// The template.
+    Template,
+    /// The memory limit in force: a memory request that nobody set apart from it (#3110).
+    MemoryLimit,
 }
 
 /// The size a worker's pod gets, in bytes or millicpus.
@@ -160,33 +176,34 @@ pub enum LimitMark {
 pub struct EffectiveSize {
     /// The size.
     pub size: u64,
-    /// Whether the project's value decided it; else the template's did.
-    pub from_project: bool,
+    /// What decided it.
+    pub of: SizeOf,
     /// How it stands to the limits.
     pub mark: Option<LimitMark>,
     /// Why the project's value was ignored.
     pub ignored: Option<&'static str>,
 }
 
-/// One size out of the project's `value`, the `template`'s size and the limits, all read by `read`.
+/// One size out of the project's `value`, the size that holds `without` it and the limits, all read
+/// by `read`.
 fn effective(
     value: Option<&SizeSetting>,
-    template: u64,
+    without: (u64, SizeOf),
     (min, max): (u64, u64),
     read: impl Fn(&str) -> Option<u64>,
     not_read: &'static str,
 ) -> EffectiveSize {
-    let of_template = |ignored| EffectiveSize {
-        size: template,
-        from_project: false,
+    let without = |ignored| EffectiveSize {
+        size: without.0,
+        of: without.1,
         mark: None,
         ignored,
     };
     let Some(value) = value else {
-        return of_template(None);
+        return without(None);
     };
     let Some(size) = read(&value.value) else {
-        return of_template(Some(not_read));
+        return without(Some(not_read));
     };
     let confirmed_above = value.above_limit.as_deref().and_then(&read);
     let (size, mark) = if size < min {
@@ -200,23 +217,65 @@ fn effective(
     };
     EffectiveSize {
         size,
-        from_project: true,
+        of: SizeOf::Project,
         mark,
         ignored: None,
     }
 }
 
-/// The memory of a worker's pod in bytes. `None` when the template's own is not valid.
+/// The memory limit of a worker's pod in bytes. `None` when the template's own is not valid.
 pub fn effective_memory(
     settings: Option<&WorkerSettingsSpec>,
     template: &DaemonTemplateSpec,
 ) -> Option<EffectiveSize> {
     Some(effective(
         settings.and_then(|s| s.memory.as_ref()),
-        template.roles.worker.memory_bytes()?,
+        (
+            template.roles.worker.memory_limit_bytes()?,
+            SizeOf::Template,
+        ),
         template.limits().memory.range(memory_bytes)?,
         memory_bytes,
         "the memory value is not a quantity like 8Gi",
+    ))
+}
+
+/// The memory request of a worker's pod in bytes (#3110): [`uncut_request`], never more than the limit
+/// in force, and marked when it is cut to it. `None` as for [`effective_memory`].
+pub fn effective_request(
+    settings: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<EffectiveSize> {
+    let limit = effective_memory(settings, template)?.size;
+    let mut request = uncut_request(settings, template)?;
+    if request.size > limit {
+        request.size = limit;
+        request.mark = Some(LimitMark::CutToMemoryLimit);
+    }
+    Some(request)
+}
+
+/// The memory request before the cut to the limit (#3110): the project's own, held to the allowed
+/// range, else the one that the template sets below its limit, else the limit in force. `None` as for
+/// [`effective_memory`].
+pub fn uncut_request(
+    settings: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<EffectiveSize> {
+    let limit = effective_memory(settings, template)?.size;
+    let worker = &template.roles.worker;
+    let of_template = worker.memory_bytes()?;
+    let without = if of_template < worker.memory_limit_bytes()? {
+        (of_template, SizeOf::Template)
+    } else {
+        (limit, SizeOf::MemoryLimit)
+    };
+    Some(effective(
+        settings.and_then(|s| s.memory_request.as_ref()),
+        without,
+        template.limits().memory.range(memory_bytes)?,
+        memory_bytes,
+        "the memory request is not a quantity like 2Gi",
     ))
 }
 
@@ -228,7 +287,7 @@ pub fn effective_cpu(
     let read = |text: &str| parse_cpu_milli(text).map(u64::from);
     Some(effective(
         settings.and_then(|s| s.cpu.as_ref()),
-        template.roles.worker.cpu_milli()?.into(),
+        (template.roles.worker.cpu_milli()?.into(), SizeOf::Template),
         template.limits().cpu.range(read)?,
         read,
         "the cpu value is not a quantity like 500m",
@@ -307,8 +366,10 @@ pub fn choice(
 /// What a worker's pod is made from besides its template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PodValues {
-    /// Memory, in bytes.
+    /// The memory limit, in bytes.
     pub memory_bytes: u64,
+    /// The memory request, in bytes; never above the limit.
+    pub memory_request_bytes: u64,
     /// Processor, in millicpus.
     pub cpu_milli: u32,
     /// The hash of the values in force, after the cut to the limits.
@@ -352,15 +413,21 @@ pub fn pod_values(
     template: &DaemonTemplateSpec,
 ) -> Option<PodValues> {
     let memory_bytes = effective_memory(settings, template)?.size;
+    let memory_request_bytes = effective_request(settings, template)?.size;
     let cpu_milli = u32::try_from(effective_cpu(settings, template)?.size).unwrap_or(u32::MAX);
     let beside_sizes = WorkerSettingsSpec {
         memory: None,
+        memory_request: None,
         cpu: None,
         ..of_a_pod(settings.cloned().unwrap_or_default())
     };
-    let in_force = json!({"memory": memory_bytes, "cpu": cpu_milli, "others": beside_sizes});
+    let mut in_force = json!({"memory": memory_bytes, "cpu": cpu_milli, "others": beside_sizes});
+    if let Some(request) = apart(Some(memory_request_bytes), memory_bytes) {
+        in_force["memoryRequest"] = json!(request);
+    }
     Some(PodValues {
         memory_bytes,
+        memory_request_bytes,
         cpu_milli,
         settings_hash: short_hash(&in_force),
         source_hash: source_hash(settings),
@@ -402,7 +469,7 @@ mod tests {
     fn project(size: u64, mark: Option<LimitMark>) -> EffectiveSize {
         EffectiveSize {
             size,
-            from_project: true,
+            of: SizeOf::Project,
             mark,
             ignored: None,
         }
@@ -413,7 +480,7 @@ mod tests {
         let only_cpu = of("cpu", "2", None);
         for settings in [None, Some(&only_cpu)] {
             let got = effective_memory(settings, &template()).unwrap();
-            assert_eq!((got.size, got.from_project), (6 * GIB, false));
+            assert_eq!((got.size, got.of), (6 * GIB, SizeOf::Template));
             assert_eq!((got.mark, got.ignored), (None, None));
         }
         assert_eq!(effective_cpu(None, &template()).unwrap().size, 4000);
@@ -478,10 +545,10 @@ mod tests {
     #[test]
     fn a_value_that_is_no_quantity_is_ignored_with_that_reason() {
         let got = memory("lots", None);
-        assert_eq!((got.size, got.from_project), (6 * GIB, false));
+        assert_eq!((got.size, got.of), (6 * GIB, SizeOf::Template));
         assert!(got.ignored.unwrap().contains("not a quantity"));
         let cpu = effective_cpu(Some(&of("cpu", "many", None)), &template()).unwrap();
-        assert_eq!((cpu.size, cpu.from_project), (4000, false));
+        assert_eq!((cpu.size, cpu.of), (4000, SizeOf::Template));
         assert!(cpu.ignored.unwrap().contains("not a quantity"));
     }
 
@@ -573,6 +640,213 @@ mod tests {
         let (a, b) = (hashes(a, &template()), hashes(b, &template()));
         assert_eq!(a.0, b.0, "both are cut to the largest");
         assert_ne!(a.1, b.1);
+    }
+
+    /// A template whose workers have `memory` and are allowed `min` to `max`.
+    fn sized(memory: Value, (min, max): (&str, &str)) -> DaemonTemplateSpec {
+        let mut t = template();
+        t.roles.worker.memory = serde_json::from_value(memory).unwrap();
+        t.worker_limits =
+            serde_json::from_value(json!({"memory": {"min": min, "max": max}})).unwrap();
+        t
+    }
+
+    /// #3110, data-model *Values in force*: every way to a request and a limit (FR-003 to FR-005,
+    /// SC-003, SC-004).
+    #[test]
+    fn the_request_in_force_is_the_projects_the_templates_or_the_limit() {
+        use LimitMark::{AboveLimit, CutToLimit, CutToMemoryLimit};
+        use SizeOf::{MemoryLimit, Project, Template};
+        let equal = json!({"requests": "6Gi", "limits": "6Gi"});
+        let one = json!({"requests": "6Gi"});
+        let apart = json!({"requests": "2Gi", "limits": "6Gi"});
+        let wide = ("1Gi", "12Gi");
+        let small = ("3Gi", "4Gi");
+        let size = |value: &str| json!({ "value": value });
+        let above = |value: &str| json!({"value": value, "aboveLimit": "12Gi"});
+        let none = Value::Null;
+        // template, allowed range, limit and request of the project: limit and request in force.
+        for (t, range, limit, request, want_limit, want) in [
+            (&equal, wide, &none, &none, 6, (6, MemoryLimit, None)),
+            (&one, wide, &none, &none, 6, (6, MemoryLimit, None)),
+            (&apart, wide, &none, &none, 6, (2, Template, None)),
+            // The limit alone: the request follows it, or stays the template's while it fits.
+            (
+                &equal,
+                wide,
+                &size("10Gi"),
+                &none,
+                10,
+                (10, MemoryLimit, None),
+            ),
+            (&equal, wide, &size("4Gi"), &none, 4, (4, MemoryLimit, None)),
+            (&apart, wide, &size("10Gi"), &none, 10, (2, Template, None)),
+            (&apart, wide, &size("2Gi"), &none, 2, (2, Template, None)),
+            (
+                &apart,
+                wide,
+                &size("1Gi"),
+                &none,
+                1,
+                (1, Template, Some(CutToMemoryLimit)),
+            ),
+            // The request alone.
+            (&equal, wide, &none, &size("4Gi"), 6, (4, Project, None)),
+            (&equal, wide, &none, &size("6Gi"), 6, (6, Project, None)),
+            (&apart, wide, &none, &size("4Gi"), 6, (4, Project, None)),
+            (
+                &equal,
+                wide,
+                &none,
+                &size("8Gi"),
+                6,
+                (6, Project, Some(CutToMemoryLimit)),
+            ),
+            // Both.
+            (
+                &equal,
+                wide,
+                &size("10Gi"),
+                &size("8Gi"),
+                10,
+                (8, Project, None),
+            ),
+            (
+                &equal,
+                wide,
+                &size("4Gi"),
+                &size("8Gi"),
+                4,
+                (4, Project, Some(CutToMemoryLimit)),
+            ),
+            // The allowed range holds for both.
+            (
+                &equal,
+                wide,
+                &none,
+                &size("512Mi"),
+                6,
+                (1, Project, Some(CutToLimit)),
+            ),
+            (
+                &equal,
+                small,
+                &size("8Gi"),
+                &none,
+                4,
+                (4, MemoryLimit, None),
+            ),
+            (
+                &equal,
+                small,
+                &size("8Gi"),
+                &size("1Gi"),
+                4,
+                (3, Project, Some(CutToLimit)),
+            ),
+            (
+                &equal,
+                small,
+                &none,
+                &size("5Gi"),
+                6,
+                (4, Project, Some(CutToLimit)),
+            ),
+            // Cut to the range and then to the limit: the last cut is told.
+            (
+                &equal,
+                wide,
+                &none,
+                &size("16Gi"),
+                6,
+                (6, Project, Some(CutToMemoryLimit)),
+            ),
+            (
+                &equal,
+                wide,
+                &above("16Gi"),
+                &above("14Gi"),
+                16,
+                (14, Project, Some(AboveLimit)),
+            ),
+        ] {
+            let t = sized(t.clone(), range);
+            let mut spec = json!({"project": "p"});
+            for (field, value) in [("memory", limit), ("memoryRequest", request)] {
+                if !value.is_null() {
+                    spec[field] = value.clone();
+                }
+            }
+            let said = format!("{:?} {range:?} {spec}", t.roles.worker.memory);
+            let spec: WorkerSettingsSpec = serde_json::from_value(spec).unwrap();
+            let limit = effective_memory(Some(&spec), &t).unwrap();
+            let got = effective_request(Some(&spec), &t).unwrap();
+            assert_eq!(limit.size, want_limit * GIB, "the limit of {said}");
+            assert_eq!(
+                (got.size, got.of, got.mark),
+                (want.0 * GIB, want.1, want.2),
+                "{said}"
+            );
+            assert_eq!(got.ignored, None, "{said}");
+            let made = pod_values(Some(&spec), &t).unwrap();
+            assert_eq!(
+                (made.memory_bytes, made.memory_request_bytes),
+                (limit.size, got.size),
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_memory_request_that_is_no_quantity_is_ignored_with_that_reason() {
+        let spec = of("memoryRequest", "some", None);
+        let why = Some("the memory request is not a quantity like 2Gi");
+        let follows = effective_request(Some(&spec), &template()).unwrap();
+        assert_eq!(
+            (follows.size, follows.of, follows.mark, follows.ignored),
+            (6 * GIB, SizeOf::MemoryLimit, None, why)
+        );
+        let apart = sized(json!({"requests": "2Gi", "limits": "6Gi"}), ("1Gi", "12Gi"));
+        let got = effective_request(Some(&spec), &apart).unwrap();
+        assert_eq!(
+            (got.size, got.of, got.ignored),
+            (2 * GIB, SizeOf::Template, why)
+        );
+    }
+
+    /// #3110 FR-006: what was stored before means the limit, and is written as it was.
+    #[test]
+    fn an_object_without_a_memory_request_reads_as_before() {
+        let before = json!({"project": "p", "memory": {"value": "8Gi"}});
+        let spec: WorkerSettingsSpec = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(spec.memory_request, None);
+        assert_eq!(json!(spec), before);
+        let both = json!({"project": "p", "memory": {"value": "8Gi"},
+            "memoryRequest": {"value": "2Gi", "aboveLimit": "1Gi"}});
+        let spec: WorkerSettingsSpec = serde_json::from_value(both.clone()).unwrap();
+        assert_eq!(json!(spec), both);
+    }
+
+    /// #3110 FR-007, FR-008: a request is in the hash of the values in force only when it is
+    /// another number than the limit.
+    #[test]
+    fn a_memory_request_changes_the_hash_only_when_it_is_not_the_limit() {
+        let t = template();
+        let eight = json!({"memory": {"value": "8Gi"}});
+        let with = |request: &str| {
+            let mut values = eight.clone();
+            values["memoryRequest"] = json!({ "value": request });
+            hashes(values, &t)
+        };
+        let follows = hashes(eight.clone(), &t);
+        assert_eq!(with("8Gi").0, follows.0, "the same number");
+        assert_eq!(with("10Gi").0, follows.0, "cut to it");
+        assert_ne!(with("8Gi").1, follows.1, "another text");
+        let (four, two) = (with("4Gi"), with("2Gi"));
+        assert!(four.0 != follows.0 && two.0 != follows.0 && four.0 != two.0);
+        // The template's own request too, so that a pod that waits is made again for it.
+        let apart = sized(json!({"requests": "2Gi", "limits": "6Gi"}), ("1Gi", "12Gi"));
+        assert_ne!(hashes(json!({}), &apart).0, hashes(json!({}), &t).0);
     }
 
     fn named(model: Option<&str>, effort: Option<&str>) -> NamedPicks {

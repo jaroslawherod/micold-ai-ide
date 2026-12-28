@@ -42,7 +42,8 @@ pub enum SettingsError {
 pub trait WorkerSettingsApi: Send + Sync {
     /// The object `name`, if any. One that does not parse is an error, not none.
     fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<SettingsView>, String>>;
-    /// Create `name` with `spec`. It is refused when the cluster does not have the kind.
+    /// Create `name` with `spec`. It is refused when the cluster does not have the kind, or one that
+    /// is older than a memory request in `spec`.
     fn create<'a>(
         &'a self,
         name: &'a str,
@@ -205,10 +206,15 @@ impl KubeWorkerSettings {
         }
     }
 
-    async fn merge(&self, name: &str, body: Value) -> Result<(), SettingsError> {
+    async fn merge(
+        &self,
+        name: &str,
+        params: kube::api::PatchParams,
+        body: Value,
+    ) -> Result<(), SettingsError> {
         let params = kube::api::PatchParams {
             field_manager: Some(FIELD_MANAGER.to_owned()),
-            ..Default::default()
+            ..params
         };
         let patched = self
             .api
@@ -264,16 +270,29 @@ impl WorkerSettingsApi for KubeWorkerSettings {
                 field_manager: Some(FIELD_MANAGER.to_owned()),
                 ..Default::default()
             };
-            let created = self.api.create(&params, &object).await;
-            created
-                .map(|_| ())
-                .map_err(|error| match settings_error(error) {
-                    SettingsError::NotFound => SettingsError::Refused(
-                        "the WorkerSettings kind is not installed, or the namespace is gone"
+            let error_of = |error| match settings_error(error) {
+                SettingsError::NotFound => SettingsError::Refused(
+                    "the WorkerSettings kind is not installed, or the namespace is gone".to_owned(),
+                ),
+                other => other,
+            };
+            if spec.memory_request.is_some() {
+                // A create has no field validation, and an older kind drops the field in silence.
+                let tried = kube::api::PostParams {
+                    dry_run: true,
+                    ..params.clone()
+                };
+                let tried = self.api.create(&tried, &object).await.map_err(error_of)?;
+                if tried.data.pointer("/spec/memoryRequest").is_none() {
+                    return Err(SettingsError::Refused(
+                        "its WorkerSettings kind has no memoryRequest: the administrator has to \
+                         apply the CustomResourceDefinitions of this release"
                             .to_owned(),
-                    ),
-                    other => other,
-                })
+                    ));
+                }
+            }
+            let created = self.api.create(&params, &object).await;
+            created.map(|_| ()).map_err(error_of)
         })
     }
 
@@ -285,7 +304,9 @@ impl WorkerSettingsApi for KubeWorkerSettings {
     ) -> BoxFuture<'a, Result<(), SettingsError>> {
         Box::pin(async move {
             let body = json!({"metadata": {"resourceVersion": version}, "spec": spec});
-            self.merge(name, body).await
+            // Of a kind that is older than a value, the API would drop that and say nothing.
+            let strict = kube::api::PatchParams::default().validation_strict();
+            self.merge(name, strict, body).await
         })
     }
 
@@ -298,7 +319,9 @@ impl WorkerSettingsApi for KubeWorkerSettings {
         Box::pin(async move {
             let annotations = json!({ FENCE: fence });
             let metadata = json!({"resourceVersion": version, "annotations": annotations});
-            self.merge(name, json!({ "metadata": metadata })).await
+            let params = kube::api::PatchParams::default();
+            self.merge(name, params, json!({ "metadata": metadata }))
+                .await
         })
     }
 

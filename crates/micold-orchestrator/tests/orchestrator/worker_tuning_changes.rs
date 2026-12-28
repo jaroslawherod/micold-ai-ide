@@ -4,8 +4,8 @@
 
 use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
 
-use super::worker_tuning_proposals::{memory, question, roomy};
-use super::worker_tuning_write::{limited, listed_changes, object, removal, revert, state};
+use super::worker_tuning_proposals::{memory, question, request, roomy};
+use super::worker_tuning_write::{answer, limited, listed_changes, object, removal, revert, state};
 use super::*;
 use crate::ws_support::Ws;
 
@@ -200,6 +200,10 @@ async fn another_window_hears_that_the_settings_changed() {
     let done = revert(&mut ws, change.as_str().unwrap()).await;
     assert_eq!(done["outcome"], json!({"outcome": "reverted"}), "{done}");
     hears(&mut other, 2).await;
+    // #3110 FR-015: a memory request is news like any other.
+    let less = stand.proposed(&office, request(Some("4Gi"), &[])).await;
+    answer(&mut ws, &less, "confirm").await;
+    hears(&mut other, 3).await;
 
     // A window that comes later has all of it, and hears only of the edit.
     settings(&mut ws, None).await;
@@ -207,11 +211,11 @@ async fn another_window_hears_that_the_settings_changed() {
     let mut late = stand.api.client().await;
     let subscribed = late.ask(json!({"id": 1, "type": "subscribe"})).await;
     let known = subscribed["snapshot"]["worker_settings"][0]["revision"].clone();
-    assert!(known.as_str().unwrap().starts_with("2."), "{subscribed}");
+    assert!(known.as_str().unwrap().starts_with("3."), "{subscribed}");
     let mut edited = stand.values().unwrap();
     edited.memory = serde_json::from_value(json!({"value": "7Gi"})).unwrap();
     stand.listener.settings.put(&object(), edited);
-    assert_ne!(hears(&mut late, 2).await, known, "a pass sees the edit");
+    assert_ne!(hears(&mut late, 3).await, known, "a pass sees the edit");
 }
 
 /// FR-016: what a proposal was made for no longer holds, because of a revert, a new limit, another

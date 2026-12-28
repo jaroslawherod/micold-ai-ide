@@ -913,6 +913,13 @@
           "description": "What was measured last.",
           "type": "string"
         },
+        "request_in_force": {
+          "description": "The memory request that it had, of a kind that names memory; `unknown` when nobody could tell\n(#3110).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "task": {
           "description": "The queue task of the worker, when there was one.",
           "type": [
@@ -6714,6 +6721,11 @@
           "type": "string"
         },
         {
+          "const": "evicted_for_memory",
+          "description": "The cluster evicted it because its node ran low on memory (#3110).",
+          "type": "string"
+        },
+        {
           "const": "no_room",
           "description": "The cluster has no room for it.",
           "type": "string"
@@ -7947,6 +7959,11 @@
           "type": "string"
         },
         {
+          "const": "cut_to_memory_limit",
+          "description": "A memory request above the memory limit, which is used instead.",
+          "type": "string"
+        },
+        {
           "const": "not_in_effect",
           "description": "Not used, because of something that is said beside it.",
           "type": "string"
@@ -8667,6 +8684,55 @@
         "key",
         "name",
         "used_tenths"
+      ],
+      "type": "object"
+    },
+    "PodMemory": {
+      "description": "The two memory values of a worker's pod (#3110).",
+      "properties": {
+        "follows": {
+          "description": "Nobody set a request apart from the limit, so it follows that.",
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "The most that the worker may use, a Kubernetes quantity.",
+          "type": "string"
+        },
+        "request": {
+          "description": "What its node reserves for it, a Kubernetes quantity.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit",
+        "request",
+        "follows"
+      ],
+      "type": "object"
+    },
+    "PodMemoryChange": {
+      "description": "What a proposal changes in the memory of the next pods, by what the cluster has now (#3110).",
+      "properties": {
+        "next": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PodMemory"
+            }
+          ],
+          "description": "What one gets once the proposal is confirmed."
+        },
+        "now": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PodMemory"
+            }
+          ],
+          "description": "What a pod made now gets."
+        }
+      },
+      "required": [
+        "now",
+        "next"
       ],
       "type": "object"
     },
@@ -14027,6 +14093,11 @@
           "type": "string"
         },
         {
+          "const": "memory_limit",
+          "description": "The memory limit in force, which a memory request follows that nobody set apart.",
+          "type": "string"
+        },
+        {
           "const": "cluster",
           "description": "Written, changed or removed in the cluster, past the runtime.",
           "type": "string"
@@ -15777,7 +15848,7 @@
           ]
         },
         "setting": {
-          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,\n`skill:<name>`, `hook:<name>` or `mcp_server:<name>`.",
+          "description": "`memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,\n`env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.",
           "type": "string"
         }
       },
@@ -15972,6 +16043,17 @@
           "description": "Its id, which is its question's request id.",
           "type": "string"
         },
+        "memory": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PodMemoryChange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The memory of the next pods without it and with it: of an open one for `memory` or\n`memory_request`, once the cluster was read."
+        },
         "new_value": {
           "description": "The new value; absent to go back to the default.",
           "type": [
@@ -16013,7 +16095,7 @@
           ]
         },
         "setting": {
-          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,\n`skill:<name>`, `hook:<name>` or `mcp_server:<name>`.",
+          "description": "`memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,\n`env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.",
           "type": "string"
         },
         "state": {
@@ -16087,7 +16169,7 @@
           "description": "How the script that is the value ran last, of the newest worker that has it."
         },
         "setting": {
-          "description": "`memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,\n`skill:<name>`, `hook:<name>` or `mcp_server:<name>`.",
+          "description": "`memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,\n`env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.",
           "type": "string"
         },
         "source": {
