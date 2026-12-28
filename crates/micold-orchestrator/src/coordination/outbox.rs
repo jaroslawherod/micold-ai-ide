@@ -58,13 +58,31 @@ impl Outbox {
             .any(|(_, p)| p.coordinator == coordinator && p.session.is_none())
     }
 
+    /// Whether a pointer for the worker's `session` is parked.
+    pub(crate) fn holds(&self, coordinator: &str, session: &str) -> bool {
+        let parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
+        parked
+            .iter()
+            .any(|(_, p)| p.coordinator == coordinator && p.session.as_deref() == Some(session))
+    }
+
     /// Takes the parked pointers whose reader still has one outstanding, each with its `since`. A
     /// worker's that waited too long is dropped and no longer outstanding, so the reader's next message types
     /// a new one.
     pub fn take_parked(&self, messages: &dyn MessageStore, now: i64) -> Vec<(i64, Pointer)> {
+        self.take_due(messages, now).0
+    }
+
+    /// [`Self::take_parked`], and the pointers it gave up on just now.
+    pub(crate) fn take_due(
+        &self,
+        messages: &dyn MessageStore,
+        now: i64,
+    ) -> (Vec<(i64, Pointer)>, Vec<Pointer>) {
+        let mut given_up = Vec::new();
         let parked =
             std::mem::take(&mut *self.parked.lock().unwrap_or_else(PoisonError::into_inner));
-        parked
+        let kept = parked
             .into_iter()
             .filter(|(since, p)| {
                 // A store that cannot be read keeps the pointer: typing one too many is harmless.
@@ -84,9 +102,11 @@ impl Outbox {
                         tracing::warn!(%error, "a dropped pointer stays outstanding");
                     }
                 }
+                given_up.push(p.clone());
                 false
             })
-            .collect()
+            .collect();
+        (kept, given_up)
     }
 }
 

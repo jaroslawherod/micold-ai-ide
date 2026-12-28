@@ -382,6 +382,12 @@ already had keep the kind they were created with.
   nothing is sent. The transcript marks each change (**Model: Sonnet 5.5**) and each refusal
   (**Model gpt-9 not used: …**). With the client in Polish the chip reads **Model: ...** and the
   default is **Domyślny**.
+- **`/model` and `/effort`**: typed in the message box and sent (Enter or **Send**), they are handled
+  by Micold and never reach the agent. Alone, `/model` or `/effort` opens that chip's choices.
+  `/model opus` or `/effort high` picks without opening anything: `/model` takes any name that
+  **Other model…** takes, and `default`; `/effort` takes `default`, `low`, `medium`, `high`, `xhigh`
+  or `max`. A name or level that is not valid shows why and stays in the box. The command list does
+  not offer these two.
 - **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
   **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new
   structured session starts in Auto**, so it can run unattended without Bypass: Claude's own

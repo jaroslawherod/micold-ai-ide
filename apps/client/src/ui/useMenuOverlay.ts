@@ -7,6 +7,11 @@ import { depth, push, type OverlayEntry } from "../platform/dialogStack";
 
 type Focusable = { focus?: () => void; querySelector?: (selector: string) => Focusable | null };
 
+/** Opens a menu from elsewhere, as a press on its anchor does (#2333); `item` is a choice item of an OverflowMenu. */
+export interface MenuHandle {
+  open(item?: string): void;
+}
+
 export interface MenuOverlay<N> {
   open: boolean;
   setOpen(open: boolean): void;
