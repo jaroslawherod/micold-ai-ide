@@ -612,6 +612,15 @@ async fn kube_worker_settings_are_read_made_patched_at_a_version_and_deleted() {
     );
     assert!(seen[1].1.contains("fieldManager=micold-orchestrator"));
     let made: Value = serde_json::from_str(&seen[1].2).unwrap();
+    assert!(
+        !seen[1].1.contains("dryRun"),
+        "it holds what every release has"
+    );
+    assert!(
+        seen[2].1.contains("fieldValidation=Strict"),
+        "a cluster that does not know a field says so: {}",
+        seen[2].1
+    );
     assert_eq!(made["kind"], "WorkerSettings");
     assert_eq!(
         made["spec"],
@@ -628,6 +637,37 @@ async fn kube_worker_settings_are_read_made_patched_at_a_version_and_deleted() {
         json!({"metadata": {"resourceVersion": "8", "annotations": {"micold.dev/fence": "c1"}}})
     );
     assert_eq!(seen[4].0, "DELETE");
+}
+
+/// #3110, research R8: a cluster whose resource is older drops the memory request without a word, so
+/// the first write is tried before.
+#[tokio::test]
+async fn a_memory_request_that_the_cluster_would_drop_is_refused() {
+    let spec = json!({"project": "p", "memoryRequest": {"value": "4Gi"}});
+    let of = serde_json::from_value(spec.clone()).unwrap();
+    for knows in [true, false] {
+        let kept = if knows {
+            spec.clone()
+        } else {
+            json!({"project": "p"})
+        };
+        let one = object("WorkerSettings", "project-1", json!({ "spec": kept }));
+        let api = FakeApi::new(move |_, _, _| (200, one.clone()));
+        let settings = KubeWorkerSettings::new(api.client.clone(), "sessions");
+        let made = settings.create("project-1", &of).await;
+        let seen = api.seen();
+        assert!(seen[0].1.contains("dryRun=All"), "{seen:?}");
+        if knows {
+            assert_eq!((made, seen.len()), (Ok(()), 2));
+            assert!(!seen[1].1.contains("dryRun"), "{seen:?}");
+        } else {
+            assert_eq!(seen.len(), 1, "nothing is written");
+            assert!(
+                matches!(&made, Err(SettingsError::Refused(why)) if why.contains("memoryRequest")),
+                "{made:?}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

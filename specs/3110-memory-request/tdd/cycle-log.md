@@ -33,3 +33,40 @@ One red run for all of them: the new fields and functions were there as stubs th
 - changed on purpose: `a_template_refuses_out_of_bound_values_and_duplicates` expected the old refusal of a memory limit above the request
 - green: `--lib`: `ok. 2175 passed`; `--test main -- daemon_instance_crd worker_resize`: `ok. 34 passed`; `--test listener_reconcile`: `ok. 54 passed`;
   `--test orchestrator -- worker_`: `ok. 264 passed`
+
+## M1, part B
+
+### Cycle 3: the rules, the evidence and the wait, pure (T013, T014, part of T015 to T021)
+
+The new fields and `memory_change` were there as stubs that behaved as before.
+
+- red: `cargo test -p micold-core --no-fail-fast --lib --test main -- coordination:: worker_resize`: `FAILED. 354 passed; 14 failed` and
+  `FAILED. 21 passed; 1 failed`: the twelve new tests of a memory request in `proposal.rs` (`left: "busy" right: "out_of_range"` and the like),
+  `what_the_daemon_measures_is_kept_with_the_request_of_its_pod` (`left: None right: Some("unknown")`),
+  `an_end_names_the_request_and_what_it_was_evicted_for`, `a_wait_for_room_names_what_found_none`
+- not seen red: `a_memory_request_says_what_it_follows` (`worker_settings_view.rs`), first run with the code
+- green: `ok. 460 passed`, `ok. 35 passed`
+
+### Cycle 4: stores, writes, diagnostics (T015 to T021, T023)
+
+- red: `cargo test -p micold-orchestrator --no-fail-fast --test orchestrator -- worker_ store_migrations kube_`, SQLite and PostgreSQL 16:
+  `FAILED. 298 passed; 13 failed`. Twelve are of the behavior: `a_record_is_kept_for_each_memory_request` (`[(None, 4)]`),
+  `a_proposal_keeps_what_its_old_request_comes_from`, `a_wait_for_room_names_the_request_or_the_limit_that_a_quota_counts`,
+  `an_eviction_for_want_of_memory_is_evidence_with_the_request` (`evicted_for_memory`, not `evicted`), `a_memory_request_is_proposed_beside_the_limit`,
+  `a_memory_request_is_changed_and_reverted_apart_from_the_limit`, `another_window_hears_that_the_settings_changed`,
+  `a_worker_shows_its_memory_request_beside_its_limit` and four existing ones that now expect the new rows and fields. The thirteenth,
+  `the_worker_of_a_deleted_worktree_is_not_revived_by_its_session` (`daemon_unreachable`), is not of this change and passed in the next runs
+- no red, they hold what stays: `what_was_stored_before_the_request_keeps_its_meaning`, `a_record_from_before_reads_as_it_was`,
+  `a_changed_request_starts_no_worker_again`; the migration and its fixture came with the tests
+- not seen red: the strict patch and the dry run (`kube_adapters.rs`): that suite is in the target `main`, which the red run did not name
+
+### Cycle 5: the words for the coordinator (T022)
+
+- red: `the_worker_tools_say_what_each_memory_value_does` (`memory_request is missing`), `a_coordinator_is_told_what_each_memory_value_does`
+  (`no line about - memory`)
+- green: `--lib`: `ok. 2190 passed`; `--test main`: `1825 passed; 2 failed`, the two of an unreadable settings file, as root (see part A)
+
+### Cycle 6: both values end to end (T024)
+
+- not seen red: `a_request_and_a_larger_limit_are_confirmed_and_the_limit_is_taken_back`, first run with the code
+- changed on purpose: tests that found `model` and later settings by their position count one more row

@@ -1741,6 +1741,22 @@ fn the_worker_tuning_reads_take_one_name() {
     }
 }
 
+/// #3110 FR-019: what each memory value does, where a coordinator proposes and reads them.
+#[test]
+fn the_worker_tools_say_what_each_memory_value_does() {
+    let tools = tools_list();
+    let says = |name: &str| {
+        let found = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        found["description"].as_str().unwrap().to_owned()
+    };
+    let propose = says("propose_worker_setting");
+    for part in ["memory_request", "killed", "reserves", "memory limit"] {
+        assert!(propose.contains(part), "`{part}` is missing: {propose}");
+    }
+    let read = says("list_worker_settings");
+    assert!(read.contains("request_in_force"), "{read}");
+}
+
 /// #2996 T039: what a coordinator proposes and takes back; no tool confirms, declines or reverts.
 #[test]
 fn the_worker_proposal_tools_take_their_arguments() {
@@ -1756,6 +1772,7 @@ fn the_worker_proposal_tools_take_their_arguments() {
     for args in [
         with(json!({"value": "8Gi"})),
         with(json!({"remove": true})),
+        with(json!({"setting": "memory_request", "value": "4Gi"})),
         with(json!({"value": "8Gi", "evidence": ["e1"], "user_asked": true})),
     ] {
         assert!(

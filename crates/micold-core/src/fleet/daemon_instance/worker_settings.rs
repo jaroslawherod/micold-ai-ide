@@ -240,10 +240,25 @@ pub fn effective_memory(
     ))
 }
 
-/// The memory request of a worker's pod in bytes (#3110): the project's own, else the one that the
-/// template sets below its limit, else the limit in force; never more than that one, and marked
-/// when it is cut to it. `None` as for [`effective_memory`].
+/// The memory request of a worker's pod in bytes (#3110): [`uncut_request`], never more than the limit
+/// in force, and marked when it is cut to it. `None` as for [`effective_memory`].
 pub fn effective_request(
+    settings: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<EffectiveSize> {
+    let limit = effective_memory(settings, template)?.size;
+    let mut request = uncut_request(settings, template)?;
+    if request.size > limit {
+        request.size = limit;
+        request.mark = Some(LimitMark::CutToMemoryLimit);
+    }
+    Some(request)
+}
+
+/// The memory request before the cut to the limit (#3110): the project's own, held to the allowed
+/// range, else the one that the template sets below its limit, else the limit in force. `None` as for
+/// [`effective_memory`].
+pub fn uncut_request(
     settings: Option<&WorkerSettingsSpec>,
     template: &DaemonTemplateSpec,
 ) -> Option<EffectiveSize> {
@@ -255,18 +270,13 @@ pub fn effective_request(
     } else {
         (limit, SizeOf::MemoryLimit)
     };
-    let mut request = effective(
+    Some(effective(
         settings.and_then(|s| s.memory_request.as_ref()),
         without,
         template.limits().memory.range(memory_bytes)?,
         memory_bytes,
         "the memory request is not a quantity like 2Gi",
-    );
-    if request.size > limit {
-        request.size = limit;
-        request.mark = Some(LimitMark::CutToMemoryLimit);
-    }
-    Some(request)
+    ))
 }
 
 /// The processor of a worker's pod in millicpus. `None` when the template's own is not valid.

@@ -217,6 +217,32 @@ async fn a_good_end_is_no_failure_and_an_error_and_an_eviction_are() {
     }
 }
 
+/// #3110 FR-018: an eviction for want of memory is evidence of its own with the request of its pod; its
+/// coordinator reads the same reason, and what it was for.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_eviction_for_want_of_memory_is_evidence_with_the_request() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    let mut status = ended(Phase::Ready, EndReason::Evicted, 137, stand.now());
+    let end = status.last_termination.as_mut().unwrap();
+    (end.for_memory, end.memory_request) = (true, Some("2147483648".into()));
+    stand.listener_says(&row, status);
+    until("it is told", async || {
+        stand.failed_told(&office).await.len() == 1
+    })
+    .await;
+    let body = stand.told_since(&office).await.remove(0).1;
+    assert_eq!(body["reason"], "evicted", "{body}");
+    let cause = body["cause"].as_str().unwrap();
+    assert!(cause.contains("for want of memory"), "{body}");
+    let of = &stand.evidence().await[0].last;
+    assert_eq!(of.kind, EvidenceKind::EvictedForMemory);
+    assert_eq!(of.value_in_force, "4Gi");
+    assert_eq!(of.request_in_force.as_deref(), Some("2Gi"));
+    let last = stand.diagnostics(&office, &row.unit).await["last_failure"].clone();
+    assert_eq!(last["reason"], "evicted", "{last}");
+}
+
 /// A pod that is killed and does not come back: its end is told at once, and `worker_unreachable`,
 /// which follows after the relink bound, carries the reason. The last measured values stay.
 #[tokio::test(flavor = "multi_thread")]

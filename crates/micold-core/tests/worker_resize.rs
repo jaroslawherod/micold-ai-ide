@@ -443,6 +443,7 @@ fn no_room(now: i64) -> Seen {
         (s.bound, s.no_room, s.wanted) = (false, true, Some(LARGE));
         s.confirmed = Confirmed {
             memory: true,
+            request: false,
             cpu: true,
         };
     })
@@ -461,7 +462,11 @@ fn only_the_values_of_the_project_make_a_worker_wait_for_room() {
         (true, false, Change::WaitingForRoom),
     ] {
         let seen = with(no_room(T0 + 180), |s| {
-            s.confirmed = Confirmed { memory, cpu };
+            s.confirmed = Confirmed {
+                memory,
+                cpu,
+                request: false,
+            };
         });
         assert_eq!(run(&down, &seen).change, Some(want), "{memory} {cpu}");
     }
@@ -806,4 +811,52 @@ fn a_restart_goes_by_the_limit_alone() {
         };
         assert_eq!(answer(held, seen.sizes.as_ref()), want, "{in_force:?}");
     }
+}
+
+/// #3110 FR-009: a worker waits for the room of its request; for that of its limit only under a quota
+/// that counts limits.
+#[test]
+fn a_wait_for_room_names_what_found_none() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    let small = with_request(8192, 2048, 2000);
+    let seen = |wanted: Size, counts_limit, confirmed: (bool, bool)| {
+        with(no_room(T0 + 180), |s| {
+            (s.applied, s.wanted, s.counts_limit) = (Some(small), Some(wanted), counts_limit);
+            s.confirmed = Confirmed {
+                memory: confirmed.0,
+                request: confirmed.1,
+                cpu: false,
+            };
+        })
+    };
+    let waits = |wanted, counts, confirmed| {
+        let came = run(&down, &seen(wanted, counts, confirmed));
+        (came.change == Some(Change::WaitingForRoom))
+            .then(|| came.record.resize_memory.clone().unwrap())
+    };
+    let larger_request = with_request(8192, 4096, 2000);
+    let four = Some("4Gi".to_owned());
+    assert_eq!(waits(larger_request, false, (false, true)), four);
+    assert_eq!(waits(larger_request, false, (true, true)), four);
+    // The template's request grew, whatever limit the project has.
+    assert_eq!(waits(larger_request, false, (true, false)), None);
+    let larger_limit = with_request(10_240, 2048, 2000);
+    assert_eq!(waits(larger_limit, false, (true, true)), None);
+    let ten = Some("10Gi".to_owned());
+    assert_eq!(waits(larger_limit, true, (true, false)), ten);
+    assert_eq!(waits(larger_limit, true, (false, true)), None);
+    // A request that follows a confirmed limit.
+    let follows = with_request(10_240, 10_240, 2000);
+    assert_eq!(waits(follows, false, (true, false)), ten);
+
+    // Once a smaller request is in force, it waits for nothing; what is under way is its limit.
+    let waiting = run(&down, &seen(larger_request, false, (false, true))).record;
+    let ended = run(&waiting, &seen(small, false, (false, false))).record;
+    assert_eq!(
+        (ended.resize, ended.resize_memory.as_deref()),
+        (Resize::Starting, Some("8Gi"))
+    );
 }

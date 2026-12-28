@@ -8,7 +8,7 @@ use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
 use micold_orchestrator::fleet::provisioning::fake_instances::Fault;
 use micold_orchestrator::fleet::provisioning::worker_settings::SettingsError;
 
-use super::worker_tuning_proposals::{memory, question, roomy};
+use super::worker_tuning_proposals::{memory, question, request, roomy};
 use super::*;
 use crate::ws_support::Ws;
 
@@ -44,6 +44,11 @@ impl Stand {
     /// Its memory there.
     pub(super) fn memory(&self) -> Option<String> {
         Some(self.values()?.memory?.value)
+    }
+
+    /// Its memory request there.
+    fn request(&self) -> Option<String> {
+        Some(self.values()?.memory_request?.value)
     }
 
     /// The stored changes: the setting, the values before and after, and the user.
@@ -91,6 +96,13 @@ impl Stand {
 
 pub(super) fn removal() -> Value {
     json!({"project": A, "setting": "memory", "remove": true, "reason": "it is enough"})
+}
+
+/// [`removal`] by the evidence `id`, whose worker had 5Gi.
+fn removal_by(id: &str) -> Value {
+    let mut args = removal();
+    args["evidence"] = json!([id]);
+    args
 }
 
 /// US2.2, US3.4, FR-007, FR-015, FR-033: the value is in the cluster, listed once, told once; what
@@ -757,7 +769,7 @@ async fn a_change_in_force_is_reverted_to_the_value_before_it() {
     let read = stand.call(&office, "list_worker_settings", json!({"project": A}));
     let read = read.await.unwrap();
     assert_eq!(
-        read["settings"][2],
+        read["settings"][3],
         json!({"setting": "model", "value": "default", "source": "default"}),
         "no change in the cluster"
     );
@@ -771,6 +783,134 @@ async fn a_change_in_force_is_reverted_to_the_value_before_it() {
 
     assert_eq!(format!("{:?}", stand.listener.instances.all()), pods);
     assert_eq!(stand.told_and_audited(&office).await, (4, 4), "no answers");
+}
+
+/// #3110 FR-006, FR-014, FR-016: the request is written, listed, audited and reverted by itself; a
+/// limit that is put back below it cuts it, and is not refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_memory_request_is_changed_and_reverted_apart_from_the_limit() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    stand.ran_out("e1", stand.now() - 10).await;
+    stand
+        .confirmed(&office, &mut ws, request(Some("4Gi"), &[]))
+        .await;
+    let set = newest(&mut ws).await;
+    assert_eq!(
+        (stand.memory(), stand.request()),
+        (None, Some("4Gi".into()))
+    );
+    let changes = listed_changes(&mut ws).await;
+    assert_eq!(changes[0]["setting"], "memory_request");
+    assert_eq!(
+        changes[0].get("old_value"),
+        None,
+        "none of its own: {changes:?}"
+    );
+    let audit = stand.audited_settings().await;
+    assert!(audit[1].1.contains("setting=memory_request"), "{audit:?}");
+    let views = async || {
+        let read = stand.call(&office, "list_worker_settings", json!({"project": A}));
+        let read = read.await.unwrap()["settings"].clone();
+        assert_eq!(read[0]["setting"], "memory");
+        assert_eq!(read[1]["setting"], "memory_request");
+        [read[0].clone(), read[1].clone()]
+    };
+    let limits = json!({"min": "1Gi", "max": "12Gi"});
+    assert_eq!(
+        views().await[1],
+        json!({"setting": "memory_request", "value": "4Gi", "source": "project", "allowed": limits})
+    );
+
+    // To none: it follows the limit again. And back.
+    assert_eq!(revert(&mut ws, &set).await["outcome"], outcome("reverted"));
+    assert_eq!(stand.request(), None);
+    assert_eq!(
+        views().await[1],
+        json!({"setting": "memory_request", "value": "6Gi", "source": "memory_limit",
+            "allowed": limits})
+    );
+    let back = newest(&mut ws).await;
+    assert_eq!(revert(&mut ws, &back).await["outcome"], outcome("reverted"));
+    assert_eq!(stand.request().as_deref(), Some("4Gi"));
+
+    // A larger limit, then a request above the limit of before.
+    stand
+        .confirmed(&office, &mut ws, memory("10Gi", &["e1"]))
+        .await;
+    assert_eq!(stand.request().as_deref(), Some("4Gi"), "it stays");
+    let limit = newest(&mut ws).await;
+    stand
+        .run(format!(
+            "INSERT INTO worker_evidence (tenant_id, id, project, coordinator, unit, kind, \
+             measured, value_in_force, request_in_force, first_at, last_at, last_source) VALUES \
+             ('default', 'e2', '{A}', 'gone', 'u', 'evicted_for_memory', 'evicted', '10Gi', '4Gi', \
+             {0}, {0}, 's')",
+            stand.now()
+        ))
+        .await;
+    stand
+        .confirmed(&office, &mut ws, request(Some("8Gi"), &["e2"]))
+        .await;
+    assert_eq!(
+        revert(&mut ws, &limit).await["outcome"],
+        outcome("reverted")
+    );
+    assert_eq!(
+        (stand.memory(), stand.request()),
+        (None, Some("8Gi".into()))
+    );
+    let [limit, cut] = views().await;
+    assert_eq!(
+        (&limit["value"], &limit["source"]),
+        (&json!("6Gi"), &json!("template"))
+    );
+    assert_eq!(
+        (&cut["value"], &cut["mark"], &cut["source"]),
+        (
+            &json!("6Gi"),
+            &json!("cut_to_memory_limit"),
+            &json!("project")
+        ),
+        "{cut}"
+    );
+}
+
+/// #3110 FR-006, FR-016: what an earlier release stored under `memory` is the limit, and an open
+/// proposal for it is still confirmed.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_stored_before_the_request_keeps_its_meaning() {
+    let (stand, office) = Stand::proposing().await;
+    let mut ws = stand.api.client().await;
+    stand
+        .confirmed(
+            &office,
+            &mut ws,
+            json!({"project": A, "setting": "memory",
+            "value": "5Gi", "reason": "less"}),
+        )
+        .await;
+    stand.ran_out("e1", stand.now() - 10).await;
+    stand
+        .sql("UPDATE worker_evidence SET value_in_force = '5Gi'")
+        .await;
+    let id = stand.proposed(&office, removal_by("e1")).await;
+    // As it was written then.
+    let evidence = json!([{"id": "e1", "kind": "out_of_memory", "measured": "1 killed",
+        "value_in_force": "5Gi", "count": 1, "first_at": 1, "last_at": 1}]);
+    stand
+        .run(format!(
+            "UPDATE worker_proposals SET evidence = '{evidence}' WHERE id = '{id}'"
+        ))
+        .await;
+    let changes = listed_changes(&mut ws).await;
+    assert_eq!(
+        (&changes[0]["setting"], &changes[0]["in_force"]),
+        (&json!("memory"), &json!(true))
+    );
+    let done = answer(&mut ws, &id, "confirm").await;
+    assert_eq!(done["outcome"], json!({"outcome": "confirmed"}), "{done}");
+    assert_eq!((stand.memory(), stand.request()), (None, None));
 }
 
 /// FR-019, FR-032: a value that is put back is held to the limits of now, like any other.

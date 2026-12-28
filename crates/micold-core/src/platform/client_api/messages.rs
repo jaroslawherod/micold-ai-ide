@@ -5,7 +5,7 @@
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
 use crate::platform::client_api::worker_tuning::{
-    Cited, Mark, ProposalState, ScriptRun, SettingView, SizeRange, Source,
+    Cited, Mark, PodMemoryChange, ProposalState, ScriptRun, SettingView, SizeRange, Source,
 };
 use crate::platform::mcp::binding::BindingNotice;
 use crate::workspaces::unsaved::UnsavedWork;
@@ -3304,8 +3304,8 @@ pub struct WorkerProposal {
     pub id: String,
     /// The project's registry identity.
     pub project: String,
-    /// `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
-    /// `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
+    /// `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,
+    /// `env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
     pub setting: String,
     /// The value in force when it was made; absent for the default of the CLI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3331,6 +3331,10 @@ pub struct WorkerProposal {
     /// The proposal whose place it took removed the value: `default` is then no value of its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replaces_removal: bool,
+    /// The memory of the next pods without it and with it: of an open one for `memory` or
+    /// `memory_request`, once the cluster was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<PodMemoryChange>,
     /// Whom it reaches; nobody once it is not open.
     pub affects: ProposalAffects,
     /// The coordinator that made it.
@@ -3347,8 +3351,8 @@ pub struct WorkerProposal {
 /// One setting of a project's workers as the client shows it (#2996 FR-031).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerSettingRow {
-    /// `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
-    /// `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
+    /// `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,
+    /// `env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
     pub setting: String,
     /// The value that the next worker gets. `default`: the CLI's own; `none`: no script or no
     /// variable that a worker can get; `unknown`: the cluster cannot
@@ -3391,8 +3395,8 @@ impl From<SettingView> for WorkerSettingRow {
 pub struct WorkerChangeRow {
     /// Its id.
     pub id: String,
-    /// `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
-    /// `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
+    /// `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,
+    /// `env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
     pub setting: String,
     /// The project's value before it; absent when it had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

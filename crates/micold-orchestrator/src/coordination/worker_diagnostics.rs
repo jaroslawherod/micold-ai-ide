@@ -13,12 +13,13 @@ use micold_core::coordination::worker_resize::{
 use micold_core::coordination::worker_settings_view::{
     in_session, name, size, texts, untold, Project, Setting, SettingView, Source, UNKNOWN,
 };
+use micold_core::coordination::worker_tuning::proposal::Cited;
 use micold_core::coordination::worker_tuning::{
     cpu_of, cpu_value, memory_of, memory_value, EvidenceKind, EvidenceRecord, Health, WorkerFailure,
 };
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::worker_settings::{
-    effective_cpu, effective_memory, source_hash,
+    effective_cpu, effective_memory, effective_request, source_hash,
 };
 use micold_core::fleet::daemon_instance::{
     DaemonInstanceStatus, DaemonTemplateSpec, WorkerSettingsSpec,
@@ -150,15 +151,21 @@ impl Cluster {
         self.values.as_ref()?.as_ref().map(|view| &view.spec)
     }
 
-    /// The setting `which`, a size, for a pod that has `running`; `not_read` stands for a value
-    /// that nobody told.
+    /// The setting `which`, a size, for a pod of the size `pod`; `not_read` stands for a value that
+    /// nobody told.
     fn size(
         &self,
         which: &Setting,
-        running: Option<&str>,
+        pod: &Running,
         changes: &LastChanges,
         not_read: &str,
     ) -> SettingView {
+        let running = match which {
+            Setting::Memory => &pod.memory,
+            Setting::MemoryRequest => &pod.request,
+            _ => &pod.cpu,
+        };
+        let running = running.as_deref();
         let (Some(template), Some(_)) = (&self.template, &self.values) else {
             return untold(which, running.unwrap_or(not_read));
         };
@@ -167,6 +174,11 @@ impl Cluster {
         let (now, of_template, allowed) = match which {
             Setting::Memory => (
                 effective_memory(self.spec(), template),
+                worker.memory_limit_bytes(),
+                limits.memory,
+            ),
+            Setting::MemoryRequest => (
+                effective_request(self.spec(), template),
                 worker.memory_bytes(),
                 limits.memory,
             ),
@@ -180,7 +192,8 @@ impl Cluster {
             return untold(which, running.unwrap_or(not_read));
         };
         let project = self.project(changes, which);
-        size(which, running, &now, of_template, project, allowed)
+        let follows = *which == Setting::MemoryRequest && pod.request == pod.memory;
+        size(which, running, &now, of_template, project, allowed, follows)
     }
 
     /// The texts and the variables that the worker of `row` was made with, as far as its `report`
@@ -360,10 +373,11 @@ async fn diagnostics(
         if let Some((facts, at)) = &facts {
             health = health.with_report(facts, *at);
         }
-        let (memory, cpu) = running(row, status.as_ref(), &health);
+        let pod = running(row, status.as_ref(), &health);
         let settings = [
-            cluster.size(&Setting::Memory, memory.as_deref(), &known.changes, word),
-            cluster.size(&Setting::Cpu, cpu.as_deref(), &known.changes, word),
+            cluster.size(&Setting::Memory, &pod, &known.changes, word),
+            cluster.size(&Setting::MemoryRequest, &pod, &known.changes, word),
+            cluster.size(&Setting::Cpu, &pod, &known.changes, word),
             in_session(&Setting::Model, &model, of_project.0),
             in_session(&Setting::Effort, &effort, of_project.1),
         ];
@@ -383,6 +397,7 @@ async fn diagnostics(
                 "peak": mib(health.memory_peak_mib),
                 "peak_at": or(health.memory_peak_at, word),
                 "limit": mib(last.memory_limit_mib),
+                "request": or(pod.request, word),
                 "at": or(last.at, word),
             },
             "cpu": {
@@ -431,25 +446,47 @@ async fn diagnostics(
     .await
 }
 
-/// The memory and the processor that the pod of `row`'s worker has. A pod that is not up yet gets
-/// what the cluster has now, so it has none to tell apart from that.
+/// What the pod of a worker has, each as evidence names it: [`UNKNOWN`] when nobody can tell it, `None`
+/// for a pod that is not up yet.
+#[derive(Debug, Default, PartialEq)]
+struct Running {
+    /// The memory limit.
+    memory: Option<String>,
+    /// The memory request.
+    request: Option<String>,
+    cpu: Option<String>,
+}
+
+/// The size that the pod of `row`'s worker has. A pod that is not up yet gets what the cluster has
+/// now, so it has none to tell apart from that.
 fn running(
     row: Option<&WorkerRecord>,
     status: Option<&DaemonInstanceStatus>,
     health: &Health,
-) -> (Option<String>, Option<String>) {
+) -> Running {
     let unknown = || Some(UNKNOWN.to_owned());
     if let Some(applied) = status.and_then(|status| status.applied.as_ref()) {
-        let (memory, cpu) = (memory_of(&applied.memory), cpu_of(&applied.cpu));
-        return (memory.or_else(unknown), cpu.or_else(unknown));
+        let request = applied.memory_request.as_ref().unwrap_or(&applied.memory);
+        return Running {
+            memory: memory_of(&applied.memory).or_else(unknown),
+            request: memory_of(request).or_else(unknown),
+            cpu: cpu_of(&applied.cpu).or_else(unknown),
+        };
     }
     if row.is_none_or(|row| row.state == WorkerState::Starting) {
-        return (None, None);
+        return Running::default();
     }
     let measured = &health.measurements;
-    let memory = measured.memory_limit_mib.map(memory_value);
+    let limit = measured.memory_limit_mib;
     let cpu = measured.measured.cpu_limit_milli.map(cpu_value);
-    (memory.or_else(unknown), cpu.or_else(unknown))
+    Running {
+        memory: limit.map(memory_value).or_else(unknown),
+        request: measured
+            .request_beside(limit)
+            .map(memory_value)
+            .or_else(unknown),
+        cpu: cpu.or_else(unknown),
+    }
 }
 
 /// The last failure of `row`'s worker: that of its `health`, unless a later one is without a known
@@ -473,7 +510,7 @@ fn last_failure(row: &WorkerRecord, health: &Health) -> Option<Value> {
     }
     let failure = known?;
     let mut said = json!({
-        "reason": failure.kind.as_str(),
+        "reason": failure.kind.reason(),
         "cause": failure.detail(),
         "at": failure.at,
     });
@@ -549,9 +586,11 @@ pub(super) async fn project_settings(
         (None, UNKNOWN) => untold(which, UNKNOWN),
         _ => name(which, cluster.project(last, which)),
     };
+    let no_pod = Running::default();
     let mut settings = vec![
-        cluster.size(&Setting::Memory, None, last, word),
-        cluster.size(&Setting::Cpu, None, last, word),
+        cluster.size(&Setting::Memory, &no_pod, last, word),
+        cluster.size(&Setting::MemoryRequest, &no_pod, last, word),
+        cluster.size(&Setting::Cpu, &no_pod, last, word),
         named(&Setting::Model),
         named(&Setting::Effort),
     ];
@@ -668,6 +707,9 @@ fn of_record(record: &EvidenceRecord, coordinator: &str) -> Value {
         "first_at": record.first_at,
         "last_at": last.at,
     });
+    if let Some(request) = Cited::from(record).request_in_force {
+        said["request_in_force"] = request.into();
+    }
     if let Some(code) = last.exit_code {
         said["exit_code"] = code.into();
     }
@@ -833,8 +875,23 @@ mod tests {
             state: WorkerState::Running,
             ..starts(0, None)
         };
-        assert_eq!(of(&row, Some(&status)), (unknown(), Some("2".into())));
-        assert_eq!(of(&row, None), (unknown(), unknown()));
-        assert_eq!(of(&starts(0, None), None), (None, None), "no pod yet");
+        let size = |memory: Option<String>, cpu| Running {
+            request: memory.clone(),
+            memory,
+            cpu,
+        };
+        assert_eq!(of(&row, Some(&status)), size(unknown(), Some("2".into())));
+        assert_eq!(of(&row, None), size(unknown(), unknown()));
+        assert_eq!(of(&starts(0, None), None), size(None, None), "no pod yet");
+        // Its daemon tells the limit; the request is what the listener said beside that one.
+        let mut health = Health::default();
+        health.measurements.memory_limit_mib = Some(4096);
+        health.measurements.memory_request_mib = Some(2048);
+        for (beside, request) in [(4096, "2Gi"), (8192, UNKNOWN)] {
+            health.measurements.memory_request_limit_mib = Some(beside);
+            let away = running(Some(&row), None, &health);
+            assert_eq!(away.memory.as_deref(), Some("4Gi"));
+            assert_eq!(away.request.as_deref(), Some(request), "{beside}");
+        }
     }
 }

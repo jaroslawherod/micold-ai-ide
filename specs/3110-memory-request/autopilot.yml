@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5r8ud6
 started: 2026-12-28
 phase: milestones
-next_step: "M1 part B (T013-T025) in a fresh unit, then part C; one pull request after C"
+next_step: "M1 part C (T026-T032) in a fresh unit; one pull request after it"
 prs: []
 milestones:
   - id: M1
@@ -78,11 +78,23 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
-      - gate: scoped-gate
+      - gate: fmt, clippy (core, orchestrator), cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: micold-core --lib and --test main
+        status: run
+        result: "pass, but for the two tests of an unreadable settings file that part A names: the session runs as root"
+      - gate: orchestrator --lib, --test main, listener_reconcile, and orchestrator worker_* ws_* store_migrations
+        status: run
+        result: "pass, on SQLite and on PostgreSQL 16"
+      - gate: the other orchestrator tests, vitest, client typecheck
         status: excluded
-        reason: "not started; the part's unit writes its list"
+        reason: "CI runs the first; the client is part C's and does not typecheck before T028"
+      - gate: kind suites
+        status: excluded
+        reason: "CI, on the pull request (run-e2e)"
   - id: T026-T032
     unit: M1 part C
     model: opus
@@ -222,7 +234,7 @@ reviews:
     head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
     verdict: "CLEAN: 1 MINOR (T017, a parenthesis without its pair), fixed, prose only"
 declined: []
-handover: "Part A of M1 (T001-T012) is done, tested and pushed; no pull request yet. Next: part B, T013. What part A leaves to B: (1) change_of in proposal.rs answers a proposal of memory_request with 'busy', since its match on the sizes names only Memory and Cpu: T014 adds it with its rules, and speaks(), supports() and the evidence text in judge() have no arm for it. (2) Cluster::size in worker_diagnostics.rs takes every size but Memory for the processor (T021). (3) SizesSeen.counts_limit is there and larger() uses it; Confirmed.request, larger_as_confirmed() and resize_memory still go by the limit (T021). (4) EffectiveSize.of (Project, Template, MemoryLimit) replaced from_project; the view maps MemoryLimit to Source::Template until Source gets memory_limit (T021, T023). (5) Termination.for_memory and memory_request are written by the listener and read by nobody yet (T017). For C: the wire Mark has cut_to_memory_limit, so MARKS in WorkerSettingsGroup.tsx lacks a key and the client's typecheck fails until T028. pnpm is installed for packages/protocol only. The new chart case has not run (no helm here). tdd/test-list.md and tdd/cycle-log.md carry the state of each behavior."
+handover: "Parts A and B of M1 (T001-T025) are done, tested and pushed; no pull request yet. Next: part C, T026. What B leaves to C: (1) generated types are in packages/protocol/src/generated/client-api.ts: WorkerProposal.memory {now, next} of PodMemory {limit, request, follows}, absent until the cluster was read and once the proposal is not open; Cited.request_in_force (filled for out_of_memory, evicted, evicted_for_memory, memory_use; 'unknown'; absent in proposals stored before); Source memory_limit; Mark cut_to_memory_limit; EvidenceKind evicted_for_memory. The client's typecheck fails until T028 gives MARKS, the sources and KINDS their keys. (2) settings[] has memory_request right after memory, so every position after it moved by one: check client tests and mocks. (3) The notes of an outdated proposal are English sentences of the runtime (recheck in worker_tuning/proposal.rs): 'memory_request is 5Gi now, no longer the memory limit', and the texts of above_memory_limit and below_memory_request. (4) A removal of the request has no new_value; its number is memory.next.request, with memory.next.follows. (5) The twins for kind: T7 a_request_and_a_larger_limit_are_confirmed_and_the_limit_is_taken_back (worker_tuning_e2e.rs), T8 a_wait_for_room_names_the_request_or_the_limit_that_a_quota_counts (worker_pods/resize.rs). (6) a_user_confirms_and_reverts_in_the_browser is unchanged (T027). (7) Evidence that a daemon counts before the listener's first status has the request 'unknown', which backs no raise of the request. Migration is 0043 with fixtures v0043: take the next free number if main has one at the merge. No code review has run yet: review A and B of verify.md follow after C."
 escalation: None.
 followups: []
 phase_times:

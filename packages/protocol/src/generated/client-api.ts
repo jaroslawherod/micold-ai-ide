@@ -3109,6 +3109,7 @@ export type EvidenceKind =
   | "out_of_memory"
   | "error"
   | "evicted"
+  | "evicted_for_memory"
   | "no_room"
   | "script_failed"
   | "could_not_start"
@@ -3655,7 +3656,7 @@ export type ScriptResult = "ok" | "failed" | "timed_out";
 /**
  * Where the value in force comes from.
  */
-export type Source = "template" | "default" | "chosen_at_start" | "project" | "cluster";
+export type Source = "template" | "default" | "chosen_at_start" | "project" | "memory_limit" | "cluster";
 /**
  * What came of a user's revert of a change (#2996 FR-032).
  */
@@ -5526,6 +5527,11 @@ export interface WorkerProposal {
    */
   id: string;
   /**
+   * The memory of the next pods without it and with it: of an open one for `memory` or
+   * `memory_request`, once the cluster was read.
+   */
+  memory?: PodMemoryChange | null;
+  /**
    * The new value; absent to go back to the default.
    */
   new_value?: string | null;
@@ -5554,8 +5560,8 @@ export interface WorkerProposal {
    */
   replaces_value?: string | null;
   /**
-   * `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
-   * `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
+   * `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,
+   * `env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
    */
   setting: string;
   /**
@@ -5671,6 +5677,11 @@ export interface Cited {
    */
   measured: string;
   /**
+   * The memory request that it had, of a kind that names memory; `unknown` when nobody could tell
+   * (#3110).
+   */
+  request_in_force?: string | null;
+  /**
    * The queue task of the worker, when there was one.
    */
   task?: string | null;
@@ -5678,6 +5689,36 @@ export interface Cited {
    * The limit that the worker had; empty when nobody said.
    */
   value_in_force: string;
+}
+/**
+ * What a proposal changes in the memory of the next pods, by what the cluster has now (#3110).
+ */
+export interface PodMemoryChange {
+  /**
+   * What one gets once the proposal is confirmed.
+   */
+  next: PodMemory;
+  /**
+   * What a pod made now gets.
+   */
+  now: PodMemory;
+}
+/**
+ * The two memory values of a worker's pod (#3110).
+ */
+export interface PodMemory {
+  /**
+   * Nobody set a request apart from the limit, so it follows that.
+   */
+  follows: boolean;
+  /**
+   * The most that the worker may use, a Kubernetes quantity.
+   */
+  limit: string;
+  /**
+   * What its node reserves for it, a Kubernetes quantity.
+   */
+  request: string;
 }
 /**
  * A coordinator's task as the client sees it (#2778 M5, FR-064; #2814): an item of its project's
@@ -6777,8 +6818,8 @@ export interface WorkerChangeRow {
    */
   reverts?: string | null;
   /**
-   * `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
-   * `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
+   * `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,
+   * `env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
    */
   setting: string;
 }
@@ -6803,8 +6844,8 @@ export interface WorkerSettingRow {
    */
   script?: ScriptRun | null;
   /**
-   * `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
-   * `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
+   * `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,
+   * `env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
    */
   setting: string;
   /**

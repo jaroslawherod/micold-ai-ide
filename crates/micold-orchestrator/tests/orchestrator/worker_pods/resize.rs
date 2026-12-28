@@ -394,3 +394,78 @@ async fn a_reverted_value_ends_the_wait_for_room() {
     let item = stand.task(&office, &task).await;
     assert_eq!(blocks(&item), ["unreachable"], "{item}");
 }
+
+/// The size of a pod with these two memory values.
+fn sized_with(limit: &str, request: &str) -> Option<AppliedSettings> {
+    let request = (request != limit).then(|| request.to_owned());
+    sized(limit).map(|size| AppliedSettings {
+        memory_request: request,
+        ..size
+    })
+}
+
+/// #3110 FR-008, SC-008: a change of the request starts no worker again, also not one that was killed;
+/// the pod that a larger limit brings has both values.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_request_starts_no_worker_again() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    stand.project_has("4Gi", None);
+    stand.is_killed(&row);
+    until("the kill is known", async || {
+        stand.health(&row).await.failure.is_some()
+    })
+    .await;
+    stand.project_requests("2Gi", "c1");
+    stand.some_looks().await;
+    assert_eq!(stand.row_of(&row).await.resize, Resize::None);
+    assert!(!stand.is_suspended(&row));
+    stand.project_has("8Gi", None);
+    stand.project_requests("2Gi", "c1");
+    let goes = stand.resizes(&row, Resize::Suspending).await;
+    assert_eq!(goes.resize_memory.as_deref(), Some("8Gi"), "its limit");
+}
+
+/// #3110 FR-009, SC-008: the wait names the request that found no room, or the limit under a quota that
+/// counts it, and a smaller value ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_for_room_names_the_request_or_the_limit_that_a_quota_counts() {
+    let quota = "exceeded quota: q, requested: limits.memory=10Gi, used: limits.memory=0, \
+                 limited: limits.memory=8Gi";
+    for (wanted, message, waits_for) in [
+        (("8Gi", "6Gi"), None, "6Gi"),
+        (("10Gi", "2Gi"), Some(quota), "10Gi"),
+    ] {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        let (row, _) = stand.at_work(&office).await;
+        stand.project_has(wanted.0, None);
+        stand.project_requests(wanted.1, "c1");
+        stand.goes_away(&row).await;
+        let reason = if message.is_some() {
+            Reason::QuotaExceeded
+        } else {
+            Reason::Unschedulable
+        };
+        let status = |wanted: (&str, &str)| DaemonInstanceStatus {
+            applied: sized_with("8Gi", "2Gi"),
+            wanted: sized_with(wanted.0, wanted.1),
+            message: message.map(str::to_owned),
+            ..without_room("8Gi", reason)
+        };
+        stand.says(&row, status(wanted));
+        stand.leaps(181).await;
+        stand.resizes(&row, Resize::WaitingForRoom).await;
+        let shown = stand.diagnostics(&office, &row.unit).await;
+        assert_eq!(
+            shown["waiting_for_room"],
+            json!({"memory": waits_for, "cpu": "1"})
+        );
+        let told = stand.told_since(&office).await;
+        let cause = told[0].1["cause"].as_str().unwrap();
+        assert!(cause.contains(waits_for), "{told:?}");
+        // What a revert or a confirmed smaller value makes of the next pod.
+        stand.says(&row, status(("8Gi", "2Gi")));
+        let ended = stand.resizes(&row, Resize::Starting).await;
+        assert_eq!(ended.resize_memory.as_deref(), Some("8Gi"));
+    }
+}
