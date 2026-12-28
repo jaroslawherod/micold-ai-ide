@@ -1,6 +1,6 @@
 # Data model
 
-Nothing new is stored.
+Nothing new is stored. `pointer_pending` of a go-on event is also set when the resume words of a parked worker were sent.
 
 ## Wait of a task
 
@@ -20,15 +20,17 @@ all of these hold, and what no longer holds ends the runtime's trying:
 - `seq` is the task's last move, with cause `planned`, and the task is open in IMPLEMENT;
 - the task is not on hold, and no hold note covers `seq`;
 - its unit runs, is not parked, and has the session the event is addressed to;
-- the move is later than the recording of the plan (research R4).
+
+The look skips a move that `record_plan` noted as made at once (`Outbox`, in memory; research R4).
 
 ## What a look remembers (`GoOns`, in memory)
 
-Per `message_id`: `without_line: bool`, `quiet_since: Option<i64>`, `reminded: bool`. Rows of events that are no longer listed go.
+Per `message_id`: `without_line: bool`, `quiet_since: Option<i64>`, `reminded: bool`. Rows of events that are no longer listed go. The first row that fits counts.
 
 | Line of the event | Seen | What the look does |
 |---|---|---|
-| parked in the outbox | any | `quiet_since = None`; the outbox tries it each second |
+| not made, and the outbox holds a line for its session | any look | sets `pointer_pending`: the event shares that line |
+| made and parked in the outbox | any | `quiet_since = None`; the outbox tries it each second |
 | not made | first look | remembers `without_line` |
 | not made | second look in a row | sets `pointer_pending`, parks a line |
 | typed | in a turn, at a prompt, down or unknown | `quiet_since = None` |

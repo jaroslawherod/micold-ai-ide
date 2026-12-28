@@ -42,7 +42,7 @@ not change (FR-003). One pull request for the feature
 
 | Principle | Result |
 |---|---|
-| I. Test-first | PASS. Each behaviour below starts with a failing test; the two suspected losses are reproduced before the look exists. |
+| I. Test-first | PASS. Each behaviour below starts with a failing test; the three losses of research R1 are reproduced before the look exists. |
 | II. Multi-session | PASS. The look is keyed by event and session; `whoami` answers only about the caller's own session. |
 | III. Worktree integration | PASS. No worktree or VCS operation changes. |
 | IV. Kubernetes runtime, user-owned data | PASS. Runs in the existing orchestrator and daemon pods; state stays in the existing database; nothing leaves the cluster. |
@@ -102,16 +102,19 @@ use the existing `blocked_next`.
 ### Going on (FR-009 to FR-012)
 
 - `board_store.rs`: new `unread_go_ons()`: one query for the unread `phase_open` events whose `request_id` is that of the last
-  move (`cause` `planned`) of a task that is in IMPLEMENT, whose reader is the session its running, unparked unit has now, and
-  whose task moved later than its plan was recorded. Each row: message id, task, seq, coordinator, session, `pointer_pending`.
+  move (`cause` `planned`) of a task that is in IMPLEMENT, and whose reader is the session its running, unparked unit has now. Each row: message id, task, seq, coordinator, session, `pointer_pending`.
 - New `crates/micold-orchestrator/src/coordination/go_on.rs`: `GoOns`, a field of `CoordinationService` beside `wakes`, holding
   per event what the looks saw, and `look(coordination, directory, handle)`. The table of what it does is in
   [data-model.md](data-model.md). It parks lines in the existing `Outbox`; it types nothing itself.
+- `outbox.rs`: a set of (task, seq) moved at once. `board.rs` `record_plan` adds to it when its own change moved the task; the look
+  skips and prunes it (research R4).
+- `board_sessions.rs` `bring_back`: after the resume words were sent and before `unpark_unit`, `pointer_pending` is set on the
+  session's unread go-on event, so the look reads them as its line.
 - `queue.rs` `retry_parked` calls `go_on::look` before `deliver_parked` in its blocking step. That loop runs each second and does
   not wait for worker starts, which the board's tick does. `board_tick` is not edited.
 - `coordinator_wakes.rs`: `REMIND_SECS` (30 s) and the test for "in no turn and at no prompt" become `pub(super)` and are shared.
 - A task on hold, or one whose hold note covers the move, is left out: its resume tells it.
-- `tell_phase_open`, `Outbox` and `needs_pointer` stay as they are, so other messages behave as today.
+- `tell_phase_open`, the parking and giving up of `Outbox`, and `needs_pointer` stay as they are, so other messages behave as today.
 
 ### Documentation (FR-013)
 
@@ -128,11 +131,12 @@ use the existing `blocked_next`.
 | FR-004, FR-005 | `useItemText`, i18n | client test with and without a position, both languages; quickstart §B visual pass |
 | FR-006 | `plan_next` | orchestrator integration: full, question, cancelled dependency, hold, room |
 | FR-007, FR-008 | `task_state`, daemon merge | orchestrator integration for the answer; daemon MCP test with a fake gateway: task, null, error, silence (paused clock), no gateway |
-| FR-009, FR-010, FR-011, FR-012, SC-001, SC-004 | `go_on.rs` | orchestrator integration with a fake directory and clock: unreachable for over 10 minutes; earlier message outstanding; restart; one more line and no third; read; left, held, over; at once |
+| FR-009, FR-010, FR-011, FR-012, SC-001, SC-004 | `go_on.rs` | orchestrator integration with a fake directory and clock: unreachable for over 10 minutes; earlier message outstanding; restart; one more line and no third; read; left, held, over; at once; a place that frees in the second of the plan with an earlier line outstanding; parked worker with an earlier line outstanding: one line at the resume, at most one more |
 | FR-013 | user guide | docs build in CI |
 
-First tests, both expected to fail on `main`: a line parked for over 600 seconds is typed once the session is back; a go-on event
-is typed although an earlier message has its line outstanding.
+First tests, all expected to fail on `main`: a line parked for over 600 seconds is typed once the session is back; a go-on event
+is typed although an earlier message has its line outstanding; a
+parked worker that was sent its resume words and then rests for 60 seconds with the event unread is sent one more line.
 
 ## Project Structure
 
@@ -157,6 +161,8 @@ crates/micold-core/src/coordination/board/room.rs         # implement_line
 crates/micold-core/src/platform/mcp/tools.rs              # description of whoami
 crates/micold-orchestrator/src/coordination/go_on.rs      # new: the look
 crates/micold-orchestrator/src/coordination/board_store.rs # unread_go_ons
+crates/micold-orchestrator/src/coordination/board_sessions.rs # bring_back marks the event
+crates/micold-orchestrator/src/coordination/outbox.rs     # moves made at once
 crates/micold-orchestrator/src/coordination/board.rs      # record_plan, plan_next
 crates/micold-orchestrator/src/coordination/queue.rs      # retry_parked calls the look
 crates/micold-orchestrator/src/coordination/coordinator_calls.rs # task_state
