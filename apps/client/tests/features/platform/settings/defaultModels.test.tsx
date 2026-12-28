@@ -1,5 +1,6 @@
 // #2992 US1, US2 (FR-002, FR-003, FR-012): Settings > Coordinators offers a default model for
 // coordinators and one for workers. A chip shows the value in force and no other: the feed's.
+import { createSnapshotStore } from "../../../../src/features/platform/sidebar/store";
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, type DefaultModels, type Snapshot } from "@micold/protocol";
@@ -117,6 +118,18 @@ describe("the default models in Settings", () => {
 // #3109 (FR-008): the pair comes with the snapshot.
 describe("before the first snapshot", () => {
   const NAME = "Default models";
+
+  it("asks for no second snapshot while one is being read", () => {
+    const mock = createMockApi();
+    const read = jest.spyOn(mock.api.orchestrator, "getSnapshot").mockImplementation(() => new Promise<Snapshot>(() => {}));
+    const store = createSnapshotStore(mock.api);
+    const stop = store.getState().start();
+    const before = read.mock.calls.length;
+    store.getState().reload();
+    store.getState().reload();
+    expect(read).toHaveBeenCalledTimes(before);
+    stop();
+  });
 
   it("shows an indicator in place of the chips, then the reason, then the chips", async () => {
     const mock = createMockApi();

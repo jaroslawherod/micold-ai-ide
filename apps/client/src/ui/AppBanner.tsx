@@ -19,6 +19,8 @@ export interface AppBannerProps {
 
 const ICON = { info: "information-outline", warning: "alert-outline", error: "alert-circle-outline", success: "check-circle-outline" } as const;
 const ICON_SIZE = 20;
+/** The width the message keeps: an action that would squeeze it narrower takes a line of its own. */
+const MESSAGE_BASIS = 200;
 
 export function AppBanner({ tone, text, action, testID }: AppBannerProps) {
   const theme = useTheme<AppTheme>();
@@ -35,15 +37,19 @@ export function AppBanner({ tone, text, action, testID }: AppBannerProps) {
       accessible
       accessibilityRole={tone === "error" ? "alert" : undefined}
       accessibilityLiveRegion="polite"
-      style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.sm, borderRadius: shape.medium, backgroundColor: fill }}
+      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm, padding: spacing.sm, borderRadius: shape.medium, backgroundColor: fill }}
     >
       <AppIcon name={ICON[tone]} size={ICON_SIZE} color={ink} />
-      <View style={{ flex: 1 }}>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: MESSAGE_BASIS, minWidth: 0 }}>
         <Text variant="bodyMedium" style={{ color: ink }}>
           {text}
         </Text>
       </View>
-      {action ? <AppButton {...action} emphasis="text" compact /> : null}
+      {action ? (
+        <View style={{ marginStart: "auto" }}>
+          <AppButton {...action} emphasis="text" compact />
+        </View>
+      ) : null}
     </View>
   );
 }
