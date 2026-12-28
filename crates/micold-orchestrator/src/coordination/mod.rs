@@ -50,6 +50,7 @@ mod worker_diagnostics;
 mod worker_evidence;
 pub mod worker_evidence_store;
 pub mod worker_loss;
+mod worker_place;
 pub mod worker_pods;
 pub mod worker_pods_store;
 pub(crate) mod worker_proposals;

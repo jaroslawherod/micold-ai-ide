@@ -9,6 +9,7 @@ import { useT } from "../../i18n/IntlProvider";
 import { AppButton, AppTable, AppText, StateMark, useTableStacked, type AppTableColumn, type AppTableRow } from "../../ui";
 import { LIST_ROW_MIN_HEIGHT } from "../../ui/AppListRow";
 import { TOUCH_TARGET } from "../../ui/IconAction";
+import { RelativeTime } from "../../ui/RelativeTime";
 import { PR_COLUMN_MIN_WIDTH, TIME_COLUMN_MIN_WIDTH, WORKERS_TABLE_MIN_WIDTH } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
@@ -46,6 +47,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
     const session = snapshot?.sessions.find((x) => x.id === c.session);
     const runsOn = session ? shownChoice(session) : null;
     const state = t(childStateKey(c.state));
+    const lastActive = c.pod?.without_pod?.last_active;
     return {
       key: c.unit,
       testID: `child-line-${c.unit}`,
@@ -79,9 +81,14 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
             {t("child.choices", { model: modelLabel(t, runsOn.model), effort: effortLabel(t, runsOn.effort) })}
           </AppText>
         ) : null,
-        <AppText key="activity" role="caption">
-          {c.last_activity > 0 ? new Date(c.last_activity * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : t("child.noActivity")}
-        </AppText>,
+        // Of one without a pod it can be days ago.
+        lastActive ? (
+          <RelativeTime key="activity" at={lastActive * 1000} testID={`child-time-${c.unit}`} />
+        ) : (
+          <AppText key="activity" role="caption" testID={`child-time-${c.unit}`}>
+            {c.last_activity > 0 ? new Date(c.last_activity * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : t("child.noActivity")}
+          </AppText>
+        ),
         c.prs.length > 0 ? (
           <View key="prs" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
             {c.prs.map((pr) => (

@@ -6,7 +6,7 @@ use super::*;
 
 impl Stand {
     /// A user's order about `task`.
-    async fn order(&self, kind: &str, task: &str) {
+    pub(super) async fn order(&self, kind: &str, task: &str) {
         let order = json!({"id": 1, "type": kind, "task": task, "hold": []});
         let answer = self.api.client().await.ask(order).await;
         assert_eq!(answer["type"], "task", "{answer}");

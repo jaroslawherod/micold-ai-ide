@@ -41,9 +41,21 @@ pub enum Accept {
     Settled,
 }
 
-/// What `row` would lose; its unsaved work is read now.
+/// What was unsaved in `row`'s worker when it was read last.
+fn last_read(row: &WorkerRecord) -> UnsavedWork {
+    match (&row.unsaved, row.checked_at) {
+        (None, Some(_)) => UnsavedWork::read(Vec::new()),
+        (left, _) => left
+            .as_deref()
+            .and_then(|left| serde_json::from_str(left).ok())
+            .unwrap_or_else(|| UnsavedWork::unknown(Why::Offline)),
+    }
+}
+
+/// What `row` would lose; its unsaved work is read now, or was when it still had a pod (#2968).
 async fn loss_of(pods: Option<&Arc<WorkerPods>>, row: &WorkerRecord) -> WorkerLoss {
     let (unsaved, in_turn) = match pods {
+        _ if row.is_without_pod() => (last_read(row), false),
         Some(pods) => tokio::join!(pods.unsaved_work(row), pods.in_turn(row)),
         // Nothing that could ask its daemon runs here.
         None => (UnsavedWork::unknown(Why::NotSupported), false),
@@ -325,15 +337,39 @@ pub(crate) async fn discard(
     Err(busy())
 }
 
-/// `start_worker_session`: the session of `unit` runs again, in a kept pod too, so that its work
-/// can be saved (FR-019).
+/// Ask for the session of the kept worker of `unit` for a user (#2968 FR-008): whether its pod has to
+/// come back for it. `None`: it is no kept worker. **Blocking.**
+fn want_back(coordination: &CoordinationService, unit: &str) -> Result<Option<bool>, ApiError> {
+    let env = coordination.queue_env();
+    for _ in 0..TRIES {
+        let row = coordination.worker_pods.get(unit).map_err(internal)?;
+        let Some(row) = row.filter(|row| row.state == WorkerState::Kept) else {
+            return Ok(None);
+        };
+        let beside = Beside {
+            pods: vec![PodWrite::put(&row, row.wanted_by_hand(env.now))],
+            ..Beside::default()
+        };
+        let stored = change_beside(&env, &Projects::default(), None, &beside, None, |_| ());
+        let stored = stored.map_err(|e| ApiError::new(ErrorCode::Internal, e.message))?;
+        if stored.is_some() {
+            coordination.messages_changed();
+            return Ok(Some(row.is_without_pod()));
+        }
+    }
+    Err(busy())
+}
+
+/// `start_worker_session`: the session of `unit` runs again, in a kept worker too, so that its work
+/// can be saved (FR-019). One without a pod gets it back first, when there is room, with no further
+/// call (#2968).
 pub(crate) async fn start_session(
     directory: &dyn RestartSession,
     coordination: Arc<CoordinationService>,
     unit: String,
 ) -> Result<ServerBody, ApiError> {
-    let (daemon, session) = blocking({
-        let coordination = Arc::clone(&coordination);
+    let (daemon, session, comes_back) = blocking({
+        let (coordination, unit) = (Arc::clone(&coordination), unit.clone());
         move || {
             let units = coordination.units.units();
             let units = units.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
@@ -345,14 +381,18 @@ pub(crate) async fn start_session(
                 Some(row) => matches!(row.state, WorkerState::Running | WorkerState::Kept),
                 None => stored.record.state != UnitState::Done,
             };
-            match stored.session_id.filter(|_| may) {
-                Some(session) => Ok((stored.daemon, session)),
-                None => Err(not_kept()),
-            }
+            let session = stored.session_id.filter(|_| may).ok_or_else(not_kept)?;
+            let comes_back = want_back(&coordination, &unit)?.unwrap_or(false);
+            Ok((stored.daemon, session, comes_back))
         }
     })
     .await?;
-    directory.restart_session(&daemon, &session).await?;
+    if let Some(pods) = coordination.worker_service() {
+        pods.drive(&unit);
+    }
+    if !comes_back {
+        directory.restart_session(&daemon, &session).await?;
+    }
     Ok(ServerBody::Ok)
 }
 

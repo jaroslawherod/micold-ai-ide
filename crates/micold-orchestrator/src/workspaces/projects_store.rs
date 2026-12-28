@@ -14,6 +14,7 @@ use micold_core::workspaces::repository::{
 };
 use sqlx::Row as _;
 
+use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
 use crate::platform::store::StoreHandle;
 
 /// One registry row, with its mapping and placements.
@@ -540,7 +541,9 @@ impl SqlProjectStore {
     /// (#2277, FR-004): each is ensured; under [`Reconcile::Full`] a placement on `daemon` that
     /// is not listed is dropped as [`Self::drop_placement`] drops it. One write transaction: the
     /// placements it drops are read inside it, so a placement another writer adds meanwhile is
-    /// either seen and judged, or added after, never dropped from a stale read.
+    /// either seen and judged, or added after, never dropped from a stale read. A provisioned daemon
+    /// that is gone for good places nothing: the catalog of one that just linked may be read while its
+    /// instance is removed, and arrive after its placements were dropped.
     pub fn reconcile(
         &self,
         daemon: &str,
@@ -550,9 +553,12 @@ impl SqlProjectStore {
         self.db.run(async {
             let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
-            if mode == Reconcile::Full {
+            let is_provisioned = daemon.starts_with(PROVISIONED_ID_PREFIX);
+            if mode == Reconcile::Full || is_provisioned {
                 lock_deletion_in(&mut tx, &tenant).await?;
             }
+            let is_gone = is_provisioned && !is_made_in(&mut tx, &tenant, daemon).await?;
+            let listed = if is_gone { &[] } else { listed };
             for (identity, path) in listed {
                 ensure_in(&mut tx, &tenant, identity, daemon, path).await?;
             }
@@ -722,6 +728,18 @@ type WriteTx = sqlx::Transaction<'static, sqlx::Any>;
 /// worker and a proposal for its workers read that there is one (#2915, #2996).
 async fn lock_deletion_in(tx: &mut WriteTx, tenant: &str) -> Result<(), sqlx::Error> {
     crate::coordination::board_store::lock_board_in(tx, tenant).await
+}
+
+/// Whether the provisioned `daemon` has its row.
+async fn is_made_in(tx: &mut WriteTx, tenant: &str, daemon: &str) -> Result<bool, sqlx::Error> {
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM provisioned_daemons WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant.to_owned())
+    .bind(daemon.to_owned())
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(rows > 0)
 }
 
 /// [`SqlProjectStore::ensure`] inside `tx`.
@@ -1246,6 +1264,35 @@ mod tests {
         let (placements, rows) = kept(&store);
         assert_eq!(placements, [("remote:h/o/shared".into(), "live".into())]);
         assert_eq!(rows, ["remote:h/o/shared"]);
+    }
+
+    /// #2968: the catalog of a provisioned daemon that was removed meanwhile arrives after its
+    /// placements were dropped, and places nothing.
+    #[test]
+    fn a_removed_provisioned_daemon_places_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        exec(
+            &store,
+            "INSERT INTO provisioned_daemons (tenant_id, id, name, kind, settings, desired, state, \
+             attempt, created_by, created_at, updated_at) \
+             VALUES ('default', 'prov-1', 'n', 'kubernetes', '{}', 'running', '{}', 0, 'u', 1, 1)",
+        );
+        let shared = "remote:h/o/shared";
+        store.ensure(shared, "d1", "/s").unwrap();
+        let listed = [(shared.to_owned(), "/s".to_owned())];
+        let on = |daemon: &str| (shared.to_owned(), daemon.to_owned());
+        for mode in [Reconcile::AddOnly, Reconcile::Full] {
+            store.reconcile("prov-1", &listed, mode).unwrap();
+            store.reconcile("prov-2", &listed, mode).unwrap();
+            assert_eq!(kept(&store).0, [on("d1"), on("prov-1")], "{mode:?}");
+        }
+        exec(&store, "DELETE FROM provisioned_daemons");
+        store.reconcile("prov-1", &[], Reconcile::Full).unwrap();
+        for mode in [Reconcile::AddOnly, Reconcile::Full] {
+            store.reconcile("prov-1", &listed, mode).unwrap();
+            assert_eq!(kept(&store).0, [on("d1")], "{mode:?}");
+        }
     }
 
     /// #2996: a daemon that links and no longer lists a project takes its row, and whoever keeps

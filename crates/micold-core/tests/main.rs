@@ -170,6 +170,7 @@ mod tokens_move;
 mod tokens_scales;
 mod tokens_ts_bin;
 mod unsaved;
+mod worker_place;
 mod worker_pod;
 mod worker_resize;
 mod workspace;

@@ -533,7 +533,7 @@ fn back(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     stepped
 }
 
-fn without_resize(record: WorkerRecord) -> WorkerRecord {
+pub(super) fn without_resize(record: WorkerRecord) -> WorkerRecord {
     WorkerRecord {
         resize: Resize::None,
         resize_memory: None,
@@ -566,7 +566,12 @@ pub(super) fn released(mut stepped: Stepped, was: &WorkerRecord, seen: &Seen) ->
         stepped.record = without_resize(stepped.record);
     }
     if seen.linked == Some(true) && seen.held.is_some() {
-        let begins = |effect: &Effect| matches!(effect, Effect::StartSession | Effect::SendPrompt);
+        let begins = |effect: &Effect| {
+            matches!(
+                effect,
+                Effect::StartSession | Effect::SendPrompt | Effect::RestartSession
+            )
+        };
         stepped.effects.retain(|effect| !begins(effect));
         stepped.effects.push(Effect::Resume);
     }

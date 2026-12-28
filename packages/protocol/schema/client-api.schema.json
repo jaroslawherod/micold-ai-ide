@@ -5065,6 +5065,21 @@
         }
       ]
     },
+    "ComingBack": {
+      "description": "How far a worker that comes back is.",
+      "oneOf": [
+        {
+          "const": "waiting_for_room",
+          "description": "It waits for a free place, or for room in the cluster.",
+          "type": "string"
+        },
+        {
+          "const": "starting",
+          "description": "Its pod starts.",
+          "type": "string"
+        }
+      ]
+    },
     "CommandKindName": {
       "description": "A command's kind on the wire.",
       "oneOf": [
@@ -15946,6 +15961,47 @@
         }
       ]
     },
+    "WithoutPod": {
+      "description": "A worker whose files are kept without a pod (#2968 FR-012).",
+      "properties": {
+        "checked_at": {
+          "description": "When `unsaved` was read, Unix seconds.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "coming_back": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ComingBack"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far its come-back is; none while nobody asks for it."
+        },
+        "last_active": {
+          "description": "When it last worked, where that is known, Unix seconds.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "since": {
+          "description": "Since when it has had none, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "since"
+      ],
+      "type": "object"
+    },
     "WorkerChangeRow": {
       "description": "A change of how a project's workers run, which a user confirmed or made by a revert (#2996\nFR-031).",
       "properties": {
@@ -16152,6 +16208,17 @@
             }
           ],
           "description": "What is unsaved in a kept pod."
+        },
+        "without_pod": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WithoutPod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its pod was given back, or comes back: its files are kept and take no place (#2968)."
         }
       },
       "required": [

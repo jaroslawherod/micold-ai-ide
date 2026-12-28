@@ -39,6 +39,10 @@ const UNSAVED: UnsavedWork = {
 };
 const KEPT: WorkerPodView = { state: "kept", unsaved: UNSAVED, can_discard: true };
 
+/** Its pod was given back three hours ago (#2968). */
+const HOURS = (n: number) => Math.floor(Date.now() / 1000) - n * 3600;
+const WITHOUT: WorkerPodView = { ...KEPT, without_pod: { since: HOURS(3), last_active: HOURS(4), checked_at: HOURS(3) } };
+
 const AWAY: WorkerPodView = { state: "unreachable", cause: "worker.pod.unreachable", can_discard: true };
 
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
@@ -91,7 +95,7 @@ describe("a worker's pod (#2915)", () => {
   it("lists a kept pod's work, not among the finished, and discards what was shown", async () => {
     const { mock, child, push } = await mounted("children");
     await push({ type: "child", value: child("u1", KEPT, { state: "done" }) });
-    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Closed, and its pod is kept", { exact: false });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Closed with unsaved work", { exact: false });
     const list = screen.getByTestId("kept-unsaved-u1");
     expect(list).toHaveTextContent(/app: 5 files, 1 commit, 1 stash/);
     for (const name of ["Changed file src/a.rs", "New file notes.md", "Commit abc1234 wip", "Stash On x: later", "and 3 more"]) expect(within(list).getByText(name)).toBeTruthy();
@@ -114,13 +118,80 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.queryByTestId("discard-worker-dialog")).toBeNull();
   });
 
+  // #2968 FR-012: no word says that it has a pod or takes a place.
+  it("shows a worker without a pod: since when, when it last worked, and what is unsaved", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", WITHOUT, { state: "done" }) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Closed: its files are kept and take no place", { exact: false });
+    const times = screen.getByTestId("without-pod-u1");
+    expect(times).toHaveTextContent(/Pod given back\s*3 hours ago/);
+    // Said once, as the row's last activity, and not as a time of day: it can be days ago.
+    expect(times).not.toHaveTextContent(/active/i);
+    expect(screen.getByTestId("child-time-u1")).toHaveTextContent(/^4 hours ago$/);
+    expect(times).toHaveTextContent(/Unsaved work read\s*3 hours ago/);
+    expect(screen.getByTestId("kept-unsaved-u1")).toHaveTextContent(/notes\.md/);
+    // Discard first, Start session last (R-BTN-2).
+    const buttons = within(screen.getByTestId("kept-u1")).getAllByRole("button").map((b) => b.props.testID);
+    expect(buttons).toEqual(["kept-discard-u1", "kept-start-u1"]);
+    // What was unsaved could not be read: that is said, and it can be started or discarded all the same.
+    await push({ type: "child", value: child("u1", { ...WITHOUT, unsaved: { read: "unknown", why: "offline", repositories: [] } }) });
+    expect(screen.getByTestId("kept-unsaved-u1")).toHaveTextContent(en["coordinator.worker.unsaved.offline"]);
+    expect(screen.getByTestId("kept-start-u1")).toBeTruthy();
+  });
+
+  it("leaves out what is not known of a worker without a pod", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", { ...KEPT, without_pod: { since: HOURS(3) } }) });
+    const times = screen.getByTestId("without-pod-u1");
+    expect(times).toHaveTextContent(/3 hours ago/);
+    expect(times).not.toHaveTextContent(/read/);
+    expect(screen.getByTestId("child-time-u1")).toHaveTextContent(/\d/);
+    expect(screen.getByTestId("child-time-u1")).not.toHaveTextContent(/ago/);
+  });
+
+  it("says how far a worker is that comes back, with nothing to click but Discard", async () => {
+    const { child, push } = await mounted("children");
+    const back = (coming_back: "waiting_for_room" | "starting", over: Partial<WorkerPodView> = {}) => ({ ...WITHOUT, ...over, without_pod: { ...WITHOUT.without_pod!, coming_back } });
+    await push({ type: "child", value: child("u1", back("waiting_for_room")) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Waits for room, then its session starts", { exact: false });
+    expect(screen.queryByTestId("kept-start-u1")).toBeNull();
+    expect(screen.getByTestId("kept-discard-u1")).toBeTruthy();
+    await push({ type: "child", value: child("u1", back("waiting_for_room", { cause: "worker.pod.no_node" })) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Waits for room, then its session starts: no node of the cluster has room for its pod", { exact: false });
+    await push({ type: "child", value: child("u1", back("starting")) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its pod comes back, then its session starts", { exact: false });
+    expect(screen.queryByTestId("kept-start-u1")).toBeNull();
+  });
+
+  it("says why a worker did not come back, and offers its session again", async () => {
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", { ...WITHOUT, cause: "worker.pod.revoked" }) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Closed: its files are kept and take no place. It did not come back: its daemon was revoked", { exact: false });
+    expect(screen.getByTestId("kept-start-u1")).toBeTruthy();
+    // Asked again, it comes back and the old cause is gone.
+    await press(screen.getByTestId("kept-start-u1"));
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its pod comes back, then its session starts", { exact: false });
+    expect(screen.getByTestId("child-pod-u1")).not.toHaveTextContent("revoked", { exact: false });
+  });
+
+  it("says it in Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    const { child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", { ...WITHOUT, cause: "worker.pod.not_online" }) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Zamknięty: jego pliki są zachowane i nie zajmują miejsca. Nie wrócił: ", { exact: false });
+    expect(screen.getByTestId("without-pod-u1")).toHaveTextContent(/Pod oddany/);
+  });
+
   it("starts the session of a kept pod again, and shows a refusal", async () => {
     const { mock, child, push } = await mounted("children");
     await push({ type: "child", value: child("u1", KEPT) });
     const start = jest.spyOn(mock.api.orchestrator, "startWorkerSession").mockRejectedValue(new ApiError("refused", "not_kept"));
     await press(screen.getByTestId("kept-start-u1"));
     expect(start).toHaveBeenCalledWith("u1");
-    expect(screen.getByTestId("kept-failure-u1")).toHaveTextContent(en["refusal.coordinator.notKept"]);
+    expect(screen.getByTestId("kept-failure-u1")).toHaveTextContent(en["refusal.coordinator.notKept"], { exact: false });
+    // Above what it is about (R-STATE-3).
+    const ids = within(screen.getByTestId("kept-u1")).getAllByTestId(/^kept-(failure|unsaved|start)-u1$/).map((e) => e.props.testID);
+    expect(ids).toEqual(["kept-failure-u1", "kept-unsaved-u1", "kept-start-u1"]);
   });
 
   it("says that a worker cannot be reached, and lets the user discard it but not start its session", async () => {
@@ -186,7 +257,7 @@ describe("a worker's pod (#2915)", () => {
     await press(screen.getByTestId("coordinator-remove"));
     await press(screen.getByTestId("coordinator-remove-dialog-confirm"));
     expect(remove).toHaveBeenLastCalledWith(id, undefined);
-    expect(screen.getByTestId("coordinator-remove-dialog-body")).toHaveTextContent(/the pod of 1 worker/);
+    expect(screen.getByTestId("coordinator-remove-dialog-body")).toHaveTextContent(/removes 1 worker with this work/);
     expect(screen.getByTestId("remove-loss-u1")).toHaveTextContent(/branch task-u1.*It is still working\./);
     remove.mockResolvedValueOnce({ outcome: "loss", workers: [loss("u1"), loss("u2")] });
     await press(screen.getByTestId("coordinator-remove-dialog-confirm"));

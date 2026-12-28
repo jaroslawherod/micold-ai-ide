@@ -1,4 +1,4 @@
-//! The flow each task got at its start (#3060, FR-015, migration 0046): one row for a task, written with
+//! The flow each task got at its start (#3060, FR-015, migration 0047): one row for a task, written with
 //! the claim that starts it and by nothing else.
 
 use std::sync::Arc;

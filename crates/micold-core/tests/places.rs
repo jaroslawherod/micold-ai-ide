@@ -1,6 +1,6 @@
 //! #2915 T005: who gets a place of a template (data-model *Places*, FR-012, FR-015, FR-016).
 
-use micold_core::coordination::places::{Asks, Book, Claim, Refused, Waiting};
+use micold_core::coordination::places::{Asks, Book, Claim, ComesBack, Refused, Waiting};
 
 fn book(limit: u32) -> Book {
     Book {
@@ -35,14 +35,20 @@ fn a_place_is_counted_once_whoever_names_it() {
 #[test]
 fn a_worker_is_admitted_up_to_the_limit() {
     let mut book = book(2);
-    assert_eq!(book.judge(Asks::Worker), Ok(()));
+    assert_eq!(book.judge(Asks::Worker { first: false }), Ok(()));
     book.claims.push(Claim::Unnamed);
-    assert_eq!(book.judge(Asks::Worker), Ok(()));
+    assert_eq!(book.judge(Asks::Worker { first: false }), Ok(()));
     book.claims.push(Claim::Unnamed);
-    assert_eq!(book.judge(Asks::Worker), Err(Refused::Full { limit: 2 }));
+    assert_eq!(
+        book.judge(Asks::Worker { first: false }),
+        Err(Refused::Full { limit: 2 })
+    );
     // A limit that was lowered below what runs refuses too.
     book.limit = 1;
-    assert_eq!(book.judge(Asks::Worker), Err(Refused::Full { limit: 1 }));
+    assert_eq!(
+        book.judge(Asks::Worker { first: false }),
+        Err(Refused::Full { limit: 1 })
+    );
 }
 
 #[test]
@@ -52,7 +58,10 @@ fn a_waiting_coordinator_goes_first_and_the_longest_waiting_one_of_them() {
         ..book(3)
     };
     assert!(book.hold());
-    assert_eq!(book.judge(Asks::Worker), Err(Refused::Hold));
+    assert_eq!(
+        book.judge(Asks::Worker { first: false }),
+        Err(Refused::Hold)
+    );
     assert_eq!(book.judge(Asks::Coordinator("young")), Err(Refused::Hold));
     assert_eq!(book.judge(Asks::Coordinator("old")), Ok(()));
     // Two that wait equally long are told apart by their ids, so that one of them goes.
@@ -73,7 +82,10 @@ fn a_coordinator_that_is_replaced_and_not_placed_holds_workers_back() {
         ..book(3)
     };
     assert!(book.hold());
-    assert_eq!(book.judge(Asks::Worker), Err(Refused::Hold));
+    assert_eq!(
+        book.judge(Asks::Worker { first: false }),
+        Err(Refused::Hold)
+    );
 }
 
 /// Whatever is asked for, given back or lost in whatever order: never more places than the limit
@@ -95,7 +107,7 @@ fn no_sequence_goes_above_the_limit_or_past_a_waiting_coordinator() {
             match next(6) {
                 0 | 1 => {
                     let held = !book.waiting.is_empty();
-                    let admitted = book.judge(Asks::Worker).is_ok();
+                    let admitted = book.judge(Asks::Worker { first: false }).is_ok();
                     assert!(!(held && admitted), "seed {seed}: a worker went first");
                     if admitted {
                         book.claims.push(Claim::Unnamed);
@@ -131,4 +143,53 @@ fn no_sequence_goes_above_the_limit_or_past_a_waiting_coordinator() {
             assert!(book.taken() <= limit, "seed {seed}: above the limit");
         }
     }
+}
+
+/// A worker that comes back, wanted since `since`.
+fn back(unit: &str, since: i64, by_hand: bool) -> ComesBack {
+    ComesBack {
+        unit: unit.into(),
+        since,
+        by_hand,
+    }
+}
+
+/// #2968 FR-007: what waits to come back keeps its place from every start but a first task's.
+#[test]
+fn a_waiting_come_back_goes_before_a_start_and_after_a_first_task_and_a_coordinator() {
+    let mut book = Book {
+        coming_back: vec![back("a", 10, false), back("b", 20, true)],
+        ..book(2)
+    };
+    let start = |first| Asks::Worker { first };
+    assert_eq!(book.judge(start(false)), Err(Refused::ComesBack));
+    assert_eq!(book.judge(start(true)), Ok(()));
+    book.limit = 3;
+    assert_eq!(book.judge(start(false)), Ok(()), "one more than is kept");
+    book.waiting = vec![waiting("c", 99)];
+    assert_eq!(book.judge(Asks::ComeBack("b")), Err(Refused::Hold));
+    assert_eq!(book.judge(Asks::Coordinator("c")), Ok(()));
+    book.waiting.clear();
+    book.claims = vec![Claim::Unnamed; 3];
+    let full = Err(Refused::Full { limit: 3 });
+    for asks in [start(false), start(true), Asks::ComeBack("b")] {
+        assert_eq!(book.judge(asks), full);
+    }
+}
+
+/// #2968: a user's **Start session** is ordered against its kind only. The board counts it as kept,
+/// so one that also waited for an older return of the board would wait for ever, as would that one.
+#[test]
+fn of_two_started_sessions_the_longer_waiting_goes_and_none_waits_for_the_board() {
+    let book = Book {
+        coming_back: vec![
+            back("board", 1, false),
+            back("young", 20, true),
+            back("old", 10, true),
+        ],
+        ..book(1)
+    };
+    assert_eq!(book.judge(Asks::ComeBack("old")), Ok(()));
+    assert_eq!(book.judge(Asks::ComeBack("young")), Err(Refused::ComesBack));
+    assert_eq!(book.reserved(), 2);
 }

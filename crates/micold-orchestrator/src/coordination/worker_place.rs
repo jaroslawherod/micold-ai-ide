@@ -1,0 +1,175 @@
+//! The hands of a worker that gives its pod back and comes back on its files (#2968, plan *Design* 2
+//! to 5): what the driver of its pod ([`super::worker_pods`]) reads for the rules of
+//! [`micold_core::coordination::worker_place`], how its place is taken again, and what it was given.
+
+use micold_core::coordination::board::Pool;
+use micold_core::coordination::placement::PlacedRepository;
+use micold_core::coordination::unit::StoredUnit;
+use micold_core::coordination::worker_place::PodAt;
+use micold_core::coordination::worker_pod::{
+    Failure, InstanceSeen, Seen, WorkerCause, WorkerRecord,
+};
+use micold_core::fleet::store::UnitStore as _;
+use micold_core::platform::client_api::messages::Snapshot;
+use micold_core::workspaces::repository::identity_label;
+
+use super::placing::placed_of;
+use super::worker_pods::{text, WorkerPods};
+use super::worker_pods_store::TookPlace;
+use crate::coordination::service::CoordinationService;
+use crate::fleet::link_start::project_holding;
+use crate::workspaces::projects_store::ProjectRow;
+
+impl WorkerPods {
+    /// Add to what was `seen` of `row`'s worker, whose instance is `id`, what its way back and forth
+    /// asks for.
+    pub(super) async fn look_at_place(&self, row: &WorkerRecord, id: &str, seen: &mut Seen) {
+        match row.pod {
+            PodAt::Suspending => seen.away = self.hands.away(id).await,
+            PodAt::Resuming => {
+                let is_refused = matches!(
+                    &seen.instance,
+                    Some(InstanceSeen::Failed(Failure::Counted(
+                        WorkerCause::NotOnline,
+                        _
+                    )))
+                );
+                if is_refused && self.hands.revoked(id).await {
+                    let revoked = Failure::Counted(WorkerCause::Revoked, None);
+                    seen.instance = Some(InstanceSeen::Failed(revoked));
+                }
+            }
+            PodAt::Present | PodAt::Away => {}
+        }
+    }
+
+    /// Take a place for `row`'s pod, when nobody else goes first for the next one: whether the row is
+    /// another one now. It goes after a waiting coordinator and first tasks, and before every other
+    /// start (FR-007).
+    pub(super) async fn take_place(&self, row: &WorkerRecord) -> bool {
+        let _one_at_a_time = self.place_lock().await;
+        let cluster = match self.cluster().await {
+            Ok(cluster) => cluster,
+            Err(error) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: the places were not read");
+                return false;
+            }
+        };
+        let asked = row.clone();
+        let took = self
+            .db(move |coordination| {
+                let env = coordination.queue_env();
+                let kept = || super::queue::kept_host_room(&env, None);
+                let kept = coordination.queue.with_cluster(&cluster, kept);
+                let kept = kept.transpose().map_err(|e| e.message)?;
+                // Before the first look nobody knows whether a first task waits.
+                if kept.is_none_or(|kept| kept.contains_key(&Pool::Pods)) {
+                    return Ok(TookPlace::Waits);
+                }
+                let now = coordination.now();
+                let took = coordination.worker_pods.take_place(&asked, &cluster, now);
+                took.map_err(text)
+            })
+            .await;
+        match took {
+            Ok(TookPlace::Done) => {
+                if let Ok(coordination) = self.hands.coordination() {
+                    coordination.messages_changed();
+                }
+                true
+            }
+            Ok(TookPlace::Changed) => true,
+            Ok(TookPlace::Waits) => false,
+            Err(error) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: no place was taken");
+                false
+            }
+        }
+    }
+
+    /// Run the session of `row`'s worker again in its conversation, as **Start session** does in a pod
+    /// that is there. It is asked again until it runs.
+    pub(super) async fn restart_session(&self, row: &WorkerRecord) {
+        let unit = row.unit.clone();
+        let session = self.db(move |coordination| {
+            let units = coordination.units.units().map_err(text)?;
+            let mine = |u: &StoredUnit| u.record.id.as_str() == unit;
+            Ok(units.into_iter().find(mine).and_then(|u| u.session_id))
+        });
+        let (Ok(Some(session)), Some(daemon), Ok(directory)) = (
+            session.await,
+            row.instance.as_deref(),
+            self.hands.directory(),
+        ) else {
+            return;
+        };
+        if let Err(error) = directory.restart_session(daemon, &session).await {
+            tracing::warn!(unit = row.unit, error = %error.message, "worker pod: its session does not run yet");
+        }
+    }
+}
+
+/// Give the rows from before #2968 their project's repositories as what they received (research R6).
+/// Those of a project that left the registry stay unknown. **Blocking.**
+pub(super) fn fill_received(coordination: &CoordinationService) -> Result<(), String> {
+    let mut rows = coordination.worker_pods.list().map_err(text)?;
+    rows.retain(|row| row.received.is_none());
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let projects = coordination.projects().rows.list().map_err(text)?;
+    for row in rows {
+        let Some(project) = projects.iter().find(|p| p.identity == row.project) else {
+            continue;
+        };
+        let labels: Vec<String> = project
+            .repositories
+            .iter()
+            .map(|r| r.label.clone())
+            .collect();
+        let filled = coordination.worker_pods.fill_received(&row.unit, &labels);
+        filled.map_err(text)?;
+    }
+    Ok(())
+}
+
+/// The repositories that `row`'s worker received, each with its project on `daemon`; `None` when it is
+/// not known what it received, or one of them is not there. What the `project` got since is not asked
+/// for (FR-003).
+pub(super) fn received_on(
+    row: &WorkerRecord,
+    project: Option<&ProjectRow>,
+    snapshot: &Snapshot,
+    daemon: &str,
+) -> Option<Vec<(String, String)>> {
+    let received = row
+        .received
+        .as_deref()
+        .filter(|labels| !labels.is_empty())?;
+    let placed = project.map(placed_of).unwrap_or_default();
+    let of_label = |label: &String| {
+        let there = match placed.iter().find(|r| r.label == *label) {
+            Some(repository) => project_holding(&snapshot.projects, daemon, repository)?,
+            // It left the project, or the project left the registry: its clone says what it is.
+            None => {
+                let own = PlacedRepository {
+                    id: row.project.clone(),
+                    label: label.clone(),
+                    url: None,
+                };
+                let named = || {
+                    snapshot.projects.iter().find(|p| {
+                        p.daemon_id == daemon
+                            && p.coordinator.is_none()
+                            && (identity_label(&p.identity) == *label || p.name == *label)
+                    })
+                };
+                let whole = (received.len() == 1).then_some(());
+                let own = whole.and_then(|()| project_holding(&snapshot.projects, daemon, &own));
+                own.or_else(named)?
+            }
+        };
+        Some((label.clone(), there.id.clone()))
+    };
+    received.iter().map(of_label).collect()
+}

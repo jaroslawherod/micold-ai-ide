@@ -1250,6 +1250,31 @@ fn the_hold_migration_leaves_every_task_as_never_held_and_gives_running_pods_the
     }
 }
 
+/// #2968 T002: a worker of before has its pod, and nobody knows what it was given.
+#[test]
+fn the_worker_places_migration_leaves_every_pod_where_it_is() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_worker_places.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        target.execute(
+            "INSERT INTO worker_pods (tenant_id, unit_id, coordinator, project, branch, worktree, \
+             start_id, state, created_at, updated_at) \
+             VALUES ('default','u1','c1','p','b','w','s1','kept',100,100)",
+        );
+        drop(target.open().unwrap());
+        let kept = "SELECT count(*) FROM worker_pods WHERE pod = 'present' AND by_hand = 0 \
+             AND away_since IS NULL AND active_at IS NULL AND wanted_since IS NULL \
+             AND received IS NULL";
+        assert_eq!(target.int(kept), 1, "{dialect}");
+    }
+}
+
 /// #2996 T024: the tables of the workers' values start empty, and what one row per setting or per
 /// repeat rests on is refused by the store itself.
 #[test]
@@ -1382,7 +1407,7 @@ fn the_task_flows_migration_adds_its_tables_and_leaves_what_runs_without_a_flow(
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/orchestrator")
             .join(dialect)
-            .join("v0045.sql");
+            .join("v0046.sql");
         target.execute(&std::fs::read_to_string(fixture).unwrap());
         drop(target.open().unwrap());
         for kept in [

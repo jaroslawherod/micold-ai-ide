@@ -1872,7 +1872,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async startWorkerSession(unit) {
         if (!isOwner) throw new ApiError("forbidden");
         awake((t) => t.unit === unit);
-        keptChild(unit);
+        const child = keptChild(unit);
+        // One without a pod gets it back first (#2968).
+        const without = child.pod?.without_pod;
+        if (without) pushBatch([{ kind: "upsert", entity: { type: "child", value: { ...child, pod: { ...child.pod!, cause: null, without_pod: { ...without, coming_back: "starting" } } } } }]);
       },
       async removeCoordinator(coordinator, acceptLoss = []) {
         if (!isOwner) throw new ApiError("forbidden");

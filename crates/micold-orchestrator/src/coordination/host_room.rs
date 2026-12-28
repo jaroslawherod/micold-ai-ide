@@ -12,6 +12,7 @@ use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::placement::{choose_daemon, room};
 use micold_core::coordination::places::Book;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::facts::DaemonFacts;
 use sqlx::AnyConnection;
@@ -127,6 +128,27 @@ impl SqlQueueStore {
     pub fn saw(&self, look: Look) {
         let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
         *last = Some(Arc::new(look));
+    }
+
+    /// The answer of `ask` to a board that knows `cluster`; `None` before the first look. The last look
+    /// has no cluster when no first task waited at it: one that was marked since then keeps its place
+    /// from who read this. A look that began before `cluster` was read may end while `ask` reads the
+    /// board, and bring back none or an older one, in which a place that is free now is still taken and
+    /// so kept for nobody: then it is asked once more. One caller at a time, under the place lock.
+    pub fn with_cluster<T>(&self, cluster: &Cluster, mut ask: impl FnMut() -> T) -> Option<T> {
+        loop {
+            {
+                let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
+                let look = last.as_mut()?;
+                Arc::make_mut(look).cluster = Some(cluster.clone());
+            }
+            let answer = ask();
+            let last = self.look.read().unwrap_or_else(|e| e.into_inner());
+            let knew = |look: &Arc<Look>| look.cluster.as_ref() == Some(cluster);
+            if last.as_ref().is_none_or(knew) {
+                return Some(answer);
+            }
+        }
     }
 
     /// The host room for a transaction that read `tasks`, over the last look; none before the first.
@@ -320,14 +342,19 @@ impl Seen<'_> {
         let book = &self.pods.book;
         let mut room = PoolRoom {
             free: book.limit.saturating_sub(book.taken()),
+            reserved: book.reserved(),
             ..PoolRoom::default()
         };
-        for row in &self.pods.rows {
+        // One without a pod takes no place, whatever its state (#2968).
+        let with_place = self.pods.rows.iter().filter(|r| r.pod != PodAt::Away);
+        for row in with_place {
             let task = row.task.as_deref();
             let of = task.and_then(|id| self.tasks.iter().find(|t| t.task.id == id));
             let held = of.is_some_and(StoredTask::on_hold);
             match (row.state, task) {
                 (WorkerState::Checking | WorkerState::Releasing, _) => room.leaving += 1,
+                // Its pod goes at once, unless a user works in it.
+                (WorkerState::Kept, _) if !row.by_hand => room.leaving += 1,
                 (WorkerState::Kept, _) => {
                     room.outside.insert(Outside::KeptPods);
                 }

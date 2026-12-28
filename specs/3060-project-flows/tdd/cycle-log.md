@@ -472,3 +472,6 @@ Seeded after that, to show that each faster twin of `f1` sees it: the actions of
 | 13 of `hold_and_first` | `flow_unreadable: … the branch  of github.com/octo/repo: GitHub answered 404` | the fake GitHub's repository was kept in the target folder for the next run. `rust-cache` keeps the folders there and deletes the files, and `seed_repo` took the folder for the repository; a start of a task reads it since M2a. Seen here with the files deleted. `seed_repo` now asks for the branch (`a_repository_that_lost_its_files_is_seeded_again_…`), and each process has a repository of its own |
 | `auto_fix::at_a_start::a_task_that_is_off_…` | `flow_unreadable: … repository app is not on github.com` | the test came with main (#3072): its project was on gitlab.com and its daemon kept no flows |
 | both of `unreported_pr` | `flow_refused: this daemon keeps no flows of tasks` | the test came with main (#2900): its daemon kept no flows |
+
+Main moved twice before the next run (#3136, #3108): our protocol is 139 and our migration 0047. After #3108 `flow_worker::a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator` was red with `the next task
+starts: nothing within 20s`. The next task had started; the stand's `passes` waited, with the clock at rest, for an answer of the daemon whose pod had just gone. `heard` now asks the pods that are up only.

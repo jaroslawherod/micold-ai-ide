@@ -1231,8 +1231,9 @@ const TOOLS: &[Tool] = &[
             session or by the unit that list_queue names. Where each worker has a pod of its own, \
             pod in the answer says what becomes of it: checking (its last turn ends and its work \
             is checked), released, or kept because something in it is not pushed, which unsaved \
-            lists; a kept pod is released by itself once its work is pushed; lost says that its work was \
-            gone already. On a worker that is \
+            lists; a kept worker keeps its files and takes no place, and its pod comes back for a \
+            session that is started in it; it is released by itself once its work is pushed; lost says \
+            that its work was gone already. On a worker that is \
             still starting it cancels the start.",
         properties: session_property,
         required: &["session"],
@@ -1290,7 +1291,9 @@ const TOOLS: &[Tool] = &[
             measurement, and each setting it runs with (its value, where that comes from, the value \
             that waits for its next pod, the range the administrator allows). While it changes to a \
             pod of another size: that size, whether that pod waits for room, and why its session \
-            does not resume yet. unit is the unit or \
+            does not resume yet. pod: kept files, no place says that its pod was given back: it is \
+            neither lost nor out of reach, unsaved is its work that is not pushed, and waits says \
+            that it waits for room to come back. unit is the unit or \
             project / worktree. unknown means never measured, unavailable that this installation \
             cannot tell. It also has how the project's \
             start-up script ended there, with the end of its output. Call it after a worker_failed or \
