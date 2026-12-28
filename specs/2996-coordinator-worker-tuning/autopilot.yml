@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
 phase: milestones
-next_step: "M13: review rounds A and B (prompts /tmp/m13/review-a.md and review-b.md) and their fixes; then the delivery 2 PR (M11 to M13, label run-e2e, title and body in /tmp/m13/pr-title and pr-body) and close."
+next_step: "M13: review round 2 of the fixes (prompt /tmp/m13/review-round2.md); then the delivery 2 PR (M11 to M13, label run-e2e, title and body in /tmp/m13/pr-title and pr-body) and close."
 prs:
   - pr: 2997
     purpose: Design
@@ -462,22 +462,22 @@ tasks:
     gates:
       - gate: fmt-clippy
         status: run
-        result: "green: cargo fmt --all; clippy -D warnings on micold-core and micold-e2e, all targets (the other crates have no change of M13)"
+        result: "green: cargo fmt --all; clippy -D warnings on micold-core and micold-e2e, all targets; after round 1 also micold-daemon and micold-orchestrator"
       - gate: core-tests
         status: run
-        result: "the whole crate, 4243 passed; red are only the four that need a user that is not root, as in M12"
+        result: "the whole crate, 4244 passed after round 1; red are only the four that need a user that is not root, as in M12"
       - gate: daemon-tests
         status: run
-        result: "green: main (126), mcp_binding_spawn (24), startup_script (12): what credential_shape.rs reaches. No file of the crate changed"
+        result: "green: main (126), mcp_binding_spawn (24), startup_script (12): what credential_shape.rs reaches; after round 1, which changed state.rs, main (126), startup_script (12), worktree_processes (6), live_session_counts (3)"
       - gate: orchestrator-tests
         status: run
-        result: "green with SQLite: --test orchestrator worker_tuning (89). No file of the crate changed"
+        result: "green with SQLite: --test orchestrator worker_tuning (90, after round 1, which changed worker_proposals.rs)"
       - gate: client
         status: run
-        result: "green: lint, tsc, jest (client 3251, protocol 498); Playwright in Chromium: worker-tuning, desk, settings-project-card, geometry (95 passed, 1 skipped). Firefox and WebKit are not installed here: CI, with run-e2e"
+        result: "green: lint, tsc, jest (client 3255, protocol 498, after round 1); Playwright in Chromium: worker-tuning, desk, settings-project-card, geometry (95 passed, 1 skipped); after round 1 the first three (110 passed, 1 skipped). Firefox and WebKit are not installed here: CI, with run-e2e"
       - gate: visual
         status: run
-        result: "the steps of ui-design before and of ui-review after, in this unit since it cannot fork a skill: proposal and settings, wide and phone, light and dark; no finding (cycles 74, 75)"
+        result: "the steps of ui-design before and of ui-review after, in this unit since it cannot fork a skill: proposal and settings, wide and phone, light and dark; no finding (cycles 74, 75); after round 1 the text of now, the same four"
       - gate: docs
         status: run
         result: "green: documentation-set, agent-tools-parent-docs, check-doc-set-complete; the contract test of the role prompts (6)"
@@ -1473,6 +1473,18 @@ reviews:
     snapshot: "a80add15f7d810ad9418532a1bcd0add79c82ee7:cd3e150801dd593d01fd5c989eabbab770cbbf79"
     head: cd3e150801dd593d01fd5c989eabbab770cbbf79
     verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 3 MINOR (credential_shape.rs, fixed at the start of M13)"
+  - review: Review A M13
+    round: 1
+    scope: M13
+    snapshot: "6d60d28cde63587fbb670bf41e2288ff4f4df147:e35aa3e2e274bc7fe44788babe76772e60313eab"
+    head: 52bef80ec55a71dc3c87a051175e7afff4c909fc
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR (A1 to A6), all fixed, tests first (cycles 78, 79)"
+  - review: Review B M13
+    round: 1
+    scope: M13
+    snapshot: "6d60d28cde63587fbb670bf41e2288ff4f4df147:e35aa3e2e274bc7fe44788babe76772e60313eab"
+    head: 52bef80ec55a71dc3c87a051175e7afff4c909fc
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR (B1 to B3; its F5 is A3), all fixed, tests first where they run here (cycles 78, 79)"
 declined: []
 tokens:
   - phase: M1
@@ -1941,7 +1953,7 @@ tokens:
     rebuilds: 0
     review_rounds: "-"
 handover: |
-  Milestone M13. Done: N1 to N3 of review round 2 of M12, T094 to T097, the scoped gate; pushed. Next: reviews A and B (prompts /tmp/m13/review-a.md, /tmp/m13/review-b.md; this unit cannot start a subagent), their fixes, state done, then the PR of delivery 2 by the orchestrator (/tmp/m13/pr-title, /tmp/m13/pr-body, label run-e2e).
+  Milestone M13. Done: T094 to T097, review round 1 (A1 to A6, B1 to B3 fixed, cycles 78 and 79), the scoped gate again; pushed. Next: review round 2 on the fix diff (/tmp/m13/review-round2.md; this unit cannot start a subagent), its fixes, state done, then the PR of delivery 2 by the orchestrator (/tmp/m13/pr-title, /tmp/m13/pr-body, label run-e2e).
 escalation: None.
 followups:
   - "M13: Playwright on main asks for Chromium 1255; the cloud image has 1243, so a local run needs a config that names the browser."
