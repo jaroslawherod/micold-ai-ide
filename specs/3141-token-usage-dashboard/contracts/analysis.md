@@ -1,8 +1,28 @@
 # Contract: from a transcript to use records
 
-Pure code in `crates/micold-core/src/sessions/token_use/`: `analyze(state, lines) -> records`. No clock, no file access. The same lines always give the same records, in one read or line by line; a property test feeds random splits.
+Pure code in `crates/micold-core/src/sessions/token_use/`: `analyze(state, input) -> Output`. No clock, no file access. The same inputs in the same order always give the same output, however the lines are cut into `Lines`; a property test feeds random cuts.
 
 A *context* is one file: the conversation, or one subagent. Contexts are independent of each other but for the turn a subagent belongs to.
+
+**State and inputs.** `State` is that of one conversation with its subagents. It is made from the conversation's note of its excess (none, or an empty one, §5) and the request ids of the older conversations of this daemon (*copied*, §1); `/clear` is `Idle` for the old conversation and a new `State` for the new one.
+
+```rust
+pub enum Input<'a> {
+  Launch(&'a LaunchNote),                               // has its `at`
+  Subagent { agent: &'a str, meta: SubagentMeta },      // its .meta.json when first seen or changed: agent_type, tool_use, finished
+  Lines { context: Context<'a>, lines: &'a [&'a str] }, // Main | Subagent(agent); whole lines, in the file's order
+  Reading { at: i64, usage: BTreeMap<String, Kinds> },  // modelUsage of a `result`; at: when its line arrived, Unix ms
+  Idle { at: i64 },                                     // terminal session: the turn ended
+  ProcessGone { at: i64 },
+}
+pub struct Output { pub requests: Vec<UseRecord>, pub entries: Vec<(EntryKind, Entry)>, pub steps: Vec<Step> /* §8 */,
+                    pub excess: Excess, pub at_least: bool, pub unreadable: bool }
+```
+
+A `cost-state` is no input of its own: it is a line, and `analyze` takes a reading from it (§5).
+
+*Order.* One look of the daemon gives what is new in this order, made by the pure `in_order`: the files are merged by time, each file staying in its own order. A line without a time has that of the line before it, a `cost-state` that of the next line with a time; without one it stands behind all lines. `Launch`, `Reading`, `Idle` and `ProcessGone` stand before the
+first line that is later than their `at`, but the first `Launch` of a conversation before all its lines (those of a fork are older than its launch). A `Subagent` stands before the first line of its file, and one with `finished: true` behind the last. So what began after a `result`, but is in the files already when they are read, comes behind its `Reading`.
 
 ## 1. Requests
 
@@ -123,7 +143,7 @@ A turn starts at a `user` record that is no tool result, not `isMeta`, no compac
 
 A turn is *closed* when its `result` came, or the session's activity became idle, or the next one starts, or the process is gone. Requests of the main conversation are sent when their turn is closed; those of a subagent when they are complete (§1), with the opener and turn of the turn that started it.
 
-A *reading* is the `modelUsage` of a `result` or of a `cost-state`. *Known* is every request id of the conversation and its subagents read so far, with its largest figures so far, complete (§1) or not. At each reading the excess is, per model and kind,
+A *reading* is the `modelUsage` of a `result` or of a `cost-state`, `cacheCreationEphemeral5m…` and `…1h…` as the two write kinds; where they are missing, the writes are compared as one sum and their excess is `write_5m`. *Known* at a reading is every request id of the conversation and its subagents that came before it in the order of the inputs, with its largest figures so far, complete (§1) or not. The last turn is that of the last main request before the reading. At each reading the excess is, per model and kind,
 
 `max(0, (reported − start.reported) − (known − start.known) − given since the start)`; without a `start` both are 0.
 
@@ -134,7 +154,7 @@ A request that is open at a `result`, such as a background subagent's, is thus k
 
 In both, `output` goes to `Conversation/Answers`, the rest to `ClaudeCode/NotExplained`. An excess of 0 gives nothing. What was given is noted in the daemon's state before it is sent, so the same records come again after a restart.
 
-*Start*: a reading that becomes the start gives no excess. It is noted as `start = {reported, known}`, `known` without the requests that are not complete yet (they count as after it, so nothing counts twice), and only what later readings add is excess. A reading becomes the start in two cases:
+*Start*: a reading that becomes the start gives no excess. It is noted as `start = {reported, known}`, `known` without the requests that are not complete yet, nor those with a record later than the reading (both count as after it, so nothing counts twice), and only what later readings add is excess. A reading becomes the start in two cases:
 
 - *No note*: the conversation has no note of its excess (from before the upgrade, a fork, or the state was lost) and its file has a closed turn before this reading. The turn that the reading ends is no such turn. An empty note is made together with the launch note, and at `/clear`, for a conversation id that has no file or no closed turn yet; never for one that has closed turns.
 - *Killed*: the process went without a `cost-state` after the conversation's last request. The CLI's counter falls back then, so the next reading is a new start, in place of an earlier one. This is judged when the process is gone, at the latest at the next launch of the conversation, before the process runs, and noted as `restart`.
@@ -153,6 +173,8 @@ In both, `output` goes to `Conversation/Answers`, the rest to `ClaudeCode/NotExp
 
 **Example, killed.** Reading 1: reported 1,000, known 900: 100 given. The next turn's request of 400 is killed: known 1,300, `restart`. After the resume a turn with a request of 200 ends with reported 1,250 (the CLI went on from 1,000; had it begun at 0, all figures from here on were 1,000 less and the result the same): start = {1,250; 1,500}, nothing given. The turn after it: a request of 300, reported 1,600: (1,600 − 1,250) − (1,800 − 1,500) = 50 given.
 
+**Example, late look.** No note; the `result` of the first reading arrives at 10:00:00 with reported 1,000, known until then 900. The next turn's request of 200 begins and ends before the look at 10:00:01. Start = {1,000; 900}, not {1,000; 1,100}. The next `result`: reported 1,250, known 1,100: (1,250 − 1,000) − (1,100 − 900) = 50 given.
+
 **Example.** Known: two requests with 100 and 300 output, reported 1,001 more than known in all: split(1,001; 100, 300) = 250, 751. In a terminal session the same two were sent when the turn ended; at `cost-state` a record of its own with output 1,001 follows, and *at least* goes.
 
 ## 6. Labels
@@ -162,5 +184,21 @@ it must match `[A-Za-z0-9._+-]{1,40}`, else `other command`. The subcommand only
 
 ## 7. Fixtures
 
-From the probe, with its order of lines: the conversation with a tool call, a background subagent and a resume (first `tools` after request 1, behind a tool result); the one with `/compact` (all startup texts again before the next request, `tools` after it; one preserved message); the subagent's file (short system prompt, `tools` and `agent_listing_delta` after request 1).
-Asserted for each: no startup text is counted twice, the tools are in the first request and in *startup*, the tool result of request 2 has the growth. By hand: an answer whose record with the larger `output_tokens` stands behind a tool result, a failed call of a subagent, each row of the `at_least` table; a turn that is killed, resumed and ends with a `result`, and one more with an excess (that one is given in full, the total has nothing twice); a `result` while a request of a background subagent is open (its tokens count once); a first turn that ends before the first look (its excess is given).
+From the probe, with its order of lines: `tools-subagent-resume`, the conversation with a tool call, a background subagent and a resume (first `tools` after request 1, behind a tool result); `compact`, the one with `/compact` (all startup texts again before the next request, `tools` after it; one preserved message); `fork`, made from `compact` (it begins with two of its requests: the CLI wrote the figures of the first as 0, so it is skipped, and the second is *copied* when `compact` is read first; then it has one of its own; its first reading is the start); `tool-reference`, which loads a tool of a foreign server (its result is a `tool_reference`: 400 for the server, and its use); the subagent's file (short system prompt, `tools` and `agent_listing_delta` after request 1).
+Asserted for each: no startup text is counted twice, the tools are in the first request and in *startup*, the tool result of request 2 has the growth. By hand: an answer whose record with the larger `output_tokens` stands behind a tool result, a failed call of a subagent, each row of the `at_least` table; a turn that is killed, resumed and ends with a `result`, and one more with an excess (that one is given in full, the total has nothing twice); a `result` while a request of a background subagent is open (its tokens count once); a first turn that ends before the first look (its excess is given); the *late look* of §5, for a first reading that is the start and for one that is not (the request is in neither known, and its tokens count once).
+
+## 8. Steps, and the check of the estimates (SC-004)
+
+The fitting gives one `Step` for each request, sizes only:
+
+```rust
+pub struct Step { pub context: u32 /* 0 = the conversation, then its subagents */, pub boundary: bool, pub room: i64 /* §3, the reported growth */, pub blocks: Vec<StepBlock> /* new */ }
+pub struct StepBlock { pub kind: StepKind, pub bytes: u64, pub code: bool, pub tokens: Option<u64> }
+pub enum StepKind { Text, Message, Result, Image, Answer, Reference }
+```
+
+`tokens` is set where the estimate is not made from bytes: `Answer` its `output_tokens`, `Reference` a known size in tokens. The estimate of a block by §2 follows from its `StepBlock` alone: `Text` from bytes and code, `Message` and `Result` the same + 30, `Image` 1,500, `Answer` its tokens, `Reference` its tokens, else from bytes (its size in the launch note), else 400.
+`median_difference(steps)`: over the steps with `boundary: false`, `room > 0` and at least one block, the median of `|sum of estimates − room| / room`, in thousandths, rounded down. No such step: none.
+
+`token-use-check --sizes` prints `{"v": 1, "steps": [...]}` with these fields and nothing else; `median_difference` of what it printed is the figure that the command prints without it.
+**Example.** The second request of §3: room 3,000, an answer with tokens 300 and a result of 5,356 bytes of prose, ceil(5,356 / 2.26) + 30 = 2,400: 300 / 3,000 = 100 thousandths.

@@ -81,7 +81,7 @@ packages/protocol/src/{wire.ts,mock/}, scripts/checks/token-use-smoke.sh, docs/u
 
 ### 2. The collector (FR-001 to FR-003)
 
-One task in the daemon. It is woken by a turn's `result` or end (1 s later, so that the file is complete), by a launch, by a removal, and every 10 s. A look compares the length of each known file with what was read, on a blocking thread, and reads what was added; `subagents/` is listed for new files. New sessions come from the
+One task in the daemon. It is woken by a turn's `result` or end (1 s later, so that the file is complete), by a launch, by a removal, and every 10 s. A look compares the length of each known file with what was read, on a blocking thread, and reads what was added; `subagents/` is listed for new files. What it read goes into the analysis in the order of analysis.md's head, a `result` with the time at which it arrived. New sessions come from the
 catalog; conversations from it, from the `init` line and from the `SessionStart` hook (`crates/micold-daemon/src/sessions/hooks.rs`), and stay in the state file after the catalog forgot them. Only `AiCli::ClaudeCode` is read. The taps are in `spawn_structured`'s `on_event` (state.rs) and in the hook receiver; they send to a channel and never wait (FR-004).
 
 `launch_note` is taken in `ai_cli_extra`, where all added arguments are made. `role_prompt::render_parts` returns the pieces, and `render` joins them, so that the note and the argument cannot differ. The tool sizes are those of the list that the tool server gives this session. The repository's skills, agents, hooks and servers
@@ -114,7 +114,7 @@ Sizes and carries are summed when a record is made; bounds on counts, the 1%, ow
 
 | Requirement | Design | Tests |
 |---|---|---|
-| FR-001, FR-002 | §2, §3 | daemon: restart, late subagent, `/clear`; terminal at idle, sent, process end; the state file deleted between two turns with an excess, and a process killed in a turn and resumed: the total has no excess twice and says *at least*, also after the next `result`; a `result` while a background subagent's request is open; a first turn that ends before the first look; orchestrator: a batch twice, out of order, by two daemons; e2e: link cut in a turn |
+| FR-001, FR-002 | §2, §3 | daemon: restart, late subagent, `/clear`; terminal at idle, sent, process end; the state file deleted between two turns with an excess, and a process killed in a turn and resumed: the total has no excess twice and says *at least*, also after the next `result`; a `result` while a background subagent's request is open; a first turn that ends before the first look; a request that begins and ends between a `result` and the look; orchestrator: a batch twice, out of order, by two daemons; e2e: link cut in a turn |
 | FR-003 | §4 | driver tests with a daemon that answers, hangs, is away; e2e: release |
 | FR-004 | §2 | daemon: arguments of a launch are byte for byte those of before; a full channel does not hold a turn |
 | FR-005 | analysis §6 | core: labels; e2e: marker texts in prompt, file, output and command are not in the database (SC-007) |

@@ -6,7 +6,9 @@
 |---|---|
 | Analysis: worked examples, random splits, recorded transcripts, sizes (SC-004) | `cargo test -p micold-core token_use` |
 | Collector: files, restart, lost state, labels | `cargo test -p micold-daemon --test main token_use` |
-| Store, parts, views, bounds, size of a day, SC-005 | `cargo test -p micold-orchestrator --lib token_use` |
+| Parts, views, bounds, size of a day, suggestions | in the first row's command |
+| Store, web socket, SC-005 | `cargo test -p micold-orchestrator --test orchestrator token_use` |
+| Removal, facts of board and inbox | `cargo test -p micold-orchestrator --lib token_` |
 | E2e over the real link, no cluster | `cargo test -p micold-orchestrator --test orchestrator token_use_e2e` |
 | E2e in the browser | `cargo test -p micold-orchestrator --test orchestrator -- --ignored token_use_in_the_browser` (task `client-e2e-real`) |
 | The real CLI in the images still writes what is read | `scripts/checks/token-use-smoke.sh <daemon image>` |

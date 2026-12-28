@@ -46,7 +46,7 @@ Probe and the recorded fixtures (`crates/micold-core/tests/fixtures/stream-json/
   `cost-state` record at the end of the process.
 
 **Decision**: the reported total of a conversation is `modelUsage`, the larger of the last `result` and the last `cost-state`. The excess at the end of a turn is, per model and kind,
-`max(0, reported − known − excess given out before)`, all three since the conversation began or its *start*. Known is every request id read so far with its largest figures so far, complete or not; it is read after the `result`, so it can be more than that covers, never less. A process killed before
+`max(0, reported − known − excess given out before)`, all three since the conversation began or its *start*. Known is every request id read so far with its largest figures so far, complete or not; it is read after the `result`, and what has a later time than the `result` is taken as after it, so it is never less than the `result` covers. A process killed before
 `cost-state` writes no reading and its counter falls back: the excess of its last turn never comes, and the next reading is a new start. Terminal sessions have no `result`; `cost-state` gives theirs when the process ends, after their requests were sent: the excess then becomes a record of its own. A conversation without a note of what was given (from before the upgrade, a fork, a lost state file) also takes its first reading as the start: rather a little missing, said as
 *at least*, than counted twice. Where the excess goes: contracts/analysis.md §5.
 
@@ -92,7 +92,7 @@ Deleting a session or worktree in Micold removes no transcript (`mark_archived` 
 
 ## R7 The time of a move
 
-`board_moves.at` is in seconds; a request and a move can share one. **Decision**: a new column `board_moves.at_ms`, written by the same insert from `now_ms()` (`crates/micold-orchestrator/src/coordination/board.rs:62`); old rows read as `at * 1000`. A request
+`board_moves.at` is in seconds; a request and a move can share one. **Decision**: a new column `board_moves.at_ms`, written by the same insert from `wall_ms()` (`crates/micold-orchestrator/src/coordination/board.rs:63`); old rows read as `at * 1000`. A request
 is *made* at the time of the last record before its answer (the prompt or tool result), so the request after `report_pr` is made after the move and the one that called it before. Clocks: each batch has the daemon's time; an offset of 2 s or more is taken off.
 
 ## R8 What started a coordinator's turn

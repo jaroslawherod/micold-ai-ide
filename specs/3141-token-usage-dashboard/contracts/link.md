@@ -34,7 +34,7 @@ A session of another CLI sends one batch without requests, `incomplete: OtherCli
 
 ## Storing: one transaction for each batch, in one writer task
 
-1. `offset = received − sent_at`; under 2,000 ms it is 0. All times of the batch get it.
+1. `offset = received − sent_at`; under 2,000 ms it is 0. `received` is `board::wall_ms()` when the batch arrives, the clock of `at_ms`: never the link's `wall_secs()`, which has only seconds. All times of the batch get it.
 2. Who the session is: a unit's (`units.session_id`: task, project, `handed_by`), a coordinator's (`coordinator_runtime.session_id`, or the row that is there), else the batch's project. A session on a worker's daemon (`worker_pods.instance`) whose unit is not linked to it yet: `stored: false` for up to 60 s from its first batch, then as one without a task.
    What the session row says first stays.
 3. `INSERT INTO token_use_requests … ON CONFLICT DO NOTHING`; only records whose row is new go on. If their sources do not sum to `kinds`, the difference goes to `NotExplained`, or the record's sources are scaled by `split`, and a warning is logged: the total holds.

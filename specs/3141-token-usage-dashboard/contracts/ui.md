@@ -24,8 +24,8 @@ Board → task page is one step, and the most expensive part, source and tool st
 4. **Suggested changes** (M3): up to 5 cards, then *Show all*. A card: what and where (`bodyStrong`), what to change, owner as `AppPill`, *would have saved about 168,000 tokens (26,000 weighted)*, link *Show the evidence* to the row below; menu: *Mark as done…*, *Not useful*. None: *Nothing stands out.* Under them *Done* and *Not useful*, folded (`FoldToggle`).
 5. **By part**: table: part, turns (coordinator), models and efforts, tokens, weighted. CI fixes has a row for each round under it.
 6. **By source**: four rows, each opens its named parts (`FoldToggle`), the word *estimate* at each estimated figure. Under Micold: *Its tools' outputs, 34,000 tokens, count as conversation.*
-7. **Tool outputs**: tools; the largest outputs; files read again. Line above: *A second view of the same tokens; do not add it to the sources.* The help says that the model's reasoning about an output cannot be separated.
-8. **Measurements** (M2): startup with *not used*, context peak and compactions, cache rebuilds, subagents, failed calls, CI fix rounds.
+7. **Tool outputs**: tools; the largest outputs; files read again. With a period, a line above the two lists: *An entry belongs to the day it began; its figures are whole, also where they go on after the period.* Line above: *A second view of the same tokens; do not add it to the sources.* The help says that the model's reasoning about an output cannot be separated.
+8. **Measurements** (M2): startup with *not used*, context peak and compactions, cache rebuilds, subagents, failed calls, CI fix rounds. With a period, the same line as in 7 stands above its lists (FR-018).
 9. **Tasks and sessions** (project, coordinator; a task's sessions): name, started, total, and the parts as sortable columns; a row opens its page.
 
 Each section is a card with one `titleMedium` heading and a help button (`IconAction` with `AppPopover`), whose text says what the figure means and what is an estimate.

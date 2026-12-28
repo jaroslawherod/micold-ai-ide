@@ -12,7 +12,10 @@ worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: tasks
 next_step: "Run the tasks review (/tmp/s/tasks-review-prompt.txt, opus, scope design); act on it; then the orchestrator opens the design PR from /tmp/s/pr-title and /tmp/s/pr-body.md."
-prs: []
+prs:
+  - pr: 3148
+    purpose: design
+    state: open
 milestones:
   - id: M1
     tasks: T001-T063
@@ -161,6 +164,12 @@ decisions:
     answer: "From pods after M1, as sizes without text (T064, first task of M2); M1 starts with the constants of context-scope, which were calibrated on real sessions. Changes plan.md's milestone and risk rows; no total depends on them"
     by: agent-resolved
     evidence: "claude is not signed in here; the probe's usage figures are made up by its stand-in API"
+  - id: D21
+    phase: tasks
+    question: "In which order does the analysis get lines, turn results and ends?"
+    answer: "By time, a turn's result with the time it arrived: what a later look finds behind it is not counted as covered by it"
+    by: agent-resolved
+    evidence: "tasks review round 1 F2, F5; contracts/analysis.md head and 5"
 reviews:
   - review: spec
     round: 1
