@@ -361,7 +361,7 @@ check "wait-merge: a green merge does not use --admin" 0 '^ok$' bash -c "! grep 
 # `gh pr merge` only queues the PR there: it is still open after the call.
 queue_repo() {
   wm; pr_json "$d/fx" 5 OPEN COMPLETED SUCCESS > "$d/fx/pr-5.json"
-  cp "$d/fx/pr-5.json" "$d/fx/pr-5.merged.json"; echo '[{"type":"merge_queue"}]' > "$d/fx/rules.json"; merge_ready
+  echo '[{"type":"merge_queue"}]' > "$d/fx/rules.json"; merge_ready; cp "$d/fx/pr-5.json" "$d/fx/pr-5.merged.json"
 }
 queue_repo; echo true > "$d/fx/queued"
 pr_json "$d/fx" 5 MERGED COMPLETED SUCCESS > "$d/fx/queue-lands.json"
