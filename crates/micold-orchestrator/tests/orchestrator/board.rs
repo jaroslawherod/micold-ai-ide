@@ -2225,6 +2225,66 @@ fn a_row_on_hold_with_a_slot_or_a_resume_is_refused() {
 }
 
 #[test]
+fn since_when_a_worker_is_dead_and_the_release_outlive_a_restart() {
+    for (_, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        let a = w.add("a", "A", None);
+        w.start(&a);
+        w.order(|loaded| {
+            let item = loaded.board.items.iter_mut().find(|i| i.id == a).unwrap();
+            item.dead_since = Some(700);
+            item.open_mut().unwrap().slot = Slot::Released;
+        });
+        let again = on(&handle, Arc::default());
+        for w in [&w, &again] {
+            let t = w.stored(&a);
+            assert_eq!((slot(&t), t.dead_since), (Slot::Released, Some(700)));
+        }
+        w.order(|loaded| {
+            let item = loaded.board.items.iter_mut().find(|i| i.id == a).unwrap();
+            item.enter(Phase::Todo, NOW);
+        });
+        let t = again.stored(&a);
+        assert_eq!((slot(&t), t.dead_since), (Slot::Taken, None));
+    }
+}
+
+#[test]
+fn the_slot_of_a_row_is_one_of_five_and_every_other_row_is_refused() {
+    for (_, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        let a = w.add("a", "A", None);
+        for holds in [1, 0] {
+            for on_hold in ["NULL", "5"] {
+                for resumed in ["NULL", "6"] {
+                    for released in [0, 1] {
+                        let row = (holds, on_hold, resumed, released);
+                        let want = match row {
+                            (1, "NULL", "NULL", 0) => Some(Slot::Taken),
+                            (0, "NULL", "NULL", 0) => Some(Slot::Paused),
+                            (0, "5", "NULL", 0) => Some(Slot::OnHold),
+                            (0, "NULL", "6", 0) => Some(Slot::AfterHold { since: 6 }),
+                            (0, "NULL", "NULL", 1) => Some(Slot::Released),
+                            _ => None,
+                        };
+                        let sql = format!(
+                            "UPDATE queue_tasks SET holds_slot = {holds}, on_hold_at = {on_hold}, \
+                             on_hold_by = '{{\"coordinator\":\"c1\"}}', resumed_at = {resumed}, \
+                             slot_released = {released}"
+                        );
+                        let done =
+                            handle.block_on(async { sqlx::query(&sql).execute(handle.pool()).await });
+                        done.unwrap().unwrap();
+                        let read = w.queue.get(&a).ok().flatten().map(|t| slot(&t));
+                        assert_eq!(read, want, "{row:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_mark_that_a_held_task_gets_is_told_once_it_goes_on() {
     each(|mut w| {
         let a = w.add("a", "A", None);

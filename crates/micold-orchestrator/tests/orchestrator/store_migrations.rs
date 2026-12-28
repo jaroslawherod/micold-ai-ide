@@ -1250,6 +1250,60 @@ fn the_hold_migration_leaves_every_task_as_never_held_and_gives_running_pods_the
     }
 }
 
+/// #2904 R10: a worker that was dead before the migration is dead since the earliest of the marks
+/// that say so, and no task is released by it.
+#[test]
+fn the_dead_since_migration_reads_the_earliest_mark_of_a_dead_worker() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_dead_since.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        for task in ["failed", "stopped", "lost", "away", "two", "asks", "free"] {
+            target.execute(&format!(
+                "INSERT INTO queue_tasks (tenant_id, id, coordinator_id, project, title, brief, \
+                 position, state, version, created_at, updated_at, phase, phase_since, holds_slot) \
+                 VALUES ('default','{task}','c1','p','T','B',0,'running',1,100,100,'ci',100,1)"
+            ));
+        }
+        for (task, cause, since) in [
+            ("failed", "worker_failed", 201),
+            ("stopped", "worker_stopped", 202),
+            ("lost", "workspace_lost", 203),
+            ("away", "unreachable", 204),
+            ("two", "question", 150),
+            ("two", "unreachable", 300),
+            ("two", "worker_stopped", 250),
+            ("asks", "question", 160),
+        ] {
+            target.execute(&format!(
+                "INSERT INTO task_blocks (tenant_id, task_id, cause, detail, since) \
+                 VALUES ('default','{task}','{cause}',NULL,{since})"
+            ));
+        }
+        drop(target.open().unwrap());
+        for (task, since) in [
+            ("failed", "= 201"),
+            ("stopped", "= 202"),
+            ("lost", "= 203"),
+            ("away", "= 204"),
+            ("two", "= 250"),
+            ("asks", "IS NULL"),
+            ("free", "IS NULL"),
+        ] {
+            let sql = format!(
+                "SELECT count(*) FROM queue_tasks WHERE id = '{task}' AND dead_since {since} \
+                 AND slot_released = 0 AND holds_slot = 1"
+            );
+            assert_eq!(target.int(&sql), 1, "{dialect}: {task}");
+        }
+    }
+}
+
 /// #2996 T024: the tables of the workers' values start empty, and what one row per setting or per
 /// repeat rests on is refused by the store itself.
 #[test]

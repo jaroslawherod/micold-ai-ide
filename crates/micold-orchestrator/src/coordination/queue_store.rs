@@ -89,6 +89,8 @@ pub struct StoredTask {
     pub plan_invalid: Option<String>,
     /// Its worker waits for room on its machine to go on.
     pub machine_wait: bool,
+    /// Since when its worker is dead, Unix seconds (#2904).
+    pub dead_since: Option<i64>,
     /// Which start of it this is: one more after each rejection to TODO.
     pub attempt: u32,
     /// What the user wrote when it was sent back to TODO.
@@ -340,6 +342,7 @@ impl SqlQueueStore {
             auto_fix: AutoFix::parse(row.try_get("auto_fix")?),
             plan_invalid: row.try_get("plan_invalid")?,
             machine_wait: row.try_get::<i64, _>("machine_wait")? != 0,
+            dead_since: None,
             attempt: u32::try_from(row.try_get::<i64, _>("attempt")?).unwrap_or(1),
             reject_note: row.try_get("reject_note")?,
             review: ReviewClock {

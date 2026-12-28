@@ -286,6 +286,14 @@ impl BlockCause {
         Self::GoAhead,
     ];
 
+    /// The causes that say that its worker is dead (#2904).
+    pub const DEAD: [Self; 4] = [
+        Self::WorkerFailed,
+        Self::WorkerStopped,
+        Self::WorkspaceLost,
+        Self::Unreachable,
+    ];
+
     /// The stored text.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -374,7 +382,14 @@ pub enum Slot {
         /// Since when, Unix seconds.
         since: i64,
     },
+    /// It was taken back, as its worker was dead for [`DEAD_SECS`] (#2904): it takes none and moves
+    /// nowhere but to TODO until its worker runs again.
+    Released,
 }
+
+/// How long the worker of an item may be dead before the item gives its slot up, seconds (#2904
+/// FR-001).
+pub const DEAD_SECS: i64 = 900;
 
 /// The mark of an item that runs before all others (#2956 FR-015).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -462,6 +477,9 @@ pub struct Item {
     pub judged: Judged,
     /// Its worker waits for room on its machine to go on.
     pub machine_wait: bool,
+    /// When the first cause of [`BlockCause::DEAD`] marked it since its worker last ran, Unix
+    /// seconds.
+    pub dead_since: Option<i64>,
     /// Its state.
     pub state: ItemState,
 }
@@ -482,6 +500,7 @@ impl Item {
             start: StartState::Ready,
             judged: Judged::Accepted,
             machine_wait: false,
+            dead_since: None,
             state,
         }
     }
@@ -530,12 +549,14 @@ impl Item {
         true
     }
 
-    /// Puts it in `phase` with a slot, without a pending move. One that is on hold stays on hold.
+    /// Puts it in `phase` with a slot, without a pending move, and forgets since when its worker is
+    /// dead. One that is on hold stays on hold.
     pub fn enter(&mut self, phase: Phase, now: i64) {
         let blocks = self.open().map(|o| o.blocks.clone()).unwrap_or_default();
         let on_hold = self.open().is_some_and(Open::on_hold);
         self.judged = Judged::Accepted;
         self.uncounted = false;
+        self.dead_since = None;
         self.state = ItemState::Open(Open {
             phase,
             since: now,
@@ -1711,7 +1732,7 @@ fn take_slots(board: &mut Board, changes: &mut Vec<Change>) {
         Slot::AfterHold { .. } => {
             open.blocks.is_empty() && !open.want.is_some_and(|w| w.cause.is_return())
         }
-        Slot::Paused | Slot::OnHold => false,
+        Slot::Paused | Slot::OnHold | Slot::Released => false,
     };
     while let Some(at) = board
         .items
@@ -1791,7 +1812,10 @@ fn movable(board: &Board, item: &Item, open: &Open) -> Option<Want> {
 fn apply_to(item: &mut Item, limits: &Limits, now: i64) -> Option<Change> {
     let (from, want) = item.open().and_then(|o| Some((o.phase, o.want?)))?;
     let uncounted = item.uncounted;
+    // The move does not bring the worker back (#2904 FR-002); in TODO the item has none.
+    let dead_since = item.dead_since.filter(|_| want.to != Phase::Todo);
     item.enter(want.to, now);
+    item.dead_since = dead_since;
     if want.cause == MoveCause::ChecksFailed && !uncounted {
         item.bounces += 1;
         if item.bounces >= limits.max_ci_bounces {
@@ -2005,6 +2029,8 @@ pub use trouble::{
 
 #[cfg(test)]
 mod approval;
+#[cfg(test)]
+mod dead;
 #[cfg(test)]
 mod holds;
 #[cfg(test)]
