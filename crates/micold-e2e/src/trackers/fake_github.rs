@@ -545,7 +545,8 @@ fn repository(path: &str, token: &str, repos: &Path) -> Option<Reply> {
     let branch = String::from_utf8_lossy(&head).trim().to_owned();
     Some(Reply::json(
         200,
-        &json!({"name": name, "full_name": format!("{owner}/{name}"),
+        &json!({"id": number_of(repos, &format!("{owner}/{name}"), false),
+            "name": name, "full_name": format!("{owner}/{name}"),
             "private": bare.join(PRIVATE_MARKER).exists(), "default_branch": branch,
             "allow_squash_merge": true, "allow_merge_commit": true, "allow_rebase_merge": false,
             "permissions": {"admin": false, "push": push, "pull": true}}),
@@ -902,17 +903,53 @@ fn fail(repos: &Path, path: &str, status: u16) {
     }
 }
 
-/// The repositories that were renamed: what is asked of one by its name is sent to its number, as GitHub
-/// does. Each fake has its own.
-static RENAMED: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+/// A repository whose number somebody asked for: its fake, its name, and whether it was renamed.
+type Numbered = (PathBuf, String, bool);
 
-/// For a request of a renamed repository by its old name the way to its number, and for one by its number
-/// the request to answer instead.
+/// The repositories by their numbers. What is asked of a renamed one by its name is sent to its number, as
+/// GitHub does.
+static NUMBERED: Mutex<Vec<Numbered>> = Mutex::new(Vec::new());
+
+/// The paths of a fake that send whoever asks to another place: a path of the fake, or a whole URL.
+static MOVED: Mutex<Vec<(PathBuf, String, String)>> = Mutex::new(Vec::new());
+
+/// The number of `repo`; with `renamed` it is asked for by that alone from now on.
+fn number_of(repos: &Path, repo: &str, renamed: bool) -> usize {
+    let mut all = lock(&NUMBERED);
+    let known = all
+        .iter()
+        .position(|(of, name, _)| of == repos && name == repo);
+    let number = known.unwrap_or_else(|| {
+        all.push((repos.to_owned(), repo.to_owned(), false));
+        all.len() - 1
+    });
+    all[number].2 |= renamed;
+    number
+}
+
+fn moved(request: &Request, to: &str) -> Reply {
+    let host = request.header("host").unwrap_or_default();
+    let to = match to.strip_prefix('/') {
+        Some(path) => format!("http://{host}/{path}"),
+        None => to.to_owned(),
+    };
+    let mut reply = Reply::json(301, &json!({"message": "Moved Permanently", "url": to}));
+    reply.headers.push(("Location".into(), to));
+    reply
+}
+
+/// For a request of a path that moved, or of a renamed repository by its old name, the way to it, and for
+/// one of a repository by its number the request to answer instead.
 fn renamed(request: &Request, repos: &Path) -> Option<Result<Reply, Request>> {
-    let all = lock(&RENAMED);
+    let of_path =
+        |(of, path, _): &&(PathBuf, String, String)| of == repos && path == request.path();
+    if let Some((_, _, to)) = lock(&MOVED).iter().find(of_path) {
+        return Some(Ok(moved(request, to)));
+    }
+    let all = lock(&NUMBERED);
     if let Some(rest) = request.target.strip_prefix("/repositories/") {
         let (number, rest) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
-        let (_, repo) = all.get(number.parse::<usize>().ok()?)?;
+        let (_, repo, _) = all.get(number.parse::<usize>().ok()?)?;
         let target = format!("/repos/{repo}{rest}");
         return Some(Err(Request {
             method: request.method.clone(),
@@ -924,16 +961,15 @@ fn renamed(request: &Request, repos: &Path) -> Option<Result<Reply, Request>> {
     if request.header("x-by-number").is_some() {
         return None;
     }
-    let (number, rest) = all.iter().enumerate().find_map(|(number, (of, repo))| {
-        let rest = request.target.strip_prefix(&format!("/repos/{repo}"))?;
-        let whole = rest.is_empty() || rest.starts_with(['/', '?']);
-        (of == repos && whole).then_some((number, rest))
-    })?;
-    let host = request.header("host").unwrap_or_default();
-    let to = format!("http://{host}/repositories/{number}{rest}");
-    let mut reply = Reply::json(301, &json!({"message": "Moved Permanently", "url": to}));
-    reply.headers.push(("Location".into(), to));
-    Some(Ok(reply))
+    let (number, rest) = all
+        .iter()
+        .enumerate()
+        .find_map(|(number, (of, repo, renamed))| {
+            let rest = request.target.strip_prefix(&format!("/repos/{repo}"))?;
+            let whole = rest.is_empty() || rest.starts_with(['/', '?']);
+            (*renamed && of == repos && whole).then_some((number, rest))
+        })?;
+    Some(Ok(moved(request, &format!("/repositories/{number}{rest}"))))
 }
 
 fn failure_of(repos: &Path, path: &str) -> Option<u16> {
@@ -1381,7 +1417,19 @@ impl Running {
 
     /// `repo` was renamed: a request by this name is sent on to the repository's number.
     pub fn rename(&self, repo: &str) {
-        lock(&RENAMED).push((self.repos.clone(), repo.to_owned()));
+        number_of(&self.repos, repo, true);
+    }
+
+    /// Issue `number` of `repo` was transferred to `other`, where it is `there`.
+    pub fn transfer(&self, repo: &str, number: u64, other: &str, there: u64) {
+        let other = number_of(&self.repos, other, false);
+        let to = format!("/repositories/{other}/issues/{there}");
+        self.send_on(&format!("/repos/{repo}/issues/{number}"), &to);
+    }
+
+    /// A request of `path` is sent on `to` another path or, as a whole URL, to another host.
+    pub fn send_on(&self, path: &str, to: &str) {
+        lock(&MOVED).push((self.repos.clone(), path.to_owned(), to.to_owned()));
     }
 
     /// The issue `number` of `repo` has these labels. Every fake of the process shows them.

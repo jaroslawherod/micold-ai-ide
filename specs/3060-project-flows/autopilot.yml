@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "Reviews A and B of M2a, round 2, on the fix diff; then M2b (T046). No PR before M3c"
+next_step: "Reviews A and B of M2a, round 3 (the last), on the fix diff; then M2b (T046). No PR before M3c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -89,10 +89,16 @@ tasks:
     gates:
       - gate: "Verify: orchestrator flow_start"
         status: run
-        result: "15 passed"
+        result: "17 passed, after the fixes of round 2"
       - gate: suites of the touched crates
         status: run
         result: "after the fixes of round 1: orchestrator suite 1300, lib 460, hold_and_first 9, bounce_limit 3; core task_flow, client_api, errors, mcp 169; daemon github 25; e2e lib fake_github 10"
+      - gate: targeted tests of the fixes of round 2
+        status: run
+        result: "orchestrator flow_start 17 and issues 21, daemon lib github, e2e lib fake_github: green; the whole suite not repeated"
+      - gate: protocol suite
+        status: run
+        result: "pnpm --filter @micold/protocol test: 498 passed in 45 suites"
       - gate: PostgreSQL 16
         status: run
         result: "before round 1: store_migrations, board and the store tests of flow_start: 116 passed; no store code changed since"
@@ -551,9 +557,9 @@ decisions:
   - id: D54
     phase: milestones
     question: "Does a read follow a renamed or transferred repository?"
-    answer: "Yes, GET alone, at most 3 times and only below the same API address, so that no other host sees the token"
+    answer: "Yes, GET alone, at most 3 times and only below the same API address, so that no other host sees the token. An issue is followed only to the same number of the same repository, never to one it was transferred to. A write is refused and says that the repository's address is to be corrected"
     by: agent-resolved
-    evidence: "review A of M2a, F1; HttpGh"
+    evidence: "review A of M2a, F1, and of round 2, A-F1 and A-F2; HttpGh::goes_on, Target::refused"
   - id: D55
     phase: milestones
     question: "May M2a send flow_refusal to the client (T049, M2b)?"
@@ -814,6 +820,6 @@ reviews:
     head: 195ada2ff00fbbfed80bcd15fc37fc92f26ca643
     verdict: "pending: reviewer not dispatched yet"
 declined: []
-handover: "M2a is on the branch, no PR; the findings of its reviews A and B, round 1, are all fixed (none declined) and round 2 on the fix diff is due. For M2b: T049 is done and ticked; T048 sees its tests red with flow_refusal of task_row in queue.rs set to None for one run; the card also shows more, the number of mistakes beyond those listed (D52). For M3a and M3b: T061 names the full path of bin/micold-flow and D35. SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M2a is on the branch, no PR; the findings of its reviews A and B, rounds 1 and 2, are all fixed (none declined) and round 3, one narrow review of both concerns on the fix diff, is due. For M2b: T049 is done and ticked; T048 sees its tests red with flow_refusal of task_row in queue.rs set to None for one run; the card also shows more, the number of mistakes beyond those listed (D52). For M3a and M3b: T061 names the full path of bin/micold-flow and D35. SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []

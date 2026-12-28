@@ -740,7 +740,9 @@ request is still open, as for the other tools that ask you.
 Refusals: `project_not_assigned`, `invalid_argument` (no repository named and the project has several,
 a repository that is not on github.com, or a title over 256 or a text over 65,536 characters),
 `unknown_repository`, `access_missing` (the project has no usable token for the repository),
-`not_found` (no such issue, or a pull request), `github_refused` (GitHub's reason follows),
+`not_found` (no such issue, one that was transferred to another repository, or a pull request),
+`github_refused` (GitHub's reason follows; after a repository was renamed or transferred its issues are
+still read, but a write is refused until its address in the project is corrected),
 `github_unavailable` (no answer to a read, or the request limit), `issue_unknown` (no answer to a
 write: it may have been made) and `worker_issues` (a worker called; it has `gh`).
 

@@ -199,7 +199,7 @@ orchestrator can read. So the red below was observed again, by taking parts of t
 
 | Changed for the run | Test | Red |
 |---|---|---|
-| a branch that is not there gives the preset | `what_cannot_be_read_refuses_a_start_and_says_what` | the start went through; its first case, the branch, was seen, the later ones were not |
+| a branch that is not there gives the preset | `what_cannot_be_read_refuses_a_start_and_says_what` | the start went through; its first case, the branch, was seen, the later ones were not (seen after round 2, below) |
 | GitHub gets the whole bound of the start | `a_silent_github_refuses_a_start_in_time` | 8.27 s in place of less than 8 |
 | no `-I`, and the step's folder as the current one | `a_start_runs_nothing_of_the_project_and_adds_little_time` | the project's module ran in the check: `flow_unreadable` in place of `flow_mistakes` |
 | a repository that is not on GitHub gives the preset | `a_harness_that_is_not_on_github_refuses_the_start` | never refused |
@@ -234,3 +234,24 @@ Each with its fix taken away, in the same runs:
 
 - Green: the whole suite `orchestrator` 1300 (flow_start 15), its lib 460, `hold_and_first` 9, `bounce_limit` 3; core task_flow, client_api, errors, mcp
   169; daemon `github` 25; e2e `fake_github` 10; clippy of the four crates with `-D warnings`; `tsc` of the protocol and the client.
+
+### The findings of round 2
+
+Each fix or mapping broken alone, by a variable in one build that is not in the commit (`HttpGh`, `flow_source.rs`, `queue.rs`, `issues.rs`):
+
+| Finding | Broken | Test | Red |
+|---|---|---|---|
+| A-F1 | any redirect of an issue is followed | `an_issue_is_read_in_its_own_repository_alone` | `left: 200, right: 301` |
+| A-F1 | the same | `a_transferred_issue_refuses_the_start` | the start went through: `"state": "starting"` |
+| A-F1 | the same | `an_issue_that_was_transferred_is_not_found_and_no_comment_is_asked_about` | `"title": "Of another repository"` under the old number |
+| A-F2 | no words of its own for a redirected write | `a_write_to_a_renamed_repository_says_that_its_address_is_to_be_corrected` | the message does not name the address |
+| B-F1 | a write follows as a read does | `a_write_follows_no_redirect` | `left: 200, right: 301` for POST |
+| B-F1 | a redirect that is not followed reads as no answer | `a_repository_that_went_to_another_host_is_not_found` | `no_answer` in place of `not_found` |
+| B-F1 | the client follows to any host by itself | the same | `GitHub did not answer in time`: it went to the other host |
+| B-F3 | 502 of the branch reads as not found | `what_cannot_be_read_refuses_a_start_and_says_what` | its case `/git/ref/heads/main`, 502 |
+| B-F3 | 403 reads as no answer | the same | its case `/git/trees/`, 403 |
+| B-F3 | 500 of a file reads as not found | the same | its case `/git/blobs/`, 500 |
+| B-F3 | the labels keep the reason of the read, for no answer | the same | its case `/issues/42`, 502 |
+| B-F3 | the same, for a refusal | the same | its case `/issues/42`, 401 |
+
+- Green: orchestrator `flow_start` 17 and `issues` 21; daemon `github_http` 9. The whole suite `orchestrator` was not run again.

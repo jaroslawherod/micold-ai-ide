@@ -339,6 +339,59 @@ async fn a_renamed_harness_repository_is_read_where_it_went() {
     );
 }
 
+/// GitHub sends the reader of a transferred issue to another repository. Its labels there are not those of
+/// the project's issue, and the number is another one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transferred_issue_refuses_the_start() {
+    let (stand, office) = Stand::with_office().await;
+    stand.has_flow(&[(FLOW, LIGHT)]);
+    let github = &stand.listener.github;
+    github.transfer("acme/a", 46, "acme/b", 46);
+    github.label("acme/b", 46, &["theirs"]);
+    let task = stand.for_issue(&office, "one", 46).await;
+    let before = github.requests().len();
+    let (error, kept) = stand.refused(&office, &task).await;
+    let labels = FlowUnread::LabelsUnread;
+    assert!(
+        matches!(kept, FlowRefusal::Unreadable { reason, .. } if reason == labels),
+        "{error:?}"
+    );
+    assert!(
+        error.message.contains("the labels of issue #46"),
+        "{error:?}"
+    );
+    let asked = github.requests().split_off(before);
+    let there = |r: &micold_e2e::trackers::fake_github::Seen| r.path.starts_with("/repositories/");
+    assert!(!asked.iter().any(there), "{asked:?}");
+}
+
+/// A read that GitHub sends to another host does not go there with the token: what was asked for is not
+/// found.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_that_went_to_another_host_is_not_found() {
+    let (stand, office) = Stand::with_office().await;
+    stand.has_flow(&[(FLOW, LIGHT)]);
+    let task = stand.enqueue(&office, "one").await;
+    let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    elsewhere.set_nonblocking(true).unwrap();
+    let path = "/git/ref/heads/main";
+    let to = format!(
+        "http://{}/repositories/1{path}",
+        elsewhere.local_addr().unwrap()
+    );
+    let github = &stand.listener.github;
+    github.send_on(&format!("/repos/acme/a{path}"), &to);
+    let (error, kept) = stand.refused(&office, &task).await;
+    assert_eq!(error.code, "flow_unreadable", "{error:?}");
+    let not_found = FlowUnread::NotFound;
+    assert!(
+        matches!(kept, FlowRefusal::Unreadable { reason, .. } if reason == not_found),
+        "{error:?}"
+    );
+    let came = elsewhere.accept().map(|_| ()).map_err(|e| e.kind());
+    assert_eq!(came, Err(std::io::ErrorKind::WouldBlock));
+}
+
 /// The issue of a task whose repository left the project is not looked for in another one, which has other
 /// issues by the same numbers.
 #[tokio::test(flavor = "multi_thread")]

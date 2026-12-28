@@ -45,6 +45,23 @@ pub trait GhRest {
     ) -> Result<(u16, Value), NoAnswer>;
 }
 
+/// `path` as its repository (`repos/{owner}/{name}` or `repositories/{id}`) and what is asked of it.
+fn in_repository(path: &str) -> Option<(&str, &str)> {
+    let parts = match path.split('/').next()? {
+        "repos" => 3,
+        "repositories" => 2,
+        _ => return None,
+    };
+    let mut ends = path.match_indices(['/', '?']);
+    let end = ends.nth(parts - 1).map_or(path.len(), |(at, _)| at);
+    Some(path.split_at(end))
+}
+
+/// The number GitHub gives the repository of `path`, when the path names it by that.
+fn repository_id(path: &str) -> Option<&str> {
+    in_repository(path)?.0.strip_prefix("repositories/")
+}
+
 /// `gh api` requests sent over HTTP to `base` with one token, as `gh` would print and exit
 /// (`--include` answers with their status line and headers). It keeps the status of the last
 /// answer, so a refusal names what GitHub said to the request that failed, not to an earlier one
@@ -157,6 +174,34 @@ impl HttpGh {
         let location = location.filter(|_| matches!(status, 301 | 302 | 307 | 308))?;
         let path = location.strip_prefix(&self.base)?.strip_prefix('/')?;
         Some(path.to_owned())
+    }
+
+    /// Whether a read of `path` goes on at `moved`. GitHub sends the reader of an issue that was transferred
+    /// on as it does for a repository that was renamed, but that is an issue of another repository, by
+    /// another number: only the same number of the same repository is the issue that was asked for.
+    fn goes_on(&self, path: &str, moved: &str) -> Result<bool, NoAnswer> {
+        let Some((repository, issue)) =
+            in_repository(path).filter(|(_, rest)| rest.starts_with("/issues/"))
+        else {
+            return Ok(true);
+        };
+        let without_query = |rest: &str| rest.split('?').next().map(str::to_owned);
+        let (Some(to), Some((_, at))) = (repository_id(moved), in_repository(moved)) else {
+            return Ok(false);
+        };
+        if without_query(at) != without_query(issue) {
+            return Ok(false);
+        }
+        if let Some(own) = repository_id(path) {
+            return Ok(own == to);
+        }
+        let (status, body, renamed) = self.send_once("GET", repository, None)?;
+        if status >= 500 {
+            return Err(NoAnswer);
+        }
+        let by_name = body["id"].as_u64().map(|id| id.to_string());
+        let own = renamed.as_deref().and_then(repository_id);
+        Ok(own.or(by_name.as_deref()) == Some(to))
     }
 
     /// [`GhRest::send`] of one request, and where its answer sends a read.
@@ -284,12 +329,17 @@ impl GhRest for HttpGh {
         body: Option<&serde_json::Value>,
     ) -> Result<(u16, serde_json::Value), NoAnswer> {
         let mut answer = self.send_once(method, path, body)?;
+        let mut at = path.to_owned();
         for _ in 0..REDIRECTS {
             // Only a read: a write is for the place that was asked for.
             let Some(moved) = answer.2.take().filter(|_| method == "GET") else {
                 break;
             };
+            if !self.goes_on(&at, &moved)? {
+                break;
+            }
             answer = self.send_once(method, &moved, None)?;
+            at = moved;
         }
         Ok((answer.0, answer.1))
     }
@@ -516,6 +566,112 @@ mod tests {
         ] {
             assert_eq!(to(301, other), None, "{other}");
         }
+    }
+
+    /// A GitHub whose repository `o/r` has the number 7, by its name too unless it was `renamed`, and
+    /// sends each request for a path of `moved` on to the other; the base and what it was asked.
+    fn moving(
+        renamed: bool,
+        moved: &'static [(&'static str, &'static str)],
+    ) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
+        use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let (log, host) = (asked.clone(), base.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut first, mut length) = (String::new(), 0);
+                reader.read_line(&mut first).unwrap();
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    let line = line.to_lowercase();
+                    if let Some(n) = line.strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                }
+                reader.read_exact(&mut vec![0; length]).unwrap();
+                let first = first.trim_end_matches(" HTTP/1.1\r\n").to_owned();
+                let path = first.split_once(" /").unwrap().1.to_owned();
+                lock(&log).push(first);
+                let to = moved.iter().find(|(from, _)| *from == path);
+                let to = to.map(|(_, to)| (*to).to_owned()).or_else(|| {
+                    let rest = path.strip_prefix("repos/o/r")?;
+                    renamed.then(|| format!("repositories/7{rest}"))
+                });
+                let (status, location) = to.map_or((200, String::new()), |to| {
+                    (301, format!("location: {host}/{to}\r\n"))
+                });
+                let body = format!(r#"{{"id":7,"path":"{path}"}}"#);
+                let length = body.len();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\n{location}content-length: {length}\r\nconnection: close\r\n\r\n{body}"
+                );
+            }
+        });
+        (base, asked)
+    }
+
+    /// #3060: a write is for the place that was asked for, so it is not sent a second time.
+    #[test]
+    fn a_write_follows_no_redirect() {
+        let (base, asked) = moving(true, &[]);
+        let gh = HttpGh::new(&base, SecretToken::new("t"));
+        let body = serde_json::json!({ "body": "b" });
+        for method in ["POST", "PATCH", "PUT"] {
+            let (status, _) = gh.send(method, "repos/o/r/issues/5", Some(&body)).unwrap();
+            assert_eq!(status, 301, "{method}");
+            let sent = std::mem::take(&mut *lock(&asked));
+            assert_eq!(sent, [format!("{method} /repos/o/r/issues/5")]);
+        }
+    }
+
+    /// #3060: an issue is read where its repository went, and not in another repository that it was
+    /// transferred to.
+    #[test]
+    fn an_issue_is_read_in_its_own_repository_alone() {
+        const ISSUE: &str = "repos/o/r/issues/5";
+        let read = |renamed, moved, path| {
+            let (base, asked) = moving(renamed, moved);
+            let gh = HttpGh::new(&base, SecretToken::new("t"));
+            let (status, body) = gh.send("GET", path, None).unwrap();
+            let asked = std::mem::take(&mut *lock(&asked));
+            (status, body["path"].as_str().unwrap().to_owned(), asked)
+        };
+        let comments = "repos/o/r/issues/5/comments?per_page=100&page=1";
+        for path in [ISSUE, comments] {
+            let (status, answered, _) = read(true, &[], path);
+            let want = path.replace("repos/o/r", "repositories/7");
+            assert_eq!((status, answered), (200, want));
+        }
+        // Another repository's, by another number or by chance the same; the same repository's, by
+        // another number; and one that left a repository that was renamed.
+        for (renamed, moved) in [
+            (false, &[(ISSUE, "repositories/9/issues/8")]),
+            (false, &[(ISSUE, "repositories/9/issues/5")]),
+            (false, &[(ISSUE, "repositories/7/issues/8")]),
+            (false, &[(ISSUE, "repos/o/other/issues/5")]),
+            (
+                true,
+                &[("repositories/7/issues/5", "repositories/9/issues/5")],
+            ),
+        ] {
+            let (status, _, asked) = read(renamed, moved, ISSUE);
+            assert_eq!(status, 301, "{moved:?}");
+            let elsewhere =
+                |a: &String| a.contains("/9/") || a.contains("other") || a.ends_with('8');
+            assert!(!asked.iter().any(elsewhere), "{asked:?}");
+        }
+        // A branch may have such a name.
+        let branch = "repos/o/r/git/ref/heads/x/issues/5";
+        assert_eq!(read(true, &[], branch).0, 200);
     }
 
     /// #3060: a start reads tens of files; they do not each pay for a new connection.

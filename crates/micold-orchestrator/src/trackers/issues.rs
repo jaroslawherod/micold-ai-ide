@@ -210,6 +210,15 @@ impl Target {
     fn refused(&self, status: u16, body: &Value) -> CoordinatorCallError {
         let said = words(status, body["message"].as_str().unwrap_or_default());
         let (token, repo) = (&self.token.0, &self.repo);
+        if matches!(status, 300..=399) {
+            return refusal(
+                "github_refused",
+                format!(
+                    "nothing was written: {repo} was renamed or transferred, and a write does not follow \
+                     it. Correct the repository's address in the project ({said})"
+                ),
+            );
+        }
         match reason(status, body) {
             CiReason::RateLimited => refusal(
                 "github_unavailable",
