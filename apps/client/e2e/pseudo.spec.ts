@@ -143,6 +143,8 @@ test("the pseudo-locale transforms the sidebar status and the session header", a
 // #2061 T102, 2174 T072 (SC-009): every section of the Settings page shows no untransformed string;
 // the language names stay as each language writes itself (FR-015).
 test("the pseudo-locale transforms the Settings page", async ({ page }) => {
+  // #3102: every text of a long page, more than half a minute in Firefox on a CI runner.
+  test.slow();
   await startInLocale(page, "pseudo");
   await signIn(page);
   for (const section of ["account", "appearance", "projects", "coordinators", "integrations", "tokens"]) {

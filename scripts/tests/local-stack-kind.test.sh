@@ -117,6 +117,8 @@ run_stack() {
   kill -0 "$pid" 2>/dev/null && { fail "the stack did not return: $1"; kill -KILL "$pid"; }
   wait "$pid" 2>/dev/null
   stack_rc=$?
+  # Why it exited, for a failure that does not happen again (a CI run keeps nothing else).
+  case "$stack_rc" in 0|130) ;; *) echo "the stack exited $stack_rc ($*); its last lines:"; tail -n 20 "$1.out" | sed 's/^/  | /' ;; esac
 }
 # listen_on <port>: something else listens on the loopback port, until `unlisten`.
 listen_on() {
