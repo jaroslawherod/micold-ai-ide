@@ -2446,10 +2446,10 @@ fn the_room_of_a_machine_is_read_from_the_look_and_the_units_of_the_transaction(
     });
 }
 
-/// FR-019, the scenario `all_pods_taken`: a hold of a worker that runs keeps its pod, so it makes no room;
-/// one that is still starting gives its pod back.
+/// FR-019, the scenario `all_pods_taken`: a hold makes room for a pod, of a worker that runs (#2968) as of
+/// one that is still starting.
 #[test]
-fn no_worker_that_runs_makes_room_for_a_pod() {
+fn a_worker_that_runs_or_starts_makes_room_for_a_pod() {
     each(|w| {
         w.queue.set_kanban(limits(5, 5, 6, 10));
         w.projects.ensure("a", "d1", "/a").unwrap();
@@ -2472,8 +2472,8 @@ fn no_worker_that_runs_makes_room_for_a_pod() {
         };
         w.pod("p1", Some(&one), WorkerState::Running);
         w.pod("p2", Some(&two), WorkerState::Running);
-        let none = [(one.clone(), vec![]), (two.clone(), vec![])];
-        assert_eq!(frees(&w.first_room(&first)), none.into());
+        let each = [(one.clone(), vec![0]), (two.clone(), vec![0])];
+        assert_eq!(frees(&w.first_room(&first)), each.into());
     });
     each(|w| {
         w.queue.set_kanban(limits(5, 5, 6, 10));

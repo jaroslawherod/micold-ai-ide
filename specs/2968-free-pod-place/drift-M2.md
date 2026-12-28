@@ -1,0 +1,35 @@
+# Plan drift, M2
+
+As in M1, tasks.md writes paths with the prefixes `core/`, `orch/`, `e2e/` and `client/`, which the check does not expand: a file that a
+task names with one is listed as `UNPLANNED` and its short name as `MISSING`. The paths below are what remains once they are expanded.
+
+Files that no task names:
+
+| Path | Reason |
+|---|---|
+| `crates/micold-core/src/coordination/worker_pod.rs` | T048: the facts `TaskSeen`, the changes `PutAway` and `ComeBackFailed`, and the call of the due rules stand in the driver's step. `WorkerRecord::is_away` counts a worker without a pod, so the exit watch does not settle it (ledger, "For M2"). |
+| `crates/micold-core/tests/worker_place.rs`, `crates/micold-core/src/coordination/board/room/tests.rs` | T035, T036: the crate keeps the tests of these modules here. |
+| `crates/micold-orchestrator/src/coordination/worker_pods.rs`, `beside_store.rs`, `units_store.rs` | T048, T052, T053: the message of `PutAway`, and the unit that fails with the third attempt or runs again with **Start session**, in the transaction of the row. |
+| `crates/micold-orchestrator/src/coordination/messages.rs` | T049: the tick reads the cluster also when a worker is without a pod, else the board knows no place. |
+| `crates/micold-orchestrator/src/coordination/board.rs` | T052: the message that the task is BLOCKED says why the worker did not come back. |
+| `crates/micold-orchestrator/tests/orchestrator/board.rs`, `worker_pods.rs`, `worker_pods/merged.rs` | T049: what the pool counts for a held worker; T041 to T046: the tests of tasks with a pull request, and helpers of the stand. |
+| `apps/client/src/features/coordination/{worker.ts,BoardItem.tsx,ChildrenPane.tsx}` | T054: what the row and the board say of a worker of an open task; the text that a held worker's pod keeps its place is gone. |
+| `apps/client/tests/features/coordination/board.test.tsx`, `apps/client/e2e/coordinator-workers.spec.ts` | T054: the text that is gone, and the row in a real browser. |
+| `packages/protocol/src/mock/index.ts` | T054: the mock starts the session of an open worker without a pod too. |
+
+Paths of a task that did not change:
+
+| Path | Reason |
+|---|---|
+| `crates/micold-orchestrator/src/coordination/worker_calls.rs`, `holds.rs` | T052, T054: the views of M1 say the same of an open worker, and a hold needed no change of its own. |
+| `crates/micold-orchestrator/tests/orchestrator/coordinator_calls.rs` | T054: there is no tool `list_children` (as in M1). `worker_pods/hold.rs` reads `list_queue` for a held worker and for one that waits. |
+| `crates/micold-core/src/coordination/board/{holds,tests}.rs` | T036: the lines of the state table are tested in `board/room/tests.rs` and `board/returns.rs`. |
+| `scripts/ci/ci-kind-checks.txt`, `scripts/e2e/e2e-kind-workers.sh` | The plan has one kind row, W3 of M1: a pod given back and brought back on its volume. M2 changes when that happens, not how. |
+
+Names of tests that differ from tasks.md: T039 is `a_starting_worker_keeps_its_slot_without_a_free_place` beside the unchanged tests of a hold
+that ends a start; T043 `waiting_for_checks_frees_the_place` is the first part of `failed_checks_bring_it_back_before_a_new_start`, and the merge
+part of the old test is `a_merge_on_github_removes_the_files_of_a_worker_without_a_pod`; T044 `changes_or_conflict_bring_it_back` is the second
+part of `green_checks_take_a_review_slot_without_a_pod`, with a conflict; T046 `start_session_on_a_parked_task_runs_then_goes_idle`.
+
+A deviation from the code before: a worker with a pod of its own is resumed whatever its daemon says of its room (`board_sessions.rs`). A daemon
+that has just come back has not reported yet; the board took that for "no room", gave the pod back, and brought it back again without end.

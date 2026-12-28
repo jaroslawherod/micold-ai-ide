@@ -8212,7 +8212,7 @@
         },
         {
           "const": "kept_pods",
-          "description": "Pods kept for the unsaved work of closed units, or for a worker whose task is on hold.",
+          "description": "Pods in which a user saves the unsaved work of closed units.",
           "type": "string"
         },
         {

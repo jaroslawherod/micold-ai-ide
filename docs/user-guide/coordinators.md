@@ -135,8 +135,7 @@ no room. How much memory a number of workers needs:
 
 **Closing.** A worker is over when its task is **Done** or when the coordinator closed it. Done counts however it
 came about: the runtime merged the pull request, somebody merged it on GitHub, or the worker reported success
-without one. Nobody has to ask for the removal. While the task waits for its checks or a review, the worker
-keeps its pod and its conversation. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
+without one. Nobody has to ask for the removal. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
 removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
 and was not merged, no stash. Files that git ignores do not count. Else its files are **kept**, the
 coordinator is told, and **Workers** lists the worker first, with the names of the files, commits and
@@ -160,6 +159,22 @@ When the list cannot be read, for instance while the daemon is offline, it is as
 the pod is given back too: the files are kept, and the page says that what is unsaved is unknown, and why. Owners
 and operators can do both; a viewer sees the list.
 
+**While a task waits.** The worker of an open task that has nothing to do gives its pod back too, with its
+files, its conversation and its unsaved work kept, so that the place goes to another task: when the task is
+[on hold](#put-a-task-on-hold-or-run-one-first), when it is paused, and while it waits for its checks, for a review
+or for the merge. Its task keeps its column, also its place in **Review and ship**. The row says *Its files are kept
+and take no place*, with what is unsaved. A worker that waits for the answer to its question keeps its pod.
+
+When the task needs its worker again, for instance because its checks failed, it gets a place in the column and a
+place for its pod together, before every new start and after a coordinator that waits or a task that runs first. Until
+then the board says *Paused: waits for room on its machine*. No attempt is spent by waiting. When the pod does not
+come back after three tries, the task is **Blocked** with *its worker failed* and gives both places up; **Start
+session** in **Workers** tries again.
+
+**Start session** also brings back the worker of a paused or waiting task, when you want to look at something with it.
+The board leaves that session alone, and the pod is given back once no turn ran in it for ten minutes. While the task is
+on hold, resume it instead.
+
 **A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
 template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
 is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent.
@@ -175,7 +190,9 @@ marked *Its worker cannot be reached* on the board and under **Workers**, and it
 Nothing is ended or made anew, however long it takes and whatever `provisioner.crd.onUnlinked` says, because its
 volume may hold work that is nowhere else. When the pod is back, the mark goes, the coordinator is told, and the
 worker goes on. When you know that it will not come back, **Discard** in **Workers** removes the pod. What is
-unsaved there cannot be read meanwhile, so the dialog cannot list it.
+unsaved there cannot be read meanwhile, so the dialog cannot list it. When its task is on hold or has no work for it,
+the pod is given back after the same 180 s: the files are kept, what is unsaved is unknown, the mark goes, and a
+coordinator that was told is told that the worker was put away.
 
 **A loss.** When the pod's volume or its `DaemonInstance` is gone, what was not pushed is lost and no empty pod takes
 its place. The worker reads *stopped*, its task is **Blocked** with *its workspace is gone*, the coordinator
@@ -436,7 +453,8 @@ lost. The column's header counts such tasks beside the others, for example *1 on
 - A held task in **Review and ship** can be rejected, not approved.
 - When checks fail or a review asks for changes meanwhile, the task goes back to **Implement** after you
   resume it, with one message about what happened.
-- Where workers have pods of their own, the pod of a held worker stays, and keeps its place, until its unit is closed.
+- Where workers have pods of their own, a held worker gives its pod back and takes no place, however long the hold
+  lasts. Its files stay, and the task goes on in the same conversation once there is a place.
   A worker whose worktree the coordinator deleted meanwhile does not go on when you resume its task.
 
 **Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Resumed: waits for a
