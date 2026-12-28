@@ -40,8 +40,8 @@ There is no setup phase: the plan adds no dependency, crate or tool.
 - [x] T014 [US1] In `orch/board_store.rs` and `orch/queue_store.rs` build the new facts and count a taken-back slot as a freed one in `change_beside` (FR-004); in `orch/messages.rs` keep `LostWatch::away` for every offline daemon of the snapshot and for a running unit whose record is gone, store it as `CoordinationService::daemon_looks` in `orch/service.rs`, hand it to the board through `Projects::read` in `orch/board.rs`, and tell nothing from `tell_mark` for `Unreachable`; make T008 and T009 pass.
 - [ ] T015 [US1] Add `TaskRow.slot_released` (absent when false) in `crates/micold-core/src/platform/client_api/messages.rs` and `phases.<phase>.released` and `slot_released` to `list_queue` in `orch/queue.rs`; regenerate the types and vectors with `mise run api-types`; make T010 pass.
 - [ ] T016 [US1] Count `released` apart from `paused` in `boardOf` in `client/src/features/coordination/board.ts`, show the header count in `BoardColumn.tsx` (also in its empty check) and the muted `Mark` in `BoardItem.tsx`, with the texts in `client/src/i18n/en.json` and `pl.json` (Polish count: `one`, `few`, `many`, `other`), following the rules that contracts/board.md, *The card*, lists; make T011 pass.
-- [ ] T017 [P] [US1] Describe the release, the released card, the column count and the mark of a shared daemon in `docs/user-guide/coordinators.md` (*Board*) and `phases.<phase>.released` and `slot_released` in `docs/user-guide/agent-tools.md` (*The coordinator's task queue*).
-- [ ] T018 [P] [US1] Amend the earlier specifications as the table of spec.md, *What changes from earlier specifications*, says: `specs/2814-kanban-phase-capacity/spec.md` (Q6, FR-010, FR-014, FR-036, FR-046) and `specs/2956-hold-and-run-first/spec.md` (FR-013), and in the spec.md of `specs/2915-*` a note at FR-034 that shared daemons get the mark too (2904 FR-018).
+- [x] T017 [P] [US1] Describe the release, the released card, the column count and the mark of a shared daemon in `docs/user-guide/coordinators.md` (*Board*) and `phases.<phase>.released` and `slot_released` in `docs/user-guide/agent-tools.md` (*The coordinator's task queue*).
+- [x] T018 [P] [US1] Amend the earlier specifications as the table of spec.md, *What changes from earlier specifications*, says: `specs/2814-kanban-phase-capacity/spec.md` (Q6, FR-010, FR-014, FR-036, FR-046) and `specs/2956-hold-and-run-first/spec.md` (FR-013), and in the spec.md of `specs/2915-*` a note at FR-034 that shared daemons get the mark too (2904 FR-018).
 
 ## Phase 3: User Story 2 - A worker that runs again loses its stale marks (P1)
 
@@ -65,7 +65,7 @@ There is no setup phase: the plan adds no dependency, crate or tool.
 - [x] T026 [US2] In `orch/board_sessions.rs` collect the units that run again (`Looks::back`, `started_again`) and pass them as `Projects::back` through `orch/board.rs` to `advance`, skip `leave` for a `Released` item, and keep and send the note of `go_on_due` per R8; set `units.go_on_due` on `Released` to `AfterHold` in `orch/board_store.rs`; clear it in `unpark_unit` in `orch/board_sessions_store.rs`.
 - [ ] T027 [US2] Set `units.seen_down` per R5: for a failed unit whose session is `Starting` in `orch/board_sessions.rs`, from a pushed summary in `UnitSupervision::observe` in `orch/unit_supervision.rs`, by the new `note_daemon_restarted` in `orch/board_sessions_store.rs` called from `crates/micold-orchestrator/src/fleet/link.rs`; keep a watch on the daemon of a failed unit in `watched_daemons` in `crates/micold-orchestrator/src/fleet/directory.rs`; make T021 pass and the unseen-restart and daemon-restart cases of T024.
 - [ ] T028 [US2] Release an `AfterHold` item with a stopped or failed worker at once in `absorb` in `core/board.rs` (R3) and, in the same change, in `Loaded::resume` in `orch/holds.rs` clear `dead_since` and read a stopped or failed worker as running (R7), and add `still_blocked` to `item_unblocked` in `tell_unblocked` in `orch/board.rs`; make T022 pass, T023 stays green and T024 passes.
-- [ ] T029 [US2] Describe the way back (the mark that goes, waiting for a place, the parked worker, resume after a hold) in `docs/user-guide/coordinators.md` (*Board*) and `still_blocked` of `item_unblocked` in `docs/user-guide/agent-tools.md` (*Messages between a coordinator and its workers*).
+- [x] T029 [US2] Describe the way back (the mark that goes, waiting for a place, the parked worker, resume after a hold) in `docs/user-guide/coordinators.md` (*Board*) and `still_blocked` of `item_unblocked` in `docs/user-guide/agent-tools.md` (*Messages between a coordinator and its workers*).
 
 ## Phase 4: User Story 3 - Restart a dead worker from its card (P2)
 
@@ -82,7 +82,7 @@ There is no setup phase: the plan adds no dependency, crate or tool.
 ### Implementation
 
 - [ ] T033 [US3] Add **Restart worker** to the `OverflowMenu` of `client/src/features/coordination/BoardItem.tsx` with its own `useRequest`, keeping its state above `BoardItem` by task in `BoardColumn.tsx` or `BoardPane.tsx`, with `AppLoading` and `AppText role="caption" tone="danger" accessibilityRole="alert"`, and the texts in `client/src/i18n/en.json` and `pl.json`; change the orchestrator only where T031 fails; make T030 to T032 pass.
-- [ ] T034 [US3] Describe **Restart worker** in `docs/user-guide/coordinators.md` (*Board*).
+- [x] T034 [US3] Describe **Restart worker** in `docs/user-guide/coordinators.md` (*Board*).
 
 ## Phase 5: Polish
 

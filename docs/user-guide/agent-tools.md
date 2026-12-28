@@ -548,7 +548,7 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `enqueue_task` | the coordinator | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it comes after; `issue` (`number`, optional `repository`) the GitHub issue it works on. |
-| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, what its [`worker` does now](#what-a-worker-does-now), `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
+| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, what its [`worker` does now](#what-a-worker-does-now), `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `slot_released`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase (`phases.<phase>`, with the tasks it does not count, such as `released`), its rules and the global cap. |
 | `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`, with the `state` `starting` when the worker gets a pod of its own. |
 | `reorder_task` | the coordinator | Moves a `task` in TODO to `position`; starts nothing. |
 | `set_task_after` | the coordinator | Sets or clears the task a `task` comes after, also when it already started; a task that was blocked by it goes on. |
@@ -604,11 +604,16 @@ A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and 
 tasks that could start and the phase each would enter. Only a coordinator refused for capacity
 is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
-`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable`, `waiting_for_room` or `go_ahead`. A worker
-counts as stopped when two looks about 10 seconds apart find its session stopped. When a worker that
-was blocked as `worker_failed` or `worker_stopped` runs again, the block goes and one `item_unblocked`
-event says so. When a pull request still has no check
+`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed` or `go_ahead`. The blocks
+`unreachable` and `waiting_for_room` come as `worker_unreachable` and `worker_waiting_for_room` instead. A worker
+counts as stopped when two looks about 10 seconds apart find its session stopped. When a pull request still has no check
 after 10 minutes, one `no_checks` event says so.
+
+A task whose worker is dead for 15 minutes (`worker_failed`, `worker_stopped`, `workspace_lost` or
+`unreachable`) gives up its place. It keeps its `phase` and `blocks`, has `slot_released: true`, and
+`phases.<phase>.released` counts it instead of `n`. Its worker, worktree and pull request stay, and the freed
+place is told with `capacity_free` as any other. Once the worker runs again, the task takes a place when there
+is room; until then it has `waits_for_room: true`.
 
 A task on hold is refused `on_hold` by `start_task`, and by `start_session` for its worker. What a coordinator sends to such
 a worker, or answers it, is kept: the call says `on_hold: true`, or `waits_for_room: true` after the resume, and the
@@ -622,6 +627,7 @@ task that runs first; wait, as after `no_capacity`.
 | `task_on_hold`, `task_resumed` | the coordinator | a user gave that order. A held task is not dead: it is not restarted, replaced or closed |
 | `task_first`, `task_first_removed` | the coordinator | a user marked a task to run first, with the tasks `held` for it, or took the mark away |
 | `still_on_hold` | the coordinator | the first task is over or lost its mark, and these tasks are still on hold for it: ask the user whether they go on |
+| `item_unblocked` | the coordinator | a worker that had failed or stopped runs again: the `cause` that went, and in `still_blocked` the causes that still block the task. Do not close its unit |
 | `item_blocked` with `go_ahead` | the coordinator | a task waits for the user's go-ahead: tell the user that the question is under **Needs you**; only the user answers it. Told once while the task waits |
 | `go_ahead_ended` | the coordinator | that wait is over, with its `outcome`: `go_on`, `cleared`, `new_commit`, `setting_on`, `changes_requested` or `ended`. Nothing waits for the user there. **Leave it** does not end the wait and is not told |
 

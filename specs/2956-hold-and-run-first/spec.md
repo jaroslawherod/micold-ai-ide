@@ -367,6 +367,8 @@ phone width, by keyboard and with a screen reader.
   before the others; tasks that return; started tasks without a slot, resumed ones among them, the longest waiting first; then
   the order of #2814 FR-008. Host room MUST be given in the same order. A task that lacks another kind of room as well does not
   hold up those after it, unless it is a first task that keeps room (FR-017, FR-018).
+  *Amended by #2904:* the started tasks without a slot include those that gave up their slot because their worker was dead and whose
+  worker runs again (2904 FR-011).
 - **FR-014**: A resumed task that is BLOCKED MUST take no room until the mark clears, also not for a return, except that a worker
   that had failed or was stopped is started again by the resume, which clears that mark. A task that waits for room after a resume
   can be held again.

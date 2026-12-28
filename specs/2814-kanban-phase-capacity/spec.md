@@ -50,7 +50,7 @@ decisions, not assumptions.
 | # | Question | Answer | Why | Requirements |
 |---|---|---|---|---|
 | Q5 | May an item merge without an approval of its own? Today the coordinator skill lets a worker merge its own green PR. | **Not by default: one explicit approval per item, given in Micold by an owner. A project can switch that off;** then the item follows GitHub's rules (FR-049): it waits for a review GitHub requires, and merges once its checks are green when GitHub requires none. A second person's approval, where a project needs one, is a rule of GitHub (required reviews); Micold waits for it and shows it. The owner's first approval also makes the item's draft PRs ready for review (FR-056). | The issue says nothing merges without explicit human approval, so that is the default. A GitHub approval cannot replace the owner's, because GitHub does not let a PR's author approve it and workers open PRs with the user's token. | FR-040 to FR-049, FR-056 |
-| Q6 | Does a BLOCKED item keep its slot? The coordinator skill says blocked units hold none. | **Yes, it counts** in its phase. | BLOCKED is a flag, so the item stays in its column; freeing the slot would let blocked work pile up unseen. The cost: two blocked items stop IMPLEMENT until answered. | FR-036 |
+| Q6 | Does a BLOCKED item keep its slot? The coordinator skill says blocked units hold none. | **Yes, it counts** in its phase. | BLOCKED is a flag, so the item stays in its column; freeing the slot would let blocked work pile up unseen. The cost: two blocked items stop IMPLEMENT until answered. *Amended by #2904:* except when its worker has been dead for 15 minutes (2904 FR-001). | FR-036 |
 | Q7 | Where is the configuration? The issue sketches `coordinator.toml`. | **Install-wide defaults in the operator's configuration (the issue's `[kanban]` table), overridden per project in the project settings.** Not in `coordinator.toml`. | `coordinator.toml` is written by the runtime in one coordinator's state area and never read back, and limits belong to a project that several coordinators share. | FR-011, FR-012 |
 
 ### Changes at approval
@@ -417,7 +417,8 @@ keyboard and with a screen reader; no action depends on dragging.
 
 - **FR-010**: Each project MUST have a limit for PLAN, IMPLEMENT, CI and REVIEW/SHIP that counts every item in that
   phase, of every coordinator, including waiting and BLOCKED ones, except those paused for their dependency (FR-019). TODO
-  has no limit beyond the queue's size.
+  has no limit beyond the queue's size. *Amended by #2904:* an item that gave up its slot because its worker is dead is not
+  counted either (2904 FR-004).
 - **FR-011**: The defaults MUST be PLAN 3, IMPLEMENT 2, CI 6, REVIEW/SHIP 10, `max_ci_bounces` 3 and
   `return_overflow` 1, as in the issue; the global cap 8, the review reminder 24 hours, the fast-path label
   `fast-path`, and "no checks count as green" off. An operator can change the defaults of the install.
@@ -431,6 +432,7 @@ keyboard and with a screen reader; no action depends on dragging.
 - **FR-014**: A return MUST be admitted while the target's count is below its bound; otherwise the item waits in its
   phase, paused and marked as returning. Only IMPLEMENT has an overflow; a return to PLAN or CI has none. Pulls and forward
   moves are admitted only below the limit. The one exception is the exchange of FR-009, which leaves every count as it is.
+  *Amended by #2904:* no return is admitted for an item that gave up its slot while its worker is dead (2904 FR-005).
 - **FR-015**: The global cap MUST bound the items in PLAN and IMPLEMENT over all projects for new pulls only; it never
   stops a return or a planned item.
 - **FR-016**: When a slot opens for a pull, the runtime MUST send `capacity_free` as today (once per transition, only
@@ -497,6 +499,8 @@ keyboard and with a screen reader; no action depends on dragging.
   dependency ended without DONE (any phase); its project is not selected (TODO); the bounce limit was reached; its worker
   failed or stopped; its workspace is lost; or its PR was closed unmerged. The mark clears when the cause is gone. A
   BLOCKED item keeps its slot, unless FR-019 took it, and does not move forward or merge; an approval it has is kept.
+  *Amended by #2904:* an item whose worker has been dead for 15 minutes gives up its slot (2904 FR-001, FR-003); and *its worker
+  cannot be reached* (#2915 FR-034) is also set for a worker on a shared daemon (2904 FR-018).
 - **FR-037** (BUG-2995): `list_queue` MUST show, for every open item with a worker, what the worker does now: `working`,
   `waiting` (for an answer), `idle`, `starting`, `unreachable`, `stopped` or `lost`. A worker whose turn was cut off because its
   session's process was replaced (its pod, its daemon or the whole stack restarted, or its CLI crashed) MUST be marked
@@ -547,6 +551,8 @@ keyboard and with a screen reader; no action depends on dragging.
 - **FR-046**: The board MUST show how long an item is in REVIEW/SHIP. When it exceeds the reminder time the item appears
   under "Needs you" with what it waits for (a decision, or a review on GitHub) and the coordinator gets one event, once per
   stay. Time in which the item is paused for its dependency does not count.
+  *Amended by #2904:* time in which the item has given up its slot because its worker was dead does not count, until it has a
+  slot again (2904, *What changes from earlier specifications*).
 - **FR-047**: In a project that requires approval, an item merged by anything but the runtime MUST be marked "merged without
   approval" and the user and coordinator told once. A merge by the runtime under FR-049 is no such case: the item shows
   "merged automatically" (setting off, GitHub requires no approval). In a project that requires none, a merge on GitHub ends the item as DONE without a mark.
