@@ -75,5 +75,7 @@ Checked at `fbb75eeaf`, after #3055 (Kubernetes is the only runtime) and #3039 (
 | `docs/user-guide/agent-tools.md` | T081, T082, T086, T087 | the tools page has to name each event and value of a tool |
 | `packages/protocol/schema/client-api.schema.json` | T082, T087 | the generated types |
 | `packages/protocol/src/generated/client-api.ts` | T082, T087 | the generated types |
+| `crates/micold-orchestrator/migrations/{postgres,sqlite}/0042_worker_script.sql`, `tests/fixtures/orchestrator/{postgres,sqlite}/v0042.sql` | T086 | found at close: the files named 0041 above; they have another number on main |
+| `crates/micold-daemon/src/sessions/input_queues.rs`, `scripts/checks/platform-imports.baseline` | T084 | found at close: the hold of the start-up script beside the orchestrator's (D94), and its imports in `state.rs` |
 
 The script reports the short paths of the tasks (`core/...`, `orch/...`, `daemon/...`) as missing; the files are there under `crates/`. `daemon/sessions/session_exec.rs` needed no change (D95).

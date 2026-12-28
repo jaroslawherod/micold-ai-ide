@@ -23,3 +23,4 @@ kit). Every other path of T094 to T097 is still there.
 | `docs/user-guide/{agent-tools,coordinators,kubernetes-install,projects}.md` | T096 names them in one pattern |
 | `crates/micold-daemon/src/platform/state.rs` | B3 of review round 1: who only waits for the start-up script (M11) in a removed worktree is not counted |
 | `crates/micold-core/src/platform/client_api/messages.rs`, `crates/micold-orchestrator/src/coordination/worker_proposals.rs`, `crates/micold-orchestrator/tests/orchestrator/worker_tuning_proposals.rs`, `packages/protocol/{schema/client-api.schema.json,src/generated/client-api.ts}` | A6 of review round 1: `replaces_removal` tells a replaced removal from the value `default` |
+| `scripts/ci/ci-kind-checks.txt` | T097 | found at close: the declaration that every kind test needs |

@@ -639,3 +639,8 @@ These tests were written with or after their code, so what follows proves that e
 - seen here with a real orchestrator and a worker's daemon (a probe in `worker_tuning_e2e.rs`, not kept): the identity gives `not_found`, `<daemon>:<identity>` the list of commands. The pinned CLI, signed out, names `own`, `lint` and `project-additions:run-tests` and leaves each mark of the test
 - the test asks with the right id, and when it gives up it now shows the last reply and the log of the worker's daemon. No kind here: the next run of the pull request is its proof
 - the shard `workers` took 27 min with A1 cut short: the job's limit goes from 35 to 40 min
+
+### Cycle 81: close (tdd-verify)
+
+- `workers::additions::a1` passed on kind in the CI of PR #3103, as did `workers::tuning` t1 to t6
+- 13 deliberate mutants, 2 survived: evidence of the same second as a decline, and a kill under more memory than is in force. An assertion for each is in `a_declined_change_needs_something_new` and `only_a_kill_under_less_than_the_value_in_force_starts_a_worker_again`; both are green. The two mutants were not run again
