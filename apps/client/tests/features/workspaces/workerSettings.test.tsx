@@ -29,7 +29,8 @@ async function opened(changes: WorkerChangeRow[] = [], settings?: WorkerSettingR
 
 it("shows each value with its source and limits, and says that nothing was changed", async () => {
   await opened();
-  expect(group().getByTestId("worker-setting-memory")).toHaveTextContent("Memory4 GiBFrom the administrator's template · Allowed: 1 GiB to 8 GiB");
+  expect(group().getByTestId("worker-setting-memory")).toHaveTextContent("Memory limit4 GiBFrom the administrator's template · Allowed: 1 GiB to 8 GiB");
+  expect(group().getByTestId("worker-setting-memory_request")).toHaveTextContent("Memory request4 GiBThe same as the limit · Allowed: 1 GiB to 8 GiB");
   expect(group().getByTestId("worker-setting-cpu")).toHaveTextContent("CPU2 CPUsFrom the administrator's template · Allowed: 0.5 CPUs to 4 CPUs");
   expect(group().getByTestId("worker-setting-model")).toHaveTextContent("Modelthe default of the AI CLIFrom the AI CLI");
   expect(group().getByTestId("worker-changes-empty")).toHaveTextContent(en["workerSettings.changes.empty"]);
@@ -112,7 +113,7 @@ it("lists the changes with values, coordinator, user, reason and time, and a rev
   ]);
   expect(ids()).toEqual(["worker-change-c2", "worker-change-c1", "worker-change-c0"]);
   const row = (id: string) => within(screen.getByTestId(`worker-change-${id}`));
-  expect(row("c1").getByText("Memory: the administrator's default → 8 GiB")).toBeTruthy();
+  expect(row("c1").getByText("Memory limit: the administrator's default → 8 GiB")).toBeTruthy();
   expect(row("c1").getByText("Proposed by alpha, confirmed by Ann")).toBeTruthy();
   expect(row("c1").getByText("The build was killed.")).toBeTruthy();
   expect(row("c1").getByTestId("worker-change-time-c1")).toBeTruthy();
@@ -125,7 +126,7 @@ it("lists the changes with values, coordinator, user, reason and time, and a rev
 
 it("reverts a change in one press, with no dialog; the list shows it", async () => {
   await opened([change("c1", { in_force: true })], [{ setting: "memory", value: "8Gi", source: "project" }]);
-  expect(group().getByLabelText("Revert Memory: from the administrator's default to 8 GiB")).toHaveTextContent("Revert");
+  expect(group().getByLabelText("Revert Memory limit: from the administrator's default to 8 GiB")).toHaveTextContent("Revert");
   await press("worker-revert-c1");
   expect(screen.getByTestId("worker-revert-outcome")).toHaveTextContent(en["workerSettings.revert.done"]);
   expect(group().getAllByText("Reverted by you")).toHaveLength(1);
@@ -217,4 +218,23 @@ it("a viewer reads the values and the changes, with no revert", async () => {
   expect(group().getByTestId("worker-setting-memory")).toBeTruthy();
   expect(ids()).toEqual(["worker-change-c1"]);
   expect(screen.queryByTestId("worker-revert-c1")).toBeNull();
+});
+
+// #3110 FR-010, FR-014: the memory request beside the limit.
+it("says that a request was cut to the memory limit, and lists its changes under its own name", async () => {
+  await opened(
+    [
+      change("c2", { setting: "memory_request", old_value: "6Gi", new_value: null, reverts: "c1", coordinator: null, in_force: true }),
+      change("c1", { setting: "memory_request", old_value: null, new_value: "6Gi" }),
+    ],
+    [
+      { setting: "memory", value: "4Gi", source: "template" },
+      { setting: "memory_request", value: "4Gi", source: "project", mark: "cut_to_memory_limit", allowed: { min: "1Gi", max: "12Gi" } },
+    ],
+  );
+  const request = group().getByTestId("worker-setting-memory_request");
+  expect(request).toHaveTextContent("Memory request4 GiBCut to the memory limitConfirmed for this project · Allowed: 1 GiB to 12 GiB");
+  expect(within(request).getByText("Cut to the memory limit")).toBeTruthy();
+  expect(group().getByText("Memory request: none of its own → 6 GiB")).toBeTruthy();
+  expect(group().getByLabelText("Revert Memory request: from 6 GiB to none of its own")).toBeTruthy();
 });

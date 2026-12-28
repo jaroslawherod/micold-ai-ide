@@ -603,7 +603,8 @@ async fn a_confirmed_script_and_variable_reach_the_worker_and_its_session() {
     assert_eq!(told.count(), 1);
 }
 
-/// T073, SC-004: the user confirms and reverts in the web client, in a browser. Needs Node, Chromium and the export
+/// T073, SC-004, #3110 FR-021: the user confirms a memory limit and a request below it in the web client,
+/// in a browser, and reverts both. Needs Node, Chromium and the export
 /// `apps/client/dist-e2e`, so `mise run client-e2e-real` runs it and not the gate.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a browser and the web export: mise run client-e2e-real"]
@@ -611,6 +612,9 @@ async fn a_user_confirms_and_reverts_in_the_browser() {
     let (stand, office, _cgroup) = Stand::with_a_kill().await;
     let before = stand.project_settings(&office).await["settings"].clone();
     stand.more_is_proposed(&office).await;
+    let lower = json!({"project": A, "setting": "memory_request", "value": "2Gi",
+        "reason": "it uses less most of the time"});
+    stand.proposed(&office, lower).await;
     let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
     let mut browser = tokio::process::Command::new("npx");
     browser
@@ -628,8 +632,19 @@ async fn a_user_confirms_and_reverts_in_the_browser() {
     let ask = json!({"id": 1, "type": "worker_settings", "project": A});
     let shown = ws.ask(ask).await;
     let changes = shown["settings"]["changes"].as_array().unwrap();
-    assert_eq!(changes.len(), 2, "{shown}");
-    assert_eq!(changes[1]["new_value"], "8Gi", "{shown}");
-    assert_eq!(changes[0]["reverts"], changes[1]["id"], "{shown}");
+    let of = |change: &Value| json!([change["setting"], change["old_value"], change["new_value"]]);
+    assert_eq!(
+        changes.iter().map(of).collect::<Vec<_>>(),
+        [
+            json!(["memory_request", "2Gi", null]),
+            json!(["memory", "8Gi", null]),
+            json!(["memory_request", null, "2Gi"]),
+            json!(["memory", null, "8Gi"]),
+        ],
+        "{shown}"
+    );
+    for (revert, reverted) in [(0, 2), (1, 3)] {
+        assert_eq!(changes[revert]["reverts"], changes[reverted]["id"]);
+    }
     assert_eq!(stand.project_settings(&office).await["settings"], before);
 }

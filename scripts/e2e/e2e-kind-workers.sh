@@ -29,7 +29,7 @@
 #   T6  steps 8 and 9: the pod after a deleted one has the value in force; so has the one after a pod on a node whose kubelet is
 #       stopped, while that one is still listed.
 #
-# CI runs T1 to T6 in a shard of their own, `workers2` (scripts/ci/ci-kube-shards.json).
+# CI runs T1 to T8 in a shard of their own, `workers2` (scripts/ci/ci-kube-shards.json).
 #
 #   R1  from the pods of a coordinator, a worker and a daemon a user added: what the network policy names opens, and nothing else (#3015).
 #   R2  the policy off, on and with an exception more, by `helm upgrade`: running pods follow and none restarts.

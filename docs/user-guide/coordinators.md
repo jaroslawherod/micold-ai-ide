@@ -154,8 +154,8 @@ why. Owners and operators can do both; a viewer sees the list.
 template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
 is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent.
 The coordinator is told when a turn was cut off, and why the pod failed when it did: for want of memory, with an
-error, or because the cluster evicted it. One that ran out of memory starts again with more once you confirmed a larger
-value, after a turn that still runs ([When a worker needs more](#when-a-worker-needs-more)). The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
+error, or because the cluster evicted it, also when that was for want of memory on its node. One that ran out of memory starts again with more once you confirmed a larger
+memory limit, after a turn that still runs ([When a worker needs more](#when-a-worker-needs-more)). The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
 first prompt of the coordinator's new session lists them as running.
 
 **Not reachable.** A worker whose pod does not answer for longer than `provisioner.crd.relinkSeconds` (180 s) is
@@ -486,7 +486,7 @@ A coordinator can read how each of its workers is doing: its memory and processo
 how often it was restarted and why it failed last. So it can tell you that a build was killed for want of memory, with the
 numbers, and nobody has to look into the cluster.
 
-It cannot change how workers run. It **proposes** a change to you: the memory, the processor limit, the model or the
+It cannot change how workers run. It **proposes** a change to you: the memory limit, the memory request, the processor limit, the model or the
 effort of a project's workers, a [start-up script or a variable](#a-start-up-script-and-variables), or
 [something added to their harness](#additions-to-the-harness). A proposal is a card in **Needs you**, above the chat on a phone, and shows:
 
@@ -494,14 +494,23 @@ effort of a project's workers, a [start-up script or a variable](#a-start-up-scr
 - for a script, instructions, a skill, a hook or an MCP server the whole new text and its difference from the one of now;
   a long one is folded, and its line says how long it is. A long value of a variable is shown the same way, the one of now
   too. A character that you could not see, or that turns the direction of the text, is shown as its code, such as `[U+202E]`,
-- the reason in the coordinator's words, and the evidence: what failed, how often, when last, and under which limit,
+- the reason in the coordinator's words, and the evidence: what failed, how often, when last, and under which limit and memory request,
+- for a memory value, both that **the next worker's pod** will have, and whether its request is then the same as the limit,
 - how many workers it reaches, and whether one is started again for it,
 - a warning when the value is above the administrator's limit. You can confirm it all the same,
 - *no measurement supports it*, when the coordinator says that you asked for the change.
 
+**The two memory values.** The *memory limit* is the most that a worker may use, and one above it is killed. The *memory request* is
+what the cluster keeps free for it. A lower request lets more workers find room; a higher limit lets one build something large. They
+are two settings with a proposal each. Both proposals can be open at once, and you can confirm them in either order. A request can be at
+most the limit in force, and a limit cannot go below the project's own request: the coordinator then has to propose the other one first.
+A larger request needs a worker that was killed or evicted for want of memory, or your word in the chat; that a worker uses more than it
+requested is normal and no reason. You can ask for both in the chat: "give the workers a request of 2 GiB and a limit of 10 GiB".
+
 **Confirm** puts the value in force for the project: every worker that starts later has it, of every coordinator. A running
 worker is not stopped for it and gets a new size with its next pod, except one that ran out of memory, which starts
-again after its turn. A model and an effort hold for new workers only. **Decline** changes nothing; you can add a note for the coordinator. A note goes with a decline only.
+again after its turn when the memory limit is raised. No worker starts again for a memory request, but one that waits for room asks for
+the new request at once. A model and an effort hold for new workers only. **Decline** changes nothing; you can add a note for the coordinator. A note goes with a decline only.
 
 Nothing changes before you press **Confirm**, and only owners and operators can. What you write in the chat is no answer to
 the card. A proposal waits as long as it takes, also over a restart. A newer one for the same setting takes its place;

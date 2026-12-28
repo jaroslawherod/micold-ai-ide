@@ -37,11 +37,11 @@ describe("worker proposals over the mock (#2996 M9)", () => {
     const { orchestrator } = await withProposal({ setting: "startup_script", old_value: null, new_value: "set -e\n" });
     await orchestrator.answerWorkerProposal("p1", "confirm");
     const { settings, changes } = await orchestrator.workerSettings(PROJECT);
-    expect(settings.map((s) => s.setting)).toEqual(["memory", "cpu", "model", "effort", "startup_script"]);
-    expect(settings[4]).toEqual({ setting: "startup_script", value: "set -e\n", source: "project" });
+    expect(settings.map((s) => s.setting)).toEqual(["memory", "memory_request", "cpu", "model", "effort", "startup_script"]);
+    expect(settings[5]).toEqual({ setting: "startup_script", value: "set -e\n", source: "project" });
     expect(changes[0]).toMatchObject({ old_value: null, new_value: "set -e\n", in_force: true });
     expect(await orchestrator.revertWorkerChange(changes[0]!.id)).toEqual({ outcome: "reverted" });
-    expect((await orchestrator.workerSettings(PROJECT)).settings).toHaveLength(4);
+    expect((await orchestrator.workerSettings(PROJECT)).settings).toHaveLength(5);
   });
 
   it("declines with a note, and changes nothing", async () => {
@@ -88,5 +88,26 @@ describe("worker proposals over the mock (#2996 M9)", () => {
     expect(view.settings.find((s) => s.setting === "memory")).toMatchObject({ value: "4Gi", source: "template" });
     expect(await orchestrator.revertWorkerChange(change.id)).toEqual({ outcome: "not_in_force" });
     await expect(orchestrator.revertWorkerChange("nope")).rejects.toEqual(new ApiError("refused", "not_found"));
+  });
+
+  it("keeps the memory request beside the limit: it follows, is cut and says what the next pod has (#3110)", async () => {
+    const pod = (limit: string, request: string, follows: boolean) => ({ limit, request, follows });
+    const { orchestrator, control, ask } = await withProposal({ new_value: "8Gi", memory: { now: pod("4Gi", "4Gi", true), next: pod("8Gi", "8Gi", true) } });
+    ask(proposal("p2", { setting: "memory_request", new_value: "3Gi", memory: { now: pod("4Gi", "4Gi", true), next: pod("4Gi", "3Gi", false) } }));
+    const rows = async () => (await orchestrator.workerSettings(PROJECT)).settings.slice(0, 2).map(({ setting, value, source, mark }) => [setting, value, source, mark]);
+    await orchestrator.answerWorkerProposal("p1", "confirm");
+    expect(await rows()).toEqual([["memory", "8Gi", "project", undefined], ["memory_request", "8Gi", "memory_limit", undefined]]);
+    expect(control.question("p2")!.proposal).toMatchObject({ state: "open", memory: { now: pod("8Gi", "8Gi", true), next: pod("8Gi", "3Gi", false) } });
+    await orchestrator.answerWorkerProposal("p2", "confirm");
+    expect(await rows()).toEqual([["memory", "8Gi", "project", undefined], ["memory_request", "3Gi", "project", undefined]]);
+    ask(proposal("p3", { setting: "memory_request", new_value: "6Gi" }));
+    await orchestrator.answerWorkerProposal("p3", "confirm");
+    const takenBack = async (at: number) => orchestrator.revertWorkerChange((await orchestrator.workerSettings(PROJECT)).changes[at]!.id);
+    await takenBack(2);
+    expect(await rows()).toEqual([["memory", "4Gi", "template", undefined], ["memory_request", "4Gi", "project", "cut_to_memory_limit"]]);
+    await takenBack(1);
+    expect(await rows()).toEqual([["memory", "4Gi", "template", undefined], ["memory_request", "3Gi", "project", undefined]]);
+    const all = (await orchestrator.workerSettings(PROJECT)).changes;
+    expect(all.filter((c) => c.setting === "memory_request").map((c) => [c.old_value, c.new_value])).toEqual([["6Gi", "3Gi"], ["3Gi", "6Gi"], [null, "3Gi"]]);
   });
 });

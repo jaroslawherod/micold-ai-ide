@@ -26,8 +26,8 @@ The behaviors are the test tasks of [tasks.md](../tasks.md), which name each cas
 | U10 | Diagnostics, the feed and the wait for room say both values | FR-008 to FR-012 | T020, T021 | DONE | `tests/worker_resize.rs`, `worker_settings_view.rs`, `worker_pods/resize.rs`, `worker_tuning_{proposals,diagnostics}.rs` |
 | U11 | The tools and the prompt say what each value does | FR-019 | T022 | DONE | `role_prompt_contract.rs`, `mcp_tools_catalog.rs` |
 | A1 | A request and a larger limit are confirmed, and a revert of the limit cuts the request | FR-013, FR-014 | T024 | DONE | `worker_tuning_e2e.rs` |
-| A2 | The app shows both values and both proposals | FR-010 to FR-012 | T026 to T028 | PENDING | |
-| A3 | On kind a template's and a project's two values are in the pod, and room goes by the request | FR-021 | T030, T031 | PENDING | |
+| A2 | The app shows both values and both proposals | FR-010 to FR-012 | T026 to T028 | DONE | cycle 7, 8 |
+| A3 | On kind a template's and a project's two values are in the pod, and room goes by the request | FR-021 | T030, T031 | in CI | T7 and T8 need a cluster; their twins were seen red (cycle 9) |
 
 ## Verification commands
 

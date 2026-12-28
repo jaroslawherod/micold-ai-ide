@@ -70,3 +70,28 @@ The new fields and `memory_change` were there as stubs that behaved as before.
 
 - not seen red: `a_request_and_a_larger_limit_are_confirmed_and_the_limit_is_taken_back`, first run with the code
 - changed on purpose: tests that found `model` and later settings by their position count one more row
+
+## M1, part C
+
+### Cycle 7: the rows, the card and the words (T026, T028)
+
+- red: `jest workerTuning proposalBody workerSettings`: `31 failed, 76 passed`: the six cases of the next pod's values, the names of the two settings,
+  the reasons and the request of a piece of evidence, the cut request, the renamed limit; the settings group did not render at all, for the source
+  `memory_limit` had no text
+- not seen red: `keeps the memory request beside the limit` (`packages/protocol/tests`): it holds the mock, which was written with it
+- green: `306 passed`; all of the client: `3311 passed`, with `questionNotifier` changed on purpose for the new title of a proposal
+
+### Cycle 8: in a browser (T027)
+
+- red, on an export from before the UI: `playwright test worker-tuning`, Chromium: `10 failed, 9 passed`: the new title, `proposal-next-request-*` not found
+- green: `18 passed`, and the ninth new one after a fix of the test itself (a viewer's settings have no sections)
+- `a_user_confirms_and_reverts_in_the_browser`, real orchestrator and daemon: `1 passed`; not seen red apart from the names above
+
+### Cycle 9: the twins of the kind tests (T030, T031)
+
+T7 and T8 compile and pass clippy; they first run in CI. A fault for each twin:
+
+- the pod is limited to what it requests: `the_pod_has_both_memory_values` (`left: "1073741824" right: "3221225472"`)
+- a confirmed request is written as the limit: `a_request_and_a_larger_limit_are_confirmed_and_the_limit_is_taken_back` (the project has no request)
+- the request is not in the hash of the values: `a_changed_memory_request_reaches_only_a_pod_that_is_not_placed` (`at once`: no pod is replaced)
+- a wait names the limit: `a_wait_for_room_names_the_request_or_the_limit_that_a_quota_counts` (`left: 8Gi right: 6Gi`)

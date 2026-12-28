@@ -105,7 +105,7 @@ With the default `crd` backend the users' own daemon takes one place of the temp
 once beside the tables below. With `provisioner.backend: pod` it takes 2 CPU and 4 GiB of memory.
 A coordinator has one pod, and each of its workers one more
 ([A pod for each worker](coordinators.md#a-pod-for-each-worker)). The chart's template gives them these limits, which are
-also what they request (a coordinator may use more CPU than that while its node has it free):
+also what they request (a coordinator may use more CPU than that while its node has it free). Room is counted by the request:
 
 | Pod | CPU | Memory | Volume |
 |---|---|---|---|
@@ -124,9 +124,30 @@ the board says so; nothing fails. For a smaller cluster lower `daemonTemplates.d
 `daemonTemplates.default.maxInstances` to the number of pods that fit. A worker that builds large projects may need more
 memory: raise the limit, not the number. A `ResourceQuota` of the sessions namespace must cover the same sum, and the volumes.
 
+**A request below the limit.** Workers that need much memory only now and then can request less than they may use
+([both numbers of a role](daemon-templates.md#values)). Then more of them fit: count the request in the tables above, not the limit.
+What they use above it is not kept free for them. When the pods of a node together need more memory than the node has, the
+cluster evicts some, those that are furthest above their request first. An evicted worker starts again on its volume when there is
+room, and its turn is cut off. Keep the request near what a worker uses most of the time.
+
+A `ResourceQuota` can count the requests (`requests.memory`), the limits (`limits.memory`) or both. A pod that is above either is
+not made, and its worker waits for room. Such a quota also refuses a pod with a container that names no memory, as the ones that
+prepare a daemon's volume do, so it needs a `LimitRange` beside it that gives these a default:
+
+```yaml
+apiVersion: v1
+kind: LimitRange
+metadata: {name: defaults, namespace: <sessions namespace>}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {memory: 64Mi}
+      default: {memory: 1Gi}
+```
+
 **Limits of a project's own value.** A user can confirm more or less memory and CPU for the workers of one project
 ([When a worker needs more](coordinators.md#when-a-worker-needs-more)). `workerLimits` says how far that may go, by default 1 to
-12 GiB and 0.5 to 8 CPU:
+12 GiB and 0.5 to 8 CPU. `memory` holds for the project's memory limit and for its memory request:
 
 ```yaml
 workerLimits:
@@ -135,7 +156,7 @@ workerLimits:
 ```
 
 A user can confirm a value above the largest one, after a warning; when you lower the limit later, that value is cut to it. A
-changed limit restarts no pod. Count the larger size in the table above, and in the `ResourceQuota`. A worker whose
+changed limit restarts no pod. Count the larger request in the table above, and in the `ResourceQuota` what that counts. A worker whose
 larger pod finds no room waits for it and is shown as such; its files stay on its volume.
 
 **What else a project can have.** A user can also confirm a start-up script, variables and

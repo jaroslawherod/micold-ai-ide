@@ -33,7 +33,7 @@ it("shows the project, setting, values, reason, evidence, coordinator, time and 
   const { mock, id, propose } = await desk();
   await push(mock, { type: "task", value: taskRow(id, "t1", { title: "Speed up the linker" }) });
   await propose("p1");
-  expect(card().getByText(`Change the memory of the workers of ${PROJECT}?`)).toBeTruthy();
+  expect(card().getByText(`Change the memory limit of the workers of ${PROJECT}?`)).toBeTruthy();
   expect(card().queryByText("server subject")).toBeNull();
   expect(card().getByTestId("proposal-old-p1")).toHaveTextContent("4 GiB");
   expect(card().getByTestId("proposal-new-p1")).toHaveTextContent("8 GiB");
@@ -51,7 +51,7 @@ it("says what is above the limit, what it replaces, and that nothing measured su
   expect(card().getByTestId("proposal-above-p1")).toHaveTextContent(/Above the administrator's limit of 8 GiB\.$/);
   expect(card().getByTestId("proposal-replaces-p1")).toHaveTextContent("It takes the place of an open proposal for 10 GiB.");
   expect(card().getByTestId("proposal-asked-p1")).toHaveTextContent("The coordinator says that you asked for this; no measurement supports it.");
-  expect(card().getByTestId("proposal-affects-p1")).toHaveTextContent("No worker runs in this project now. The next one gets it.");
+  expect(card().getByTestId("proposal-affects-p1")).toHaveTextContent("No worker runs in this project now. The next one gets it. A worker that ran out of memory starts again when its limit is raised.");
 });
 
 it.each([
@@ -191,7 +191,7 @@ it("folds a long reason, and opens it in place", async () => {
 it("confirms in one press, with no dialog; the card and the count go", async () => {
   const { propose, sent } = await desk();
   await propose("p1");
-  expect(card().getByLabelText("Confirm: Memory: 8 GiB")).toHaveTextContent("Confirm");
+  expect(card().getByLabelText("Confirm: Memory limit: 8 GiB")).toHaveTextContent("Confirm");
   await press("proposal-confirm-p1");
   expect(sent).toHaveBeenCalledWith("p1", "confirm", undefined);
   expect(screen.queryByTestId("question-p1")).toBeNull();
@@ -356,4 +356,59 @@ it("is in Polish, the buttons too", async () => {
   expect(screen.getByTestId("proposal-confirm-p1")).toHaveTextContent(pl["proposal.confirm"]);
   expect(screen.getByTestId("proposal-decline-p1")).toHaveTextContent(pl["proposal.decline"]);
   expect(screen.getByTestId("proposal-affects-p1")).toHaveTextContent(/^5 pracowników tego projektu .* 2 pracownicy, którym zabrakło pamięci, uruchomią się /);
+});
+
+// #3110 FR-012: both memory values of the next worker's pod.
+const pod = (limit: string, request = limit, follows = limit === request) => ({ limit, request, follows });
+it.each<[string, Partial<WorkerProposal>, { old: string; next: string; limit: string; request: string; confirm: string }]>([
+  ["a limit that the request follows", { new_value: "10Gi", memory: { now: pod("6Gi"), next: pod("10Gi") } }, { old: "6 GiB", next: "10 GiB", limit: "10 GiB", request: "10 GiB, the same as the limit", confirm: "Memory limit: 10 GiB" }],
+  ["a limit beside a request that stays", { new_value: "10Gi", memory: { now: pod("6Gi", "2Gi"), next: pod("10Gi", "2Gi") } }, { old: "6 GiB", next: "10 GiB", limit: "10 GiB", request: "2 GiB", confirm: "Memory limit: 10 GiB" }],
+  ["a request below the limit", { setting: "memory_request", new_value: "2Gi", memory: { now: pod("10Gi"), next: pod("10Gi", "2Gi") } }, { old: "10 GiB, the same as the limit", next: "2 GiB", limit: "10 GiB", request: "2 GiB", confirm: "Memory request: 2 GiB" }],
+  ["a request that goes back to the limit", { setting: "memory_request", old_value: "2Gi", new_value: null, memory: { now: pod("6Gi", "2Gi"), next: pod("6Gi") } }, { old: "2 GiB", next: "the same as the limit, 6 GiB", limit: "6 GiB", request: "6 GiB, the same as the limit", confirm: "Memory request: the same as the limit, 6 GiB" }],
+  ["a request that goes back to the template's", { setting: "memory_request", old_value: "2Gi", new_value: null, memory: { now: pod("6Gi", "2Gi"), next: pod("6Gi", "3Gi") } }, { old: "2 GiB", next: "the administrator's default, 3 GiB", limit: "6 GiB", request: "3 GiB", confirm: "Memory request: the administrator's default, 3 GiB" }],
+  ["a limit that goes back to the template's", { new_value: null, memory: { now: pod("10Gi", "2Gi"), next: pod("6Gi", "2Gi") } }, { old: "10 GiB", next: "the administrator's default, 6 GiB", limit: "6 GiB", request: "2 GiB", confirm: "Memory limit: the administrator's default, 6 GiB" }],
+])("shows both memory values that the next worker's pod has after %s", async (_, over, said) => {
+  const { propose } = await desk();
+  await propose("p1", over);
+  expect(card().getByTestId("proposal-old-p1")).toHaveTextContent(said.old);
+  expect(card().getByTestId("proposal-new-p1")).toHaveTextContent(said.next);
+  expect(card().getByText("The next worker's pod")).toBeTruthy();
+  expect(card().getByTestId("proposal-next-limit-p1")).toHaveTextContent(said.limit);
+  expect(card().getByTestId("proposal-next-request-p1")).toHaveTextContent(said.request);
+  expect(card().getByLabelText(`Confirm: ${said.confirm}`)).toBeTruthy();
+});
+
+it("says what restarts: a killed worker for a larger limit, none for a request", async () => {
+  const { propose } = await desk();
+  await propose("p1", { affects: { workers: 2, restarts: 0 } });
+  expect(card().getByTestId("proposal-affects-p1")).toHaveTextContent("2 workers of this project get it with their next pod. A worker that ran out of memory starts again when its limit is raised.");
+  await propose("p1", { setting: "memory_request", new_value: "2Gi", affects: { workers: 1, restarts: 0 } });
+  expect(card().getByText(`Change the memory request of the workers of ${PROJECT}?`)).toBeTruthy();
+  expect(card().getByTestId("proposal-affects-p1")).toHaveTextContent("1 worker of this project gets it with its next pod. No worker is started again for it.");
+  await propose("p1", { setting: "cpu", old_value: "1", new_value: "2", affects: { workers: 1, restarts: 0 } });
+  expect(card().getByTestId("proposal-affects-p1")).toHaveTextContent("1 worker of this project gets it with its next pod.");
+});
+
+it("has no values of a next pod for another setting, before the cluster was read, or once it is over", async () => {
+  const { propose } = await desk();
+  const none = () => expect(card().queryByText("The next worker's pod")).toBeNull();
+  await propose("p1");
+  none();
+  expect(card().getByTestId("proposal-old-p1")).toHaveTextContent("4 GiB");
+  await propose("p1", { setting: "memory_request", new_value: null });
+  none();
+  expect(card().getByTestId("proposal-new-p1")).toHaveTextContent("none of its own");
+  await propose("p1", { state: "applying", new_value: "8Gi", memory: { now: pod("6Gi"), next: pod("8Gi") } });
+  none();
+});
+
+it("a viewer reads both values, in Polish too, and has no buttons", async () => {
+  localeStore.getState().setLocale("pl");
+  const { mock, propose } = await desk();
+  await propose("p1", { setting: "memory_request", new_value: "2Gi", memory: { now: pod("6Gi"), next: pod("6Gi", "2Gi") } });
+  await act(async () => mock.control.setRole("viewer"));
+  expect(card().getByText(pl["proposal.next"])).toBeTruthy();
+  expect(card().getByTestId("proposal-old-p1")).toHaveTextContent("6 GiB, tyle samo co limit");
+  expect(card().getByTestId("proposal-next-request-p1")).toHaveTextContent("2 GiB");
+  for (const absent of ["proposal-confirm-p1", "proposal-decline-p1", "proposal-note-p1"]) expect(screen.queryByTestId(absent)).toBeNull();
 });

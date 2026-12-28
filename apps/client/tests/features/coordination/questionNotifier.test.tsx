@@ -47,5 +47,5 @@ it("names a proposal in the user's language, once, not by the server's subject (
   await act(async () => {});
   await push(mock, { type: "question", value: proposalQuestion(proposalRow(ids.alpha!, "p1")) });
   expect(show).toHaveBeenCalledTimes(1);
-  expect(show.mock.calls[0]![1]).toMatch(/^alpha: Zmienić pamięć pracowników projektu /);
+  expect(show.mock.calls[0]![1]).toMatch(/^alpha: Zmienić limit pamięci pracowników projektu /);
 });

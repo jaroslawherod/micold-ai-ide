@@ -24,10 +24,12 @@ const SOURCES: Record<NonNullable<WorkerSettingRow["source"]>, MessageId> = {
   default: "workerSettings.source.default",
   chosen_at_start: "workerSettings.source.chosenAtStart",
   project: "workerSettings.source.project",
+  memory_limit: "workerSettings.source.memoryLimit",
   cluster: "workerSettings.source.cluster",
 };
 const MARKS: Record<NonNullable<WorkerSettingRow["mark"]>, MessageId> = {
   cut_to_limit: "workerSettings.mark.cutToLimit",
+  cut_to_memory_limit: "workerSettings.mark.cutToMemoryLimit",
   above_limit: "workerSettings.mark.aboveLimit",
   not_in_effect: "workerSettings.mark.notInEffect",
 };
@@ -144,7 +146,7 @@ const line = { flexDirection: "row", flexWrap: "wrap", alignItems: "center", col
 
 function Setting({ row: s }: { row: WorkerSettingRow }) {
   const t = useT();
-  const tone: PillTone = s.mark === "above_limit" || s.mark === "cut_to_limit" ? "warning" : "neutral";
+  const tone: PillTone = s.mark && s.mark !== "not_in_effect" ? "warning" : "neutral";
   const about = [
     ...(s.source ? [t(SOURCES[s.source])] : []),
     ...(s.allowed ? [t("workerSettings.allowed", { min: valueText(t, s.setting, s.allowed.min), max: valueText(t, s.setting, s.allowed.max) })] : []),

@@ -3,7 +3,7 @@
 // contract. The same against a real orchestrator and daemon is the last case (T073).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, signInToDesk } from "./helpers";
+import { BOARD_PROJECT, createCoordinator, openSettings, openSettingsPage, provisionMock, pushChange, signInToDesk } from "./helpers";
 
 const RULES = ["color-contrast", "button-name", "label", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr", "aria-valid-attr-value"];
 const WIDE = { width: 1440, height: 900 };
@@ -42,7 +42,7 @@ for (const [name, size] of [["wide", WIDE], ["phone", PHONE]] as const) {
     await pushChange(page, proposal("p1", { above_limit: "6Gi", replaces_value: "7Gi", reason: "The build was killed while linking. ".repeat(12) }));
     const shown = card(page, "p1");
     await expect(shown).toHaveRole("group");
-    await expect(shown).toHaveAccessibleName(/^Change the memory of the workers of /);
+    await expect(shown).toHaveAccessibleName(/^Change the memory limit of the workers of /);
     await expect(shown).toContainText("4 GiB");
     await expect(shown).toContainText("Above the administrator's limit of 6 GiB.");
     await expect(shown).toContainText("Out of memory · 3 times");
@@ -50,8 +50,8 @@ for (const [name, size] of [["wide", WIDE], ["phone", PHONE]] as const) {
     await expect(shown.getByRole("button", { name: "Show the whole reason" })).toHaveAttribute("aria-expanded", "true");
     await inside(page);
     await accessible(page, '[data-testid="question-p1"]');
-    await expect(shown.getByRole("button", { name: "Decline: Memory: 8 GiB" })).toHaveText("Decline");
-    await shown.getByRole("button", { name: "Confirm: Memory: 8 GiB" }).click();
+    await expect(shown.getByRole("button", { name: "Decline: Memory limit: 8 GiB" })).toHaveText("Decline");
+    await shown.getByRole("button", { name: "Confirm: Memory limit: 8 GiB" }).click();
     await expect(shown).toHaveCount(0);
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
@@ -79,11 +79,82 @@ for (const [name, size] of [["wide", WIDE], ["phone", PHONE]] as const) {
     await expect(group(page)).toContainText("Proposed by tuner, confirmed by you");
     await inside(page);
     await accessible(page, `[data-testid="project-group-workers-${BOARD_PROJECT}"]`);
-    await group(page).getByRole("button", { name: /^Revert Memory: from / }).click();
+    await group(page).getByRole("button", { name: /^Revert Memory limit: from / }).click();
     await expect(group(page).getByTestId("worker-revert-outcome")).toContainText("Reverted.");
     await expect(group(page).getByTestId("worker-setting-memory")).toContainText("4 GiB");
     await expect(group(page)).toContainText("Reverted by you");
     await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+}
+
+// #3110 US2: the memory request beside the limit.
+const pod = (limit: string, request: string) => ({ limit, request, follows: limit === request });
+const both = {
+  limit: proposal("limit", { old_value: "4Gi", new_value: "8Gi", memory: { now: pod("4Gi", "4Gi"), next: pod("8Gi", "8Gi") } }),
+  request: proposal("request", { setting: "memory_request", old_value: "4Gi", new_value: "2Gi", user_asked: true, evidence: [], affects: { workers: 2, restarts: 0 }, memory: { now: pod("4Gi", "4Gi"), next: pod("4Gi", "2Gi") } }),
+};
+
+for (const [name, size, order] of [["wide", WIDE, ["limit", "request"]], ["phone", PHONE, ["request", "limit"]]] as const) {
+  test(`${name}: a limit and a request are confirmed by the keyboard, the ${order[0]} first (#3110 s1 to s4)`, async ({ page }) => {
+    await desk(page, size);
+    // A phone has one card above the chat at a time, the first that waits.
+    for (const id of order) await pushChange(page, both[id]);
+    const next = (id: string, value: string) => page.getByTestId(`proposal-next-${id === "limit" ? "limit" : "request"}-${id}`).filter({ hasText: value });
+    if (size === WIDE) {
+      await expect(card(page, "limit")).toHaveAccessibleName(/^Change the memory limit of the workers of /);
+      await expect(page.getByTestId("proposal-next-request-limit")).toHaveText(/^8\sGiB, the same as the limit$/);
+      await expect(card(page, "request")).toHaveAccessibleName(/^Change the memory request of the workers of /);
+      await expect(card(page, "request")).toContainText("No worker is started again for it.");
+      await accessible(page, '[data-testid="question-request"]');
+    }
+    await inside(page);
+    for (const id of order) {
+      const confirm = page.getByTestId(`proposal-confirm-${id}`);
+      await confirm.scrollIntoViewIfNeeded();
+      await expect(next(id, id === "limit" ? "8" : "2")).toBeVisible();
+      await inside(page);
+      await confirm.focus();
+      await page.keyboard.press("Enter");
+      await expect(card(page, id)).toHaveCount(0);
+      if (id === order[0]) {
+        const other = order[1];
+        // The other one is still open and has the values of now.
+        await expect(page.getByTestId(`proposal-next-limit-${other}`)).toHaveText(/^8\sGiB$/);
+        await expect(page.getByTestId(`proposal-next-request-${other}`)).toHaveText(/^2\sGiB$/);
+      }
+    }
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await openSettings(page, "projects");
+    await expect(group(page).getByTestId("worker-setting-memory")).toContainText(/Memory limit8\sGiB/);
+    await expect(group(page).getByTestId("worker-setting-memory_request")).toContainText(/Memory request2\sGiBConfirmed for this project/);
+    await expect(group(page).locator('[data-testid^="worker-change-change-"]')).toHaveCount(2);
+    await inside(page);
+    await accessible(page, `[data-testid="project-group-workers-${BOARD_PROJECT}"]`);
+    const back = group(page).getByRole("button", { name: /^Revert Memory request: from none of its own to 2/ });
+    await back.focus();
+    await page.keyboard.press("Enter");
+    await expect(group(page).getByTestId("worker-setting-memory_request")).toContainText(/8\sGiBThe same as the limit/);
+  });
+
+  test(`${name}: a request that was cut says so, and a viewer sees both values (#3110 s8)`, async ({ page }) => {
+    await desk(page, size);
+    await setWorkers(page, {
+      settings: [
+        { setting: "memory", value: "4Gi", source: "template", allowed: { min: "1Gi", max: "12Gi" } },
+        { setting: "memory_request", value: "4Gi", source: "project", mark: "cut_to_memory_limit", allowed: { min: "1Gi", max: "12Gi" } },
+      ],
+      changes: [],
+    });
+    await pushChange(page, both.request);
+    await provisionMock(page, "setRole", "viewer");
+    await expect(page.getByTestId("proposal-next-request-request")).toBeVisible();
+    await expect(card(page, "request").getByRole("button", { name: /^(Confirm|Decline)/ })).toHaveCount(0);
+    // A viewer has one page, with no sections.
+    await openSettingsPage(page);
+    const request = group(page).getByTestId("worker-setting-memory_request");
+    await expect(request).toContainText("Cut to the memory limit");
+    await inside(page);
+    await expect(group(page).getByRole("button", { name: /^Revert/ })).toHaveCount(0);
   });
 }
 
@@ -222,7 +293,7 @@ test("an answer and a revert of another window, simulated by a change of the fee
 // T073: the same over the real protocol. `crates/micold-orchestrator/tests/orchestrator/worker_tuning_e2e.rs` plays
 // the installation, runs this with `playwright.real.config.ts` and then looks at the cluster and the store.
 const REAL = process.env.MICOLD_REAL_ORCHESTRATOR;
-test("against a real orchestrator and daemon: confirm, then revert", async ({ page }) => {
+test("against a real orchestrator and daemon: confirm a memory limit and a request, then revert", async ({ page }) => {
   test.skip(!REAL, "worker_tuning_e2e.rs runs this one");
   // The harness has no sign-in page: the page's refresh gets the token that the harness takes.
   await page.route("http://127.0.0.1:8730/auth/refresh", (route) =>
@@ -240,17 +311,36 @@ test("against a real orchestrator and daemon: confirm, then revert", async ({ pa
   });
   await page.setViewportSize(WIDE);
   await page.goto("/");
-  const shown = page.locator('[data-testid^="question-"][role="group"]');
-  await expect(shown).toContainText("4 GiB");
-  await expect(shown).toContainText("8 GiB");
-  await expect(shown).toContainText("Out of memory · once");
-  await shown.getByRole("button", { name: "Confirm: Memory: 8 GiB" }).click();
-  await expect(shown).toHaveCount(0);
-  await page.getByTestId("settings-open").click();
-  await page.getByTestId("settings-section-projects").click();
-  const settings = page.locator('[data-testid^="project-group-workers-"]').filter({ hasText: "confirmed by" });
-  await expect(settings.getByTestId("worker-setting-memory")).toContainText("8 GiB");
-  await settings.getByRole("button", { name: /^Revert Memory: / }).click();
+  const cards = page.locator('[data-testid^="question-"][role="group"]');
+  await expect(cards).toHaveCount(2);
+  const limit = cards.filter({ hasText: "Change the memory limit" });
+  await expect(limit).toContainText("Out of memory · once");
+  await expect(limit.locator('[data-testid^="proposal-old-"]')).toHaveText(/^4\sGiB$/);
+  await expect(limit.locator('[data-testid^="proposal-next-limit-"]')).toHaveText(/^8\sGiB$/);
+  await expect(limit.locator('[data-testid^="proposal-next-request-"]')).toHaveText(/^8\sGiB, the same as the limit$/);
+  const settings = page.locator('[data-testid^="project-group-workers-"]').filter({ hasText: "Memory request" });
+  const [ofLimit, ofRequest] = [settings.getByTestId("worker-setting-memory"), settings.getByTestId("worker-setting-memory_request")];
+  // Before anything is confirmed the request follows the limit.
+  const toSettings = async () => {
+    await page.getByTestId("settings-open").click();
+    await page.getByTestId("settings-section-projects").click();
+  };
+  await toSettings();
+  await expect(ofRequest).toContainText(/4\sGiBThe same as the limit/);
+  await page.goBack();
+  await limit.getByRole("button", { name: "Confirm: Memory limit: 8 GiB" }).click();
+  await expect(cards).toHaveCount(1);
+  const request = cards.filter({ hasText: "Change the memory request" });
+  await expect(request.locator('[data-testid^="proposal-next-limit-"]')).toHaveText(/^8\sGiB$/);
+  await request.getByRole("button", { name: "Confirm: Memory request: 2 GiB" }).click();
+  await expect(cards).toHaveCount(0);
+  await toSettings();
+  await expect(ofLimit).toContainText(/8\sGiBConfirmed for this project/);
+  await expect(ofRequest).toContainText(/2\sGiBConfirmed for this project/);
+  await settings.getByRole("button", { name: /^Revert Memory limit: / }).click();
   await expect(settings.getByTestId("worker-revert-outcome")).toContainText("Reverted.");
-  await expect(settings.getByTestId("worker-setting-memory")).toContainText("4 GiB");
+  await expect(ofLimit).toContainText("4 GiB");
+  await expect(ofRequest).toContainText("2 GiB");
+  await settings.getByRole("button", { name: /^Revert Memory request: / }).click();
+  await expect(ofRequest).toContainText(/4\sGiBThe same as the limit/);
 });
