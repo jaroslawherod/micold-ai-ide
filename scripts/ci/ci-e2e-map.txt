@@ -48,7 +48,7 @@ crates/micold-e2e/src/platform/env.rs|core,auth2,tokens2
 crates/micold-e2e/src/access/secret_scan.rs|core,auth2,tokens2
 crates/micold-e2e/src/bin/micold-fake-github.rs|core,tokens2
 # The fake IdP parses its requests with the fake GitHub's reader.
-crates/micold-e2e/src/trackers/fake_github.rs|core,auth2,tokens2
+crates/micold-e2e/src/trackers/fake_github.rs|core,auth2,tokens2,workers
 crates/micold-e2e/src/trackers/fake_jira.rs|core,tokens2
 crates/micold-e2e/src/trackers/fake_upstream.rs|core,tokens2
 crates/micold-e2e/src/access/signin.rs|core,auth2
