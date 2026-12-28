@@ -625,3 +625,10 @@ These tests were written with or after their code, so what follows proves that e
 - B2 red: `the_coordinator_prompt_tells_of_the_list_of_changes` (`newest first` is missing). Green: 7
 - B3 red: `a_session_that_waits_for_the_script_in_a_removed_worktree_counts_for_nothing` (`left: (2, 0)`, `right: (1, 0)`). Green: `live_session_counts` 3
 - B1: `workers::additions::a1` cannot run here. What it commits was made by its own command and given to the pinned CLI (2.1.358), signed out, in a worktree beside a plugin with a hook and a server: a fresh and a resumed session each leave `added-hook`, `added-server`, `own-hook`, `own-server` and `own-instructions` without a turn; the CLI tells an `InstructionsLoaded` hook that it read `CLAUDE.md`
+
+### Cycle 79: review round 1 of M13, the client part (A3 to A6; tests first)
+
+- `ui-design` by its rules (no fork here): no new component; the text of now is one more `Folded` with `PlainText` as the others (R-CARD-1, R-SHAPE-1, R-TYPE-3), its words in both languages
+- red, 6: `shows the whole of a long value that a short one or none takes the place of` and `shows the text of now too when there is no difference to show` (no fold by that name), `makes a character that shows nothing or turns the text visible, …` (U+202E in the text as it is), `tells an empty value from none, …` (an empty line), the two of `workerTuning` (`env:MODE is  now, no longer a` stays as it came)
+- red of the server: `a_replaced_removal_is_told_from_the_value_default` (`replaces_removal`: `left: Null`, `right: true`)
+- green: client 3255, protocol 498, orchestrator `worker_tuning` 90

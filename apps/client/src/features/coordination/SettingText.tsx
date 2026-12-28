@@ -7,7 +7,7 @@ import type { AppTheme } from "../../theme/buildTheme";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { AppText } from "../../ui";
 import { FoldToggle } from "../../ui/FoldToggle";
-import { linesOf } from "./workerTuning";
+import { linesOf, visible } from "./workerTuning";
 
 const SHORT_LINES = 12;
 const SHORT_LENGTH = 800;
@@ -31,7 +31,7 @@ export function PlainText({ text, testID }: { text: string; testID: string }) {
   return (
     <View style={{ padding: spacing.sm, borderRadius: shape.small, backgroundColor: extraColors.surfaceContainer }}>
       <AppText role="code" selectable testID={testID}>
-        {text}
+        {visible(text)}
       </AppText>
     </View>
   );

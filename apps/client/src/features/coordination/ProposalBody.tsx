@@ -5,7 +5,7 @@
 // came to is told by the proposal of now: an unclear one is being stored until the feed has it open again.
 import React, { useMemo, useState } from "react";
 import { View } from "react-native";
-import { diffFromWire, type ProposalAnswer, type ProposalOutcome, type QuestionRow, type WorkerProposal } from "@micold/protocol";
+import { diffFromWire, type FileDiff, type ProposalAnswer, type ProposalOutcome, type QuestionRow, type WorkerProposal } from "@micold/protocol";
 import { useDraft } from "../../platform/drafts";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
@@ -18,7 +18,7 @@ import { FoldToggle } from "../../ui/FoldToggle";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { DiffView } from "../review/DiffView";
 import { Folded, isShort, PlainText } from "./SettingText";
-import { affectsText, closedText, evidenceText, isLong, isText, keptOpenText, linesOf, settingName, valueText } from "./workerTuning";
+import { affectsText, closedText, evidenceText, isLong, keptOpenText, linesOf, settingName, valueText, visible } from "./workerTuning";
 
 /** The longest note, as the orchestrator takes it. */
 const NOTE_MAX = 2000;
@@ -83,9 +83,9 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
       </View>
       <Texts key={`${p.setting}:${p.new_value ?? ""}`} p={p} />
       {p.above_limit ? <AppBanner tone="warning" testID={`proposal-above-${p.id}`} text={t("proposal.aboveLimit", { limit: valueText(t, p.setting, p.above_limit) })} /> : null}
-      {p.replaces_value ? (
+      {typeof p.replaces_value === "string" ? (
         <AppText role="caption" tone="muted" testID={`proposal-replaces-${p.id}`}>
-          {t("proposal.replaces", { value: valueText(t, p.setting, isText(p.setting) && p.replaces_value === "default" ? null : p.replaces_value) })}
+          {t("proposal.replaces", { value: valueText(t, p.setting, p.replaces_removal ? null : p.replaces_value) })}
         </AppText>
       ) : null}
       <View>
@@ -138,13 +138,16 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
   );
 }
 
-/** A long value: the difference from the one of now, then the whole new text. With only one of the two there is no difference to show. */
+/** `diff` with what is hidden in its lines shown. */
+const shown = (diff: FileDiff): FileDiff => (diff.kind === "text" ? { ...diff, hunks: diff.hunks.map((h) => ({ ...h, lines: h.lines.map((l) => ({ ...l, text: visible(l.text) })) })) } : diff);
+
+/** A long value: the difference from the one of now, then the whole new text. The one of now is shown whole where
+ *  no difference shows it; of a removed one it is all there is. */
 function Texts({ p }: { p: WorkerProposal }) {
   const { t } = useTranslator();
   const { setting, old_value: old, new_value: next, diff } = p;
-  const text = next ?? old;
-  const change = useMemo(() => (diff && typeof old === "string" && typeof next === "string" ? { diff: diffFromWire(diff), short: isShort(old) && isShort(next) } : null), [diff, old, next]);
-  if (!isLong(setting, text)) return null;
+  const replaced = typeof old === "string" && typeof next === "string";
+  const change = useMemo(() => (replaced && diff ? { diff: shown(diffFromWire(diff)), short: isShort(old) && isShort(next) } : null), [replaced, diff, old, next]);
   return (
     <>
       {change ? (
@@ -154,9 +157,20 @@ function Texts({ p }: { p: WorkerProposal }) {
           </View>
         </Folded>
       ) : null}
-      <Folded label={t(typeof next === "string" ? "proposal.text" : "proposal.text.removed", { count: linesOf(text) })} open={isShort(text)}>
-        <PlainText testID={`proposal-text-${p.id}`} text={text} />
-      </Folded>
+      {replaced && isLong(setting, old) && change?.diff.kind !== "text" ? (
+        <Folded label={t("proposal.text.old", { count: linesOf(old) })} open={isShort(old)}>
+          <PlainText testID={`proposal-old-text-${p.id}`} text={old} />
+        </Folded>
+      ) : null}
+      {isLong(setting, next) ? (
+        <Folded label={t("proposal.text", { count: linesOf(next) })} open={isShort(next)}>
+          <PlainText testID={`proposal-text-${p.id}`} text={next} />
+        </Folded>
+      ) : !replaced && isLong(setting, old) ? (
+        <Folded label={t("proposal.text.removed", { count: linesOf(old) })} open={isShort(old)}>
+          <PlainText testID={`proposal-text-${p.id}`} text={old} />
+        </Folded>
+      ) : null}
     </>
   );
 }

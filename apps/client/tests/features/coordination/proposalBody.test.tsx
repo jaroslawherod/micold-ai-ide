@@ -129,6 +129,56 @@ it("shows a variable by its value, and a long one whole below", async () => {
   expect(card().getByTestId("proposal-text-p1")).toHaveTextContent("abc,".repeat(50));
 });
 
+it("shows the whole of a long value that a short one or none takes the place of", async () => {
+  const { propose } = await desk();
+  const old = `${"abc,".repeat(300)}the end`;
+  await propose("p1", { setting: "env:LIST", old_value: old, new_value: "abc" });
+  expect(card().getByTestId("proposal-new-p1")).toHaveTextContent("abc");
+  expect(card().queryByTestId("proposal-text-p1")).toBeNull();
+  expect(card().queryByTestId("proposal-old-text-p1")).toBeNull();
+  await act(async () => void fireEvent.press(fold("The whole text of now (1 line)")));
+  expect(card().getByTestId("proposal-old-text-p1")).toHaveTextContent(old);
+  await propose("p1", { setting: "env:LIST", old_value: "a\nb", new_value: "x\ny" });
+  expect(card().getByTestId("proposal-old-text-p1")).toHaveTextContent(/a.b/s);
+  expect(card().getByTestId("proposal-text-p1")).toHaveTextContent(/x.y/s);
+});
+
+it("shows the text of now too when there is no difference to show", async () => {
+  const { propose } = await desk();
+  for (const diff of [undefined, { kind: "too_large", added: 1, removed: 1 } as WorkerProposal["diff"]]) {
+    await propose("p1", { setting: "startup_script", old_value: "echo 0\n", new_value: "echo 1\n", diff });
+    expect(card().getByTestId("proposal-old-text-p1")).toHaveTextContent("echo 0");
+    expect(card().getByTestId("proposal-text-p1")).toHaveTextContent("echo 1");
+  }
+  await propose("p1", { setting: "startup_script", old_value: "echo 0\n", new_value: lines(2), diff: diffOf(2) });
+  expect(card().queryByTestId("proposal-old-text-p1")).toBeNull();
+});
+
+it("makes a character that shows nothing or turns the text visible, in the text, the difference and a value", async () => {
+  const { propose } = await desk();
+  const hidden = "run \u202Etxt.sh\u202C\u200B\r";
+  const diff = diffOf(1);
+  if (diff?.kind === "text") diff.hunks[0]!.lines[1] = { kind: "added", text: hidden, new: 1 };
+  await propose("p1", { setting: "startup_script", old_value: "echo 0\n", new_value: `${hidden}\n\tend\n`, diff });
+  const seen = "run [U+202E]txt.sh[U+202C][U+200B][U+000D]";
+  expect(card().getByText(`${seen}\n\tend\n`)).toBeTruthy();
+  expect(within(card().getByTestId("proposal-diff-p1")).getByText(`+ ${seen}`)).toBeTruthy();
+  await propose("p1", { setting: "env:MODE", old_value: null, new_value: "a\u2066b" });
+  expect(card().getByTestId("proposal-new-p1")).toHaveTextContent("a[U+2066]b");
+});
+
+it("tells an empty value from none, and a value `default` from a removal", async () => {
+  const { propose } = await desk();
+  await propose("p1", { setting: "env:MODE", old_value: "", new_value: null, replaces_value: "" });
+  expect(card().getByTestId("proposal-old-p1")).toHaveTextContent("empty");
+  expect(card().getByTestId("proposal-new-p1")).toHaveTextContent("none");
+  expect(card().getByTestId("proposal-replaces-p1")).toHaveTextContent("It takes the place of an open proposal for empty.");
+  await propose("p1", { setting: "env:MODE", old_value: null, new_value: "a", replaces_value: "default" });
+  expect(card().getByTestId("proposal-replaces-p1")).toHaveTextContent("It takes the place of an open proposal for default.");
+  await propose("p1", { setting: "env:MODE", old_value: null, new_value: "a", replaces_value: "default", replaces_removal: true });
+  expect(card().getByTestId("proposal-replaces-p1")).toHaveTextContent("It takes the place of an open proposal for none.");
+});
+
 it("folds a long reason, and opens it in place", async () => {
   const { propose } = await desk();
   await propose("p1", { reason: "word ".repeat(120) });

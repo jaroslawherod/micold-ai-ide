@@ -40,6 +40,12 @@ const ONE_LINE = 80;
 /** Whether `value` is named by its size, and shown whole below. */
 export const isLong = (setting: string, value: string | null | undefined): value is string =>
   typeof value === "string" && isText(setting) && (parts(setting)!.kind !== "env" || value.length > ONE_LINE || value.includes("\n"));
+/** What is not seen in a text, or changes how the text around it is shown: controls but for tab and newline, marks
+ *  of direction, and characters without a width or a form. An emoji's variation selector is none of them. */
+// eslint-disable-next-line no-control-regex, no-misleading-character-class
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0d\ufeff\uffa0\ufff0-\ufffb\u{e0000}-\u{e0fff}]/gu;
+/** `text` with each such character as its code, so that who confirms it reads all that is in it. */
+export const visible = (text: string): string => text.replace(HIDDEN, (c) => `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
 /** The lines of `text`; the last one may have no end. */
 export const linesOf = (text: string): number => text.replace(/\n$/, "").split("\n").length;
 
@@ -58,9 +64,10 @@ export function sizeText(t: T, quantity: string): string | undefined {
 export function valueText(t: T, setting: string, value: string | null | undefined): string {
   if (isText(setting)) {
     if (value === null || value === undefined) return t("workerTuning.value.none");
-    if (!isLong(setting, value)) return value;
+    if (value === "") return t("workerTuning.value.empty");
+    if (!isLong(setting, value)) return visible(value);
     const lines = linesOf(value);
-    return parts(setting)!.kind === "env" && lines === 1 ? `${value.slice(0, ONE_LINE)}\u2026` : t("workerTuning.value.lines", { count: lines });
+    return parts(setting)!.kind === "env" && lines === 1 ? `${visible(value.slice(0, ONE_LINE))}\u2026` : t("workerTuning.value.lines", { count: lines });
   }
   if (value === null || value === undefined || value === "default") return t(isSize(setting) ? "workerTuning.value.template" : "workerTuning.value.cli");
   if (value === "unknown") return t("workerTuning.value.unknown");
@@ -102,14 +109,14 @@ function saidValue(t: T, setting: string, said: string): string {
   if (!isText(setting)) return valueText(t, setting, said);
   const [, lines] = /^a (?:script|text) of (\d+) lines?$/.exec(said) ?? [];
   if (lines && parts(setting)!.kind !== "env") return t("workerTuning.value.lines", { count: Number(lines) });
-  return said === "none" ? t("workerTuning.value.none") : said;
+  return said === "none" ? t("workerTuning.value.none") : said === "" ? t("workerTuning.value.empty") : visible(said);
 }
 
 /** The server's reason `why` in the user's language; one that this client does not know as it came. */
 export function reasonText(t: T, why: string): string {
   if (Object.hasOwn(REASONS, why)) return t(REASONS[why]!);
-  const [, setting, now, then] = /^(\S+) is (.+) now, no longer (.+)$/.exec(why) ?? [];
-  if (setting && now && then && parts(setting)) return t("workerTuning.reason.valueChanged", { setting: settingName(t, setting), now: saidValue(t, setting, now), then: saidValue(t, setting, then) });
+  const [, setting, now, then] = /^(\S+) is (.*) now, no longer (.*)$/.exec(why) ?? [];
+  if (setting && now !== undefined && then !== undefined && parts(setting)) return t("workerTuning.reason.valueChanged", { setting: settingName(t, setting), now: saidValue(t, setting, now), then: saidValue(t, setting, then) });
   const [, repository] = /^set by the repository (.+)$/.exec(why) ?? [];
   if (repository) return t("workerTuning.reason.ofRepository", { repository });
   const [, max, size] = /^one value has at most (\d+) bytes, and this one has (\d+)$/.exec(why) ?? [];

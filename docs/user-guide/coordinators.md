@@ -481,7 +481,8 @@ effort of a project's workers, a [start-up script or a variable](#a-start-up-scr
 
 - the project, the setting, and the value now and the proposed one,
 - for a script, instructions, a skill, a hook or an MCP server the whole new text and its difference from the one of now;
-  a long one is folded, and its line says how long it is,
+  a long one is folded, and its line says how long it is. A long value of a variable is shown the same way, the one of now
+  too. A character that you could not see, or that turns the direction of the text, is shown as its code, such as `[U+202E]`,
 - the reason in the coordinator's words, and the evidence: what failed, how often, when last, and under which limit,
 - how many workers it reaches, and whether one is started again for it,
 - a warning when the value is above the administrator's limit. You can confirm it all the same,

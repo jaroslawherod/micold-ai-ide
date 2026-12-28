@@ -41,6 +41,8 @@ it("says why a text or a variable is not used, and what is there now", () => {
   expect(reasonText(en, "instructions is a text of 2 lines now, no longer none")).toBe("Extra instructions is 2 lines now, no longer none");
   expect(reasonText(pl, "skill:tests is none now, no longer a text of 1 line")).toBe("Umiejętność tests: teraz brak, a nie 1 wiersz");
   expect(reasonText(en, "env:MODE is default now, no longer none")).toBe("Variable MODE is default now, no longer none");
+  expect(reasonText(en, "env:MODE is  now, no longer a")).toBe("Variable MODE is empty now, no longer a");
+  expect(reasonText(pl, "env:MODE is a now, no longer ")).toBe("Zmienna MODE: teraz a, a nie pusta wartość");
 });
 
 it("names the texts, the variables and the additions, and their values", () => {
@@ -52,6 +54,7 @@ it("names the texts, the variables and the additions, and their values", () => {
   expect(valueText(en, "hook:fmt", null)).toBe("none");
   // What a variable is set to is no word of the server.
   for (const own of ["default", "unknown", "unavailable", "4"]) expect(valueText(en, "env:MODE", own)).toBe(own);
+  expect([valueText(en, "env:MODE", ""), valueText(pl, "env:MODE", "")]).toEqual(["empty", "pusta wartość"]);
   expect(valueText(en, "env:MODE", "x".repeat(81))).toBe(`${"x".repeat(80)}…`);
   expect(valueText(en, "env:MODE", "a\nb")).toBe("2 lines");
 });
