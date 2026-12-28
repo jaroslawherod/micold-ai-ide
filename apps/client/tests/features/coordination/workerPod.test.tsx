@@ -168,6 +168,10 @@ describe("a worker's pod (#2915)", () => {
     await push({ type: "child", value: child("u1", { ...WITHOUT, cause: "worker.pod.revoked" }) });
     expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Closed: its files are kept and take no place. It did not come back: its daemon was revoked", { exact: false });
     expect(screen.getByTestId("kept-start-u1")).toBeTruthy();
+    // Asked again, it comes back and the old cause is gone.
+    await press(screen.getByTestId("kept-start-u1"));
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its pod comes back, then its session starts", { exact: false });
+    expect(screen.getByTestId("child-pod-u1")).not.toHaveTextContent("revoked", { exact: false });
   });
 
   it("says it in Polish", async () => {
