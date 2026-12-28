@@ -2384,8 +2384,9 @@ fn a_released_worker_that_runs_again_gets_its_place_back_and_is_told_once() {
                 w.look();
             }
             let calls = w.fake.called();
-            let of = |kind: &str| calls.iter().filter(|c| c.starts_with(kind)).count();
-            assert_eq!((of("prompt "), of("stop ")), (1, 0), "{calls:?}");
+            let about = |kind: &str| format!("{kind} {session}");
+            let of = |kind: &str| calls.iter().filter(|c| c.starts_with(&about(kind))).count();
+            assert_eq!((of("prompt"), of("stop")), (1, 0), "{calls:?}");
             assert!(!w.unit(&unit).parking.go_on_due);
             w.units
                 .set_state(&UnitId::new(&unit), UnitState::Done)
@@ -2466,8 +2467,9 @@ fn a_worker_whose_shared_daemon_answers_again_gets_its_place_back() {
                 w.look();
             }
             let calls = w.fake.called();
-            let of = |kind: &str| calls.iter().filter(|c| c.starts_with(kind)).count();
-            assert_eq!((of("prompt "), of("stop ")), (1, 0), "{parked} {calls:?}");
+            let about = |kind: &str| format!("{kind} {session}");
+            let of = |kind: &str| calls.iter().filter(|c| c.starts_with(&about(kind))).count();
+            assert_eq!((of("prompt"), of("stop")), (1, 0), "{parked} {calls:?}");
             w.units
                 .set_state(&UnitId::new(&unit), UnitState::Done)
                 .unwrap();

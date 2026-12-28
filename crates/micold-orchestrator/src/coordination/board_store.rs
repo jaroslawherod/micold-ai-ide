@@ -1009,10 +1009,7 @@ impl SqlQueueStore {
         Ok(loaded)
     }
 
-    /// The worker `unit` of a task that goes on after a hold ([`goes_on`]) runs again, parked, whether
-    /// it failed or was stopped before (#2956 research R6): the look at the sessions brings it back as any other.
-    /// One that was lost with its pod, or whose provisioned daemon is gone, has nothing to go on in and stays stopped
-    /// (#2915 FR-024), and so does one whose worktree was deleted, in a pod kept for its work (FR-033).
+    /// Stores whether the worker of `unit` is to be told to go on (#2904).
     async fn note_go_on(
         &self,
         conn: &mut AnyConnection,
@@ -1026,6 +1023,10 @@ impl SqlQueueStore {
         Ok(())
     }
 
+    /// The worker `unit` of a task that goes on after a hold ([`goes_on`]) runs again, parked, whether
+    /// it failed or was stopped before (#2956 research R6): the look at the sessions brings it back as any other.
+    /// One that was lost with its pod, or whose provisioned daemon is gone, has nothing to go on in and stays stopped
+    /// (#2915 FR-024), and so does one whose worktree was deleted, in a pod kept for its work (FR-033).
     async fn revive(
         &self,
         conn: &mut AnyConnection,

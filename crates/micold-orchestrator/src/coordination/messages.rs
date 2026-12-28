@@ -651,8 +651,10 @@ pub struct LostWatch {
     missing: std::collections::BTreeSet<String>,
     /// The sessions listed stopped on the previous look (#3095).
     stopped: std::collections::BTreeSet<String>,
-    /// Since when each daemon is offline, or without a record while a worker runs on it, as this process watched it: a restart starts again.
+    /// Since when each daemon is offline, as this process watched it: a restart starts again.
     away: std::collections::BTreeMap<String, i64>,
+    /// The same for one without a record that a worker runs on (#2904).
+    gone: std::collections::BTreeMap<String, i64>,
     /// The daemons waited for without a limit while offline (BUG-2829).
     kept: std::collections::BTreeSet<String>,
 }
@@ -697,6 +699,7 @@ impl LostWatch {
     ) -> std::collections::BTreeSet<String> {
         use micold_core::platform::client_api::messages::DaemonStatus;
         let earlier = std::mem::take(&mut self.away);
+        let was_gone = std::mem::take(&mut self.gone);
         let before = std::mem::take(&mut self.missing);
         let mut lost = std::collections::BTreeSet::new();
         let offline = |d: &&micold_core::platform::client_api::messages::Daemon| {
@@ -708,9 +711,13 @@ impl LostWatch {
             .map(|u| &u.daemon)
             .filter(|daemon| !snapshot.daemons.iter().any(|d| d.id == **daemon));
         let offline = snapshot.daemons.iter().filter(offline).map(|d| &d.id);
-        for daemon in offline.chain(without_record) {
+        for daemon in offline {
             let since = *earlier.get(daemon).unwrap_or(&now);
             self.away.insert(daemon.clone(), since);
+        }
+        for daemon in without_record {
+            let since = was_gone.get(daemon).or_else(|| earlier.get(daemon));
+            self.gone.insert(daemon.clone(), *since.unwrap_or(&now));
         }
         for (daemon, session) in unseen(snapshot, units) {
             let status = snapshot.daemons.iter().find(|d| d.id == daemon);
@@ -759,6 +766,7 @@ impl LostWatch {
             away: self
                 .away
                 .iter()
+                .chain(&self.gone)
                 .filter(|(_, since)| now.saturating_sub(**since) > UNREACHABLE_SECS)
                 .map(|(daemon, _)| daemon.clone())
                 .collect(),
@@ -790,12 +798,10 @@ pub fn tell_away(
             .sessions
             .iter()
             .any(|s| s.reachable && s.id == session);
-        // Of a daemon without a record nobody is told: its sessions count as lost.
         let away = watch
             .away
             .get(&unit.daemon)
             .copied()
-            .filter(|_| snapshot.daemons.iter().any(|d| d.id == unit.daemon))
             .filter(|since| env.now.saturating_sub(*since) > UNREACHABLE_SECS);
         if (away.is_none() && !answers) || told_elsewhere(unit) {
             continue;

@@ -2154,6 +2154,28 @@ pub(super) fn jaro() -> OrderedBy {
 }
 
 impl World {
+    /// The board's part of a tick after a resume. It sets the unit to run, parked, in the database, and
+    /// the units of these tests are not there.
+    fn advance_revived(&self, fresh: bool) {
+        let mut units = self.units.units().unwrap();
+        for unit in &mut units {
+            unit.record.state = UnitState::Running;
+            unit.parking.at = Some(self.now);
+        }
+        let reads = Reads {
+            units: &units,
+            selections: &BTreeMap::new(),
+            registry: None,
+            removed: None,
+            lost: None,
+            back: None,
+            daemons: None,
+            fresh,
+            now: self.now,
+        };
+        self.queue.change(reads, |_| ()).unwrap();
+    }
+
     pub(super) fn order<R>(&self, f: impl FnOnce(&mut Loaded) -> R) -> R {
         let units = self.units.units().unwrap();
         let reads = Reads {
@@ -2576,20 +2598,13 @@ fn a_resumed_task_takes_its_slot_and_its_place_together_in_the_tick_alone() {
         w.order(|b| assert!(b.resume(&task, 2_000)));
         let waits = Slot::AfterHold { since: 2_000 };
         assert_eq!(slot(&w.stored(&task)), waits);
-        advance(&w.env(), &Projects::default()).unwrap();
+        w.advance_revived(false);
         assert_eq!(slot(&w.stored(&task)), waits, "the look is not of this run");
-        let fresh = || Projects {
-            fresh: true,
-            ..Projects::default()
-        };
         w.saw(1, 1, 0);
-        advance(&w.env(), &fresh()).unwrap();
+        w.advance_revived(true);
         assert_eq!(slot(&w.stored(&task)), waits, "the machine is full");
-        // The units of this test are not the store's: the look at the sessions is what marks it.
-        let id = &w.units.units().unwrap()[0].record.id;
-        w.units.set_state(id, UnitState::Running).unwrap();
         w.saw(1, 0, 0);
-        advance(&w.env(), &fresh()).unwrap();
+        w.advance_revived(true);
         assert_eq!(slot(&w.stored(&task)), Slot::Taken);
     });
 }
@@ -3284,8 +3299,7 @@ fn a_released_item_that_is_resumed_after_a_hold_runs_unless_its_machine_or_works
                 assert!(w.blocks(&task).is_empty());
                 // Its machine is looked at in the tick alone.
                 w.saw(1, 0, 0);
-                seen.fresh = true;
-                advance(&w.env(), &seen).unwrap();
+                w.advance_revived(true);
                 let t = w.stored(&task);
                 assert_eq!((slot(&t), t.dead_since), (Slot::Taken, None), "{cause:?}");
                 assert!(w.blocks(&task).is_empty());
