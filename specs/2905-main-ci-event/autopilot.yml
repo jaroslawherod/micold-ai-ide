@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
 phase: spec
-next_step: "review spec.md, then the clarify unit (one marker, FR-006). One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
+next_step: "answer the escalation, then the clarify unit (one marker, FR-006; its answer must also fit FR-002, User Story 2 and four unticked checklist items). One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones: []
 tasks:
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: escalated
     gates:
       - gate: local-gate
         status: excluded
@@ -33,8 +33,34 @@ decisions:
     answer: "The runs. A newer push replaces the waiting CI run, and the commit then shows SUCCESS from the release workflow alone: a false recovery. Failed runs of a commit that is no longer the newest would be missed."
     by: agent-resolved
     evidence: "gh api graphql statusCheckRollup of 6adbbde4, 03b3e8f7, eead9045: SUCCESS with 9 checks while CI was pending or cancelled; .github/workflows/ci.yml#concurrency"
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "2305dcd89e6e2ae78342ac8cce0ab3727b37ea11:6adbbde4f60485fbf89766868cccf5185c9a7dec"
+    head: 97a82bba3cdebb79bca3a6700b8dc656cfd9e1d2
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "f40d7e98900139893e076e68a3ab3f3ccac7168e:97a82bba3cdebb79bca3a6700b8dc656cfd9e1d2"
+    head: 98f6bbbf4889590cfbc28ab72cd4165d05424adb
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, all fixed"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "d58edc298471a0e871c5ae801c21f1738c5b549a:98f6bbbf4889590cfbc28ab72cd4165d05424adb"
+    head: d9c4059d2f4125de377adf4e4f139c95368c8ab8
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR, all fixed after the last round, the fixes not re-reviewed (round limit)"
 declined: []
 handover: None.
-escalation: None.
+escalation: |
+  Category 5, non-convergence: the spec review found a MAJOR in its third and last round.
+  Question: may the spec go on to clarify with the fixes of round 3 not re-reviewed?
+  What happened: rounds 1 and 2 found that a run which passes by skipping jobs hides a failure of main, so main is now judged job by job. Round 3 (1 MAJOR, 2 MINOR) found that FR-008 set no bound on the history read at the first look at a repository. All three are fixed: the first read takes the main runs of the last 24 hours and the newest one with a result; an older failure that every later run skipped is not told (accepted limit).
+  Options:
+  1. Go on to clarify with the fixes as they are (Recommended). The last MAJOR has one local fix, the one the reviewer proposed; the plan review reads the spec again.
+  2. Allow one more review of the fix diff only, then go on.
+  3. Simplify: judge a workflow by its newest finished run, not by job. Less to build, but a documentation-only push after a failure would then be told as a recovery.
+  Evidence: spec.md FR-008, the edge case "An older failure at the first read", the terms "Job result" and "Broken job"; scripts/ci/ci-main-base.sh and .github/workflows/ci.yml (jobs skipped by path, nightly beside pushes).
 followups: []
