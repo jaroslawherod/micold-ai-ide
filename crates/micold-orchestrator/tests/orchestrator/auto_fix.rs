@@ -798,3 +798,74 @@ fn requested_changes_return_a_held_task_without_its_trouble() {
         assert!(!open(&w.go_aheads()[0].1));
     });
 }
+
+/// US4, FR-024: a worker is started with the rule of its task, and a change reaches it at work.
+// unix-only: the fixtures run `git`, a task socket and the POSIX stand-in CLI.
+#[cfg(unix)]
+mod at_a_start {
+    use serde_json::json;
+
+    use crate::access_start::{coordinator_of_a_ready_project, PROJECT, SESSION, URL};
+    use crate::structured::{fake_stream_cli, record, starts};
+    use crate::ws_clone_token::{daemon_with_room, stand};
+    use crate::ws_session_token::{eventually, with_origin};
+    use crate::ws_support::{fast, Api};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_task_that_is_off_starts_with_that_rule_and_a_change_is_sent_again() {
+        fake_stream_cli();
+        let s = stand();
+        with_origin(s.home.path(), URL);
+        let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+        let d = daemon_with_room(&api, &s).await;
+        coordinator_of_a_ready_project(&api, PROJECT).await;
+        let gateway = d.state.peer_gateway().expect("a linked daemon");
+        let call = |tool: &str, args: serde_json::Value| {
+            gateway.coordinator_call(SESSION.to_owned(), tool.to_owned(), args.to_string())
+        };
+        let new = json!({"project": PROJECT, "title": "one", "brief": "go"});
+        let made = call("enqueue_task", new).await.unwrap();
+        let made: serde_json::Value = serde_json::from_str(&made).unwrap();
+        let task = made["id"].as_str().unwrap().to_owned();
+        let mut ws = api.client().await;
+        let set = ws.ask(super::set_one(&task, "off")).await;
+        assert_eq!(set["type"], "task", "{set}");
+        let mut last = Ok(String::new());
+        for _ in 0..200 {
+            last = call("start_task", json!({ "task": task })).await;
+            if !matches!(&last, Err(why) if why.code == "no_capacity") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        last.unwrap();
+
+        let worktrees = s.home.path().join(".claude/worktrees");
+        let started = || {
+            let all = std::fs::read_dir(&worktrees).ok()?;
+            let mut all = all.filter_map(|e| Some(e.ok()?.path()));
+            all.find(|at| at.join("argv-record").exists())
+        };
+        eventually("the worker starts", || started().is_some()).await;
+        let at = started().unwrap();
+        let argv = record(&at, "argv-record");
+        let ask = "do not fix failed checks or merge conflicts of your";
+        assert!(argv.contains(ask), "{argv}");
+
+        // The session runs on; the order sent again carries the new value.
+        let held = d.state.task_tokens().held();
+        let of_worker = held
+            .into_iter()
+            .map(|h| h.task_id)
+            .find(|id| id.is_location())
+            .expect("the worker's location holds the token");
+        assert_eq!(d.state.held_fix_rules().of(&of_worker), Some(false));
+        let set = ws.ask(super::set_one(&task, "on")).await;
+        assert_eq!(set["type"], "task", "{set}");
+        eventually("the new rule", || {
+            d.state.held_fix_rules().of(&of_worker) == Some(true)
+        })
+        .await;
+        assert_eq!(starts(&at), 1);
+    }
+}
