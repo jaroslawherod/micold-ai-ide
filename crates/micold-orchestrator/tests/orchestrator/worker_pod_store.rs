@@ -216,6 +216,8 @@ fn reads(now: i64) -> Reads<'static> {
         registry: None,
         removed: None,
         lost: None,
+        back: None,
+        daemons: None,
         fresh: false,
         now,
     }

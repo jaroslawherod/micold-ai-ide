@@ -44,10 +44,24 @@ pub struct Reads<'a> {
     pub removed: Option<&'a str>,
     /// The units whose workspace is gone, when the daemons were looked at. Without it a mark stays.
     pub lost: Option<&'a BTreeSet<String>>,
+    /// The units whose worker was dead and runs again (#2904), as [`super::board_sessions::run`] saw.
+    pub back: Option<&'a BTreeSet<String>>,
+    /// The daemons as last looked at. Without it a mark of one without a pod stays.
+    pub daemons: Option<&'a DaemonLooks>,
     /// The daemons were looked at just now, for this very run: only then it gives room on them.
     pub fresh: bool,
     /// Unix seconds.
     pub now: i64,
+}
+
+/// The daemons as the exit watch last saw them (#2904 FR-018). One that is in neither set is away for
+/// a short time, waits for an update, or was not seen yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DaemonLooks {
+    /// Those that answer.
+    pub online: BTreeSet<String>,
+    /// Those that do not answer for longer than a worker's own pod may.
+    pub away: BTreeSet<String>,
 }
 
 /// The recorded plan of an item and the state of its comment, without its text.
@@ -1257,6 +1271,8 @@ impl SqlQueueStore {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: 0,
         };
@@ -1518,6 +1534,8 @@ impl SqlQueueStore {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: 0,
         };

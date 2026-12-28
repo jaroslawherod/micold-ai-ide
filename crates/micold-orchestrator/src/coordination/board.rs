@@ -21,7 +21,7 @@ use super::holds::Told;
 use super::messages::{ask_bounces, clipped, pointers_of, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
 use crate::coordination::board_store::{
-    bounce_request, bounce_requests, Advanced, Loaded, PrReport, Reads,
+    bounce_request, bounce_requests, Advanced, DaemonLooks, Loaded, PrReport, Reads,
 };
 use crate::coordination::queue_store::StoredTask;
 
@@ -78,6 +78,10 @@ pub struct Projects {
     pub registry: Option<BTreeSet<String>>,
     /// The units whose workspace is gone, when the daemons were looked at.
     pub lost: Option<BTreeSet<String>>,
+    /// The units whose worker was dead and runs again (#2904).
+    pub back: Option<BTreeSet<String>>,
+    /// The daemons as last looked at (#2904).
+    pub daemons: Option<DaemonLooks>,
     /// The room of the daemons was looked at just now, for this run alone.
     pub fresh: bool,
 }
@@ -113,8 +117,8 @@ impl Projects {
                 })
                 .collect(),
             registry: Some(rows.iter().map(|r| r.identity.clone()).collect()),
-            lost: None,
-            fresh: false,
+            daemons: coordination.daemon_looks(),
+            ..Self::default()
         }
     }
 }
@@ -134,6 +138,8 @@ pub(crate) fn change<R>(
         registry: projects.registry.as_ref(),
         removed,
         lost: projects.lost.as_ref(),
+        back: projects.back.as_ref(),
+        daemons: projects.daemons.as_ref(),
         fresh: projects.fresh,
         now: env.now,
     };
@@ -166,6 +172,8 @@ pub(super) fn change_beside<R>(
         registry: projects.registry.as_ref(),
         removed,
         lost: projects.lost.as_ref(),
+        back: projects.back.as_ref(),
+        daemons: projects.daemons.as_ref(),
         fresh: projects.fresh,
         now: env.now,
     };
@@ -216,6 +224,8 @@ pub(crate) fn advance_seen(
         registry: projects.registry.as_ref(),
         removed: None,
         lost: projects.lost.as_ref(),
+        back: projects.back.as_ref(),
+        daemons: projects.daemons.as_ref(),
         fresh: projects.fresh,
         now: env.now,
     };

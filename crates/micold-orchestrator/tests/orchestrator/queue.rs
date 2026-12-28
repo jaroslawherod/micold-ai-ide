@@ -109,6 +109,8 @@ fn a_task_enqueued_after_finished_ones_goes_after_every_queued_one() {
                 registry: None,
                 removed: None,
                 lost: None,
+                back: None,
+                daemons: None,
                 fresh: false,
                 now: 11,
             };

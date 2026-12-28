@@ -1632,6 +1632,13 @@ impl crate::coordination::service::CoordinationService {
             .clone()
     }
 
+    /// The daemons as the exit watch last saw them (#2904).
+    pub(crate) fn daemon_looks(&self) -> Option<super::board_store::DaemonLooks> {
+        let held = self.daemon_looks.lock();
+        held.unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     /// Record the exit watch's last look; wakes the feed when it differs.
     fn set_lost(&self, lost: std::collections::BTreeSet<String>) {
         let mut held = self

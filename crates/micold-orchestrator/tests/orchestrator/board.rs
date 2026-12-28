@@ -598,6 +598,8 @@ fn a_move_that_was_stored_and_not_told_is_told_at_the_next_boot() {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: w.now,
         };
@@ -1069,6 +1071,8 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
                 registry: None,
                 removed: None,
                 lost: None,
+                back: None,
+                daemons: None,
                 fresh: false,
                 now: w.now,
             };
@@ -1710,6 +1714,8 @@ fn a_dependency_goes_together_with_the_mark_it_made() {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: w.now,
         };
@@ -1751,6 +1757,8 @@ fn two_edges_set_at_once_never_make_a_cycle() {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: w.now,
         };
@@ -2056,6 +2064,8 @@ fn a_question_closed_untold_is_told_at_the_next_boot() {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: w.now,
         };
@@ -2152,6 +2162,8 @@ impl World {
             registry: None,
             removed: None,
             lost: None,
+            back: None,
+            daemons: None,
             fresh: false,
             now: self.now,
         };
