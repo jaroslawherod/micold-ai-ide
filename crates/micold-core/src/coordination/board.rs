@@ -1917,8 +1917,9 @@ pub use decision::{
 };
 
 mod trouble;
+pub use crate::platform::client_api::messages::AutoFix;
 use trouble::{cleared, trouble_now, untold_conflicts};
-pub use trouble::{AutoFix, Given, PrTrouble, ToldConflict, Trouble, TroubleRecord};
+pub use trouble::{Given, PrTrouble, ToldConflict, Trouble, TroubleRecord};
 
 #[cfg(test)]
 mod approval;

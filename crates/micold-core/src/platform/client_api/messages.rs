@@ -2,7 +2,6 @@
 //! client-chosen `id`, echoed in its reply; an unsolicited message (`changes`) has none. Plain
 //! string ids, snake_case JSON, internally tagged by `type` (messages) and `kind` (changes).
 
-use crate::coordination::board::AutoFix;
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
 use crate::platform::client_api::worker_tuning::{
@@ -3740,6 +3739,59 @@ pub struct TaskRow {
     /// Whether its worker fixes failed checks and conflicts without being asked (#3072).
     #[serde(default)]
     pub auto_fix: TaskAutoFix,
+}
+
+/// Whether the worker of an item fixes failed checks and conflicts without being asked: the user's
+/// override of its coordinator's value.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoFix {
+    /// As its coordinator says.
+    #[default]
+    Default,
+    /// The worker fixes them.
+    On,
+    /// The user decides first.
+    Off,
+}
+
+impl AutoFix {
+    /// Its text in the store, on the wire and in the audit log.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+
+    /// The value of `text`; one that is no name reads as the default.
+    pub fn parse(text: Option<&str>) -> Self {
+        match text {
+            Some("on") => Self::On,
+            Some("off") => Self::Off,
+            _ => Self::Default,
+        }
+    }
+
+    /// Whether the worker fixes them, when its coordinator's value is `coordinator`.
+    pub fn in_force(self, coordinator: bool) -> bool {
+        match self {
+            Self::Default => coordinator,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
+}
+
+impl From<bool> for AutoFix {
+    fn from(on: bool) -> Self {
+        if on {
+            Self::On
+        } else {
+            Self::Off
+        }
+    }
 }
 
 /// See [`TaskRow::auto_fix`]; the default is that of a task and a coordinator nobody set.
