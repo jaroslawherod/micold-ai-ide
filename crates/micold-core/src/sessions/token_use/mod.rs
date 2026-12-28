@@ -2,10 +2,12 @@
 //! contracts/analysis.md). Pure: no clock, no file access.
 
 pub mod context;
+pub mod day;
 pub mod estimate;
 pub mod kinds;
 pub mod labels;
 pub mod owner;
+pub mod part;
 pub mod record;
 pub mod split;
 pub mod transcript;
