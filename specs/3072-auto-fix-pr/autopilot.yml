@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
 phase: milestones
-next_step: "M3 (T017-T024): see the handover. One draft PR #3097 for the whole feature, no merge by the run"
+next_step: "M3 (T022, T023, T024, T019, T017 left): see the handover. One draft PR #3097 for the whole feature, no merge by the run"
 prs: []
 milestones:
   - id: M1
@@ -173,14 +173,19 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M1 and M2 done, CI on draft PR #3097 (label full-ci) verifies them. M3: T018 and T020 (core) done and green (134 tests of coordination::board); the orchestrator loads the value (`Loaded::refresh_facts` in board_store.rs), so OFF holds the task, but NOTHING ASKS YET.
-  Core API: `TroubleRecord.{asked(), stopped(), answer(n, GoAhead, by, now, &prs), hold}`, `HoldState`, `GoAhead::{ALL, label, as_str}`, `Observation.given` (`cleared`, `by`). All OFF rows of *Transitions* are in; M4 has left: trouble that is remembered while checks are pending or unreadable, `go_ahead_ended`, its tests.
-  Done of T021: BLOCK_KEY `go_ahead` and its strings in en.json and pl.json. Of T022: `item_blocked` text in `tell_mark`, `blocked_next` in board.rs. An uncounted return adds nothing to failure_log.
+  M1, M2 done. M3: T018, T020, T021 done (core, client types, vectors, mock). OFF holds the task, but NOTHING ASKS YET. No test of T017 or T019 is written.
+  Ready in auto_fix.rs: `go_ahead_request(task, n)`, private `go_ahead_question(t)` (request id and `GoAheadQuestion`), `with_go_ahead` (called by `question_views`), `go_ahead_row`.
+  Core API: `TroubleRecord.{asked(), stopped(), answer(n, GoAhead, by, now, &prs), hold}`, `HoldState`, `GoAhead::{ALL, label, as_str}`, `Given.{cleared, by}`.
   Next, in this order:
-  (1) T021: `TaskRow.go_ahead`, `QuestionRow.go_ahead` (contracts/client-api.md), then `mise run api-types`: the new BlockCause already makes its check red. Then the mock and api.ts.
-  (2) T022 in `change_beside` (board_store.rs), beside `dismiss_bounce_question`: for each changed task, where `old.trouble.asked() != t.trouble.asked()`, dismiss the old question unless answered and store the new one escalated through `loaded.told`. `close_questions` (messages.rs:1118) skips event type go_ahead; unit_supervision parks a held unit; `decide` refuses an approval with waits_for_go_ahead; e2e T017 and store tests T019.
-  (3) T023: operations/answer_go_ahead.rs calls `TroubleRecord::answer` inside `board::change`.
-  (4) T024: `trouble_of` and `returned_body` in board.rs drop `cleared` and `by` of `Given`: pass the whole `Given`; add `rule`.
+  (1) T022, messages.rs: `pub const GO_AHEAD_QUESTION = "go_ahead"`; add it to `user_only`; `close_questions` skips it.
+  board_store.rs `change_beside`: in the loop over changed tasks, where `old.trouble.asked() != t.trouble.asked()`, dismiss the old request id (only while unanswered, as `dismiss_bounce_question`) and push the new question to `loaded.told` (kind Question, event_type go_ahead, unit and from_session of the task's unit from `reads.units`, English subject and body as `ask_about_bounces`, clipped, options of GoAhead::ALL). `loaded.told` is stored by `orders.write` after the loop: then set `escalated_at` on the stored ones.
+  End of `step`: an item that ended or left CI and REVIEW/SHIP has `trouble.hold = None` (cancel goes through `Loaded::end`, past `moved`), so that its question closes.
+  The query for `open_question` takes only `event_type IS NULL`: nothing to do. board_sessions parks units in CI and REVIEW/SHIP already; only test that a held one is not `stuck`.
+  decisions_store.rs `decide`: `DecideRefusal::WaitsForGoAhead` for Approve and Auto while `trouble.stopped()`, text `waits_for_go_ahead` in merge_gate.rs; check that errors.rs and the client know the code.
+  (2) T023: operations/answer_go_ahead.rs, called by `answer_as_user` before `answer_question::by_user`: option exactly `Go on` or `Leave it`, else `invalid_answer`; in one `board::change_beside` (`stored` in holds.rs) call `TroubleRecord::answer` and `Loaded::audit` (`task.go_ahead`, detail in data-model.md), and queue on Loaded an answer that change_beside writes BEFORE the dismissal: `answered_by`, `answer_id` = `reply:<question id>`, and an Answer message with `acked_at` set, so that nobody is told (`returned` tells the worker). `false` from `answer`: read the state again and refuse by `answer_refusal`. In ws.rs pass `self.decider()` (id for the audit, name for the answer) instead of the role. `by_coordinator` has a text per question kind: add this one.
+  (3) T024, board.rs: `trouble_of` returns the whole `Given`; `returned_body` gets `rule`, `go_ahead {"by": "user"}` and `prs[].cleared`; `next_step` says not to fix what is not cleared. `rule` also in `resumed`, in the answer of `report_pr` and in both refusals (contracts/agent-tools-and-events.md). The `still` messages and `tell_conflict` give cleared trouble.
+  (4) T019 in tests/orchestrator/auto_fix.rs, T017 in tests/hold_and_first/auto_fix_e2e.rs.
+  Open: `gh pr checks 3097` reported no checks on the branch: see whether the PR conflicts with main (then no run starts), and merge origin/main if so.
   Not done for M1 to M3: review A (code-review high) and review B (conformance), as the unit runs without subagents. The core tests of M3 were written with the code, not seen red.
   Cargo: CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, `timeout 235 scripts/dev/build-lock.sh cargo ...`, one target at a time; rerun after a timeout.
   A test over the socket waits for a value with `shows` in auto_fix.rs, as the feed follows an answer with a small delay.
