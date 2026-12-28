@@ -16,8 +16,9 @@ pub use kinds::Kinds;
 pub use owner::{Opener, Owner, Part, PartKind, Rule, Source, Thing};
 pub use record::{Entry, EntryKind, Extra, Incomplete, Saving, ToolUse, UseBatch, UseRecord};
 
+use context::Setup;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a launch passed to the CLI: names and sizes, no text (data-model.md *State of the daemon*).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,6 +165,34 @@ pub struct Output {
     pub excess: Excess,
     pub at_least: bool,
     pub unreadable: bool,
+}
+
+/// One conversation with its subagents, as far as it is read.
+#[derive(Clone, Default)]
+pub struct State;
+
+impl State {
+    /// `note`: the conversation's note of its excess; `copied`: the request ids of the older
+    /// conversations of this daemon; `first`: it is the session's first conversation.
+    pub fn new(
+        _conversation: &str,
+        _note: Option<Excess>,
+        _copied: BTreeSet<String>,
+        _setup: Setup,
+        _first: bool,
+    ) -> Self {
+        todo!()
+    }
+}
+
+/// Takes one input and gives what is new for the orchestrator.
+pub fn analyze(_state: &mut State, _input: Input<'_>) -> Output {
+    todo!()
+}
+
+/// What one look found, in the order in which `analyze` takes it.
+pub fn in_order(_first_launch: bool, _inputs: Vec<Input<'_>>) -> Vec<Input<'_>> {
+    todo!()
 }
 
 #[cfg(test)]
