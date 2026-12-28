@@ -31,5 +31,4 @@
 
 ## Notes
 
-- Review round 1 (4 MAJOR) was worked in.
 - Open for the clarify unit: FR-008 (an item whose workspace is gone) and FR-012 (what a restarted worker does while its phase is full).

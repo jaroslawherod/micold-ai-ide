@@ -208,7 +208,8 @@ the card lose its mark.
 - **FR-014**: **Restart worker** MUST start the worker's own session again with its conversation and worktree, with one choice and no
   further question. A session of a failed worker that is still live MUST be ended and started again.
 - **FR-015**: While the restart of a card is on its way, the same user MUST NOT be able to send it a second time. A refusal or failure MUST
-  be shown on the card with its reason, and MUST leave the item as it was.
+  be shown on the card with its reason, and MUST leave the item BLOCKED with the same cause and
+  *dead since* unchanged, also when a live session was already ended for it.
 - **FR-016**: The action and every new text MUST exist in each language of the client and be reachable by keyboard and screen reader.
 
 **Earlier rules**
