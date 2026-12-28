@@ -85,21 +85,24 @@ pub fn run(
             id,
             menv.now,
         );
-        match registered {
-            Ok(Registered::Monitor(_)) => looked.monitored = true,
+        let monitor = match registered {
+            Ok(Registered::Monitor(monitor)) => monitor,
             // Another coordinator's: it is left alone.
             Ok(Registered::Elsewhere) => continue,
             Err(error) => {
                 tracing::warn!(unit = id, %error, "unreported pull request: not stored");
                 continue;
             }
-        }
-        // A report that arrived meanwhile cleared the mark: there is nothing to remind of.
+        };
+        looked.monitored = true;
+        // A report cleared the mark of this pull request's link: there is nothing to remind of.
+        let marked = (monitor.id.as_str(), id, true);
         if !pr.ready
-            || !prs
-                .prs
-                .links()
-                .is_ok_and(|links| links.iter().any(|l| l.unit == id && l.only_monitored))
+            || !prs.prs.links().is_ok_and(|links| {
+                links
+                    .iter()
+                    .any(|l| (l.monitor.as_str(), l.unit.as_str(), l.only_monitored) == marked)
+            })
         {
             continue;
         }
