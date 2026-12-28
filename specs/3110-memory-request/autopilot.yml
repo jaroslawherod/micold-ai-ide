@@ -280,7 +280,7 @@ reviews:
     scope: M1
     snapshot: "b2f461cfcfb30ea7e820b60c386e22ff15a85a82:55ce07cebdfab44a1ecec80c39c6d8b5566545ac"
     head: 55ce07cebdfab44a1ecec80c39c6d8b5566545ac
-    verdict: pending
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: UI review
@@ -290,7 +290,7 @@ declined:
     review: UI review
     finding: "F3 (MINOR): the sentence on what restarts also stands on a lower limit and without workers"
     why: "FR-012: the card must say it"
-handover: "M1 (T001-T032) is built, tested, merged with main and pushed; no pull request yet. Round 1 of reviews A and B is done and all its findings are fixed. Next: round 2 of review B on the fix diff (/tmp/scratch-3110/code-review-r2-prompt.txt), record it, then open the pull request (its text in /tmp/scratch-3110) with the label run-e2e: the kind tests T7 and T8 have never run, and chart-listener.test.sh ran here without helm. The export for a browser uses the installed Chromium by the config /tmp/scratch-3110/pw.config.ts, since the pinned Playwright wants another revision."
+handover: "Reviews A and B are CLEAN. Two MINOR left as follow-ups (round 2 of B): a wait for a limit may name the request until the next refusal; a wait for a request that turns into a larger limit keeps naming the old size until the pod is bound. Next: the pull request, CI with run-e2e, merge only after the coordinator says PR 793 is merged."
 escalation: None.
 followups: []
 phase_times:
