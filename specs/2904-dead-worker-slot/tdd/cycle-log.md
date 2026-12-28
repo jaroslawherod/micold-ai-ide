@@ -32,3 +32,17 @@ Append only. Newest last.
 - strength: with the release 600 s late, the tests of the release and the random runs fail
 - `a_large_board_settles_in_time`: 104 to 139 ms alone (limit 500 ms). It fails only in the parallel run: the pod has one CPU, and
   its quota stops all test threads at once. `settle` is not changed by this feature
+
+## B4, B5 (Rust part) and B8: the release and the return in the orchestrator (T008 to T010, T014, T015, T021, T022, T026 to T028)
+
+- test: `board.rs`, `board_sessions.rs` and `messages.rs` in `crates/micold-orchestrator/tests/orchestrator/`
+- red: **not observed**. The unit that wrote the tests was cut off and left them uncompiled over stubs; the code was written before
+  their first run. Recorded as test-after
+- first run: 22 of 26 new tests passed. The other four gave the board no look at the host, without which no waiting item gets a place;
+  the tests were wrong and give one now, as the older tests of a hold do
+- found by the older tests: a daemon whose record was gone counted as offline since then once its record was back
+  (`a_kept_daemon_offline_for_good_ends_no_unit`). It has a clock of its own now
+- `a_resumed_task_takes_its_slot_and_its_place_together_in_the_tick_alone` was changed: its unit stayed failed after the resume, as the
+  unit store of that file does not see what the resume writes, and such an item is released now (R3)
+- green: the filters `board::`, `board_sessions::` and `messages::`: 176 passed, 0 failed
+- notes: sqlite only; the Postgres half runs in CI
