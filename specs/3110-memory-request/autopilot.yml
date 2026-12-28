@@ -263,6 +263,24 @@ reviews:
     snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
     head: 83f60e09998b326d001889c6ba2ba53c9b74e478
     verdict: "CLEAN: 3 MINOR, 1 fixed (a Polish heading), 2 declined"
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
+    head: 55ce07cebdfab44a1ecec80c39c6d8b5566545ac
+    verdict: "CLEAN: 1 MINOR, fixed"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
+    head: 55ce07cebdfab44a1ecec80c39c6d8b5566545ac
+    verdict: "CHANGES: 2 MAJOR 3 MINOR, all fixed"
+  - review: Review B M1
+    round: 2
+    scope: M1
+    snapshot: "b2f461cfcfb30ea7e820b60c386e22ff15a85a82:55ce07cebdfab44a1ecec80c39c6d8b5566545ac"
+    head: 55ce07cebdfab44a1ecec80c39c6d8b5566545ac
+    verdict: pending
 declined:
   - milestone: M1
     review: UI review
