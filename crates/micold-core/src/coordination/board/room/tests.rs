@@ -219,12 +219,17 @@ fn a_board_without_holds_and_marks_changes_as_before() {
 
 // The asks (data-model.md *Asks*).
 
-fn machine() -> Pool {
+pub(in super::super) fn machine() -> Pool {
     Pool::Machine("m".into())
 }
 
 /// `board` with one `pool` that every item needs and `free` places in it; `holders` have theirs.
-fn with_pool(mut board: Board, pool: &Pool, free: u32, holders: &[&str]) -> Board {
+pub(in super::super) fn with_pool(
+    mut board: Board,
+    pool: &Pool,
+    free: u32,
+    holders: &[&str],
+) -> Board {
     let holders: BTreeSet<String> = holders.iter().map(|id| (*id).to_owned()).collect();
     let need = |i: &Item| {
         if holders.contains(&i.id) {

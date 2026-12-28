@@ -894,7 +894,7 @@ pub fn units_at<'u>(
 /// The room that `cause` waits for, in words.
 fn room_words(cause: Option<&WaitCause>) -> String {
     match cause {
-        Some(WaitCause::Phase { phase }) => format!("a place in {}", phase.label()),
+        Some(WaitCause::Phase { phase, .. }) => format!("a place in {}", phase.label()),
         Some(WaitCause::Machine) => "room on its machine".to_owned(),
         _ => "the room it needs".to_owned(),
     }

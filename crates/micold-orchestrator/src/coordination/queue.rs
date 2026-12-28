@@ -162,6 +162,7 @@ fn review_cause(gate: &Gate) -> Option<WaitCause> {
         Gate::Decision => Some(WaitCause::Decision),
         Gate::NoSlot => Some(WaitCause::Phase {
             phase: Phase::ReviewShip,
+            position: None,
         }),
         Gate::Dependency => Some(WaitCause::Dependency),
         Gate::Checks => Some(WaitCause::Checks),

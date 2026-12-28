@@ -561,7 +561,7 @@ fn an_open_question_holds_a_planned_item_and_full_implement_tells_the_worker_lat
         assert_eq!(w.phase(&second), "plan");
         assert_eq!(
             w.row(&second)["waiting"],
-            json!({"cause": "phase", "phase": "implement"})
+            json!({"cause": "phase", "phase": "implement", "position": 1})
         );
         w.units
             .set_state(&UnitId::new(unit), UnitState::Done)

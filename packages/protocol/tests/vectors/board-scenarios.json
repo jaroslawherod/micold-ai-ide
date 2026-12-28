@@ -1694,7 +1694,8 @@
       "unit": "u-t5",
       "waiting": {
        "cause": "phase",
-       "phase": "implement"
+       "phase": "implement",
+       "position": 1
       },
       "returning": true,
       "decision": {
@@ -1726,7 +1727,8 @@
         "unit": "u-t5",
         "waiting": {
          "cause": "phase",
-         "phase": "implement"
+         "phase": "implement",
+         "position": 1
         },
         "returning": true,
         "decision": {
@@ -2596,7 +2598,8 @@
         "unit": "u1",
         "waiting": {
          "cause": "phase",
-         "phase": "implement"
+         "phase": "implement",
+         "position": 2
         },
         "auto_fix": {
          "value": "default",
@@ -3168,7 +3171,8 @@
         "unit": "v7",
         "waiting": {
          "cause": "phase",
-         "phase": "implement"
+         "phase": "implement",
+         "position": 1
         },
         "returning": true,
         "bounces": 1,
