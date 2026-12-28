@@ -184,3 +184,62 @@ test("a worker's daemon names its coordinator, and its removal is refused in wor
   await expect(row).toContainText("This daemon belongs to a coordinator's worker. Closing the worker releases it.");
   await expect(page.getByTestId("provisioned-remove-confirm")).toHaveCount(0);
 });
+
+test("the workers are a table across the pane, each named by its task; a phone stacks them (3069 FR-209)", async ({ page }) => {
+  await open(page, "children");
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  const worker = (unit: string) => ({ kind: "upsert", entity: { type: "child", value: { unit, coordinator: "coord-1", project: BOARD_PROJECT, workspace: ["app"], state: "working", last_activity: 1_700_000_000, prs: [{ repository: "app", number: 7 }], ready_to_close: false } } });
+  await pushChange(page, boardTask("t1", "implement", 0, { unit: "u1", title: "Fix the parser" }));
+  await pushChange(page, worker("u1"));
+  await pushChange(page, worker("u2"));
+  const table = page.getByRole("table", { name: "Workers" });
+  await expect(table.getByRole("columnheader")).toHaveText(["Task", "State", "Project", "Model and effort", "Last activity", "Pull requests"]);
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(page.getByTestId("child-name-u1")).toHaveText("Fix the parser");
+  await expect(page.getByTestId("child-name-u2")).not.toHaveText("Fix the parser");
+  const pane = (await page.getByTestId("coordinator-children").boundingBox())!;
+  const box = (await table.boundingBox())!;
+  expect(Math.abs(box.width - pane.width)).toBeLessThanOrEqual(1);
+  // The view starts without the right column, as the board does: the table has the whole pane.
+  const column = (await page.getByTestId("content-pane").boundingBox())!;
+  await expect(page.getByTestId("desk-side")).toHaveCount(0);
+  expect(column.width - box.width).toBeLessThanOrEqual(40);
+  expect(await violations(page, "coordinator-children")).toEqual([]);
+  // A pull request's chip says all of it in the table's cell (CI's fonts are wider).
+  const chip = page.getByTestId("child-pr-u1");
+  const whole = async () => {
+    await expect(chip).toContainText("#7");
+    expect(await chip.evaluate((el) => [el, ...Array.from(el.querySelectorAll("*"))].every((n) => n.scrollWidth <= n.clientWidth + 1))).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  };
+  await whole();
+  // Just over the width the table needs, where its columns are narrowest.
+  await page.setViewportSize({ width: Math.round(1920 - (box.width - 804)), height: 900 });
+  await expect(page.getByRole("columnheader")).toHaveCount(6);
+  const narrowest = (await table.boundingBox())!.width;
+  expect(narrowest).toBeGreaterThanOrEqual(800);
+  expect(narrowest).toBeLessThanOrEqual(812);
+  await whole();
+  // At 1280 the pane holds the six columns.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByRole("columnheader")).toHaveCount(6);
+  await whole();
+  // With the column shown there is no room for them: the rows stack beside it.
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(page.getByTestId("desk-side")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Workers" })).toBeVisible();
+  await expect(page.getByRole("columnheader")).toHaveCount(0);
+  await whole();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openDeskPart(page, "children");
+  await expect(page.getByTestId("child-name-u1")).toHaveText("Fix the parser");
+  await expect(page.getByRole("columnheader")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  // The whole width of the row opens the worker, as high as a finger needs.
+  const opener = (await page.getByTestId("child-row-u1").boundingBox())!;
+  const line = (await page.getByTestId("child-line-u1").boundingBox())!;
+  expect(opener.height).toBeGreaterThanOrEqual(40);
+  expect(Math.abs(opener.width - line.width)).toBeLessThanOrEqual(1);
+  await page.getByTestId("child-row-u1").click();
+  await expect(page.getByTestId("child-transcript")).toBeVisible();
+});

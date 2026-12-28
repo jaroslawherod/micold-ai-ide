@@ -66,9 +66,10 @@ for (const width of [1280, 390]) {
   });
 }
 
-// #2381 M5.3 (US4 scenario 3): the conversation is centred at a readable width; the message box spans the pane (#3030 FR-017).
+// 3069 FR-201 (was #2381 M5.3, a centred column): the conversation spans the pane, as the message box does
+// (#3030 FR-017); its prose keeps the readable width (markdown.spec.ts).
 for (const width of [1280, 1920]) {
-  test(`the conversation is a centred column at ${width}`, async ({ page }) => {
+  test(`the conversation spans the pane at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await openScreen(page, screens.find((s) => s.name === "session-transcript")!, false);
     const pane = (await page.getByTestId("transcript-view").boundingBox())!;
@@ -77,12 +78,11 @@ for (const width of [1280, 1920]) {
       return { x: box.x, width: box.width };
     });
     const composer = (await page.getByTestId("composer-scroll").boundingBox())!;
-    expect(column.width).toBe(720);
     expect(composer.width).toBe(pane.width);
     expect(composer.x).toBe(pane.x);
-    const centre = pane.x + pane.width / 2;
+    expect(column.x).toBe(pane.x);
     // A classic scrollbar takes its width from the scroll view only.
-    expect(Math.abs(column.x + column.width / 2 - centre)).toBeLessThanOrEqual(10);
+    expect(pane.width - column.width).toBeLessThanOrEqual(20);
   });
 }
 

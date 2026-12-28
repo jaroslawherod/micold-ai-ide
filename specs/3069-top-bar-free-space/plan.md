@@ -88,7 +88,7 @@ heights they contain (about 320 and 256; the final values are measured). `DESK_W
 | Story | Change |
 |---|---|
 | 4 | `TranscriptView` column loses `maxWidth`; prose blocks alone keep `COLUMN_WIDTH`, start-aligned; tables and code scroll in their block. |
-| 5 | `preferences.sideHidden` and `preferences.boardSideShown` (both persisted like `drawerCollapsed`, default false); bar toggle; the compact layout's Needs you button and menu views serve the hidden column. |
+| 5 | `preferences.sideHidden` and `preferences.wideSideShown` (the board's and the Workers view's; both persisted like `drawerCollapsed`, default false); bar toggle; the compact layout's Needs you button and menu views serve the hidden column. |
 | 6 | `BoardColumn` flexes with a minimum width; card actions move into an `OverflowMenu`. |
 | 7 | `Overview` places cards by a pure `masonry(heights, columns, gap)` in one container (DOM order and focus kept); `StatusBar.tsx` is deleted and `DeskStatus` joins `useShellDrawer`'s footer. |
 | 8 | `AttentionList` shows 3 and a "Show N more" toggle. |

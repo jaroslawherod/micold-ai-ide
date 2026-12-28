@@ -11,7 +11,6 @@ import { FAB_RESERVE, NewSessionFab } from "../../src/features/platform/shell/Ne
 import { useChangingState } from "../../src/platform/api/useMayChange";
 import { WhenMayChange } from "../../src/ui/WhenMayChange";
 import { useSessionHistory } from "../../src/features/platform/navigation/history";
-import { StatusBar } from "../../src/features/platform/navigation/StatusBar";
 import { CHANGES_PANEL_WIDTH, ChangesPanel, fitsBeside } from "../../src/features/review/ChangesPanel";
 import { RunsView } from "../../src/features/coordination/runs/RunsView";
 import { AddProjectDialog } from "../../src/features/workspaces/AddProjectDialog";
@@ -296,7 +295,6 @@ function Home() {
             />
           ) : null}
         </View>
-        <StatusBar open={open} onOpenSession={openSession} />
       </AppShell>
       {addingProject ? <AddProjectDialog onDismiss={() => setAddingProject(false)} onAdded={() => setAddingProject(false)} /> : null}
       {dialogs}
