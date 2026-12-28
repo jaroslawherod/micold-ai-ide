@@ -41,5 +41,6 @@ Playwright (`apps/client`): a proposal is shown, folded out, confirmed and decli
 2026-12-28, at f4a26938f:
 
 - Without a cluster: `cargo test -p micold-orchestrator --test orchestrator worker_tuning` has 90 passed, 1 ignored (it needs a browser).
+- Without a cluster, at bd493a840 (with the two added assertions): `cargo test -p micold-core -- daemon_instance worker_tuning` has 143 passed, 0 failed; `cargo test -p micold-orchestrator --test listener_reconcile` has 52 passed, 0 failed.
 - On kind, in the CI of PR #3103: `workers::tuning` t1 to t6 and `workers::additions` a1 passed.
 - Browsers, in the same CI run: Chromium, Firefox and WebKit passed.
