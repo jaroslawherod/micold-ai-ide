@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-b25c31ed
 started: 2026-12-28
 phase: plan
-next_step: "plan: spec.md is clarified, no marker open. The whole feature ships as one pull request from this branch, opened only after implementation; no design PR; never merge it or ask the user"
+next_step: "plan: review the committed plan (see handover), then tasks unit. The whole feature ships as one pull request from this branch, opened only after implementation; no design PR; never merge it or ask the user"
 prs: []
 milestones: []
 tasks:
@@ -32,6 +32,16 @@ tasks:
     effort: medium
     executes: unit
     state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2901
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
     gates:
       - gate: local-gate
         status: excluded
@@ -87,7 +97,7 @@ reviews:
     head: 5025bb1af4f9887eb063b25f1c5987d097aef617
     verdict: CLEAN
 declined: []
-handover: None.
+handover: "Plan 2901: plan.md, research.md, data-model.md, contracts/agent-tools.md and quickstart.md are written and committed, not reviewed. Next: review-snapshot.sh, then round 1 of the plan review (autopilot-reviewer, model opus, rubrics/plan.md); tell the reviewer to check spec FR-002 to FR-004 too, as commit 1d880a4f3 changed them after the last spec review. Fix, record the verdict, set task PLAN to done, next_step to tasks unit and this field to None. No open findings, no PR."
 escalation: None.
 followups: []
 phase_times:
