@@ -121,3 +121,18 @@ test("on a phone the drawer carries the status", async ({ page }) => {
   await page.getByTestId("nav-toggle").click();
   await expect(page.getByTestId("desk-status-connection")).toHaveText("Connected");
 });
+
+// #2381 M5.8 (T064): the card grid on theme A, with its daemons online and offline.
+for (const [state, query] of [["online", ""], ["offline", "?mock-daemons=offline"]] as const) {
+  test(`cards are outlined surfaces in one grid, daemons ${state}`, async ({ page }) => {
+    if (query) {
+      await page.goto(`/sessions${query}`);
+      await page.getByRole("button", { name: /GitHub/ }).click();
+    } else await signIn(page);
+    const card = page.getByTestId("overview-card").first();
+    await expect(card).toBeVisible();
+    await expect(card).toHaveCSS("border-top-width", "1px");
+    await expect(card).toHaveCSS("border-top-left-radius", "10px");
+    if (query) await expect(page.getByTestId("card-stale").first()).toBeVisible();
+  });
+}
