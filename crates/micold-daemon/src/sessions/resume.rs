@@ -64,7 +64,7 @@ pub const REASON_NO_CONVERSATION: &str =
 
 /// Why a session that was running waits: it runs by its task's flow over several repositories (#3060).
 pub const REASON_NO_REPOSITORIES: &str =
-    "the orchestrator has not told this daemon yet where the repositories of its task are; it resumes then";
+    "this daemon does not know yet where the repositories of its task are: the orchestrator names them for the session that works on the task now, which resumes then; one that was replaced, or was started beside it, stays down";
 
 /// Record why each session that was running (`was_running`) and is not queued for a resume is left
 /// down: the sweep is off, or the presentation found no conversation (it stayed `Idle`) (#2479).
