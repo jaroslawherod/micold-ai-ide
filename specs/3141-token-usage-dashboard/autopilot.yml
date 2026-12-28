@@ -10,10 +10,19 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
-phase: clarify
-next_step: "Run scoped review round 2 of spec.md (/tmp/s/spec-review-r2-prompt.txt, sonnet); act on it; then the plan unit (opus). Clarify is CLEAN after 2 rounds."
+phase: plan
+next_step: "Run plan review round 1 (/tmp/s/plan-review-prompt.txt, opus); act on it; then the tasks unit."
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    deliverable: every session is recorded; a task and a session show total, parts, sources and tool outputs
+    state: queued
+  - id: M2
+    deliverable: coordinators, projects and measurements
+    state: queued
+  - id: M3
+    deliverable: suggestions, before and after
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 3141
@@ -104,6 +113,24 @@ decisions:
     answer: "By rule and key, exact per session and day; owner by rule and tool; savings may overlap and are never summed"
     by: agent-resolved
     evidence: "review round 1 F7, F8; simpler than taking overlaps out"
+  - id: D14
+    phase: plan
+    question: "Where do the figures come from, and where are they analyzed?"
+    answer: "Transcripts read and analyzed by the daemon, one record of sizes per request, added in the orchestrator only when its request id is new"
+    by: agent-resolved
+    evidence: "research.md R1, R5; probe of Claude Code 2.1.358"
+  - id: D15
+    phase: plan
+    question: "What is the reported total?"
+    answer: "result.modelUsage / cost-state of the conversation: result.usage leaves out subagents and the compaction's own request"
+    by: agent-resolved
+    evidence: "research.md R3; fixture command-compact.jsonl"
+  - id: D16
+    phase: plan
+    question: "How are texts sized?"
+    answer: "Exact bytes noted at launch, estimated in tokens, then fitted to the reported growth from request to request"
+    by: agent-resolved
+    evidence: "research.md R4; contracts/analysis.md 3"
 reviews:
   - review: spec
     round: 1
@@ -111,6 +138,12 @@ reviews:
     snapshot: "165f75849e19a03f46902ac3aaa5658062e8d1ff:8c758ead79eb6f88ec4d4b67fbeaa744194dbe38"
     head: 7c173d165c7d9b01abc221180813a58a7bb66984
     verdict: "CHANGES 8 findings (1 blocker, 7 major), all fixed"
+  - review: spec
+    round: 2
+    scope: design
+    snapshot: "c16461d856628a6cdd666ec22d19c6345b66acc8:db2d3fac0527c1a5145ee0ccfd9e63049f5763bc"
+    head: 6fa922e4f6615466e633ee14bf7efc5730cf8415
+    verdict: "CHANGES 4 findings (2 major, 2 minor), all fixed as the reviewer wrote them"
 declined: []
 handover: None.
 escalation: None.
