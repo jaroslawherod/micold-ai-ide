@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Draft
+**Status**: Closed 2026-12-28 — shipped in PR #3112. Never run: the kind stack's browser check (`scripts/e2e/e2e-desk-browser.mjs`)
 
 **Input**: User description: "redesign the settings to use real tabs with lazy load" (issue #3109)
 

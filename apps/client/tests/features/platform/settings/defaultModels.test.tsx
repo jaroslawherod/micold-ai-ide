@@ -1,12 +1,12 @@
 // #2992 US1, US2 (FR-002, FR-003, FR-012): Settings > Coordinators offers a default model for
 // coordinators and one for workers. A chip shows the value in force and no other: the feed's.
-import { createSnapshotStore } from "../../../../src/features/platform/sidebar/store";
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, type DefaultModels, type Snapshot } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { SettingsPage } from "../../../../src/features/platform/settings/SettingsPage";
 import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
+import { createSnapshotStore } from "../../../../src/features/platform/sidebar/store";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { expectFailed, expectLoading, holdFirst } from "../../../support/reads";
 import { renderWithApi } from "../../../support/renderWithApi";
@@ -162,6 +162,18 @@ describe("before the first snapshot", () => {
     await retry();
     expect(screen.queryByTestId("settings-default-models-failed")).toBeNull();
     expect(screen.getByTestId(COORDINATORS)).toBeOnTheScreen();
+  });
+
+  it("keeps the reason without its Retry once the app has stopped trying to connect", async () => {
+    const mock = createMockApi();
+    const first = holdFirst(mock, "getSnapshot");
+    await open(mock);
+    await first.fail();
+    const retry = { name: `Retry loading ${NAME}` };
+    expect(screen.getByRole("button", retry)).toBeOnTheScreen();
+    await act(async () => mock.control.goOffline());
+    expectFailed("settings-default-models", NAME);
+    expect(screen.queryByRole("button", retry)).toBeNull();
   });
 
   it("shows no indicator once the app has stopped trying to connect", async () => {

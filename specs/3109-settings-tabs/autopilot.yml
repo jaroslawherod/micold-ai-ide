@@ -11,25 +11,28 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-g5953f
 started: 2026-12-28
-phase: milestones
-next_step: "One round-2 re-review of the round-1 fixes, both reviews in one; then the orchestrator opens the PR"
-prs: []
+phase: done
+next_step: handoff
+prs:
+  - pr: 3112
+    purpose: "Design, M1, M2, M3 and close (D1)"
+    state: open
 milestones:
   - id: M1
     tasks: T001-T010
     tier: full
     deliverable: "Settings shows one section per tab, by mouse or keyboard, a section built only when its tab is first opened"
-    state: running
+    state: done
   - id: M2
     tasks: T011-T024
     tier: full
     deliverable: "A section's data is requested only when its tab is first opened, and timers run only while it is shown"
-    state: running
+    state: done
   - id: M3
     tasks: T025-T041
     tier: full
     deliverable: "Every part of a section that waits shows a loading indicator, then its data or the reason it could not be read"
-    state: running
+    state: done
 tasks:
   - id: spec
     unit: Spec 3109
@@ -145,6 +148,43 @@ tasks:
       - gate: review-fixes
         status: run
         result: "T041: whole client and protocol Jest run 291 suites, 3398 tests passed; the 5 new cases, and the 2 that name a daemon note Integrations, failed on the source before the fixes. tsc and eslint clean. Chromium: settings-tabs.spec.ts 16 of 16; with the other settings, no-daemon and default-models specs 67 passed. The new e2e case (a tab left during a scroll) passed on the build before the fix too: Chromium keeps the place of a hidden element itself, so only the Jest case shows the fault. e2e-desk-browser.mjs passed node --check only and has never run"
+  - id: close
+    unit: Close 3109
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: jest
+        status: run
+        result: "whole client and protocol run after merging main: 292 suites, 3404 tests passed; one case added (offline keeps the reason and hides its Retry), which failed with the offline rule taken out"
+      - gate: typecheck-lint
+        status: run
+        result: "tsc and eslint of apps/client clean"
+      - gate: e2e-chromium
+        status: run
+        result: "mock export rebuilt with the banner fix and main merged; the settings, no-daemon, default-models and smoke specs: 88 passed, with the installed Chrome (PW_CHROMIUM_CHANNEL=chrome)"
+      - gate: mutation-sample
+        status: run
+        result: "10 mutations by hand in useRead.ts, AppTabs.tsx and SettingsPage.tsx, all killed by the useRead, appTabs, SettingsPage, Users and orchestratorTokens suites; a sample, not a campaign"
+      - gate: plan-drift
+        status: run
+        result: "plan-drift.sh does not read .ts, .tsx or .mjs paths in tasks.md, so it lists every such file as UNPLANNED; compared by file name instead: only AppBanner.tsx was named by no task, now T042"
+      - gate: tdd-verify
+        status: excluded
+        reason: "kept proportionate on the orchestrator's word: no full audit or mutation campaign, no tdd/verification.md; the sample above stands in"
+      - gate: speckit-converge
+        status: excluded
+        reason: "the combined review A+B covered every milestone's tasks and scenarios and ended CLEAN in round 3"
+      - gate: close-diff-review
+        status: excluded
+        reason: "this unit has no Agent tool; the close diff after 362fea8 (one test, one docs sentence, spec artifacts, this ledger) has had no fresh review"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "no Firefox or WebKit build in this container; CI on the PR runs them"
+      - gate: kind-stack
+        status: excluded
+        reason: "no cluster in this container; the new check of e2e-desk-browser.mjs has never run"
 decisions:
   - id: D1
     phase: tasks
@@ -218,13 +258,25 @@ reviews:
     scope: fixes of round 1
     snapshot: "2c694e7032d3c3604ad3268fab3be233c01c7bfb:f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5"
     head: f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5
-    verdict: "pending: one re-review covers both reviews"
+    verdict: "CHANGES: 1 MAJOR (a long Retry button crushed the banner text at 390 px), 2 MINOR (sonnet; one re-review for both reviews); fixed by the orchestrator in a0a1758, round 3 to run"
   - review: UI review
     round: 2
     scope: fixes of round 1
     snapshot: "2c694e7032d3c3604ad3268fab3be233c01c7bfb:f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5"
     head: f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5
-    verdict: "pending: one re-review covers both reviews"
+    verdict: "CHANGES: 1 MAJOR (a long Retry button crushed the banner text at 390 px), 2 MINOR (sonnet; one re-review for both reviews); fixed by the orchestrator in a0a1758, round 3 to run"
+  - review: "Diff review (A+B)"
+    round: 3
+    scope: fixes of round 2 and the merge of main
+    snapshot: "1d45921cd176a77968236041fe092d9391852d09:362fea884fd8b0f0905d0573ea2fda8cecf037b0"
+    head: 362fea884fd8b0f0905d0573ea2fda8cecf037b0
+    verdict: "CLEAN (sonnet; one round for both reviews); 2 nits: a banner narrower than 228 px wraps its text under the icon (left), no test that offline hides Retry (added in the close)"
+  - review: UI review
+    round: 3
+    scope: fixes of round 2 and the merge of main
+    snapshot: "1d45921cd176a77968236041fe092d9391852d09:362fea884fd8b0f0905d0573ea2fda8cecf037b0"
+    head: 362fea884fd8b0f0905d0573ea2fda8cecf037b0
+    verdict: "CLEAN (sonnet; one round for both reviews); 2 nits: a banner narrower than 228 px wraps its text under the icon (left), no test that offline hides Retry (added in the close)"
 declined: []
 handover: None.
 escalation: None.
@@ -245,3 +297,8 @@ phase_times:
     started_at: "2026-12-28T08:04:17Z"
     ended_at: "2026-12-28T08:38:07Z"
     wall_seconds: 2030
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-28T08:38:07Z"
+    ended_at: "2026-12-28T09:45:15Z"
+    wall_seconds: 4028

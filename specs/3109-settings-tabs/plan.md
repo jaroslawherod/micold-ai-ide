@@ -131,7 +131,7 @@ Labels never wrap. Both schemes come from the same roles (R-THEME-1). Before/aft
 | Users (`useUsers`) | page and section | M1: `Users` checks the role first and says "not allowed" without a request. M2: the list on `useRead`, kept on screen while it is read again. |
 | Label mapping, Jira token, GitHub token, held tokens, interrupted tasks, project warnings | silent or partly silent wait | `useRead` + `ReadNote`; "no warnings" only once read. Held tokens: a `refused` answer still means the daemon keeps its own token; any other error is a failed read (research R6). |
 | Worker settings (`WorkerSettingsGroup`) | own indicator and Retry | Uses `AppLoading`; also asks again after a failure when shown. |
-| Default models; the daemon parts of Integrations and Tokens | from the snapshot | Not a request of the section. Before the first snapshot: the reason when it failed (`SnapshotState.failure`), else an `AppLoading` unless the connection is `offline`. The reason has a retry, `SnapshotState.reload()`, which asks once at a time. |
+| Default models; the daemon parts of Integrations and Tokens | from the snapshot | Not a request of the section. Before the first snapshot: the reason when it failed (`SnapshotState.failure`), else an `AppLoading` unless the connection is `offline`. The reason has a retry, `SnapshotState.reload()`, which asks once at a time; none while `offline`, where `ConnectionBanner` has the Retry. |
 | Why no daemon is online (Integrations only; `useNoDaemon`'s offer read, `listProvisioners`) | silent; retried every 5 s | See below. |
 
 **The offer read (Integrations).** `useNoDaemon()` is `null` when the connection is not `connected`, and stays so
