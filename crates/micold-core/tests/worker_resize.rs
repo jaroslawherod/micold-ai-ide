@@ -719,3 +719,59 @@ fn a_step_is_stored_as_its_word() {
         assert_eq!(Resize::parse(step.as_str()), Some(step));
     }
 }
+
+/// #3080: the session of a new pod that does not come back by itself is started; why that failed is
+/// kept on the row until it runs.
+#[test]
+fn a_session_that_stays_down_in_its_new_pod_is_started_or_says_why_not() {
+    let starting = WorkerRecord {
+        unlinked_since: Some(T0),
+        online_at: Some(T0),
+        ..at(Resize::Starting)
+    };
+    let down = |now| Seen {
+        instance: Some(InstanceSeen::Running),
+        linked: Some(true),
+        session: Some(SessionSeen::Ended),
+        ..Seen::nothing(now, "i-next")
+    };
+
+    assert_eq!(run(&starting, &down(T0 + 59)).effects, []);
+    let asked = run(&starting, &down(T0 + 60));
+    assert_eq!(asked.effects, [Effect::ResumeSession]);
+    assert_eq!(
+        (asked.change, asked.record.resize),
+        (None, Resize::Starting)
+    );
+
+    let refused = Seen {
+        resume_failed: Some("no such session".into()),
+        ..down(T0 + 60)
+    };
+    for (seen, why) in [
+        (refused, "no such session"),
+        (down(T0 + 120), "it was started and did not stay up"),
+    ] {
+        let back = run(&starting, &seen);
+        assert_eq!(back.change, Some(Change::Back { resumed: false }));
+        assert_eq!(back.record.resize, Resize::None);
+        assert_eq!(
+            back.record.cause.as_deref(),
+            Some(WorkerCause::NotResumed.key())
+        );
+        assert_eq!(back.record.cause_detail.as_deref(), Some(why));
+
+        // Started by the user, it says nothing of that any more.
+        let idle = Seen {
+            session: Some(SessionSeen::Idle),
+            ..down(T0 + 200)
+        };
+        assert_eq!(run(&back.record, &idle).record.cause, None);
+    }
+
+    let at_rest = Seen {
+        at_rest: true,
+        ..down(T0 + 60)
+    };
+    assert_eq!(run(&starting, &at_rest).effects, []);
+}

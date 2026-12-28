@@ -158,6 +158,14 @@ describe("a worker's pod (#2915)", () => {
     expect(item).not.toHaveTextContent("cannot be reached", { exact: false });
   });
 
+  // #3080: its pod is up again, and its session could not be started in it.
+  it("says why the session of a worker did not resume", async () => {
+    const down: WorkerPodView = { state: "running", cause: "worker.pod.not_resumed", cause_detail: "no such session", can_discard: false };
+    const { task, push } = await mounted("kanban");
+    await push({ type: "task", value: task("a", { pod: down }) });
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("Its session did not resume: it could not be started in its new pod (no such session)", { exact: false });
+  });
+
   it("offers a viewer nothing, and closes the dialog of one who becomes a viewer", async () => {
     const { mock, child, push } = await mounted("children");
     await push({ type: "child", value: child("u1", KEPT) });
