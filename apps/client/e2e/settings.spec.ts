@@ -38,7 +38,7 @@ test("a section's address opens it after sign-in", async ({ page }) => {
   await page.goto("/settings?section=tokens");
   await page.getByRole("button", { name: /GitHub/ }).click();
   await expect(page.getByTestId("settings-body-tokens")).toBeVisible();
-  await expect(page.getByTestId("settings-section-tokens")).toHaveAttribute("aria-current", "location");
+  await expect(page.getByTestId("settings-section-tokens")).toHaveAttribute("aria-selected", "true");
 });
 
 for (const [size, width, height] of [["wide", 1280, 800], ["narrow", 390, 844]] as const) {
@@ -49,7 +49,7 @@ for (const [size, width, height] of [["wide", 1280, 800], ["narrow", 390, 844]] 
     await page.goto("/settings?section=daemons");
     await page.getByRole("button", { name: /GitHub/ }).click();
     await expect(page.getByTestId("settings-body-account")).toBeInViewport();
-    await expect(page.getByTestId("settings-section-account")).toHaveAttribute("aria-current", "location");
+    await expect(page.getByTestId("settings-section-account")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("settings-section-daemons")).toHaveCount(0);
     await expect(page.getByTestId("settings-body-daemons")).toHaveCount(0);
     await expect(page.getByRole("switch", { name: /Worktree guard|Save terminal history/ })).toHaveCount(0);

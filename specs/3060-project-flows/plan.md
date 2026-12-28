@@ -28,7 +28,7 @@ library only, for the framework (images: 3.11 and 3.13)
 
 **Primary Dependencies**: no new crate, npm package or Python package. Used: `serde_json`, `sha2`, `sqlx`, `tokio`; Claude Code 2.1.358, as pinned in both images
 
-**Storage**: the orchestrator's database (SQLite or PostgreSQL), migration `0044_task_flows.sql`; a frozen copy on
+**Storage**: the orchestrator's database (SQLite or PostgreSQL), migration `0045_task_flows.sql`; a frozen copy on
 the daemon's volume ([data-model.md](data-model.md))
 
 **Testing**: `cargo test`, the orchestrator suite over real sockets, Playwright on three engines, `unittest` for
@@ -262,7 +262,7 @@ crates/micold-core/src/platform/                # mcp/tools.rs, protocol/message
 crates/micold-core/prompts/                     # worker.md, new worker_before_flows.md
 crates/micold-daemon/src/                       # new coordination/task_flows.rs, platform/task_flows.rs (the trait);
                                                 # platform/state.rs, server.rs, runtime.rs, mcp/tools.rs
-crates/micold-orchestrator/migrations/{sqlite,postgres}/0044_task_flows.sql
+crates/micold-orchestrator/migrations/{sqlite,postgres}/0045_task_flows.sql
 crates/micold-orchestrator/src/coordination/    # new flow_source.rs, flow_program.rs, task_flows_store.rs, hand_offs_store.rs,
                                                 # operations/report_not_ready.rs, operations/report_hand_off.rs;
                                                 # start_task.rs, queue.rs, merge_gate.rs, board_sessions.rs, worker_pods.rs

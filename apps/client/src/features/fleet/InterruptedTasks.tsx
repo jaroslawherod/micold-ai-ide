@@ -2,46 +2,39 @@
 // runs, so when it restarts the tasks it held are gone. Each is listed with a Restart button that
 // has the orchestrator send the order again with a fresh token. The sessions the task held are not
 // resumed (the daemon keeps no record of them): the person starts them again.
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { View } from "react-native";
 import type { DaemonId, InterruptedTaskEntry } from "@micold/protocol";
-import { AppButton, AppText } from "../../ui";
+import { AppButton, AppText, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../../platform/api/errors";
+import { useRead } from "../../platform/api/useRead";
 
 export function InterruptedTasks({ daemon }: { daemon: DaemonId }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const [tasks, setTasks] = useState<InterruptedTaskEntry[]>([]);
-  const [restarted, setRestarted] = useState(false);
+  const read = useRead(useCallback(async () => (await orchestrator.listInterruptedTasks()).filter((r) => r.daemon === daemon), [orchestrator, daemon]));
+  /** The tasks sent again from here. */
+  const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
+  const tasks = (read.value ?? []).filter((r) => !sent.has(r.task));
+  const restarted = sent.size > 0;
   const [failed, setFailed] = useState<MessageId | undefined>();
-  useEffect(() => {
-    let current = true;
-    orchestrator.listInterruptedTasks().then(
-      (rows) => current && setTasks(rows.filter((r) => r.daemon === daemon)),
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator, daemon]);
   const restart = useCallback(
     async (task: InterruptedTaskEntry) => {
       setFailed(undefined);
       try {
         await orchestrator.restartTask(daemon, task.task);
-        setTasks((rows) => rows.filter((r) => r.task !== task.task));
-        setRestarted(true);
+        setSent((all) => new Set([...all, task.task]));
       } catch (err) {
         setFailed(errorKeyOf(err));
       }
     },
     [orchestrator, daemon],
   );
-  if (tasks.length === 0 && !restarted) return null;
+  if (tasks.length === 0 && !restarted) return <ReadNote read={read} name={t("settings.interrupted.title")} testID={`settings-interrupted-${daemon}`} />;
   return (
     <View testID={`settings-interrupted-${daemon}`} accessibilityRole="alert" style={{ gap: spacing.xs }}>
       {tasks.length > 0 ? (

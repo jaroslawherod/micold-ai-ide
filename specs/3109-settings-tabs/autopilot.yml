@@ -1,0 +1,304 @@
+flow: feature
+issue: 3109
+slug: settings-tabs
+input: "redesign the settings to use real tabs with lazy load (issue #3109)"
+labels:
+  - "enhancement"
+  - "flow:feature"
+  - "area:ui"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-g5953f
+started: 2026-12-28
+phase: done
+next_step: handoff
+prs:
+  - pr: 3112
+    purpose: "Design, M1, M2, M3 and close (D1)"
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T010
+    tier: full
+    deliverable: "Settings shows one section per tab, by mouse or keyboard, a section built only when its tab is first opened"
+    state: done
+  - id: M2
+    tasks: T011-T024
+    tier: full
+    deliverable: "A section's data is requested only when its tab is first opened, and timers run only while it is shown"
+    state: done
+  - id: M3
+    tasks: T025-T041
+    tier: full
+    deliverable: "Every part of a section that waits shows a loading indicator, then its data or the reason it could not be read"
+    state: done
+tasks:
+  - id: spec
+    unit: Spec 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-checklist
+        status: run
+        result: "self-checked by the author, every item ticked; two spec review rounds (see reviews)"
+  - id: plan
+    unit: Plan 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: ui-design
+        status: run
+        result: "analysis run inline by the plan unit; rule ids quoted in plan.md; two deviations (one section at a time, requested in #3109; no retry in ReadNote, FR-007), listed in plan.md after plan review round 1"
+  - id: tasks
+    unit: Tasks 3109
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: speckit-analyze
+        status: run
+        result: "1 CRITICAL (M1 too large: split into M1 and M2), 1 HIGH (no indicator per daemon: added), 6 lower; fixed in the artifacts"
+      - gate: spec-checklist
+        status: run
+        result: "checklists/requirements.md: every item already ticked"
+  - id: M1
+    unit: Milestone M1 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: jest
+        status: run
+        result: "whole client and protocol run: 288 of 289 suites passed, appTabs failed on its own event stubs after the ring change; stubs fixed, then appTabs and kit passed. New cases failed before the code except the text-kept one, which the old page passed too"
+      - gate: typecheck-lint
+        status: run
+        result: "tsc and eslint of apps/client clean"
+      - gate: e2e-chromium
+        status: run
+        result: "settings-tabs.spec.ts: 13 of 13 failed on the build before the change, all pass after. The other specs that open Settings passed (283 passed, 1 skipped) before the last change (ring for keyboard focus only); tabs, layout and Settings screenshots passed again after it (29)"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "no Firefox or WebKit build in this container; CI on the PR runs them"
+      - gate: kind-stack
+        status: excluded
+        reason: "no cluster in this container; only an attribute name changed in e2e-desk-browser.mjs"
+  - id: M2
+    unit: Milestone M2 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: jest
+        status: run
+        result: "whole client and protocol run: 291 suites, 3353 tests passed. The new cases failed before the code, except two that the old page passed too: the user list asked once, and the offer read landing while hidden"
+      - gate: typecheck-lint
+        status: run
+        result: "tsc and eslint of apps/client clean"
+      - gate: e2e-chromium
+        status: run
+        result: "the no-request case failed on the build before the change (listGithubTokens and getSettings sent at Account), passes after; settings-tabs.spec.ts 14 of 14; the settings, no-daemon, worker-tuning, smoke, default-models and shortcuts specs 109 passed, 1 skipped"
+      - gate: tdd-run
+        status: excluded
+        reason: "the before_implement hook works from tdd/test-list.md, which this feature has none of; red then green was done by hand from the test tasks T011-T017"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "no Firefox or WebKit build in this container; CI on the PR runs them"
+      - gate: kind-stack
+        status: excluded
+        reason: "no cluster in this container; the new check of e2e-desk-browser.mjs (T023) passed node --check only and has never run"
+  - id: M3
+    unit: Milestone M3 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: jest
+        status: run
+        result: "whole client and protocol run: 291 suites, 3393 tests passed. 39 of the new or changed cases failed before the code. These passed on the old page too: the project list's reason with its retry, a viewer's list kept on screen, no indicator when offline or while the connection is lost, two restarts that end together"
+      - gate: typecheck-lint
+        status: run
+        result: "tsc of apps/client and packages/protocol, eslint of apps/client: clean"
+      - gate: e2e-chromium
+        status: run
+        result: "settings-tabs.spec.ts 15 of 15; the held case failed on the M2 build because the mock had no holdRequests yet, so that failure does not show the missing indicator (the Jest cases do); the 21 specs that open Settings 169 passed, 1 skipped (needs a real orchestrator)"
+      - gate: scripts-tests
+        status: run
+        result: "the 12 suites of scripts/tests that read docs, client pins, platform imports, the e2e inventory or this ledger passed"
+      - gate: duplication
+        status: excluded
+        reason: "mise run duplication measures Rust only; no Rust changed"
+      - gate: tdd-run
+        status: excluded
+        reason: "no tdd/test-list.md for this feature; red then green by hand from T025-T032"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "no Firefox or WebKit build in this container; CI on the PR runs them"
+      - gate: kind-stack
+        status: excluded
+        reason: "no cluster in this container; e2e-desk-browser.mjs was not changed in M3 and its M2 check has never run"
+      - gate: review-fixes
+        status: run
+        result: "T041: whole client and protocol Jest run 291 suites, 3398 tests passed; the 5 new cases, and the 2 that name a daemon note Integrations, failed on the source before the fixes. tsc and eslint clean. Chromium: settings-tabs.spec.ts 16 of 16; with the other settings, no-daemon and default-models specs 67 passed. The new e2e case (a tab left during a scroll) passed on the build before the fix too: Chromium keeps the place of a hidden element itself, so only the Jest case shows the fault. e2e-desk-browser.mjs passed node --check only and has never run"
+  - id: close
+    unit: Close 3109
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: jest
+        status: run
+        result: "whole client and protocol run after merging main: 292 suites, 3404 tests passed; one case added (offline keeps the reason and hides its Retry), which failed with the offline rule taken out"
+      - gate: typecheck-lint
+        status: run
+        result: "tsc and eslint of apps/client clean"
+      - gate: e2e-chromium
+        status: run
+        result: "mock export rebuilt with the banner fix and main merged; the settings, no-daemon, default-models and smoke specs: 88 passed, with the installed Chrome (PW_CHROMIUM_CHANNEL=chrome)"
+      - gate: mutation-sample
+        status: run
+        result: "10 mutations by hand in useRead.ts, AppTabs.tsx and SettingsPage.tsx, all killed by the useRead, appTabs, SettingsPage, Users and orchestratorTokens suites; a sample, not a campaign"
+      - gate: plan-drift
+        status: run
+        result: "plan-drift.sh does not read .ts, .tsx or .mjs paths in tasks.md, so it lists every such file as UNPLANNED; compared by file name instead: only AppBanner.tsx was named by no task, now T042"
+      - gate: tdd-verify
+        status: excluded
+        reason: "kept proportionate on the orchestrator's word: no full audit or mutation campaign, no tdd/verification.md; the sample above stands in"
+      - gate: speckit-converge
+        status: excluded
+        reason: "the combined review A+B covered every milestone's tasks and scenarios and ended CLEAN in round 3"
+      - gate: close-diff-review
+        status: excluded
+        reason: "this unit has no Agent tool; the close diff after 362fea8 (one test, one docs sentence, spec artifacts, this ledger) has had no fresh review"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "no Firefox or WebKit build in this container; CI on the PR runs them"
+      - gate: kind-stack
+        status: excluded
+        reason: "no cluster in this container; the new check of e2e-desk-browser.mjs has never run"
+decisions:
+  - id: D1
+    phase: tasks
+    question: "How do the milestones ship?"
+    answer: "The design, M1, M2, M3 and the close all ship in ONE pull request of this branch; the orchestrator opens it"
+    by: agent-resolved
+    evidence: "decided by the orchestrator, which reports that the user asked on 2026-12-20 for more per PR; M2 split into M2 and M3 by review finding F3"
+  - id: D2
+    phase: milestones
+    question: "How does a pick change the address without losing the opened tabs?"
+    answer: "router.setParams in app/(app)/settings.tsx, in place of router.replace; plan.md Design 2 corrected"
+    by: agent-resolved
+    evidence: "settings-tabs.spec.ts: with replace the page was built anew and text, scroll place and focus were lost; with setParams they stay and one Back still leaves"
+  - id: D3
+    phase: milestones
+    question: "When is a milestone reviewed?"
+    answer: "Not one by one: the reviews of M1 and M2 are deferred to one combined review of the whole diff after M3"
+    by: agent-resolved
+    evidence: "decided by the orchestrator in the dispatch of M2; the milestones ship in one pull request (D1)"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "e78df80da56868b93854a87963200c0014c4dd01:33ca75960a4756e31d9f3f111899a104179873ef"
+    head: b3a692b3548d48361acbcc9be6ee4643ed9e1888
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR (opus); all fixed in ce6d1f5"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "683848ea8c84495b26c5edd32e61d1b860e313dc:ce6d1f5b89676a1e339a8fde1efc7206b9688169"
+    head: ce6d1f5b89676a1e339a8fde1efc7206b9688169
+    verdict: "CHANGES: 1 MAJOR (F1 viewer versus Users), 1 MINOR (F2 failed connection while the role is unknown) (sonnet); both fixed in 1a0cef5; the orchestrator requires no round 3"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "377b162402874b09e3832c8967d7a99327e1dec0:defd61f9cca50430f075dd5615a55ad4daddf734"
+    head: defd61f9cca50430f075dd5615a55ad4daddf734
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR (opus); all fixed in 1700f02; round 2 to run with the tasks review"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "919ac82ed04531eb17abf01f05635ced96e33037:04c5d17aadcfe5ff14ca1303dba476bfa692c6b9"
+    head: 04c5d17aadcfe5ff14ca1303dba476bfa692c6b9
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR in one combined round (F1 role check of Users into M1, F2 ensure() after a failed reload, F3 split M2 into M2 and M3, F4 hiding stops only the retry, F5 docs line into T009, F6 test files named); all fixed in plan.md and tasks.md; the fixes were not re-reviewed, the orchestrator dispatched M1 with them"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "919ac82ed04531eb17abf01f05635ced96e33037:04c5d17aadcfe5ff14ca1303dba476bfa692c6b9"
+    head: 04c5d17aadcfe5ff14ca1303dba476bfa692c6b9
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR in one combined round (F1 role check of Users into M1, F2 ensure() after a failed reload, F3 split M2 into M2 and M3, F4 hiding stops only the retry, F5 docs line into T009, F6 test files named); all fixed in plan.md and tasks.md; the fixes were not re-reviewed, the orchestrator dispatched M1 with them"
+  - review: "Milestone review (A+B)"
+    round: 1
+    scope: M1
+    snapshot: "61d8e1e559ae469338954aa11cac29feec72fcf8:7fe5dcb3625a168df0fd8bc35fcdafad13cef1cb"
+    head: 7fe5dcb3625a168df0fd8bc35fcdafad13cef1cb
+    verdict: "pending: deferred to the combined review after M3 (D3)"
+  - review: "Diff review (A+B)"
+    round: 1
+    scope: "M1, M2, M3 and the design"
+    snapshot: "33d6cb17a766a1040e42b33e39604f7993ceeab9:92963d6236abea78d2c54c67a9b63a9f5560b11b"
+    head: 92963d6236abea78d2c54c67a9b63a9f5560b11b
+    verdict: "CHANGES: 1 MAJOR (F1 e2e-desk-browser.mjs cleared the request log after Settings opened), 1 MINOR (F2 a late scroll event on a hidden panel could save 0); both fixed, round 2 to run"
+  - review: "UI review"
+    round: 1
+    scope: "M1, M2, M3"
+    snapshot: "33d6cb17a766a1040e42b33e39604f7993ceeab9:92963d6236abea78d2c54c67a9b63a9f5560b11b"
+    head: 92963d6236abea78d2c54c67a9b63a9f5560b11b
+    verdict: "CHANGES: 1 MAJOR (F1 no retry on the viewer page and before the first snapshot), 3 MINOR (F2 retry deviation too broad, F3 a daemon note named Settings, F4 tabs in the labelMedium row); all fixed, round 2 to run"
+  - review: "Diff review (A+B)"
+    round: 2
+    scope: fixes of round 1
+    snapshot: "2c694e7032d3c3604ad3268fab3be233c01c7bfb:f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5"
+    head: f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5
+    verdict: "CHANGES: 1 MAJOR (a long Retry button crushed the banner text at 390 px), 2 MINOR (sonnet; one re-review for both reviews); fixed by the orchestrator in a0a1758, round 3 to run"
+  - review: UI review
+    round: 2
+    scope: fixes of round 1
+    snapshot: "2c694e7032d3c3604ad3268fab3be233c01c7bfb:f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5"
+    head: f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5
+    verdict: "CHANGES: 1 MAJOR (a long Retry button crushed the banner text at 390 px), 2 MINOR (sonnet; one re-review for both reviews); fixed by the orchestrator in a0a1758, round 3 to run"
+  - review: "Diff review (A+B)"
+    round: 3
+    scope: fixes of round 2 and the merge of main
+    snapshot: "1d45921cd176a77968236041fe092d9391852d09:362fea884fd8b0f0905d0573ea2fda8cecf037b0"
+    head: 362fea884fd8b0f0905d0573ea2fda8cecf037b0
+    verdict: "CLEAN (sonnet; one round for both reviews); 2 nits: a banner narrower than 228 px wraps its text under the icon (left), no test that offline hides Retry (added in the close)"
+  - review: UI review
+    round: 3
+    scope: fixes of round 2 and the merge of main
+    snapshot: "1d45921cd176a77968236041fe092d9391852d09:362fea884fd8b0f0905d0573ea2fda8cecf037b0"
+    head: 362fea884fd8b0f0905d0573ea2fda8cecf037b0
+    verdict: "CLEAN (sonnet; one round for both reviews); 2 nits: a banner narrower than 228 px wraps its text under the icon (left), no test that offline hides Retry (added in the close)"
+declined: []
+handover: None.
+escalation: None.
+followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-28T07:53:14Z"
+    ended_at: "2026-12-28T07:58:45Z"
+    wall_seconds: 331
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T07:58:45Z"
+    ended_at: "2026-12-28T08:04:17Z"
+    wall_seconds: 332
+  - phase: plan
+    kind: work
+    started_at: "2026-12-28T08:04:17Z"
+    ended_at: "2026-12-28T08:38:07Z"
+    wall_seconds: 2030
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-28T08:38:07Z"
+    ended_at: "2026-12-28T09:45:15Z"
+    wall_seconds: 4028

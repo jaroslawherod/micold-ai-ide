@@ -329,6 +329,7 @@ pub(crate) fn about(
             &unit.record.worktree,
         ),
         needs_worker: task.is_some_and(|t| board.wants_session(&t.task.id)),
+        awaits_report: task.is_some_and(|t| board.awaits_report(&t.task.id)),
         task: task.map(|t| t.task.id.clone()),
         failure: health.as_ref().and_then(|h| h.of_cut_off().cloned()),
         started_again: health.is_some() && starts.is_some_and(|starts| starts > 1),

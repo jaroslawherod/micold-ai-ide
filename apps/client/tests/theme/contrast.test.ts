@@ -13,7 +13,7 @@ function contrast(a: string, b: string): number {
   return (hi! + 0.05) / (lo! + 0.05);
 }
 
-// The text/surface pairs SettingsCard and SectionIndex draw with (#2277, FR-011).
+// The text/surface pairs SettingsCard and AppTabs draw with (#2277, FR-011; #3109).
 describe.each(["light", "dark"] as const)(
   "Settings card colours, %s scheme",
   (scheme) => {
@@ -26,8 +26,8 @@ describe.each(["light", "dark"] as const)(
         c.elevation.level1,
       ],
       ["card text on nested card", c.onSurface, c.surface],
-      ["index entry", c.onSurfaceVariant, c.surface],
-      ["current index entry", c.onSecondaryContainer, c.secondaryContainer],
+      ["tab", c.onSurfaceVariant, c.background],
+      ["selected tab", c.onSurface, c.background],
     ])("%s reaches 4.5:1", (_, fg, bg) => {
       expect(contrast(fg as string, bg as string)).toBeGreaterThanOrEqual(4.5);
     });

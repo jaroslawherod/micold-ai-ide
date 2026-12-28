@@ -98,10 +98,14 @@ plan "ci/flakes.yaml runs the triage suite only" '.shell == ["ci-triage.test.sh"
 # #3060: the flow framework: its own suites, the crates whose tests read it, the jobs that build it into images.
 plan "flow/ runs its suites and the crates that read it" '.rust.crates == ["micold-core","micold-orchestrator"] and .kube and (.full | not)
   and .shell == ["flow-plugin-smoke.test.sh","flow.test.sh"] and .e2e.kube == ["core"]' flow/micold_flow/__init__.py
-for f in packaging/sandbox/Containerfile scripts/checks/flow-plugin-smoke.{sh,py} crates/micold-e2e/src/{bin/micold-fake-model,sessions/fake_model}.rs; do
+for f in packaging/sandbox/Containerfile scripts/checks/flow-plugin-smoke.{sh,py} crates/micold-e2e/src/bin/micold-fake-model.rs; do
   [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
   plan "$f runs the job that checks the framework in the images" '.e2e.images and .e2e.kube == ["core"]' "$f"
 done
+# The workers suite on kind reads the fake model too.
+f=crates/micold-e2e/src/sessions/fake_model.rs
+[ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
+plan "$f runs that job and the workers shard" '.e2e.images and .e2e.kube == ["core","workers"]' "$f"
 plan "mise.toml still builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' mise.toml
 # seeded <name> <expr> <seed-path> <seed-text> <changed-path>: commit a seed file first, then change a path.
 seeded() {
@@ -244,6 +248,10 @@ for f in scripts/ci/ci-plan.sh scripts/ci/ci-plan-select.sh scripts/ci/ci-main-b
 done
 ENVV="EVENT=push" plan "push of an unknown path is full" '.full' mystery/new.bin
 ENVV="EVENT=push FORCE_FULL_CI=true" plan "push forced by ci:full is full" '.full' crates/tool/src/lib.rs
+# #3131: a merge group (the merge queue) is planned by path like a pull request: not everything, not nothing.
+ENVV="EVENT=merge_group" plan "merge_group plans a leaf crate" '(.full | not) and .rust.crates == ["tool"] and .client.jest == [] and (.e2e.full | not)' crates/tool/src/lib.rs
+ENVV="EVENT=merge_group" plan "merge_group plans docs only" '.docs_only and (.full | not)' docs/a.md
+ENVV="EVENT=merge_group" plan "merge_group of a workflow is full" '.full' .github/workflows/ci.yml
 for e in workflow_dispatch release; do
   ENVV="EVENT=$e" plan "$e runs everything" '.full and .client.jest == ["*"] and .rust.crates == ["core","daemon","e2e","tool"]' crates/tool/src/lib.rs
 done

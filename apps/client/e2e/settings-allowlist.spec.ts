@@ -29,7 +29,7 @@ test("the allowlist stays inside the settings page at 300 px", async ({ page }) 
   await page.setViewportSize({ width: 300, height: 800 });
   await signIn(page);
   await openSettings(page, "projects");
-  const dialog = await page.getByTestId("settings-content").boundingBox();
+  const dialog = await page.getByTestId("settings-panel-projects").boundingBox();
   const editor = page.getByTestId("env-allowlist-app");
   await editor.scrollIntoViewIfNeeded();
   const box = await editor.boundingBox();

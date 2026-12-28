@@ -1,14 +1,14 @@
 // The daemon's issue label to branch type mapping (#2061 M5d): what names a worktree made from an
 // issue (`fix/42_...`). Rows are edited here and saved together; the first label an issue has wins.
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { View } from "react-native";
 import type { DaemonId, LabelType } from "@micold/protocol";
-import { AppButton, AppText, AppTextField } from "../../ui";
+import { AppButton, AppText, AppTextField, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
-import { errorKeyOf } from "../../platform/api/errors";
+import { useRead } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
 
 /** The conventional-commit types a mapping may name (`ConventionalType`). */
@@ -30,24 +30,14 @@ export function mappingProblem(rows: readonly LabelType[]): MessageId | null {
 export function LabelMappingEditor({ daemon }: { daemon: DaemonId }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const [rows, setRows] = useState<LabelType[] | undefined>();
-  const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
+  const read = useRead(useCallback(() => orchestrator.getLabelMapping(daemon), [orchestrator, daemon]));
+  /** The rows as edited and not saved yet. */
+  const [draft, setDraft] = useState<LabelType[] | undefined>();
+  const rows = draft ?? read.value;
   const [saved, setSaved] = useState(false);
   const { busy, failure, run, clear } = useRequest();
-  useEffect(() => {
-    let current = true;
-    setRows(undefined);
-    setLoadFailure(null);
-    orchestrator.getLabelMapping(daemon).then(
-      (r) => current && setRows(r),
-      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator, daemon]);
   const edit = (next: LabelType[]) => {
-    setRows(next);
+    setDraft(next);
     setSaved(false);
     clear();
   };
@@ -57,7 +47,8 @@ export function LabelMappingEditor({ daemon }: { daemon: DaemonId }) {
     run(
       () => orchestrator.setLabelMapping(daemon, rows.map((r) => ({ label: r.label.trim(), type: r.type.trim() }))),
       (now) => {
-        setRows(now);
+        read.set(now);
+        setDraft(undefined);
         setSaved(true);
       },
     );
@@ -65,11 +56,7 @@ export function LabelMappingEditor({ daemon }: { daemon: DaemonId }) {
     <View style={{ gap: spacing.sm }}>
       <AppText role="bodyStrong">{t("settings.labels.title")}</AppText>
       <AppText role="caption" tone="muted">{t("settings.labels.hint")}</AppText>
-      {loadFailure ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert">
-          {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </AppText>
-      ) : null}
+      <ReadNote read={read} name={t("settings.labels.title")} testID={`settings-labels-${daemon}`} />
       {rows?.map((r, i) => (
         <View key={i} style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}>
           <View style={{ flex: 1 }}>

@@ -32,7 +32,7 @@
 //! repositories (#2816): on any other its git requests get 401 and its REST requests 404. A token
 //! never bound works everywhere.
 //!
-//! Scripted pull requests (#2778 M6, T072): `POST /__pr` with
+//! Scripted pull requests (#2778 M6, T072; `branch` lists one for its head, #2900): `POST /__pr` with
 //! `{"repo":"octo/repo","number":12,"state":"OPEN|MERGED|CLOSED","checks":[{"name":"build",
 //! "conclusion":"FAILURE"}],"review":"CHANGES_REQUESTED","head":"abc"}` sets what the PR monitor's
 //! batched read (`pr<i>: repository(...) { pullRequest(number: N) ... }`) answers for that PR; a PR
@@ -1296,6 +1296,23 @@ fn scripted_pr(repo: &str, number: u64) -> Value {
     }})
 }
 
+/// The pull requests of `repo` scripted with the head `branch` (#2900), as a list's nodes.
+fn scripted_of_branch(repo: &str, branch: &str) -> Vec<Value> {
+    lock(&SCRIPTED)
+        .iter()
+        .filter(|((of, _), script)| of == repo && script["branch"] == json!(branch))
+        .map(|((_, number), script)| {
+            let mut pr = pull_request();
+            pr["number"] = json!(number);
+            pr["state"] = json!(script["state"].as_str().unwrap_or("OPEN"));
+            pr["isDraft"] = json!(script["draft"].as_bool().unwrap_or(false));
+            pr["baseRefName"] = json!("main");
+            pr["headRefName"] = json!(branch);
+            pr
+        })
+        .collect()
+}
+
 fn graphql(body: &[u8]) -> Reply {
     let query: Value = serde_json::from_slice(body).unwrap_or_default();
     if let Some(reply) = ready_for_review(&query) {
@@ -1353,10 +1370,15 @@ fn graphql(body: &[u8]) -> Reply {
         json!({"repository":{"o0":{"nodes":[pr]},"r0":{"nodes":[pr]},"m0":{"nodes":[]}},
             "rateLimit":{"remaining":4000,"resetAt":"2026-12-04T10:00:00Z"}})
     } else if text.contains("p0: pullRequests") {
-        let mut pr = pull_request();
-        pr["baseRefName"] = json!("main");
-        pr["headRefName"] = json!("fix/12_login");
-        json!({"repository":{"defaultBranchRef":{"name":"main"},"p0":{"nodes":[pr]}},
+        let repo = format!("{}/{}", variable("owner"), variable("name"));
+        let mut nodes = scripted_of_branch(&repo, variable("b0"));
+        if nodes.is_empty() {
+            let mut pr = pull_request();
+            pr["baseRefName"] = json!("main");
+            pr["headRefName"] = json!("fix/12_login");
+            nodes.push(pr);
+        }
+        json!({"repository":{"defaultBranchRef":{"name":"main"},"p0":{"nodes":nodes}},
             "rateLimit":{"remaining":4000,"resetAt":"2026-12-04T10:00:00Z"}})
     } else if text.contains("viewer") {
         json!({"viewer":{"login": VIEWER}})

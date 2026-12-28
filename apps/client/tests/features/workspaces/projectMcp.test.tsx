@@ -5,6 +5,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { localeStore } from "../../../src/i18n/localeStore";
+import { checkRead } from "../../support/reads";
 import { openSettings } from "../../support/settings";
 
 jest.setTimeout(20_000);
@@ -94,4 +95,10 @@ describe("project MCP servers group (#2277 M4)", () => {
     expect(screen.getByTestId(`project-group-mcp-failure-${APP}`)).toBeOnTheScreen();
     expect(await upstreams(mock)).toEqual([]);
   });
+});
+
+// #3109 (FR-007, FR-008).
+it("shows an indicator while the servers are read, why they could not be, and asks again when it is opened again", async () => {
+  localeStore.getState().setLocale("en");
+  await checkRead({ section: "projects", method: "listUpstreamCredentials", note: `project-mcp-${APP}`, name: "MCP servers", ready: () => screen.queryByText("No MCP servers yet.") });
 });

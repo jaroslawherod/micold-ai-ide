@@ -1382,7 +1382,7 @@ fn the_task_flows_migration_adds_its_tables_and_leaves_what_runs_without_a_flow(
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/orchestrator")
             .join(dialect)
-            .join("v0043.sql");
+            .join("v0044.sql");
         target.execute(&std::fs::read_to_string(fixture).unwrap());
         drop(target.open().unwrap());
         for kept in [

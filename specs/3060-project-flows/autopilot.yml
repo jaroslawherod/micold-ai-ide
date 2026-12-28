@@ -873,9 +873,9 @@ decisions:
   - id: D77
     phase: milestones
     question: "main took protocol 137 and migration 0043 for #3072: which are ours?"
-    answer: "138 and 0044, renamed in the merge: neither was released. Text of earlier milestones that says 0043 means 0044"
+    answer: "138 and 0044, renamed in the merge: neither was released. Main then took 0044 for #2900, so ours is 0045 since the second merge. Text of earlier milestones that says 0043 or 0044 means 0045"
     by: agent-resolved
-    evidence: "the merge of main before M3c; version.rs; 0044_task_flows.sql"
+    evidence: "the merge of main before M3c; version.rs; 0045_task_flows.sql"
   - id: D78
     phase: milestones
     question: "Does a worker by a flow follow the auto-fix setting (#3072)?"

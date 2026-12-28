@@ -10,8 +10,8 @@
 # its `plan` output; the jobs read it through scripts/ci/ci-plan-select.sh.
 #
 # Environment (all optional):
-#   EVENT / GITHUB_EVENT_NAME   `pull_request` and `push` (to main, #2578) plan the range base...head; any
-#                               other event (schedule, workflow_dispatch, release) is `full`. Unset means
+#   EVENT / GITHUB_EVENT_NAME   `pull_request`, `merge_group` (#3131) and `push` (to main, #2578) plan the range
+#                               base...head; any other event (schedule, workflow_dispatch, release) is `full`. Unset means
 #                               a local run, planned as a pull request. ci.yml passes a push the newest
 #                               earlier commit with a run as <base> (scripts/ci/ci-main-base.sh), so the
 #                               commits #2577 skipped are in the range; a missing base is `full`.
@@ -51,7 +51,7 @@
 #                names for the changed paths (kube-e2e shards, prod, policy, compose, local) and chromium alone.
 #                A changed twin of a full-set check (scripts/ci/ci-kind-checks.txt) also selects the check's full-set shard (#2943).
 #                `breakage` (#2852) is no job: the `core` shard also runs the seeded chart breakages.
-#   full         forced, an event that is neither a pull request nor a push, a .github/workflows or .github/actions
+#   full         forced, an event that is neither a pull request, a merge group nor a push, a .github/workflows or .github/actions
 #                change, a change to the scripts that make the plan, or any doubt.
 set -uo pipefail
 
@@ -113,7 +113,7 @@ jq -r '.workspace_root as $r | .packages[] |
 crates_json="$(cut -f1 "$work/crates.tsv" | jq -R . | jq -s .)" || fail "cannot list crates"
 
 case "${FORCE_FULL_CI:-}" in 1 | true | TRUE | yes) full_plan "forced by ci:full" ;; esac
-case "$event" in pull_request | push) ;; *) full_plan "$event runs everything" ;; esac
+case "$event" in pull_request | push | merge_group) ;; *) full_plan "$event runs everything" ;; esac
 
 zero='0000000000000000000000000000000000000000'
 { [ -n "$base" ] && [ "$base" != "$zero" ] && git rev-parse --verify --quiet "$base^{commit}" >/dev/null; } \

@@ -96,6 +96,8 @@ pub struct Link {
     pub unit: String,
     /// Link order: larger is later.
     pub seq: i64,
+    /// A lookup found it and it was not reported since: the board does not read it (#2900).
+    pub only_monitored: bool,
 }
 
 /// What a registration found.
@@ -240,7 +242,7 @@ impl SqlPrStore {
     pub fn links(&self) -> Result<Vec<Link>, StoreError> {
         let rows = self.db.run(async {
             sqlx::query(
-                "SELECT monitor_id, unit_id, linked_seq FROM pr_monitor_units \
+                "SELECT monitor_id, unit_id, linked_seq, only_monitored FROM pr_monitor_units \
                  WHERE tenant_id = $1 ORDER BY linked_seq",
             )
             .bind(self.tenant())
@@ -253,6 +255,7 @@ impl SqlPrStore {
                     monitor: r.try_get("monitor_id")?,
                     unit: r.try_get("unit_id")?,
                     seq: r.try_get("linked_seq")?,
+                    only_monitored: r.try_get::<i64, _>("only_monitored")? != 0,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()
@@ -272,6 +275,20 @@ impl SqlPrStore {
         number: u64,
         unit: Option<&str>,
         now: i64,
+    ) -> Result<Registered, StoreError> {
+        self.link(coordinator, project, repository, number, unit, now, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn link(
+        &self,
+        coordinator: &str,
+        project: &str,
+        repository: &str,
+        number: u64,
+        unit: Option<&str>,
+        now: i64,
+        only_monitored: bool,
     ) -> Result<Registered, StoreError> {
         let number = i64::try_from(number).unwrap_or(i64::MAX);
         let new_id = uuid::Uuid::new_v4().to_string();
@@ -362,16 +379,25 @@ impl SqlPrStore {
                 .fetch_one(&mut *tx)
                 .await?
                 .try_get("s")?;
-                sqlx::query(
+                // A report clears the mark of a lookup and takes its place in the link order; a
+                // lookup changes no link that is there (#2900 FR-012).
+                let insert = if only_monitored {
+                    "INSERT INTO pr_monitor_units \
+                     (tenant_id, monitor_id, unit_id, linked_seq, only_monitored) \
+                     VALUES ($1, $2, $3, $4, 1) ON CONFLICT DO NOTHING"
+                } else {
                     "INSERT INTO pr_monitor_units (tenant_id, monitor_id, unit_id, linked_seq) \
-                     VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
-                )
-                .bind(self.tenant())
-                .bind(id.clone())
-                .bind(unit.to_owned())
-                .bind(seq + 1)
-                .execute(&mut *tx)
-                .await?;
+                     VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, monitor_id, unit_id) \
+                     DO UPDATE SET only_monitored = 0, linked_seq = excluded.linked_seq \
+                     WHERE pr_monitor_units.only_monitored = 1"
+                };
+                sqlx::query(insert)
+                    .bind(self.tenant())
+                    .bind(id.clone())
+                    .bind(unit.to_owned())
+                    .bind(seq + 1)
+                    .execute(&mut *tx)
+                    .await?;
             }
             tx.commit().await?;
             Ok(Some(id))
@@ -383,6 +409,27 @@ impl SqlPrStore {
                 .map(|m| Registered::Monitor(Box::new(m)))
                 .ok_or_else(|| self.db.corrupt("a registered PR monitor is gone")),
         }
+    }
+
+    /// [`Self::register`] for a pull request of `unit` that a lookup found (#2900 FR-002).
+    pub fn monitor_only(
+        &self,
+        coordinator: &str,
+        project: &str,
+        repository: &str,
+        number: u64,
+        unit: &str,
+        now: i64,
+    ) -> Result<Registered, StoreError> {
+        self.link(
+            coordinator,
+            project,
+            repository,
+            number,
+            Some(unit),
+            now,
+            true,
+        )
     }
 
     /// Save `record` read at `now` over the monitor still at `version`; `bump` adds 1 to the

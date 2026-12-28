@@ -2,63 +2,53 @@
 // and whether each value is saved; add, replace and remove. A value goes one way: its field is
 // cleared once saved, and no answer carries it back. Removing a token projects are mapped to asks
 // first, naming them. The Projects section maps projects to tokens (M4; its own section since #2277 M2).
-import React, { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import React, { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import type { GithubTokenEntry } from "@micold/protocol";
-import { AppButton, AppText, AppTextField } from "../../ui";
+import { AppButton, AppText, AppTextField, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SecretInput } from "../../ui/SecretInput";
 import { SettingsCard } from "../../ui/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
-import type { MessageId } from "../../i18n/catalog";
-import { errorKeyOf } from "../../platform/api/errors";
 import { spacing } from "../../theme/tokens.generated";
+import { useEnsured, useLazyRead, type Read } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
 import { MigrationNotice } from "./MigrationNotice";
 import { OrchestratorProjects } from "../workspaces/OrchestratorProjects";
 
-type TokensState = {
-  tokens: GithubTokenEntry[] | undefined;
-  setTokens(tokens: GithubTokenEntry[]): void;
-  loadFailure: MessageId | null;
-};
-
-const TokensContext = createContext<TokensState | null>(null);
+const TokensContext = createContext<Read<GithubTokenEntry[]> | null>(null);
 
 /**
- * The orchestrator's token list, read once for the page (#2277 M2): the Tokens card edits it and the
- * Projects section maps projects to it, so a change in one shows in the other.
+ * The orchestrator's token list, one for the page (#2277 M2): the Tokens card edits it and the Projects
+ * section maps projects to it, so a change in one shows in the other. It is read when one of them is first
+ * shown (#3109 FR-006).
  */
 export function OrchestratorTokensProvider({ children }: { children: ReactNode }) {
   const { orchestrator } = useApi();
-  const [tokens, setTokens] = useState<GithubTokenEntry[] | undefined>();
-  const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
-  useEffect(() => {
-    let current = true;
-    orchestrator.listGithubTokens().then(
-      (list) => current && setTokens(list),
-      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator]);
-  return <TokensContext.Provider value={{ tokens, setTokens, loadFailure }}>{children}</TokensContext.Provider>;
+  const tokens = useLazyRead(useCallback(() => orchestrator.listGithubTokens(), [orchestrator]));
+  return <TokensContext.Provider value={tokens}>{children}</TokensContext.Provider>;
 }
 
-function useOrchestratorTokens(): TokensState {
-  const state = useContext(TokensContext);
-  if (!state) throw new Error("OrchestratorTokensProvider is missing");
-  return state;
+function useOrchestratorTokens(): Read<GithubTokenEntry[]> {
+  const tokens = useContext(TokensContext);
+  if (!tokens) throw new Error("OrchestratorTokensProvider is missing");
+  useEnsured(tokens);
+  return tokens;
 }
 
 /**
  * Settings › Projects: the registry's projects, each its own card, once the token list is read. When
- * it cannot be read the projects still show, with no token to map them to (the Tokens card says why).
+ * it cannot be read the projects still show, with no token to map them to, under the reason.
  */
 export function OrchestratorProjectsSection() {
-  const { tokens, setTokens, loadFailure } = useOrchestratorTokens();
-  return tokens || loadFailure ? <OrchestratorProjects tokens={tokens ?? NO_TOKENS} onTokens={setTokens} /> : null;
+  const t = useT();
+  const read = useOrchestratorTokens();
+  return (
+    <>
+      <ReadNote read={read} name={t("settings.orchestratorTokens.title")} testID="settings-projects-tokens" />
+      {read.value || read.failure ? <OrchestratorProjects tokens={read.value ?? NO_TOKENS} onTokens={read.set} /> : null}
+    </>
+  );
 }
 
 const NO_TOKENS: GithubTokenEntry[] = [];
@@ -68,7 +58,8 @@ type Confirm = { token: GithubTokenEntry; projects: string[] };
 export function OrchestratorGithubTokens({ weight }: { weight?: number }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const { tokens, setTokens, loadFailure } = useOrchestratorTokens();
+  const read = useOrchestratorTokens();
+  const { value: tokens, set: setTokens } = read;
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [owner, setOwner] = useState("");
@@ -119,6 +110,7 @@ export function OrchestratorGithubTokens({ weight }: { weight?: number }) {
         {t("settings.orchestratorTokens.security")}
       </AppText>
       {tokens ? <MigrationNotice tokens={tokens} /> : null}
+      <ReadNote read={read} name={t("settings.orchestratorTokens.title")} testID="settings-orchestrator-tokens" />
       {tokens?.length === 0 ? <AppText>{t("settings.orchestratorTokens.empty")}</AppText> : null}
       {(tokens ?? []).map((token) => (
         <View key={token.id} testID={`orchestrator-token-${token.name}`} style={{ gap: spacing.xs }}>
@@ -163,11 +155,6 @@ export function OrchestratorGithubTokens({ weight }: { weight?: number }) {
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
         <AppButton label={t("settings.orchestratorTokens.add")} emphasis="tonal" disabled={busy || name.trim() === "" || value.trim() === ""} onPress={add} />
       </View>
-      {loadFailure ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert">
-          {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </AppText>
-      ) : null}
       {failure ? (
         <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
