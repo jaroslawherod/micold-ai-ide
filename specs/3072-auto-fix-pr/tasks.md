@@ -95,7 +95,7 @@ Paths: `core` = `crates/micold-core/src`, `orch` = `crates/micold-orchestrator/s
 - [x] T040 [US3] `client/AutoFixSwitch.tsx` and `client/desk/DeskHeader.tsx` (row stays when `CoordinatorModels` is hidden); `client/TaskAutoFix.tsx`, `client/BoardItem.tsx`, `apps/client/src/ui/ChoiceGroup.tsx` `disabled`; strings `coordinator.autoFix.*`, `board.block.goAhead*` in every locale file
 - [x] T041 [US2] `client/GoAheadBody.tsx`, `client/QuestionCard.tsx` (Go on, Leave it; no free text), strings `question.goAhead.*` in every locale file
 - [ ] T042 [US2] Geometry at 360 px, screenshots before and after, `ui-review` of the diff
-- [ ] T043 [P] [US3] User guide `docs/user-guide/coordinators.md` (*Board*, *Needs you*, *In the web client*, *Approval and merge*) and `docs/user-guide/agent-tools.md` (*The coordinator's task queue*, *Pull requests the runtime watches*, *Who answers first*, *Refusal codes*) (FR-031)
+- [x] T043 [P] [US3] User guide `docs/user-guide/coordinators.md` (*Board*, *Needs you*, *In the web client*, *Approval and merge*) and `docs/user-guide/agent-tools.md` (*The coordinator's task queue*, *Pull requests the runtime watches*, *Who answers first*, *Refusal codes*) (FR-031)
 
 **Checkpoint**: the whole feature works in the web client.
 

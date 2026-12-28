@@ -564,10 +564,16 @@ records its plan before it changes code. The task then goes to IMPLEMENT when th
 when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
 green checks move it to REVIEW/SHIP. While a task is in CI or REVIEW/SHIP its worker's session is
 stopped, so end the turn after `report_pr`. Ask your questions before it: an answer reaches a stopped
-worker only when its task comes back. When checks fail, changes are requested or the pull
-request conflicts, the task goes back to IMPLEMENT, the session resumes, and one `returned` event
+worker only when its task comes back. `list_queue` gives each task's `auto_fix`: the value `in_force` (`on` or `off`) and the user's
+`override` (`default`, `on` or `off`). No tool sets either. While it is off, failed checks and conflicts
+do not return the task: its `blocks` hold `go_ahead`, the user is asked, and the worker waits. The
+answer of `report_pr` and each `returned` and `resumed` event have the `rule` in force, one sentence;
+the latest one wins. When changes are requested, and when checks fail or the pull
+request conflicts while the value is on or the user picked **Go on**, the task goes back to IMPLEMENT, the session resumes, and one `returned` event
 gives the cause, each pull request with its failing checks and their links or the review, and the
-count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull
+count of failed attempts; fix it, push, and call `report_pr` again. After the user's **Go on** the
+event has `go_ahead: {"by": "user"}`, and a `prs` entry with `cleared: false` was not handed over, so
+leave it. The runtime reads the pull
 request anew for that report: with the same failed checks and nothing new it is refused
 `checks_still_failed`, naming them, and with the same conflict `conflict_not_resolved`. For a conflict
 the event names the base branch of the pull request in `prs[].base`: merge it into your branch, without a
@@ -597,7 +603,7 @@ A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and 
 tasks that could start and the phase each would enter. Only a coordinator refused for capacity
 is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
-`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable` or `waiting_for_room`. When a pull request still has no check
+`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable`, `waiting_for_room` or `go_ahead`. When a pull request still has no check
 after 10 minutes, one `no_checks` event says so.
 
 A task on hold is refused `on_hold` by `start_task`, and by `start_session` for its worker. What a coordinator sends to such
@@ -612,6 +618,8 @@ task that runs first; wait, as after `no_capacity`.
 | `task_on_hold`, `task_resumed` | the coordinator | a user gave that order. A held task is not dead: it is not restarted, replaced or closed |
 | `task_first`, `task_first_removed` | the coordinator | a user marked a task to run first, with the tasks `held` for it, or took the mark away |
 | `still_on_hold` | the coordinator | the first task is over or lost its mark, and these tasks are still on hold for it: ask the user whether they go on |
+| `item_blocked` with `go_ahead` | the coordinator | a task waits for the user's go-ahead: tell the user that the question is under **Needs you**; only the user answers it. Told once while the task waits |
+| `go_ahead_ended` | the coordinator | that wait is over, with its `outcome`: `go_on`, `cleared`, `new_commit`, `setting_on`, `changes_requested` or `ended`. Nothing waits for the user there. **Leave it** does not end the wait and is not told |
 
 A worker with a pod of its own starts in the background: `start_task` answers `starting` at once, and exactly one of these
 messages follows in `read_inbox`. Do not start the task again before it.
@@ -761,7 +769,8 @@ message stays stored and the next `read_inbox` returns it.
 
 You can answer a question from the web client too (the *Needs you* inbox). The first answer, yours
 or the coordinator's, is the one stored; a later answer is refused `already_answered`, naming who
-answered and what. An answer that arrives after the worker reported done goes to the coordinator as
+answered and what. The question for a worker's go-ahead is yours alone, and takes **Go on** or
+**Leave it** only. An answer that arrives after the worker reported done goes to the coordinator as
 a *notice* rather than to the worker.
 
 When a worker's session ends, or its coordinator is removed, its open questions close as *asker
@@ -815,8 +824,8 @@ refused `worker_queue`.
 | `kept_for_first` | the free room is kept for a task that runs first |
 | `held_dependency` | a task in `hold` is one that the first task comes after |
 | `checks_still_failed` | the reported pull request still has the failed checks it came back for; push a fix first |
-| `conflict_not_resolved` | the reported pull request still conflicts with its base, and nothing new was pushed; merge the base branch, resolve the conflict and push first |
-| `user_only` | only the user answers whether a worker goes on after its checks failed too often, on the coordinator's page under **Chat** or **Needs you** |
+| `conflict_not_resolved` | the reported pull request still conflicts with its base, and nothing new was pushed; merge the base branch into yours (no rebase, no force push), resolve the conflict and push first |
+| `user_only` | only the user answers whether a worker goes on after its checks failed too often, or may fix failed checks or a conflict, on the coordinator's page under **Chat** or **Needs you** |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
