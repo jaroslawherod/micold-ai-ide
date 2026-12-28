@@ -10,7 +10,7 @@ use micold_core::coordination::board::{
     kept_pools, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState, Occupancy,
     Phase, Pool, Ready, Slot, WaitCause,
 };
-use micold_core::coordination::message::{pointer_text, MessageStore};
+use micold_core::coordination::message::{pointer_text, MessageKind, MessageStore};
 use micold_core::coordination::queue::{
     capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
 };
@@ -34,6 +34,9 @@ use super::operations::{
 use crate::coordination::board_store::{Capacity, Loaded};
 use crate::coordination::decisions_store::StoredDecision;
 use crate::coordination::queue_store::{SqlQueueStore, StoredTask};
+
+/// The `event` type that tells a coordinator an answer of it did not reach its worker (#2899).
+pub(crate) const ANSWER_UNDELIVERED_EVENT: &str = "answer_undelivered";
 
 /// The queue tools a coordinator has (contracts/mcp-tools.md, *Queue tools*); a worker has none.
 pub const QUEUE_TOOLS: &[&str] = &[
@@ -781,17 +784,106 @@ fn deliver_parked(
                 .as_ref()
                 .is_some_and(|rows| !rows.iter().any(|r| r.coordinator == p.coordinator))
     };
-    let (since, pointers): (Vec<i64>, Vec<Pointer>) = coordination
+    let (due, given_up) = coordination
         .outbox
-        .take_parked(&*coordination.messages, coordination.now())
-        .into_iter()
-        .filter(|(_, p)| !removed(p))
-        .unzip();
+        .take_due(&*coordination.messages, coordination.now());
+    let (since, pointers): (Vec<i64>, Vec<Pointer>) =
+        due.into_iter().filter(|(_, p)| !removed(p)).unzip();
     let left =
         super::coordinator_calls::deliver_pointers(coordination, directory, handle, &pointers);
     for (since, pointer) in since.into_iter().zip(pointers) {
         if left.contains(&pointer) {
             coordination.outbox.park(since, [pointer]);
+        }
+    }
+    tell_undelivered(coordination, directory, handle, &given_up);
+}
+
+/// Tells each coordinator, once per answer, that the runtime gave up typing the pointer of an answer
+/// its worker has not read (#2899). Errors are logged: the answer stays in the worker's inbox, and
+/// `get_session` shows it as `undelivered`.
+fn tell_undelivered(
+    coordination: &crate::coordination::service::CoordinationService,
+    directory: &dyn super::daemons::SendPrompt,
+    handle: &tokio::runtime::Handle,
+    given_up: &[Pointer],
+) {
+    if given_up.is_empty() {
+        return;
+    }
+    let env = coordination.queue_env();
+    let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
+        let mut told = Vec::new();
+        for pointer in given_up {
+            let all = env.messages.list(&pointer.coordinator).map_err(internal)?;
+            let unread = all.iter().filter(|(m, s)| {
+                m.message.kind == MessageKind::Answer
+                    && m.message.to_session == pointer.session
+                    && s.acked_at.is_none()
+            });
+            for (answer, _) in unread {
+                let question = all
+                    .iter()
+                    .find(|(m, _)| Some(&m.id) == answer.message.reply_to.as_ref());
+                let Some((question, _)) = question else {
+                    continue;
+                };
+                let body = json!({
+                    "request_id": question.message.request_id,
+                    "unit": answer.message.unit,
+                    "delivery": "undelivered",
+                    "next": "the worker was not told of your answer; it stays in its inbox. \
+                             Look at it with get_session, and nudge it with send_session_input",
+                });
+                let (_, pointer) = super::messages::store_event_for(
+                    &env.message_env(),
+                    &pointer.coordinator,
+                    None,
+                    answer.message.unit.as_deref(),
+                    &format!("answer_undelivered:{}", answer.id),
+                    ANSWER_UNDELIVERED_EVENT,
+                    &format!("answer not delivered: {}", question.message.subject),
+                    &body.to_string(),
+                )?;
+                told.extend(pointer);
+            }
+        }
+        Ok(told)
+    };
+    match run() {
+        Ok(pointers) => {
+            if !pointers.is_empty() {
+                coordination.messages_changed();
+            }
+            super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
+        }
+        Err(error) => {
+            tracing::warn!(code = %error.code, "an undelivered answer was not told: {}", error.message);
+        }
+    }
+}
+
+/// Types the parked pointers every `every`, until `directory` gives none: beside the capacity watch,
+/// whose tick also waits for worker starts and daemons (#2899).
+pub(crate) async fn retry_parked(
+    coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
+    every: std::time::Duration,
+    directory: impl Fn() -> Option<std::sync::Arc<dyn super::daemons::SendPrompt>>,
+) {
+    let mut ticks = tokio::time::interval(every);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticks.tick().await;
+        let Some(directory) = directory() else {
+            return;
+        };
+        let store = std::sync::Arc::clone(&coordination);
+        let handle = tokio::runtime::Handle::current();
+        let typed = tokio::task::spawn_blocking(move || {
+            deliver_parked(&store, &*directory, &handle);
+        });
+        if let Err(error) = typed.await {
+            tracing::warn!(%error, "retrying the parked pointers panicked");
         }
     }
 }
@@ -1287,6 +1379,8 @@ mod tests {
     //! The user's changes (`cancel_as_user` and its kin) keep the pointers their caller cannot take
     //! (#2814): one is returned, the others wait in the outbox for the next tick.
 
+    use std::sync::Arc;
+
     use futures_util::future::{BoxFuture, FutureExt};
     use micold_core::coordination::coordinator::{CoordinatorChoices, NewCoordinator};
     use micold_core::coordination::queue::TaskState;
@@ -1493,5 +1587,63 @@ mod tests {
             let on = directory.on.lock().unwrap().clone();
             assert_eq!(on, [Some(want.to_owned())], "{choice:?}");
         }
+    }
+
+    #[test]
+    fn a_parked_pointer_is_retried_without_waiting_for_the_capacity_watch() {
+        use crate::coordination::operations::answer_question;
+        use crate::coordination::operations::fixtures::{ask, Board, Typist};
+        let board = Board::new();
+        board.worker("one", "s1");
+        ask(&board, "s1", "r1").unwrap();
+        let env = board.coordination.queue_env();
+        let (_, pointer) = answer_question::by_coordinator(&env, "c1", "cs", "r1", "yes").unwrap();
+        board.coordination.outbox.park(env.now, pointer);
+        let typist = Arc::new(Typist::new("s1"));
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let directory = Arc::clone(&typist);
+            let retry = retry_parked(
+                Arc::clone(&board.coordination),
+                std::time::Duration::from_millis(10),
+                move || Some(Arc::clone(&directory) as Arc<dyn SendPrompt>),
+            );
+            let typed = async {
+                while typist.typed().is_empty() {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            };
+            tokio::select! {
+                () = retry => {}
+                () = typed => {}
+                () = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+            }
+        });
+        assert_eq!(typist.typed().len(), 1, "{:?}", typist.typed());
+    }
+
+    #[test]
+    fn an_answer_that_is_given_up_on_is_told_to_the_coordinator_once() {
+        use crate::coordination::operations::answer_question;
+        use crate::coordination::operations::fixtures::{ask, Board, Typist};
+        let board = Board::new();
+        board.worker("one", "s1");
+        ask(&board, "s1", "r1").unwrap();
+        let env = board.coordination.queue_env();
+        let (_, pointer) = answer_question::by_coordinator(&env, "c1", "cs", "r1", "yes").unwrap();
+        // Parked for as long as a worker's pointer waits.
+        let since = board.coordination.now() - 600;
+        board.coordination.outbox.park(since, pointer);
+        let typist = Typist::new("elsewhere");
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        deliver_parked(&board.coordination, &typist, runtime.handle());
+        deliver_parked(&board.coordination, &typist, runtime.handle());
+        let all = env.messages.list("c1").unwrap();
+        let told: Vec<_> = all
+            .iter()
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some("answer_undelivered"))
+            .collect();
+        assert_eq!(told.len(), 1);
+        assert!(told[0].0.message.body.contains("r1"), "{told:?}");
     }
 }

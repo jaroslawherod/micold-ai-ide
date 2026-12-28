@@ -428,6 +428,7 @@ pub async fn answer(
         let handle = Handle::current();
         return tokio::task::spawn_blocking(move || {
             let env = ToolEnv {
+                outbox: Some(&coordination.outbox),
                 coordinators: &*coordination.coordinators,
                 units: &*coordination.units,
                 directory: &*directory,
@@ -750,6 +751,9 @@ pub const DELIVERY_QUEUED: &str = "queued";
 /// An earlier pointer to the reader is still outstanding, so none was typed for this answer.
 pub const DELIVERY_OUTSTANDING: &str = "outstanding";
 
+/// The reader is parked or on hold: nothing was typed.
+pub const DELIVERY_PARKED: &str = "parked";
+
 /// Adds how the answer reached its reader to the result of `answer_question`.
 pub fn mark_delivery(value: &mut serde_json::Value, tool: &str, delivery: &str) {
     if tool == "answer_question" {
@@ -770,12 +774,15 @@ pub fn deliver_or_park(
     if pointers.is_empty() {
         return DELIVERY_OUTSTANDING;
     }
-    let left = deliver_pointers(coordination, directory, handle, pointers);
-    if left.is_empty() {
-        return DELIVERED;
+    let (left, skipped) = deliver_or_skip(coordination, directory, handle, pointers);
+    if !left.is_empty() {
+        coordination.outbox.park(coordination.now(), left);
+        return DELIVERY_QUEUED;
     }
-    coordination.outbox.park(coordination.now(), left);
-    DELIVERY_QUEUED
+    if skipped {
+        return DELIVERY_PARKED;
+    }
+    DELIVERED
 }
 
 /// Type each pointer into its reader's session (data-model.md, *Pointer rule*): a worker's
@@ -788,9 +795,20 @@ pub(crate) fn deliver_pointers(
     handle: &tokio::runtime::Handle,
     pointers: &[Pointer],
 ) -> Vec<Pointer> {
-    let mut left = Vec::new();
+    deliver_or_skip(coordination, directory, handle, pointers).0
+}
+
+/// [`deliver_pointers`], and whether a pointer was left out on purpose: its reader is parked or on
+/// hold, and reads what is unread when it goes on.
+fn deliver_or_skip(
+    coordination: &CoordinationService,
+    directory: &dyn SendPrompt,
+    handle: &tokio::runtime::Handle,
+    pointers: &[Pointer],
+) -> (Vec<Pointer>, bool) {
+    let (mut left, mut skipped) = (Vec::new(), false);
     if pointers.is_empty() {
-        return left;
+        return (left, skipped);
     }
     let snapshot = handle.block_on(directory.list());
     let live = coordination.coordinator_runtime.live().unwrap_or_default();
@@ -805,6 +823,7 @@ pub(crate) fn deliver_pointers(
     for pointer in pointers {
         // Typing would start a parked session; its resume types what is unread (#2814 FR-032).
         if pointer.session.as_ref().is_some_and(|s| parked.contains(s)) {
+            skipped = true;
             continue;
         }
         // One on hold that was not stopped yet is told by its resume too (#2956).
@@ -814,7 +833,10 @@ pub(crate) fn deliver_pointers(
                 .held_worker(super::holds::Named::Session(session))
             {
                 Ok(None) => {}
-                Ok(Some(_)) => continue,
+                Ok(Some(_)) => {
+                    skipped = true;
+                    continue;
+                }
                 Err(error) => {
                     tracing::warn!(%error, "a pointer waits: its task was not read");
                     left.push(pointer.clone());
@@ -843,7 +865,7 @@ pub(crate) fn deliver_pointers(
             left.push(pointer.clone());
         }
     }
-    left
+    (left, skipped)
 }
 
 /// The daemon whose snapshot rows hold `session`.
@@ -878,6 +900,9 @@ pub struct ToolEnv<'a> {
     /// The board: nobody starts, or puts input into, the worker of a task on hold (#2956). `None` in
     /// tests without one.
     pub queue: Option<&'a crate::coordination::queue_store::SqlQueueStore>,
+    /// What waits to be typed, so `get_session` says that an answer is queued; `None` in tests
+    /// without one.
+    pub outbox: Option<&'a super::outbox::Outbox>,
 }
 
 pub(crate) fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
@@ -938,7 +963,15 @@ pub fn serve_tool(
         "list_sessions" => {
             json!({ "sessions": list_sessions::run(workers, &snapshot(), id)? })
         }
-        "get_session" => get_session::run(workers, &snapshot(), id, target()?)?,
+        "get_session" => {
+            let target = target()?;
+            let mut row = get_session::run(workers, &snapshot(), id, target)?;
+            if let (Some(messages), Some(outbox)) = (env.messages, env.outbox) {
+                let unit = workers.named(id, target)?;
+                row["answers"] = get_session::answers(messages, outbox, env.queue, &unit)?;
+            }
+            row
+        }
         "read_session_output" => {
             let lines = args.get("lines").and_then(Value::as_u64).unwrap_or(50);
             let lines = usize::try_from(lines.clamp(1, 500)).unwrap_or(50);
@@ -1061,6 +1094,28 @@ mod tests {
         assert!(value.get("delivery").is_none());
         mark_delivery(&mut value, "answer_question", told);
         assert_eq!(value["delivery"], DELIVERY_QUEUED);
+    }
+
+    #[test]
+    fn an_answer_to_a_parked_worker_is_not_reported_typed() {
+        use crate::coordination::operations::fixtures::{Board, Typist};
+        let board = Board::new();
+        board.worker("one", "s1");
+        let id = board.unit("s1").record.id;
+        board.coordination.queue.park_unit(&id, 1).unwrap();
+        let pointer = super::Pointer {
+            coordinator: "c1".into(),
+            session: Some("s1".into()),
+            text: "read_inbox".into(),
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let typist = Typist::new("s1");
+        let told = std::thread::scope(|s| {
+            let told = || deliver_or_park(&board.coordination, &typist, rt.handle(), &[pointer]);
+            s.spawn(told).join().unwrap()
+        });
+        assert_eq!(told, DELIVERY_PARKED);
+        assert!(typist.typed().is_empty());
     }
 
     use futures_util::future::{BoxFuture, FutureExt};

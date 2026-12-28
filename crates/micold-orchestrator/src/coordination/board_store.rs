@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
-    absorb, merged_without_approval, observe, settle, wants_session, BlockCause, Board, Change,
-    Checks, Ending, Evidence, Facts, FirstMark, Item, ItemState, Judged, MoveCause, Open, Phase,
-    PrFacts, ReviewClock, Slot, StartState, Want, Worker,
+    absorb, answer_resumes, merged_without_approval, observe, settle, wants_session, BlockCause,
+    Board, Change, Checks, Ending, Evidence, Facts, FirstMark, Item, ItemState, Judged, MoveCause,
+    Open, Phase, PrFacts, ReviewClock, Slot, StartState, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
@@ -161,6 +161,11 @@ impl Loaded {
         self.board
             .item(id)
             .is_some_and(|i| wants_session(i, self.judged(id)))
+    }
+
+    /// Whether an unread answer resumes the parked worker of the item `id` (#2899).
+    pub fn answer_resumes(&self, id: &str) -> bool {
+        self.board.item(id).is_some_and(answer_resumes)
     }
 
     /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again: then its
