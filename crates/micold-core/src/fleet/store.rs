@@ -650,6 +650,7 @@ impl CoordinatorStore for MemoryCoordinatorStore {
             created_at: unix_now(),
             projects: new.projects().to_vec(),
             choices: new.choices().clone(),
+            auto_fix: true,
         };
         rows.push(record.clone());
         Ok(record)

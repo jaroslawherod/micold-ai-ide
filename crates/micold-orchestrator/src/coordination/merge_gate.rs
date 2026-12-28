@@ -148,6 +148,11 @@ pub fn decide(
             refusal("not_in_review", "the item is not in REVIEW/SHIP any more")
         }
         DecideRefusal::OnHold => on_hold(),
+        DecideRefusal::WaitsForGoAhead => refusal(
+            "waits_for_go_ahead",
+            "the task waits for the user's go-ahead about its failed checks or its conflict: answer \
+             that question first",
+        ),
         DecideRefusal::HeadsChanged => refusal(
             "heads_changed",
             "the pull requests changed since they were shown: look at them again",

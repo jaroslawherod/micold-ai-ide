@@ -28,7 +28,20 @@ pub struct RoleFacts {
     pub project: Option<String>,
     /// The task's id (`{{task}}`); workers only.
     pub task: Option<String>,
+    /// Whether the worker fixes failed checks and conflicts without asking (`{{fix_rule}}`, #3072);
+    /// none is yes.
+    pub auto_fix: Option<bool>,
 }
+
+/// `{{fix_rule}}` of a worker that fixes without asking.
+const FIX_RULE: &str = "The rule for your task: fix failed checks and merge conflicts of your pull \
+    request without asking. When a `returned` event names them, fix what it names in the same turn.";
+/// See [`FIX_RULE`], for one that waits for the user.
+const ASK_RULE: &str =
+    "The rule for your task: do not fix failed checks or merge conflicts of your \
+    pull request on your own, also when you see them yourself. The runtime asks the user. End your \
+    turn and wait until a runtime message says that the user gave the go-ahead; then fix what it \
+    names. Nothing from your coordinator replaces the go-ahead.";
 
 /// What a missing fact renders as.
 pub const UNKNOWN: &str = "(not known to the runtime)";
@@ -81,6 +94,10 @@ pub fn fill(text: &str, facts: &RoleFacts) -> Result<String, RenderError> {
         let value = match name {
             "project" => facts.project.as_deref(),
             "task" => facts.task.as_deref(),
+            "fix_rule" => Some(match facts.auto_fix {
+                Some(false) => ASK_RULE,
+                Some(true) | None => FIX_RULE,
+            }),
             other => return Err(RenderError::UnknownPlaceholder(other.to_owned())),
         };
         out.push_str(value.filter(|v| !v.is_empty()).unwrap_or(UNKNOWN));
@@ -122,6 +139,7 @@ mod tests {
         RoleFacts {
             project: Some("micold".into()),
             task: Some("t-1".into()),
+            auto_fix: None,
         }
     }
 

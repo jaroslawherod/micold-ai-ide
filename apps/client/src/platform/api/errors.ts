@@ -183,6 +183,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   held_dependency: "refusal.hold.dependency",
   // A decision about an item in REVIEW/SHIP (#2814 FR-041).
   not_in_review: "refusal.decision.notInReview",
+  waits_for_go_ahead: "refusal.decision.waitsForGoAhead",
   heads_changed: "refusal.decision.headsChanged",
   already_decided: "refusal.decision.alreadyDecided",
   note_required: "refusal.decision.noteRequired",
