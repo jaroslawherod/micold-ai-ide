@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
 phase: plan
-next_step: "plan unit, continued: the plan review (rubrics/plan.md, round 1, opus), then tasks unit. One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
+next_step: "tasks unit. One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones: []
 tasks:
@@ -41,7 +41,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: local-gate
         status: excluded

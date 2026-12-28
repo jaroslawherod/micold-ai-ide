@@ -89,8 +89,8 @@ scoped thread for each repository, so a slow one delays no other:
 1. Load the state. If there is none, or the default branch is another one than the state's, begin anew.
    The default branch is read every 5 minutes and before the first list.
 2. Ask `state.next()` what to request, send it when the budget allows, hand the answer to `state.take()`,
-   until nothing is needed. The order: the newest runs, page by page back to where the last complete
-   list began, or further after a gap; the runs in progress; a run that vanished from both; the look at an
+   until nothing is needed. The order: the newest runs, page by page back to
+   `read_to`, or further after a gap (`listed_at`); the runs in progress; a run that vanished from both; the look at an
    old run; whether an unknown workflow runs on pushes; the jobs of failed runs, then of passed ones, the
    newest first ([research.md](research.md) R2 to R5).
 3. For each coordinator to judge: `state.tell(coordinator)` compares the broken jobs of each *settled*
