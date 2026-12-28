@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: milestones
-next_step: "Reviews A and B of M2, then close"
+next_step: "Review A of M2, round 2 (fix diff, sonnet, prompt /tmp/scratch-daemons/review-A-M2-r2.md), then close"
 prs:
   - pr: 3085
     purpose: "Design, M1, M2 and close, one PR (D23)"
@@ -115,6 +115,9 @@ tasks:
       - gate: plan-drift
         status: run
         result: "none unrecorded (drift-M2.md)"
+      - gate: review fixes
+        status: run
+        result: "each behaviour fix has a test that failed before it; tsc and eslint clean; all of Jest green, 7 cases only with a longer time limit (5 s is short on this machine; the web client job was green on cb51da0d7); Playwright (chromium, a fresh export) of settings*, no-daemon, shortcuts, new-session*, projects, coordinator-workers and desk: 136 green; CI green on cb51da0d7"
       - gate: "kind e2e (L26), duplication, visual baselines"
         status: excluded
         reason: "CI only; no kind in the cloud session"
@@ -358,13 +361,19 @@ reviews:
     round: 1
     scope: M2
     snapshot: "a5a93b8f76e6df6f977fc94e53329a71f6cd127b:73d36961c5e85172a8f3684149fc6064d66d7d2d"
-    head: 73d36961c5e85172a8f3684149fc6064d66d7d2d
-    verdict: pending
+    head: 9af33b11201ece5d05cd69fb9b00d67e30dfcc56
+    verdict: "CHANGES: 1 MAJOR (A1), 1 MINOR (A2); both fixed in this head, round 2 due"
   - review: Review B
     round: 1
     scope: M2
     snapshot: "a5a93b8f76e6df6f977fc94e53329a71f6cd127b:73d36961c5e85172a8f3684149fc6064d66d7d2d"
-    head: 73d36961c5e85172a8f3684149fc6064d66d7d2d
+    head: 9af33b11201ece5d05cd69fb9b00d67e30dfcc56
+    verdict: "CHANGES: 2 MAJOR (B1 a guide's text, B2 the drift record), 2 MINOR (B3, B4); all fixed in this head (B4 other than proposed: create_session reads only the daemon's template, mcp/tools.rs first_prompt_for); its texts go into the diff of review A round 2"
+  - review: Review A
+    round: 2
+    scope: M2
+    snapshot: "448775d184a5c4f53506cca9a7a2db0a14041208:9af33b11201ece5d05cd69fb9b00d67e30dfcc56"
+    head: 9af33b11201ece5d05cd69fb9b00d67e30dfcc56
     verdict: pending
 declined:
   - milestone: M1
@@ -384,8 +393,8 @@ declined:
     finding: "F4: a wrapped caption of EmptyState is left-aligned (MINOR)"
     why: "existing look of the shared component on every screen that uses it"
 handover: |
-  M1 is done and reviewed. M2 is built and pushed; reviews A and B of M2 wait for the orchestrator to dispatch them
-  (prompts in /tmp/scratch-daemons/review-A-M2.md and review-B-M2.md). Then CI and the visual baselines (visual-update).
+  M1 is done and reviewed. M2 is built, and round 1 of its reviews is handled; round 2 of review A waits for the orchestrator to
+  dispatch it. Then the close, CI and the visual baselines (visual-update).
   For the owner to weigh: the daemon made by itself takes the template's coordinator entry, 8Gi on the local stack, so a machine with
   room for one coordinator there runs it only when that daemon is stopped (docs/user-guide/web-client.md says so).
 escalation: None.
