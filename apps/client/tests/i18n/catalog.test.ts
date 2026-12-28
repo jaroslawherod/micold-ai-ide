@@ -86,7 +86,6 @@ describe("message catalogs", () => {
       "settings.card.expand",
       "settings.card.inSection",
       "settings.card.collapse",
-      "settings.daemons.connections",
       "settings.project.sectionHint",
       "settings.project.repository.title",
       "settings.project.repository.save",
@@ -210,6 +209,21 @@ describe("message catalogs", () => {
         (en as Record<string, string>)[id],
       );
     }
+  });
+
+  // #3074 FR-006: daemons are not the user's to look after, so no text sends a user to do it.
+  it("tell no user to add, start, enroll or configure a daemon, nor to go to a section for them", () => {
+    const told = {
+      en: [/Settings\s*[>→›,]\s*\**Daemons/i, /\b(add|start|enrol|enroll|configure|provision|reconnect)\b[^.:;]*\bdaemons?\b/i],
+      pl: [/Ustawienia(ch)?\s*[>→›,]\s*\**D(a)?emony/i, /\b(dodaj|uruchom|zarejestruj|skonfiguruj|połącz)\b[^.:;]*\bda?emon/i],
+    };
+    for (const [locale, catalog] of [["en", en], ["pl", pl]] as const) {
+      const found = Object.entries(catalog).filter(([id, text]) => !id.startsWith("refusal.") && told[locale].some((r) => r.test(text)));
+      expect(found).toEqual([]);
+    }
+    const section = (id: string) => /^(settings\.(daemons|enroll|startup)|provisioned|stepProgress)\./.test(id);
+    expect(Object.keys(en).filter(section)).toEqual([]);
+    expect(Object.keys(pl).filter(section)).toEqual([]);
   });
 
   // #2168: a settings string has one id. Two ids that read the same in both languages are one value

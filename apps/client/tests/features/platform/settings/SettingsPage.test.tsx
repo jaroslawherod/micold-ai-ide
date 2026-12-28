@@ -1,6 +1,5 @@
 // 2174 T064 (US4 scenario 1, FR-013, research R6): the Settings page lists the sections Account,
-// Appearance, Daemons, Integrations and Tokens; everything the settings dialog offered has one home in
-// them, each daemon's settings read once; Appearance holds the language and the theme; Account the
+// Appearance, Integrations and Tokens; each daemon's settings read once; Appearance holds the language and the theme; Account the
 // identity and Sign out. #2277 M2 (FR-008-FR-010, research R8): one page of section cards, Projects
 // among them, an index marking the current one, and a back control.
 import React from "react";
@@ -19,7 +18,6 @@ jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter
 jest.setTimeout(20_000);
 
 const SWITCH_NAMES = {
-  daemons: ["Worktree guard", "Save terminal history"],
   integrations: ["Pull request status", "GitHub issues", "Jira"],
 } as const;
 
@@ -40,7 +38,6 @@ async function onlineDaemons(mock: ReturnType<typeof createMockApi>) {
   return (await mock.api.orchestrator.getSnapshot()).daemons.filter((d) => d.status === "online");
 }
 
-const PROMPT_LABEL = require("../../../../src/i18n/en.json")["settings.template.label"] as string;
 /** One section's card. */
 const body = (id: SettingsSectionId) => within(screen.getByTestId(`settings-body-${id}`));
 
@@ -55,14 +52,16 @@ describe("Settings page", () => {
     expect(sectionOf(undefined)).toBe("account");
     expect(sectionOf("tokens")).toBe("tokens");
     expect(sectionOf("nope")).toBe("account");
+    // The address of the section that is gone (#3074 FR-003).
+    expect(sectionOf("daemons")).toBe("account");
   });
 
   it("indexes the sections in order (Users for an owner), shows each as a titled card and marks the address's", async () => {
     await open("appearance");
     expect(screen.getByTestId("settings-page")).toBeOnTheScreen();
-    expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "projects", "coordinators", "daemons", "integrations", "tokens", "users"]);
+    expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "projects", "coordinators", "integrations", "tokens", "users"]);
     const names = SETTINGS_SECTIONS.map((id) => screen.getByTestId(`settings-section-${id}`).props.accessibilityLabel);
-    expect(names).toEqual(["Account", "Appearance", "Projects", "Coordinators", "Daemons", "Integrations", "Tokens", "Users"]);
+    expect(names).toEqual(["Account", "Appearance", "Projects", "Coordinators", "Integrations", "Tokens", "Users"]);
     for (const [i, id] of SETTINGS_SECTIONS.entries()) expect(body(id).getByRole("header", { name: names[i] })).toBeOnTheScreen();
     expect(screen.getByTestId("settings-section-appearance").props["aria-current"]).toBe("location");
     expect(screen.getByTestId("settings-section-account").props["aria-current"]).toBeUndefined();
@@ -76,11 +75,11 @@ describe("Settings page", () => {
   });
 
   it("marks the section whose card is at the top of the view", () => {
-    const tops = { account: 0, appearance: 300, projects: 700, daemons: 1500 };
+    const tops = { account: 0, appearance: 300, projects: 700, tokens: 1500 };
     expect(currentSection(tops, 0)).toBe("account");
     expect(currentSection(tops, 290)).toBe("appearance");
     expect(currentSection(tops, 1000)).toBe("projects");
-    expect(currentSection(tops, 9999)).toBe("daemons");
+    expect(currentSection(tops, 9999)).toBe("tokens");
   });
 
   it("keeps the marked one of two cards that share a row, and marks the row's first otherwise", () => {
@@ -92,7 +91,7 @@ describe("Settings page", () => {
   });
 
   it("puts two short neighbours in one row of a wide window, and any other section in its own", () => {
-    expect(rowsOf(SETTINGS_SECTIONS, true)).toEqual([["account", "appearance"], ["projects"], ["coordinators"], ["daemons"], ["integrations"], ["tokens"], ["users"]]);
+    expect(rowsOf(SETTINGS_SECTIONS, true)).toEqual([["account", "appearance"], ["projects"], ["coordinators", "integrations"], ["tokens"], ["users"]]);
     expect(rowsOf(SETTINGS_SECTIONS, false)).toEqual(SETTINGS_SECTIONS.map((id) => [id]));
   });
 
@@ -108,8 +107,8 @@ describe("Settings page", () => {
   });
 
   it("gives the cards of one row the same top, and the next row the tallest one's end", () => {
-    const rows = [["account", "appearance"], ["projects"], ["daemons"]] as const;
-    expect(topsOf({ account: 100, appearance: 200, projects: 50, daemons: 10 }, rows, 16, 24)).toEqual({ account: 16, appearance: 16, projects: 240, daemons: 314 });
+    const rows = [["account", "appearance"], ["projects"], ["tokens"]] as const;
+    expect(topsOf({ account: 100, appearance: 200, projects: 50, tokens: 10 }, rows, 16, 24)).toEqual({ account: 16, appearance: 16, projects: 240, tokens: 314 });
     // A row with a card not laid out yet has no top, and neither have the rows after it.
     expect(topsOf({ account: 100, projects: 50 }, rows, 16, 24)).toEqual({});
   });
@@ -123,12 +122,12 @@ describe("Settings page", () => {
   it("gives every daemon switch one home and reads each daemon's settings once", async () => {
     const mock = createMockApi();
     const read = jest.spyOn(mock.api.orchestrator, "getSettings");
-    await open("daemons", mock);
+    await open("integrations", mock);
     const online = await onlineDaemons(mock);
     const seen: Record<string, string[]> = {};
     for (const section of SETTINGS_SECTIONS) {
       // Only the daemon switches (SWITCHES): a section's own fields may hold other switches.
-      const all: string[] = [...SWITCH_NAMES.daemons, ...SWITCH_NAMES.integrations];
+      const all: string[] = [...SWITCH_NAMES.integrations];
       seen[section] = body(section)
         .queryAllByRole("switch")
         .map((s) => s.props.accessibilityLabel as string)
@@ -144,26 +143,22 @@ describe("Settings page", () => {
     expect(read.mock.calls.map(([id]) => id).sort()).toEqual(online.map((d) => d.id).sort());
   });
 
-  it.each([
-    ["en", ["Worktree guard", "Save terminal history"], "Notifications"],
-    ["pl", ["Ochrona worktree", "Zapisuj historię terminala"], "Powiadomienia"],
-  ] as const)("offers each daemon only the switches that have an effect (%s)", async (locale, names, gone) => {
-    localeStore.getState().setLocale(locale);
-    const { mock } = await open("daemons");
-    const online = await onlineDaemons(mock);
-    for (const name of names) expect(body("daemons").getAllByRole("switch", { name })).toHaveLength(online.length);
-    expect(body("daemons").queryAllByLabelText(gone)).toEqual([]);
-  });
-
-  it("puts the connections, provider, prompt template, environment include and startup script under Daemons", async () => {
-    await open("daemons");
-    expect(body("daemons").getByTestId("daemon-row-d1")).toBeOnTheScreen();
-    expect(body("daemons").getAllByText(/unless you choose another/).length).toBeGreaterThan(0);
-    expect(body("daemons").getAllByLabelText(PROMPT_LABEL).length).toBeGreaterThan(0);
-    expect(body("daemons").getAllByText("Environment include").length).toBeGreaterThan(0);
-    expect(body("daemons").getAllByText("Start script").length).toBeGreaterThan(0);
-    expect(body("daemons").queryByText("Branch type from issue label")).toBeNull();
-    expect(body("daemons").queryByTestId("settings-orchestrator-tokens")).toBeNull();
+  // #3074 FR-001, FR-002, FR-026: daemons are the orchestrator's to look after.
+  it.each(["owner", "operator", "viewer"] as const)("has no Daemons section and none of its controls, for an %s", async (role) => {
+    const mock = createMockApi();
+    mock.control.setRole(role);
+    mock.control.pushChange({ kind: "upsert", entity: { type: "provisioned", value: { id: "prov-a", name: "daemon-a", kind: "kubernetes", desired: "stopped", state: "stopped" } } });
+    mock.control.setEnvNotice(daemonId("d1"), ["EDITOR"]);
+    await open(undefined, mock);
+    expect(screen.getByTestId("settings-page")).toBeOnTheScreen();
+    expect(screen.queryByTestId("settings-section-daemons")).toBeNull();
+    expect(screen.queryByTestId("settings-body-daemons")).toBeNull();
+    expect(screen.queryByRole("header", { name: "Daemons" })).toBeNull();
+    for (const name of [/^(Add|Edit|Start|Stop|Replace|Remove) (provisioned )?daemon/i, /daemon-a|workstation|build-box/, /^Reconnect$/, /^Forget$/, /^Revoke/, /^Create token$/, /Claude Code/, /^Dismiss the notice/]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    for (const name of ["Worktree guard", "Save terminal history"]) expect(screen.queryByRole("switch", { name })).toBeNull();
+    for (const text of [/unless you choose another/, "Environment include", "Start script", /^Certificate/, /^Claude Code: /, /no longer inherit/, "Variables for every project of this daemon"]) expect(screen.queryByText(text)).toBeNull();
   });
 
   it("puts the label mapping, the Jira tokens and the PR-off hint under Integrations", async () => {
@@ -174,7 +169,6 @@ describe("Settings page", () => {
     expect(d1.getByText("Branch type from issue label")).toBeOnTheScreen();
     expect(d1.getByText("Jira tokens")).toBeOnTheScreen();
     expect(d1.getByTestId("settings-pr-off")).toBeOnTheScreen();
-    expect(body("integrations").queryByText("Start script")).toBeNull();
   });
 
   it("puts the orchestrator's and each daemon's GitHub tokens under Tokens", async () => {

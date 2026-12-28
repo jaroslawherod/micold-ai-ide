@@ -9,7 +9,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { signIn, openSettingsPage } from "./helpers";
 
-const SECTIONS = ["account", "appearance", "projects", "coordinators", "daemons", "integrations", "tokens"];
+const SECTIONS = ["account", "appearance", "projects", "coordinators", "integrations", "tokens"];
 const APP = "remote:github.com/acme-org/app";
 
 async function open(page: Page) {
@@ -38,7 +38,7 @@ test("Settings fills the window with no sidebar, and its back control returns wh
 
 test("the browser's Back leaves Settings in one step after index picks", async ({ page }) => {
   const before = await open(page);
-  await page.getByTestId("settings-section-daemons").click();
+  await page.getByTestId("settings-section-integrations").click();
   await page.getByTestId("settings-section-tokens").click();
   await expect(page).toHaveURL(/section=tokens/);
   await page.goBack();
@@ -47,7 +47,7 @@ test("the browser's Back leaves Settings in one step after index picks", async (
 
 test("each section and group is a named region with a visible boundary", async ({ page }) => {
   await open(page);
-  const names = { account: "Account", appearance: "Appearance", projects: "Projects", coordinators: "Coordinators", daemons: "Daemons", integrations: "Integrations", tokens: "Tokens" } as const;
+  const names = { account: "Account", appearance: "Appearance", projects: "Projects", coordinators: "Coordinators", integrations: "Integrations", tokens: "Tokens" } as const;
   for (const id of SECTIONS) {
     const card = page.getByTestId(`settings-body-${id}`);
     await expect(card.getByRole("region", { name: names[id as keyof typeof names] }).first()).toBeVisible();
@@ -126,7 +126,7 @@ for (const [width, columns] of [[1920, 3], [1280, 3], [900, 2], [599, 1]] as con
     await openSettingsPage(page);
     await page.getByTestId("settings-section-projects").click();
     await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
-    for (const id of ["projects", "daemons", "tokens"]) {
+    for (const id of ["projects", "tokens"]) {
       const box = (await page.getByTestId(`settings-body-${id}`).boundingBox())!;
       expect(box.x).toBeLessThanOrEqual(21);
       expect(box.x + box.width).toBeGreaterThanOrEqual(width - 21 - 16); // A scroll bar takes its own room.
