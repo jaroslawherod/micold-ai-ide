@@ -172,12 +172,16 @@ pub fn seed(repos: &Path) {
     seed_repo(repos, "octo/repo");
 }
 
-/// The bare repository `<owner>/<repo>` with a `main` branch and one commit, unless it exists.
+/// The bare repository `<owner>/<repo>` with a `main` branch and one commit, unless it has that branch.
 pub fn seed_repo(repos: &Path, name: &str) {
     let (owner, repo) = name.split_once('/').expect("owner/repo");
     let bare = repos.join(format!("{owner}/{repo}.git"));
-    if bare.exists() {
+    if git_read(&bare, &["rev-parse", "--verify", "refs/heads/main"]).is_some() {
         return;
+    }
+    if bare.exists() {
+        // A build cache that is restored in CI keeps the folders and none of the files.
+        std::fs::remove_dir_all(&bare).expect("the broken repository removed");
     }
     let work = repos.join(format!("{owner}/.seed-{repo}"));
     std::fs::create_dir_all(&work).expect("a seed directory");
@@ -1730,6 +1734,24 @@ mod tests {
 
     /// #2816: a repository answers what the token may do there, `gh` is told whose the token is, and
     /// a silent token gets no answer.
+    /// A cache that CI restores keeps the folders of a repository and not its files.
+    #[test]
+    fn a_repository_that_lost_its_files_is_seeded_again_and_a_whole_one_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let bare = dir.path().join("octo/repo.git");
+        for folder in ["objects/pack", "refs/heads"] {
+            std::fs::create_dir_all(bare.join(folder)).unwrap();
+        }
+        let head = || git_read(&bare, &["rev-parse", "--verify", "refs/heads/main"]);
+        seed(dir.path());
+        let first = head().expect("a branch main");
+        git(&bare, &["branch", "kept"]);
+        seed(dir.path());
+        assert_eq!(head(), Some(first.clone()));
+        let kept = git_read(&bare, &["rev-parse", "--verify", "refs/heads/kept"]);
+        assert_eq!(kept, Some(first));
+    }
+
     #[test]
     fn a_repository_answers_the_permissions_of_the_token() {
         let dir = tempfile::tempdir().unwrap();

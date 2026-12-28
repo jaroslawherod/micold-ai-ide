@@ -28,9 +28,7 @@ use micold_core::coordination::board::ItemState;
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
-use micold_daemon::coordination::task_flows::StoredFlows;
 use micold_daemon::platform::state::DaemonState;
-use micold_daemon::sessions::hooks::HookReceiver;
 use micold_daemon::trackers::github_http::API_URL_ENV;
 use micold_e2e::trackers::fake_github;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
@@ -56,8 +54,9 @@ const TURN: &str = "initialize\nawait-stdin\nrun sleep 3000 & echo $! > child-re
 fn github() -> SocketAddr {
     static AT: OnceLock<SocketAddr> = OnceLock::new();
     *AT.get_or_init(|| {
-        // It serves until the process ends, so its repository is kept for the next run.
-        let repos = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hold_and_first");
+        // Each test may be a process of its own, so each process seeds a repository of its own.
+        let repos = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("hold_and_first-{}", std::process::id()));
         fake_github::seed_repo(&repos, "octo/repo");
         let base = fake_github::start(&repos, true).base;
         std::env::set_var(API_URL_ENV, &base);
@@ -117,11 +116,7 @@ impl Rig {
 
         let api = Api::start_with_tokens(fast(), |_, _| {}).await;
         let state = mcp::state_over(vec![(repo, true, vec![])], home.path());
-        // Kept beside the store: a start of a task hands its flow to the daemon.
-        state.set_task_flows(Arc::new(StoredFlows::installed(home.path())));
-        // A worker with a flow starts on its settings file alone.
-        let hooks = HookReceiver::bind(home.path().join("hooks")).await;
-        state.set_hooks(hooks.unwrap().0);
+        support::keeps_flows(&state, home.path());
         let daemon = link(&api, state).await;
         let mut ws = api.client().await;
         let tokens = ws
