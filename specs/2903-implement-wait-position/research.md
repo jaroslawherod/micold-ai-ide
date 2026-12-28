@@ -49,7 +49,8 @@ moment in which it looks like that.
 
 The clarification keeps its messages as they are. **Decision**: `record_plan` sees in the result of its own
 change whether that change moved the task, and notes the task and `seq` in the `Outbox`. The look skips a noted move and forgets the
-note when its event is no longer listed. After a restart the note is gone: at worst one more line for an unread event, which
+note when its event is no longer listed. It copies the notes before it runs the query and forgets only copied ones, so that a note
+made meanwhile stays. After a restart the note is gone: at worst one more line for an unread event, which
 FR-010 allows.
 
 **Alternatives rejected**: leave out a move in the same second as the plan (times are whole seconds, so a place that frees later in
