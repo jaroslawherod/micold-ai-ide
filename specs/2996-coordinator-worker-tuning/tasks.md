@@ -280,3 +280,8 @@ Each delivery merges to `main` through one pull request; each milestone is one u
 - **Verify**: `crates/micold-e2e/tests/workers/additions.rs`; Playwright; end-to-end T097
 - **Depends on**: M12
 - **Tier**: full
+
+## Phase 14: TDD remediation (close)
+
+- [x] T098 [US3] Finding 1 of `tdd/verification.md`: evidence of the same second as a decline does not lift it, in `crates/micold-core/src/coordination/worker_tuning/proposal.rs`
+- [x] T099 [US2] Finding 2: a kill under more memory than is in force starts no worker again, in `crates/micold-core/tests/worker_resize.rs`
