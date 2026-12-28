@@ -13,16 +13,7 @@ started: 2026-12-28
 phase: plan
 next_step: "Run plan review round 1 (/tmp/s/plan-review-prompt.txt, opus); act on it; then the tasks unit."
 prs: []
-milestones:
-  - id: M1
-    deliverable: every session is recorded; a task and a session show total, parts, sources and tool outputs
-    state: queued
-  - id: M2
-    deliverable: coordinators, projects and measurements
-    state: queued
-  - id: M3
-    deliverable: suggestions, before and after
-    state: queued
+milestones: []
 tasks:
   - id: SPEC
     unit: Spec 3141
