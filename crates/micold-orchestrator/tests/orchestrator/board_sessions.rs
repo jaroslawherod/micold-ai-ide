@@ -2538,6 +2538,79 @@ fn the_coordinator_is_told_which_marks_are_left_when_a_worker_runs_again() {
     });
 }
 
+/// US3 scenario 4: a restart that brings no session back, or is refused, leaves the item as it was,
+/// also when it ended a live session of a failed worker.
+#[test]
+fn a_restart_that_fails_or_is_refused_leaves_the_worker_dead() {
+    each(|mut w| {
+        w.saw(5, 0);
+        *w.fake.dead.lock().unwrap() = true;
+        for state in [UnitState::Stopped, UnitState::Failed] {
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            w.die(&task, &unit, state);
+            let is = |w: &World| (w.slot(&task), w.blocks(&task), w.dead_since(&task));
+            let before = is(&w);
+            assert!(before.1.len() == 1 && before.2.is_some(), "{before:?}");
+            let looked = |w: &World| {
+                for _ in 0..3 {
+                    w.look();
+                }
+                advance(&w.env(), &Projects::default()).unwrap();
+                is(w)
+            };
+            assert_eq!(refusal(&w, Named::Unit(&unit)), None);
+            let again = w.fake.restart_session("d1", &session);
+            w.runtime.block_on(again).unwrap();
+            assert_eq!(looked(&w), before, "it did not come up");
+
+            w.hold(&task);
+            let refused = refusal(&w, Named::Unit(&unit)).unwrap();
+            assert_eq!(refused.0, "on_hold");
+            let (slot, blocks, since) = looked(&w);
+            assert_eq!(slot, Slot::OnHold);
+            assert_eq!((blocks, since), (before.1.clone(), before.2));
+
+            let gone = |s: &Session| s.id != session;
+            w.fake.snapshot.lock().unwrap().sessions.retain(gone);
+            let (_, blocks, since) = looked(&w);
+            assert_eq!((blocks, since), (before.1.clone(), before.2), "no session");
+            let at = format!("d1:{}", task_branch(&task));
+            let other = |l: &Location| l.id != at;
+            w.fake.snapshot.lock().unwrap().locations.retain(other);
+            let (_, blocks, since) = looked(&w);
+            assert!(blocks.is_superset(&before.1), "{blocks:?}");
+            assert_eq!(since, before.2, "no workspace");
+            w.units
+                .set_state(&UnitId::new(&unit), UnitState::Done)
+                .unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+        }
+    });
+}
+
+/// The refusal of a restart while the resumed item waits for room changes nothing of it.
+#[test]
+fn a_restart_while_the_item_waits_for_room_is_refused() {
+    each(|mut w| {
+        w.saw(5, 0);
+        w.only_one_implements();
+        let (task, unit) = w.implementing();
+        w.die(&task, &unit, UnitState::Stopped);
+        w.hold(&task);
+        w.implementing();
+        w.resume(&task);
+        let waits = w.slot(&task);
+        assert!(matches!(waits, Slot::AfterHold { .. }), "{waits:?}");
+        let refused = refusal(&w, Named::Unit(&unit)).unwrap();
+        assert_eq!(refused.0, "waits_for_room");
+        w.look();
+        w.look();
+        assert_eq!(w.slot(&task), waits);
+        assert_eq!(w.fake.called(), Vec::<String>::new());
+    });
+}
+
 // An answer to a worker that is parked while its item waits (#2899).
 
 impl World {
