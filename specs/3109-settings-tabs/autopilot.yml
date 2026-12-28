@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-g5953f
 started: 2026-12-28
-phase: spec
-next_step: "Run the spec review (round 1), act on it, then the clarify unit"
+phase: clarify
+next_step: "Run the spec review round 2 (sonnet) on the fix diff, act on it, then the plan unit. Clarify is done (one agent-resolved question)"
 prs: []
 milestones: []
 tasks:
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: spec-checklist
         status: run
@@ -33,6 +33,12 @@ reviews:
     scope: design
     snapshot: "e78df80da56868b93854a87963200c0014c4dd01:33ca75960a4756e31d9f3f111899a104179873ef"
     head: b3a692b3548d48361acbcc9be6ee4643ed9e1888
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR (opus); all fixed in ce6d1f5"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "683848ea8c84495b26c5edd32e61d1b860e313dc:ce6d1f5b89676a1e339a8fde1efc7206b9688169"
+    head: ce6d1f5b89676a1e339a8fde1efc7206b9688169
     verdict: "pending: the orchestrator runs the reviewer"
 declined: []
 handover: None.
