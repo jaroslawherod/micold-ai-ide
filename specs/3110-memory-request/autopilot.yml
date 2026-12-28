@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5r8ud6
 started: 2026-12-28
 phase: spec
-next_step: "Run spec review round 1 (opus, fresh context) on specs/3110-memory-request/spec.md, act on it, record the verdict, then clarify. Round 1 snapshot: 4468b0a4e272612d74caaa08a8aa47943aaaabca:33ca75960a4756e31d9f3f111899a104179873ef"
+next_step: "Run spec review round 2 (sonnet, fresh context) on the fix diff since round 1; its snapshot: b67a3af054cfcf6605d5c9b7334abc42764cc4f0:411eea12de028e5eba37acfccfaaf852ddfb9eae. Clarify ran on the revised spec: no question, no open doubt. After a clean round: plan"
 prs: []
 milestones: []
 tasks:
@@ -81,7 +81,13 @@ decisions:
     answer: "Not by doubling, since the limit bounds it; by evidence or the user's word when it raises the request"
     by: agent-resolved
     evidence: "spec review round 1 F3; crates/micold-core/src/coordination/worker_tuning/proposal.rs within(); spec.md FR-017"
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "4468b0a4e272612d74caaa08a8aa47943aaaabca:33ca75960a4756e31d9f3f111899a104179873ef"
+    head: 411eea12de028e5eba37acfccfaaf852ddfb9eae
+    verdict: "CHANGES: 2 MAJOR 3 MINOR, all fixed"
 declined: []
 handover: None.
 escalation: None.
