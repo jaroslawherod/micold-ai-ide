@@ -6,7 +6,7 @@
 // it again with thinking and the CLI's raw lines (#2061 T266). The transcript scrolls in its own view
 // and the composer sits below it, as wide as the pane (#3030 FR-017), so it stays at the bottom of the session
 // pane (2174 FR-027); the view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { ActivityIndicator, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ConnectionState, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId, type SessionState } from "@micold/protocol";
@@ -26,6 +26,7 @@ import { ToolCard } from "./ToolCard";
 import { streamRefusalMessage } from "../../../platform/api/errors";
 import { Composer } from "./Composer";
 import { useFollowBottom } from "./followBottom";
+import { entryInView, entryMark, holdReadingPlace, keepReadingPlace, readingPlace, type ReadingPlace } from "./readingPlace";
 import { PermissionCard } from "./PermissionCard";
 import { QueueCard } from "./QueueCard";
 import { formatModelId } from "./modelName";
@@ -350,7 +351,44 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   // window is anchored to it, so entries streaming in below do not shift its top (#2249).
   const [pages, setPages] = useState(1);
   const anchor = useRef<number | null>(null);
-  const bottom = useFollowBottom<React.ComponentRef<typeof ScrollView>>(`${state.entries.at(-1)?.seq ?? 0}:${state.prompts.length}`);
+  const latest = state.connection === "opening" ? "" : `${state.entries.at(-1)?.seq ?? 0}:${state.prompts.length}`;
+  const bottom = useFollowBottom<React.ComponentRef<typeof ScrollView>>(latest);
+  // The reader's place from before the screen was mounted anew (#3046), and what to keep on leaving.
+  const place = useRef<ReadingPlace | undefined>(undefined);
+  const leaving = useRef({ pages, showRaw, latest, unreadCount: bottom.unreadCount });
+  leaving.current = { pages, showRaw, latest, unreadCount: bottom.unreadCount };
+  const scrollerNow = () => (bottom.ref.current as unknown as { getScrollableNode?(): HTMLElement } | null)?.getScrollableNode?.();
+  // Layout effects: the old transcript's place is kept just before the new one's runs, after its render.
+  useLayoutEffect(() => {
+    const kept = readingPlace(sessionId);
+    place.current = kept;
+    if (kept) {
+      bottom.holding.current = true;
+      bottom.leave(kept.latest, kept.unreadCount);
+      setPages(kept.pages);
+      setShowRaw(kept.raw);
+    }
+    return () => {
+      // Left before it was put back: the place kept stands.
+      if (bottom.holding.current) return;
+      const scroller = scrollerNow();
+      const at = scroller && !bottom.following.current ? entryInView(scroller) : undefined;
+      const { pages, showRaw, latest, unreadCount } = leaving.current;
+      keepReadingPlace(sessionId, at && { ...at, from: anchor.current, pages, raw: showRaw, latest, unreadCount });
+    };
+  }, [sessionId]);
+  const live = state.connection !== "opening";
+  useEffect(() => {
+    const kept = place.current;
+    const scroller = scrollerNow();
+    if (!live || !kept || !scroller || !bottom.holding.current) return;
+    return holdReadingPlace(scroller, kept, () => !bottom.following.current, (found) => {
+      bottom.holding.current = false;
+      place.current = undefined;
+      // The entry is gone: the newest, as a session just opened.
+      if (!found && !bottom.following.current) bottom.follow();
+    });
+  }, [live, showRaw]);
 
   useEffect(() => {
     let current = initialTranscript();
@@ -375,7 +413,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
     };
     apply(initialTranscript());
     // The raw toggle renumbers the entries: the window is found again from the newest, as wide as it was.
-    anchor.current = null;
+    anchor.current = place.current?.from ?? null;
     open();
     reopen.current = () => {
       apply(reopenTranscript(current));
@@ -394,7 +432,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
       handle = null;
     };
   }, [orchestrator, daemon, project, sessionId, showRaw]);
-  useEffect(() => setPages(1), [daemon, project, sessionId]);
+  useEffect(() => setPages(place.current?.pages ?? 1), [daemon, project, sessionId]);
 
   const answerable = connected && state.connection === "live";
   const mayChange = useMayChange();
@@ -467,7 +505,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
           // A pending question prompt is the one card of its call: no second, read-only one; once resolved the call shows read-only (2487).
           const asked = !nested && id !== null && head !== undefined && parseQuestions(head.text) !== null && promptsOf(id).some((h) => h.prompt.ask.kind === "question" && h.resolution === null);
           return (
-            <React.Fragment key={`${showRaw}:${seq}`}>
+            <View key={`${showRaw}:${seq}`} {...entryMark(seq)}>
               {item.type === "entry" ? <Entry entry={item.entry} /> : asked ? null : <Card card={item.card} closed={closed} />}
               {id && !nested ? promptsOf(id).map(card) : null}
               {id && head && tree.isRun(head) ? (
@@ -475,7 +513,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
                   {() => flow(tree.entriesOf(id), true)}
                 </RunFold>
               ) : null}
-            </React.Fragment>
+            </View>
           );
         })}
       </Group>
