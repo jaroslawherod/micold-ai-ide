@@ -1,0 +1,76 @@
+flow: feature
+issue: 3110
+slug: memory-request
+input: "Issue #3110: Tune a pod's memory request separately from its limit. User: \"allow to tune memory that request memory will be different than limit\""
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:k8s"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-5r8ud6
+started: 2026-12-28
+phase: spec
+next_step: "Run spec review round 1 (opus, fresh context) on specs/3110-memory-request/spec.md, act on it, record the verdict, then clarify. Round 1 snapshot: 4468b0a4e272612d74caaa08a8aa47943aaaabca:33ca75960a4756e31d9f3f111899a104179873ef"
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: Spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec only, no code changed"
+decisions:
+  - id: D1
+    phase: spec
+    question: "What does a project's existing memory value become?"
+    answer: "The memory limit; the request follows it unless one is set"
+    by: agent-resolved
+    evidence: "spec.md#Assumptions; issue #3110 acceptance 2 (no request set: request equals limit)"
+  - id: D2
+    phase: spec
+    question: "Does a request that the template sets below its limit stay when a project changes only the limit?"
+    answer: "Yes; it is cut and marked when the project's limit is lower"
+    by: agent-resolved
+    evidence: "spec.md FR-003, FR-004"
+  - id: D3
+    phase: spec
+    question: "Is a request above the limit refused or cut?"
+    answer: "Refused when a user or a coordinator enters it; cut to the limit and marked when it comes about otherwise (revert, template, cluster)"
+    by: agent-resolved
+    evidence: "issue #3110 acceptance 3 allows both; spec.md FR-004, FR-012, FR-017"
+  - id: D4
+    phase: spec
+    question: "Does the user edit the two values directly in the web app, although #2996 allowed only proposals?"
+    answer: "Yes, owners and operators, for the two memory values only, without a second confirmation"
+    by: agent-resolved
+    evidence: "issue #3110 acceptance 4 (the app lets the user change each); spec.md FR-011"
+  - id: D5
+    phase: spec
+    question: "Is there an allowed range of its own for the request?"
+    answer: "No; workerLimits.memory holds for both values"
+    by: agent-resolved
+    evidence: "spec.md#Assumptions, FR-005"
+  - id: D6
+    phase: spec
+    question: "Does the chart's default template get a request below its limit?"
+    answer: "No; the defaults stay equal, so an upgrade changes nothing by itself"
+    by: agent-resolved
+    evidence: "spec.md#Out of scope, FR-007"
+  - id: D7
+    phase: spec
+    question: "Which evidence does a coordinator need to raise the request?"
+    answer: "An eviction, a kill for want of memory, or a peak above the request in force; none to lower it"
+    by: agent-resolved
+    evidence: "#2996 FR-013; spec.md FR-017, FR-018"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
