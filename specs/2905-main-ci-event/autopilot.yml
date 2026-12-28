@@ -96,6 +96,12 @@ reviews:
     snapshot: "d58edc298471a0e871c5ae801c21f1738c5b549a:98f6bbbf4889590cfbc28ab72cd4165d05424adb"
     head: d9c4059d2f4125de377adf4e4f139c95368c8ab8
     verdict: "CHANGES: 1 MAJOR, 2 MINOR, all fixed after the last round, the fixes not re-reviewed (round limit)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "496caf887caa5666599e5b4b23c40376ae9fbdf5:2a53fb5782e7f28437b873bb89204109b8726a80"
+    head: d538cd75ca9a6b8b911fee5ab2cd37528ec73365
+    verdict: "CHANGES: 7 MAJOR, 1 MINOR, all fixed"
 declined: []
 handover: None.
 escalation: None.
