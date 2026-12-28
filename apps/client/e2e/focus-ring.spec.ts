@@ -80,6 +80,13 @@ const screens: Record<string, (page: Page, wide: boolean) => Promise<unknown>> =
     await page.getByTestId("sidebar-tree").getByRole("button", { name: /^Show changes of feature-2/ }).first().click();
     await expect(page.getByTestId("changes-view")).toBeVisible();
   },
+  "open diff": async (page, wide) => {
+    await signIn(page);
+    if (!wide) await page.getByTestId("nav-toggle").click();
+    await page.getByTestId("sidebar-tree").getByRole("button", { name: /^Show changes of feature-2/ }).first().click();
+    await page.getByTestId("changed-file").first().click();
+    await expect(page.getByTestId("changes-diff")).toBeVisible();
+  },
   "New session dialog": async (page, wide) => {
     await signIn(page);
     if (!wide) return false;
