@@ -145,7 +145,13 @@ reviews:
     round: 1
     scope: design
     snapshot: "c63edaa5930e6e23dbccbe1c42cdf863207ee736:9cf9eade7635787bcf7f2063329fe9a30e5e512b"
-    head: f683ad5f4b2bb3c16a60dddddafb218eaa71ca5b
+    head: 7e9c1f0814df89e177dd0d37c2b06460a0475c00
+    verdict: "CHANGES 8 findings (1 blocker, 6 major, 1 minor), all fixed"
+  - review: plan
+    round: 2
+    scope: design
+    snapshot: "348c3653f60a20669d363a994081d51c8ba70ccf:7e9c1f0814df89e177dd0d37c2b06460a0475c00"
+    head: 7e9c1f0814df89e177dd0d37c2b06460a0475c00
     verdict: pending
 declined: []
 handover: None.
