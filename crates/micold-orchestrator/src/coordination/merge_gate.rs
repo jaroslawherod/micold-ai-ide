@@ -352,7 +352,12 @@ fn monitors(
         return Ok(Vec::new());
     };
     let links = env.prs.links().map_err(internal)?;
-    let mine = |m: &Monitor| links.iter().any(|l| l.monitor == m.id && l.unit == unit);
+    // One that was only found is not of the item yet (#2900 FR-003).
+    let mine = |m: &Monitor| {
+        links
+            .iter()
+            .any(|l| l.monitor == m.id && l.unit == unit && !l.only_monitored)
+    };
     Ok(all.into_iter().filter(mine).collect())
 }
 

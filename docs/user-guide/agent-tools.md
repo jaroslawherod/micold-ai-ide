@@ -713,6 +713,16 @@ No tool confirms, declines or reverts. When a project has a confirmed model or e
 The runtime watches each pull request once, for every party that cares, and tells them when it
 changes; no agent reads GitHub for it.
 
+When a worker ends its turn with its task in IMPLEMENT and no open pull request reported, the runtime
+looks for an open pull request on the task's branch and monitors it, so `get_pr` answers. That is all
+it does: the task keeps its phase and nothing is made ready or merged until `report_pr`. For one that
+is ready for review the worker gets one `unreported_pr` event that tells it to report it, once for
+each pull request; a draft sends it nothing. A worker that does not react is told of to the
+coordinator as `worker_idle`. Left as they are: a pull request from a fork, on another branch or on
+the default branch, one that another coordinator watches, a task that has a reported open pull request (also one that came back from CI: report again), a task
+on hold, paused for a dependency or with an open question,
+and a worker that stands at a prompt, was cut off in its turn or runs a background agent.
+
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. Answers the task's `phase` (or how it ended), its `blocks`, what it is `waiting` for and what to do `next`. |
