@@ -1026,3 +1026,25 @@ fn a_pod_waits_for_the_processor_it_requests_and_a_counted_limit() {
         quota
     );
 }
+
+/// #3143 FR-023: a confirmed processor limit that was below the template's request cuts it. Raising
+/// that limit raises the request again, and a pod that finds no room for it is waited for.
+#[test]
+fn a_raised_processor_limit_that_frees_the_templates_request_is_waited_for() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    let of = |request, limit| Size {
+        cpu_request_milli: request,
+        ..size(8192, limit)
+    };
+    let seen = with(no_room(T0 + 180), |s| {
+        (s.applied, s.wanted) = (Some(of(500, 500)), Some(of(1000, 4000)));
+        s.confirmed = Confirmed {
+            cpu: true,
+            ..Confirmed::default()
+        };
+    });
+    assert_eq!(run(&down, &seen).change, Some(Change::WaitingForRoom));
+}

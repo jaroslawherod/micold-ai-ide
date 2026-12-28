@@ -341,8 +341,11 @@ impl SizesSeen {
         let of_limit = of.memory && wanted.request_mib == wanted.memory_mib;
         let request = (of.request || of_limit) && wanted.request_mib > applied.request_mib;
         let limit = of.memory && self.counted.memory && wanted.memory_mib > applied.memory_mib;
-        // As for memory: the processor request is never the project's own, it follows its limit.
-        let of_cpu_limit = of.cpu && wanted.cpu_request_milli == wanted.cpu_milli;
+        // The processor request is never the project's own: it follows the confirmed limit, or
+        // was cut to it before (#3143).
+        let of_cpu_limit = of.cpu
+            && (wanted.cpu_request_milli == wanted.cpu_milli
+                || applied.cpu_request_milli == applied.cpu_milli);
         let cpu = of_cpu_limit && wanted.cpu_request_milli > applied.cpu_request_milli;
         let cpu_limit = of.cpu && self.counted.cpu && wanted.cpu_milli > applied.cpu_milli;
         (request || limit || cpu || cpu_limit).then_some(wanted)
