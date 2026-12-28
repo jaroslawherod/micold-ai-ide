@@ -38,7 +38,7 @@ for (const state of ["waiting", "failed", "none"] as const) {
     const dialog = page.getByTestId("add-project-dialog");
     await expect(dialog.getByTestId(`no-daemon-${state}`)).toContainText(TEXT[state]);
     await expect(dialog.getByRole("textbox")).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
 

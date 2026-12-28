@@ -37,7 +37,7 @@ describe("without an online daemon (#3074)", () => {
     const { link } = await show(<AddProjectDialog onDismiss={nothing} onAdded={nothing} />);
     expect(screen.getByTestId("no-daemon-waiting")).toBeTruthy();
     expect(screen.queryByTestId("add-project-url")).toBeNull();
-    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
     await link();
     expect(screen.queryByTestId("no-daemon-waiting")).toBeNull();

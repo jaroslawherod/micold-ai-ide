@@ -54,7 +54,7 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
       actions={
         <>
           <AppButton testID="add-project-cancel" label={t("common.cancel")} onPress={dismiss} disabled={busy} />
-          <AppButton label={t("project.add.confirm")} emphasis="primary" onPress={add} disabled={busy || !daemon || value === ""} />
+          {noDaemon ? null : <AppButton label={t("project.add.confirm")} emphasis="primary" onPress={add} disabled={busy || !daemon || value === ""} />}
         </>
       }
     >
