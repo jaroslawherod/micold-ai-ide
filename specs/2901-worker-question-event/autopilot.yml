@@ -1,0 +1,64 @@
+flow: feature
+issue: 2901
+slug: worker-question-event
+input: "/speckit-autopilot 2901: A worker turn that ends with a question is surfaced to the coordinator at once"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-b25c31ed
+started: 2026-12-28
+phase: spec
+next_step: "clarify: one open marker in spec.md (Edge Cases). The whole feature ships as one pull request from this branch, opened only after implementation; no design PR; never merge it or ask the user"
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 2901
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Design PR and implementation PR, or one?"
+    answer: "One pull request for the whole feature from this branch, opened only after implementation. This run never merges it and asks the user nothing."
+    by: supervisor
+    evidence: "the run constraints in the Spec unit's prompt"
+  - id: D2
+    phase: spec
+    question: "What happens to worker_idle at a turn end that raises worker_question?"
+    answer: "It is replaced: one event per turn end, without the 30 s settle, in any phase."
+    by: supervisor
+    evidence: "the plan recorded on issue #2901"
+  - id: D3
+    phase: spec
+    question: "Is an unreported pull request (#2900) looked up at a turn end with a question event?"
+    answer: "No, neither looked up nor reminded of, as while a question is open. The next turn end without a question does it."
+    by: agent-resolved
+    evidence: "specs/2900-attach-unreported-pr/spec.md FR-007; the recorded plan: no lookup hold"
+  - id: D4
+    phase: spec
+    question: "Does a running background agent hold the question event back, as it does worker_idle?"
+    answer: "No: the turn ended with a question, and the acceptance knows no such exception."
+    by: agent-resolved
+    evidence: "issue #2901, Acceptance 1; unit_supervision.rs#Spell::of"
+  - id: D5
+    phase: spec
+    question: "Does the coordinator's list of events name the new event, although role prompts are out of scope?"
+    answer: "Yes, one entry for the event. #2894 is closed, and what workers are told about asking stays."
+    by: agent-resolved
+    evidence: "crates/micold-core/prompts/coordinator.md, Your inbox"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
