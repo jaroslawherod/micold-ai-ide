@@ -632,3 +632,10 @@ These tests were written with or after their code, so what follows proves that e
 - red, 6: `shows the whole of a long value that a short one or none takes the place of` and `shows the text of now too when there is no difference to show` (no fold by that name), `makes a character that shows nothing or turns the text visible, …` (U+202E in the text as it is), `tells an empty value from none, …` (an empty line), the two of `workerTuning` (`env:MODE is  now, no longer a` stays as it came)
 - red of the server: `a_replaced_removal_is_told_from_the_value_default` (`replaces_removal`: `left: Null`, `right: true`)
 - green: client 3255, protocol 498, orchestrator `worker_tuning` 90
+
+### Cycle 80: the first run of `workers::additions::a1` on kind (PR 3103)
+
+- red: `the skill project-additions:run-tests on prov-… did not happen within 60s`. The test asked `open_transcript` with the project's identity; the client API's id of a project is `<daemon>:<identity>`, so each reply was `not_found`, which the wait dropped. The product is right
+- seen here with a real orchestrator and a worker's daemon (a probe in `worker_tuning_e2e.rs`, not kept): the identity gives `not_found`, `<daemon>:<identity>` the list of commands. The pinned CLI, signed out, names `own`, `lint` and `project-additions:run-tests` and leaves each mark of the test
+- the test asks with the right id, and when it gives up it now shows the last reply and the log of the worker's daemon. No kind here: the next run of the pull request is its proof
+- the shard `workers` took 27 min with A1 cut short: the job's limit goes from 35 to 40 min

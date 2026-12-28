@@ -2,11 +2,12 @@
 //! specs/2996-coordinator-worker-tuning/quickstart.md), on kind with the pinned CLI, as far as a session shows them without a turn
 //! of a model (research R12): the CLI here is signed out.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
-use micold_e2e::fleet::daemons::terminate;
+use micold_e2e::fleet::daemons::{logs, terminate};
 use micold_e2e::platform::env::cluster_or_skip;
 use micold_e2e::platform::mcp_tools::{binding_files_in, on_daemon};
 use serde_json::{json, Value};
@@ -79,17 +80,32 @@ fn commands(crew: &Crew<'_>, daemon: &str, name: &str) -> BTreeSet<String> {
     // The file is named after the session.
     let binding = binding_files_in(cluster, daemon).remove(0);
     let session = Path::new(&binding).file_stem().and_then(|s| s.to_str());
-    let open = json!({"type": "open_transcript", "daemon": daemon, "project": IDENTITY,
+    // The client API's id of a project begins with its daemon.
+    let project = format!("{daemon}:{IDENTITY}");
+    let open = json!({"type": "open_transcript", "daemon": daemon, "project": project,
         "session": session});
-    crew.api
-        .until(&format!("the skill {name} on {daemon}"), LOADED, || {
-            let opened = crew.api.try_connect()?.ask(open.clone()).ok()?;
-            let all = opened["commands"].as_array()?.iter();
-            let names: BTreeSet<String> = all
-                .filter_map(|one| one["name"].as_str().map(str::to_owned))
-                .collect();
-            names.contains(name).then_some(names)
-        })
+    let last = RefCell::new("no connection".to_owned());
+    let saw = || {
+        let log = logs(cluster, daemon, false).unwrap_or_else(|e| format!("unavailable: {e}"));
+        let from = log.lines().count().saturating_sub(40);
+        let log: Vec<&str> = log.lines().skip(from).collect();
+        format!(
+            "the last reply to {open}: {}\n--- {daemon} log (tail) ---\n{}",
+            last.borrow(),
+            log.join("\n")
+        )
+    };
+    let what = format!("the skill {name} on {daemon}");
+    crew.api.until_explained(&what, LOADED, saw, || {
+        let reply = crew.api.try_connect()?.ask(open.clone());
+        *last.borrow_mut() = format!("{reply:?}");
+        let opened = reply.ok()?;
+        let all = opened["commands"].as_array()?.iter();
+        let names: BTreeSet<String> = all
+            .filter_map(|one| one["name"].as_str().map(str::to_owned))
+            .collect();
+        names.contains(name).then_some(names)
+    })
 }
 
 /// What the script left on `daemon`, a line for each run.
