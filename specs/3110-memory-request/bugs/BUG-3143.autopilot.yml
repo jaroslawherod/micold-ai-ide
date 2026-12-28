@@ -13,13 +13,16 @@ worktree_branch: claude/project-thread-539ck2
 started: 2026-12-28
 phase: done
 next_step: handoff
-prs: [3142]
+prs:
+  - pr: 3142
+    purpose: "Bugfix BUG-3143 with #3139"
+    state: ci
 milestones:
   - id: M2
     tasks: T033-T039
     tier: full
     deliverable: "a template's CPU limit may be above its request, and pods get both as written"
-    state: pr
+    state: ci
 tasks:
   - id: B
     unit: Bugfix unit
