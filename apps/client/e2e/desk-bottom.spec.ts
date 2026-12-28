@@ -685,6 +685,8 @@ for (const size of [WIDE, { width: 1280, height: 800 }, PHONE, { width: 320, hei
 // A machine's font, a language or a model's name makes the row's words wider: no width of them lets a turn add a line.
 for (const size of [WIDE, { width: 1280, height: 800 }, { width: 1024, height: 768 }, PHONE])
   test(`#3001: with words of any width a turn moves nothing of the box, and Stop covers no choice, at ${size.width}x${size.height}`, async ({ page }) => {
+    // #3102: a sweep of 39 widths, about half a minute in WebKit on a CI runner.
+    test.slow();
     await page.setViewportSize(size);
     await desk(page);
     const boxed = page.getByTestId("composer-box");
