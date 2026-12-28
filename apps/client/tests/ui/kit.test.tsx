@@ -425,6 +425,21 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(screen.queryByRole("progressbar")).toBeNull();
     });
 
+    it("offers to ask again only where it is given how, and not while it is asked", async () => {
+      const onRetry = jest.fn();
+      const note = (loading: boolean, retry?: () => void) => (
+        <IntlProvider>
+          <ReadNote read={{ value: [], failure: "error.timeout", loading }} name="Users" testID="r" onRetry={retry} />
+        </IntlProvider>
+      );
+      await show(<>{note(false)}{note(false, onRetry)}{note(true, onRetry)}</>, scheme);
+      const [idle, asking, ...more] = screen.getAllByRole("button", { name: "Retry loading Users" });
+      expect(more).toEqual([]);
+      expect(asking).toBeDisabled();
+      await act(async () => fireEvent.press(idle!));
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+
     it("shows nothing once there is a value", async () => {
       await show(<>{read(null, null, false)}{read([], null, true)}</>, scheme);
       expect(screen.queryByTestId(/^r-/)).toBeNull();

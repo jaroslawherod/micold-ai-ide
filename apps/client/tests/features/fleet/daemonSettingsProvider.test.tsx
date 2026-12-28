@@ -75,7 +75,7 @@ describe("the daemon settings are Integrations' own", () => {
     const { show } = await openPanels("integrations", mock);
     const asked = read.mock.calls.length;
     expect(screen.queryByRole("switch", { name: "Jira" })).toBeNull();
-    expect(screen.getAllByText(/^Settings unavailable/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^Integrations unavailable/).length).toBeGreaterThan(0);
     read.mockRestore();
     const again = jest.spyOn(mock.api.orchestrator, "getSettings");
     await show("account");
@@ -83,7 +83,7 @@ describe("the daemon settings are Integrations' own", () => {
     await show("integrations");
     expect(again).toHaveBeenCalledTimes(asked);
     expect(screen.getAllByRole("switch", { name: "Jira" })).toHaveLength(asked);
-    expect(screen.queryByText(/^Settings unavailable/)).toBeNull();
+    expect(screen.queryByText(/^Integrations unavailable/)).toBeNull();
   });
 });
 
@@ -95,10 +95,10 @@ it("shows an indicator per daemon while its settings are read, then the reason o
   const [held, ...others] = online.map((d) => `settings-daemon-${d.id}`);
   const read = holdFirst(mock, "getSettings");
   const { show } = await openPanels("integrations", mock);
-  expectLoading(held!, "Settings");
+  expectLoading(held!, "Integrations");
   for (const other of others) expect(screen.queryByTestId(`${other}-loading`)).toBeNull();
   await read.fail();
-  expectFailed(held!, "Settings");
+  expectFailed(held!, "Integrations");
   await show("account");
   await show("integrations");
   expect(screen.queryByTestId(/^settings-daemon-.*-(loading|failed)$/)).toBeNull();

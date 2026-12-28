@@ -26,7 +26,7 @@ milestones:
     deliverable: "A section's data is requested only when its tab is first opened, and timers run only while it is shown"
     state: running
   - id: M3
-    tasks: T025-T040
+    tasks: T025-T041
     tier: full
     deliverable: "Every part of a section that waits shows a loading indicator, then its data or the reason it could not be read"
     state: running

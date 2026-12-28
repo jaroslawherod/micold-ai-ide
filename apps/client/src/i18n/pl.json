@@ -449,6 +449,7 @@
   "settings.loadFailed": "Ustawienia niedostępne: {reason}",
   "settings.loading": "Wczytywanie: {name}…",
   "settings.partFailed": "Nie udało się wczytać: {name}. {reason}",
+  "settings.retryPart": "Ponów wczytywanie: {name}",
   "copy.action": "Kopiuj",
   "copy.copied": "Skopiowano.",
   "copy.failed": "Przeglądarka nie pozwoliła skopiować. Zaznacz tekst i skopiuj go samodzielnie.",

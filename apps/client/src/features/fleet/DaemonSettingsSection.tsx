@@ -145,7 +145,7 @@ export function IntegrationsSettings({ daemon, projects }: { daemon: Daemon; pro
   const { settings, loadFailure, onSaved } = useDaemonSettings(daemon.id);
   return (
     <DaemonCard testID={`settings-integrations-${daemon.id}`} section="settings.section.integrations" daemon={daemon}>
-      <ReadNote read={{ value: settings, failure: loadFailure ?? null, loading: false }} name={t("settings.title")} testID={`settings-daemon-${daemon.id}`} />
+      <ReadNote read={{ value: settings, failure: loadFailure ?? null, loading: false }} name={t("settings.section.integrations")} testID={`settings-daemon-${daemon.id}`} />
       <SettingsColumns>
         {settings ? (
           <SettingsBlock key="switches">

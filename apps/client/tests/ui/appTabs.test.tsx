@@ -2,7 +2,7 @@
 // panel that belongs to its tab and is gone from view, focus and speech while hidden, and the keyboard:
 // one tab stop, arrows that move the focus only, Enter and Space that open.
 import React from "react";
-import { StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet, Text } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { AppTabPanel, AppTabs } from "../../src/ui";
 import { isRtl } from "../../src/platform/direction";
@@ -150,6 +150,21 @@ describe("AppTabPanel", () => {
     expect(screen.queryByTestId("panel")).toBeNull();
     expect(StyleSheet.flatten(screen.getByTestId("panel", hidden).props.style).display).toBe("none");
     expect(screen.getByTestId("shown", hidden)).toHaveTextContent("false");
+  });
+
+  it("comes back where it was left, also when a scroll of before is told late, after it was hidden", async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo(to: object): void }, "scrollTo");
+    const { view, rerender } = renderWithApi(panel());
+    await view;
+    // react-native-web tells the end of a scroll 100 ms later, to the handler of that time, with the place of now.
+    const { onScroll } = screen.getByTestId("panel").props;
+    const scrolled = (y: number) => act(async () => onScroll({ nativeEvent: { contentOffset: { y } } }));
+    await scrolled(420);
+    await act(async () => rerender(panel({ shown: false })));
+    await scrolled(0);
+    scrollTo.mockClear();
+    await act(async () => rerender(panel()));
+    expect(scrollTo.mock.calls).toEqual([[{ y: 420, animated: false }]]);
   });
 
   it("content outside a panel counts as shown", async () => {

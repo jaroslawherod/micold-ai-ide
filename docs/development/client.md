@@ -115,7 +115,9 @@ panel is first shown, keeps its value while it is read again (`reload()`), takes
 again on a return only after a failure. What two sections share is a `useLazyRead` above the panels, which each of them
 asks for with `useEnsured` (the token list). Every part that waits says so: put a `ReadNote` with the read and the part's
 title where its data will be (the indicator, then the reason when it failed), an `AppLoading` where there is no `useRead`
-behind it, and a `SnapshotNote` (`platform/sidebar/`) for what comes with the first snapshot.
+behind it, and a `SnapshotNote` (`platform/sidebar/`) for what comes with the first snapshot. Give the `ReadNote`
+`onRetry` only outside the tabs, as on a viewer's page: under a tab, opening it again asks again. A `SnapshotNote` has
+a retry always.
 `control.requestLog()` of the mock names the requests sent, so a test sees that a section asks for nothing early;
 `control.holdRequests(names)` holds their answers back until `releaseRequests()`. A test of a section renders it with
 `openSections` (`tests/support/settings.tsx`), a test of what hiding and showing it does with `openPanels`, and

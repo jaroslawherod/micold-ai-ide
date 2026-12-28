@@ -64,10 +64,12 @@ page.on("websocket", (socket) =>
 
 /** Settings opens at Account with no request for a section, and Tokens asks for its own when it is opened (#3109 FR-006). */
 async function lazySettings() {
+  // From before the click, so a read that goes out as the page opens counts; each look waits a while for one to show.
+  sent = [];
   await id("settings-open").click();
   await see(id("settings-body-account"));
-  // What the page before it asked for is over; then a while in which a section's read would show.
-  sent = [];
+  await page.waitForTimeout(3_000);
+  expect(sent).toEqual([]);
   await id("settings-section-appearance").click();
   await see(id("settings-body-appearance"));
   await page.waitForTimeout(3_000);

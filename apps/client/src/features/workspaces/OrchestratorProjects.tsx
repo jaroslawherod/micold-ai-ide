@@ -173,7 +173,7 @@ export function ViewerProjectRepositories() {
   const beginSave = useCallback(() => () => undefined, []);
   return (
     <View testID="settings-viewer-projects" style={{ gap: spacing.md }}>
-      <ReadNote read={read} name={t("settings.orchestratorProjects.title")} testID="settings-viewer-projects" />
+      <ReadNote read={read} name={t("settings.orchestratorProjects.title")} testID="settings-viewer-projects" onRetry={reload} />
       {projects?.length === 0 ? <AppText>{t("settings.orchestratorProjects.empty")}</AppText> : null}
       {projects?.map((p) => (
         <React.Fragment key={p.identity}>

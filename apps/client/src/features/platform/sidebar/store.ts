@@ -26,37 +26,51 @@ export interface SnapshotState {
   failed: boolean;
   /** Why it could not; null while `failed` is false. */
   failure: MessageId | null;
+  /** The first snapshot is asked for. */
+  loading: boolean;
   /** Client time of the last snapshot or change applied: the age of the "last known" data. */
   updatedAt: number | null;
   /** Load the snapshot and follow the feed; returns the stop function. */
   start(): () => void;
+  /** Asks for the first snapshot again after a failure; nothing once there is one, or while it is asked for. */
+  reload(): void;
 }
 
 export function createSnapshotStore(api: Api, now: () => number = Date.now): StoreApi<SnapshotState> {
   const { orchestrator } = api;
+  /** `start`'s load, while started. */
+  let ask: (() => void) | undefined;
   return createStore<SnapshotState>()((set, get) => ({
     snapshot: null,
     connection: orchestrator.connection.get(),
     failed: false,
     failure: null,
+    loading: false,
     updatedAt: null,
+    reload() {
+      if (!get().snapshot && !get().loading) ask?.();
+    },
     start() {
       let stopped = false;
       let unsubscribeFeed = () => {};
       // Load the first snapshot and follow the feed from it; again when the connection comes up
       // while there is still nothing to show (the orchestrator was down at open, US1 scenario 4).
+      let round = 0;
       const load = () => {
+        const mine = ++round;
+        set({ loading: true });
         orchestrator.getSnapshot().then(
           (first) => {
             if (stopped || get().snapshot) return;
-            set({ snapshot: first, failed: false, failure: null, updatedAt: now() });
+            set({ snapshot: first, failed: false, failure: null, loading: false, updatedAt: now() });
             unsubscribeFeed = orchestrator.subscribe(first.seq, (batch) => {
               const current = get().snapshot;
               if (current) set({ snapshot: applyChanges(current, batch), updatedAt: now() });
             });
           },
           (err: unknown) => {
-            if (!stopped) set({ failed: true, failure: errorKeyOf(err) });
+            // An older ask, or one that a snapshot overtook, says nothing.
+            if (!stopped && mine === round && !get().snapshot) set({ failed: true, failure: errorKeyOf(err), loading: false });
           },
         );
       };
@@ -66,11 +80,13 @@ export function createSnapshotStore(api: Api, now: () => number = Date.now): Sto
       });
       // A snapshot the orchestrator sent in place of a resume it could not serve replaces ours.
       const unsubscribeSnapshot = orchestrator.onSnapshot((next) => {
-        if (!stopped) set({ snapshot: next, failed: false, failure: null, updatedAt: now() });
+        if (!stopped) set({ snapshot: next, failed: false, failure: null, loading: false, updatedAt: now() });
       });
+      ask = load;
       load();
       return () => {
         stopped = true;
+        if (ask === load) ask = undefined;
         unsubscribeFeed();
         unsubscribeSnapshot();
         unsubscribeConnection();

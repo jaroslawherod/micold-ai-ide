@@ -449,6 +449,7 @@
   "settings.loadFailed": "Settings unavailable: {reason}",
   "settings.loading": "Loading {name}…",
   "settings.partFailed": "{name} unavailable: {reason}",
+  "settings.retryPart": "Retry loading {name}",
   "copy.action": "Copy",
   "copy.copied": "Copied.",
   "copy.failed": "The browser did not allow copying. Select the text and copy it yourself.",

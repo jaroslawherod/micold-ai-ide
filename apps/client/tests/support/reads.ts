@@ -1,5 +1,5 @@
 // A read of a Settings section held back, failed and asked again, as its place shows it (#3109, FR-007, FR-008).
-import { act, screen } from "@testing-library/react-native";
+import { act, screen, within } from "@testing-library/react-native";
 import { ApiError, type OrchestratorApi } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import type { SettingsSectionId } from "../../src/features/platform/settings/SettingsPage";
@@ -46,6 +46,8 @@ export async function checkRead({ section, method, note, name, ready, mock = cre
   expectLoading(note, name);
   await read.fail();
   expectFailed(note, name);
+  // Opening the tab again asks again, so it offers nothing else (FR-007).
+  expect(within(screen.getByTestId(`${note}-failed`)).queryByRole("button")).toBeNull();
   expect(ready()).toBeNull();
   await reopen();
   expect(read.calls()).toBe(asked + 1);

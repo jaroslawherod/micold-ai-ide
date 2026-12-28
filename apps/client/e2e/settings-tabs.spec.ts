@@ -85,6 +85,30 @@ test("a tab opens at its top the first time and where it was left after, with th
   await expect(page.getByTestId("settings-back")).toBeInViewport();
 });
 
+test("a tab left right after a scroll opens again where it was left", async ({ page }) => {
+  await signIn(page);
+  await openSettings(page, "projects");
+  await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
+  const top = () => panel(page, "projects").evaluate((el) => el.scrollTop);
+  // It scrolls until it is hidden: the end of the scroll is told 100 ms later, and finds the hidden panel at 0.
+  await panel(page, "projects").evaluate(async (el) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    el.scrollTop = 420;
+    await frame();
+    document.querySelector<HTMLElement>('[data-testid="settings-section-tokens"]')!.click();
+    for (let y = 421; getComputedStyle(el).display !== "none"; y = 841 - y) {
+      el.scrollTop = y;
+      await frame();
+    }
+  });
+  await showsOnly(page, "tokens");
+  await page.waitForTimeout(150);
+  await tab(page, "projects").click();
+  await showsOnly(page, "projects");
+  // 420 or 421: the last place noted before it was hidden.
+  await expect.poll(async () => Math.abs((await top()) - 420.5)).toBe(0.5);
+});
+
 type MockHooks = Pick<MockControl, "requestLog" | "holdRequests" | "releaseRequests">;
 /** The requests the page sent since the last look (mock builds only). */
 const requests = (page: Page) => page.evaluate(() => (globalThis as unknown as { __micoldMock: MockHooks }).__micoldMock.requestLog());

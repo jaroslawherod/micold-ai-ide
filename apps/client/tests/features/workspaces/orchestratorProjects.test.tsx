@@ -349,6 +349,23 @@ describe("the wait for the project list", () => {
       expect(screen.getByTestId(`project-group-repositories-${APP}`)).toBeTruthy();
     });
 
+    it("asks again on Retry for the projects and for a project's warnings: the page has no tab to open again", async () => {
+      const mock = createMockApi();
+      const list = jest.spyOn(mock.api.orchestrator, "listProjectRegistry").mockRejectedValue(new ApiError("timeout"));
+      const warnings = holdFirst(mock, "listProjectWarnings");
+      const retry = (name: string) => press(screen.getByRole("button", { name: `Retry loading ${name}` }));
+      await openViewer(mock);
+      expectFailed(NOTE, "Projects");
+      list.mockRestore();
+      await retry("Projects");
+      expect(screen.queryByTestId(`${NOTE}-failed`)).toBeNull();
+      await warnings.fail();
+      expect(screen.getAllByText(/Warnings unavailable: /)).toHaveLength(1);
+      await retry("Warnings");
+      expect(screen.queryByText(/Warnings unavailable: /)).toBeNull();
+      expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+    });
+
     it("says why they could not be read, and that there are none", async () => {
       const mock = createMockApi();
       const load = jest.spyOn(mock.api.orchestrator, "listProjectRegistry").mockRejectedValue(new ApiError("timeout"));

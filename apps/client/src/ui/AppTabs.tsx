@@ -187,7 +187,10 @@ export function AppTabPanel<Id extends string>({ id, idPrefix, shown, label, chi
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   // Browsers do not agree on keeping the offset of a hidden element, so the panel keeps it.
   const offset = useRef(0);
+  // The end of a scroll is told up to 100 ms late, to the handler of then: a panel hidden since is at 0.
+  const visible = useRef(shown);
   useLayoutEffect(() => {
+    visible.current = shown;
     if (shown && offset.current > 0) scroll.current?.scrollTo({ y: offset.current, animated: false });
   }, [shown]);
   return (
@@ -203,7 +206,7 @@ export function AppTabPanel<Id extends string>({ id, idPrefix, shown, label, chi
       onFocus={(e) => (e.target === e.currentTarget && byKeyboard(e) ? ring.onFocus() : undefined)}
       onBlur={ring.onBlur}
       onScroll={(e) => {
-        if (shown) offset.current = e.nativeEvent.contentOffset.y;
+        if (visible.current) offset.current = e.nativeEvent.contentOffset.y;
       }}
       scrollEventThrottle={SCROLL_NOTE_MS}
       style={[{ flex: 1, display: shown ? "flex" : "none" }, ring.style, ring.style ? { outlineOffset: -TAB_LINE } : null]}

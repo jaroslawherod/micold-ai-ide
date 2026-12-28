@@ -76,7 +76,8 @@ export function ProjectRepositories({ project, beginSave }: { project: RegistryP
       ) : null}
       <AppText role="bodyStrong">{t("settings.project.repositories.warnings")}</AppText>
       <View testID={`project-warnings-${id}`}>
-        <ReadNote read={read} name={t("settings.project.repositories.warnings")} testID={`project-warnings-${id}`} />
+        {/* A viewer's page has no tab whose opening asks again (#3109 FR-007). */}
+        <ReadNote read={read} name={t("settings.project.repositories.warnings")} testID={`project-warnings-${id}`} onRetry={mayChange ? undefined : read.reload} />
         {warnings?.length === 0 ? <AppText role="caption" tone="muted">{t("settings.project.repositories.noWarnings")}</AppText> : null}
         {warnings?.map((w) => (
           <AppText role="caption" tone="muted" key={`${w.kind}\u0000${w.args.join("\u0000")}`}>

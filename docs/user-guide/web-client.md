@@ -1055,8 +1055,9 @@ narrow.
 
 A section is loaded when you open its tab for the first time, not when you open Settings. Each part that waits
 shows a small mark with what is loading (*Loading Users…*); you can open another tab meanwhile. A part that could
-not be read says why in the same place (*Users unavailable: …*): open another tab and come back to ask again. A tab
-you come back to shows what it has at once. Only the project list also checks by itself ([Projects](#projects)).
+not be read says why in the same place (*Users unavailable: …*): open another tab and come back to ask again, or press
+**Retry loading …** where it is offered. A tab you come back to shows what it has at once. Only the project list
+also checks by itself ([Projects](#projects)).
 
 What you typed and did not save stays while you switch between tabs, and a tab you come back to is where you
 left it. Leaving Settings or reloading the page drops unsaved text. However many tabs you open, one **Back**

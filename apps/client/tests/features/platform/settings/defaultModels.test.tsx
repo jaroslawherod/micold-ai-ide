@@ -133,6 +133,24 @@ describe("before the first snapshot", () => {
     expect(screen.getByTestId(COORDINATORS)).toBeOnTheScreen();
   });
 
+  it("asks for the snapshot again on Retry while the connection stays up, one request at a time", async () => {
+    const mock = createMockApi();
+    const first = holdFirst(mock, "getSnapshot");
+    await open(mock);
+    await first.fail();
+    const second = holdFirst(mock, "getSnapshot");
+    const asked = second.calls();
+    const retry = () => act(async () => fireEvent.press(screen.getByRole("button", { name: `Retry loading ${NAME}` })));
+    await retry();
+    expect(second.calls()).toBe(asked + 1);
+    expectLoading("settings-default-models", NAME);
+    await second.fail();
+    expectFailed("settings-default-models", NAME);
+    await retry();
+    expect(screen.queryByTestId("settings-default-models-failed")).toBeNull();
+    expect(screen.getByTestId(COORDINATORS)).toBeOnTheScreen();
+  });
+
   it("shows no indicator once the app has stopped trying to connect", async () => {
     const mock = createMockApi();
     holdFirst(mock, "getSnapshot");

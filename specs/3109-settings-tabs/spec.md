@@ -123,7 +123,7 @@ repeat at 360 px wide.
   on Users loses the tab, and the panel says that they are not allowed, as for an address that names Users. Anyone
   who becomes a viewer, on Users or on any other tab, gets the viewer's page in place of the tabs.
 - **A section's data cannot be read**: its panel says why in place of the loading indicator, and asks again when
-  the tab is opened again. Other tabs are not affected.
+  the tab is opened again, or on its retry where opening a tab does not ask (FR-007). Other tabs are not affected.
 - **Data two sections share** (the list of GitHub tokens, in Tokens and in Projects): it is requested by whichever
   opens first, once, and a change made in one shows in the other. When it cannot be read, Tokens says why, and
   Projects still shows the projects and says itself why the tokens are missing. Opening either tab again asks
@@ -168,7 +168,8 @@ repeat at 360 px wide.
 - **FR-007**: Opening again a tab whose data has loaded MUST show its content at once and MUST NOT bring back the
   loading indicator. A tab opened again while still loading MUST show its indicator until the answer, without a
   second request. A tab whose read failed MUST show the reason and ask again when it is opened again; no retry
-  control is needed beyond those the sections have today.
+  control is needed there beyond those the sections have today. Where opening a tab does not ask again (a viewer's
+  page, which has no tabs, and what comes with the app's first snapshot), the reason MUST offer a retry.
 - **FR-008**: Every part of a section that waits for its data MUST show a loading indicator, announced to screen
   readers, in its place. When the read fails, the reason MUST take the indicator's place. This covers a viewer's
   Projects too. While the person's role is not known, the page MUST show such an indicator in place of the tabs

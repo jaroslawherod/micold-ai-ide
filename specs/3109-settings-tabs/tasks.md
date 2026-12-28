@@ -75,6 +75,7 @@
 - [x] T038 [US2] `src/features/platform/sidebar/store.ts` (`failure`), `src/features/fleet/noDaemon.ts` (offer `failure`, `useNoDaemonRead`), `src/features/platform/sidebar/SnapshotNote.tsx` (new: the note before the first snapshot), `src/features/coordination/DefaultModelsSettings.tsx`, the daemon parts of Integrations and Tokens and the role-unknown indicator in `SettingsPage.tsx`
 - [x] T039 [P] `docs/user-guide/web-client.md` (Settings: the indicator, the reason, opening again asks again) and `docs/development/client.md` (Settings: `AppLoading`, `ReadNote`)
 - [x] T040 [P] `docs/development/ui-design-rules.md`: primitives rows `AppLoading`, `ReadNote`; the retry deviation of plan.md
+- [x] T041 [US2] Review round 1: a retry where no tab asks again (`ReadNote` `onRetry`, `src/ui/ReadNote.tsx`; `SnapshotNote.tsx` with `reload()` and `loading` in `store.ts`; the viewer's list in `OrchestratorProjects.tsx` and warnings in `ProjectRepositories.tsx`), `settings.retryPart`, a daemon's note named Integrations, the panel's place safe from a late scroll event (`src/ui/AppTabs.tsx`), `e2e-desk-browser.mjs` counting from before Settings opens; tests in `tests/ui/{appTabs,kit}.test.tsx`, `defaultModels.test.tsx`, `orchestratorProjects.test.tsx`, `daemonSettingsProvider.test.tsx`, `tests/support/reads.ts`, `e2e/settings-tabs.spec.ts`; docs
 
 ## Dependencies and order
 
@@ -111,7 +112,7 @@ Each milestone is built and reviewed on its own. The design, M1, M2, M3 and the 
 
 ### M3 — An indicator or a reason for every wait
 
-- **Tasks**: T025–T040
+- **Tasks**: T025–T041
 - **Deliverable**: Every part of a section that waits shows a loading indicator, then its data or the reason it could not be read.
 - **Satisfies**: US2 scenario 3; FR-007 (failure shown), FR-008, FR-012, FR-014, FR-015; SC-003
 - **Verify**: the held cases of `e2e/settings-tabs.spec.ts` in the three engines, and the client's Jest tests

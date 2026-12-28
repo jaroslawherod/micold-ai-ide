@@ -47,8 +47,9 @@ row and, under it, section cards in three columns. The title bar, the tab row an
 
 1. One section at a time in place of the card grid. The user asked for it in #3109 ("redesign the settings to use real
    tabs with lazy load"), and that request is the approval a change of the look needs.
-2. A failed read's banner has no retry button (R-STATE-3: "a retry or next step"). FR-007 sets the next step: opening
-   the tab again asks again; no retry control is added beyond those of today.
+2. The banner of a failed `ReadNote` under a tab has no retry button (R-STATE-3: "a retry or next step"). FR-007 sets
+   the next step: opening the tab again asks again. The project list and the worker settings keep their Retry, and the
+   two places where no tab asks again have one: the viewer's page and `SnapshotNote`.
 
 | Element | Rules (section) | Use |
 |---|---|---|
@@ -116,20 +117,21 @@ Labels never wrap. Both schemes come from the same roles (R-THEME-1). Before/aft
 - `reload()` asks again and keeps the value on screen while it does.
 - `useRead(read)` is that with `ensure()` called on mount and each time `useShown()` turns true: FR-007's three cases.
 - `AppLoading({ label, testID })`: the indicator with `role="progressbar"` and its name, in a polite live region.
-- `ReadNote({ read, name, testID })`: `AppLoading` before the first answer and while a failed first read is asked again, else the reason, else nothing.
-  Two new texts: `settings.loading` "Loading {name}…" and `settings.partFailed` "{name} unavailable: {reason}".
+- `ReadNote({ read, name, testID, onRetry? })`: `AppLoading` before the first answer and while a failed first read is asked again, else the reason, else nothing.
+  `onRetry` adds the banner's button, off while the read is asked again. Three new texts: `settings.loading`
+  "Loading {name}…", `settings.partFailed` "{name} unavailable: {reason}" and `settings.retryPart` "Retry loading {name}".
 
 | Read | Today | Change |
 |---|---|---|
 | Token list (`OrchestratorTokensProvider`) | on page open | The provider stays above the panels, on `useLazyRead`; `useOrchestratorTokens` calls `ensure()` when its section is shown. So whichever of Tokens and Projects opens first asks, once; a failure is asked again from either. Projects shows its projects once the first answer came, good or bad, and has its own `ReadNote` for the tokens. |
 | Daemon settings (`DaemonSettingsProvider`) | on page open | Moves inside Integrations, its only reader. Its effect also runs when shown and clears a failure before asking again. A daemon's card holds an `AppLoading` while it has neither settings nor a failure. |
 | Project list (`OrchestratorProjects`) | on mount, every 5 s | Keeps its save numbering. Runs only while shown; shown again it reads at once (FR-009); hiding does not drop a first read under way, and no second read starts while one runs. `ReadNote`-like: indicator before the first answer; the banner with Retry stays. |
-| Viewer's projects (`ViewerProjectRepositories`) | silent; read again when the sidebar's project set changes | `useRead` + `ReadNote`; the empty text of Projects when there are none. A change of the sidebar's project set calls `reload()`, so the list on screen stays until the new one lands. |
+| Viewer's projects (`ViewerProjectRepositories`) | silent; read again when the sidebar's project set changes | `useRead` + `ReadNote`; the empty text of Projects when there are none. A change of the sidebar's project set calls `reload()`, so the list on screen stays until the new one lands. The list's and the warnings' `ReadNote` have `onRetry` there. |
 | Upstream credentials and their projects (`OrchestratorUpstreams`), per project (`ProjectMcpGroup`) | silent wait | `useRead` + `ReadNote` each. |
 | Users (`useUsers`) | page and section | M1: `Users` checks the role first and says "not allowed" without a request. M2: the list on `useRead`, kept on screen while it is read again. |
 | Label mapping, Jira token, GitHub token, held tokens, interrupted tasks, project warnings | silent or partly silent wait | `useRead` + `ReadNote`; "no warnings" only once read. Held tokens: a `refused` answer still means the daemon keeps its own token; any other error is a failed read (research R6). |
 | Worker settings (`WorkerSettingsGroup`) | own indicator and Retry | Uses `AppLoading`; also asks again after a failure when shown. |
-| Default models; the daemon parts of Integrations and Tokens | from the snapshot | Not a request of the section. Before the first snapshot: the reason when it failed (`SnapshotState.failure`), else an `AppLoading` unless the connection is `offline`. |
+| Default models; the daemon parts of Integrations and Tokens | from the snapshot | Not a request of the section. Before the first snapshot: the reason when it failed (`SnapshotState.failure`), else an `AppLoading` unless the connection is `offline`. The reason has a retry, `SnapshotState.reload()`, which asks once at a time. |
 | Why no daemon is online (Integrations only; `useNoDaemon`'s offer read, `listProvisioners`) | silent; retried every 5 s | See below. |
 
 **The offer read (Integrations).** `useNoDaemon()` is `null` when the connection is not `connected`, and stays so
