@@ -54,8 +54,9 @@ RUN sh /flow/seed.sh /micold-flow/seed
 # Placed before the orchestrator stage so a plain build still produces the orchestrator image.
 FROM docker.io/library/node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS daemon
 # The libraries Playwright's headless Chromium (`chromium_headless_shell`, the client e2e's browser) fails to load
-# without (#2596): each package and the .so that required it. Nothing speculative: no firefox or webkit libraries,
-# no fonts. A Playwright upgrade that needs another one adds it here (packaging/sandbox/Containerfile holds the same list).
+# without (#2596): each package and the .so that required it. Nothing speculative: no firefox or webkit libraries.
+# The one font is there because the terminal and code block e2e tests fail without a system font. A Playwright
+# upgrade that needs another one adds it here (packaging/sandbox/Containerfile holds the same list).
 #   libglib2.0-0            libglib-2.0.so.0, libgobject-2.0.so.0, libgio-2.0.so.0
 #   libnspr4                libnspr4.so
 #   libnss3                 libnss3.so, libnssutil3.so
@@ -73,13 +74,14 @@ FROM docker.io/library/node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08
 #   libxcb1                 libxcb.so.1
 #   libxkbcommon0           libxkbcommon.so.0
 #   libasound2              libasound.so.2
+#   fonts-liberation        no .so: e2e/terminal*.spec.ts, e2e/markdown.spec.ts
 # Pinned, like packaging/sandbox/Containerfile: an upgrade is a deliberate edit.
 ARG CLAUDE_CODE_VERSION=2.1.358
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates gh curl jq python3 procps \
        gcc libc6-dev make pkgconf \
        libglib2.0-0 libnspr4 libnss3 libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libdbus-1-3 libx11-6 \
-       libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 libxcb1 libxkbcommon0 libasound2 \
+       libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 libxcb1 libxkbcommon0 libasound2 fonts-liberation \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g --omit=dev "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && npm cache clean --force

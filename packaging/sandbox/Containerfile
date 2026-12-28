@@ -33,8 +33,9 @@ FROM docker.io/library/node:24-trixie-slim AS runtime-base
 # it the zone is unknown and the "session restarted at" line of a saved history shows UTC.
 #
 # The libraries Playwright's headless Chromium (`chromium_headless_shell`, the client e2e's browser) fails to load
-# without (#2596): each package and the .so that required it. Nothing speculative: no firefox or webkit libraries,
-# no fonts. A Playwright upgrade that needs another one adds it here (packaging/orchestrator/Dockerfile's `daemon` stage holds the same list).
+# without (#2596): each package and the .so that required it. Nothing speculative: no firefox or webkit libraries.
+# The one font is there because the terminal and code block e2e tests fail without a system font. A Playwright
+# upgrade that needs another one adds it here (packaging/orchestrator/Dockerfile's `daemon` stage holds the same list).
 #   libglib2.0-0t64         libglib-2.0.so.0, libgobject-2.0.so.0, libgio-2.0.so.0
 #   libnspr4                libnspr4.so
 #   libnss3                 libnss3.so, libnssutil3.so
@@ -52,6 +53,7 @@ FROM docker.io/library/node:24-trixie-slim AS runtime-base
 #   libxcb1                 libxcb.so.1
 #   libxkbcommon0           libxkbcommon.so.0
 #   libasound2t64           libasound.so.2
+#   fonts-liberation        no .so: e2e/terminal*.spec.ts, e2e/markdown.spec.ts
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates \
@@ -82,6 +84,7 @@ RUN apt-get update \
       libxcb1 \
       libxkbcommon0 \
       libasound2t64 \
+      fonts-liberation \
  && rm -rf /var/lib/apt/lists/*
 
 # The executables scripts/checks/image-binaries.list names for the `daemon` image (#2126, FR-020, SC-009):
