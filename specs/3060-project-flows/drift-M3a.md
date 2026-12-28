@@ -22,4 +22,4 @@ M3a adds and no task of it names:
 | Tests of core, the daemon and the orchestrator that build the changed messages, `schema_hash.rs`, `protocol_roundtrip.rs` | `flow: None`, `flow_missing: None`; the version is 136. |
 
 The check resolves no short name of tasks.md (`core/…`, `daemon/…`, `orch/…`, `orch-tests/…`, `contracts/runtime.md`), so it lists such a file as `MISSING` and
-as `UNPLANNED` at once; each of them is in the diff. `.claude/settings.json` and `CLAUDE.md` are what a worker changes in T053, no files of this repository.
+as `UNPLANNED` at once; each of them is in the diff. `.claude/settings.json` and `CLAUDE.md` are what T058 says of a branch in the guide, no files to change here.
