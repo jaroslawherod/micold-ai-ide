@@ -112,3 +112,16 @@ Five tests of `worker_pods` failed in "build + test (ubuntu-latest)". Many copie
   before the session was seen idle.
 - `the_first_task_goes_before_a_come_back` did not fail in about 1900 runs, also with random delays between the steps. Not explained. It
   prints the rows and the messages when it fails now.
+
+### A healthy pod replaced after its clock leapt
+
+Found while the fixes above were checked: `worker_pods::room::a_start_without_room_in_the_cluster_goes_back_*` failed now and then (`the
+coordinators are online: nothing within 20s`), 18 of 384 runs here; on `main` the same test failed 4 of 212 runs, at other waits. The
+drivers of the coordinators and of the workers read the time before the link. When the clock leapt between the two, the daemon was stored as
+unlinked since before the leap, and the next look replaced it.
+
+- traced: in 3 of 3 failed runs the look had `now` from before the leap and `linked` false from after it. Two earlier guesses (a silent
+  daemon that is asked no more, an old `unlinked_since`) were tried and did not stop the failures
+- red: `coordinator_pods::an_unlinked_daemon_is_unlinked_since_its_link_was_seen` (`Some(200)` for `Some(3800)`)
+- green: both drivers date a look by its link; 0 of 236 runs failed. The same line in `worker_pods.rs` has no test of its own
+- it may also be what `the_first_task_goes_before_a_come_back` met in CI; that is not shown

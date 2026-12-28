@@ -214,7 +214,7 @@ reviews:
     head: 91cc0d5563a20a374d3306eff5911866a1b0a1ee
     verdict: "MINOR-ONLY: one flaky test run, recorded as a followup"
 declined: []
-handover: "Red CI of d12326cf7 on PR #3108 is fixed and pushed, main is merged. The fix changes product code (worker_pod::checking, SqlProjectStore::reconcile): REVIEW-NEEDED, round 3, with /tmp/scratch-2968/review-r3-prompt.txt. Next: record its verdict, wait for CI."
+handover: "Red CI of d12326cf7 on PR #3108 is fixed and pushed, main is merged. The fix changes product code (worker_pod::checking, SqlProjectStore::reconcile, the time of a look in coordinator_pods.rs and worker_pods.rs): REVIEW-NEEDED, round 3, with /tmp/scratch-2968/review-r3-prompt.txt. Next: record its verdict, wait for CI."
 escalation: None.
 followups:
   - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"

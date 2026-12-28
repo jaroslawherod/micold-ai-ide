@@ -368,6 +368,8 @@ async fn observe(ports: &dyn PodPorts, record: &PodRecord, bounds: &Bounds) -> O
             seen.instance = ports.instance(id).await;
             if seen.instance == Some(InstanceSeen::Running) {
                 seen.linked = ports.linked(id).await;
+                // Dated by the link: an older time would count what went by meanwhile as unlinked.
+                seen.now = ports.now();
                 let away = record.state == PodState::Running && seen.linked == Some(false);
                 seen.expired = away && !bounds.keep_unlinked && ports.expired(id).await;
                 let kept =
@@ -500,6 +502,9 @@ mod tests {
         place: Mutex<Option<bool>>,
         rows: Mutex<BTreeMap<String, InstanceSeen>>,
         linked: Mutex<bool>,
+        clock: Mutex<i64>,
+        /// Seconds that go by while the next link is looked up.
+        during_link: Mutex<i64>,
         expired: Mutex<bool>,
         inserted: Mutex<u32>,
         started: Mutex<Vec<String>>,
@@ -535,6 +540,8 @@ mod tests {
                 place: Mutex::new(Some(true)),
                 rows: Mutex::default(),
                 linked: Mutex::new(false),
+                clock: Mutex::new(200),
+                during_link: Mutex::new(0),
                 inserted: Mutex::new(0),
                 started: Mutex::default(),
                 removed: Mutex::default(),
@@ -582,7 +589,7 @@ mod tests {
 
     impl PodPorts for Fake {
         fn now(&self) -> i64 {
-            200
+            *self.clock.lock().unwrap()
         }
         fn load<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<PodRecord>, String>> {
             let mut failing = self.failing_loads.lock().unwrap();
@@ -665,6 +672,7 @@ mod tests {
         }
         fn linked<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<bool>> {
             let linked = *self.linked.lock().unwrap();
+            *self.clock.lock().unwrap() += std::mem::take(&mut *self.during_link.lock().unwrap());
             Box::pin(async move { Some(linked) })
         }
         fn expired<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
@@ -1144,5 +1152,20 @@ mod tests {
             replaced.see(C, &at(n, 1_000 + 60 * n), &Bounds::default());
         }
         assert!(replaced.at.is_empty(), "counted restarts are not watched");
+    }
+
+    /// #2968: the clock went on while the link was looked up (a leap, a host that slept). The daemon is
+    /// unlinked since it was seen so, or a healthy one is replaced at the next look.
+    #[tokio::test]
+    async fn an_unlinked_daemon_is_unlinked_since_its_link_was_seen() {
+        let fake = Fake::running_on(InstanceSeen::Running);
+        *fake.linked.lock().unwrap() = false;
+        *fake.during_link.lock().unwrap() = 3600;
+        let bounds = Bounds::default();
+        let seen = observe(&fake, &fake.record(), &bounds).await;
+        let (unlinked, _) = step(&fake.record(), &seen, &bounds);
+        assert_eq!(unlinked.unlinked_since, Some(3800));
+        let seen = observe(&fake, &unlinked, &bounds).await;
+        assert_eq!(step(&unlinked, &seen, &bounds).0.state, PodState::Running);
     }
 }

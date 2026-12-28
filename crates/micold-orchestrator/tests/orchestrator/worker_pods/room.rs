@@ -294,6 +294,8 @@ impl Stand {
 
     /// The clock goes on by `minutes`, and a look follows with the coordinators online.
     async fn rests(&self, offices: &[&Office], minutes: u64) {
+        // One that is seen unlinked as the clock leaps is unlinked for too long, and replaced.
+        self.settle().await;
         self.later(minutes * 60);
         // The capacity watch ticks every 2 s.
         tokio::time::sleep(Duration::from_millis(2_500)).await;

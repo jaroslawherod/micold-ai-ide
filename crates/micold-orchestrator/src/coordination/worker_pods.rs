@@ -573,12 +573,12 @@ impl WorkerPods {
         memory: &mut Memory,
         started: &mut Option<StartedAs>,
     ) -> Seen {
-        let now = self
-            .hands
-            .coordination()
-            .map_or(row.updated_at, |t| t.now());
+        let now = || {
+            let tenant = self.hands.coordination();
+            tenant.map_or(row.updated_at, |t| t.now())
+        };
         let next = format!("{PROVISIONED_ID_PREFIX}{}", uuid::Uuid::new_v4().simple());
-        let mut seen = Seen::nothing(now, &next);
+        let mut seen = Seen::nothing(now(), &next);
         let coordinator = row.coordinator.clone();
         let unit = row.unit.clone();
         let (deleted, lost) = (row.over == Some(Over::Deleted), row.is_lost());
@@ -626,6 +626,8 @@ impl WorkerPods {
         if let Some(id) = &row.instance {
             seen.instance = self.instance(id).await;
             seen.linked = self.hands.linked(id).await;
+            // Dated by the link: an older time would count what went by meanwhile as unlinked.
+            seen.now = now();
             seen.first_look = !memory.looked;
             memory.looked |= seen.linked.is_some();
             let ran = !matches!(row.state, WorkerState::Starting | WorkerState::Releasing);
