@@ -16,8 +16,3 @@ export function isMac(): boolean {
   mac ??= detect();
   return mac;
 }
-
-/** The modifier key's name as a shortcut hint shows it: "Cmd" on macOS, "Ctrl" elsewhere. */
-export function modKeyLabel(): string {
-  return isMac() ? "Cmd" : "Ctrl";
-}

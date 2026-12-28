@@ -20,26 +20,30 @@ pub(crate) fn read(cluster: &Cluster, args: &[&str]) -> Value {
     serde_json::from_str(&kubectl(cluster, args)).expect("JSON")
 }
 
-fn limited(max: &str) -> Value {
-    json!({"workerLimits": {"memory": {"max": max}}})
-}
+const TEMPLATE: [&str; 5] = ["get", "daemontemplate", "default", "-o", "json"];
 
-/// The release with another largest memory. The next test needs the limit, the listener and a project without values.
+/// The release with another largest memory. The next test needs the limit, the sizes of the roles, the listener and a project
+/// without values.
 pub(crate) struct Tuned<'a> {
     cluster: &'a Cluster,
+    /// The template's as they were, which a test may change.
+    pub(crate) roles: Value,
 }
 
 impl<'a> Tuned<'a> {
     pub(crate) fn with_largest(api: &Api, cluster: &'a Cluster, max: &str) -> Self {
-        let tuned = Self { cluster };
-        patch_template(api, limited(max));
+        let roles = read(cluster, &TEMPLATE)["spec"]["roles"].clone();
+        let tuned = Self { cluster, roles };
+        patch_template(api, json!({"workerLimits": {"memory": {"max": max}}}));
         tuned
     }
 }
 
 impl Drop for Tuned<'_> {
     fn drop(&mut self) {
-        let patch = json!({ "spec": limited(LARGEST) }).to_string();
+        let limits = json!({"memory": {"max": LARGEST}});
+        let spec = json!({"workerLimits": limits, "roles": self.roles});
+        let patch = json!({ "spec": spec }).to_string();
         let template = ["patch", "daemontemplate", "default", "--type=merge", "-p"];
         let all = sessions(self.cluster);
         let _ = all.kubectl(template).arg(&patch).output();
@@ -104,10 +108,20 @@ impl Drop for LostNode {
     }
 }
 
-/// The memory limit of `pod`'s container in bytes; a quantity is written back as the API server likes it.
+/// The memory limit of `pod`'s container in bytes.
 pub(crate) fn memory_of(pod: &Value) -> u64 {
-    let limit = &pod["spec"]["containers"][0]["resources"]["limits"]["memory"];
-    let text = limit.as_str().expect("a memory limit");
+    bytes(&pod["spec"]["containers"][0]["resources"]["limits"]["memory"])
+}
+
+/// What `pod`'s container requests of memory, and its limit, in bytes.
+pub(crate) fn both_of(pod: &Value) -> (u64, u64) {
+    let request = &pod["spec"]["containers"][0]["resources"]["requests"]["memory"];
+    (bytes(request), memory_of(pod))
+}
+
+/// `quantity` of memory in bytes, which is written back as the API server likes it.
+pub(crate) fn bytes(quantity: &Value) -> u64 {
+    let text = quantity.as_str().expect("a quantity of memory");
     let (number, unit) = match text.find(|c: char| !c.is_ascii_digit()) {
         Some(at) => text.split_at(at),
         None => (text, ""),
@@ -124,6 +138,49 @@ pub(crate) fn memory_of(pod: &Value) -> u64 {
 /// `count` GiB in bytes.
 pub(crate) const fn gib(count: u64) -> u64 {
     count << 30
+}
+
+/// A quota on the memory that the pods of the sessions namespace request, as much as they do now. It refuses a pod with a
+/// container that names none, as the init containers are, so a `LimitRange` stands beside it. Both go with this.
+pub(crate) struct FullQuota<'a>(&'a Cluster);
+
+impl<'a> FullQuota<'a> {
+    pub(crate) fn of(api: &'a Api, requested: u64) -> Self {
+        let cluster = &api.cluster;
+        let unnamed = json!({"type": "Container", "defaultRequest": {"memory": "64Mi"}, "default": {"memory": "1Gi"}});
+        let range = json!({"apiVersion": "v1", "kind": "LimitRange", "metadata": {"name": "unnamed"},
+            "spec": {"limits": [unnamed]}});
+        let full = Self(cluster);
+        create(cluster, "limitrange", &range);
+        let hard = format!("--hard=requests.memory={requested}");
+        kubectl(cluster, &["create", "quota", "memory", &hard]);
+        // Until it has counted what is there, it refuses every pod.
+        api.until("the quota to count", Duration::from_secs(60), || {
+            let quota = ["get", "resourcequota", "memory", "-o", "json"];
+            let used = read(cluster, &quota)["status"]["used"]["requests.memory"].clone();
+            (used.is_string() && bytes(&used) == requested).then_some(())
+        });
+        full
+    }
+}
+
+impl Drop for FullQuota<'_> {
+    fn drop(&mut self) {
+        for each in ["resourcequota/memory", "limitrange/unnamed"] {
+            let _ = sessions(self.0)
+                .kubectl(["delete", each, "--ignore-not-found"])
+                .output();
+        }
+    }
+}
+
+/// Creates `object` from a file that `name` tells from another test's.
+pub(crate) fn create(cluster: &Cluster, name: &str, object: &Value) {
+    let id = std::process::id();
+    let file = std::env::temp_dir().join(format!("micold-e2e-{name}-{id}.json"));
+    std::fs::write(&file, object.to_string()).expect("a file");
+    kubectl(cluster, &["create", "-f", file.to_str().expect("a path")]);
+    let _ = std::fs::remove_file(&file);
 }
 
 impl Crew<'_> {
@@ -170,10 +227,15 @@ impl Crew<'_> {
 
     /// The project's memory as the coordinator reads it.
     pub(crate) fn memory(&self) -> Value {
+        self.setting("memory")
+    }
+
+    /// `setting` of the project as the coordinator reads it.
+    pub(crate) fn setting(&self, setting: &str) -> Value {
         let values = self.values();
         let all = values["settings"].as_array().expect("settings");
-        let memory = all.iter().find(|s| s["setting"] == "memory");
-        memory.expect("the memory").clone()
+        let row = all.iter().find(|s| s["setting"] == setting);
+        row.expect(setting).clone()
     }
 
     pub(crate) fn diagnostics(&self, unit: &str) -> Value {

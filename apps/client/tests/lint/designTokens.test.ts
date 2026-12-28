@@ -93,14 +93,9 @@ describe("raw colours and Paper imports", () => {
   });
 });
 
+// #2381 M6: the guards are strict. A baseline file would hide violations again.
 describe("suppression baseline", () => {
-  const file = path.join(client, "eslint-suppressions.json");
-  // The M4 total. A change that adds violations fails lint; this fails a change that raises the baseline.
-  const M4_TOTAL = 265;
-  it("never exceeds the M4 total (M5 shrinks it, M6 deletes it)", () => {
-    if (!fs.existsSync(file)) return; // deleted at M6
-    const data = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, Record<string, { count: number }>>;
-    const total = Object.values(data).flatMap((r) => Object.values(r)).reduce((n, r) => n + r.count, 0);
-    expect(total).toBeLessThanOrEqual(M4_TOTAL);
+  it("does not exist", () => {
+    expect(fs.existsSync(path.join(client, "eslint-suppressions.json"))).toBe(false);
   });
 });

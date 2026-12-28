@@ -9,7 +9,7 @@ use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::message::{StoredMessage, RUNTIME_SENDER};
 use micold_core::coordination::worker_settings_view::{stands, Setting, NONE};
 use micold_core::coordination::worker_tuning::proposal::{
-    applied, recheck, Proposal, ProposalState,
+    applied, memory_change, recheck, PodMemoryChange, Proposal, ProposalState,
 };
 use micold_core::fleet::daemon_instance::{DaemonTemplateSpec, WorkerSettingsSpec};
 use micold_core::platform::client_api::messages::{
@@ -47,13 +47,23 @@ pub(super) enum Stored {
     Over,
 }
 
-/// What the cluster last said of each project: a word for its values and what they are held to. A
-/// window that shows a project's settings asks for them again when it is another one.
+/// What the cluster last said of each project.
 #[derive(Default)]
-pub(crate) struct SeenSettings(Mutex<BTreeMap<String, String>>);
+pub(crate) struct SeenSettings(Mutex<BTreeMap<String, SeenOf>>);
+
+/// What the cluster last said of one project.
+#[derive(Default)]
+struct SeenOf {
+    /// A word for its values and what they are held to. A window that shows a project's settings
+    /// asks for them again when it is another one.
+    word: String,
+    /// Its values and the template of its workers, once they were read: for what the feed says of an
+    /// open proposal, which waits for no cluster (#3110, research R7).
+    read: Option<(Option<WorkerSettingsSpec>, DaemonTemplateSpec)>,
+}
 
 impl SeenSettings {
-    fn all(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
+    fn all(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, SeenOf>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -67,7 +77,27 @@ impl SeenSettings {
         let of = serde_json::json!([values, template.limits(), template.roles.worker]);
         let mut word = sha256_hex(of.to_string().as_bytes());
         word.truncate(16);
-        self.all().insert(project.to_owned(), word.clone()) != Some(word)
+        let read = Some((values.cloned(), template.clone()));
+        let now = SeenOf {
+            word: word.clone(),
+            read,
+        };
+        let before = self.all().insert(project.to_owned(), now);
+        before.is_none_or(|before| before.word != word)
+    }
+
+    fn words(&self) -> BTreeMap<String, String> {
+        let all = self.all();
+        let words = all.iter().map(|(of, seen)| (of.clone(), seen.word.clone()));
+        words.collect()
+    }
+
+    /// The memory of the next pods without `proposal` and with it; `None` before its project was
+    /// read.
+    pub(super) fn memory_change(&self, proposal: &Proposal) -> Option<PodMemoryChange> {
+        let all = self.all();
+        let (values, template) = all.get(&proposal.project)?.read.as_ref()?;
+        memory_change(proposal, values.as_ref(), template)
     }
 }
 
@@ -75,7 +105,7 @@ impl SeenSettings {
     /// A worker of `project` said something of its settings: a window asks for them again.
     pub(super) fn reported(&self, project: &str) {
         let word = uuid::Uuid::new_v4().simple().to_string();
-        self.all().insert(project.to_owned(), word);
+        self.all().entry(project.to_owned()).or_default().word = word;
     }
 }
 
@@ -558,7 +588,7 @@ impl CoordinationService {
     /// (contracts/client-api.md). **Blocking.**
     pub fn settings_marks(&self) -> Result<Vec<WorkerSettingsMark>, CoordinatorCallError> {
         let counts = self.worker_changes.counts().map_err(internal)?;
-        let seen = self.settings_seen.all().clone();
+        let seen = self.settings_seen.words();
         let rows = self.projects().rows.list().map_err(internal)?.into_iter();
         let mark = |row: crate::workspaces::projects_store::ProjectRow| {
             let count = counts.get(&row.identity);

@@ -39,7 +39,9 @@ Call `read_inbox(ack?)` when a line "N messages, call read_inbox" is typed into 
 
 When workers of a project need something else to run with, propose it: `propose_worker_setting(project, setting, value, reason, evidence)`. A `setting` is one of:
 
-- `memory`, `cpu`, `model`, `effort`.
+- `memory`: the memory limit, the most a worker may use; a worker above it is killed. Raise it after a kill or a peak near it.
+- `memory_request`: the memory that a node reserves for a worker, at most `memory`, and the same as `memory` while nobody set one. Lower it when workers find no room and use less most of the time; raise it after a worker was evicted for want of memory or killed.
+- `cpu`, `model`, `effort`.
 - `startup_script`: runs in each worker before its session, with the worker's rights, for at most 10 minutes. Write it so that it can run again. `env:<name>`: a variable for the session and the script.
 - `instructions`, `skill:<name>`, `hook:<name>`, `mcp_server:<name>`: added to what the project's repository has. They change nothing of it and allow nothing.
 

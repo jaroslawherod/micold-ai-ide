@@ -89,6 +89,7 @@ fn settings(allowed_secrets: Vec<AllowedSecret>) -> KindSettings {
         storage_class: None,
         cpu_milli: 1000,
         memory_bytes: 1 << 30,
+        memory_limit_bytes: None,
         allowed_secrets,
         project_repo: None,
     })

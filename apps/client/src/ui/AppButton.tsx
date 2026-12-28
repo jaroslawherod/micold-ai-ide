@@ -27,6 +27,8 @@ export interface AppButtonProps {
   expanded?: boolean;
   testID?: string;
   accessibilityLabel?: string;
+  /** A label that may be long, such as a session's name: cut at the end of one line (R-TOOL-1). */
+  oneLine?: boolean;
 }
 
 /** Touch target (R-DENS-1): 40 px, 30 px compact (the tree's rows). */
@@ -34,7 +36,7 @@ export const BUTTON_HEIGHT = 40;
 export const BUTTON_HEIGHT_COMPACT = 30;
 const ICON_SIZE = 20;
 
-export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID, disabled = false, loading = false, compact = false, selected, expanded, testID, accessibilityLabel }: AppButtonProps) {
+export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID, disabled = false, loading = false, compact = false, selected, expanded, testID, accessibilityLabel, oneLine = false }: AppButtonProps) {
   const { colors } = useTheme();
   const inert = disabled || loading;
   const [fill, own] = {
@@ -70,6 +72,7 @@ export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID,
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs, paddingHorizontal: compact ? spacing.xs : spacing.sm }}>
         {loading ? <ActivityIndicator size={16} color={ink} /> : icon ? <AppIcon testID={iconTestID} name={icon} size={ICON_SIZE} color={disabled ? colors.onSurfaceDisabled : ink} /> : null}
         <Text
+          numberOfLines={oneLine ? 1 : undefined}
           style={{
             flexShrink: 1,
             color: disabled ? colors.onSurfaceDisabled : ink,

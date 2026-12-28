@@ -703,7 +703,13 @@ impl CoordinationService {
             Some(id) => self.worker_proposals.get(id).map_err(internal)?,
             None => None,
         };
-        Ok(view(proposal, affects, replaced))
+        let memory = (proposal.state == ProposalState::Open)
+            .then(|| self.settings_seen.memory_change(&proposal))
+            .flatten();
+        Ok(WorkerProposal {
+            memory,
+            ..view(proposal, affects, replaced)
+        })
     }
 
     /// The workers of `all` that `proposal` reaches.
@@ -890,6 +896,7 @@ fn view(
         above_limit: draft.above_limit,
         replaces_value: replaced.map(|value| value.unwrap_or_else(|| CLI_DEFAULT.to_owned())),
         replaces_removal,
+        memory: None,
         affects,
         coordinator: proposal.coordinator,
         state: proposal.state,

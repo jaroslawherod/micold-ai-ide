@@ -18,7 +18,8 @@ use sqlx::{AnyConnection, Row as _};
 use crate::platform::store::StoreHandle;
 
 const COLUMNS: &str = "id, project, setting, old_value, new_value, reason, evidence, user_asked, \
-     above_limit, limits, coordinator, replaces, state, answered_by, answered_at, note, created_at";
+     above_limit, limits, coordinator, replaces, state, answered_by, answered_at, note, created_at, \
+     old_basis";
 
 /// What is stored in the transaction of a change of a proposal.
 #[derive(Clone, Default)]
@@ -394,7 +395,7 @@ async fn insert_in(
     let limits = draft.limits.as_ref().map(serde_json::to_string);
     let done = sqlx::query(&format!(
         "INSERT INTO worker_proposals (tenant_id, {COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, \
-         $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) ON CONFLICT DO NOTHING"
+         $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) ON CONFLICT DO NOTHING"
     ))
     .bind(tenant.to_owned())
     .bind(new.id.clone())
@@ -414,6 +415,7 @@ async fn insert_in(
     .bind(new.answered_at)
     .bind(new.note.clone())
     .bind(new.created_at)
+    .bind(draft.old_basis.clone())
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)
@@ -537,6 +539,7 @@ fn decode(row: &AnyRow) -> Result<Proposal, sqlx::Error> {
         reason: row.try_get("reason")?,
         draft: Draft {
             old_value: row.try_get("old_value")?,
+            old_basis: row.try_get("old_basis")?,
             new_value: row.try_get("new_value")?,
             evidence: serde_json::from_str(&evidence).map_err(|_| wrong("evidence"))?,
             user_asked: row.try_get::<i64, _>("user_asked")? != 0,

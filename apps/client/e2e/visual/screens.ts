@@ -1,6 +1,5 @@
 // The screens the visual regression and the geometry spec cover (#2381 M4). Ported from the M0 audit
-// capture (specs/2381-ui-design-rules/audit/capture.mjs), trimmed to the states that differ in
-// structure: near-duplicates are dropped (the tool-edge-case and
+// capture, trimmed to the states that differ in structure: near-duplicates are dropped (the tool-edge-case and
 // long-transcript transcripts, the forget-project dialog, the changes view of a root).
 // Kept: sign-in, overview (with and without a daemon), drawer, transcript with tool cards, offline banner,
 // session and composer menus, changes of a worktree, the new-session, add-project and new-worktree

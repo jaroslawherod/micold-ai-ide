@@ -6,6 +6,7 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_orchestrator::coordination::worker_proposals_store::SqlWorkerProposalStore;
 use micold_orchestrator::workspaces::projects_store::RowDelete;
 
+use super::worker_tuning_write::answer;
 use super::*;
 use crate::ws_support::Ws;
 
@@ -20,6 +21,17 @@ pub(super) fn roomy() -> DaemonTemplateSpec {
 pub(super) fn memory(value: &str, evidence: &[&str]) -> Value {
     json!({"project": A, "setting": "memory", "value": value, "reason": "its tests ran out",
         "evidence": evidence})
+}
+
+/// A proposal of `value` for the memory request of the workers of [`A`]; `None` to remove it.
+pub(super) fn request(value: Option<&str>, evidence: &[&str]) -> Value {
+    let mut args = json!({"project": A, "setting": "memory_request", "reason": "it uses less",
+        "evidence": evidence});
+    match value {
+        Some(value) => args["value"] = json!(value),
+        None => args["remove"] = json!(true),
+    }
+    args
 }
 
 /// A proposal of `value` for `setting`, a script or a variable.
@@ -157,8 +169,10 @@ async fn a_proposal_is_a_question_to_the_user_and_changes_nothing() {
         json!({"id": id, "project": A, "setting": "memory", "old_value": "6Gi",
             "new_value": "12Gi", "reason": "its tests ran out", "user_asked": false,
             "evidence": [{"id": "e1", "kind": "out_of_memory", "measured": "1 killed",
-                "value_in_force": "6Gi", "exit_code": 137, "task": "task", "count": 1,
+                "value_in_force": "6Gi", "request_in_force": "6Gi", "exit_code": 137, "task": "task", "count": 1,
                 "first_at": at, "last_at": at}],
+            "memory": {"now": {"limit": "6Gi", "request": "6Gi", "follows": true},
+                "next": {"limit": "12Gi", "request": "12Gi", "follows": true}},
             "affects": {"workers": 1, "restarts": 0},
             "coordinator": office.coordinator, "state": "open"})
     );
@@ -566,6 +580,63 @@ async fn a_proposal_above_the_limit_says_so() {
     assert!(audit[0].1.contains("above_limit=true"), "{audit:?}");
 }
 
+/// #3110 FR-012, FR-013, FR-017: a request is refused by the limit in force, is open beside a proposal
+/// for that limit, and shows both values of the next pod as they are now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_memory_request_is_proposed_beside_the_limit() {
+    let (stand, office) = Stand::proposing().await;
+    stand.ran_out("e1", stand.now() - 10).await;
+    let above = stand
+        .propose(&office, request(Some("8Gi"), &["e1"]))
+        .await
+        .unwrap_err();
+    assert_eq!(above.code, "above_memory_limit");
+    assert!(above.message.contains("6Gi"), "{above:?}");
+    let limit = stand.proposed(&office, memory("10Gi", &["e1"])).await;
+    let lower = stand.proposed(&office, request(Some("4Gi"), &[])).await;
+    let mut ws = stand.api.client().await;
+    let shown = |asked: Value| asked["proposal"]["memory"].clone();
+    let pod = |limit: &str, request: &str, follows: bool| json!({"limit": limit, "request": request, "follows": follows});
+    let of_limit = question(&mut ws, &limit).await;
+    let six = pod("6Gi", "6Gi", true);
+    assert_eq!(
+        shown(of_limit),
+        json!({"now": six, "next": pod("10Gi", "10Gi", true)})
+    );
+    let asked = question(&mut ws, &lower).await;
+    let words = asked["subject"].as_str().unwrap();
+    assert!(
+        words.contains("memory_request") && words.contains("from 6Gi to 4Gi"),
+        "{asked}"
+    );
+    assert_eq!(
+        shown(asked),
+        json!({"now": six, "next": pod("6Gi", "4Gi", false)})
+    );
+
+    // The larger limit is confirmed first: the other one stays open and shows the values of now.
+    let done = answer(&mut ws, &limit, "confirm").await;
+    assert_eq!(done["outcome"], json!({"outcome": "confirmed"}), "{done}");
+    let asked = question(&mut ws, &lower).await;
+    assert_eq!(asked["status"], "pending", "{asked}");
+    assert_eq!(
+        shown(asked),
+        json!({"now": pod("10Gi", "10Gi", true), "next": pod("10Gi", "4Gi", false)})
+    );
+    let done = answer(&mut ws, &lower, "confirm").await;
+    assert_eq!(done["outcome"], json!({"outcome": "confirmed"}), "{done}");
+    assert_eq!(
+        shown(done["question"].clone()),
+        Value::Null,
+        "it is not open"
+    );
+    let below = stand
+        .propose(&office, memory("3Gi", &[]))
+        .await
+        .unwrap_err();
+    assert_eq!(below.code, "below_memory_request");
+}
+
 /// FR-006, FR-025: who may propose what, and where.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_proposal_is_refused_at_once_and_says_why() {
@@ -691,7 +762,7 @@ async fn a_script_is_shown_whole_with_its_difference_and_a_variable_beside_it() 
         .await
         .unwrap();
     let rows = listed["settings"].as_array().unwrap();
-    let rows: Vec<_> = rows[4..]
+    let rows: Vec<_> = rows[5..]
         .iter()
         .map(|r| {
             (
