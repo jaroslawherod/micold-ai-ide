@@ -682,11 +682,9 @@ fn go_on_returns_the_task_with_its_trouble_and_counts_nothing() {
         let refused = reported(&w.env(), &unit, at).unwrap_err();
         assert_eq!(refused.code, "checks_still_failed");
         assert!(refused.message.ends_with(ASK_RULE), "{}", refused.message);
-        assert!(
-            !refused.message.contains("conflicts"),
-            "{}",
-            refused.message
-        );
+        // The rule names conflicts too.
+        let also = "It also conflicts";
+        assert!(!refused.message.contains(also), "{}", refused.message);
     });
 }
 

@@ -356,13 +356,14 @@ impl Loaded {
         }
     }
 
-    /// Puts the auto-fix value in force of each item, and `now`, into its facts: a change of the
-    /// caller may have set another value (#3072).
+    /// Puts the auto-fix value in force of each item, its record of trouble and `now` into its facts: a
+    /// change of the caller may have set another value or answered the question (#3072).
     fn refresh_facts(&mut self, now: i64) {
         for t in &self.tasks {
             if let Some(facts) = self.facts.get_mut(&t.task.id) {
                 let coordinator = self.auto_fix.get(&t.task.coordinator).copied();
                 facts.ask_first = !t.auto_fix.in_force(coordinator.unwrap_or(true));
+                facts.trouble.clone_from(&t.trouble);
                 facts.now = now;
             }
         }

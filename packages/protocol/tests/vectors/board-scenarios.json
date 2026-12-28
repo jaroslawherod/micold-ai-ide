@@ -4885,8 +4885,7 @@
          "in_force": true
         }
        }
-      },
-      "after_key": "t1"
+      }
      }
     ]
    },
@@ -4933,8 +4932,7 @@
          "in_force": true
         }
        }
-      },
-      "after_key": "t1"
+      }
      }
     ]
    },
