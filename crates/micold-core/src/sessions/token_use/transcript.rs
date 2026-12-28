@@ -57,37 +57,100 @@ pub enum Event {
 
 /// The time of a record, Unix ms.
 pub fn time_ms(text: &str) -> Option<i64> {
-        todo!()
-    }
+    let text = text.strip_suffix('Z')?;
+    let (date, time) = text.split_once('T')?;
+    let mut date = date.splitn(3, '-').map(|n| n.parse::<u32>().ok());
+    let (year, month, day) = (date.next()??, date.next()??, date.next()??);
+    let (time, fraction) = time.split_once('.').unwrap_or((time, ""));
+    let mut time = time.splitn(3, ':').map(|n| n.parse::<u8>().ok());
+    let (hour, minute, second) = (time.next()??, time.next()??, time.next()??);
+    let millis = format!("{fraction:0<3}").get(..3)?.parse::<i64>().ok()?;
+    let month = time::Month::try_from(u8::try_from(month).ok()?).ok()?;
+    let day = u8::try_from(day).ok()?;
+    let date = time::Date::from_calendar_date(i32::try_from(year).ok()?, month, day).ok()?;
+    let secs = date
+        .with_hms(hour, minute, second)
+        .ok()?
+        .assume_utc()
+        .unix_timestamp();
+    Some(secs * 1_000 + millis)
+}
 
 fn number(value: &Value, key: &str) -> Option<u64> {
-        todo!()
-    }
+    value.get(key)?.as_u64()
+}
 
 /// The `modelUsage` of a `result` or a `cost-state`; without the two write kinds all writes
 /// are `write_5m`.
 pub fn reading_usage(model_usage: &Value) -> BTreeMap<String, Kinds> {
-        todo!()
-    }
+    let Some(models) = model_usage.as_object() else {
+        return BTreeMap::new();
+    };
+    models
+        .iter()
+        .map(|(model, u)| {
+            let figure = |key| number(u, key).unwrap_or(0);
+            let short = number(u, "cacheCreationEphemeral5mInputTokens");
+            let long = number(u, "cacheCreationEphemeral1hInputTokens");
+            let (write_5m, write_1h) = if short.is_none() && long.is_none() {
+                (figure("cacheCreationInputTokens"), 0)
+            } else {
+                (short.unwrap_or(0), long.unwrap_or(0))
+            };
+            let kinds = Kinds {
+                input: figure("inputTokens"),
+                write_5m,
+                write_1h,
+                read: figure("cacheReadInputTokens"),
+                output: figure("outputTokens"),
+            };
+            (model.clone(), kinds)
+        })
+        .collect()
+}
 
 fn usage_of(usage: &Value) -> Option<Kinds> {
-        todo!()
-    }
+    let input = number(usage, "input_tokens")?;
+    let output = number(usage, "output_tokens")?;
+    let read = number(usage, "cache_read_input_tokens").unwrap_or(0);
+    let creation = usage.get("cache_creation");
+    let short = creation.and_then(|c| number(c, "ephemeral_5m_input_tokens"));
+    let long = creation.and_then(|c| number(c, "ephemeral_1h_input_tokens"));
+    let (write_5m, write_1h) = if short.is_none() && long.is_none() {
+        (number(usage, "cache_creation_input_tokens").unwrap_or(0), 0)
+    } else {
+        (short.unwrap_or(0), long.unwrap_or(0))
+    };
+    Some(Kinds {
+        input,
+        write_5m,
+        write_1h,
+        read,
+        output,
+    })
+}
 
 /// The `content` of a record's message.
 pub fn content(record: &Value) -> Option<&Value> {
-        todo!()
-    }
+    record.get("message")?.get("content")
+}
 
 /// The blocks of a record's message; none when it is one string.
 pub fn content_blocks(record: &Value) -> &[Value] {
-        todo!()
-    }
+    content(record)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
 
 /// The `tool_use` id a `<task-notification>` is about.
 pub fn notified_call(record: &Value) -> Option<&str> {
-        todo!()
+    let text = content(record)?.as_str()?;
+    if !text.starts_with("<task-notification>") {
+        return None;
     }
+    let (_, rest) = text.split_once("<tool-use-id>")?;
+    Some(rest.split_once("</tool-use-id>")?.0)
+}
 
 /// Reads one context's lines.
 #[derive(Debug, Clone, Default)]
@@ -105,30 +168,149 @@ pub struct Reader {
 impl Reader {
     /// `copied`: the request ids of the older conversations of this daemon.
     pub fn new(copied: BTreeSet<String>) -> Self {
-        todo!()
+        Self {
+            copied,
+            ..Self::default()
+        }
     }
 
     /// In the order of their first records.
     pub fn requests(&self) -> &[Request] {
-        todo!()
+        &self.requests
     }
 
     /// The context ended: its last request is complete.
     pub fn end(&mut self) {
-        todo!()
+        if let Some(open) = self.open {
+            self.requests[open].complete = true;
+        }
     }
 
     /// Reads one whole line.
     pub fn read(&mut self, line: &str) -> Vec<Event> {
-        todo!()
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            return vec![Event::Unreadable];
+        };
+        let at = record
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .and_then(time_ms);
+        match record.get("type").and_then(Value::as_str) {
+            Some("assistant") => self.answer(&record, at),
+            Some("user") => {
+                self.fed_at = at.or(self.fed_at);
+                let mut events: Vec<Event> = self
+                    .ended_agents(&record)
+                    .into_iter()
+                    .map(Event::AgentEnded)
+                    .collect();
+                events.push(Event::Record(record));
+                events
+            }
+            Some("attachment") => {
+                self.fed_at = at.or(self.fed_at);
+                vec![Event::Record(record)]
+            }
+            Some("system")
+                if record.get("subtype").and_then(Value::as_str) == Some("compact_boundary") =>
+            {
+                let meta = &record["compactMetadata"];
+                let preserved = meta["preservedMessages"]["uuids"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+                let trigger = meta["trigger"].as_str().unwrap_or_default().to_owned();
+                vec![Event::Boundary { preserved, trigger }]
+            }
+            Some("cost-state") => vec![Event::CostState(reading_usage(&record["modelUsage"]))],
+            _ => Vec::new(),
+        }
     }
 
     fn ended_agents(&self, record: &Value) -> Vec<String> {
-        todo!()
+        if let Some(call) = notified_call(record) {
+            return vec![call.to_owned()];
+        }
+        // A background call's first result only says that it was launched.
+        if record["toolUseResult"]["isAsync"].as_bool() == Some(true) {
+            return Vec::new();
+        }
+        content_blocks(record)
+            .iter()
+            .filter(|b| b["type"] == "tool_result")
+            .filter_map(|b| b["tool_use_id"].as_str())
+            .filter(|id| self.agent_calls.contains(*id))
+            .map(str::to_owned)
+            .collect()
     }
 
     fn answer(&mut self, record: &Value, at: Option<i64>) -> Vec<Event> {
-        todo!()
+        let message = &record["message"];
+        if message["model"] == "<synthetic>" || record["isApiErrorMessage"] == true {
+            return Vec::new();
+        }
+        let id = message["id"]
+            .as_str()
+            .or_else(|| record["requestId"].as_str());
+        let (Some(id), Some(usage)) = (id, usage_of(&message["usage"])) else {
+            return vec![Event::Unreadable];
+        };
+        if usage.total() == 0 {
+            return Vec::new();
+        }
+        let (index, event) = match self.by_id.get(id) {
+            Some(&index) => (index, Event::Grown(index)),
+            None => {
+                self.end();
+                let index = self.requests.len();
+                self.requests.push(Request {
+                    id: id.to_owned(),
+                    at: self.fed_at.or(at).unwrap_or(0),
+                    last_at: at.unwrap_or(0),
+                    model: message["model"].as_str().unwrap_or_default().to_owned(),
+                    effort: record["effort"].as_str().map(str::to_owned),
+                    usage,
+                    uuids: Vec::new(),
+                    calls: Vec::new(),
+                    copied: self.copied.contains(id),
+                    complete: false,
+                });
+                self.by_id.insert(id.to_owned(), index);
+                self.open = Some(index);
+                (index, Event::Begun(index))
+            }
+        };
+        let request = &mut self.requests[index];
+        if usage.output >= request.usage.output {
+            request.usage = usage;
+        }
+        request.last_at = at.map_or(request.last_at, |at| at.max(request.last_at));
+        if let Some(uuid) = record["uuid"].as_str() {
+            request.uuids.push(uuid.to_owned());
+        }
+        for block in content_blocks(record) {
+            if block["type"] != "tool_use" {
+                continue;
+            }
+            let (Some(id), Some(name)) = (block["id"].as_str(), block["name"].as_str()) else {
+                continue;
+            };
+            if request.calls.iter().any(|c| c.id == id) {
+                continue;
+            }
+            if name == "Agent" {
+                self.agent_calls.insert(id.to_owned());
+            }
+            request.calls.push(Call {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                input: block["input"].clone(),
+            });
+        }
+        vec![event]
     }
 }
 
