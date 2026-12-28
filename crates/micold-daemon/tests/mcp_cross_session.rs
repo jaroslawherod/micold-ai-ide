@@ -197,6 +197,11 @@ impl Sandbox {
         std::fs::write(self.bin.path().join("claude.lines"), lines.to_string()).unwrap();
     }
 
+    /// Make the stand-in end every line it prints with `pad`.
+    fn set_pad(&self, pad: &str) {
+        std::fs::write(self.bin.path().join("claude.pad"), pad).unwrap();
+    }
+
     /// Make the stand-in behave as a real CLI does: bracketed paste on, terminal in raw mode.
     fn set_raw(&self) {
         std::fs::write(self.bin.path().join("claude.raw"), "").unwrap();
@@ -363,8 +368,9 @@ fn install_cli(bin: &Path) {
         format!(
             "#!/bin/sh\n\
              n=$(cat '{dir}/claude.lines' 2>/dev/null || echo 3)\n\
+             pad=$(cat '{dir}/claude.pad' 2>/dev/null)\n\
              i=1\n\
-             while [ \"$i\" -le \"$n\" ]; do printf 'out%s\\n' \"$i\"; i=$((i + 1)); done\n\
+             while [ \"$i\" -le \"$n\" ]; do printf 'out%s%s\\n' \"$i\" \"$pad\"; i=$((i + 1)); done\n\
              if [ -e '{dir}/claude.raw' ]; then printf '\\033[?2004h'; fi\n\
              printf '\\033[1;32mready>\\033[0m '\n\
              if [ -e '{dir}/claude.raw' ]; then stty raw -echo; : > '{dir}/claude.rawset'; fi\n\
@@ -538,6 +544,28 @@ async fn a_line_count_above_the_maximum_returns_at_most_2000_lines() {
     assert_eq!(lines.last().map(String::as_str), Some("ready>"));
     assert_eq!(lines[lines.len() - 2], "out2500");
     assert_eq!(out["truncated"], json!(true), "older lines exist");
+}
+
+/// #2902: one reply is bounded in size however many lines are asked for, and says it was cut.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_read_of_many_long_lines_is_bounded_in_size() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    s.set_lines(1_000);
+    s.set_pad(&"x".repeat(60));
+    let s2 = s.start_s2().await;
+
+    let out = s
+        .ok(
+            "read_session_output",
+            json!({"session": reference(s2), "lines": 1000}),
+        )
+        .await;
+    let lines = lines_of(&out);
+    let bytes: usize = lines.iter().map(String::len).sum();
+    assert!(bytes <= 16 * 1024, "{bytes}");
+    assert_eq!(lines.last().map(String::as_str), Some("ready>"));
+    assert_eq!(out["truncated"], json!(true));
 }
 
 /// FR-012: a count below 1 is invalid input, under every option value.

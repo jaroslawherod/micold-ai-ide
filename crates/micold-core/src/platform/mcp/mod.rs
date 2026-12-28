@@ -14,5 +14,6 @@ pub mod jsonrpc;
 pub mod peer;
 pub mod policy;
 pub mod submission;
+pub mod tail;
 pub mod tools;
 pub mod trust;

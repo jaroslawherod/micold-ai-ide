@@ -845,6 +845,26 @@ pub(super) fn asks(all: &[(StoredMessage, MessageState)], unit: &str) -> bool {
     })
 }
 
+/// Whether nobody saw to the turn of `unit` that ended at `end` (#2901): it has no question open,
+/// none of its questions was dropped since, and nothing was sent to its `session` since.
+pub(super) fn turn_end_unseen(
+    all: &[(StoredMessage, MessageState)],
+    unit: &str,
+    session: Option<&str>,
+    end: i64,
+) -> bool {
+    let dropped = |m: &StoredMessage, s: &MessageState| {
+        let at = [s.dismissed_at, s.asker_gone_at];
+        m.message.kind == MessageKind::Question
+            && m.message.unit.as_deref() == Some(unit)
+            && at.into_iter().flatten().any(|at| at > end)
+    };
+    let sent = |m: &StoredMessage| {
+        session.is_some() && m.message.to_session.as_deref() == session && m.created_at > end
+    };
+    !asks(all, unit) && !all.iter().any(|(m, s)| dropped(m, s) || sent(m))
+}
+
 /// Ask daemons at once, each under `deadline`: what those that answered in time said. One that
 /// hangs delays the others by no more than that.
 pub async fn ask_each<T>(

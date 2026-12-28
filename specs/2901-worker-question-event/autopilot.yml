@@ -1,0 +1,595 @@
+flow: feature
+issue: 2901
+slug: worker-question-event
+input: "/speckit-autopilot 2901: A worker turn that ends with a question is surfaced to the coordinator at once"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-b25c31ed
+started: 2026-12-28
+phase: implement
+next_step: "milestone M1, continue at T005/T006 (see handover). Open the one pull request from this branch after implementation; never merge it or ask the user"
+prs: []
+milestones:
+  - id: M1
+    tasks: T001-T014
+    tier: full
+    deliverable: "a worker whose turn ends with a question, with none open, gets its coordinator a worker_question event with the text within 10 seconds, in place of worker_idle."
+    state: running
+tasks:
+  - id: SPEC
+    unit: Spec 2901
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2901
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2901
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2901
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: M1
+    unit: Milestone M1 2901
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "not run yet; the core crate's tests: see handover"
+      - gate: workspace-tests
+        status: excluded
+        reason: left to CI on the pull request
+      - gate: visual
+        status: excluded
+        reason: no client change
+decisions:
+  - id: D1
+    phase: spec
+    question: "Design PR and implementation PR, or one?"
+    answer: "One pull request for the whole feature from this branch, opened only after implementation. This run never merges it and asks the user nothing."
+    by: supervisor
+    evidence: "the run constraints in the Spec unit's prompt"
+  - id: D2
+    phase: spec
+    question: "What happens to worker_idle at a turn end that raises worker_question?"
+    answer: "It is replaced: one event per turn end, without the 30 s settle, in any phase."
+    by: supervisor
+    evidence: "the plan recorded on issue #2901"
+  - id: D3
+    phase: spec
+    question: "Is an unreported pull request (#2900) looked up at a turn end with a question event?"
+    answer: "No, neither looked up nor reminded of, as while a question is open. The next turn end without a question does it."
+    by: agent-resolved
+    evidence: "specs/2900-attach-unreported-pr/spec.md FR-007; the recorded plan: no lookup hold"
+  - id: D4
+    phase: spec
+    question: "Does a running background agent hold the question event back, as it does worker_idle?"
+    answer: "No: the turn ended with a question, and the acceptance knows no such exception."
+    by: agent-resolved
+    evidence: "issue #2901, Acceptance 1; unit_supervision.rs#Spell::of"
+  - id: D5
+    phase: spec
+    question: "Does the coordinator's list of events name the new event, although role prompts are out of scope?"
+    answer: "Yes, one entry for the event. #2894 is closed, and what workers are told about asking stays."
+    by: agent-resolved
+    evidence: "crates/micold-core/prompts/coordinator.md, Your inbox"
+  - id: D6
+    phase: clarify
+    question: "Does a question followed by a statement in the last paragraph (Should I merge? I recommend yes.) raise the event?"
+    answer: "Yes, on one line or several, and the event carries the whole paragraph. Wider than the recorded plan, which needs a line that ends with a question mark. Accepted cost: a question the worker answers itself in its last paragraph raises it too."
+    by: agent-resolved
+    evidence: "issue #2901, Goal (a question that waits unseen) and recorded plan; .claude/skills/speckit-autopilot/tasks/ask.md puts the recommendation after the question"
+  - id: D7
+    phase: plan
+    question: "Must a turn that the CLI began by itself, with text only, withdraw a question event that could not be raised before it?"
+    answer: "No, an accepted limit in the spec (FR-006, Edge Cases): the daemon learns of such a turn only by a tool or its end, and the question is still unanswered."
+    by: agent-resolved
+    evidence: "plan review round 1, F2; research.md R10"
+  - id: D8
+    phase: tasks
+    question: "The one milestone is likely over 800 changed lines. Split it?"
+    answer: "No. The run ships one pull request, and User Story 1 alone would wake the coordinator for turn ends that User Story 2 rules out."
+    by: agent-resolved
+    evidence: "decision D1; .claude/skills/speckit-autopilot/tasks/milestones.md rules 6 and 9"
+reviews:
+  - review: Spec 2901
+    round: 1
+    scope: design
+    snapshot: "ec7e22b523569f8e82e369574dd372eeaf40239f:60b9016e1baa0ae6f0eb04bd775119ce1dc87795"
+    head: 5025bb1af4f9887eb063b25f1c5987d097aef617
+    verdict: "CHANGES: F1 to F3 MAJOR, F4 to F6 MINOR; all 6 fixed, none declined"
+  - review: Spec 2901
+    round: 2
+    scope: design
+    snapshot: "d21f6fa7375b0ac05bda532ead0e89260aadf9a9:5025bb1af4f9887eb063b25f1c5987d097aef617"
+    head: 5025bb1af4f9887eb063b25f1c5987d097aef617
+    verdict: CLEAN
+  - review: Plan 2901
+    round: 1
+    scope: design
+    snapshot: "781c1a2b7b521070112be4632c5bdffe7c7f985e:c72b12c970d71458aec21ddf9dc689bb9a95a7ad"
+    head: 8e6d6e6f7980c61c725bd085b7d16f89c38e223c
+    verdict: "CHANGES: F1 MAJOR, F2 to F4 MINOR; F1, F3 and F4 fixed, F2 recorded as an accepted limit in the spec"
+  - review: Plan 2901
+    round: 2
+    scope: design
+    snapshot: "23ce742d85ccab7e8cc073d68cfd43edca36b228:8e6d6e6f7980c61c725bd085b7d16f89c38e223c"
+    head: c5024aa43da2490bacb94e3d6c755b24e1750bdd
+    verdict: "MINOR-ONLY: F1 MINOR fixed"
+  - review: Tasks 2901
+    round: 1
+    scope: design
+    snapshot: "b88d390f804c12a5e69599003e518fdfeb9f9558:e81cfda02b400ff7cba3ff5ad6da47129b8db76d"
+    head: 30f7911c359988b78b44bc7cc9922a85239bcf0b
+    verdict: "CLEAN: 3 MINOR, all fixed, test wording only; speckit-analyze ordering findings (C1, C2, F1) fixed before the review"
+declined: []
+handover: |
+  Done: T001-T004 (detector, wire field, protocol 138), committed and pushed. `cargo check --workspace --all-targets` is green.
+  Core tests: one failure, terminal_history_store `the_directory_is_0700_and_the_file_0600`: the pod's /tmp is setgid (2777), so the mode reads 2700; not this branch's code. cargo stopped there, so the core test binaries after it have not run: run the gate with TMPDIR set to a directory without setgid.
+  Environment: cargo is not on the PATH; run `export PATH="$HOME/.cargo/bin:$PATH"` in each shell. No LSP tool here.
+  Next: T005-T009, then T010-T014, then verify.md (scoped gate, review A high, review B). No PR: the close unit opens it.
+  Notes for T006/T008:
+  - TurnClosed (sessions/structured.rs) derives Debug and Copy: drop Copy, and give it a Debug without closing_text, as ClosingQuestion has.
+  - read_events: take `result` of a StructuredEvent::Result that is no error before `emit.emit(event)` moves it; its on_turn_end closure gets a fourth argument. turn_closed is in platform/state.rs next to pump_locked and follow_turn.
+  - note_process_started clears only inside its `process_started` branch: a new process after a cut-off turn.
+  - tests/structured_input.rs: scripts `await-stdin`, `replay <file>`, `await-file <name>`, `on-interrupt <file>`; fixture text-turn.jsonl ends with a `result` line; write a copy with another `result` for a question. a_turn_the_cli_began_itself_ends_with_its_result is the pattern for the broadcast case.
+  - tests/secret_mask.rs: Case::structured(script), case.daemon() with the tokens OLD and NEW.
+escalation: None.
+followups: []
+phase_times:
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T17:54:54Z"
+    ended_at: "2026-12-28T18:02:13Z"
+    wall_seconds: 439
+  - phase: plan
+    kind: work
+    started_at: "2026-12-28T18:02:13Z"
+    ended_at: "2026-12-28T18:16:37Z"
+    wall_seconds: 864
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-28T18:16:37Z"
+    ended_at: "2026-12-28T18:49:30Z"
+    wall_seconds: 1973
+tokens:
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 40
+    cache_read: 1013921
+    cache_write: 68274
+    output: 11130
+    cost_eq: 293630
+    wall_s: 357
+    tool_calls: 28
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review Spec 2901 round 2 [a4af6b]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 42349
+    cache_write: 30138
+    output: 2084
+    cost_eq: 52333
+    wall_s: 309
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 2901 [a6e555]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 219981
+    cache_write: 50446
+    output: 7671
+    cost_eq: 123429
+    wall_s: 404
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review Spec 2901 [ad8a1a]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 87937
+    cache_write: 55437
+    output: 6606
+    cost_eq: 111128
+    wall_s: 261
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 2901 [ae9620]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 708046
+    cache_write: 104084
+    output: 19838
+    cost_eq: 300128
+    wall_s: 324
+    tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 100
+    cache_read: 2072234
+    cache_write: 308379
+    output: 47329
+    cost_eq: 880648
+    wall_s: 1655
+    tool_calls: 74
+    rebuilds: 0
+    review_rounds: "2"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 54
+    cache_read: 1015964
+    cache_write: 209967
+    output: 34115
+    cost_eq: 534685
+    wall_s: 989
+    tool_calls: 43
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 46
+    cache_read: 1056270
+    cache_write: 98412
+    output: 13214
+    cost_eq: 345963
+    wall_s: 666
+    tool_calls: 31
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 10
+    cache_read: 250601
+    cache_write: 5524
+    output: 2137
+    cost_eq: 46803
+    wall_s: 669
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review Plan 2901 [a5c154]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 487727
+    cache_write: 119243
+    output: 16129
+    cost_eq: 278487
+    wall_s: 873
+    tool_calls: 20
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Clarify 2901 [a6e555]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 117689
+    cache_write: 1436
+    output: 508
+    cost_eq: 16107
+    wall_s: 11
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review Tasks 2901 [a7146f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 225518
+    cache_write: 68166
+    output: 7257
+    cost_eq: 144056
+    wall_s: 1250
+    tool_calls: 13
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Tasks 2901 [a725dd]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 40
+    cache_read: 1288938
+    cache_write: 105916
+    output: 21040
+    cost_eq: 366529
+    wall_s: 1268
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 2901 [a8aaec]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 24
+    cache_read: 1281851
+    cache_write: 190406
+    output: 30209
+    cost_eq: 517262
+    wall_s: 698
+    tool_calls: 31
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 2901 part 2 [aa793e]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 682637
+    cache_write: 79067
+    output: 11290
+    cost_eq: 223575
+    wall_s: 992
+    tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review Plan 2901 round 2 [aaf2b4]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 115146
+    cache_write: 41205
+    output: 4783
+    cost_eq: 86946
+    wall_s: 970
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [ac85b4]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 245698
+    cache_write: 67147
+    output: 10933
+    cost_eq: 163181
+    wall_s: 1148
+    tool_calls: 11
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 256
+    cache_read: 6768039
+    cache_write: 986489
+    output: 151615
+    cost_eq: 2723594
+    wall_s: 9534
+    tool_calls: 208
+    rebuilds: 3
+    review_rounds: "5"
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 138
+    cache_read: 3811386
+    cache_write: 668285
+    output: 99508
+    cost_eq: 1714172
+    wall_s: 4813
+    tool_calls: 132
+    rebuilds: 2
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 118
+    cache_read: 2956653
+    cache_write: 318204
+    output: 52107
+    cost_eq: 1009422
+    wall_s: 4721
+    tool_calls: 76
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 8
+    cache_read: 266221
+    cache_write: 6943
+    output: 2164
+    cost_eq: 51336
+    wall_s: 818
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Milestone M1 2901 part 2 [a4e5f8]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 34
+    cache_read: 1631230
+    cache_write: 163168
+    output: 24805
+    cost_eq: 491142
+    wall_s: 3233
+    tool_calls: 34
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 2901 [a725dd]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 2
+    cache_read: 105916
+    cache_write: 1625
+    output: 537
+    cost_eq: 15310
+    wall_s: 8
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Milestone M1 2901 [abe2cd]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 20
+    cache_read: 683146
+    cache_write: 170032
+    output: 21518
+    cost_eq: 388465
+    wall_s: 1703
+    tool_calls: 32
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 320
+    cache_read: 9454552
+    cache_write: 1328257
+    output: 200639
+    cost_eq: 3669847
+    wall_s: 15296
+    tool_calls: 280
+    rebuilds: 5
+    review_rounds: "5"
+  - phase: tasks
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 192
+    cache_read: 6125762
+    cache_write: 1001485
+    output: 145831
+    cost_eq: 2593779
+    wall_s: 9749
+    tool_calls: 198
+    rebuilds: 4
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 128
+    cache_read: 3328790
+    cache_write: 326772
+    output: 54808
+    cost_eq: 1076068
+    wall_s: 5547
+    tool_calls: 82
+    rebuilds: 1
+    review_rounds: -

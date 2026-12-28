@@ -16,6 +16,7 @@ import { RunsView } from "../../src/features/coordination/runs/RunsView";
 import { AddProjectDialog } from "../../src/features/workspaces/AddProjectDialog";
 import { Overview } from "../../src/features/platform/overview/Overview";
 import { SessionContent } from "../../src/features/sessions/SessionContent";
+import { forgetReadingPlaces } from "../../src/features/sessions/transcript/readingPlace";
 import { AppShell } from "../../src/features/platform/shell/AppShell";
 import { useSessionActions } from "../../src/features/platform/shell/useSessionActions";
 import { useShellDrawer } from "../../src/features/platform/shell/useShellDrawer";
@@ -103,6 +104,8 @@ function Home() {
     setEndedNotice(true);
     history.leaveSession();
   }, [gone, history.leaveSession]);
+  // A transcript's reading place outlives only the Changes over its session (#3046).
+  useEffect(() => forgetReadingPlaces(history.open), [history.open]);
   // The session pane's height as laid out, for its least height below.
   const [paneHeight, setPaneHeight] = useState(0);
   // Add project from the Overview's empty state (2174 T007).

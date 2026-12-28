@@ -19,8 +19,8 @@ use micold_core::platform::mcp::binding::{
 };
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{
-    ActivitySignal, CatalogSnapshot, DaemonMsg, DaemonSettings, EnvIncludeFailure, HoldAnswer,
-    SessionProcess, SessionSummary, TerminalRef, TurnPhase, WindowView, WireLifecycle,
+    ActivitySignal, CatalogSnapshot, ClosingQuestion, DaemonMsg, DaemonSettings, EnvIncludeFailure,
+    HoldAnswer, SessionProcess, SessionSummary, TerminalRef, TurnPhase, WindowView, WireLifecycle,
     WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::sessions::attention::Turn;
@@ -488,6 +488,7 @@ impl Inner {
                 live.activity = Activity::new();
                 live.turn = Turn::default();
                 live.state_since = unix_secs();
+                live.closing_question = None;
             }
             self.write_soon();
         }
@@ -748,6 +749,8 @@ struct LiveSession {
     /// (BUG-2995): what tells one spell of a session from the next. Input and output do not move
     /// it, nor does a shell tab or a respawn between two turns.
     state_since: i64,
+    /// The question with which its last turn ended, while it awaits input (#2901). Not persisted.
+    closing_question: Option<ClosingQuestion>,
 }
 
 /// How long after something was typed into a terminal its CLI may take to report the turn.
@@ -4351,6 +4354,7 @@ impl DaemonState {
                 summary.activity = live.activity.signal().clone();
                 summary.paused_on_user = live.turn.paused_on_user();
                 summary.state_since = Some(live.state_since);
+                summary.closing_question = live.closing_question.clone();
                 summary.input_serial = live.input.expected();
                 summary.hook_activity =
                     (!live.hook_activity.is_empty()).then(|| live.hook_activity.clone());
@@ -9203,6 +9207,7 @@ impl DaemonState {
                 ready: tokio::sync::watch::Sender::new(false),
                 last_active: micold_core::platform::clock::now(),
                 state_since: unix_secs(),
+                closing_question: None,
             },
         );
         // A fresh FSM starts at `Unknown`, so a retained `Ended` from the previous run would be
@@ -9807,6 +9812,9 @@ impl DaemonState {
         let paused_changed = live.turn.paused_on_user() != paused_before;
         if changed {
             live.last_active = micold_core::platform::clock::now();
+        }
+        if live.activity.signal() != &ActivitySignal::AwaitingInput {
+            live.closing_question = None;
         }
         if changed || paused_changed {
             live.state_since = unix_secs();
@@ -10914,7 +10922,13 @@ impl DaemonState {
     /// FR-019, FR-022): the end of the current process's output holds a non-empty queue; then the
     /// queue's head goes out when the turn is idle and the queue not on hold, the activity
     /// follows, and every window is told. **Blocking**: it writes the delivery.
-    pub fn turn_closed(&self, closed: crate::sessions::structured::TurnClosed) {
+    ///
+    /// `question` is the one with which the turn ended, masked (#2901).
+    pub fn turn_closed(
+        &self,
+        closed: crate::sessions::structured::TurnClosed,
+        question: Option<String>,
+    ) {
         self.mask_session_files_soon(closed.session, None);
         let delivery = {
             let mut guard = self.lock();
@@ -10937,8 +10951,22 @@ impl DaemonState {
             // delivery writes them first.
             let flush = Self::structured_child(inner, session)
                 .filter(|child| ended && child.serial() == closed.process);
+            // Also when the activity stayed: a turn that the CLI began itself may not move it.
+            let asks = flush.is_some() && {
+                let mut sessions = inner.live.lock();
+                sessions.get_mut(&session).is_some_and(|live| {
+                    let waits = live.activity.signal() == &ActivitySignal::AwaitingInput;
+                    let question = question.filter(|_| waits && delivery.is_none());
+                    let question = question.map(|text| ClosingQuestion {
+                        text,
+                        ended_at: unix_secs(),
+                    });
+                    let before = std::mem::replace(&mut live.closing_question, question);
+                    before != live.closing_question
+                })
+            };
             drop(guard);
-            self.after_turn_activity(activity);
+            self.after_turn_activity(activity || asks);
             if let Some(child) = flush {
                 child.flush_deferred();
             }
@@ -11350,6 +11378,7 @@ impl DaemonState {
                         ready: tokio::sync::watch::Sender::new(false),
                         last_active: micold_core::platform::clock::now(),
                         state_since: unix_secs(),
+                        closing_question: None,
                     },
                 );
             }

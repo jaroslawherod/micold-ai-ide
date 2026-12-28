@@ -450,7 +450,7 @@ pub enum ClosedBy {
 
 /// A turn the stdout reader ended, or the end of a process's output, on its way to the input
 /// driver (#941 data-model *Daemon*, research R2). Named apart from the activity's turn end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TurnClosed {
     pub session: SessionId,
     /// The process's [`StructuredSession::serial`], so a late end of an earlier process is told
@@ -462,6 +462,22 @@ pub struct TurnClosed {
     pub by: ClosedBy,
     /// Whether an interrupt was asked for during the turn.
     pub interrupted: bool,
+    /// The last text of a turn that ended by itself and without an error, as the CLI reported it:
+    /// not masked, and never logged (#2901).
+    pub closing_text: Option<String>,
+}
+
+/// Without the closing text, so that no log shows it.
+impl std::fmt::Debug for TurnClosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TurnClosed")
+            .field("session", &self.session)
+            .field("process", &self.process)
+            .field("turn", &self.turn)
+            .field("by", &self.by)
+            .field("interrupted", &self.interrupted)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The serial of the next structured process this daemon run spawns.
@@ -777,7 +793,7 @@ impl StructuredSession {
                                 });
                             }
                         },
-                        |turn, by, interrupted| {
+                        |turn, by, interrupted, closing_text| {
                             if by == ClosedBy::Exit {
                                 reader_ended.store(true, Ordering::Release);
                             }
@@ -787,6 +803,7 @@ impl StructuredSession {
                                 turn,
                                 by,
                                 interrupted,
+                                closing_text,
                             });
                         },
                     );
@@ -1381,10 +1398,15 @@ fn read_events(
     emit: &Mutex<Emit>,
     stop_asked: &AtomicBool,
     reply: impl FnMut(&str),
-    mut on_turn_end: impl FnMut(Option<TurnId>, ClosedBy, bool),
+    mut on_turn_end: impl FnMut(Option<TurnId>, ClosedBy, bool, Option<String>),
 ) -> Option<StructuredEvent> {
     read_lines(stdout, backend, reply, |event| {
-        let result = matches!(event, StructuredEvent::Result { .. });
+        let (result, closing_text) = match &event {
+            StructuredEvent::Result {
+                is_error, result, ..
+            } => (true, result.clone().filter(|_| !is_error)),
+            _ => (false, None),
+        };
         let ended = {
             let mut emit = lock(emit);
             // The turn's lock is released before the event goes on, which takes the history's.
@@ -1394,7 +1416,12 @@ fn read_events(
         };
         if result {
             let interrupted = ended.is_some_and(|ended| ended.interrupted);
-            on_turn_end(ended.map(|ended| ended.turn), ClosedBy::Result, interrupted);
+            on_turn_end(
+                ended.map(|ended| ended.turn),
+                ClosedBy::Result,
+                interrupted,
+                closing_text.filter(|_| !interrupted),
+            );
         }
     });
     let (cut_off, idle_note) = {
@@ -1424,6 +1451,7 @@ fn read_events(
         cut_off.map(|(turn, _)| turn),
         ClosedBy::Exit,
         cut_off.is_some_and(|(_, interrupted)| interrupted),
+        None,
     );
     idle_note
 }
