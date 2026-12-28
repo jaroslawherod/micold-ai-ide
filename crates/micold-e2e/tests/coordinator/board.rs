@@ -495,7 +495,16 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
         let questions = asked();
         (!questions.is_empty()).then_some(questions)
     });
-    std::thread::sleep(Duration::from_secs(10));
+    // The poller reads the failing pull request again, twice: what would ask again has run.
+    let reads = || {
+        api.fake_control("/__pr_reads", None)["requests"]
+            .as_u64()
+            .expect("requests")
+    };
+    let before = reads();
+    api.until("two more PR reads", Duration::from_secs(90), || {
+        (reads() >= before + 2).then_some(())
+    });
     assert_eq!(asked().len(), 1, "one question");
     let question = &questions[0];
     assert_eq!(question["escalated"], true, "{question}");

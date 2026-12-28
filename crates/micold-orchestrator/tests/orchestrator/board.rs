@@ -106,8 +106,14 @@ fn limits(plan: u32, implement: u32, ci: u32, review_ship: u32) -> KanbanDefault
 
 /// The time of a report made now: later than any read before it, which would count as made for it.
 pub(super) fn report_ms() -> i64 {
-    std::thread::sleep(std::time::Duration::from_millis(2));
-    wall_ms()
+    let before = wall_ms();
+    loop {
+        let now = wall_ms();
+        if now > before {
+            return now;
+        }
+        std::thread::yield_now();
+    }
 }
 
 impl World {
@@ -1685,55 +1691,83 @@ fn the_dependency_of_a_started_item_is_changed_by_its_coordinator_and_removed_by
     });
 }
 
+/// Makes the database refuse `event` on `table` where `when` holds, until [`allow`].
+fn refuse(handle: &StoreHandle, dialect: &str, (event, table, when): (&str, &str, &str)) {
+    let sql = match dialect {
+        "sqlite" => vec![format!(
+            "CREATE TRIGGER refused BEFORE {event} ON {table} {when} \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )],
+        _ => vec![
+            "CREATE FUNCTION refused() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN RAISE EXCEPTION 'refused'; END $$"
+                .to_owned(),
+            format!(
+                "CREATE TRIGGER refused BEFORE {event} ON {table} FOR EACH ROW {when} \
+                 EXECUTE FUNCTION refused()"
+            ),
+        ],
+    };
+    for sql in sql {
+        run_sql(handle, &sql);
+    }
+}
+
+/// Drops what [`refuse`] made on `table`.
+fn allow(handle: &StoreHandle, dialect: &str, table: &str) {
+    if dialect == "sqlite" {
+        run_sql(handle, "DROP TRIGGER refused");
+    } else {
+        run_sql(handle, &format!("DROP TRIGGER refused ON {table}"));
+        run_sql(handle, "DROP FUNCTION refused()");
+    }
+}
+
+fn run_sql(handle: &StoreHandle, sql: &str) {
+    let done = handle.block_on(async { sqlx::query(sql).execute(handle.pool()).await });
+    done.unwrap().unwrap();
+}
+
 /// The client's feed reads at any moment: an edge that is gone while its mark still holds, or the
-/// other way round, was seen on `ws_board_contract` under load.
+/// other way round, was seen on `ws_board_contract` under load. Either half that cannot be written
+/// keeps the other: written in two transactions, one of them would stay.
 #[test]
 fn a_dependency_goes_together_with_the_mark_it_made() {
-    for (dialect, handle, _keep) in dialect_handles() {
-        let w = on(&handle, Arc::default());
-        let (a, b) = (w.add("a", "one", None), w.add("a", "two", None));
-        w.planned(&a);
-        w.planned(&b);
-        w.call("c1", "set_task_after", json!({"task": b, "after": a}))
-            .unwrap();
-        let first = w.queue.get(&a).unwrap().unwrap().unit.unwrap();
-        w.units
-            .set_state(&UnitId::new(first), UnitState::Done)
-            .unwrap();
-        w.advance();
-        assert_eq!(w.blocks(&b), ["dependency"]);
-        let other = on(&handle, w.units.clone());
-        let units = w.units.units().unwrap();
-        let reads = Reads {
-            units: &units,
-            selections: &Default::default(),
-            registry: None,
-            removed: None,
-            lost: None,
-            fresh: false,
-            now: w.now,
-        };
-        let gate = std::sync::Barrier::new(2);
-        std::thread::scope(|s| {
-            // Another run holds the board while the user removes the dependency.
-            w.queue
-                .change(reads, |_| {
-                    s.spawn(|| {
-                        gate.wait();
-                        remove_dependency::run(&other.env(), &b).unwrap()
-                    });
-                    let read = s.spawn(|| {
-                        gate.wait();
-                        std::thread::sleep(std::time::Duration::from_millis(500));
-                        let row = other.queue.get(&b).unwrap().unwrap();
-                        (row.task.after.clone(), row.blocks().len())
-                    });
-                    assert_eq!(read.join().unwrap(), (Some(a.clone()), 1), "{dialect}");
-                })
+    let halves = [
+        ("DELETE", "task_blocks", ""),
+        (
+            "UPDATE",
+            "queue_tasks",
+            "WHEN (OLD.after_task IS NOT NULL AND NEW.after_task IS NULL)",
+        ),
+    ];
+    for half in halves {
+        for (dialect, handle, _keep) in dialect_handles() {
+            let w = on(&handle, Arc::default());
+            let (a, b) = (w.add("a", "one", None), w.add("a", "two", None));
+            w.planned(&a);
+            w.planned(&b);
+            w.call("c1", "set_task_after", json!({"task": b, "after": a}))
                 .unwrap();
-        });
-        let row = w.queue.get(&b).unwrap().unwrap();
-        assert_eq!((row.task.after.clone(), row.blocks().len()), (None, 0));
+            let first = w.queue.get(&a).unwrap().unwrap().unit.unwrap();
+            w.units
+                .set_state(&UnitId::new(first), UnitState::Done)
+                .unwrap();
+            w.advance();
+            assert_eq!(w.blocks(&b), ["dependency"]);
+            let edge_and_marks = || {
+                let row = w.queue.get(&b).unwrap().unwrap();
+                (row.task.after.clone(), row.blocks().len())
+            };
+
+            refuse(&handle, dialect, half);
+            remove_dependency::run(&w.env(), &b).unwrap_err();
+            assert_eq!(edge_and_marks(), (Some(a.clone()), 1), "{dialect} {half:?}");
+
+            allow(&handle, dialect, half.1);
+            remove_dependency::run(&w.env(), &b).unwrap();
+            assert_eq!(edge_and_marks(), (None, 0), "{dialect} {half:?}");
+        }
     }
 }
 
