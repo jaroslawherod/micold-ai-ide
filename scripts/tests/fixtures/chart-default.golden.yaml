@@ -7,7 +7,7 @@ metadata:
   labels:
     app.kubernetes.io/name: micold
     app.kubernetes.io/instance: micold
-    app.kubernetes.io/version: "0.18.0"
+    app.kubernetes.io/version: "@APP_VERSION@"
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: micold-0.1.0
     app.kubernetes.io/component: orchestrator
@@ -27,7 +27,7 @@ metadata:
   labels:
     app.kubernetes.io/name: micold
     app.kubernetes.io/instance: micold
-    app.kubernetes.io/version: "0.18.0"
+    app.kubernetes.io/version: "@APP_VERSION@"
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: micold-0.1.0
     app.kubernetes.io/component: orchestrator
@@ -50,7 +50,7 @@ metadata:
   labels:
     app.kubernetes.io/name: micold
     app.kubernetes.io/instance: micold
-    app.kubernetes.io/version: "0.18.0"
+    app.kubernetes.io/version: "@APP_VERSION@"
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: micold-0.1.0
     app.kubernetes.io/component: orchestrator
@@ -68,7 +68,7 @@ spec:
       labels:
         app.kubernetes.io/name: micold
         app.kubernetes.io/instance: micold
-        app.kubernetes.io/version: "0.18.0"
+        app.kubernetes.io/version: "@APP_VERSION@"
         app.kubernetes.io/managed-by: Helm
         helm.sh/chart: micold-0.1.0
         app.kubernetes.io/component: orchestrator
@@ -88,7 +88,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: orchestrator
-          image: "ghcr.io/jaroslawherod/micold-orchestrator:0.18.0"
+          image: "ghcr.io/jaroslawherod/micold-orchestrator:@APP_VERSION@"
           imagePullPolicy: IfNotPresent
           command: ["/micold-daemon"]
           args:
