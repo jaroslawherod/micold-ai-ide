@@ -19,8 +19,15 @@
 - **Broken job**: a job of a CI workflow whose newest job result is *failed*. The newest is the one from the newest run that gives the job a result, whichever run ended first.
 - **Main fails** (for a workflow): at least one of its jobs is broken. **Main is well**: none is.
 - **Told as failing**: for one coordinator, one watched repository and one CI workflow, a failure event was stored and no recovery event after it.
+- **Told job**: for the same three, a job that was broken when a failure event was stored, also when the event did not name it for want of room. A recovery event ends this for all jobs of the workflow; the passing of one job alone does not.
 - **Newer run**: of two runs of one workflow, the one that GitHub created later.
 - **Failure event**, **recovery event**: the two new events of this feature, `main_ci_failed` and `main_ci_recovered`.
+
+## Clarifications
+
+### Session 2026-12-28
+
+- Q: While the coordinator is told of a workflow as failing, a run of it fails in a job that had not failed before. Is that a new failure that raises a second event, or is it silent until main recovers? → A: A new failure: one more failure event, once for each such job, which says which jobs are new. The issue wants an event for a failed run and exempts only "a repeat of the same failure"; the events of pull requests are silent only on the same failing state too. _(agent-resolved: issue #2905#Acceptance; specs/2778-coordinator-web/spec.md#FR-073)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -57,9 +64,11 @@ Main stays red. The runtime reads the same failed run again and again, somebody 
 
 1. **Given** the coordinator was told of a failed run, **When** the runtime reads the repository any number of times while nothing changed, **Then** no further event comes.
 2. **Given** the same, **When** the orchestrator restarts, **Then** no further event comes for that run.
-3. **Given** the same, **When** the run is started again and fails again, **Then** no further event comes, and none comes while it is in progress.
+3. **Given** the same, **When** the run is started again and fails again in the same jobs, or in some of them, **Then** no further event comes, and none comes while it is in progress.
 4. **Given** the same, **When** a newer commit reaches main and its run fails in the same jobs, or in some of them, **Then** no further event comes.
 5. **Given** the same, **When** GitHub cannot be read for a while and then shows the same failure, **Then** no further event comes.
+6. **Given** the coordinator was told of a failure in the job "lint", **When** a newer run fails in "lint" and "e2e", or in "e2e" alone, **Then** one further `main_ci_failed` event comes within 60 seconds that names that run and the broken jobs and says that "e2e" is new, and none comes when "e2e" fails again.
+7. **Given** the coordinator was told of failures in "lint" and "e2e", **When** "e2e" passes and later fails again while "lint" stayed broken, **Then** no further event comes.
 
 ---
 
@@ -87,7 +96,7 @@ A fix merges and the next run of main passes, or the failed run is started again
 - **An older run ends after a newer one**, as a nightly run beside the runs of pushes: it counts for the jobs that the newer one did not run. A job that failed in the older run and passed in the newer one is not broken.
 - **A run is started again**: while it is in progress, its earlier job results stand.
 - **A job failed and passed in a newer run between two reads**, as while the orchestrator was down: it is not broken when the runtime looks, so a coordinator that was not told of the failure gets no event.
-- **Several runs of one workflow fail between two reads**: one failure event comes. It names the newest of them that has a broken job, and all broken jobs.
+- **Several runs of one workflow fail between two reads**: one failure event comes. It names the newest of them in which a broken job failed that the coordinator was not told of, and all broken jobs.
 - **A job failed but its run is still in progress**: the event waits for the end of the run. The 60 seconds count from there.
 - **A cancelled run in which a job had failed**: no result. An accepted limit.
 - **A workflow that does not run on pushes** (a nightly job of its own, dependency updates): not watched, as it does not say that main is broken. A scheduled run of a CI workflow counts.
@@ -99,8 +108,8 @@ A fix merges and the next run of main passes, or the failed run is started again
 - **A broken job was renamed or removed**: no later run proves that it passes, so no recovery event comes for that failure. An accepted limit: a job that is missing cannot be told from one that was skipped.
 - **CI outside GitHub Actions** that reports only a commit status: not watched.
 - **GitHub cannot be read** (no token for the repository, no access, a refused token, the request limit, an outage): no event of this feature comes, what is known stays, and the runtime tries again. A failure that is still there after that is told then.
-- **A run failed and no job of it did**, as a run that could not start: the event comes all the same and says that no job is named.
-- **Very many failed jobs or very long names**: the event names the first 20 jobs and says how many more there are; the event keeps the size limit of messages, and a cut never breaks a character.
+- **A run failed and no job of it did**, as a run that could not start: the event comes all the same and says that no job is named. For one workflow these failures are all the same job without a name, so a second one is a repeat.
+- **Very many failed jobs or very long names**: the event names 20 jobs, the new ones first, and says how many more there are; the event keeps the size limit of messages, and a cut never breaks a character.
 - **Several coordinators have the repository**: each gets its own events, and what one was told does not count for another.
 - **A repository that belongs to several selected projects of one coordinator**: one event, naming one of those projects.
 - **A coordinator that does not run** (stopped, failed or being recovered): it gets no event. When it runs again it is told what then differs from what it was told before.
@@ -115,11 +124,11 @@ A fix merges and the next run of main passes, or the failed run is started again
 ### Functional Requirements
 
 - **FR-001**: The runtime MUST watch the main runs of every watched repository, without anybody asking for it, as long as a coordinator that has it selected runs.
-- **FR-002**: When main fails for a CI workflow and the coordinator is not told of it as failing, the runtime MUST store one `main_ci_failed` event for the coordinator, naming the newest run in which a broken job failed.
+- **FR-002**: When a CI workflow has a broken job that is no told job of the coordinator, the runtime MUST store one `main_ci_failed` event for the coordinator, naming the newest run in which such a job failed. Several such jobs known at one time make one event.
 - **FR-003**: When main is well for a CI workflow that the coordinator is told of as failing, the runtime MUST store one `main_ci_recovered` event for the coordinator, naming the newest run in which a job that was broken before passed, whatever the result of that run as a whole.
 - **FR-004**: The event MUST be stored within 60 seconds of the end of the run while GitHub can be read. After an outage of GitHub, a start of the coordinator or a start of the orchestrator, the 60 seconds count from its end.
-- **FR-005**: Each event MUST name the project, the repository, the workflow, the run with its number and page, and the full commit. The failure event MUST also name the broken jobs, at most 20, with the number of the others.
-- **FR-006**: The runtime MUST NOT store a second failure event for the same failure. While the coordinator is told of a workflow as failing, these are the same failure: the same run read again, the same run started again and failed again, and any run in which only jobs fail that failed before since main was last well. [NEEDS CLARIFICATION: the coordinator is told of a workflow as failing, and a run of it fails in a job that did not fail before since main was last well. Is that a new failure that raises a second event, or does it stay silent until main recovers?]
+- **FR-005**: Each event MUST name the project, the repository, the workflow, the run with its number and page, and the full commit. The failure event MUST also name the broken jobs, at most 20, with the number of the others. When the coordinator is already told of the workflow as failing, the event MUST say so and say which of the broken jobs are new, and these come first.
+- **FR-006**: The runtime MUST NOT store a second failure event for the same failure. A failure is the same when every broken job is a told job of the coordinator: the same run read again, the same run started again and failed again in those jobs, a newer run that fails only in them, and a told job that passed and fails again before a recovery event.
 - **FR-007**: FR-002, FR-003 and FR-006 MUST hold over a restart of the orchestrator, also one between the storing of an event and the noting of it.
 - **FR-008**: The runtime MUST judge a job by its newest job result (Terms). At its first read of a repository, and after each change of its default branch, it MUST take into account the main runs with a result that were created in the last 24 hours and the newest one with a result, and no others. After that it MUST take into account every main run created since then or in the last 24 hours, and each run in which a job failed that it knows as broken, when that run is started again. A job it knows as broken MUST stay broken, however old, until it passes. A run without a result MUST change nothing. When another branch becomes the default branch, what is known of the repository MUST begin anew.
 - **FR-009**: When GitHub cannot be read, the runtime MUST store no event of this feature, keep what it knows, try again, and write the kind of the reason to its log, without a secret.
@@ -142,7 +151,7 @@ A fix merges and the next run of main passes, or the failed run is started again
 
 ### Key Entities
 
-- **State of main**: for one CI workflow of one repository, the newest result of each job with its run and commit, and for each coordinator whether it is told of the workflow as failing and which jobs failed since main was last well.
+- **State of main**: for one CI workflow of one repository, the newest result of each job with its run and commit, and for each coordinator whether it is told of the workflow as failing and its told jobs.
 - **Main CI event**: a message of the runtime to one coordinator about one CI workflow of main: failed or recovered, the project, the repository, the run and its commit and, for a failure, the failed jobs.
 
 ## Success Criteria *(mandatory)*
@@ -150,7 +159,7 @@ A fix merges and the next run of main passes, or the failed run is started again
 ### Measurable Outcomes
 
 - **SC-001**: In 100% of the tested failures of main the coordinator has the event within 60 seconds of the end of the run, where before it had none.
-- **SC-002**: However long a tested failure lasts, and over at least one restart of the orchestrator and one re-run, its coordinator gets exactly one failure event for it.
+- **SC-002**: However long a tested failure lasts, and over at least one restart of the orchestrator and one re-run, its coordinator gets exactly one failure event for it, and exactly one more each time a job breaks that it was not told of.
 - **SC-003**: In 100% of the tested recoveries the coordinator gets exactly one recovery event within 60 seconds of the end of the run that made main well.
 - **SC-004**: In 0 of the tested cases does a cancelled, waiting or running run, a run of another workflow or a run of a pull request raise a failure or a recovery event.
 - **SC-005**: From every tested event alone, without another lookup, a reader can open the page of the run and tell the commit and, for a failure in which a job failed, the failed jobs.

@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
-phase: spec
-next_step: "answer the escalation, then the clarify unit (one marker, FR-006; its answer must also fit FR-002, User Story 2 and four unticked checklist items). One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
+phase: plan
+next_step: "the plan unit; the spec escalation is still open with the coordinator. One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones: []
 tasks:
@@ -26,6 +26,16 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2905
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
 decisions:
   - id: D1
     phase: spec
@@ -33,6 +43,12 @@ decisions:
     answer: "The runs. A newer push replaces the waiting CI run, and the commit then shows SUCCESS from the release workflow alone: a false recovery. Failed runs of a commit that is no longer the newest would be missed."
     by: agent-resolved
     evidence: "gh api graphql statusCheckRollup of 6adbbde4, 03b3e8f7, eead9045: SUCCESS with 9 checks while CI was pending or cancelled; .github/workflows/ci.yml#concurrency"
+  - id: D2
+    phase: clarify
+    question: "Main is told as failing and a job fails that had not failed before: a second event, or silence until main recovers?"
+    answer: "A second event, once per such job until the recovery. The acceptance exempts only a repeat of the same failure."
+    by: agent-resolved
+    evidence: "issue #2905 Acceptance; specs/2778-coordinator-web/spec.md FR-073"
 reviews:
   - review: Spec review
     round: 1
@@ -64,3 +80,225 @@ escalation: |
   3. Simplify: judge a workflow by its newest finished run, not by job. Less to build, but a documentation-only push after a failure would then be told as a recovery.
   Evidence: spec.md FR-008, the edge case "An older failure at the first read", the terms "Job result" and "Broken job"; scripts/ci/ci-main-base.sh and .github/workflows/ci.yml (jobs skipped by path, nightly beside pushes).
 followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-28T21:40:47Z"
+    ended_at: "2026-12-28T21:53:28Z"
+    wall_seconds: 761
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T21:53:28Z"
+    ended_at: "2026-12-28T21:53:38Z"
+    wall_seconds: 10
+tokens:
+  - phase: spec
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 36
+    cache_read: 1007408
+    cache_write: 74800
+    output: 9753
+    cost_eq: 299142
+    wall_s: 707
+    tool_calls: 27
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 2905 [a0b141]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 40
+    cache_read: 1642948
+    cache_write: 137854
+    output: 37210
+    cost_eq: 522702
+    wall_s: 696
+    tool_calls: 35
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 2905 [a1b7ad]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 2
+    cache_read: 0
+    cache_write: 19640
+    output: 790
+    cost_eq: 28502
+    wall_s: 74
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Clarify 2905 [a6bbf2]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 105461
+    cache_write: 42865
+    output: 5492
+    cost_eq: 91597
+    wall_s: 757
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 2905 round 3 [a6dde0]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 24945
+    cache_write: 26882
+    output: 6818
+    cost_eq: 70191
+    wall_s: 660
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 2905 round 2 [ab7612]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 152231
+    cache_write: 43672
+    output: 9860
+    cost_eq: 119125
+    wall_s: 546
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review spec 2905 [ad900d]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 88330
+    cache_write: 45994
+    output: 8199
+    cost_eq: 107328
+    wall_s: 421
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 112
+    cache_read: 3021323
+    cache_write: 391707
+    output: 78122
+    cost_eq: 1238587
+    wall_s: 3861
+    tool_calls: 94
+    rebuilds: 0
+    review_rounds: "3"
+  - phase: spec
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 60
+    cache_read: 1836739
+    cache_write: 246353
+    output: 51691
+    cost_eq: 750129
+    wall_s: 1948
+    tool_calls: 57
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 52
+    cache_read: 1184584
+    cache_write: 145354
+    output: 26431
+    cost_eq: 488458
+    wall_s: 1913
+    tool_calls: 37
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 2905 [a6bbf2]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 50615
+    cache_write: 14297
+    output: 1007
+    cost_eq: 27972
+    wall_s: 10
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 116
+    cache_read: 3071938
+    cache_write: 406004
+    output: 79129
+    cost_eq: 1266559
+    wall_s: 3871
+    tool_calls: 95
+    rebuilds: 0
+    review_rounds: "3"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 64
+    cache_read: 1887354
+    cache_write: 260650
+    output: 52698
+    cost_eq: 778101
+    wall_s: 1958
+    tool_calls: 58
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 52
+    cache_read: 1184584
+    cache_write: 145354
+    output: 26431
+    cost_eq: 488458
+    wall_s: 1913
+    tool_calls: 37
+    rebuilds: 0
+    review_rounds: -

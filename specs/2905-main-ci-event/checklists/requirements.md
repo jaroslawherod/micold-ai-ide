@@ -13,23 +13,23 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
-- [ ] All acceptance scenarios are defined
+- [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
 - [x] Scope is clearly bounded
 - [x] Dependencies and assumptions identified
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-- One marker is open, in FR-006: whether a newer run that fails in another job is a new failure. The four unticked items wait for it, one of them for its scenario; the clarify unit closes them and brings FR-002, FR-006 and User Story 2 in line with the answer.
+- The marker in FR-006 is closed (spec.md, Clarifications): a job that breaks and that the coordinator was not told of is a new failure. FR-002, FR-005, FR-006 and User Story 2 say so.
 - The event names, `ci_failed` and GitHub's terms (run, workflow, job, token) are the agent-facing surface the issue speaks of, not implementation.
