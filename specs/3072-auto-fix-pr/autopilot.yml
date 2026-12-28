@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
 phase: milestones
-next_step: "M6: T038, T039, T043 (see the end of the handover); then T032 (M5), T028 (M4); then first CI results of T017, T025, T030, T031. One draft PR #3097 for the whole feature, no merge by the run"
+next_step: "T032 (M5), T028 (M4); then first CI results of T017, T025, T030, T031, T039; T037 and T042 need a browser. One draft PR #3097 for the whole feature, no merge by the run"
 prs: []
 milestones:
   - id: M1
@@ -181,16 +181,14 @@ handover: |
   Written but NEVER COMPILED OR RUN (test targets are outside the memory rule; left unticked until CI is green): T031 (role_prompt_contract.rs, mcp_binding_spawn.rs `each_launch_of_a_worker_has_the_rule_of_the_latest_order`), T030, T017 and T025 (tests/hold_and_first/auto_fix_e2e.rs), and the edit of `a_location_belongs_to...` in tests/orchestrator/workspace_access.rs. Fix what CI finds, then tick them.
   M5 next: T032, nothing written. Pattern: tests/orchestrator/workspace_access.rs (`shop`, `started_in`) and access_start.rs for a daemon whose stand-in writes `argv-record` in its folder (all its arguments, so the worker prompt with the rule); worker_pods.rs for the pod path. Both start paths with the task OFF, the order seen before a unit exists; after a change the daemon's `state.held_fix_rules().of(&TaskId::for_location(..))` has the new value while the session runs on.
   After that, of the earlier milestones:
-  (1) T017 and T025: written, see above.
   (2) T028 in tests/orchestrator/auto_fix.rs with `w.waits`, `w.look`, `w.picks`, `w.go_aheads`, `w.bodies("go_ahead_ended", None)`, `w.stops_before_it_tells`. Clearing read: `w.store_read` with green, then `w.picks` gives `question_closed`, the question is dismissed and outcome is `cleared`. The audit detail: `audited` there has no detail column, read `audit_log.detail`.
-  (3) M6 or before: a row for `go_ahead_ended` in the event table of docs/user-guide/agent-tools.md.
   Not done for M1 to M4: review A (code-review high) and review B (conformance), as the unit runs without subagents. No test of M3 or M4 was seen red. vitest is not installed here.
   A test over the socket waits for a value with `shows` in auto_fix.rs, as the feed follows an answer with a small delay.
-  M6: the client code of T040 and T041 is written and passes `tsc` of apps/client; no test of it is written and none was run, so T038 to T041 stay unticked.
-  As built (client code is in apps/client/src/features/coordination/): `useSavedValue.ts` (shows what was asked for while it saves, else the stored value; kept request), `AutoFixSwitch.tsx` (testID `coordinator-auto-fix`, `coordinator-auto-fix-failure`), `TaskAutoFix.tsx` (`task-auto-fix-<id>`, options `task-auto-fix-<id>-default|on|off`, `task-auto-fix-failure-<id>`), `GoAheadBody.tsx` (`question-go-ahead-<request>`, `goAheadAnswer`), `ChoiceGroup` `disabled`.
-  Differs from plan.md Design 5: main's restyle moved a coordinator's settings into the top bar's details panel (`bar-details`), so the switch is there on every width and takes two presses; its portal has no translator or API, so it takes plain props and `useDeskBar` holds the state. The blocked line after Leave it says who left it (`board.block.goAheadLeft`, contracts/client-api.md changed). A go-ahead question that the user pressed on and that closed by itself stays in Needs you with `question.goAhead.closed` and Hide question (`latest` in desk/NeedsYou.tsx).
-  Left in M6: T038 unit tests (patterns: tests/features/coordination/desk/{needsYou,deskHeader}.test.tsx with desk/support.tsx, board.test.tsx `mounted`, tests/ui/choice.test.tsx; at most one jest file at a time, --maxWorkers=1); T039 e2e/coordinator-auto-fix.spec.ts against the mock (helpers `boardTask`, `pushChange`, `provisionMock(page, "setRole", "viewer")`; pattern coordinator-ci-loop.spec.ts; the mock already answers go-ahead questions) and the real scenario: a test in hold_and_first/auto_fix_e2e.rs can start Playwright as worker_tuning_e2e.rs `a_user_confirms_and_reverts_in_the_browser` does, on `Rig::waits_for_the_user` (tasks.md asks for tests/orchestrator/); playwright.real.config.ts `testMatch` takes one spec only, so each Rust test must name its spec; mise.toml `client-e2e-real` and docs/development/client.md; T043 user guide with the `go_ahead_ended` row.
+  M6: T038, T040, T041 and T043 done. T038 is tests/features/coordination/desk/autoFix.test.tsx (jest 12 passed, `tsc` of apps/client clean).
+  As built (client code is in apps/client/src/features/coordination/): `useSavedValue.ts`, `AutoFixSwitch.tsx`, `TaskAutoFix.tsx`, `GoAheadBody.tsx`, `ChoiceGroup` `disabled`. Main's restyle put a coordinator's settings into the top bar's details panel (`bar-details`), so the switch is there and takes two presses (plan.md Design 5 differs). A go-ahead question the user pressed on that closed by itself stays in Needs you with Hide question.
+  T039 written, NEVER RUN (unticked until CI is green): e2e/coordinator-auto-fix.spec.ts (type-checked with tsc), `a_user_goes_on_in_the_browser` in tests/hold_and_first/auto_fix_e2e.rs (type-checked; run by `mise run client-e2e-real` only, not CI), `dialRealOrchestrator` in e2e/helpers.ts, `worker-tuning` argument in worker_tuning_e2e.rs. Watch the first "web client e2e" run, above all the keyboard press on the switch and the phone taps.
   T037 and T042 need a browser build (mockup, screenshots, geometry at 360 px, ui-review): not possible under the memory rule. The three-choice group stands on every unfinished card: check the card's height there. eslint was not run.
+  Next: T032 (M5, pattern above), T028 (M4, pattern above).
 escalation: None.
 followups: []
 tokens:
