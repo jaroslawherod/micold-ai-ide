@@ -94,7 +94,7 @@ There is no setup phase: the plan adds no dependency, crate or tool.
 - In a phase the tests come first. Core before store, store before looks, looks before API, API before client.
 - `[P]` marks tasks that share no file with another open task of the phase.
 
-Parallel examples: US1 T007 to T011 touch separate test files (T007 shares `dead.rs` with T005 only); US2 T021, T022 and T023;
+Parallel examples: US1 T008 to T011 touch separate test files; US2 T021 to T024;
 US3 T030 to T032.
 
 ## Implementation Strategy
