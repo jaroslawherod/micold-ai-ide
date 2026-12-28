@@ -33,7 +33,7 @@ sends a request that exists. One migration, no new request, no new dependency.
 
 | Principle | Result |
 |---|---|
-| I. Test-First | PASS. Each row of *Requirements* names its test layer; the test comes first. |
+| I. Test-First | PASS. Each row of *Requirements* names its test layer; the test comes first. The real path (orchestrator, daemon) is `tests/orchestrator/dead_worker_e2e.rs`. |
 | II. Multi-Session | PASS. The state is per item and unit, survives a restart, and changes under the board lock. |
 | III. Worktrees | PASS. No worktree is made, moved or removed (FR-007). |
 | IV. Kubernetes Runtime | PASS. State is in the database of the cluster; no other runtime or service. |
@@ -90,7 +90,7 @@ It is one PR (issue #2904, D1).
 | 005 | R1, R3; `asks_of`, `gate` | core unit |
 | 006 | [contracts/board.md](contracts/board.md) | orchestrator `list_queue`; Jest |
 | 007 | the release writes only `queue_tasks` | orchestrator: unit, pod row and session calls are unchanged |
-| 009 | R4, R5 | orchestrator: four causes by each way back (SC-002), with a failed worker live in the first summary after its daemon restarted; a worker that dies in the look after its return gets a new *dead since* |
+| 009 | R4, R5 | end to end with a real daemon (`dead_worker_e2e.rs`); orchestrator: four causes by each way back (SC-002), with a failed worker live in the first summary after its daemon restarted; a worker that dies in the look after its return gets a new *dead since* |
 | 010 | `tell_unblocked` | orchestrator messages |
 | 011 | R1; `AfterHold` | core unit and random runs (SC-004) |
 | 012 | R4, R8; `leave`, `bring_back` | orchestrator `board_sessions`; with a free slot no session is stopped |

@@ -4,6 +4,7 @@
 
 - `mise run test-core`: the rules (`board/dead.rs`, the random runs in `board/returns.rs`).
 - `scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator board`: stores, looks and messages on a set clock.
+- `scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator dead_worker`: the way back with a real daemon.
 - `cd apps/client && npm test -- board`: the card and the header.
 - `cd apps/client && npm run e2e -- coordinator-board`: the menu at phone and desktop width, in the three browsers.
 

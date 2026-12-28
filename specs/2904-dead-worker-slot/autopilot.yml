@@ -14,7 +14,13 @@ started: 2026-12-28
 phase: tasks
 next_step: "tasks unit. Delivery is one PR for design and code; no merge without the user's explicit approval"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: "T001-T035"
+    tier: full
+    deliverable: "A dead worker frees its slot after 15 minutes, loses its marks when it runs again, and is restarted from its card."
+    pr: null
+    state: pending
 tasks:
   - id: S
     unit: Spec unit
@@ -56,7 +62,7 @@ decisions:
   - id: D2
     phase: spec
     question: "Which workers are dead, and after what time is the slot given up?"
-    answer: "Those marked worker_stopped, worker_failed or unreachable, for a fixed 15 minutes that is no setting"
+    answer: "Those marked worker_stopped, worker_failed, workspace_lost or unreachable (D5), for a fixed 15 minutes that is no setting"
     by: user
     evidence: "issue #2904, plan comment, section Design 1"
   - id: D3
@@ -89,6 +95,12 @@ decisions:
     answer: "By the changed boot_id at the link: the failed units of that daemon get seen_down (research R5 c)"
     by: agent-resolved
     evidence: "daemon server.rs awaits resume_after_restart before the link; link.rs already gets restarted from observe_restart"
+  - id: D8
+    phase: tasks
+    question: "Why is the milestone not split, although it is more than one session?"
+    answer: "The issue plan asks for one PR (D1), and US1 alone would leave stale marks on released items; implement it as several units by phase inside that PR"
+    by: agent-resolved
+    evidence: "D1; tasks.md Implementation Strategy"
 reviews:
   - review: Spec review
     round: 1

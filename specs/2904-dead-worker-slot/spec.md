@@ -19,7 +19,9 @@ restart, clearing stale blocks when the session runs again."
   parked, on hold, waits for an answer or waits for room for its next machine.
 - **Dead since**: the moment at which the first of these four marks was set since the worker last ran. A change from one of
   the four causes to another, or a moment without a mark in which the worker does not *run again*, does not move it.
-- **Released item**: an item whose slot was taken back because its worker was dead for longer than the timeout.
+- **Released item**: an item whose slot was taken back because its worker was dead for longer than the timeout. One case does not wait
+  for the timeout: a task resumed after a hold that still waits for room holds no slot, and is released as soon as its worker is stopped
+  or failed, because nothing else could start that worker again (2956 FR-014).
 - **Runs again**: two looks of the board in a row, about 10 seconds apart, find the session of a dead worker live, whoever or
   whatever brought it back. One look that finds it live is not enough. A worker that was marked failed
   while its session was live, and whose session neither ended nor was restarted since, does not run again: it stays failed.
@@ -200,7 +202,8 @@ the card lose its mark.
 
 **The slot**
 
-- **FR-001**: When the worker of an item has been dead for 15 minutes, the item MUST give up its slot within one minute. The time
+- **FR-001**: When the worker of an item has been dead for 15 minutes, the item MUST give up its slot within one minute (a task that waits
+  for room after a hold is released at once, see *Released item*). The time
   is fixed and is no setting.
 - **FR-002**: The time MUST count from *dead since*, across a change of the cause and a restart of the orchestrator, and MUST start
   anew once the worker ran again.
