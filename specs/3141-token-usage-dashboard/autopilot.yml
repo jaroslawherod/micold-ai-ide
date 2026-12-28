@@ -104,8 +104,20 @@ decisions:
     answer: "By rule and key, exact per session and day; owner by rule and tool; savings may overlap and are never summed"
     by: agent-resolved
     evidence: "review round 1 F7, F8; simpler than taking overlaps out"
-reviews: []
+reviews:
+  - review: spec
+    round: 1
+    scope: design
+    snapshot: "165f75849e19a03f46902ac3aaa5658062e8d1ff:8c758ead79eb6f88ec4d4b67fbeaa744194dbe38"
+    head: 7c173d165c7d9b01abc221180813a58a7bb66984
+    verdict: "CHANGES 8 findings (1 blocker, 7 major), all fixed"
 declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-28T21:50:17Z"
+    ended_at: "2026-12-28T22:02:20Z"
+    wall_seconds: 723
