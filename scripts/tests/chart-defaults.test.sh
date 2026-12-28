@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The default-values invariant of the micold chart (#1740, FR-010, FR-011, SC-006): helm template
 # over ci/default.yaml equals scripts/tests/fixtures/chart-default.golden.yaml, taken before any
-# #1740 template change, except for the `checksum/config` annotation. Skips without helm.
+# #1740 template change, except for the `checksum/config` annotation
+# and the chart's appVersion, which the golden copy writes as @APP_VERSION@. Skips without helm.
 
 set -uo pipefail
 
@@ -10,10 +11,12 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 . "$ROOT/scripts/tests/lib/chart-render.sh"
 
 golden="$ROOT/scripts/tests/fixtures/chart-default.golden.yaml"
+# A release bumps the chart's appVersion, so the golden copy names it @APP_VERSION@.
+app_version="$(sed -n 's/^appVersion: *"\([^"]*\)".*/\1/p' "$ROOT/deploy/helm/micold/Chart.yaml")"
 
 if render default --skip-tests -f "$CHART/ci/default.yaml"; then
   # The golden is `helm template micold ... --namespace micold` over the defaults, without the hooks of `helm test` (#3015).
-  if diff <(grep -v 'checksum/config:' "$work/default.yaml") "$golden" >"$work/diff.txt"; then
+  if diff <(grep -v 'checksum/config:' "$work/default.yaml") <(sed "s/@APP_VERSION@/$app_version/g" "$golden") >"$work/diff.txt"; then
     ok "defaults render as the golden copy, apart from checksum/config"
   else
     fail "defaults differ from the golden copy: $(head -5 "$work/diff.txt" | tr '\n' '|')"
