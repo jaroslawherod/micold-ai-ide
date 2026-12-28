@@ -135,7 +135,7 @@ fn a_start_with_no_token_or_no_author_is_refused_until_both_are_saved() {
 }
 
 #[test]
-fn a_token_github_rejects_is_missing_and_one_a_silent_github_never_judged_is_not() {
+fn a_token_github_rejects_is_missing_and_a_silent_github_says_nothing_of_it() {
     let Some(api) = opened("access::refusal_token") else {
         return;
     };

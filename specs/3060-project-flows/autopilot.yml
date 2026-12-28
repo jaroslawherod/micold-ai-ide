@@ -10,44 +10,45 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-ktcp82
+worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "Re-review of the last fix diff; when it is clean, mark PR 3077 ready"
+next_step: "Reviews A and B of M2a, round 1; then M2b (T046). No PR before M3c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
-    state: open
+    state: merged
+    sha: 2d614b0a92b60184b8d889dc0b42699e5c8759de
 milestones:
   - id: M1a
     tasks: T001-T012
     tier: full
     deliverable: "images hold the plugin and CI proves the real claude loads it"
-    state: in-review
+    state: merged
     pr: 3077
   - id: M1b
     tasks: T013-T021
     tier: full
     deliverable: "check, show and copy a project's flow in a plain checkout"
-    state: in-review
+    state: merged
     pr: 3077
   - id: M1c
     tasks: T022-T029
     tier: full
     deliverable: "a script drives a flow to its end in a git repository"
-    state: in-review
+    state: merged
     pr: 3077
   - id: M1d
     tasks: T030-T035
     tier: full
     deliverable: "the packed file and the action check a foreign checkout"
-    state: in-review
+    state: merged
     pr: 3077
   - id: M2a
     tasks: "T036-T045, T039a"
     tier: full
     deliverable: "a start with a mistake is refused with file and line"
-    state: queued
+    state: in-review
   - id: M2b
     tasks: T046-T051
     tier: full
@@ -79,12 +80,40 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: "T036-T045, T039a"
+    unit: M2a
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: "Verify: orchestrator flow_start"
+        status: run
+        result: "13 passed"
+      - gate: suites of the touched crates
+        status: run
+        result: "orchestrator suite 1297, lib 459, hold_and_first 9, bounce_limit 3; core task_flow, client_api, errors, mcp 168; e2e lib fake_github 10; protocol 498"
+      - gate: PostgreSQL 16
+        status: run
+        result: "store_migrations, board and the store tests of flow_start: 116 passed"
+      - gate: clippy, fmt
+        status: run
+        result: "micold-core, -daemon, -e2e, -orchestrator, all targets, -D warnings: clean"
+      - gate: suites of the changed declarations
+        status: run
+        result: "e2e-inventory, ci-plan, e2e-kind, check-ci-paths, documentation-set, check-doc-set-complete green"
+      - gate: kind suites
+        status: excluded
+        reason: "no cluster here; access::refusal changed and is first proven in CI"
+      - gate: client-e2e
+        status: excluded
+        reason: "nothing visible changes before M2b"
   - id: T030-T035
     unit: M1d
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: merged
     gates:
       - gate: flow.test.sh
         status: run
@@ -109,7 +138,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: merged
     gates:
       - gate: flow.test.sh
         status: run
@@ -128,7 +157,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: merged
     gates:
       - gate: flow.test.sh
         status: run
@@ -147,7 +176,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: merged
     gates:
       - gate: scoped-gate
         status: run
@@ -441,6 +470,60 @@ decisions:
     answer: "Both: GitHub's archive of the branch is 23 MB, 204 MB before"
     by: agent-resolved
     evidence: "measured with the API's tarball and zipball; research.md R3"
+  - id: D43
+    phase: milestones
+    question: "Which number has the migration?"
+    answer: "0043: 0042 went to #2996 in the meantime"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/migrations"
+  - id: D44
+    phase: milestones
+    question: "When does a card lose its flow refusal?"
+    answer: "When a judge lets the start through, or the task leaves To do. A refusal by the queue's rules or for access says nothing about the flow and leaves it"
+    by: agent-resolved
+    evidence: "FR-020; data-model.md"
+  - id: D45
+    phase: milestones
+    question: "Whose refused start holds a task back from auto-start and First?"
+    answer: "Every one, the coordinator's own too, until the coordinator acts"
+    by: agent-resolved
+    evidence: "FR-013's rule, FR-022; tasks.md T045"
+  - id: D46
+    phase: milestones
+    question: "Which variables does a worker have?"
+    answer: "In a pod: the basics, MICOLD_FLOW_*, what the template sets and the project lets through, and what a user confirmed. On a machine they are not checked: only its daemon knows its allowlist"
+    by: agent-resolved
+    evidence: "FR-021"
+  - id: D47
+    phase: milestones
+    question: "Which default branch counts?"
+    answer: "That of the project's settings, else GitHub's"
+    by: agent-resolved
+    evidence: "research.md R4"
+  - id: D48
+    phase: milestones
+    question: "What bounds the read where a worker gets a pod?"
+    answer: "The start's own bound of 8 s, when that is less than 10 s. On a machine the access check does not use up the 10 s"
+    by: agent-resolved
+    evidence: "START_LIMIT, #2915"
+  - id: D49
+    phase: milestones
+    question: "What names a reason that is told once?"
+    answer: "The mistakes without the commit, so the same mistake at another commit is not told again"
+    by: agent-resolved
+    evidence: "T039a"
+  - id: D50
+    phase: milestones
+    question: "Does the control of #2816, a start with a silent GitHub, still go through?"
+    answer: "No: the token still does not count as missing, but the flow cannot be read. The kind case and the guide say so"
+    by: agent-resolved
+    evidence: "FR-023; micold-e2e access::refusal"
+  - id: D51
+    phase: milestones
+    question: "At which URL is a project's own repository read when another one is the harness?"
+    answer: "At its identity, not at the harness's URL. A fault from before, corrected in repository_url_of"
+    by: agent-resolved
+    evidence: "tests/orchestrator/flow_start.rs, US7"
 reviews:
   - review: Spec 3060
     round: 1
@@ -659,6 +742,6 @@ reviews:
     head: fcba5fcc5c9052961515d4376c7412afdee054b8
     verdict: "CLEAN: 3 MINOR left"
 declined: []
-handover: "PR 1 (M1a to M1d) is reviewed clean and marked ready; waiting for ci complete, then squash-merge. PR 2 then starts with M2a (T036). For M3a and M3b: T061 names the full path of bin/micold-flow and D35. Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M2a is on the branch, no PR; its reviews A and B are due. For M2b: TaskRow.flow_refusal exists and queue.rs fills it already, so most of T049 is done. For M3a and M3b: T061 names the full path of bin/micold-flow and D35. SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []

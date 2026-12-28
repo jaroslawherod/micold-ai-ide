@@ -177,3 +177,29 @@ only for the tests of that behaviour, and green again after it was put back.
 - T031, tests first, `cargo test -p micold-core release_publishes`: `no {…plugin.json…} in extra-files` and `left: [] right: ["flow-file"]`.
 - Green: `flow: passed`, 181 tests and 16 cases; 8 tests of `release_publishes_complete_sets`.
 - The script of the job `flow-file` was run by hand: exit 0 with the tag of the packed version, 1 with another tag.
+
+## M2a
+
+The tests of T036 to T039a were written after most of the program: they needed its types and a GitHub that every stand of the
+orchestrator can read. So the red below was observed again, by taking parts of the program away in one build.
+
+`cargo test -p micold-orchestrator --test orchestrator flow_start`: `FAILED. 4 passed; 9 failed`.
+
+| Taken away | Test | Red |
+|---|---|---|
+| the row in the claim's transaction | `a_new_start_replaces_the_flow`, `a_start_fixes_the_flow_of_one_commit_…`, `a_flow_at_both_argument_limits_…`, `only_the_files_of_the_harness_repository_…` | no row: `called Option::unwrap() on a None value` |
+| the same | `the_flow_is_stored_with_the_claim_or_not_at_all` | the start went through without the table |
+| the names of a worker's variables | `a_step_whose_variable_no_worker_has_refuses_the_start` | `unwrap_err() on an Ok value: … "starting"` |
+| links laid out as links | `every_mistake_refuses_a_start_…`, `the_files_are_laid_out_as_the_commit_has_them` | `link`: `file "do.md" does not exist` in place of the link |
+| the reason in the key of the event | `a_refused_auto_start_and_first_are_told_once_for_each_reason` | the second reason was not told |
+| the limits of time and memory | `a_check_gets_little_time_little_memory_and_no_environment` | it ran on, and had 512 MiB |
+
+- `a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow` was red there through a fault of the test (its trigger was made
+  twice), which was corrected. Its own red was not observed.
+- Never observed red: `what_cannot_be_read_…`, `a_silent_github_…`, `a_start_runs_nothing_of_the_project_…`,
+  `a_harness_that_is_not_on_github_…`, and the tests of T036, which were first run against the finished types.
+- Red on the way, for a fault that was there before: with another harness repository the project's own one was read at the harness's URL
+  (`repository app is not on github.com`). Corrected in `repository_url_of`.
+- Green: flow_start 13; the whole suite `orchestrator` 1297 (before `a_board_that_moves_…` was added and the bound of T044 corrected); lib 459;
+  `hold_and_first` 9; `bounce_limit` 3; store and board tests on PostgreSQL 16 as well, 116.
+- Not run here: the kind suites. `access::refusal` changed with FR-023: a start that a silent GitHub does not answer is refused now.

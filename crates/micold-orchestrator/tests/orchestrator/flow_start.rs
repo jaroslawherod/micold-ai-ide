@@ -761,7 +761,7 @@ fn a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow() {
     let moves = "CREATE TRIGGER moves AFTER UPDATE OF auto_start_held ON queue_tasks BEGIN \
          UPDATE queue_tasks SET after_task = NULL; END";
     let run = |sql: &'static str| {
-        let ran = db.block_on(async { sqlx::raw_sql(sql).execute(db.pool()).await });
+        let ran = db.block_on(async { sqlx::query(sql).execute(db.pool()).await });
         ran.unwrap().unwrap();
     };
     let mistakes = FlowRefusal::Mistakes {
@@ -776,16 +776,21 @@ fn a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow() {
         })
     };
     let waits = start(Ok(flow("c1"))).unwrap_err();
-    assert_eq!(waits.code, "task_waiting", "the rules answer, not the judge");
+    assert_eq!(
+        waits.code, "task_waiting",
+        "the rules answer, not the judge"
+    );
     run(moves);
     let refused = start(Err(mistakes)).unwrap_err();
-    assert_eq!((&*refused.code, w.phase(&task)), ("flow_mistakes", "todo".to_owned()));
+    assert_eq!(
+        (&*refused.code, w.phase(&task)),
+        ("flow_mistakes", "todo".to_owned())
+    );
     assert_eq!(flows(&w).get(&task).unwrap(), None);
-    run("DROP TRIGGER moves");
-    let again = "UPDATE queue_tasks SET after_task = (SELECT id FROM queue_tasks WHERE title = 'one') \
+    let again =
+        "UPDATE queue_tasks SET after_task = (SELECT id FROM queue_tasks WHERE title = 'one') \
          WHERE title = 'two'";
     run(again);
-    run(moves);
     start(Ok(flow("c2"))).unwrap();
     assert_eq!(judged, 2, "each once");
     assert_eq!(flows(&w).get(&task).unwrap().unwrap().commit, "c2");
