@@ -4,7 +4,7 @@
 // the moves of TODO by keyboard, the plan, a phone, a viewer, a second window, limits from Settings.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { BOARD_PROJECT, boardColumn, boardTask, createCoordinator, enterTaskAction, openAllSessions, openSettings, provisionMock, pushChange, seedBoard, signInToDesk, taskAction } from "./helpers";
+import { BOARD_PROJECT, boardColumn, boardTask, createCoordinator, enterTaskAction, openAllSessions, openDeskPart, openSettings, provisionMock, pushChange, seedBoard, signInToDesk, taskAction } from "./helpers";
 
 /** Signs in and creates the coordinator; `kanban` opens its Kanban tab (the page opens on Chat, #2890). */
 async function open(page: Page, kanban = true): Promise<void> {
@@ -185,3 +185,26 @@ test("the columns share the whole width, and scroll below their smallest one (30
   expect(await scrolls()).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
+
+for (const [name, width] of [["wide", 1280], ["phone", 390]] as const) {
+  test(`a task's name opens its worker by keyboard and Back returns to the board, ${name}`, async ({ page }) => {
+    await open(page);
+    await page.setViewportSize({ width, height: 844 });
+    await openDeskPart(page, "kanban");
+    await pushChange(page, { kind: "upsert", entity: { type: "child", value: { unit: "u1", coordinator: "coord-1", session: "u1-s", project: BOARD_PROJECT, workspace: ["app"], state: "working", last_activity: 1_700_000_000, prs: [], ready_to_close: false } } });
+    await pushChange(page, boardTask("a", "todo", 0));
+    await pushChange(page, boardTask("b", "todo", 1, { unit: "u1" }));
+    await expect(page.getByRole("link", { name: "task a" })).toHaveCount(0);
+    const link = page.getByRole("link", { name: "task b" });
+    if (width < 600) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    const result = await new AxeBuilder({ page }).include('[data-testid="task-b"]').withRules(["color-contrast", "link-name"]).analyze();
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+    if (process.env.BOARD_SHOTS) await page.screenshot({ path: `${process.env.BOARD_SHOTS}/board-${name}.png` });
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("child-transcript")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId("child-transcript")).toHaveCount(0);
+    await expect(link).toBeVisible();
+  });
+}

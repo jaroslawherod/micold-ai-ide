@@ -25,6 +25,7 @@ import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
+import { workerHref } from "./desk/address";
 import { Mark } from "./Mark";
 import { PrChip } from "./PrChip";
 import { StartRefusal } from "./StartRefusal";
@@ -106,9 +107,13 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
     <AppCard testID={`task-${id}`} label={task.title} padding="sm" gap="xs">
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <AppText role="bodyStrong" testID={`task-title-${id}`}>
-            {task.title}
-          </AppText>
+          {child?.session ? (
+            <TextLink title label={task.title} href={workerHref(child.coordinator, child.unit)} testID={`task-title-${id}`} onPress={() => onOpenChild(child)} />
+          ) : (
+            <AppText role="bodyStrong" testID={`task-title-${id}`}>
+              {task.title}
+            </AppText>
+          )}
         </View>
         {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={items} compact={!phone} plain testID={`task-menu-${id}`} /> : null}
       </View>
