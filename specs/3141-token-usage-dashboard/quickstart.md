@@ -17,4 +17,4 @@
 1. Open a finished task's card, menu, **Token use**: parts and sources each add up to the total. Restart the orchestrator, reload: the same figures.
 2. Compare a session's total with `/cost` in it, or with `scripts/autopilot/autopilot-tokens.py` over the same files: same input and cache figures.
 3. Look at a project and at the coordinator, in both languages, light and dark, 360 px and 1,440 px wide.
-4. SC-004 on real work: `micold-daemon token-use-check <conversation.jsonl>` in a pod prints, without any text, the median difference between estimated and reported growth: at most 20%.
+4. SC-004 on real work: `micold-daemon token-use-check <conversation.jsonl>` in a pod prints, without any text, the median difference between estimated and reported growth: at most 20%. With `--sizes` it prints the sizes of each step, for the fixture of T064.

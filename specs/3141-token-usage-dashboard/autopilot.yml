@@ -10,10 +10,25 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
-phase: plan
-next_step: "Run plan review round 2 (/tmp/s/plan-review-r2-prompt.txt, sonnet); act on it; then the tasks unit."
+phase: tasks
+next_step: "Run the tasks review (/tmp/s/tasks-review-prompt.txt, opus, scope design); act on it; then the orchestrator opens the design PR from /tmp/s/pr-title and /tmp/s/pr-body.md."
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T063
+    tier: full
+    deliverable: "After a task's worker is released and the orchestrator restarted, its page Token use shows its tokens by part, by source and by tool, each summing to the reported total"
+    state: queued
+  - id: M2
+    tasks: T064-T078
+    tier: full
+    deliverable: "A coordinator's page shows what woke it, whose text fills it and what its tasks cost; a project's page lists its tasks by cost; both have the measurements"
+    state: queued
+  - id: M3
+    tasks: T079-T091
+    tier: full
+    deliverable: "A session with an oversized output has a suggestion with owner and saving; marked done, a project or coordinator shows the medians before and after"
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 3141
@@ -140,6 +155,12 @@ decisions:
     answer: "No: three milestones as in plan.md"
     by: agent-resolved
     evidence: "jaro's rule: as few, large pull requests as the plan allows, 2 to 3 milestones; all fields must be recorded from the first version on (plan.md Summary)"
+  - id: D20
+    phase: tasks
+    question: "Where do the real sessions of SC-004 come from, when no signed-in CLI is here?"
+    answer: "From pods after M1, as sizes without text (T064, first task of M2); M1 starts with the constants of context-scope, which were calibrated on real sessions. Changes plan.md's milestone and risk rows; no total depends on them"
+    by: agent-resolved
+    evidence: "claude is not signed in here; the probe's usage figures are made up by its stand-in API"
 reviews:
   - review: spec
     round: 1
@@ -163,8 +184,8 @@ reviews:
     round: 2
     scope: design
     snapshot: "348c3653f60a20669d363a994081d51c8ba70ccf:7e9c1f0814df89e177dd0d37c2b06460a0475c00"
-    head: 7e9c1f0814df89e177dd0d37c2b06460a0475c00
-    verdict: pending
+    head: 83ab1ef27f860e2bafc2cb61f524dd1db670a4e6
+    verdict: "CHANGES 4 findings (2 major, 2 minor), all fixed; re-checked by the tasks review"
 declined: []
 handover: None.
 escalation: None.
@@ -180,3 +201,8 @@ phase_times:
     started_at: "2026-12-28T22:02:20Z"
     ended_at: "2026-12-28T22:24:18Z"
     wall_seconds: 1318
+  - phase: plan
+    kind: work
+    started_at: "2026-12-28T22:24:18Z"
+    ended_at: "2026-12-28T22:31:34Z"
+    wall_seconds: 436

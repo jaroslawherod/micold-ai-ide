@@ -139,7 +139,7 @@ Each is one pull request, green by itself, with e2e tests that fail without it. 
 
 | Step | Content | Done when |
 |---|---|---|
-| 1 | `token_use/` in core: kinds, split, estimate, transcript, context, turns; recorded transcripts as fixtures; the constants set (SC-004) | examples and properties pass |
+| 1 | `token_use/` in core: kinds, split, estimate, transcript, context, turns; recorded transcripts as fixtures; the constants of context-scope | examples and properties pass |
 | 2 | outputs, savings, labels, `DayUse`, parts | the bounds, the worst day |
 | 3 | launch note, collector, state file, `token-use-check` | daemon tests with files |
 | 4 | link messages, sender, migration, ingest, `at_ms`, facts of board and inbox | a batch twice changes nothing, on both databases |
@@ -155,7 +155,7 @@ This one fails when a new CLI version changes its files.
 
 | Step | Content | Done when |
 |---|---|---|
-| 1 | views of a project and a coordinator, periods, rows, `beside`, removed ones; SC-005 | store and ws tests |
+| 1 | sizes of real sessions (SC-004); views of a project and a coordinator, periods, rows, `beside`, removed ones; SC-005 | store and ws tests |
 | 2 | `measures` in core and view | US6 as core tests |
 | 3 | page: period, list with sorting, measurements, coordinator's parts with turns; ways in; docs | Jest, Playwright, `ui-review` |
 | 4 | e2e | below |
@@ -183,7 +183,7 @@ E2e: a session with a 30,000-token output that 20 requests carry has one suggest
 | Risk | Answer |
 |---|---|
 | A new CLI version changes its files | the smoke check in the image job; unknown records are skipped, totals need only `message.usage` |
-| Probed without a signed-in CLI: other records could be written there | step 1 of M1 reads a real transcript of a pod through `token-use-check` (quickstart B4) before M1 is merged; missing records only make *not explained* larger |
+| Probed without a signed-in CLI: other records could be written there | M2 begins with the sizes of real conversations of pods, read by `token-use-check --sizes` (quickstart B4), and sets the constants from them (SC-004); until then missing records only make *not explained* larger, and no total changes |
 | The definition of a foreign MCP tool has no known size | its growth is measured when it is loaded; at most mixed with what came in the same step |
 | A fork read on another daemon than its original | totals and parts are right by the request ids; an entry of the copied past is refused by its `request_id` |
 | Whole transcripts are read after a daemon's start | on a blocking thread, one file after the other; 100 MB take seconds |
