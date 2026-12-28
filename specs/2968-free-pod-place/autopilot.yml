@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-w6itzx
 started: 2026-12-27
 phase: milestones
-next_step: "M1: review round 4 (host_room.rs with_cluster), then auto-merge on again, CI and the merge of PR #3108."
+next_step: "M1: CI of the merge with main (#3114, #3116, #3117), then auto-merge on again and the merge of PR #3108."
 prs:
   - pr: 3082
     purpose: design (merged as d3e6bfa52)
@@ -219,10 +219,20 @@ reviews:
     snapshot: "f6e23ba2245d60547e73a27c0c652686d95eb83e:82315cf32e5933dfc41a8647afb35ef20cc229b0"
     head: 82315cf32e5933dfc41a8647afb35ef20cc229b0
     verdict: "CHANGES: F1 major (drift record) fixed, F2 minor is a followup"
+  - review: conformance
+    round: 4
+    scope: M1
+    snapshot: "f6e23ba2245d60547e73a27c0c652686d95eb83e:fd8646dfa0a1d1d19340ffc39b8e8fabe6cf715a"
+    head: fd8646dfa0a1d1d19340ffc39b8e8fabe6cf715a
+    verdict: "CLEAN: F1-F2 minor are followups"
 declined: []
-handover: "Red CI of 22f648347 (worker_pods::done the_first_task_goes_before_a_come_back) on PR #3108: an older look of the capacity watch hid the first task from a come-back; fixed in SqlQueueStore::with_cluster with a test (tdd/cycle-log.md). Product code: review round 4 is due. Auto-merge is off until it is clean."
+handover: None.
 escalation: None.
 followups:
   - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"
   - "Review A4 of M1, a gap in plan Design 3: a kept worker whose pod can never be scheduled (no node, quota) and whose session is started keeps starting the tenant-wide quiet time and reserves a place, because no room is no failed attempt"
   - "Round 3 review F2: the post-link `seen.now = now()` in worker_pods.rs has no test of its own (the coordinator twin has one)"
+  - "Round 4 review F1, minor: the retry loop of SqlQueueStore::with_cluster (host_room.rs) has no bound in theory; it asks again while other looks keep replacing the caller's cluster"
+  - "Round 4 review F2, minor, inferred and not reproduced: between accept and undo in worker_calls.rs a come-back can take the place of a first task whose start is refused"
+  - "For M2, from the merge with #3116: WorkerRecord::is_away does not count a Running row whose pod is not present. In M1 only finished units have none, which the exit watch does not settle; once held and parked workers give theirs back, the exit watch and the look at the session of a Running row that comes back must take them into account"
+  - "CI, not of this branch: the shard local-d of the production path takes 23 to 24.5 min on main too, against its limit of 25 (#2657 SC-008); on fd8646dfa it was cancelled after its script had printed ok"

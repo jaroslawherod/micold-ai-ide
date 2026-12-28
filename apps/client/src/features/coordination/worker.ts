@@ -6,6 +6,9 @@ import type { MessageId } from "../../i18n/catalog";
 /** Its next pod asks for more than the last one, which the cluster has no room for (#2996 FR-030): it is not unreachable. */
 const WAITS_FOR_ROOM = "worker.pod.waiting_for_room";
 
+/** Its new pod is up, and its session could not be started in it (#3080). */
+const NOT_RESUMED = "worker.pod.not_resumed";
+
 const CAUSES: Readonly<Record<string, MessageId>> = {
   "worker.pod.not_online": "coordinator.worker.cause.notOnline",
   "worker.pod.failed": "coordinator.worker.cause.failed",
@@ -25,6 +28,7 @@ const CAUSES: Readonly<Record<string, MessageId>> = {
   [WAITS_FOR_ROOM]: "coordinator.worker.cause.waitingForRoom",
   "worker.pod.revoked": "coordinator.worker.cause.revoked",
   "worker.pod.lost": "coordinator.worker.cause.lost",
+  [NOT_RESUMED]: "coordinator.worker.cause.notResumed",
 };
 
 /** The catalog key of a cause; one this build does not know says so. */
@@ -43,7 +47,7 @@ const STATES: Readonly<Record<Exclude<WorkerPodState, "running">, { icon: string
 /** Only the user can decide about it: it is kept for its unsaved work, or it cannot be reached. */
 export const isUsers = (pod: WorkerPodView | null | undefined): pod is WorkerPodView => pod?.state === "kept" || pod?.state === "unreachable";
 
-/** What a pod's state shows; nothing while its worker runs, or in a state this build does not know. */
+/** What a pod's state shows; nothing while its worker runs with its session, or in a state this build does not know. */
 export function podMark(pod: WorkerPodView): { icon: string; text: MessageId; values?: { attempt: number } } | undefined {
   if (pod.state === "starting" && pod.attempt) return { icon: STATES.starting.icon, text: "coordinator.worker.startingAttempt", values: { attempt: pod.attempt } };
   const without = pod.without_pod;
@@ -53,5 +57,6 @@ export function podMark(pod: WorkerPodView): { icon: string; text: MessageId; va
     return { icon: "content-save-outline", text: "coordinator.worker.withoutPod" };
   }
   if (pod.state === "unreachable" && pod.cause === WAITS_FOR_ROOM) return { icon: "timer-sand", text: "coordinator.worker.waitingForRoom" };
+  if (pod.state === "running" && pod.cause === NOT_RESUMED) return { icon: "alert-circle-outline", text: "coordinator.worker.notResumed" };
   return Object.hasOwn(STATES, pod.state) ? STATES[pod.state as keyof typeof STATES] : undefined;
 }

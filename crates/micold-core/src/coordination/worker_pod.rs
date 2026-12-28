@@ -91,6 +91,8 @@ pub enum WorkerCause {
     Lost,
     /// Its daemon was revoked, so its next pod is not let in (#2968).
     Revoked,
+    /// Its new pod is up and its session could not be started in it (#3080).
+    NotResumed,
 }
 
 text_enum!(WorkerState {
@@ -125,6 +127,7 @@ text_enum!(WorkerCause {
     ListenerNotRunning => "worker.pod.listener_not_running",
     Unreachable => "worker.pod.unreachable",
     WaitingForRoom => "worker.pod.waiting_for_room",
+    NotResumed => "worker.pod.not_resumed",
     Lost => "worker.pod.lost",
     Revoked => "worker.pod.revoked",
 });
@@ -539,6 +542,8 @@ pub struct Seen {
     pub received: Option<Vec<String>>,
     /// While its pod is given back: whether none of it is left, for certain (#2968).
     pub away: Option<bool>,
+    /// Why [`Effect::ResumeSession`] did not start the session, just now.
+    pub resume_failed: Option<String>,
 }
 
 impl Seen {
@@ -568,6 +573,7 @@ impl Seen {
             hold_answer: None,
             received: None,
             away: None,
+            resume_failed: None,
         }
     }
 
@@ -636,6 +642,8 @@ pub enum Effect {
     SendPrompt,
     /// End the session.
     EndSession,
+    /// Start the session again in its conversation: its new pod did not (#3080).
+    ResumeSession,
     /// Read what is unsaved.
     Check,
     /// Ask its daemon to run no turn and to begin none (#2996).
@@ -1023,6 +1031,15 @@ fn running(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
         Some(false) => return unlinked(record, seen, bounds),
         Some(true) if record.unlinked_since.is_some() => return relinked(record, seen, bounds),
         Some(true) => {}
+    }
+    // It was started after all: what was said of that is over.
+    let not_resumed = record.cause.as_deref() == Some(WorkerCause::NotResumed.key());
+    if not_resumed && matches!(seen.session, Some(SessionSeen::InTurn | SessionSeen::Idle)) {
+        return Stepped::stay(&WorkerRecord {
+            cause: None,
+            cause_detail: None,
+            ..record.clone()
+        });
     }
     if record.briefed {
         Stepped::stay(record)

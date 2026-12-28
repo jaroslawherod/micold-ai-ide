@@ -611,3 +611,35 @@ fn what_a_worker_received_is_stored_with_its_clone() {
         Some(vec!["a".to_owned()])
     );
 }
+
+/// #3080 starts a session that a larger pod left down. A pod that was given back on purpose is no such
+/// pod: only a wish brings the session back, and what was said of the old one is over with it.
+#[test]
+fn a_pod_given_back_starts_no_session_by_itself() {
+    let not_resumed = WorkerRecord {
+        cause: Some(WorkerCause::NotResumed.key().into()),
+        resize: Resize::Starting,
+        online_at: Some(T0),
+        ..row(WorkerState::Kept, PodAt::Present)
+    };
+    let left = Seen {
+        unsaved: Some(UnsavedSeen::Left("new".into())),
+        ..linked(200, ENDED)
+    };
+    let given = run(&not_resumed, &left);
+    assert_eq!(given.effects, [Effect::GiveBack]);
+    assert_eq!(given.record.cause, None);
+
+    for pod in [PodAt::Suspending, PodAt::Away, PodAt::Resuming] {
+        for away in [None, Some(false), Some(true)] {
+            let look = Seen {
+                away,
+                ..linked(200, ENDED)
+            };
+            let next = run(&row(WorkerState::Kept, pod), &look);
+            let starts = |e: &Effect| matches!(e, Effect::ResumeSession | Effect::RestartSession);
+            assert!(!next.effects.iter().any(starts), "{pod:?} {away:?}");
+            assert_eq!(next.change, None, "{pod:?} {away:?}");
+        }
+    }
+}
