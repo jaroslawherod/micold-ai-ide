@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5r8ud6
 started: 2026-12-28
 phase: milestones
-next_step: "M1 part C (T026-T032) in a fresh unit; one pull request after it"
+next_step: "reviews A and B of the whole diff; then the pull request of M1, with run-e2e"
 prs: []
 milestones:
   - id: M1
@@ -100,11 +100,26 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
-      - gate: scoped-gate
+      - gate: vitest (client and protocol), typecheck, lint
+        status: run
+        result: "pass, 3311 tests"
+      - gate: worker-tuning.spec.ts, Chromium, mock export
+        status: run
+        result: "pass, 19 tests; Firefox and WebKit are not installed here and run in CI"
+      - gate: a_user_confirms_and_reverts_in_the_browser, real orchestrator and daemon
+        status: run
+        result: pass
+      - gate: fmt, clippy (orchestrator, e2e)
+        status: run
+        result: pass
+      - gate: e2e-inventory, ci-plan, ci-plan-select, e2e-kind, e2e-kind-common, check-ci-paths, check-doc-set-complete
+        status: run
+        result: pass
+      - gate: "kind T7 and T8 (tests/workers/tuning.rs)"
         status: excluded
-        reason: "not started; the part's unit writes its list"
+        reason: "no cluster here; CI, on the pull request (run-e2e). Their twins were each seen to fail on a seeded fault"
 decisions:
   - id: D1
     phase: spec
@@ -234,7 +249,7 @@ reviews:
     head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
     verdict: "CLEAN: 1 MINOR (T017, a parenthesis without its pair), fixed, prose only"
 declined: []
-handover: "Parts A and B of M1 (T001-T025) are done, tested and pushed; no pull request yet. Next: part C, T026. What B leaves to C: (1) generated types are in packages/protocol/src/generated/client-api.ts: WorkerProposal.memory {now, next} of PodMemory {limit, request, follows}, absent until the cluster was read and once the proposal is not open; Cited.request_in_force (filled for out_of_memory, evicted, evicted_for_memory, memory_use; 'unknown'; absent in proposals stored before); Source memory_limit; Mark cut_to_memory_limit; EvidenceKind evicted_for_memory. The client's typecheck fails until T028 gives MARKS, the sources and KINDS their keys. (2) settings[] has memory_request right after memory, so every position after it moved by one: check client tests and mocks. (3) The notes of an outdated proposal are English sentences of the runtime (recheck in worker_tuning/proposal.rs): 'memory_request is 5Gi now, no longer the memory limit', and the texts of above_memory_limit and below_memory_request. (4) A removal of the request has no new_value; its number is memory.next.request, with memory.next.follows. (5) The twins for kind: T7 a_request_and_a_larger_limit_are_confirmed_and_the_limit_is_taken_back (worker_tuning_e2e.rs), T8 a_wait_for_room_names_the_request_or_the_limit_that_a_quota_counts (worker_pods/resize.rs). (6) a_user_confirms_and_reverts_in_the_browser is unchanged (T027). (7) Evidence that a daemon counts before the listener's first status has the request 'unknown', which backs no raise of the request. Migration is 0043 with fixtures v0043: take the next free number if main has one at the merge. No code review has run yet: review A and B of verify.md follow after C."
+handover: "M1 (T001-T032) is built, tested, merged with main and pushed; no pull request yet. Next: act on reviews A, B and ui-review of the whole diff (prompts and the text of the pull request in /tmp/scratch-3110), then open the pull request with the label run-e2e: the kind tests T7 and T8 have never run, and chart-listener.test.sh ran here without helm. The export for a browser uses the installed Chromium by the config /tmp/scratch-3110/pw.config.ts, since the pinned Playwright wants another revision."
 escalation: None.
 followups: []
 phase_times:
