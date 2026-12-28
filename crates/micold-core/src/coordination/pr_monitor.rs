@@ -107,16 +107,8 @@ impl CiReason {
     }
 }
 
-/// A failing check and its page.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[schemars(rename = "PrCheck")]
-pub struct CheckLink {
-    /// Its name.
-    pub name: String,
-    /// Its page.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-}
+// Part of the wire types, which platform code may not import from here.
+pub use crate::platform::client_api::messages::CheckLink;
 
 /// A review that asks for changes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

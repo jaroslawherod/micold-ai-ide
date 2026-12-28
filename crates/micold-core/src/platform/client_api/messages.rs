@@ -3302,7 +3302,7 @@ pub struct GoAheadPr {
     pub head: String,
     /// The failed checks GitHub named.
     #[serde(default)]
-    pub checks: Vec<crate::coordination::pr_monitor::CheckLink>,
+    pub checks: Vec<CheckLink>,
     /// A check failed, named or not.
     pub failed: bool,
     /// It conflicts with its base.
@@ -3793,6 +3793,17 @@ pub struct TaskRow {
     /// It waits for the user's go-ahead to fix failed checks or a conflict (#3072).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub go_ahead: Option<Box<TaskGoAhead>>,
+}
+
+/// A failing check and its page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "PrCheck")]
+pub struct CheckLink {
+    /// Its name.
+    pub name: String,
+    /// Its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// Whether the worker of an item fixes failed checks and conflicts without being asked: the user's
