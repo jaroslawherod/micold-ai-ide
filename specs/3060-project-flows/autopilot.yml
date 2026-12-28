@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "round 2 of review A of M3b, on the fix diff, prompt review-M3b-r2.md in the scratch folder; then M3c, T066 to T069, and PR 2"
+next_step: "the reviews of M3c, round 1, with the merge of main; then PR 2 from pr-title.txt and pr-body.md in the scratch folder; then M4a, T070 to T077"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -63,12 +63,12 @@ milestones:
     tasks: T059-T065
     tier: full
     deliverable: "an issue that is not ready is back in To do"
-    state: in-review
+    state: done
   - id: M3c
     tasks: T066-T069
     tier: full
     deliverable: "the three end-to-end cases pass over real sockets and on kind"
-    state: queued
+    state: in-review
   - id: M4a
     tasks: T070-T077
     tier: full
@@ -80,6 +80,49 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: T066-T069
+    unit: M3c
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify A5: orchestrator, flow_"
+        status: run
+        result: "flow_start, flow_worker, flow_refusal and store_migrations with the merge of main; T066 and T067 green, reds in tdd/cycle-log.md"
+      - gate: "Verify B2: the kind suite workers"
+        status: excluded
+        reason: "no cluster here; CI runs f1 on PR 2. Its script ran here against the pinned CLI (tdd/cycle-log.md)"
+      - gate: "orchestrator: worker_pods, pr_monitors, merge_gate, board, flow_start, ws_default_models"
+        status: run
+        result: "414 with one test corrected after the run (worker_pods::merged), green since"
+      - gate: "orchestrator lib and hold_and_first"
+        status: run
+        result: "471 and 14 passed"
+      - gate: "core main, daemon lib and the targets of the flow, e2e lib"
+        status: run
+        result: "daemon 12 and 25, e2e lib 55, core main green but settings_refuses_save_over_failed_read, which fails here because this machine runs as root"
+      - gate: "flow/tests"
+        status: run
+        result: "189 passed, 1 skipped"
+      - gate: "clippy, fmt, check-platform-imports"
+        status: run
+        result: "core, daemon, orchestrator, e2e, all targets, -D warnings: clean; fmt clean"
+      - gate: "client: jest, tsc, eslint, for the merge"
+        status: run
+        result: "jest features/coordination and i18n 687 passed; tsc and eslint on the changed files clean"
+      - gate: "documentation-set, check-doc-set-complete, page-set, e2e-inventory, e2e-images, e2e-kind"
+        status: run
+        result: "passed but e2e-kind: 1 or 2 of its 66 cases fail here, others each run, and so on main 6b66f7d0 alone; CI decides"
+      - gate: "links in the documents"
+        status: excluded
+        reason: "lychee is not installed; docs check in CI"
+      - gate: "the store on Postgres, the whole workspace"
+        status: excluded
+        reason: "no server here; rules/gate.md: a unit runs the touched parts, CI runs all"
+      - gate: "client-e2e, ui-review"
+        status: excluded
+        reason: "M3c changes no file of the client; the merge takes main's and keeps the card of M2b"
   - id: T059-T065
     unit: M3b
     model: opus
@@ -827,6 +870,42 @@ decisions:
     answer: "It stays until T075: the hand-off does not run by the flow before M4a, and these workers read what they read before (FR-019)"
     by: agent-resolved
     evidence: "review B M3b round 1; T061, T075"
+  - id: D77
+    phase: milestones
+    question: "main took protocol 137 and migration 0043 for #3072: which are ours?"
+    answer: "138 and 0044, renamed in the merge: neither was released. Text of earlier milestones that says 0043 means 0044"
+    by: agent-resolved
+    evidence: "the merge of main before M3c; version.rs; 0044_task_flows.sql"
+  - id: D78
+    phase: milestones
+    question: "Does a worker by a flow follow the auto-fix setting (#3072)?"
+    answer: "Yes: worker.md has its rule, the daemon fills it in at each launch, and a project's worker.md may name it as {{fix_rule}}, counted with its longest text, 400 bytes"
+    by: agent-resolved
+    evidence: "combine.py FIX_RULE; task_flows.rs auto_fix; role_prompt_contract.rs"
+  - id: D79
+    phase: milestones
+    question: "What does a worker by a flow read when a check failed and the branch conflicts?"
+    answer: "The program's step for the cause, and the other trouble beside it in the runtime's words: a step knows one cause and not the base of the pull request"
+    by: agent-resolved
+    evidence: "board.rs next_by_flow"
+  - id: D80
+    phase: milestones
+    question: "Who answers as the model on kind?"
+    answer: "The fake GitHub, by the rules and the code of micold-fake-model. The pods reach it already; a server of its own needs an image, a chart value and a network exception. The project names it in its .claude/settings.json: a variable ANTHROPIC_* is refused as a worker's setting, and in the release's values it would sign every test's sessions in"
+    by: agent-resolved
+    evidence: "T068; workers/flow.rs; fake_github.rs model"
+  - id: D81
+    phase: milestones
+    question: "How do the tools of that session run unasked?"
+    answer: "By a PreToolUse hook of the test's project. Workers run in the mode auto, whose check needs the real API and which drops broad allow rules"
+    by: agent-resolved
+    evidence: "tried against claude 2.1.358 here"
+  - id: D82
+    phase: milestones
+    question: "Where does the coordination read GitHub?"
+    answer: "At one address, coordination.github_api(), also for the monitors, the merge, the plan comments and the issue tools. In a deployment it is the same as before; only so a test in one process takes a task to its merge"
+    by: agent-resolved
+    evidence: "service.rs github_api; pr_watch.rs, merge_gate.rs, queue.rs, coordinator_calls.rs"
 reviews:
   - review: Spec 3060
     round: 1
@@ -1261,6 +1340,6 @@ reviews:
     head: 1835b9da77167c313734e77d3ad5948a60fd17ab
     verdict: "CLEAN: 2 MINOR (which start failed, in daemon-configuration.md, fixed, prose only; the key of auto_start_failed for each attempt, declined: intended)"
 declined: []
-handover: "M1 is merged; M2a, M2b, M3a and M3b are on the branch, no PR; the reviews up to M3a are closed, round 1 of M3b is fixed (A 3 MAJOR and 1 MINOR, B 3 MINOR, all of them), its round 2 is due for A alone, on the fix diff. For M3c: T066 extends flow_worker.rs, whose helpers are by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), events, Launched (asks, walks) and, on a machine without pods, Rig with once_from and folder. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. For M4a: FIXED in combine.py, opens_the_hand_off in flow/tests/support.py, the mistake case hand-off-changed, the sentence on at done in worker.md, and the guide's text on hand-off go; Handoff goes from worker.md and the repository's file, not from worker_before_flows.md, and the contract test that keeps the two equal changes with it. person_since and task_hand_offs have columns and no code yet (M4). worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M1 is merged; M2a to M3c are on the branch, no PR; the reviews up to M3b are closed, those of M3c run and cover the merge of main too. PR 2 is opened from pr-title.txt and pr-body.md in the scratch folder, with the label visual-update. flow_worker.rs: by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), returned (what it reads of its task that came back), reports (push, script and report a pull request), is_merged, Launched (step, asks, calls, walks, shown) and, on a machine without pods, Rig with once_from and folder; a worktree of the stand is a clone of another repository than the start reads. T076's kind case goes into crates/micold-e2e/tests/workers/flow.rs: more rules in flow/rules.json, which can be tried without a cluster against the installed claude and the fake GitHub's /__model. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. For M4a: FIXED in combine.py, opens_the_hand_off in flow/tests/support.py, the mistake case hand-off-changed, the sentence on at done in worker.md, and the guide's text on hand-off go; Handoff goes from worker.md and the repository's file, not from worker_before_flows.md, and the contract test that keeps the two equal changes with it. person_since and task_hand_offs have columns and no code yet (M4). worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []

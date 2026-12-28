@@ -170,12 +170,12 @@ impl CoordinationService {
         let _ = self.others.set((projects, tokens));
     }
 
-    /// Read GitHub for a start at `base`; set once, at wiring.
+    /// Read GitHub at `base`; set once, at wiring.
     pub(crate) fn read_github_at(&self, base: String) {
         let _ = self.github_api.set(base);
     }
 
-    /// Where a start reads the project on GitHub.
+    /// Where the coordination reads GitHub.
     pub(crate) fn github_api(&self) -> String {
         let of_environment = micold_daemon::trackers::github_http::base_url;
         self.github_api

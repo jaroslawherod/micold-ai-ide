@@ -348,7 +348,7 @@ pub async fn answer(
         return serve_queue(shared, coordination, directory, caller, rows, tool, args).await;
     }
     if ISSUE_TOOLS.contains(&tool.as_str()) {
-        let base = micold_daemon::trackers::github_http::base_url();
+        let base = coordination.github_api();
         return tokio::task::spawn_blocking(move || {
             crate::trackers::issues::serve(&coordination, &base, &session, &tool, &args)
         })

@@ -891,7 +891,7 @@ fn cycle(
     };
     let rows = coordination.projects().rows.list().unwrap_or_default();
     let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
-    let base = micold_daemon::trackers::github_http::base_url();
+    let base = coordination.github_api();
     let runner_of = |token| -> Box<dyn GhRunner> {
         Box::new(micold_daemon::trackers::github_http::HttpGh::new(
             &base, token,
@@ -934,7 +934,7 @@ pub(crate) fn reported_fresh(
     if super::board::returned_before(&queue, unit)? {
         let rows = coordination.projects().rows.list().unwrap_or_default();
         let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
-        let base = micold_daemon::trackers::github_http::base_url();
+        let base = coordination.github_api();
         let runner_of = |token| -> Box<dyn GhRunner> {
             Box::new(micold_daemon::trackers::github_http::HttpGh::new(
                 &base, token,

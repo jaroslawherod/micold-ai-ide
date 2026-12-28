@@ -771,7 +771,7 @@ fn close_unit(env: &GateEnv<'_>, unit: &UnitId) -> bool {
 /// [`run`] over the orchestrator's stores. **Blocking.**
 pub(crate) fn run_tokens(coordination: &crate::coordination::service::CoordinationService) {
     let rows = coordination.projects().rows.list().unwrap_or_default();
-    let base = micold_daemon::trackers::github_http::base_url();
+    let base = coordination.github_api();
     let target = |project: &str, label: &str| {
         let source = super::pr_watch::source_in(coordination, &rows, project, label);
         match (source.repo, source.token) {

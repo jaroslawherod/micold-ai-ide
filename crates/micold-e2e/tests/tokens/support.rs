@@ -158,14 +158,18 @@ impl Api {
         serde_json::from_str(&body).map_err(|e| e.to_string())
     }
 
+    /// A way to the fake GitHub from here.
+    pub fn fake(&self) -> PortForward {
+        self.cluster
+            .port_forward(FAKE_TARGET, FAKE_PORT)
+            .expect("port-forward to the fake GitHub")
+    }
+
     /// `POST <path>` to the fake GitHub's control endpoints (`/__pr`, #2778 T072), or `GET` when
     /// `body` is `None`; the reply's JSON.
     #[allow(dead_code)] // the coordinator suite's; the tokens suite shares this file
     pub fn fake_control(&self, path: &str, body: Option<&Value>) -> Value {
-        let forward = self
-            .cluster
-            .port_forward(FAKE_TARGET, FAKE_PORT)
-            .expect("port-forward to the fake GitHub");
+        let forward = self.fake();
         let (status, text) = match body {
             Some(body) => {
                 let reply = micold_e2e::fleet::cluster::http_post(

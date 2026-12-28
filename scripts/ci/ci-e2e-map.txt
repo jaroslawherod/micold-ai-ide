@@ -121,7 +121,7 @@ packaging/orchestrator/Dockerfile|core,provisioning,prod,local
 flow/*|core
 packaging/sandbox/*|core
 scripts/checks/flow-plugin-smoke.*|core
-crates/micold-e2e/src/sessions/fake_model.rs|core
+crates/micold-e2e/src/sessions/fake_model.rs|core,workers
 crates/micold-e2e/src/bin/micold-fake-model.rs|core
 scripts/e2e/e2e-kind.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,workers,workers2
 scripts/lib/kind-checks.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator,workers,workers2

@@ -13,6 +13,7 @@ async fn closing_a_done_worker_with_a_merged_pr_frees_its_place() {
     git(&at, &["add", "mine"]);
     git(&at, &["commit", "-qm", "squashed"]);
     let head = git(&at, &["rev-parse", "HEAD"]);
+    stand.github_reads_fail();
     let monitor = format!(
         "INSERT INTO pr_monitors (id, tenant_id, coordinator_id, project, repository, number, state, \
          ci, review, head_sha, version, read_at, failing_checks, created_at) VALUES ('m1', 'default', '{}', '{A}', 'a', 7, \

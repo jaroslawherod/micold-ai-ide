@@ -904,7 +904,7 @@ pub(crate) fn board_tick(
 pub(crate) fn post_plans(coordination: &crate::coordination::service::CoordinationService) {
     use micold_core::coordination::pr_monitor::CiReason;
     let rows = coordination.projects().rows.list().unwrap_or_default();
-    let base = micold_daemon::trackers::github_http::base_url();
+    let base = coordination.github_api();
     let target_of = |due: &crate::coordination::board_store::DuePlan| {
         let source = super::pr_watch::source_in(coordination, &rows, &due.project, &due.repository);
         match (source.repo, source.token) {

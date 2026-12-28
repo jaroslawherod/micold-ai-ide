@@ -59,7 +59,7 @@
       "suites": "workers",
       "matrix": "0",
       "workers_args": "--skip tuning::",
-      "about": "#2915: a pod for each worker, W1 to W9, #2996: what a user confirmed for the workers in their sessions, A1, and #3015: what these pods reach, R1 to R3 (crates/micold-e2e/tests/workers), on a release with three places and the fake GitHub (scripts/e2e/e2e-kind-workers.sh). All of the suite is in the full set (scripts/ci/ci-kind-checks.txt)."
+      "about": "#2915: a pod for each worker, W1 to W9, #2996: what a user confirmed for the workers in their sessions, A1, #3060: a worker that works by the flow of its project, F1, and #3015: what these pods reach, R1 to R3 (crates/micold-e2e/tests/workers), on a release with three places and the fake GitHub (scripts/e2e/e2e-kind-workers.sh). All of the suite is in the full set (scripts/ci/ci-kind-checks.txt)."
     },
     {
       "shard": "workers2",

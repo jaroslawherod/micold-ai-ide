@@ -1546,6 +1546,11 @@ impl Stand {
         !daemon.unwrap().state.sessions_in_turn().is_empty()
     }
 
+    /// GitHub answers no more reads of pull requests: what a test writes of one into the store stands.
+    fn github_reads_fail(&self) {
+        self.listener.github.fail("/graphql", 503);
+    }
+
     /// Push the branch of `worktree` to the played remote.
     fn push(&self, worktree: &Path) {
         let base = self.listener.base.lock().unwrap().clone();
@@ -1684,6 +1689,7 @@ async fn a_merged_pull_request_is_nothing_unsaved() {
     git(&at, &["add", "mine"]);
     git(&at, &["commit", "-qm", "squashed"]);
     let head = git(&at, &["rev-parse", "HEAD"]);
+    stand.github_reads_fail();
     let monitor = format!(
         "INSERT INTO pr_monitors (id, tenant_id, coordinator_id, project, repository, number, state, \
          ci, review, head_sha, version, read_at, failing_checks, created_at) VALUES ('m1', 'default', '{}', '{A}', 'a', 7, \

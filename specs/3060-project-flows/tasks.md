@@ -125,10 +125,10 @@ Merged only together with Phases 6 to 9.
 
 **Goal**: the three cases of the issue are proved over real sockets and on kind.
 
-- [ ] T066 [P] [US1] Add to `orch-tests/flow_worker.rs`: a non-Rust project without files from issue to merged pull request, the actions in the order `show` prints, the empty check named in the report, a failing review and a fresh one, `on-red`, `on-changes`, `on-conflict`
-- [ ] T067 [US2] Add to `orch-tests/flow_worker.rs`: the project of story 2 (own review with model, effort, tools, instructions; command replacing `check`; step after `review`), order and agent equal to the files, exit 1 then 0, exit 2 asks the coordinator
-- [ ] T068 [US1] Extend the kind suite `crates/micold-e2e/tests/workers/` and `scripts/e2e/e2e-kind-workers.sh` with `micold-fake-model` as model server: the non-Rust project with its flow goes from issue to merged pull request through a real pod, the branch edit changes nothing, and the project without files gets the preset
-- [ ] T069 [US2] Complete `docs/user-guide/project-flows.md` with the walk through a project's own flow
+- [x] T066 [P] [US1] Add to `orch-tests/flow_worker.rs`: a non-Rust project without files from issue to merged pull request, the actions in the order `show` prints, the empty check named in the report, a failing review and a fresh one, `on-red`, `on-changes`, `on-conflict`
+- [x] T067 [US2] Add to `orch-tests/flow_worker.rs`: the project of story 2 (own review with model, effort, tools, instructions; command replacing `check`; step after `review`), order and agent equal to the files, exit 1 then 0, exit 2 asks the coordinator
+- [x] T068 [US1] Extend the kind suite `crates/micold-e2e/tests/workers/` and `scripts/e2e/e2e-kind-workers.sh` with `micold-fake-model` as model server: the non-Rust project with its flow goes from issue to merged pull request through a real pod, the branch edit changes nothing, and the project without files gets the preset
+- [x] T069 [US2] Complete `docs/user-guide/project-flows.md` with the walk through a project's own flow
 
 ## Phase 10: User Story 6, the hand-off (P2, M4a)
 

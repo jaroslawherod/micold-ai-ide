@@ -59,6 +59,11 @@
 //! (#3060): `GET /repos/{repo}/git/ref/heads/{branch}`, `/git/trees/{sha}[?recursive=1]` and
 //! `/git/blobs/{sha}`. `POST /__fail` with `{"path":"/repos/octo/repo/issues/7","status":502}` makes every
 //! REST request whose path starts with `path` answer `status`, until it is sent with status 200.
+//!
+//! It is also the model of the sessions on kind whose `ANTHROPIC_BASE_URL` names it (#3060):
+//! `POST /__model` with the rules of [`crate::sessions::fake_model`] sets how `POST /v1/messages` is
+//! answered and forgets what was asked before, and `GET /__model` returns the bodies of these requests.
+//! The pods reach this fake already, so no other image, chart value or network exception is needed.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -68,6 +73,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
+
+use crate::sessions::fake_model::{respond, Rule, MESSAGES};
 
 const DIFF: &str = "diff --git a/src/z.rs b/src/z.rs\n\
 index 1111111..2222222 100644\n\
@@ -255,6 +262,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
             })
             .collect();
         Reply::json(200, &Value::Array(rows))
+    } else if request.path() == "/__model" || request.path().starts_with(MESSAGES) {
+        model(&request)
     } else if request.path().starts_with("/mcp/") {
         // #2175 M17: the fake upstream MCP server. Its credential is never printed.
         let answered = crate::trackers::fake_upstream::respond(
@@ -1116,15 +1125,42 @@ fn issue_request(request: &Request) -> Option<Reply> {
     })
 }
 
+/// The rules by which the model answers, and what it was asked since they were set.
+static MODEL: Mutex<(Vec<Rule>, Vec<Value>)> = Mutex::new((Vec::new(), Vec::new()));
+
+fn model(request: &Request) -> Reply {
+    let mut model = lock(&MODEL);
+    let posted = request.method == "POST";
+    if request.path() == "/__model" {
+        if !posted {
+            return Reply::json(200, &json!(model.1));
+        }
+        return match serde_json::from_slice(&request.body) {
+            Ok(rules) => {
+                *model = (rules, Vec::new());
+                Reply::json(200, &json!({"ok": true}))
+            }
+            Err(wrong) => Reply::json(400, &json!({"message": wrong.to_string()})),
+        };
+    }
+    let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+    let (status, kind, text) = respond(&model.0, request.path(), &body);
+    if posted && request.path() == MESSAGES {
+        model.1.push(body);
+    }
+    Reply {
+        status,
+        headers: vec![("Content-Type".into(), kind.into())],
+        body: text.into_bytes(),
+    }
+}
+
 fn script_pr(body: &[u8]) -> Reply {
     let script: Value = serde_json::from_slice(body).unwrap_or_default();
     let (Some(repo), Some(number)) = (script["repo"].as_str(), script["number"].as_u64()) else {
         return Reply::json(400, &json!({"message": "repo and number are required"}));
     };
-    SCRIPTED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert((repo.to_owned(), number), script.clone());
+    lock(&SCRIPTED).insert((repo.to_owned(), number), script.clone());
     Reply::json(200, &json!({"ok": true}))
 }
 
@@ -1439,6 +1475,12 @@ impl Running {
         lock(&LABELS).insert((repo.to_owned(), number), labels);
     }
 
+    /// Pull request `number` of `repo` reads as `script` says, as after `POST /__pr`. Every fake of the
+    /// process shows it.
+    pub fn pull(&self, repo: &str, number: u64, script: Value) {
+        lock(&SCRIPTED).insert((repo.to_owned(), number), script);
+    }
+
     /// Every request so far, oldest first.
     pub fn requests(&self) -> Vec<Seen> {
         self.log
@@ -1507,6 +1549,33 @@ mod tests {
         assert_eq!(ask("PUT", merge, at("h0")).0, 409, "another head");
         assert_eq!(ask("PUT", merge, at("h1")).0, 200);
         assert_eq!(ask("PUT", merge, at("h1")).0, 405, "once");
+    }
+
+    #[test]
+    fn the_model_answers_by_the_rules_that_were_set_and_keeps_what_it_was_asked() {
+        let ask = |method: &str, path: &str, body: Value| {
+            let reply = model(&Request {
+                method: method.to_owned(),
+                target: path.to_owned(),
+                headers: Vec::new(),
+                body: body.to_string().into_bytes(),
+            });
+            (reply.status, String::from_utf8(reply.body).unwrap())
+        };
+        assert_eq!(ask("POST", "/__model", json!([{"lst": "x"}])).0, 400);
+        let rules = json!([{"last": "start", "answer": {"text": "begun"}}]);
+        assert_eq!(ask("POST", "/__model", rules.clone()).0, 200);
+        let body = json!({"model": "m", "messages": [{"role": "user", "content": "start"}]});
+        let (status, said) = ask("POST", "/v1/messages?beta=true", body.clone());
+        assert!(status == 200 && said.contains("begun"), "{said}");
+        assert_eq!(
+            ask("POST", "/v1/messages/count_tokens", body.clone()).0,
+            200
+        );
+        let asked = || serde_json::from_str::<Value>(&ask("GET", "/__model", Value::Null).1);
+        assert_eq!(asked().unwrap(), json!([body]));
+        ask("POST", "/__model", rules);
+        assert_eq!(asked().unwrap(), json!([]));
     }
 
     #[test]

@@ -434,3 +434,31 @@ Seen before the code:
   `read the reason, then call record_plan with a new plan`.
 - `op::a_task_on_the_fast_path_is_not_ready_until_its_worker_reported` describes what was there (D74) and was green at once.
 - `board::tests::a_worker_by_a_flow_is_sent_to_the_program_and_told_no_step` was written with the code.
+
+## The merge of main before M3c
+
+- `store_migrations::the_task_flows_migration_adds_its_tables_…` was red with the old fixture (`v0042.sql` over 43 migrations), green with `v0043.sql`.
+- `role_prompt::tests` were red until the text without a flow had `{{fix_rule}}` filled in. The rest of the merge was held by the tests of both sides;
+  those of `next_step` and of the prompts were changed to the words of D78 and D79, and `a_worker_by_a_flow_is_told_of_the_trouble_beside_the_cause` is new.
+
+## M3c
+
+T066 to T068 test what M1 to M3b built, so most of it was green once the test was right. What was red:
+
+| Test | Red | Cause |
+|---|---|---|
+| `flow_worker::a_project_without_files_goes_from_its_issue_to_the_merge_by_the_preset` | `its task comes back: nothing within 20s`, with no read of the pull request at the stand's GitHub | the monitors asked the address of the environment, not the one the orchestrator was given (D82) |
+| `flow_worker::a_project_with_its_own_steps_runs_them_in_the_order_of_its_files` | `left: ("check/1", Some(2))`, `right: ("check/1", Some(1))` | the test: a worktree of the stand is a clone of another repository, without the project's files |
+| `worker_pods::merged::closing_a_done_worker_with_a_merged_pr_frees_its_place`, after D82 | `nothing is left of the worker: nothing within 20s` | the test wrote the merge into the store, and the monitor now read the pull request as open. These tests have GitHub refuse such reads, as it did before |
+| `scripts/tests/e2e-inventory.test.sh` | `flow::f1_… is declared neither for pull requests nor for the full set` | the new kind test, declared since |
+
+Seeded after that, to show that each faster twin of `f1` sees it: the actions of a column run in the reverse order (`runner.py` `_stage`). T066 `left: "open-pr/1"`, `right: "build/1"`; T067
+`left: ("review/1", Some(2))`, `right: ("check/1", Some(1))`; the test of T053 `left: ["open-pr", "look", "tool", "build"]`, `right: ["build", "tool", "look", "open-pr"]`.
+
+- US2 scenarios 5 to 9 beside the label in T067: `flow/tests/runner/` (conditions, a skip with steps around it, a review whose files changed, a prompt that runs as an agent) and
+  `flow/tests/test_combine.py` (the defaults of a review).
+- `f1` did not run here: there is no cluster. Its rules and its project did, against `claude` 2.1.358 with the arguments of a worker, the frozen flow, the built `micold-fake-github` and
+  a stand-in for the tools `record_plan` and `report_pr`: 17 requests, every step in the order of `show`, the reviewer with the rubric of the default branch, effort `low` and the tools `Read` and
+  `Grep`. What the test reads of the requests was tried on that record, and the push and the restore of the default branch by hand against the same program.
+- Two faults of the script were found that way: the mode `auto` refuses what broad rules allow, since its check needs the real API (D81), and an agent's report comes back in another
+  message than the result of its call.

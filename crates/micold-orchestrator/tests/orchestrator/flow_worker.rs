@@ -78,6 +78,13 @@ fn files_in(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     found
 }
 
+/// The worker commits `text` as the file `name`.
+fn commits(at: &Path, name: &str, text: &str) {
+    std::fs::write(at.join(name), text).unwrap();
+    git(at, &["add", "-A"]);
+    git(at, &["commit", "-qm", name]);
+}
+
 /// What the stand-in `claude` was launched with in the folder `at`.
 struct Launched {
     at: PathBuf,
@@ -122,8 +129,8 @@ impl Launched {
         (args, files_in(&self.frozen()))
     }
 
-    /// The worker calls the runner; the first line of its answer and the others.
-    fn asks(&self, args: &[&str]) -> (String, String) {
+    /// The worker calls the runner: the code that it ends with, and its answer.
+    fn calls(&self, args: &[&str]) -> (Option<i32>, String) {
         let program = Path::new(&self.given("--plugin-dir")[0]).join("bin/micold-flow");
         let done = std::process::Command::new(program)
             .args(args)
@@ -132,11 +139,40 @@ impl Launched {
             .envs(&self.env)
             .output()
             .unwrap();
-        let said = String::from_utf8(done.stdout).unwrap();
         let wrong = String::from_utf8_lossy(&done.stderr);
-        assert!(done.status.success(), "{args:?}: {said}{wrong}");
+        let said = String::from_utf8(done.stdout).unwrap() + &wrong;
+        (done.status.code(), said)
+    }
+
+    /// The worker calls the runner; the first line of its answer and the others.
+    fn asks(&self, args: &[&str]) -> (String, String) {
+        let (code, said) = self.calls(args);
+        assert_eq!(code, Some(0), "{args:?}: {said}");
         let (first, others) = said.split_once('\n').unwrap_or((&said, ""));
         (first.to_owned(), others.to_owned())
+    }
+
+    /// The step that is next: its id, and how it is done.
+    fn step(&self) -> (String, String) {
+        let (first, how) = self.asks(&["next"]);
+        let id = first
+            .strip_prefix("step ")
+            .and_then(|s| s.split(' ').next());
+        (id.unwrap_or_else(|| panic!("{first}")).to_owned(), how)
+    }
+
+    /// The names of the steps as `micold-flow show` lists those of the project in `root`, up to the first
+    /// report of the pull request.
+    fn shown(&self, root: &Path) -> Vec<String> {
+        let root = root.to_str().unwrap();
+        let (shown, _) = self.asks(&["show", "--json", "--root", root]);
+        let shown: Value = serde_json::from_str(&shown).unwrap();
+        let actions = shown["actions"].as_array().unwrap().iter();
+        let first = actions.take_while(|a| a["action"] != "on-red");
+        let steps = first.flat_map(|a| a["steps"].as_array().unwrap());
+        steps
+            .map(|s| s["name"].as_str().unwrap().to_owned())
+            .collect()
     }
 
     /// The worker does what the flow gives it from `from` on, until it has to wait: the name of each step
@@ -184,7 +220,8 @@ fn names(did: &[(String, String)]) -> Vec<&str> {
 }
 
 impl Stand {
-    /// A worker on a task for issue `number` or for none, at work by `flow`.
+    /// A worker on a task for issue `number` or for none, at work by the flow of `files`. Its worktree has none
+    /// of them: it is a clone of another repository than the one that the start reads.
     async fn by_flow(
         &self,
         office: &Office,
@@ -230,6 +267,63 @@ impl Stand {
         let session = self.session(row).await;
         let daemon = row.instance.as_ref().unwrap();
         self.call_from(daemon, &session, tool, args).await
+    }
+
+    /// What the worker of `row` reads of its task that came back to it. It acknowledges it.
+    async fn returned(&self, row: &WorkerRecord) -> Value {
+        let mut found = None;
+        within("its task comes back", async {
+            while found.is_none() {
+                let inbox = self.worker_says(row, "read_inbox", json!({})).await;
+                let inbox = inbox.unwrap()["events"].clone();
+                let mut events = inbox.as_array().unwrap().iter();
+                found = events.find(|m| m["type"] == "returned").cloned();
+                tokio::time::sleep(LOOK).await;
+            }
+        })
+        .await;
+        let found = found.unwrap();
+        let read = json!({ "ack": [found["id"]] });
+        self.worker_says(row, "read_inbox", read).await.unwrap();
+        serde_json::from_str(found["body"].as_str().unwrap()).unwrap()
+    }
+
+    /// The worker of `row` pushes its commit and reports pull request `number`, which reads as `state` says.
+    async fn reports(&self, row: &WorkerRecord, number: u64, state: Value) {
+        let at = self.worktree(row);
+        self.push(&at);
+        let mut script = json!({"repo": "acme/a", "number": number});
+        script["head"] = json!(git(&at, &["rev-parse", "HEAD"]));
+        for (name, value) in state.as_object().unwrap() {
+            script[name] = value.clone();
+        }
+        self.listener.github.pull("acme/a", number, script);
+        let report = json!({ "number": number });
+        self.worker_says(row, "report_pr", report).await.unwrap();
+    }
+
+    /// The owner approves pull request `number` of `row`'s task, and the runtime merges it.
+    async fn is_merged(&self, office: &Office, row: &WorkerRecord, number: u64) {
+        let task = row.task.as_ref().unwrap();
+        until("it waits for the owner", async || {
+            self.task(office, task).await["phase"] == "review_ship"
+        })
+        .await;
+        let mut ws = self.api.client().await;
+        let board = ws.ask(json!({"id": 1, "type": "subscribe"})).await;
+        let prs = board["snapshot"]["prs"].as_array().unwrap().iter();
+        let pr = prs.clone().find(|p| p["number"] == number).unwrap();
+        let head = git(&self.worktree(row), &["rev-parse", "HEAD"]);
+        let approve = json!({"id": 2, "type": "decide_task", "task": task, "decision": "approve",
+            "heads": [{"repository": pr["repository"], "number": number, "head": head}]});
+        let said = ws.ask(approve).await;
+        assert_ne!(said["type"], "error", "{said}");
+        self.nothing_left(office).await;
+        assert_eq!(self.task(office, task).await["phase"], "done");
+        let merge = format!("/repos/acme/a/pulls/{number}/merge");
+        let merged = self.listener.github.requests().into_iter();
+        let merged = merged.filter(|r| r.method == "PUT" && r.path == merge);
+        assert_eq!(merged.count(), 1, "{merge}");
     }
 
     /// The pod of `row` dies, `then` is done, and the next pod's daemon goes on with its session.
@@ -712,14 +806,6 @@ async fn a_worker_that_reported_its_plan_invalid_keeps_its_place_when_it_reads_o
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let plan = json!({"plan": "do it"});
     let invalid = json!({"reason": "no such API"});
-    let returned = async |row: &WorkerRecord| {
-        let inbox = stand.worker_says(row, "read_inbox", json!({})).await;
-        let inbox = inbox.unwrap()["events"].clone();
-        let mut events = inbox.as_array().unwrap().iter();
-        let of_it = events.find(|m| m["type"] == "returned");
-        let body = of_it.unwrap_or_else(|| panic!("{inbox}"))["body"].clone();
-        serde_json::from_str::<Value>(body.as_str().unwrap()).unwrap()
-    };
     let files = [(FLOW, LIGHT.to_owned())];
     let (row, _) = stand.by_flow(&office, &files, None).await;
     let launched = Launched::last_in(&stand.worktree(&row));
@@ -733,7 +819,7 @@ async fn a_worker_that_reported_its_plan_invalid_keeps_its_place_when_it_reads_o
     let planned = says("record_plan", plan.clone()).await;
     assert_eq!(planned.unwrap()["phase"], "implement");
     launched.asks(&["at", "implement"]);
-    let told = returned(&row).await;
+    let told = stand.returned(&row).await;
     assert_eq!(
         (&told["cause"], &told["reason"]),
         (&json!("plan_invalid"), &invalid["reason"])
@@ -752,9 +838,216 @@ async fn a_worker_that_reported_its_plan_invalid_keeps_its_place_when_it_reads_o
     for (tool, args) in [("record_plan", plan), ("report_plan_invalid", invalid)] {
         stand.worker_says(&row, tool, args).await.unwrap();
     }
-    let next = returned(&row).await["next"].clone();
+    let next = stand.returned(&row).await["next"].clone();
     assert_eq!(
         next,
         "read the reason, then call record_plan with a new plan"
     );
+}
+
+/// Adds what a run did to the steps so far; a step that ran again at once is one.
+fn then(so_far: &mut Vec<String>, did: &[(String, String)]) {
+    so_far.extend(did.iter().map(|(name, _)| name.clone()));
+    so_far.dedup();
+}
+
+/// US1.1, US1.4, US1.5, US1.6, SC-001: a project in another language than Micold's, without any file for
+/// it, goes from its issue to the merged pull request by the light preset, in the order in which `show`
+/// prints it. The check that it does not name is told in the report, a fresh reviewer reads what the worker
+/// corrected, and each reason for which the task comes back has its action.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_without_files_goes_from_its_issue_to_the_merge_by_the_preset() {
+    const PULL: u64 = 660;
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let files = [
+        ("README.md", "# Count words\n".to_owned()),
+        ("wordcount.py", "print(0)\n".to_owned()),
+    ];
+    let (row, flow) = stand.by_flow(&office, &files, Some(PULL + 1)).await;
+    assert!(flow.context.contains("acme/a"), "{}", flow.context);
+    let at = stand.worktree(&row);
+    let launched = Launched::last_in(&at);
+    assert!(launched.given("--agents")[0].contains("You did not write this change."));
+
+    let mut did = Vec::new();
+    then(&mut did, &launched.walks(&["next"]));
+    let plan = json!({"plan": "count the words of a file"});
+    let planned = stand.worker_says(&row, "record_plan", plan).await;
+    assert_eq!(planned.unwrap()["phase"], "implement");
+    launched.asks(&["at", "implement"]);
+    let (build, how) = launched.step();
+    assert_eq!(build, "build/1");
+    assert!(how.contains("instructions.md"), "{how}");
+    commits(&at, "wordcount.py", "print(1)\n");
+    launched.asks(&["done", &build]);
+    did.push("build".into());
+
+    // The project names no check, so the review is next. It finds a fault.
+    let (review, how) = launched.step();
+    assert_eq!(review, "review/1");
+    let first = git(&at, &["rev-parse", "HEAD"]);
+    assert!(how.contains("anew") && how.contains(&first), "{how}");
+    launched.asks(&["begin", &review]);
+    let (said, left) = launched.asks(&["verdict", &review, "changes"]);
+    assert_eq!(said, "failed: review/1");
+    assert!(left.contains("2 of 3 attempts left"), "{left}");
+    commits(&at, "wordcount.py", "print(2)\n");
+    let (again, how) = launched.step();
+    let second = git(&at, &["rev-parse", "HEAD"]);
+    assert_eq!(again, review);
+    assert!(how.contains("anew") && how.contains(&second), "{how}");
+    then(&mut did, &launched.walks(&["next"]));
+    assert_eq!(did, launched.shown(&at));
+    assert_eq!(did, ["ready", "write-plan", "build", "review", "open-pr"]);
+    let report = || {
+        let (first, others) = launched.asks(&["report"]);
+        format!("{first}\n{others}")
+    };
+    let said = report();
+    for line in [
+        "- check: nothing to do, the project names no step".to_owned(),
+        format!("- review/1 review: passed for {}", &second[..12]),
+    ] {
+        assert!(said.lines().any(|l| l == line), "{line}: {said}");
+    }
+
+    let review = json!([{"id": "r1", "state": "CHANGES_REQUESTED", "author": {"login": "ada"},
+        "url": "https://github.com/acme/a/pull/660#r1", "submittedAt": "2026-01-01T00:00:00Z"}]);
+    let red = json!([{"name": "test", "conclusion": "FAILURE"}]);
+    for (state, cause, reason, action) in [
+        (json!({ "checks": red }), "checks_failed", "red", "on-red"),
+        (
+            json!({"review": "CHANGES_REQUESTED", "reviews": review}),
+            "changes_requested",
+            "changes",
+            "on-changes",
+        ),
+        (
+            json!({"mergeable": "CONFLICTING"}),
+            "conflict",
+            "conflict",
+            "on-conflict",
+        ),
+    ] {
+        stand.reports(&row, PULL, state).await;
+        let told = stand.returned(&row).await;
+        assert_eq!(told["cause"], cause, "{told}");
+        let task = stand.task(&office, row.task.as_ref().unwrap()).await;
+        assert_eq!(task["phase"], "implement", "{cause}");
+        launched.asks(&["returned", reason]);
+        let (step, _) = launched.step();
+        assert_eq!(step, format!("{action}/1"));
+        commits(&at, "wordcount.py", &format!("print({reason:?})\n"));
+        assert_eq!(names(&launched.walks(&["next"])), [action, "review"]);
+        let head = git(&at, &["rev-parse", "HEAD"]);
+        let passed = format!("- review/1 review: passed for {}", &head[..12]);
+        assert!(report().contains(&passed), "{cause}: {}", report());
+    }
+    let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
+    stand.reports(&row, PULL, green).await;
+    stand.is_merged(&office, &row, PULL).await;
+}
+
+/// US2.1 to US2.5, SC-002: the next task of the project that wrote a command for the check, a reviewer of
+/// its own and a step after the review runs those in the order of its files, and nothing of the preset in
+/// their place. The reviewer is the agent that the files describe. A check that fails runs again once the
+/// worker corrected the cause; one that cannot run asks the coordinator.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_with_its_own_steps_runs_them_in_the_order_of_its_files() {
+    const RUBRIC: &str = "Count the words of the README yourself, then compare.\n";
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let own = "[actions.check]\nreplace = { run = \"sh test.sh\" }\n[actions.review]\n\
+               replace = { step = \"count\" }\nafter = [{ run = \"echo licences are fine\" }, { run = \"echo docs\", labels = [\"docs\"] }]\n";
+    let step =
+        "kind = \"review\"\nrubric = \"rubric.md\"\n[harness]\nmodel = \"claude-haiku-4-5\"\n\
+                effort = \"low\"\ntools = [\"Read\", \"Bash(wc:*)\"]\n";
+    let files = [
+        ("wordcount.py", "print(0)\n".to_owned()),
+        ("test.sh", "cat said\nexit \"$(cat code)\"\n".to_owned()),
+        ("said", "1 of 3 tests failed\n".to_owned()),
+        ("code", "1\n".to_owned()),
+        (FLOW, format!("{LIGHT}{own}")),
+        (".micold/flow/steps/count/step.toml", step.to_owned()),
+        (".micold/flow/steps/count/rubric.md", RUBRIC.to_owned()),
+    ];
+    let (row, _) = stand.by_flow(&office, &files, None).await;
+    let at = stand.worktree(&row);
+    let launched = Launched::last_in(&at);
+
+    put(&at, &files);
+    git(&at, &["add", "-A"]);
+    git(&at, &["commit", "-qm", "the project"]);
+
+    let mut did = Vec::new();
+    then(&mut did, &launched.walks(&["next"]));
+    let plan = json!({"plan": "count the words of a file"});
+    stand.worker_says(&row, "record_plan", plan).await.unwrap();
+    launched.asks(&["at", "implement"]);
+    let (build, _) = launched.step();
+    commits(&at, "wordcount.py", "print(1)\n");
+    launched.asks(&["done", &build]);
+    did.push("build".into());
+
+    let (check, _) = launched.step();
+    let (code, said) = launched.calls(&["run", &check]);
+    assert_eq!((&*check, code), ("check/1", Some(1)), "{said}");
+    for part in [
+        "failed: check/1",
+        "2 of 3 attempts left",
+        "1 of 3 tests failed",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    commits(&at, "said", "python3 is not installed\n");
+    commits(&at, "code", "2\n");
+    assert_eq!(launched.step().0, check);
+    let (code, asked) = launched.calls(&["run", &check]);
+    assert_ne!(code, Some(0), "{asked}");
+    assert!(asked.starts_with("stop: ask your coordinator\n"), "{asked}");
+    assert_eq!(launched.calls(&["next"]).1, asked, "it goes no further");
+    let ask = json!({"subject": "The check cannot run", "body": asked, "request_id": "q1"});
+    let said = stand.worker_says(&row, "ask_coordinator", ask).await;
+    said.unwrap();
+    let inbox = stand.call(&office, "read_inbox", json!({})).await.unwrap();
+    for part in ["check/1 (sh test.sh)", "python3 is not installed"] {
+        assert!(inbox.to_string().contains(part), "{part}: {inbox}");
+    }
+    let answer = json!({"request_id": "q1", "text": "Use the one in tools."});
+    let answered = stand.call(&office, "answer_question", answer).await;
+    answered.unwrap();
+    launched.asks(&["answered"]);
+    commits(&at, "said", "3 tests passed\n");
+    commits(&at, "code", "0\n");
+
+    let last = launched.walks(&["next"]);
+    assert!(last[0].1.contains("3 tests passed"), "{last:?}");
+    then(&mut did, &last);
+    let mut shown = launched.shown(&at);
+    // The task has no issue, and so no label.
+    shown.retain(|name| name != "echo docs");
+    assert_eq!(did, shown);
+    let (_, report) = launched.asks(&["report"]);
+    let left_out = "- review/3 echo docs: did not apply, the issue has none of the labels docs";
+    assert!(report.lines().any(|l| l == left_out), "{report}");
+    assert_eq!(
+        did[2..],
+        [
+            "build",
+            "sh test.sh",
+            "count",
+            "echo licences are fine",
+            "open-pr"
+        ]
+    );
+
+    let agents: Value = serde_json::from_str(&launched.given("--agents")[0]).unwrap();
+    let agents: Vec<&Value> = agents.as_object().unwrap().values().collect();
+    let [reviewer] = agents[..] else {
+        panic!("the default reviewer is not there: {agents:?}")
+    };
+    let mut reviewer = reviewer.clone();
+    reviewer.as_object_mut().unwrap().remove("description");
+    let of_the_files = json!({"prompt": RUBRIC, "model": "claude-haiku-4-5", "effort": "low",
+        "tools": ["Read", "Bash(wc:*)"]});
+    assert_eq!(reviewer, of_the_files);
 }

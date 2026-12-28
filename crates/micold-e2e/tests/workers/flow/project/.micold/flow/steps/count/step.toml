@@ -1,0 +1,6 @@
+kind = "review"
+rubric = "rubric.md"
+
+[harness]
+effort = "low"
+tools = ["Read", "Grep"]

@@ -404,6 +404,12 @@ public repository and is served with `REMOTE_USER` set; `GET /__pushes` lists th
 `Mcp-Session-Id` and any other call needs it. The log lists the credential each call carried (the
 pod's own log says only that one was present).
 
+It is the model of a worker as well, for the test `flow` of the `workers` suite (#3060). `POST /__model` sets the rules of
+`crates/micold-e2e/src/sessions/fake_model.rs`, by which `POST /v1/messages` answers, and `GET /__model` returns what was asked.
+The project of that test names it in its `.claude/settings.json`; the sessions of every other test are signed out. The rules,
+`crates/micold-e2e/tests/workers/flow/rules.json`, have the worker call the program of the flow and do what it answers. When a new
+CLI answers in other words, adapt them: the test prints what the worker's tools said.
+
 **Why the existing tests missed the missing `gh`.** The daemon reads GitHub by running `gh`
 (`micold-core/src/trackers/github.rs`, `Command::new(&self.gh)`), so on any host with `gh` every unit and
 integration test passed; `deploy/environments/local/fakes.yaml` faked `claude` and rewrote clones to local files but

@@ -4,7 +4,8 @@ A worker takes its task from the issue to the pull request in fixed **actions**:
 check, review, open the pull request, and so on. What happens in an action is a **step**. Micold brings default steps, the
 *light preset*. A project keeps them, or puts its own steps in its repository.
 
-This page describes the project's files and the commands that check them. Every start of a task reads and checks these files, see
+This page describes the project's files and the commands that check them; an example from the first file to the first task is
+[further below](#a-flow-of-your-own-from-the-first-file-to-the-first-task). Every start of a task reads and checks these files, see
 [When a task starts](#when-a-task-starts), and its worker works by them. One action, `hand-off`, cannot be changed yet.
 
 ## The actions
@@ -351,6 +352,92 @@ The job fails when there is a mistake, and its log has the same text as `check` 
 files are in another folder than the checkout's top, name it with `with: { root: <folder> }`.
 
 In any other CI, load the file and run `python3 micold-flow.pyz check`.
+
+## A flow of your own, from the first file to the first task
+
+A small Python project has a test script, `test.sh`. Its owner wants three things: the test script as the check, a reviewer that
+recounts by hand, and a look at the licences when something under `vendor/` changes. All else is to stay as the light preset has it.
+You need a checkout of the [harness repository](projects.md) and the program from [The commands](#the-commands).
+
+**1. Start with a copy of the default reviewer.** In the checkout:
+
+```sh
+python3 micold-flow.pyz copy review --as count
+```
+
+It writes `.micold/flow/steps/count/` with `step.toml` and `rubric.md`, and prints the lines that put the step in use. Keep of
+`rubric.md` what suits you, and add your own rule to it:
+
+```markdown
+Take one file of the tests, count its words by hand, and compare with what the program prints.
+```
+
+In `step.toml`, say how the reviewer runs. It may run commands that look at the change, and nothing else:
+
+```toml
+kind = "review"
+rubric = "rubric.md"
+
+[harness]
+model = "claude-sonnet-5"
+effort = "high"
+tools = ["Read", "Grep", "Bash(git diff:*)"]
+```
+
+**2. Write the step for the licences** as a folder with a script, so that no branch can change what it does.
+`.micold/flow/steps/licences/step.toml`:
+
+```toml
+kind = "command"
+run = 'sh "$MICOLD_FLOW_STEP/licences.sh"'
+```
+
+`.micold/flow/steps/licences/licences.sh`, which ends with 1 and names each folder without a licence:
+
+```sh
+missing="$(find vendor -mindepth 1 -maxdepth 1 -type d ! -exec test -e {}/LICENSE \; -print)"
+[ -z "$missing" ] || { echo "no LICENSE in: $missing"; exit 1; }
+```
+
+**3. Put the steps in their places**, in `.micold/flow/flow.toml`:
+
+```toml
+framework = 1
+preset = "light"
+
+[actions.check]
+replace = { run = "sh test.sh" }
+
+[actions.review]
+replace = { step = "count" }
+after = [{ step = "licences", paths = ["vendor/**"] }]
+```
+
+**4. Check and read it.** `python3 micold-flow.pyz check` names each mistake, and `show` prints what a worker will do. These are the
+actions that changed:
+
+```text
+check (implement)
+  1. sh test.sh  command  project
+review (implement)
+  1. count  review  project
+  2. licences  command  project  when paths vendor/**
+```
+
+**5. Merge the files into the default branch**, by a pull request like any other change. A start reads them from there only.
+
+**6. Start a task.** Its worker works in this order:
+
+1. `ready`, `write-plan` and `build`, as the preset has them.
+2. `sh test.sh`. When it ends with 1 the worker corrects the code, commits, and the script runs again. With any other code it
+   could not run, 127 for a program that is not there for example: the worker stops and asks its coordinator.
+3. A fresh agent with your rubric, your model, effort and tools. When it finds something, the worker corrects it, `sh test.sh` runs for the
+   new commit, and another fresh agent reviews that.
+4. `licences`, if the task changed a file under `vendor/`. If not, the worker's report says that the step did not apply.
+5. `open-pr`, and the pull request waits for its checks and for you.
+
+To change the flow later, change the files and merge again. The tasks that run keep theirs, see
+[What a branch can change](#what-a-branch-can-change).
 
 ## Mistakes
 

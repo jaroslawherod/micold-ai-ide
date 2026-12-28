@@ -38,6 +38,18 @@ use std::{fs, iter};
 /// `(file relative to the repository root, exact literal, why it is not a read)`
 const ALLOWED: &[(&str, &str, &str)] = &[
     (
+        "crates/micold-e2e/tests/workers/flow.rs",
+        "README.md",
+        "A file of the project that the test puts into the fake GitHub, kept beside the test, not \
+         this repository's README.",
+    ),
+    (
+        "crates/micold-orchestrator/tests/orchestrator/flow_worker.rs",
+        "README.md",
+        "A file of the project that the test commits into a temporary repository, not this \
+         repository's README.",
+    ),
+    (
         "crates/micold-core/tests/submodule_failure_detail.rs",
         "README.md",
         "A filename created inside a temporary git repository the test builds, not this \
