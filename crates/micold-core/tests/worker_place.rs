@@ -1,10 +1,10 @@
-//! #2968 T003, T017: a finished worker gives its pod back, stays without one, and comes back on its
+//! #2968 T003, T017, T035: a finished worker gives its pod back, stays without one, and comes back on its
 //! files (data-model.md *Transitions of `pod`*, FR-001 to FR-003, FR-008 to FR-011).
 
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, CloneSeen, Effect, Ended, Failure, InstanceSeen, Over, Seen,
-    SessionSeen, StartStep, Stepped, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
+    SessionSeen, StartStep, Stepped, TaskSeen, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
 };
 use micold_core::coordination::worker_resize::Resize;
 
@@ -642,4 +642,211 @@ fn a_pod_given_back_starts_no_session_by_itself() {
             assert_eq!(next.change, None, "{pod:?} {away:?}");
         }
     }
+}
+
+/// A worker whose unit is not over, in a pod.
+fn at_work() -> WorkerRecord {
+    WorkerRecord {
+        unsaved: None,
+        checked_at: None,
+        ..row(WorkerState::Running, PodAt::Present)
+    }
+}
+
+fn asked_of(task: TaskSeen, seen: Seen) -> Seen {
+    Seen {
+        task: Some(task),
+        ..seen
+    }
+}
+
+/// What it does once its work was read as `unsaved`.
+fn read(record: &WorkerRecord, seen: &Seen, unsaved: UnsavedSeen) -> Stepped {
+    let asks = run(record, seen);
+    assert_eq!(asks.effects, [Effect::Check], "{asks:?}");
+    let seen = Seen {
+        unsaved: Some(unsaved),
+        ..seen.clone()
+    };
+    run(&asks.record, &seen)
+}
+
+/// FR-004: the pod of a held worker goes once its session ended, that of a parked one once no turn runs
+/// in it, with what is unsaved read once.
+#[test]
+fn a_held_and_a_parked_worker_give_their_pod_back_once_no_turn_runs() {
+    let left = || UnsavedSeen::Left("draft".into());
+    let ends = [
+        (TaskSeen::OnHold, SessionSeen::Ended),
+        (TaskSeen::Parked, SessionSeen::Ended),
+        (TaskSeen::Parked, SessionSeen::Idle),
+    ];
+    for (task, session) in ends {
+        let seen = asked_of(task, linked(5, Some(session)));
+        let gone = read(&at_work(), &seen, left());
+        assert_eq!(gone.record.pod, PodAt::Suspending, "{task:?}");
+        assert_eq!(gone.record.state, WorkerState::Running);
+        assert_eq!(gone.record.unsaved.as_deref(), Some("draft"));
+        assert_eq!(gone.record.checked_at, Some(T0 + 5));
+        assert_eq!(
+            (gone.change, &gone.effects[..]),
+            (None, &[Effect::GiveBack][..])
+        );
+        let clean = read(&at_work(), &seen, UnsavedSeen::Nothing).record;
+        assert_eq!((clean.pod, clean.unsaved), (PodAt::Suspending, None));
+        let unread = read(&at_work(), &seen, UnsavedSeen::Unknown("why".into()));
+        assert_eq!(unread.record.unsaved.as_deref(), Some("why"), "once");
+        assert_eq!(unread.record.pod, PodAt::Suspending);
+    }
+    let still = [
+        (TaskSeen::OnHold, SessionSeen::InTurn),
+        (TaskSeen::OnHold, SessionSeen::Idle),
+        (TaskSeen::Parked, SessionSeen::InTurn),
+        (TaskSeen::Wants, SessionSeen::Ended),
+        (TaskSeen::Other, SessionSeen::Idle),
+        (TaskSeen::Other, SessionSeen::Ended),
+    ];
+    for (task, session) in still {
+        let stays = run(&at_work(), &asked_of(task, linked(5, Some(session))));
+        assert_eq!(
+            (stays.record, stays.effects),
+            (at_work(), vec![]),
+            "{task:?}"
+        );
+    }
+}
+
+/// FR-004: one that cannot be reached goes after the bound, marks nobody, and clears a mark once.
+#[test]
+fn a_worker_without_work_that_is_away_goes_after_the_bound() {
+    for task in [TaskSeen::OnHold, TaskSeen::Parked] {
+        let away = run(&at_work(), &asked_of(task, offline(0))).record;
+        assert_eq!(away.unlinked_since, Some(T0));
+        let waits = run(&away, &asked_of(task, offline(179)));
+        assert!(waits.effects.is_empty() && waits.record.pod == PodAt::Present);
+        let unknown = || UnsavedSeen::Unknown("offline".into());
+        let gone = read(&away, &asked_of(task, offline(180)), unknown());
+        assert_eq!((gone.record.pod, gone.change), (PodAt::Suspending, None));
+
+        let told = WorkerRecord {
+            state: WorkerState::Unreachable,
+            cause: Some(WorkerCause::Unreachable.key().into()),
+            ..away.clone()
+        };
+        let gone = read(&told, &asked_of(task, offline(200)), unknown());
+        assert_eq!(gone.change, Some(Change::PutAway));
+        assert_eq!(gone.record.state, WorkerState::Running);
+        assert_eq!(
+            (gone.record.cause, gone.record.unlinked_since),
+            (None, None)
+        );
+    }
+    // A daemon that is back and cannot tell its session is no longer waited for either.
+    let silent = run(&at_work(), &asked_of(TaskSeen::Parked, linked(0, None))).record;
+    let gone = read(
+        &silent,
+        &asked_of(TaskSeen::Parked, linked(180, None)),
+        UnsavedSeen::Nothing,
+    );
+    assert_eq!(gone.record.pod, PodAt::Suspending);
+}
+
+/// FR-010: the session that a user started for a parked worker keeps its pod for ten idle minutes, and
+/// a hold or a board that wants the worker makes nothing of that.
+#[test]
+fn a_parked_workers_session_started_by_hand_keeps_its_pod_for_ten_idle_minutes() {
+    let by_hand = WorkerRecord {
+        by_hand: true,
+        active_at: Some(T0),
+        ..at_work()
+    };
+    let parked = |at, session| asked_of(TaskSeen::Parked, linked(at, Some(session)));
+    let turn = run(&by_hand, &parked(300, SessionSeen::InTurn)).record;
+    assert_eq!(turn.active_at, Some(T0 + 300));
+    let idle = run(&turn, &parked(899, SessionSeen::Idle));
+    assert_eq!((&idle.record, idle.effects), (&turn, vec![]));
+    let over = run(&turn, &parked(900, SessionSeen::Idle));
+    assert_eq!(over.effects, [Effect::EndSession]);
+    let gone = read(
+        &turn,
+        &parked(901, SessionSeen::Ended),
+        UnsavedSeen::Nothing,
+    );
+    assert_eq!(
+        (gone.record.pod, gone.record.by_hand),
+        (PodAt::Suspending, false)
+    );
+    for task in [TaskSeen::Wants, TaskSeen::OnHold] {
+        let taken = run(
+            &by_hand,
+            &asked_of(task, linked(5, Some(SessionSeen::Ended))),
+        );
+        assert!(!taken.record.by_hand && taken.record.pod == PodAt::Present);
+    }
+}
+
+/// The come-back of an open worker: the board's takes no place by itself, a hold ends any, and the third
+/// failure is told and clears the wish, while no room keeps it.
+#[test]
+fn the_come_back_of_an_open_worker_is_the_boards_or_a_users() {
+    let away = WorkerRecord {
+        wanted_since: Some(T0),
+        ..row(WorkerState::Running, PodAt::Away)
+    };
+    let parked = |seen| asked_of(TaskSeen::Parked, seen);
+    assert!(run(&away, &parked(seen(1))).effects.is_empty());
+    let by_hand = WorkerRecord {
+        by_hand: true,
+        ..away.clone()
+    };
+    assert_eq!(run(&by_hand, &parked(seen(1))).effects, [Effect::TakePlace]);
+    let held = run(&by_hand, &asked_of(TaskSeen::OnHold, seen(1))).record;
+    assert_eq!((held.wanted_since, held.by_hand), (None, false));
+
+    let back = away.admitted_by_board(T0 + 2);
+    assert_eq!((back.pod, back.by_hand), (PodAt::Resuming, false));
+    let held = run(&back, &asked_of(TaskSeen::OnHold, seen(3)));
+    assert_eq!(held.record.pod, PodAt::Suspending);
+    assert_eq!(held.record.wanted_since, None);
+    // None is due while it is parked: the board starts the session.
+    let up = Seen {
+        at_rest: true,
+        ..asked_of(TaskSeen::Wants, linked(9, Some(SessionSeen::Ended)))
+    };
+    let there = run(&back, &up).record;
+    assert_eq!((there.pod, there.wanted_since), (PodAt::Present, None));
+
+    let no_room = Failure::NoRoom(WorkerCause::NoNode, None);
+    let full = run(
+        &WorkerRecord {
+            step: Some(StartStep::Pod),
+            attempts: 2,
+            ..back.clone()
+        },
+        &asked_of(TaskSeen::Wants, failed(5, no_room)),
+    );
+    assert_eq!(
+        (full.record.pod, full.record.attempts),
+        (PodAt::Suspending, 2)
+    );
+    assert_eq!(full.record.wanted_since, Some(T0));
+
+    let last = WorkerRecord {
+        step: Some(StartStep::Pod),
+        attempts: 2,
+        ..back
+    };
+    let gave_up = run(&last, &asked_of(TaskSeen::Wants, counted(6)));
+    assert_eq!(gave_up.change, Some(Change::ComeBackFailed));
+    let row = gave_up.record;
+    assert!(row.gave_up() && row.wanted_since.is_none() && row.cause.is_some());
+    assert!(run(&row, &asked_of(TaskSeen::Other, seen(7)))
+        .record
+        .gave_up());
+    let again = WorkerRecord {
+        pod: PodAt::Away,
+        ..row
+    };
+    let again = again.admitted_by_board(T0 + 8);
+    assert_eq!((again.attempts, again.cause), (0, None));
 }

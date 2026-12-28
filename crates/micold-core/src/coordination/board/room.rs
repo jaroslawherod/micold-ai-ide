@@ -40,7 +40,7 @@ pub enum Outside {
     Coordinators,
     /// Workers without a queued task.
     OtherWorkers,
-    /// Pods kept for the unsaved work of closed units, or for a worker whose task is on hold.
+    /// Pods in which a user saves the unsaved work of closed units.
     KeptPods,
     /// What a held or ended task still has on a machine that cannot be reached.
     Unreachable,
@@ -57,8 +57,6 @@ pub struct PoolRoom {
     pub leaving: u32,
     /// What else has one.
     pub outside: BTreeSet<Outside>,
-    /// The holders whose worker's pod still starts: a hold ends the start and frees the place.
-    pub starting: BTreeSet<String>,
     /// How many of the free ones are kept for workers whose session a user started (#2968): every
     /// ask but a first task's leaves them.
     pub reserved: u32,
@@ -90,6 +88,12 @@ pub struct Rooms {
     pub quiet_until: Option<i64>,
     /// The coordinators that run.
     pub running: BTreeSet<String>,
+    /// The tasks whose worker gave its pod back, or is giving it back (#2968).
+    pub gone: BTreeSet<String>,
+    /// Those of them whose come-back failed for good: they ask for nothing.
+    pub gave_up: BTreeSet<String>,
+    /// The tasks whose worker's pod was given a place in this run.
+    pub brought: BTreeSet<String>,
 }
 
 impl Rooms {
@@ -120,6 +124,9 @@ impl Rooms {
             room.holders.insert(task.to_owned());
         }
         self.needs.insert(task.to_owned(), HostNeed::Has);
+        if self.gone.remove(task) {
+            self.brought.insert(task.to_owned());
+        }
     }
 }
 
@@ -171,6 +178,8 @@ pub(super) enum Step {
     Slot,
     /// It makes its pending move.
     Move,
+    /// It has its slot, and the pod of its worker gets a place (#2968).
+    Pod,
     /// By others, after the board: the start of a first task, the session of a return.
     Elsewhere,
 }
@@ -223,6 +232,12 @@ fn host(board: &Board, item: &Item) -> Option<Kind> {
     }
 }
 
+/// Whether the pod of the worker of `item` was given back.
+fn is_gone(board: &Board, item: &Item) -> bool {
+    let rooms = board.rooms.as_ref();
+    rooms.is_some_and(|r| r.gone.contains(&item.id))
+}
+
 /// Whether the last look left host room for a start of `item`: a start that is tried without it only fails.
 /// One that was not looked at yet may be tried.
 pub fn host_room(board: &Board, item: &Item) -> bool {
@@ -262,6 +277,9 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
     if open.slot == Slot::Paused && !returning {
         let mut kinds = places(board, item, open.phase);
         kinds.retain(|k| *k != Kind::AllProjects);
+        if is_gone(board, item) && works_after(board, item) {
+            kinds.extend(host(board, item));
+        }
         let takes = kinds.clone();
         let need = Need {
             kinds,
@@ -270,6 +288,16 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
             first: item.first.is_some(),
         };
         return Some((need, Step::Slot));
+    }
+    if open.want.is_none() && !resumed && is_gone(board, item) {
+        let kinds = host(board, item).filter(|_| wants_session(item, item.judged))?;
+        let need = Need {
+            takes: vec![kinds.clone()],
+            kinds: vec![kinds],
+            returning: true,
+            first: item.first.is_some(),
+        };
+        return Some((need, Step::Pod));
     }
     if open.want.is_none() && !resumed {
         if !item.machine_wait || !wants_session(item, item.judged) {
@@ -300,7 +328,7 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
     if returning || !resumed {
         kinds.retain(|k| *k != Kind::AllProjects);
     }
-    if resumed && works_after(board, item) {
+    if (resumed || is_gone(board, item)) && works_after(board, item) {
         let host = host(board, item);
         kinds.extend(host.clone());
         takes.extend(host);
@@ -364,8 +392,13 @@ fn asks_of(board: &Board, at: usize, item: &Item, open: &Open) -> Vec<Ask> {
             if let Some(open) = here.open_mut() {
                 open.want = None;
             }
-            if let Some(need) = need(board, &here) {
-                add(Class::WithoutSlot, need, open.phase, open.since);
+            if let Some((mut need, step)) = need(board, &here) {
+                if open.want.is_some() {
+                    // Its work here is done, so its worker has nothing to do in this slot.
+                    need.kinds.retain(|k| !matches!(k, Kind::Host(_)));
+                    need.takes.clone_from(&need.kinds);
+                }
+                add(Class::WithoutSlot, (need, step), open.phase, open.since);
             }
             // While its phase is full it can still make its move.
             let onward = open
@@ -665,7 +698,10 @@ fn standing_obstacle(board: &Board, item: &Item) -> Option<Obstacle> {
         if !returning && (paused(board, item) || open.slot == Slot::Paused && !ready(board, item)) {
             return Some(Obstacle::Dependency);
         }
-        let asks_host = matches!(open.slot, Slot::AfterHold { .. }) && works_after(board, item);
+        // A pod that is being given back comes back after that: nothing is out of reach (#2968).
+        let asks_host = matches!(open.slot, Slot::AfterHold { .. })
+            && works_after(board, item)
+            && !is_gone(board, item);
         return (unreachable && asks_host).then_some(Obstacle::Unreachable);
     }
     let selection = std::slice::from_ref(&item.project);
@@ -1076,8 +1112,8 @@ pub fn first_room(board: &Board, task: &str) -> FirstRoom {
     }
 }
 
-/// Whether a hold of `item`, which has a place of `kind`, gives it back. The pod of a worker that
-/// has run stays (research R9); one that still starts goes with its start.
+/// Whether a hold of `item`, which has a place of `kind`, gives it back: the pod of its worker goes
+/// too, whether it still starts or runs (#2968).
 fn gives_back(board: &Board, item: &Item, kind: &Kind) -> bool {
     let Kind::Host(pools) = kind else {
         return true;
@@ -1085,11 +1121,8 @@ fn gives_back(board: &Board, item: &Item, kind: &Kind) -> bool {
     let room = |p: &Pool| board.rooms.as_ref().and_then(|r| r.pools.get(p));
     pools
         .iter()
-        .filter_map(|p| Some((p, room(p)?)))
-        .any(|(p, r)| match p {
-            Pool::Machine(_) => r.holders.contains(&item.id),
-            Pool::Pods => r.starting.contains(&item.id),
-        })
+        .filter_map(room)
+        .any(|r| r.holders.contains(&item.id))
 }
 
 /// What a first task shows while it does not go on (FR-018).
@@ -1110,6 +1143,33 @@ pub fn lacks(board: &Board, item: &Item) -> Option<Lacks> {
     }
     let room = first_room(board, &item.id);
     (!room.full.is_empty()).then_some(Lacks::Room(room))
+}
+
+/// Whether `item` asks for the pod of its worker, which was given back.
+pub(super) fn asks_for_pod(board: &Board, item: &Item) -> bool {
+    let to_host = |k: &Kind| matches!(k, Kind::Host(_));
+    is_gone(board, item)
+        && item.phase() != Some(Phase::Todo)
+        && item.open().is_some_and(|open| {
+            let asks = asks_of(board, 0, item, open);
+            asks.iter().any(|a| a.need.kinds.iter().any(to_host))
+        })
+}
+
+/// Whether the worker of `item` waits for the place of its pod and for nothing else (#2968).
+pub fn lacks_pod_only(board: &Board, item: &Item) -> bool {
+    asks_for_pod(board, item) && waits_for_host(board, item)
+}
+
+/// The first unblocked item that holds a slot for a worker whose pod is gone and got no place: it waits
+/// for both together (#2956 FR-029).
+pub(super) fn slot_without_pod(board: &Board) -> Option<usize> {
+    let rooms = board.rooms.as_ref().filter(|r| r.fresh)?;
+    board.items.iter().position(|item| {
+        rooms.gone.contains(&item.id)
+            && wants_session(item, item.judged)
+            && item.open().is_some_and(|o| o.blocks.is_empty())
+    })
 }
 
 /// What a resumed item that waits lacks: the phase it goes to, or host room when the slot is free.
