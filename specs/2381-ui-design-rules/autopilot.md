@@ -56,6 +56,33 @@ None.
 
 ## Handover
 None. Plan unit done (plan.md, research.md, data-model.md, contracts/, quickstart.md). Next: tasks unit.
+## M5.8 overview, desk, All sessions, board
+
+- Unit of T064-T066, tier full, branch task-5b423732, no PR yet. State: `running`. Gates: client lint, typecheck, Jest (8 shards),
+  Chromium e2e, `ui-review`, doc-set check. Excluded: the Rust gate (no Rust in the diff), Firefox and WebKit (left to CI).
+- T064-T066 done. `speckit-tdd-run`: no `tdd/` list for 2381, so red was taken from `tests/features/coordination/restyle.test.tsx`
+  (4 of 4 failed on the old look) before the change.
+
+### Handover notes (resume after restarts)
+
+Task: micold runtime worker, phase implement. Brief: restyle desk, All sessions, board on the kit (#2381 M5.8); no layout
+or behaviour change; never merge; before report_done update #2381, Tokens comment, file follow-ups.
+
+Done:
+- e396109a5 restyle + tests; f9f135b12 merged origin/main (incl. M5.7 #3070).
+- tsc and `eslint .` clean on f9f135b12.
+- Jest: shards 1-4 of 8 passed (448, 342, 324, 358 tests); 5-8 not confirmed (session restarted).
+
+PR #3087 opened and reported (report_pr). Reviews done and fixed. Screenshots not captured (memory), said in the PR.
+
+Left: CI green (fix if `returned`), then report_done. Handoff comment posted on #2381; follow-ups #3088-#3091 filed.
+
+### Follow-ups (not filed)
+
+- Filed as #3088-#3091.
+- Desk: the header's tabs are Paper's `SegmentedButtons`. Its radius is off the shape scale; restyle it or move it to the kit.
+- Settings: `ProjectKanbanGroup` still imports Paper's components. It is shown in Settings, so it was outside this unit.
+
 ## Tokens
 
 Append-only, written at each phase end and at the handoff by `scripts/autopilot-tokens.py --ledger`. `unit` rows hold the change since the last rows of that unit; `total` and `model` rows are cumulative. Sum only `unit` rows.

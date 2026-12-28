@@ -2,9 +2,9 @@
 // worker, with a link to the project's settings and, for a Git author, to the daemon's part of the guide.
 import React from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
 import type { AccessRefusal, MissingItem } from "@micold/protocol";
-import { AppIcon } from "../../ui/AppIcon";
+import { AppText } from "../../ui/AppText";
+import { Mark } from "./Mark";
 import { DocsLink } from "../../ui/DocsLink";
 import { TextLink } from "../../ui/TextLink";
 import { useT } from "../../i18n/IntlProvider";
@@ -15,21 +15,15 @@ import { TOKEN_REASON_KEY } from "./board";
 
 export function StartRefusal({ task, refusal }: { task: string; refusal: AccessRefusal }) {
   const t = useT();
-  const theme = useTheme();
   const text = (item: MissingItem) =>
     item.item === "author" ? t("board.refusal.author") : t(TOKEN_REASON_KEY[item.reason], { repository: item.repository, names: (item.names ?? []).join(", ") });
   return (
     <View testID={`task-refusal-${task}`} style={{ gap: spacing.xs }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-        <AppIcon name="alert-circle-outline" size={16} color={theme.colors.error} />
-        <Text variant="bodySmall" style={{ flexShrink: 1, color: theme.colors.error }}>
-          {t("board.refusal.title")}
-        </Text>
-      </View>
+      <Mark icon="alert-circle-outline" tone="danger" text={t("board.refusal.title")} />
       {refusal.missing.map((item) => (
-        <Text key={item.item === "author" ? "author" : item.repository} variant="bodySmall">
+        <AppText key={item.item === "author" ? "author" : item.repository} role="caption">
           {text(item)}
-        </Text>
+        </AppText>
       ))}
       <TextLink label={t("board.refusal.settings")} href={PROJECT_SETTINGS_HREF} testID={`task-refusal-settings-${task}`} onPress={openProjectSettings} />
       {refusal.missing.some((item) => item.item === "author") ? (
