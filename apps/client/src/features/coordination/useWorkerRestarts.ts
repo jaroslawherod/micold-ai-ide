@@ -39,8 +39,7 @@ export function useWorkerRestarts(): WorkerRestarts {
       const answer = (next?: WorkerRestart) =>
         setRestarts((all) => {
           if (all[id] !== mine) return all;
-          const { [id]: _mine, ...rest } = all;
-          return next ? { ...rest, [id]: next } : rest;
+          return next ? { ...all, [id]: next } : Object.fromEntries(Object.entries(all).filter(([task]) => task !== id));
         });
       setRestarts((all) => ({ ...all, [id]: mine }));
       orchestrator.startWorkerSession(unit).then(

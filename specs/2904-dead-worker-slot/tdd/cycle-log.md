@@ -46,3 +46,13 @@ Append only. Newest last.
   unit store of that file does not see what the resume writes, and such an item is released now (R3)
 - green: the filters `board::`, `board_sessions::` and `messages::`: 176 passed, 0 failed
 - notes: sqlite only; the Postgres half runs in CI
+
+## B5 (types), B6 and B10: the released card and the restart from the card (T011, T015, T016, T023, T030, T032, T033)
+
+- test: `apps/client/tests/features/coordination/board.test.tsx`, both batches in one cycle, since they change the same files
+- red: with the tests and without the code: `7 failed, 42 passed`: the count of released items, the mark, the offer, the restart, the refusal and the
+  role. The T023 test passed before the code, as the plan said it may
+- green: `npx jest -i board.test.tsx workerPod.test.tsx tests/i18n`: 267 passed; `tsc` and `eslint` clean
+- the fake backend refused `start_worker_session` for a worker without a pod; the orchestrator starts one on a shared daemon, so the fake does too
+- the Playwright test (T032) has not run: the pod has no browser. It runs in CI
+- also run: the lib filters `seen_down` and `are_watched`: 2 passed
