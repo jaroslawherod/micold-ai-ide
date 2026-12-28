@@ -5,6 +5,7 @@ pub mod context;
 pub mod estimate;
 pub mod kinds;
 pub mod labels;
+pub mod outputs;
 pub mod owner;
 pub mod record;
 pub mod split;

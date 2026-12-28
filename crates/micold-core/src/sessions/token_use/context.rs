@@ -252,7 +252,7 @@ impl Context {
         }
     }
 
-    fn labels(&self) -> Labels<'_> {
+    pub(crate) fn labels(&self) -> Labels<'_> {
         Labels {
             mask: &self.setup.mask,
             root: &self.root,
@@ -288,7 +288,7 @@ impl Context {
     }
 
     /// A tool of the launch note or of the CLI.
-    fn tool_owner(&self, name: &str) -> Owner {
+    pub(crate) fn tool_owner(&self, name: &str) -> Owner {
         let labels = self.labels();
         let Some((server, tool)) = name
             .strip_prefix("mcp__")
@@ -317,7 +317,7 @@ impl Context {
     }
 
     /// A skill or an agent.
-    fn named(&self, thing: Thing, name: &str) -> Owner {
+    pub(crate) fn named(&self, thing: Thing, name: &str) -> Owner {
         let (part, found) = if thing == Thing::Agent {
             (PartKind::Agent, self.note.agents.get(name))
         } else {
