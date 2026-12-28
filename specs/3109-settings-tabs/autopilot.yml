@@ -198,6 +198,18 @@ reviews:
     snapshot: "61d8e1e559ae469338954aa11cac29feec72fcf8:7fe5dcb3625a168df0fd8bc35fcdafad13cef1cb"
     head: 7fe5dcb3625a168df0fd8bc35fcdafad13cef1cb
     verdict: "pending: deferred to the combined review after M3 (D3)"
+  - review: "Diff review (A+B)"
+    round: 1
+    scope: "M1, M2, M3 and the design"
+    snapshot: "33d6cb17a766a1040e42b33e39604f7993ceeab9:92963d6236abea78d2c54c67a9b63a9f5560b11b"
+    head: 92963d6236abea78d2c54c67a9b63a9f5560b11b
+    verdict: "pending: one combined review of the whole diff (D3)"
+  - review: "UI review"
+    round: 1
+    scope: "M1, M2, M3"
+    snapshot: "33d6cb17a766a1040e42b33e39604f7993ceeab9:92963d6236abea78d2c54c67a9b63a9f5560b11b"
+    head: 92963d6236abea78d2c54c67a9b63a9f5560b11b
+    verdict: "pending: run beside the combined review"
 declined: []
 handover: None.
 escalation: None.
