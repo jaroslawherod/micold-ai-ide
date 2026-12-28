@@ -406,12 +406,7 @@ impl Context {
         }
         let runtime = runtime_bytes(text);
         let rest = text.len() - runtime;
-        let micold = Owner::new(
-            Source::Micold,
-            PartKind::RuntimeMessages,
-            Thing::Other,
-            "",
-        );
+        let micold = Owner::new(Source::Micold, PartKind::RuntimeMessages, Thing::Other, "");
         if rest == 0 {
             self.message(micold, text_step(StepKind::Message, text), record);
         } else {
@@ -540,10 +535,7 @@ impl Context {
     fn result_parts(&self, tool: &str, input: &Value, text: &str) -> Vec<(Owner, StepBlock)> {
         let whole = |owner| vec![(owner, text_step(StepKind::Result, text))];
         if tool == "Read" {
-            if let Some(owner) = input["file_path"]
-                .as_str()
-                .and_then(|p| self.file_owner(p))
-            {
+            if let Some(owner) = input["file_path"].as_str().and_then(|p| self.file_owner(p)) {
                 return whole(owner);
             }
         }
@@ -933,13 +925,11 @@ mod tests {
                 .collect::<BTreeMap<_, _>>()
         };
         LaunchNote {
-            pieces: vec![
-                Piece {
-                    owner: owner(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
-                    bytes: 4520,
-                    code: false,
-                },
-            ],
+            pieces: vec![Piece {
+                owner: owner(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
+                bytes: 4520,
+                code: false,
+            }],
             tools: vec![ToolSize {
                 name: "mcp__other__search".into(),
                 bytes: 212,
@@ -1011,7 +1001,8 @@ mod tests {
 
     #[test]
     fn a_system_prompt_is_claude_codes_beside_the_pieces_and_a_subagents_is_its_agents() {
-        let snapshot = |bytes: usize| json!({"type": "prompt_snapshot", "systemPrompt": ["x".repeat(bytes)]});
+        let snapshot =
+            |bytes: usize| json!({"type": "prompt_snapshot", "systemPrompt": ["x".repeat(bytes)]});
         let mut c = context(None);
         let own = added(&mut c, |c| attach(c, snapshot(5000)));
         assert_eq!(own, vec![(own_instructions(), 480)]);
@@ -1031,13 +1022,29 @@ mod tests {
     #[test]
     fn tools_and_deferred_names_are_their_servers() {
         let tool = |name: &str| json!({"name": name, "description": "d"});
-        let names = ["Bash", "mcp__micold__report", "mcp__gh__pr", "mcp__micold-up__x", "mcp__mine__y"];
+        let names = [
+            "Bash",
+            "mcp__micold__report",
+            "mcp__gh__pr",
+            "mcp__micold-up__x",
+            "mcp__mine__y",
+        ];
         let expected = vec![
             owner(Source::ClaudeCode, PartKind::Tool, Thing::Tool, "Bash"),
             owner(Source::Micold, PartKind::Tool, Thing::Tool, "report"),
             owner(Source::Harness, PartKind::McpServer, Thing::Server, "gh"),
-            owner(Source::Harness, PartKind::McpServer, Thing::Server, "micold-up"),
-            owner(Source::ClaudeCode, PartKind::UserConfiguration, Thing::Server, "mine"),
+            owner(
+                Source::Harness,
+                PartKind::McpServer,
+                Thing::Server,
+                "micold-up",
+            ),
+            owner(
+                Source::ClaudeCode,
+                PartKind::UserConfiguration,
+                Thing::Server,
+                "mine",
+            ),
         ];
         let mut c = context(None);
         let tools: Vec<Value> = names.iter().map(|n| tool(n)).collect();
@@ -1047,7 +1054,10 @@ mod tests {
         assert_eq!(got, expected);
         let mut c = context(None);
         let got = owners(&mut c, |c| {
-            attach(c, json!({"type": "deferred_tools_delta", "addedNames": names, "addedLines": names}));
+            attach(
+                c,
+                json!({"type": "deferred_tools_delta", "addedNames": names, "addedLines": names}),
+            );
         });
         assert_eq!(got, expected);
     }
@@ -1056,36 +1066,74 @@ mod tests {
     fn instruction_files_are_the_users_or_the_projects() {
         let mut c = context(None);
         let got = owners(&mut c, |c| {
-            attach(c, json!({"type": "instructions", "files": [
+            attach(
+                c,
+                json!({"type": "instructions", "files": [
                 {"path": "/repo/CLAUDE.md", "type": "Project", "content": "a"},
                 {"path": "/home/u/.claude/CLAUDE.md", "type": "User", "content": "b"},
-                {"path": "/etc/CLAUDE.md", "type": "Project", "content": "c"}]}));
+                {"path": "/etc/CLAUDE.md", "type": "Project", "content": "c"}]}),
+            );
         });
-        let user = |name| owner(Source::ClaudeCode, PartKind::UserConfiguration, Thing::File, name);
-        let project = owner(Source::Harness, PartKind::Instructions, Thing::File, "CLAUDE.md");
-        assert_eq!(got, vec![project, user("~/.claude/CLAUDE.md"), user("/etc/CLAUDE.md")]);
+        let user = |name| {
+            owner(
+                Source::ClaudeCode,
+                PartKind::UserConfiguration,
+                Thing::File,
+                name,
+            )
+        };
+        let project = owner(
+            Source::Harness,
+            PartKind::Instructions,
+            Thing::File,
+            "CLAUDE.md",
+        );
+        assert_eq!(
+            got,
+            vec![project, user("~/.claude/CLAUDE.md"), user("/etc/CLAUDE.md")]
+        );
     }
 
     #[test]
     fn skills_and_agents_are_whose_their_names_and_places_say() {
         let mut c = context(None);
         let listing = "- micold-flow:plan: a\n- project-additions:x: b\n- deploy: c\n more\n- notes: d\n- built: e";
-        let got = added(&mut c, |c| attach(c, json!({"type": "skill_listing", "content": listing})));
+        let got = added(&mut c, |c| {
+            attach(c, json!({"type": "skill_listing", "content": listing}))
+        });
         let skill = |source, part, name| owner(source, part, Thing::Skill, name);
         let expected = [
-            skill(Source::Micold, PartKind::FlowInstructions, "micold-flow:plan"),
+            skill(
+                Source::Micold,
+                PartKind::FlowInstructions,
+                "micold-flow:plan",
+            ),
             skill(Source::Harness, PartKind::Skill, "project-additions:x"),
             skill(Source::Harness, PartKind::Skill, "deploy"),
             skill(Source::ClaudeCode, PartKind::UserConfiguration, "notes"),
             skill(Source::ClaudeCode, PartKind::OwnInstructions, "built"),
         ];
-        assert_eq!(got.iter().map(|(o, _)| o.clone()).collect::<Vec<_>>(), expected);
+        assert_eq!(
+            got.iter().map(|(o, _)| o.clone()).collect::<Vec<_>>(),
+            expected
+        );
         // A line that does not begin an item belongs to the one before.
         assert_eq!(got[2].1, "- deploy: c\n more".len() as u64);
         let got = owners(&mut c, |c| {
-            attach(c, json!({"type": "agent_listing_delta", "addedTypes": ["reviewer"], "addedLines": ["- reviewer: r"]}));
+            attach(
+                c,
+                json!({"type": "agent_listing_delta", "addedTypes": ["reviewer"], "addedLines": ["- reviewer: r"]}),
+            );
         });
-        assert_eq!(got, vec![owner(Source::Harness, PartKind::Agent, Thing::Agent, "reviewer")]);
+        assert_eq!(
+            got,
+            vec![owner(
+                Source::Harness,
+                PartKind::Agent,
+                Thing::Agent,
+                "reviewer"
+            )]
+        );
     }
 
     #[test]
@@ -1095,7 +1143,14 @@ mod tests {
         call(&mut c, "t", "ToolSearch", json!({}));
         let reference = |name: &str| json!([{"type": "tool_reference", "tool_name": name}]);
         let got = result(&mut c, "t", reference("mcp__mine__y"));
-        let server = |name| owner(Source::ClaudeCode, PartKind::UserConfiguration, Thing::Server, name);
+        let server = |name| {
+            owner(
+                Source::ClaudeCode,
+                PartKind::UserConfiguration,
+                Thing::Server,
+                name,
+            )
+        };
         assert_eq!(got, vec![server("mine")]);
         assert_eq!(c.pending().last().unwrap().tokens, 400);
         result(&mut c, "t", reference("mcp__other__search"));
@@ -1108,9 +1163,14 @@ mod tests {
         call(&mut c, "s", "Skill", json!({"skill": "deploy"}));
         let deploy = owner(Source::Harness, PartKind::Skill, Thing::Skill, "deploy");
         let got = owners(&mut c, |c| {
-            c.record(&json!({"type": "user", "isMeta": true, "sourceToolUseID": "s",
-                "message": {"content": [{"type": "text", "text": "do it"}]}}));
-            attach(c, json!({"type": "invoked_skills", "skills": [{"name": "deploy", "content": "do it"}]}));
+            c.record(
+                &json!({"type": "user", "isMeta": true, "sourceToolUseID": "s",
+                "message": {"content": [{"type": "text", "text": "do it"}]}}),
+            );
+            attach(
+                c,
+                json!({"type": "invoked_skills", "skills": [{"name": "deploy", "content": "do it"}]}),
+            );
         });
         assert_eq!(got, vec![deploy.clone(), deploy]);
     }
@@ -1119,23 +1179,60 @@ mod tests {
     fn a_hooks_text_is_the_hooks() {
         let mut c = context(None);
         let got = owners(&mut c, |c| {
-            attach(c, json!({"type": "hook_additional_context", "hookName": "Stop", "content": ["a"]}));
-            attach(c, json!({"type": "hook_success", "hookName": "Pre", "content": "b"}));
+            attach(
+                c,
+                json!({"type": "hook_additional_context", "hookName": "Stop", "content": ["a"]}),
+            );
+            attach(
+                c,
+                json!({"type": "hook_success", "hookName": "Pre", "content": "b"}),
+            );
         });
         let hook = |source, name| owner(source, PartKind::Hook, Thing::Hook, name);
-        assert_eq!(got, vec![hook(Source::Micold, "Stop"), hook(Source::Harness, "Pre")]);
+        assert_eq!(
+            got,
+            vec![hook(Source::Micold, "Stop"), hook(Source::Harness, "Pre")]
+        );
     }
 
     #[test]
     fn a_read_of_an_owned_file_has_its_owner() {
         let mut c = context(None);
-        attach(&mut c, json!({"type": "instructions", "files": [{"path": "/repo/CLAUDE.md", "type": "Project", "content": "a"}]}));
+        attach(
+            &mut c,
+            json!({"type": "instructions", "files": [{"path": "/repo/CLAUDE.md", "type": "Project", "content": "a"}]}),
+        );
         let cases = [
-            ("/repo/CLAUDE.md", owner(Source::Harness, PartKind::Instructions, Thing::File, "CLAUDE.md")),
-            ("/repo/.claude/skills/deploy/SKILL.md", owner(Source::Harness, PartKind::Skill, Thing::Skill, "deploy")),
-            ("/repo/.micold/flow/plan/instructions.md", owner(Source::Harness, PartKind::FlowStep, Thing::Step, "plan")),
-            ("/repo/.micold/additions.md", owner(Source::Harness, PartKind::Instructions, Thing::File, ".micold/additions.md")),
-            ("/repo/src/main.rs", conversation(PartKind::ToolOutputs, "Read")),
+            (
+                "/repo/CLAUDE.md",
+                owner(
+                    Source::Harness,
+                    PartKind::Instructions,
+                    Thing::File,
+                    "CLAUDE.md",
+                ),
+            ),
+            (
+                "/repo/.claude/skills/deploy/SKILL.md",
+                owner(Source::Harness, PartKind::Skill, Thing::Skill, "deploy"),
+            ),
+            (
+                "/repo/.micold/flow/plan/instructions.md",
+                owner(Source::Harness, PartKind::FlowStep, Thing::Step, "plan"),
+            ),
+            (
+                "/repo/.micold/additions.md",
+                owner(
+                    Source::Harness,
+                    PartKind::Instructions,
+                    Thing::File,
+                    ".micold/additions.md",
+                ),
+            ),
+            (
+                "/repo/src/main.rs",
+                conversation(PartKind::ToolOutputs, "Read"),
+            ),
         ];
         for (path, expected) in cases {
             call(&mut c, "r", "Read", json!({"file_path": path}));
@@ -1146,16 +1243,27 @@ mod tests {
     #[test]
     fn a_flow_call_is_the_projects_as_far_as_it_prints_its_step_files() {
         let mut c = context(None);
-        call(&mut c, "b", "Bash", json!({"command": "micold-flow step plan"}));
+        call(
+            &mut c,
+            "b",
+            "Bash",
+            json!({"command": "micold-flow step plan"}),
+        );
         let text = "Step: plan\nWrite the plan.\nDone";
         let got = added(&mut c, |c| {
-            user(c, json!([{"type": "tool_result", "tool_use_id": "b", "content": text}]));
+            user(
+                c,
+                json!([{"type": "tool_result", "tool_use_id": "b", "content": text}]),
+            );
         });
         let step = |source, name| owner(source, PartKind::FlowStep, Thing::Step, name);
         let harness = "Write the plan.".len() as u64;
         assert_eq!(
             got,
-            vec![(step(Source::Harness, "plan"), harness), (step(Source::Micold, ""), text.len() as u64 - harness)]
+            vec![
+                (step(Source::Harness, "plan"), harness),
+                (step(Source::Micold, ""), text.len() as u64 - harness)
+            ]
         );
     }
 
@@ -1163,13 +1271,40 @@ mod tests {
     fn any_other_result_is_a_tool_output_and_the_launch_of_a_background_agent_no_return() {
         let mut c = context(None);
         call(&mut c, "a", "Agent", json!({"subagent_type": "reviewer"}));
-        assert_eq!(result(&mut c, "a", json!("r")), vec![conversation(PartKind::ToolOutputs, "Agent")]);
-        assert!(c.pending().last().unwrap().output.as_ref().unwrap().is_return);
+        assert_eq!(
+            result(&mut c, "a", json!("r")),
+            vec![conversation(PartKind::ToolOutputs, "Agent")]
+        );
+        assert!(
+            c.pending()
+                .last()
+                .unwrap()
+                .output
+                .as_ref()
+                .unwrap()
+                .is_return
+        );
         c.record(&json!({"type": "user", "toolUseResult": {"isAsync": true},
             "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "content": "launched"}]}}));
-        assert!(!c.pending().last().unwrap().output.as_ref().unwrap().is_return);
+        assert!(
+            !c.pending()
+                .last()
+                .unwrap()
+                .output
+                .as_ref()
+                .unwrap()
+                .is_return
+        );
         user(&mut c, json!("<task-notification>\n<tool-use-id>a</tool-use-id>\n<result>ok</result>\n</task-notification>"));
-        assert!(c.pending().last().unwrap().output.as_ref().unwrap().is_return);
+        assert!(
+            c.pending()
+                .last()
+                .unwrap()
+                .output
+                .as_ref()
+                .unwrap()
+                .is_return
+        );
     }
 
     #[test]
@@ -1193,7 +1328,10 @@ mod tests {
         let mut c = context(None);
         let got = owners(&mut c, |c| {
             attach(c, json!({"type": "total_tokens_reminder", "text": "9"}));
-            attach(c, json!({"type": "command_permissions", "allowedTools": []}));
+            attach(
+                c,
+                json!({"type": "command_permissions", "allowedTools": []}),
+            );
             attach(c, json!({"type": "date", "date": "2026-12-28"}));
         });
         assert_eq!(got, vec![own_instructions(), own_instructions()]);
@@ -1203,10 +1341,21 @@ mod tests {
     fn a_startup_text_counts_once_and_another_text_replaces_it() {
         let mut c = context(None);
         let listing = |text: &str| json!({"type": "skill_listing", "content": text});
-        assert_eq!(owners(&mut c, |c| attach(c, listing("- built: a"))).len(), 1);
-        assert_eq!(owners(&mut c, |c| attach(c, listing("- built: a"))).len(), 0);
+        assert_eq!(
+            owners(&mut c, |c| attach(c, listing("- built: a"))).len(),
+            1
+        );
+        assert_eq!(
+            owners(&mut c, |c| attach(c, listing("- built: a"))).len(),
+            0
+        );
         attach(&mut c, listing("- built: bb"));
-        let built: Vec<u64> = c.pending().iter().filter(|b| b.owner.name == "built").map(|b| b.step.bytes).collect();
+        let built: Vec<u64> = c
+            .pending()
+            .iter()
+            .filter(|b| b.owner.name == "built")
+            .map(|b| b.step.bytes)
+            .collect();
         assert_eq!(built, vec![11]);
     }
 
@@ -1220,7 +1369,10 @@ mod tests {
         user(&mut c, json!("hi"));
         c.begin();
         attach(&mut c, snapshot(&["Bash"]));
-        assert!(c.pending().is_empty(), "the tools belong to the open request");
+        assert!(
+            c.pending().is_empty(),
+            "the tools belong to the open request"
+        );
         c.begin();
         attach(&mut c, snapshot(&["Bash", "Late"]));
         assert!(c.pending().is_empty());
@@ -1276,15 +1428,18 @@ mod fit_tests {
 
     /// A startup text of 100 tokens.
     fn startup(c: &mut Context) {
-        attach(c, json!({"type": "instructions", "files": [
-            {"path": "/repo/CLAUDE.md", "type": "Project", "content": "d".repeat(226)}]}));
+        attach(
+            c,
+            json!({"type": "instructions", "files": [
+            {"path": "/repo/CLAUDE.md", "type": "Project", "content": "d".repeat(226)}]}),
+        );
     }
 
     fn user(c: &mut Context, uuid: &str, bytes: usize) {
         c.record(&json!({"type": "user", "uuid": uuid, "message": {"content": "p".repeat(bytes)}}));
     }
 
-    fn kinds_of<'a>(fitted: &'a Fitted, part: PartKind) -> Kinds {
+    fn kinds_of(fitted: &Fitted, part: PartKind) -> Kinds {
         let found = fitted.sources.iter().filter(|(o, _)| o.part == part);
         let mut sum = Kinds::default();
         for (_, k) in found {
@@ -1358,7 +1513,10 @@ mod fit_tests {
             assert_eq!(kinds_of(&first, part), written(tokens), "{part:?}");
         }
         assert_eq!(kinds_of(&first, PartKind::Answers).output, 300);
-        assert!(first.startup.iter().all(|(o, _)| o.part != PartKind::Messages));
+        assert!(first
+            .startup
+            .iter()
+            .all(|(o, _)| o.part != PartKind::Messages));
         assert_eq!(first.startup.iter().map(|(_, n)| n).sum::<u64>(), 19_500);
 
         let second = fit(&mut c, &request("m2", 20_000, 3_000, 0));
@@ -1366,8 +1524,17 @@ mod fit_tests {
         assert_eq!(kinds_of(&second, PartKind::Answers), written(333));
         assert_eq!(kinds_of(&second, PartKind::ToolOutputs), written(2_667));
         let role = kinds_of(&second, PartKind::RolePrompt);
-        assert_eq!(role, Kinds { read: 2_000, ..Kinds::default() });
-        assert_eq!(kinds_of(&first, PartKind::RolePrompt).weighted() + role.weighted(), 4_200_000);
+        assert_eq!(
+            role,
+            Kinds {
+                read: 2_000,
+                ..Kinds::default()
+            }
+        );
+        assert_eq!(
+            kinds_of(&first, PartKind::RolePrompt).weighted() + role.weighted(),
+            4_200_000
+        );
         assert!(second.startup.is_empty());
 
         // A compaction that keeps no message; the startup texts are written again, unchanged.
@@ -1442,7 +1609,10 @@ mod fit_tests {
         next(&mut c, "m2", 1_260);
         user(&mut c, "c", 226);
         c.compact(&["b".to_owned()]);
-        assert!(c.pending().is_empty(), "what was new before the boundary is gone too");
+        assert!(
+            c.pending().is_empty(),
+            "what was new before the boundary is gone too"
+        );
         let uuids: Vec<&String> = c.blocks().iter().flat_map(|b| &b.uuids).collect();
         assert!(uuids.contains(&&"b".to_owned()));
         assert!(!uuids.contains(&&"a".to_owned()));

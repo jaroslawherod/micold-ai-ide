@@ -339,7 +339,8 @@ mod tests {
 
     fn call(id: &str, name: &str) -> String {
         let mut record: Value = serde_json::from_str(&answer("m1", 5, T0)).unwrap();
-        record["message"]["content"] = json!([{"type": "tool_use", "id": id, "name": name, "input": {}}]);
+        record["message"]["content"] =
+            json!([{"type": "tool_use", "id": id, "name": name, "input": {}}]);
         record.to_string()
     }
 
@@ -354,7 +355,10 @@ mod tests {
             &mut r,
             &[
                 answer("m1", 1, T0),
-                user(T1, json!([{"type": "tool_result", "tool_use_id": "t", "content": "x"}])),
+                user(
+                    T1,
+                    json!([{"type": "tool_result", "tool_use_id": "t", "content": "x"}]),
+                ),
                 answer("m1", 900, T2),
                 answer("m1", 30, T2),
             ],
@@ -394,7 +398,10 @@ mod tests {
         let u = r.requests()[0].usage;
         assert_eq!((u.input, u.write_5m, u.write_1h, u.read), (3, 3, 4, 10));
         let mut record: Value = serde_json::from_str(&answer("m2", 1, T0)).unwrap();
-        record["message"]["usage"].as_object_mut().unwrap().remove("cache_creation");
+        record["message"]["usage"]
+            .as_object_mut()
+            .unwrap()
+            .remove("cache_creation");
         r.read(&record.to_string());
         let u = r.requests()[1].usage;
         assert_eq!((u.write_5m, u.write_1h), (7, 0));
@@ -429,15 +436,24 @@ mod tests {
 
     #[test]
     fn a_foreground_result_and_a_task_notification_end_a_subagent() {
-        let result = user(T1, json!([{"type": "tool_result", "tool_use_id": "t1", "content": "done"}]));
+        let result = user(
+            T1,
+            json!([{"type": "tool_result", "tool_use_id": "t1", "content": "done"}]),
+        );
         let mut r = Reader::default();
         r.read(&call("t1", "Agent"));
         assert_eq!(r.read(&result)[0], Event::AgentEnded("t1".into()));
         // A background call's first result only says that it was launched.
         let mut launched: Value = serde_json::from_str(&result).unwrap();
         launched["toolUseResult"] = json!({"isAsync": true});
-        assert!(matches!(r.read(&launched.to_string())[..], [Event::Record(_)]));
-        let done = user(T2, json!("<task-notification>\n<tool-use-id>t1</tool-use-id>\n</task-notification>"));
+        assert!(matches!(
+            r.read(&launched.to_string())[..],
+            [Event::Record(_)]
+        ));
+        let done = user(
+            T2,
+            json!("<task-notification>\n<tool-use-id>t1</tool-use-id>\n</task-notification>"),
+        );
         assert_eq!(r.read(&done)[0], Event::AgentEnded("t1".into()));
         // The result of another tool ends nothing.
         let mut r = Reader::default();
@@ -451,7 +467,8 @@ mod tests {
         r.read(&answer("m1", 1, T2));
         assert_eq!(r.requests()[0].at, time_ms(T2).unwrap());
         r.read(&user(T0, json!("hi")));
-        let attachment = json!({"type": "attachment", "timestamp": T1, "attachment": {"type": "date"}});
+        let attachment =
+            json!({"type": "attachment", "timestamp": T1, "attachment": {"type": "date"}});
         r.read(&attachment.to_string());
         r.read(&answer("m2", 1, T2));
         assert_eq!(r.requests()[1].at, time_ms(T1).unwrap());
@@ -500,7 +517,13 @@ mod tests {
         let [Event::CostState(usage)] = &events[..] else {
             panic!("{events:?}");
         };
-        let new = Kinds { input: 1, write_5m: 4, write_1h: 5, read: 3, output: 2 };
+        let new = Kinds {
+            input: 1,
+            write_5m: 4,
+            write_1h: 5,
+            read: 3,
+            output: 2,
+        };
         assert_eq!(usage["new"], new);
         assert_eq!((usage["old"].write_5m, usage["old"].write_1h), (9, 0));
     }

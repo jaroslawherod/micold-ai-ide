@@ -156,10 +156,12 @@ const PROJECTS: &str = "Your projects:";
 const RESTORED: &str = "\nYour state area was restored from its last backup (commit ";
 const RESTORED_REST: &str = "): read memory.md, decisions.md and notes/ before you go on. Changes \
 made after that backup may be missing.\n";
-const HELD: &str = "\nThese tasks are on hold. They are not dead: do not restart, replace or close \
+const HELD: &str =
+    "\nThese tasks are on hold. They are not dead: do not restart, replace or close \
 them, and do not start their work elsewhere. resume_task takes a hold away, only when the user \
 asks for it:\n";
-const FIRST: &str = "\nThese tasks run before all others, in this order. Room is kept for them and \
+const FIRST: &str =
+    "\nThese tasks run before all others, in this order. Room is kept for them and \
 they start by themselves:\n";
 
 /// The fixed sentences Micold writes into a user turn, so that the token analysis counts them as
