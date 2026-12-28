@@ -246,7 +246,7 @@ const collectMotion = () => {
 
 // --- the first screen ----------------------------------------------------------------------------
 
-// What a visitor has to be able to do without scrolling (FR-023a): name the thing, see it, and reach
+// What a visitor has to be able to do without scrolling (FR-023a): name the thing and reach
 // both the installation instructions and the guide. Each fact is an element that has to be *in* the
 // first viewport -- not merely present on the page.
 //

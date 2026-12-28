@@ -341,7 +341,7 @@ version with no manual intervention, and that a failure to publish is visible ra
   checked, so a page added to the user guide cannot be silently absent from the site.
 - **FR-023a**: The criteria that rest on a reader's judgement (SC-001, SC-006) MUST be verified in
   two halves. The structural facts they depend on MUST be asserted automatically on every
-  publication: the home page names the product, shows it, and links the installation instructions
+  publication: the home page names the product (and showed it, until the desktop application and its screenshots were retired in #1959), and links the installation instructions
   within the first screen; every documentation page is reachable from every other in at most two
   steps; and a search for each guide topic returns that topic's own page first. The judgement those
   facts stand for MUST be recorded once per release in this feature's manual pass, against the
