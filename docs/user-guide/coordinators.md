@@ -155,7 +155,9 @@ template's image changed, Kubernetes makes it again on the same volume. The work
 is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent.
 The coordinator is told when a turn was cut off, and why the pod failed when it did: for want of memory, with an
 error, or because the cluster evicted it, also when that was for want of memory on its node. One that ran out of memory starts again with more once you confirmed a larger
-memory limit, after a turn that still runs ([When a worker needs more](#when-a-worker-needs-more)). The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
+memory limit, after a turn that still runs ([When a worker needs more](#when-a-worker-needs-more)). Its session is then
+started in the new pod, also if it had stopped in the old one; when that fails, the board and **Workers** show
+*Its session did not resume* with the reason, and the coordinator is told the same. The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
 first prompt of the coordinator's new session lists them as running.
 
 **Not reachable.** A worker whose pod does not answer for longer than `provisioner.crd.relinkSeconds` (180 s) is

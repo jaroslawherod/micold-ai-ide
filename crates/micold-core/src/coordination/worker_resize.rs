@@ -501,11 +501,31 @@ fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
 }
 
 /// Its new pod is linked. It is told as back also when nobody was told that it was away: its
-/// session went on in another pod.
+/// session went on in another pod. A session that the pod's daemon did not resume by itself is
+/// started here (#3080).
 fn back(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    let down = seen.session == Some(SessionSeen::Ended) && !seen.at_rest;
+    let online = record.online_at.unwrap_or(seen.now);
+    let waited = seen.now.saturating_sub(online);
+    let gave_up =
+        down && (seen.resume_failed.is_some() || waited >= bounds.resume.saturating_mul(2));
+    if down && !gave_up && waited >= bounds.resume {
+        let waits = WorkerRecord {
+            online_at: Some(online),
+            ..record.clone()
+        };
+        return Stepped::ask(&waits, Effect::ResumeSession);
+    }
     let mut stepped = relinked(record, seen, bounds);
     if stepped.record.unlinked_since.is_none() {
         stepped.record = without_resize(stepped.record);
+        if gave_up {
+            let why = seen
+                .resume_failed
+                .clone()
+                .or_else(|| Some("it was started and did not stay up".to_owned()));
+            stepped.record = stepped.record.with_cause(WorkerCause::NotResumed, why);
+        }
         stepped.change = Some(Change::Back {
             resumed: seen.resumed(),
         });

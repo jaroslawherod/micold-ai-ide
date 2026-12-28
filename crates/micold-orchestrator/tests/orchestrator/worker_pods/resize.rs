@@ -6,6 +6,7 @@ use micold_core::coordination::worker_resize::Resize;
 use micold_core::fleet::daemon_instance::worker_settings::{effective_memory, effective_request};
 use micold_core::fleet::daemon_instance::{AppliedSettings, EndReason, Termination};
 use micold_core::platform::local_time::rfc3339_utc;
+use micold_core::sessions::session::SessionId;
 
 use super::away::blocks;
 use super::worker_tuning_proposals::{memory, request, roomy};
@@ -531,5 +532,52 @@ async fn a_confirmed_and_a_reverted_request_each_end_the_wait_for_room() {
         let mut told = stand.events_since(&office).await;
         told.retain(|event| event != "worker_proposal_answered");
         assert_eq!(told, ["worker_waiting_for_room", "worker_back"]);
+    }
+}
+
+/// #3080: a session that its new pod does not resume by itself, here one that had stopped before the
+/// old pod was replaced, is started in its conversation; when that fails, why is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_its_new_pod_left_down_is_started_in_its_conversation() {
+    for kept in [true, false] {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        let (row, task) = stand.at_work(&office).await;
+        let at = stand.worktree(&row);
+        let daemon = row.instance.clone().unwrap();
+        let session = SessionId::from_uuid(stand.session(&row).await.parse().unwrap());
+        let state = stand.state_of(&daemon);
+        tokio::task::spawn_blocking(move || state.stop_session(session))
+            .await
+            .unwrap();
+        if !kept {
+            // Without its directory it cannot be started again.
+            std::fs::remove_dir_all(&at).unwrap();
+        }
+        stand.project_has("8Gi", None);
+        stand.goes_away(&row).await;
+        stand.says(&row, without_room("8Gi", Reason::Unschedulable));
+        stand.leaps(181).await;
+        stand.resizes(&row, Resize::WaitingForRoom).await;
+        stand.pod_comes(&row, "8Gi").await;
+        stand
+            .worker_when("its new pod is linked", |w| w.online_at.is_some())
+            .await;
+        stand.leaps(61).await;
+        let back = stand.resizes(&row, Resize::None).await;
+        assert_eq!(back.state, WorkerState::Running);
+        let told = stand.told_since(&office).await;
+        let (event, body) = told.last().unwrap();
+        assert_eq!(event, "worker_back", "{told:?}");
+        let next = body["next"].as_str().unwrap();
+        if kept {
+            assert_eq!(crate::structured::starts(&at), 2, "resumed once");
+            assert!(next.contains("goes on"), "{next}");
+            assert_eq!(back.cause, None);
+            assert!(blocks(&stand.task(&office, &task).await).is_empty());
+        } else {
+            assert!(next.contains("did not resume ("), "{next}");
+            assert_eq!(back.cause.as_deref(), Some("worker.pod.not_resumed"));
+            assert!(back.cause_detail.is_some());
+        }
     }
 }

@@ -558,15 +558,18 @@ pub fn session_ended(
 }
 
 /// The sessions `snapshot` shows as not running on a reachable daemon: a worker whose process
-/// exited by itself (a session of an offline daemon is unknown, not ended).
+/// exited by itself (a session of an offline daemon is unknown, not ended, and one that is being
+/// started may still show how its last process ended, #3095). One listing may catch a session
+/// between two processes: [`LostWatch::stopped`] confirms it.
 pub fn stopped_sessions(
     snapshot: &micold_core::platform::client_api::messages::Snapshot,
 ) -> Vec<String> {
-    use micold_core::platform::client_api::messages::SessionState;
+    use micold_core::platform::client_api::messages::{ProcessState, SessionState};
     snapshot
         .sessions
         .iter()
         .filter(|s| s.reachable && s.state == SessionState::Stopped)
+        .filter(|s| s.process != ProcessState::Starting)
         .map(|s| s.id.clone())
         .collect()
 }
@@ -634,6 +637,8 @@ pub type Answers = std::collections::BTreeMap<String, std::collections::BTreeSet
 pub struct LostWatch {
     /// The sessions missing on the previous look.
     missing: std::collections::BTreeSet<String>,
+    /// The sessions listed stopped on the previous look (#3095).
+    stopped: std::collections::BTreeSet<String>,
     /// Since when each daemon is offline, as this process watched it: a restart starts again.
     away: std::collections::BTreeMap<String, i64>,
     /// The daemons waited for without a limit while offline (BUG-2829).
@@ -657,6 +662,13 @@ impl LostWatch {
     /// under `provisioner.crd.onUnlinked: keep`); any other does, past [`AWAY_SECS`].
     pub fn keep(&mut self, daemons: std::collections::BTreeSet<String>) {
         self.kept = daemons;
+    }
+
+    /// Those of the `listed` stopped sessions that the look before listed too: a restart stops a
+    /// session before its next start is queued, and that is no exit (#3095).
+    pub fn stopped(&mut self, listed: Vec<String>) -> Vec<String> {
+        let before = std::mem::replace(&mut self.stopped, listed.iter().cloned().collect());
+        listed.into_iter().filter(|s| before.contains(s)).collect()
     }
 
     /// The sessions of `running` units that are lost at `now` (#2823): absent on two looks in a
@@ -1030,6 +1042,7 @@ pub(crate) fn watch_worker_exits(
             let away = super::worker_pods::away_sessions(&units, &before, &pods);
             let mut lost = watch.look(&snapshot, &units, &answered, coordination.now());
             stopped.retain(|session| !away.contains(session.as_str()));
+            let mut stopped = watch.stopped(stopped);
             lost.retain(|session| !away.contains(session.as_str()));
             stopped.extend(lost.iter().cloned());
             coordination.set_lost(lost);

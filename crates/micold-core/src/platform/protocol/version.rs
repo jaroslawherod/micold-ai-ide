@@ -420,7 +420,12 @@
 /// And 134 → 135 for #2996's held worker: `ClientMsg::{WorkerResume, WorkerHold}` (sent only to a
 /// daemon announcing `worker-hold/1`), `OperationResult::WorkerHold` and the fact `resume_held`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 135;
+///
+/// And 135 → 136 for #2740's Antigravity: `AiCli::Antigravity` and `StructuredEvent::Notice`, both
+/// of which can ride the link (their files are outside `SCHEMA_HASH`, so this number is the only
+/// guard; nothing sends either while Antigravity is hidden; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays
+/// at 97).
+pub const PROTOCOL_VERSION: u32 = 136;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

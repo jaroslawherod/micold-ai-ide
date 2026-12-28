@@ -19,7 +19,7 @@ use micold_core::platform::client_api::messages::{
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::board::{advance, change, tell_resumed, Projects};
+use super::board::{advance, change, tell_resumed, tell_unblocked, Projects, Unmarked};
 use super::daemons::BoardHost;
 use super::holds::HoldNote;
 use super::merge_gate::carried_out;
@@ -328,7 +328,7 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     }
     let snapshot = env.handle.block_on(env.directory.list());
     let (mut now, mut lost) = (Now::default(), BTreeSet::new());
-    let (back, revived) = started_again(env, &board, &ended, &snapshot, &mut now)?;
+    let (back, revived, unmarked) = started_again(env, &board, &ended, &snapshot, &mut now)?;
     pointers.extend(back);
     let gone: BTreeSet<String> = gone
         .into_iter()
@@ -416,6 +416,13 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             ..Projects::default()
         };
         pointers.extend(advance(queue, &projects)?);
+    }
+    if !unmarked.is_empty() {
+        let units = queue.units.units().map_err(internal)?;
+        let board = queue.queue.board(&units).map_err(internal)?;
+        for mark in &unmarked {
+            pointers.extend(tell_unblocked(queue, &board, mark)?);
+        }
     }
     Ok((pointers, changed))
 }
@@ -508,15 +515,15 @@ fn in_order<'a, 'b>(board: &Loaded, held: &'a [Held<'b>]) -> Vec<&'a Held<'b>> {
 
 /// The failed and stopped workers whose session a user started again go on: their unit runs, so the
 /// mark of their item goes with its cause (FR-036). What to type to each whose item needs it; the
-/// others are parked by a later look. And whether there was one.
+/// others are parked by a later look. Whether there was one, and the marks that go with them.
 fn started_again(
     env: &SessionsEnv<'_>,
     board: &Loaded,
     ended: &[(&StoredTask, &StoredUnit, &str)],
     snapshot: &Snapshot,
     now: &mut Now,
-) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
-    let (mut pointers, mut revived) = (Vec::new(), false);
+) -> Result<(Vec<Pointer>, bool, Vec<Unmarked>), CoordinatorCallError> {
+    let (mut pointers, mut revived, mut unmarked) = (Vec::new(), false, Vec::new());
     for &(task, unit, session) in ended {
         let row = snapshot.sessions.iter().find(|s| s.id == session);
         let was_down = match seen(snapshot, unit, row) {
@@ -544,6 +551,15 @@ fn started_again(
         env.queue.queue.unpark_unit(id).map_err(internal)?;
         (env.came_up)(id.as_str());
         revived = true;
+        let marks = task
+            .blocks()
+            .into_iter()
+            .filter(|cause| matches!(cause, BlockCause::WorkerFailed | BlockCause::WorkerStopped));
+        unmarked.extend(marks.map(|cause| Unmarked {
+            task: task.task.id.clone(),
+            cause,
+            since: board.blocked_since(&task.task.id, cause),
+        }));
         tracing::info!(
             task = task.task.id,
             unit = id.as_str(),
@@ -561,7 +577,7 @@ fn started_again(
             }
         }
     }
-    Ok((pointers, revived))
+    Ok((pointers, revived, unmarked))
 }
 
 /// The item needs no session: a live one is parked once two looks found it in no turn, and one that
