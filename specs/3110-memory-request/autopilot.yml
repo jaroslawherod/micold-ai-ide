@@ -116,6 +116,12 @@ reviews:
     snapshot: "b67a3af054cfcf6605d5c9b7334abc42764cc4f0:411eea12de028e5eba37acfccfaaf852ddfb9eae"
     head: 35c19aba0a98bbd9b41df19667a47fd59107bfc8
     verdict: "CLEAN: 3 MINOR, fixed in the plan unit (FR-013, FR-018, edge cases)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "e05d9fc086306e46432f188cb57486ce66cd4bcf:949104a35bd3af2924ff114831f35b1ee485124b"
+    head: 949104a35bd3af2924ff114831f35b1ee485124b
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
