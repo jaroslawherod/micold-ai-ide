@@ -10,6 +10,9 @@ export interface DeskHref {
 /** The desk on coordinator `id`. */
 export const deskHref = (id: string): DeskHref => ({ pathname: "/coordinator", params: { id } });
 
+/** The address of the desk on coordinator `id` with the worker `unit` open. */
+export const workerHref = (id: string, unit: string): string => `/coordinator?${new URLSearchParams({ id, worker: unit })}`;
+
 /** The desk on this window's coordinator; the main address when none is remembered. */
 export function windowDesk(): DeskHref {
   const id = windowChoice();
