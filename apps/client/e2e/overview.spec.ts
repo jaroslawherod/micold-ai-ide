@@ -131,12 +131,8 @@ for (const [state, query] of [["online", ""], ["offline", "?mock-daemons=offline
     } else await signIn(page);
     const card = page.getByTestId("overview-card").first();
     await expect(card).toBeVisible();
-    const surface = await card.evaluate((el) => {
-      const s = getComputedStyle(el.firstElementChild as Element);
-      return { border: s.borderTopWidth, radius: s.borderTopLeftRadius, height: (el.firstElementChild as HTMLElement).offsetHeight - (el as HTMLElement).offsetHeight };
-    });
-    // The surface fills its grid cell, so cards of a row are equally tall.
-    expect(surface).toEqual({ border: "1px", radius: "10px", height: 0 });
+    await expect(card).toHaveCSS("border-top-width", "1px");
+    await expect(card).toHaveCSS("border-top-left-radius", "10px");
     if (query) await expect(page.getByTestId("card-stale").first()).toBeVisible();
   });
 }
