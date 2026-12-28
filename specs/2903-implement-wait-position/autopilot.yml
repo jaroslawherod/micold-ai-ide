@@ -11,7 +11,7 @@ model: opus
 supervised: false
 worktree_branch: task-a7a32059
 started: 2026-12-28
-phase: spec
+phase: clarify
 next_step: "clarify unit. The whole feature ships as ONE pull request at the end; open none before, never merge it"
 prs: []
 milestones: []
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -33,7 +33,19 @@ decisions:
     answer: one pull request at the end, opened by the parent or at its request; no merge, no auto-merge
     by: supervisor
     evidence: constraint of the parent in the unit prompt
-reviews: []
+reviews:
+  - review: Spec 2903
+    round: 1
+    scope: design
+    snapshot: "edcf58f3fdd3faade73eba6f064b3b1490553f99:6adbbde4f60485fbf89766868cccf5185c9a7dec"
+    head: 149488532c86beb8cc3ba34f82be76c41678e9ff
+    verdict: "CHANGES: F1 to F4 MAJOR, F5 and F6 MINOR; all 6 fixed, none declined"
+  - review: Spec 2903
+    round: 2
+    scope: design
+    snapshot: "1ce4525a87305141fc694eae73d6045279362762:6adbbde4f60485fbf89766868cccf5185c9a7dec"
+    head: 149488532c86beb8cc3ba34f82be76c41678e9ff
+    verdict: "CLEAN: 2 MINOR, both fixed"
 declined: []
 handover: None.
 escalation: None.
