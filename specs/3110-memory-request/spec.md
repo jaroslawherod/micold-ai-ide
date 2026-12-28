@@ -26,7 +26,8 @@
 - Every pod is made with one memory number as its request and its limit (`crates/micold-core/src/fleet/provisioning/pod.rs`).
 - A project has one value for its workers' memory (#2996). It sets both numbers. #2996 assumed so: "The cluster is given the
   confirmed memory and CPU as a worker pod's request and limit alike".
-- A new value reaches a worker with its next pod. Only a worker that was killed for want of memory is started again for it.
+- A new value reaches a running worker with its next pod. Only a worker that was killed for want of memory is started again for it.
+  A worker whose pod has no place yet is made again with it at once (`crates/micold-core/src/fleet/daemon_instance/reconcile.rs`).
 - **Worker settings** in a project's settings card shows the value in force, its source, the allowed range and every change, with
   **Revert**. "You cannot type a value here" (`docs/user-guide/projects.md`): only a coordinator's proposal changes one, and #2996
   left a page to edit values out of its scope.
@@ -59,30 +60,31 @@ from it reserve the request and may use up to the limit.
 
 ---
 
-### User Story 2 - A user sees and changes both values of a project (Priority: P1)
+### User Story 2 - A user sees both values of a project and changes each through its coordinator (Priority: P1)
 
-A project builds something large once in a while. The owner opens its worker settings, sees "Memory limit 6 GiB" and "Memory request
-6 GiB, the same as the limit", sets the request to 2 GiB and the limit to 10 GiB, and saves. The next workers of the project have both.
+A project builds something large once in a while. The owner opens its worker settings and sees "Memory limit 6 GiB" and "Memory request
+6 GiB, the same as the limit". They ask the coordinator in the chat for a request of 2 GiB and a limit of 10 GiB. It proposes the two, the
+owner confirms both, and the next workers of the project have them.
 
-**Why this priority**: This is what the user asked for: to tune the two apart, in the app.
+**Why this priority**: This is what the user asked for: to tune the two apart. It is the way in which every other worker setting changes today.
 
-**Independent Test**: On the kind stack, set both values in the web app, start a worker, and read both from its pod.
+**Independent Test**: On the kind stack, confirm a proposal for each value in the web app, start a worker, and read both from its pod.
 
 **Acceptance Scenarios**:
 
 1. **Given** a project without memory values, **When** any role opens its worker settings, **Then** the memory limit and the memory request stand there
    each with its value and where it comes from, and a request that follows the limit says so.
-2. **Given** the worker settings of a project, **When** an owner or operator sets a request of 2 GiB and a limit of 10 GiB and saves, **Then**
-   both are in force at once, each is listed under **Changes** with the old value, the new value, the user and the time, and the next worker's pod
-   has a request of 2 GiB and a limit of 10 GiB.
-3. **Given** a limit of 6 GiB, **When** the user types a request of 8 GiB, **Then** it is refused at the field, saying that the request
-   must not be above the limit, and nothing changes.
-4. **Given** a running worker, **When** either value is changed, **Then** its pod is the same one and its session goes on.
-5. **Given** a project with a request and a limit of its own, **When** the user takes the request back to the default, **Then** the request in force is the one the
-   template sets apart, else the limit.
-6. **Given** a viewer, **When** they open the worker settings, **Then** they see both values and no way to change them.
-7. **Given** an allowed range of 1 to 12 GiB, **When** the user types a limit of 16 GiB, **Then** the app says in place that it is above the
-   administrator's largest value; **When** they save it all the same, **Then** it is in force and marked as above it.
+2. **Given** a request that follows a limit of 6 GiB, and a user who asked for a request of 2 GiB and a limit of 10 GiB, **When** the coordinator proposes both, **Then** two
+   proposals are open, each naming its setting, old value and new value, and nothing has changed.
+3. **Given** these two open proposals, **When** an owner or operator confirms them, in either order, **Then** the second one is still open after the first, both values are in force after the second,
+   each is listed under **Changes**, and the next worker's pod has a request of 2 GiB and a limit of 10 GiB.
+4. **Given** a request that follows a limit of 6 GiB, **When** a proposal of a limit of 10 GiB is shown, **Then** its card says that the request will be 10 GiB too; **Given** a project request of 2 GiB, it says
+   that the request stays 2 GiB.
+5. **Given** a running worker, **When** either value is changed, **Then** its pod is the same one and its session goes on.
+6. **Given** a worker that waits for room with a request of 8 GiB, **When** a request of 2 GiB is confirmed, or the change to 8 GiB is reverted, **Then** its waiting pod asks for the new request at once,
+   the worker starts when that finds room, and no running worker's pod is replaced.
+7. **Given** a confirmed request of 2 GiB that was the project's first, **When** the user reverts it, **Then** the request in force is the one that the template sets apart, else the limit.
+8. **Given** a viewer, **When** they open the worker settings or a proposal, **Then** they see both values and cannot confirm, decline or revert.
 
 ---
 
@@ -91,9 +93,9 @@ A project builds something large once in a while. The owner opens its worker set
 A coordinator sees that its workers use 2 GiB most of the time and reserve 6 GiB, so that fewer of them find room. It proposes a
 memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB.
 
-**Why this priority**: The user can already do it by hand after story 2; the coordinator saves them noticing it.
+**Why this priority**: After story 2 the user can already ask for it; here the coordinator notices it and is held to the rules.
 
-**Independent Test**: Let a coordinator propose a request, confirm it, and read both values from the next worker's pod.
+**Independent Test**: Let a coordinator propose a request without being asked, confirm it, and read both values from the next worker's pod.
 
 **Acceptance Scenarios**:
 
@@ -104,40 +106,36 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
 3. **Given** a limit of 6 GiB, **When** the coordinator proposes a request of 8 GiB, **Then** it is refused at once and told the limit in force,
    and the user is not asked.
 4. **Given** a request of 2 GiB and a limit of 8 GiB in force, **When** the coordinator proposes a request of 4 GiB, **Then** it is accepted with
-   evidence of a worker that was evicted or used more than 2 GiB under that request, and refused without evidence.
-5. **Given** a worker of its own, **When** the coordinator reads its diagnostics or the project's worker settings, **Then** both values are there, each with its source.
+   evidence of a worker with that request that was evicted or killed for want of memory, and refused without it, also when a worker only used more than 2 GiB.
+5. **Given** a request of 2 GiB of the project, a limit of 6 GiB and a template that does not set the request apart, **When** the coordinator proposes to remove the request with such
+   evidence, or because the user asked for it, **Then** it is accepted although 6 GiB is more than double, and its card says that the request will follow the limit, 6 GiB.
+6. **Given** a worker of its own, **When** the coordinator reads its diagnostics or the project's worker settings, **Then** both values are there, each with its source.
 
 ### Edge Cases
 
-- **Nothing typed, or no quantity**: an empty field is no value and cannot be saved; going back to the default is an action of its own. A text that
-  is no quantity is refused at its field. What was typed stays.
-- **The same values saved again**, also written another way (`2Gi`, `2048Mi`): nothing changes and nothing is listed.
-- **The limit falls below the project's request** in one save or proposal: a save or a proposal of the limit alone is refused and says to lower the request first, or, in the app, both together.
-  Judged are the two values that would be in force after the save, so lowering both at once works.
+- **No value, or no quantity**: a proposal with an empty value or a text that is no quantity is refused; going back to the default is a proposal of its own, the removal.
+- **The value that is in force already**, also written another way (`2Gi`, `2048Mi`): refused as no change, as for memory today.
+- **A proposal of a limit below the project's request**: refused; it says to lower the request first. The removal of the limit is judged the same way.
 - **The limit falls below the project's request in another way** (a revert, a change in the cluster, a lower template or allowed range): the request in force
   is cut to the limit and marked. The project's own value stays, and applies again when the limit rises.
 - **The limit falls below a request that the template sets apart**: the same. Lowering the limit is not refused for it, since the user cannot change the template's.
 - **The project raises only the limit over a template that sets the request apart**: the request stays the template's.
 - **The project raises only the limit over any other template**: the request follows, as today.
 - **A request outside the allowed range**: held to it as the limit is, and after that never above the memory limit.
-- **Two people save at once, or in two windows**: the first save counts. The second is refused because the values are no longer those that its
-  window showed; it shows the new ones and keeps what was typed. No save mixes the two.
-- **A proposal for one of the two values is open when a user saves**: one whose old value no longer holds, or that is now against the rules, becomes outdated and its coordinator is
-  told (#2996 FR-016). One for the other value stays open when it is still allowed.
-- **The cluster cannot be written or read**: the user is told so at the form, nothing is listed and what was typed stays. Neither value is stored without the other. When the
-  outcome is not known yet, the app says so until it is.
-- **The orchestrator stops during a save**: after its restart both values are in force and listed once, or neither is.
+- **Proposals for both values are open, and the limit is confirmed**: the one for the request stays open, also when the request follows the limit and so has another value now; its card then shows the value of now. It becomes
+  outdated only when what it asks for is above the new limit, or is what is in force already.
+- **Proposals for both values are open, and the request is confirmed**: the one for the limit stays open, unless its limit is below the new request. Then it becomes outdated and its coordinator is told why.
+- **Two people answer at once, the cluster cannot be written, or the orchestrator stops during a confirmation**: as for every worker setting (#2996, *Edge Cases*). Each of the two values is confirmed on its own, so one can be in force without the other.
 - **The node runs out of memory although no pod passed its limit**: the cluster evicts pods that use more than they requested first. This is more
-  likely with a request below the limit. The worker is reported as evicted, as today, and that is evidence for a higher request.
+  likely with a request below the limit. The worker is reported as evicted, as today, and that is evidence for a higher request. An eviction for another cause, such as a full disk, is not.
 - **A kill for want of memory below the pod's limit** (the node itself had none left): it is reported as today, and speaks for a higher request too.
 - **The larger pod finds no room**: only the request takes room on a node. A pod with a larger limit and the same request is placed as the one before it; a quota that counts limits may still refuse it.
+- **A worker waits for room, or a quota refuses its pod, when a value changes**: nothing of it runs, so the change applies to it at once, also when it lowers only the request. It does not keep asking for the old size.
 - **A policy of the cluster refuses the two values together** (for example a largest ratio): the pod is not made and the cause is told as for every other pod
   that the cluster refuses.
-- **A change arrives while someone types**: the values in force update; what was typed is not lost.
-- **Browsers**: the form works the same in every browser of Principle VI, at phone and desktop widths, by touch and by keyboard. It does not
-  depend on a browser's own number field, whose decimal sign differs by language.
-- **Installations where the orchestrator makes pods without the listener**: they have no templates and no project values. Their pods keep one memory number, and the
-  app offers no change there.
+- **Browsers**: the worker settings and the proposals show both values the same in every browser of Principle VI, at phone and desktop widths, by touch and by keyboard.
+- **Installations where the orchestrator makes pods without the listener**: they have no templates and no project values. Their pods keep one memory number, and
+  proposals are refused with that reason, as today.
 
 ## Requirements *(mandatory)*
 
@@ -162,22 +160,25 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
 
 **When a change applies**
 
-- **FR-008**: A change of either project value MUST reach a worker with its next pod and MUST NOT stop or restart a running one (#2996 FR-027, FR-028). The one exception stays and looks at the limit only: a worker killed for want
+- **FR-008**: A change of either project value MUST reach a running worker with its next pod and MUST NOT stop or restart it (#2996 FR-027, FR-028). The one exception stays and looks at the limit only: a worker killed for want
   of memory under a smaller limit than the one in force starts again with both values in force. A change of the request alone MUST NOT start any worker again.
+  A worker whose pod is not placed, because it waits for room or because a quota refused it, has nothing running: a changed request or limit MUST apply to it at once, whether it comes from a confirmation, a revert or the cluster.
 - **FR-009**: Whether a new pod asks for more than the one it replaces (#2996 FR-030) MUST be judged by its request, and by its limit only when a quota refused it. The size named in "waiting for room" MUST be the request,
   or the limit when the quota refused that.
 
-**Changing the values in the app**
+**Showing and changing the values**
 
 - **FR-010**: A project's worker settings MUST show the memory limit and the memory request in force, each with its source, its allowed range and its mark, to every role. A request that follows
   the limit MUST say so instead of naming a source. The two MUST be told apart by name everywhere a setting is named: the settings, the list of changes, the proposals and the diagnostics.
-- **FR-011**: An owner or operator MUST be able to set the memory limit, the memory request, or both in one save, and to take each back to its default, in the worker settings. No proposal, coordinator, reason or second
-  confirmation is needed, and no dialog opens: the user's save is the confirmation. A viewer MUST NOT be offered it and MUST be refused.
-- **FR-012**: A save MUST be judged by the values that would be in force after it, by the server as well as the app. It MUST be refused, with the reason at the field, for a value that is no quantity, one below the allowed range,
-  or a project request above the limit in force. A value above the largest allowed one MUST be named as such in place before the save, and be accepted and kept as an above-range value (#2996 FR-019). The rules for a coordinator's evidence and for at
-  most doubling (#2996 FR-013, FR-018) MUST NOT bind the user.
-- **FR-013**: A save MUST be all or nothing, also over a restart of the orchestrator, and MUST be refused when a value it was made against has changed meanwhile. A refused or failed save MUST keep what was typed, and MUST show the values in force.
-- **FR-014**: Each value that a save changed MUST be one entry in the list of changes, with the user who made it and no coordinator, and one entry in the audit log. It MUST be possible to revert it as any other change (#2996 FR-032).
+- **FR-011**: A project's request and its limit MUST each change only as its other worker settings do: by a coordinator's proposal that an owner or operator confirms, also one that the user asked for in the chat
+  (#2996 FR-014), or by a revert. The app MUST NOT offer a field to type either value in. The administrator changes the values of all projects without their own in the template (FR-001).
+- **FR-012**: The card of a proposal for either value MUST show, beside what #2996 FR-009 asks, both values that the next worker's pod will have after it, and whether the request then follows the limit. It MUST say that a
+  worker killed for want of memory is started again when its limit is raised, and that none is when only the request changes.
+- **FR-013**: A proposal for the request and one for the limit MUST be able to be open at the same time, and be confirmed in either order. A change of the limit MUST NOT by itself make an open proposal for the request outdated: in the check of
+  #2996 FR-016, its old value is the project's own request, else the one that the template sets apart, else "follows the limit", before the cut of FR-004. It MUST become outdated when that
+  changed, when the request it asks for is above the limit in force, or when that is the request in force already. An open proposal for the limit MUST become outdated when it would leave the project's own request above it. Every other check of
+  #2996 FR-016 holds for both. The card MUST show the values of now.
+- **FR-014**: Each confirmed change MUST be one entry in the list of changes and in the audit log under the name of its setting, and MUST be possible to revert, as #2996 FR-031 to FR-033 say.
   A revert MUST NOT be refused because the project's request is then above the limit: FR-004 applies.
 - **FR-015**: A change made in one window MUST show in the others without a reload.
 
@@ -185,18 +186,22 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
 
 - **FR-016**: A coordinator MUST be able to propose the memory request and the memory limit, or the removal of each, as two settings. The setting that is called memory
   today MUST go on as the limit, so that proposals that are open at an upgrade, listed changes and stored evidence keep their meaning.
-- **FR-017**: Every rule of #2996 for a proposal to change memory MUST hold for the memory request too, with these differences: a request above the limit in force MUST be refused, naming the limit;
-  and evidence to raise it MUST be an eviction, a kill for want of memory, or a peak above the request in force, measured on a worker of the project under the same request.
-  A proposal of the limit that would leave the project's own request above it MUST be refused, saying that the request comes first. The confirmation checks both again.
-- **FR-018**: The runtime MUST keep, as evidence records (#2996 FR-040), a peak above a worker's request that is below its limit. The evidence records of evictions, kills and peaks MUST say
-  the request as well as the limit that the worker had. Evidence for the limit stays as it is: a kill, or a peak above 90% of the limit.
+- **FR-017**: Every rule of #2996 for a proposal to change memory MUST hold for the memory request too, with these differences:
+  - A request above the limit in force MUST be refused, naming the limit.
+  - The evidence to raise it MUST be an eviction for want of memory or a kill for want of memory, of a worker of the project under the same request. Use above the request is no evidence: with a request below the limit it is normal.
+  - The removal of the project's request MUST NOT be refused for more than doubling the request (#2996 FR-018), since the limit bounds what follows. When it raises the request it needs the evidence of a raise, or the user's word (#2996 FR-014),
+    and a refusal MUST name what is missing.
+
+  A proposal of the limit, or of its removal, that would leave the project's own request above the limit MUST be refused, saying that the request comes first. The confirmation checks all of this again (FR-013).
+- **FR-018**: The evidence records of evictions, kills and peaks (#2996 FR-040) MUST say the request as well as the limit that the worker had, and that of an eviction whether it was for want of memory. A record from before this
+  feature counts its one memory value as both. Evidence for the limit stays as it is: a kill, or a peak above 90% of the limit.
 - **FR-019**: The diagnostics of a worker and the worker settings that a coordinator reads MUST hold both values with source, mark and allowed range, and whether a newer one waits for the next pod.
   The instructions that a coordinator gets MUST say what each value does and when to propose which.
 
 **Proof and documentation**
 
-- **FR-020**: Every new string MUST be a key in the client's `en` and `pl` catalogues. The form MUST follow the UI design rules, stay inside the project's group of worker settings, and be usable by keyboard and with a screen reader.
-- **FR-021**: An end-to-end test on the kind stack MUST set a request and a larger limit for a project in the web app, start a worker, and read both numbers from the worker's pod; it MUST fail without this feature.
+- **FR-020**: Every new string MUST be a key in the client's `en` and `pl` catalogues. What is new in the worker settings and on the card MUST follow the UI design rules, stay inside the project's group of worker settings and the card, and be usable by keyboard and with a screen reader.
+- **FR-021**: An end-to-end test on the kind stack MUST let a coordinator propose a request and a larger limit for a project, confirm both in the web app, start a worker, and read both numbers from the worker's pod; it MUST fail without this feature.
   Tests below that level MUST cover both roles of a template and the case without a request.
 - **FR-022**: The user guide MUST describe the two values: in the templates' values, in the worker settings of a project, in a coordinator's proposals, and in the room that pods need. The last MUST say that room is counted by the request, that
   a node whose pods together may use more than it has can evict them, those above their request first, and that a quota can count both.
@@ -207,8 +212,9 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
 |---|---|
 | #2689 FR-007 and the template's check "memory.limits must equal requests" | The memory limit may be above the request (FR-001). The processor's rule stays. |
 | #2996, assumption: a confirmed memory is the pod's request and limit alike | It is the limit. The request follows it unless the project or the template sets one (FR-003). |
-| #2996, out of scope: "A page to edit worker settings freely"; user guide: "You cannot type a value here" | An owner or operator types the two memory values. Every other setting still changes by proposal only. |
-| #2996 FR-031: each change names the proposing coordinator and the reason | A change that a user made in the settings has neither (FR-014). |
+| #2996 FR-016: a proposal is outdated when its old value no longer holds | An open proposal for the request stays when only the limit changed and it is still allowed (FR-013). |
+| #2996 FR-013: a peak above 90% of the limit is evidence for more memory | For the limit only. The request needs an eviction or a kill for want of memory (FR-017). |
+| #2996 FR-018: no proposal may more than double memory | The removal of the project's request may (FR-017). |
 | #2996 FR-030: "waiting for room" names the pod's memory | It names the request, or the limit when a quota refused that (FR-009). |
 
 ### Key Entities
@@ -217,27 +223,27 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
 - **Project memory limit**: optional; the value and, when above the allowed range, the largest value it was confirmed against.
 - **Project memory request**: optional; the same shape, on its own.
 - **Memory in force of a worker**: request and limit after FR-003 to FR-005; per value its source (project, template, changed in the cluster, or for the request: the limit) and its mark (cut to the allowed range, above it, cut to the memory limit).
-- **Change**: as in #2996; its origin is a proposal, a revert, or a user's save.
-- **Evidence record**: as in #2996, with the request that the worker had.
+- **Change**: as in #2996; the request and the limit are two settings in it.
+- **Evidence record**: as in #2996, with the request that the worker had and, for an eviction, whether it was for want of memory.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: In the end-to-end run, the worker's pod has exactly the request and the limit that were saved in the web app, and the limit is the larger one.
+- **SC-001**: In the end-to-end run, the worker's pod has exactly the request and the limit that were confirmed in the web app, and the limit is the larger one.
 - **SC-002**: On a node with 24 GiB of memory free for workers and enough of everything else, 12 workers with a request of 2 GiB and a limit of 6 GiB are placed, where 4 are today.
 - **SC-003**: For 100% of the tested combinations of template, project values and allowed range without a set request, pods get the same two numbers as before this feature.
 - **SC-004**: No tested combination makes a pod whose request is above its limit.
-- **SC-005**: From a project's open worker settings, a user changes both values in at most 4 actions (open the form, two entries, save), without a dialog.
+- **SC-005**: From an open proposal for each value, a user puts both in force with one confirmation each, in either order, without a dialog and without a new proposal.
 - **SC-006**: An upgrade with unchanged templates and project values replaces 0 pods because of this feature.
 - **SC-007**: After a change of either value, 0 running workers are restarted, apart from one that was killed under a smaller limit.
-- **SC-008**: In tests that stop the orchestrator during a save, both values or neither are in force, each listed once.
+- **SC-008**: In 100% of the tested cases, a worker that waits for room starts after a confirmed or reverted request that fits, without any other action.
 
 ## Out of scope
 
 - Separate processor requests and limits.
 - Changing the memory of coordinators' pods in the app (#3084); a template sets it.
-- Editing any other worker setting in the app without a proposal.
+- A field in the app to type either memory value, or any other worker setting, without a proposal.
 - Another default in the chart: its templates keep an equal request and limit.
 - Pods that the orchestrator makes without the listener, and their one memory setting.
 - Choosing a request by itself from measured use, and adding more places when there is more room (`maxInstances` stays the administrator's).
@@ -249,11 +255,14 @@ Choices that the issue leaves open, each with the default taken:
 
 - **The project's memory value of today becomes the limit.** It is what kills and what its evidence measures; projects that have one see no change.
 - **A request that the template sets apart stays when a project changes only its limit.** The administrator reserved less on purpose, and raising a peak should not raise the reservation.
-- **An unfit request is refused where someone types or proposes it, and cut and marked where it comes about otherwise.** The issue allows both.
-- **The user edits the two values directly.** The issue asks that the app "lets the user change each". The user's own act was already the confirmation that #2996 asks for.
+- **An unfit request is refused where a coordinator proposes it, and cut and marked where it comes about otherwise.** The issue allows both.
+- **The two values change through the coordinator, not in a field of the app.** The coordinator of this autopilot run decided this, not the user. The request and the limit so change as every other worker setting does, and #2996 keeps its rule that only a proposal
+  changes one. The issue's acceptance line says the same.
 - **One allowed range for both values.** The administrator's smallest value (1 GiB by default) so is also the smallest request that a project can set. An administrator who wants smaller ones lowers it.
-- **Raising the request needs evidence from a coordinator, lowering it does not**, as for memory in #2996.
-- **A user may go above the allowed range**, as they may by confirming a proposal in #2996.
+- **Raising the request needs evidence from a coordinator, lowering it does not**, as for memory in #2996. Only an eviction or a kill counts, because use above the request is what this
+  feature is for. A kill counts whether the pod's own limit or the node caused it, since the product cannot always tell; the user judges it on the card.
+- **Removing the request may more than double it.** It only restores the case without this feature, and the user confirms it.
+- **A proposal above the allowed range** is possible for both values, as for memory in #2996.
 - "The user" is any owner or operator, as in #2996.
 
 ## Dependencies

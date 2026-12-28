@@ -42,15 +42,15 @@ decisions:
   - id: D3
     phase: spec
     question: "Is a request above the limit refused or cut?"
-    answer: "Refused when a user or a coordinator enters it; cut to the limit and marked when it comes about otherwise (revert, template, cluster)"
+    answer: "Refused when a coordinator proposes it; cut to the limit and marked when it comes about otherwise (revert, template, cluster)"
     by: agent-resolved
-    evidence: "issue #3110 acceptance 3 allows both; spec.md FR-004, FR-012, FR-017"
+    evidence: "issue #3110 acceptance 3 allows both; spec.md FR-004, FR-017"
   - id: D4
     phase: spec
     question: "Does the user edit the two values directly in the web app, although #2996 allowed only proposals?"
-    answer: "Yes, owners and operators, for the two memory values only, without a second confirmation"
+    answer: "No. The user asks the coordinator, which proposes, and confirms; or the administrator changes the template. The app shows both values in force. Coordinator's call, not the user's own answer"
     by: agent-resolved
-    evidence: "issue #3110 acceptance 4 (the app lets the user change each); spec.md FR-011"
+    evidence: "decision of the run's coordinator, 2026-12-28; #2996 Out of scope; issue #3110 acceptance 4 reworded to match; spec.md FR-011"
   - id: D5
     phase: spec
     question: "Is there an allowed range of its own for the request?"
@@ -66,9 +66,21 @@ decisions:
   - id: D7
     phase: spec
     question: "Which evidence does a coordinator need to raise the request?"
-    answer: "An eviction, a kill for want of memory, or a peak above the request in force; none to lower it"
+    answer: "An eviction or a kill for want of memory under the request in force; use above the request does not count; none to lower it"
     by: agent-resolved
     evidence: "#2996 FR-013; spec.md FR-017, FR-018"
+  - id: D8
+    phase: spec
+    question: "Does an open proposal for the request become outdated when the limit it follows changes?"
+    answer: "No; it stays while what it asks for is still allowed and still a change, so both proposals can be confirmed in either order"
+    by: agent-resolved
+    evidence: "spec review round 1 F2; spec.md FR-013. Without it a project could not get both values from two open proposals"
+  - id: D9
+    phase: spec
+    question: "Is the removal of the project's request bound by the doubling and evidence rules?"
+    answer: "Not by doubling, since the limit bounds it; by evidence or the user's word when it raises the request"
+    by: agent-resolved
+    evidence: "spec review round 1 F3; crates/micold-core/src/coordination/worker_tuning/proposal.rs within(); spec.md FR-017"
 reviews: []
 declined: []
 handover: None.
