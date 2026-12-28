@@ -1,0 +1,34 @@
+flow: feature
+issue: 3109
+slug: settings-tabs
+input: "redesign the settings to use real tabs with lazy load (issue #3109)"
+labels:
+  - "enhancement"
+  - "flow:feature"
+  - "area:ui"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-g5953f
+started: 2026-12-28
+phase: spec
+next_step: "Run the spec review (round 1), act on it, then the clarify unit"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec-review
+        status: pending
+        result: "round 1 is dispatched by the orchestrator"
+decisions: []
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
