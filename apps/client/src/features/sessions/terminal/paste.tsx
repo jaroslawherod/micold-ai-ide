@@ -41,6 +41,6 @@ export function TerminalPasteAction({ sessionId }: { sessionId: SessionId }) {
   const t = useT();
   if (!usePasteReady(sessionId)) return null;
   return (
-    <AppButton testID="terminal-paste" compact label={t("terminal.paste")} onPress={() => pasteInto(sessionId)} />
+    <AppButton testID="terminal-paste" label={t("terminal.paste")} onPress={() => pasteInto(sessionId)} />
   );
 }

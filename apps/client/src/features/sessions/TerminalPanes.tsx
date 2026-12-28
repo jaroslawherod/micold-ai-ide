@@ -126,7 +126,9 @@ export function TerminalPanes({ kept, active, companion, sessions, daemonStatus,
                 // The session header's Paste reaches the active pane only, so the companion has its own
                 // (Review A M1b F5).
                 <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                  <AppButton testID="terminal-pane-activate" compact label={t("terminal.pane.activate", { name })} onPress={() => activate?.()} />
+                  <View style={{ flexShrink: 1 }}>
+                    <AppButton testID="terminal-pane-activate" oneLine label={t("terminal.pane.activate", { name })} onPress={() => activate?.()} />
+                  </View>
                   <WhenMayChange>
                     <TerminalPasteAction sessionId={v.id} />
                   </WhenMayChange>

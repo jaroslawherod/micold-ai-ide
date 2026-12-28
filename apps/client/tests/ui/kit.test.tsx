@@ -163,6 +163,11 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(onPress).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps a label that may be long on one line when asked", async () => {
+      await show(<AppButton label="Go" oneLine onPress={() => {}} />, scheme);
+      expect(screen.getByText("Go").props.numberOfLines).toBe(1);
+    });
+
     it("fills primary with the accent and destructive with error", async () => {
       await show(<><AppButton label="P" emphasis="primary" onPress={jest.fn()} testID="p" /><AppButton label="D" emphasis="destructive" onPress={jest.fn()} testID="d" /><AppButton label="T" emphasis="tonal" onPress={jest.fn()} testID="t" /></>, scheme);
       expect(styleOf(screen.getByTestId("p"), "backgroundColor")).toBe(c.primary);

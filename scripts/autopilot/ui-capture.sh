@@ -11,5 +11,6 @@ out="$(cd "$out" && pwd)"
 case "$out/" in "$root"/*) echo "ui-capture: <out-dir> must be outside the worktree ($root)" >&2; exit 2 ;; esac
 cd "$root"
 pnpm --filter @micold/client web:export:mock
-VISUAL_OUT="$out" pnpm --filter @micold/client exec playwright test -c playwright.visual.config.ts --update-snapshots=all
+# CI=1 makes a port held by another server an error, never a capture of that server.
+CI=1 VISUAL_OUT="$out" pnpm --filter @micold/client exec playwright test -c playwright.visual.config.ts --update-snapshots=all
 echo "ui-capture: wrote $(ls "$out"/*.png 2>/dev/null | wc -l) screenshots to $out"
