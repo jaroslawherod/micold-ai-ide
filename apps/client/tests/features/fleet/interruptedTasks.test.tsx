@@ -7,6 +7,7 @@ import { daemonId } from "@micold/protocol";
 import { localeStore } from "../../../src/i18n/localeStore";
 import en from "../../../src/i18n/en.json";
 import pl from "../../../src/i18n/pl.json";
+import { checkRead } from "../../support/reads";
 import { openSettings } from "../../support/settings";
 
 jest.setTimeout(20_000);
@@ -42,4 +43,25 @@ describe("interrupted tasks (#2126 M9)", () => {
       expect(pl).toHaveProperty([key]);
     }
   });
+});
+
+// #3109 (FR-007, FR-008).
+it("shows an indicator while they are read, why they could not be, and asks again when Tokens is opened again", async () => {
+  localeStore.getState().setLocale("en");
+  const mock = createMockApi();
+  mock.control.setInterruptedTasks([task]);
+  await checkRead({ mock, section: "tokens", method: "listInterruptedTasks", note: "settings-interrupted-d1", name: en["settings.interrupted.title"], ready: () => screen.queryByText("d1:p — w1") });
+});
+
+it("keeps both rows gone when two restarts end together", async () => {
+  localeStore.getState().setLocale("en");
+  const mock = createMockApi();
+  mock.control.setInterruptedTasks([task, { ...task, task: "location:d1:p#w2", dir: "w2" }]);
+  const ends: (() => void)[] = [];
+  jest.spyOn(mock.api.orchestrator, "restartTask").mockImplementation(() => new Promise<never>((resolve) => ends.push(() => (resolve as () => void)())));
+  await openSettings(mock);
+  for (const button of screen.getAllByRole("button", { name: en["settings.interrupted.restart"] })) await act(async () => fireEvent.press(button));
+  expect(ends).toHaveLength(2);
+  await act(async () => ends.forEach((end) => end()));
+  expect(screen.queryByRole("button", { name: en["settings.interrupted.restart"] })).toBeNull();
 });

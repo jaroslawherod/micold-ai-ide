@@ -4,7 +4,9 @@
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
+import en from "../../../src/i18n/en.json";
 import { localeStore } from "../../../src/i18n/localeStore";
+import { checkRead } from "../../support/reads";
 import { openSettings } from "../../support/settings";
 
 jest.setTimeout(20_000);
@@ -124,4 +126,10 @@ describe("project card (#2277 M2)", () => {
     // The Git author group is not busy: it still saves.
     expect(screen.getByRole("button", { name: "Save git author for app" })).not.toBeDisabled();
   });
+});
+
+// #3109 (FR-007, FR-008): "no warnings" is said once they were read, never before.
+it("shows an indicator while a project's warnings are read, why they could not be, and asks again when it is opened again", async () => {
+  localeStore.getState().setLocale("en");
+  await checkRead({ section: "projects", method: "listProjectWarnings", note: `project-warnings-${APP}`, name: "Warnings", ready: () => screen.queryByText(en["settings.project.repositories.noWarnings"]) });
 });

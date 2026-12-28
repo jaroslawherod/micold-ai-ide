@@ -1,9 +1,8 @@
 // #2277 T021 (US2, FR-008 to FR-011, SC-004, SC-005): Settings fills the window with no app sidebar;
-// its back control and the browser's Back return to the page it was opened from; each section and
-// group is a named region with a visible boundary; the section index stays in place and marks the
-// current section; a project's Git author group is one index pick away; no horizontal scroll from 360
-// to 1920 px; Tab follows the visual order; axe finds no contrast or ARIA fault in light and dark.
-// #2381 M5.6: the cards fill the width as a grid, their groups in columns; the index is a row of tabs.
+// its back control returns to the page it was opened from; each section and group is a named region with a
+// visible boundary; no horizontal scroll from 360 to 1920 px; Tab follows the visual order; axe finds no
+// contrast or ARIA fault in light and dark. #2381 M5.6: a section fills the width, its groups in columns.
+// #3109: one section at a time; the tabs themselves are in settings-tabs.spec.ts.
 // Runs in chromium, firefox and webkit.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
@@ -36,54 +35,25 @@ test("Settings fills the window with no sidebar, and its back control returns wh
   await expect(page.getByTestId("session-content")).toBeVisible();
 });
 
-test("the browser's Back leaves Settings in one step after index picks", async ({ page }) => {
-  const before = await open(page);
-  await page.getByTestId("settings-section-integrations").click();
-  await page.getByTestId("settings-section-tokens").click();
-  await expect(page).toHaveURL(/section=tokens/);
-  await page.goBack();
-  await expect(page).toHaveURL(before);
-});
-
 test("each section and group is a named region with a visible boundary", async ({ page }) => {
   await open(page);
   const names = { account: "Account", appearance: "Appearance", projects: "Projects", coordinators: "Coordinators", integrations: "Integrations", tokens: "Tokens" } as const;
   for (const id of SECTIONS) {
+    await page.getByTestId(`settings-section-${id}`).click();
     const card = page.getByTestId(`settings-body-${id}`);
     await expect(card.getByRole("region", { name: names[id as keyof typeof names] }).first()).toBeVisible();
     const border = await card.evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0);
     expect(border).toBe(true);
   }
+  await page.getByTestId("settings-section-projects").click();
   const git = page.getByTestId(`project-group-git-${APP}`);
   await expect(git.getByRole("region", { name: "Git author — app" })).toBeVisible();
   await expect(git.getByRole("heading", { name: "Git author" })).toBeVisible();
   expect(await git.evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0)).toBe(true);
 });
 
-test("the index stays in place, marks the current section, and reaches a project's Git author in one pick", async ({ page }) => {
-  await open(page);
-  const index = page.getByTestId("settings-index");
-  const top = (await index.boundingBox())!.y;
-  await page.getByTestId("settings-section-projects").click();
-  await expect(page.getByTestId("settings-section-projects")).toHaveAttribute("aria-current", "location");
-  await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
-  await expect(page.getByTestId("settings-body-projects")).toBeInViewport();
-  expect((await index.boundingBox())!.y).toBe(top);
-  await page.getByTestId("settings-section-tokens").click();
-  await expect(page.getByTestId("settings-section-tokens")).toHaveAttribute("aria-current", "location");
-  await expect(page.getByTestId("settings-section-projects")).not.toHaveAttribute("aria-current", "location");
-  await expect(index).toBeInViewport();
-});
-
-test("a section's address scrolls to its card", async ({ page }) => {
-  await page.goto("/settings?section=integrations");
-  await page.getByRole("button", { name: /GitHub/ }).click();
-  await expect(page.getByTestId("settings-body-integrations")).toBeInViewport();
-  await expect(page.getByTestId("settings-section-integrations")).toHaveAttribute("aria-current", "location");
-});
-
 for (const width of [360, 1920]) {
-  test(`no horizontal scroll at ${width} px, and the index is reachable`, async ({ page }) => {
+  test(`no horizontal scroll at ${width} px, and the tabs are reachable`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page);
     await openSettingsPage(page);
@@ -96,16 +66,6 @@ for (const width of [360, 1920]) {
     expect(page_.width).toBeGreaterThanOrEqual(width - 1);
   });
 }
-
-test("at 360 px the cards stack in one column", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 900 });
-  await signIn(page);
-  await openSettingsPage(page);
-  const a = (await page.getByTestId("settings-body-account").boundingBox())!;
-  const b = (await page.getByTestId("settings-body-appearance").boundingBox())!;
-  expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1);
-  expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
-});
 
 /** Where each group of a project is, and its card. */
 async function projectGroups(page: Page) {
@@ -120,17 +80,18 @@ async function projectGroups(page: Page) {
 }
 
 for (const [width, columns] of [[1920, 3], [1280, 3], [900, 2], [599, 1]] as const) {
-  test(`at ${width} px the cards fill the width and a project's groups stand in ${columns} column(s)`, async ({ page }) => {
+  test(`at ${width} px a section fills the width and a project's groups stand in ${columns} column(s)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page);
     await openSettingsPage(page);
-    await page.getByTestId("settings-section-projects").click();
-    await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
-    for (const id of ["projects", "integrations", "tokens"]) {
+    for (const id of ["tokens", "integrations", "projects"]) {
+      await page.getByTestId(`settings-section-${id}`).click();
+      await expect(page.getByTestId(`settings-body-${id}`)).toBeVisible();
       const box = (await page.getByTestId(`settings-body-${id}`).boundingBox())!;
       expect(box.x).toBeLessThanOrEqual(21);
       expect(box.x + box.width).toBeGreaterThanOrEqual(width - 21 - 16); // A scroll bar takes its own room.
     }
+    await expect(page.getByTestId(`project-group-git-${APP}`)).toBeVisible();
     const { card, groups, columns: xs } = await projectGroups(page);
     expect(groups.length).toBe(11);
     expect(xs).toHaveLength(columns);
@@ -144,33 +105,6 @@ for (const [width, columns] of [[1920, 3], [1280, 3], [900, 2], [599, 1]] as con
   });
 }
 
-test("short sections stand side by side in a wide window, as tall as each other", async ({ page }) => {
-  await open(page);
-  const a = (await page.getByTestId("settings-body-account").boundingBox())!;
-  const b = (await page.getByTestId("settings-body-appearance").boundingBox())!;
-  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(a.height - b.height)).toBeLessThanOrEqual(1);
-  expect(b.x).toBeGreaterThan(a.x + a.width);
-});
-
-test("the index is a row of tabs under the header, and a pick of the second card in a row stays marked", async ({ page }) => {
-  await open(page);
-  const index = (await page.getByTestId("settings-index").boundingBox())!;
-  const content = (await page.getByTestId("settings-content").boundingBox())!;
-  expect(index.x).toBeLessThanOrEqual(1);
-  expect(index.y + index.height).toBeLessThanOrEqual(content.y);
-  expect(content.x).toBeLessThanOrEqual(1);
-  await page.getByTestId("settings-section-tokens").click();
-  await expect(page.getByTestId("settings-body-tokens")).toBeInViewport();
-  await page.getByTestId("settings-section-appearance").click();
-  await expect(page.getByTestId("settings-section-appearance")).toHaveAttribute("aria-current", "location");
-  // Past the time a pick holds the mark by itself, a small scroll keeps it on the row's marked card.
-  await page.waitForTimeout(1_100);
-  await page.getByTestId("settings-content").evaluate((el) => el.scrollTo({ top: 4 }));
-  await page.waitForTimeout(200);
-  await expect(page.getByTestId("settings-section-appearance")).toHaveAttribute("aria-current", "location");
-});
-
 test("unsaved edits survive a change of the number of columns", async ({ page }) => {
   await open(page);
   await page.getByTestId("settings-section-projects").click();
@@ -182,30 +116,19 @@ test("unsaved edits survive a change of the number of columns", async ({ page })
   }
 });
 
-test("Tab runs back control, index, then the cards in visual order", async ({ page, browserName }) => {
+test("Tab runs back control, the selected tab, the panel, then its controls", async ({ page, browserName }) => {
   // WebKit's Tab skips links and buttons unless the system setting says otherwise.
   test.skip(browserName === "webkit", "WebKit tabs to form fields only by default");
   await open(page);
-  // The mock's signed-in user is an owner, so the index also lists Users (#1953).
-  await expect(page.getByTestId("settings-section-users")).toBeVisible();
-  const entries = [...SECTIONS, "users"];
   await page.getByTestId("settings-back").focus();
   const order: string[] = [];
-  for (let i = 0; i < entries.length; i += 1) {
+  for (let i = 0; i < 2; i += 1) {
     await page.keyboard.press("Tab");
     order.push((await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))) ?? "");
   }
-  expect(order).toEqual(entries.map((id) => `settings-section-${id}`));
-  // Next: the first control in the first card (Account's Sign out), before any later card's.
+  expect(order).toEqual(["settings-section-account", "settings-panel-account"]);
   await page.keyboard.press("Tab");
-  // Firefox makes a scrollable container a tab stop of its own: step past the page scroller.
-  const onScroller = await page.evaluate(() => {
-    const el = document.activeElement as HTMLElement | null;
-    return !!el && !el.closest('[data-testid^="settings-body-"]') && el.scrollHeight > el.clientHeight;
-  });
-  if (browserName === "firefox" && onScroller) await page.keyboard.press("Tab");
-  const inAccount = await page.evaluate(() => !!document.activeElement?.closest('[data-testid="settings-body-account"]'));
-  expect(inAccount).toBe(true);
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="settings-body-account"]'))).toBe(true);
 });
 
 for (const scheme of ["light", "dark"] as const) {

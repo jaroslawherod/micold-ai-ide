@@ -2,17 +2,16 @@
 // a named MCP or HTTP server, the header its value goes in, and the value. A value goes one way: its
 // field is cleared once saved, and no answer carries it back. A session never holds it: the daemon
 // adds the header on the way out. Which projects get which credential is set below the list.
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { View } from "react-native";
 import type { RegistryProjectEntry, UpstreamEntry } from "@micold/protocol";
-import { AppButton, AppText, AppTextField } from "../../ui";
+import { AppButton, AppText, AppTextField, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SettingsCard } from "../../ui/SettingsCard";
 import { SecretInput } from "../../ui/SecretInput";
 import { useT } from "../../i18n/IntlProvider";
-import type { MessageId } from "../../i18n/catalog";
-import { errorKeyOf } from "../../platform/api/errors";
 import { spacing } from "../../theme/tokens.generated";
+import { useRead } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
 
 const row = { flexDirection: "row", alignItems: "center", gap: spacing.sm } as const;
@@ -20,9 +19,10 @@ const row = { flexDirection: "row", alignItems: "center", gap: spacing.sm } as c
 export function OrchestratorUpstreams({ weight }: { weight?: number }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const [upstreams, setUpstreams] = useState<UpstreamEntry[] | undefined>();
-  const [projects, setProjects] = useState<RegistryProjectEntry[]>([]);
-  const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
+  const upstreamsRead = useRead(useCallback(() => orchestrator.listUpstreamCredentials(), [orchestrator]));
+  const projectsRead = useRead(useCallback(() => orchestrator.listProjectRegistry(), [orchestrator]));
+  const { value: upstreams, set: setUpstreams } = upstreamsRead;
+  const projects = projectsRead.value ?? [];
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [header, setHeader] = useState("Authorization");
@@ -31,20 +31,6 @@ export function OrchestratorUpstreams({ weight }: { weight?: number }) {
   const [replacing, setReplacing] = useState<string | null>(null);
   const [newValue, setNewValue] = useState("");
   const { busy, failure, run } = useRequest();
-  useEffect(() => {
-    let current = true;
-    orchestrator.listUpstreamCredentials().then(
-      (list) => current && setUpstreams(list),
-      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
-    );
-    orchestrator.listProjectRegistry().then(
-      (list) => current && setProjects(list),
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator]);
   const add = () =>
     run(
       () => orchestrator.addUpstreamCredential({ name, url, auth: { header, scheme: scheme.trim() === "" ? null : scheme }, value }),
@@ -76,6 +62,7 @@ export function OrchestratorUpstreams({ weight }: { weight?: number }) {
       <AppText role="caption" tone="muted" testID="settings-orchestrator-upstreams-security">
         {t("settings.orchestratorUpstreams.security")}
       </AppText>
+      <ReadNote read={upstreamsRead} name={t("settings.orchestratorUpstreams.title")} testID="settings-orchestrator-upstreams" />
       {upstreams?.length === 0 ? <AppText>{t("settings.orchestratorUpstreams.empty")}</AppText> : null}
       {(upstreams ?? []).map((entry) => (
         <View key={entry.name} testID={`orchestrator-upstream-${entry.name}`} style={{ gap: spacing.xs }}>
@@ -110,17 +97,13 @@ export function OrchestratorUpstreams({ weight }: { weight?: number }) {
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
         <AppButton label={t("settings.orchestratorUpstreams.add")} emphasis="tonal" disabled={busy || name.trim() === "" || url.trim() === "" || header.trim() === "" || value.trim() === ""} onPress={add} />
       </View>
-      {loadFailure ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert">
-          {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </AppText>
-      ) : null}
       {failure ? (
         <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}
         </AppText>
       ) : null}
-      {(upstreams?.length ?? 0) > 0 && projects.length > 0 ? (
+      {upstreams?.length ? <ReadNote read={projectsRead} name={t("settings.orchestratorUpstreams.projects")} testID="settings-orchestrator-upstream-projects" /> : null}
+      {upstreams?.length && projects.length > 0 ? (
         <View testID="settings-orchestrator-upstream-projects" style={{ gap: spacing.xs }}>
           <AppText role="bodyStrong">{t("settings.orchestratorUpstreams.projects")}</AppText>
           {projects.map((project) => (

@@ -6,7 +6,9 @@ import { ApiError, type DefaultModels, type Snapshot } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { SettingsPage } from "../../../../src/features/platform/settings/SettingsPage";
 import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
+import { createSnapshotStore } from "../../../../src/features/platform/sidebar/store";
 import { localeStore } from "../../../../src/i18n/localeStore";
+import { expectFailed, expectLoading, holdFirst } from "../../../support/reads";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
@@ -110,5 +112,75 @@ describe("the default models in Settings", () => {
     await open(mock);
     expect(screen.queryByTestId("settings-body-coordinators")).toBeNull();
     expect(screen.queryByTestId(COORDINATORS)).toBeNull();
+  });
+});
+
+// #3109 (FR-008): the pair comes with the snapshot.
+describe("before the first snapshot", () => {
+  const NAME = "Default models";
+
+  it("asks for no second snapshot while one is being read", () => {
+    const mock = createMockApi();
+    const read = jest.spyOn(mock.api.orchestrator, "getSnapshot").mockImplementation(() => new Promise<Snapshot>(() => {}));
+    const store = createSnapshotStore(mock.api);
+    const stop = store.getState().start();
+    const before = read.mock.calls.length;
+    store.getState().reload();
+    store.getState().reload();
+    expect(read).toHaveBeenCalledTimes(before);
+    stop();
+  });
+
+  it("shows an indicator in place of the chips, then the reason, then the chips", async () => {
+    const mock = createMockApi();
+    const read = holdFirst(mock, "getSnapshot");
+    await open(mock);
+    expectLoading("settings-default-models", NAME);
+    expect(screen.queryByTestId(COORDINATORS)).toBeNull();
+    await read.fail();
+    expectFailed("settings-default-models", NAME);
+    // The connection coming back asks again.
+    await act(async () => mock.control.dropConnection());
+    await act(async () => mock.control.restoreConnection());
+    expect(screen.queryByTestId("settings-default-models-failed")).toBeNull();
+    expect(screen.getByTestId(COORDINATORS)).toBeOnTheScreen();
+  });
+
+  it("asks for the snapshot again on Retry while the connection stays up, one request at a time", async () => {
+    const mock = createMockApi();
+    const first = holdFirst(mock, "getSnapshot");
+    await open(mock);
+    await first.fail();
+    const second = holdFirst(mock, "getSnapshot");
+    const asked = second.calls();
+    const retry = () => act(async () => fireEvent.press(screen.getByRole("button", { name: `Retry loading ${NAME}` })));
+    await retry();
+    expect(second.calls()).toBe(asked + 1);
+    expectLoading("settings-default-models", NAME);
+    await second.fail();
+    expectFailed("settings-default-models", NAME);
+    await retry();
+    expect(screen.queryByTestId("settings-default-models-failed")).toBeNull();
+    expect(screen.getByTestId(COORDINATORS)).toBeOnTheScreen();
+  });
+
+  it("keeps the reason without its Retry once the app has stopped trying to connect", async () => {
+    const mock = createMockApi();
+    const first = holdFirst(mock, "getSnapshot");
+    await open(mock);
+    await first.fail();
+    const retry = { name: `Retry loading ${NAME}` };
+    expect(screen.getByRole("button", retry)).toBeOnTheScreen();
+    await act(async () => mock.control.goOffline());
+    expectFailed("settings-default-models", NAME);
+    expect(screen.queryByRole("button", retry)).toBeNull();
+  });
+
+  it("shows no indicator once the app has stopped trying to connect", async () => {
+    const mock = createMockApi();
+    holdFirst(mock, "getSnapshot");
+    await open(mock);
+    await act(async () => mock.control.goOffline());
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 });
