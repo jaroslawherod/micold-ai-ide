@@ -57,13 +57,13 @@ decisions:
     phase: clarify
     question: a typed reminder line whose go-on event stays unread
     answer: one more line, as coordinators get since BUG-2995
-    by: agent
+    by: agent-resolved
     evidence: specs/2814-kanban-phase-capacity/spec.md FR-038
   - id: D3
     phase: plan
     question: is the second reminder line (FR-010) within the issue, and is go_on.rs needed for it
     answer: yes to both; a parked worker that was resumed and then rests is the common case, and the smaller design in outbox.rs and messages.rs does not cover it
-    by: agent
+    by: agent-resolved
     evidence: research.md R2 and R8, plan review round 1
 reviews:
   - review: Spec 2903
