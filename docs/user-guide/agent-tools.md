@@ -593,7 +593,10 @@ A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and 
 tasks that could start and the phase each would enter. Only a coordinator refused for capacity
 is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
-`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable` or `waiting_for_room`. When a pull request still has no check
+`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable` or `waiting_for_room`. A worker
+counts as stopped when two looks about 10 seconds apart find its session stopped. When a worker that
+was blocked as `worker_failed` or `worker_stopped` runs again, the block goes and one `item_unblocked`
+event says so. When a pull request still has no check
 after 10 minutes, one `no_checks` event says so.
 
 A task on hold is refused `on_hold` by `start_task`, and by `start_session` for its worker. What a coordinator sends to such

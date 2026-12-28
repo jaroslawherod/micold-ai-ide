@@ -4394,6 +4394,11 @@ impl DaemonState {
                 )
             {
                 summary.lifecycle = WireLifecycle::Starting;
+                // How the previous process ended says nothing of the one being started: a list
+                // would show the session stopped (#3095).
+                if matches!(summary.activity, ActivitySignal::Ended { .. }) {
+                    summary.activity = ActivitySignal::Unknown;
+                }
             }
         }
     }
@@ -8422,6 +8427,15 @@ impl DaemonState {
             ));
         };
 
+        // #2740: the create paths refuse a CLI that is not offered; a stored or restored record
+        // (a hand edit, a later build's file) reaches here without them.
+        if plan.mode == TerminalMode::AiCli && !AiCli::offered().any(|cli| cli == plan.provider) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                plan.provider.not_offered_message(),
+            ));
+        }
+
         // BUG-2626: a session resumed in a child worktree gets its task back.
         self.restore_shared_task(id, launch == LaunchMode::Resume);
 
@@ -11860,6 +11874,25 @@ mod live_session_counts_tests {
             (1, 1),
             "a finished start is not live"
         );
+    }
+
+    /// #3095: a session being started again says nothing of how its last process ended.
+    #[test]
+    fn a_session_being_started_again_is_not_listed_as_ended() {
+        let (state, _store) = daemon();
+        let ended = ActivitySignal::Ended {
+            reason: "clean exit".into(),
+        };
+        state.lock().ended.insert(id(1), ended.clone());
+        let listed = || {
+            let projects = state.catalog_snapshot().projects.into_iter();
+            let mut sessions = projects.flat_map(|p| p.sessions);
+            sessions.find(|s| s.id == id(1)).expect("the session")
+        };
+        assert_eq!(listed().activity, ended);
+        state.begin_start(id(1));
+        assert_eq!(listed().lifecycle, WireLifecycle::Starting);
+        assert_eq!(listed().activity, ActivitySignal::Unknown);
     }
 
     /// #2763 and #2996: a session that only waits for the start-up script counts, unless its worktree is

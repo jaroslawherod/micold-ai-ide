@@ -1356,6 +1356,65 @@ fn a_failed_worker_never_seen_down_stays_failed_after_a_restart_of_the_orchestra
     });
 }
 
+/// A session that is being started again may still be listed with how its last process ended: it
+/// has not stopped (#3095).
+#[test]
+fn a_session_that_is_starting_is_no_exit() {
+    each(|w| {
+        let (task, _) = w.implementing();
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Stopped);
+        w.fake.process(&session, ProcessState::Starting);
+        let snapshot = w.runtime.block_on(w.fake.list());
+        assert!(stopped_sessions(&snapshot).is_empty());
+    });
+}
+
+/// One listing may catch a session between two processes: only one that two looks in a row show
+/// stopped has stopped (#3095).
+#[test]
+fn a_session_has_stopped_only_when_two_looks_in_a_row_show_it() {
+    let listed = || vec!["s".to_owned()];
+    let mut watch = LostWatch::default();
+    assert!(watch.stopped(listed()).is_empty(), "one look");
+    assert!(watch.stopped(Vec::new()).is_empty(), "it runs again");
+    assert!(watch.stopped(listed()).is_empty(), "one look again");
+    assert_eq!(watch.stopped(listed()), listed());
+}
+
+/// The coordinator that was told a worker does not go on hears when it does, once (#3095).
+#[test]
+fn the_coordinator_is_told_that_a_stopped_worker_runs_again() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.blocks(&task), [BlockCause::WorkerStopped].into());
+        let unblocked = || {
+            let all = w.messages.list(C).unwrap();
+            all.into_iter()
+                .filter(|(m, _)| m.message.event_type.as_deref() == Some("item_unblocked"))
+                .map(|(m, _)| serde_json::from_str::<Value>(&m.message.body).unwrap())
+                .collect::<Vec<_>>()
+        };
+        w.fake.state(&session, SessionState::Idle);
+        w.look();
+        assert!(unblocked().is_empty(), "one look");
+        w.look();
+        assert!(w.blocks(&task).is_empty());
+        let told = unblocked();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["cause"], "worker_stopped", "{told:?}");
+        assert_eq!(told[0]["task"]["id"], task.as_str(), "{told:?}");
+        w.look();
+        w.look();
+        assert_eq!(unblocked().len(), 1, "once");
+    });
+}
+
 #[test]
 fn a_returned_worker_that_exits_is_marked_although_it_reported_done_before() {
     each(|w| {
