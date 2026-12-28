@@ -17,6 +17,8 @@ export interface BoardColumnView {
   limit?: number;
   /** The items paused for the task they come after, which hold no slot. */
   paused: number;
+  /** The items whose worker is dead for too long to hold a slot (#2904). */
+  released: number;
   /** The items on hold, which hold no slot either (#2956). */
   onHold: number;
   mark?: "full" | "over";
@@ -38,11 +40,12 @@ export function boardOf(snapshot: Pick<Snapshot, "tasks" | "projectBoards"> | nu
     if (id === "todo") items.sort((a, b) => other(a) - other(b) || a.coordinator.localeCompare(b.coordinator) || a.position - b.position);
     else items.sort((a, b) => (id === "done" ? b.phase_since - a.phase_since : a.phase_since - b.phase_since));
     const onHold = items.filter((t) => t.hold).length;
-    if (id === "todo" || id === "done") return { id, items, count: items.length, paused: 0, onHold };
+    if (id === "todo" || id === "done") return { id, items, count: items.length, paused: 0, released: 0, onHold };
     const count = items.filter((t) => t.holds_slot).length;
+    const released = items.filter((t) => t.slot_released).length;
     const limit = limits?.[id];
     const mark = limit === undefined || count < limit ? undefined : count > limit ? "over" : "full";
-    return { id, items, count, paused: items.length - count - onHold, onHold, ...(limit === undefined ? {} : { limit }), ...(mark ? { mark } : {}) };
+    return { id, items, count, paused: items.length - count - released - onHold, released, onHold, ...(limit === undefined ? {} : { limit }), ...(mark ? { mark } : {}) };
   });
 }
 
@@ -118,6 +121,10 @@ export const mayRetry = (task: TaskRow): boolean =>
   !task.hold &&
   (task.decision?.kind === "approve" || task.decision?.kind === "auto") &&
   (!!task.decision.error || (!task.decision.merging && task.waiting?.cause === "merge_refused"));
+
+/** Whether the card offers to restart its worker (#2904 FR-013): it failed or stopped, and a resume would not start it. */
+export const mayRestart = (task: TaskRow): boolean =>
+  task.unit != null && !isEnded(task) && !task.hold && (task.blocks ?? []).some((b) => b.cause === "worker_failed" || b.cause === "worker_stopped");
 
 /** The items of `coordinator`, or of all, that wait in REVIEW/SHIP longer than the reminder time, oldest first (FR-046). */
 export function overdueItems(snapshot: Pick<Snapshot, "tasks"> | null | undefined, coordinator?: string): TaskRow[] {

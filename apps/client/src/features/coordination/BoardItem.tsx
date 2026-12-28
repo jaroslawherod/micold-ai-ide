@@ -12,6 +12,7 @@ import { AppButton } from "../../ui/AppButton";
 import { AppCard } from "../../ui/AppCard";
 import { TextLink } from "../../ui/TextLink";
 import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
+import { AppLoading } from "../../ui/AppLoading";
 import { AppText } from "../../ui/AppText";
 import { CutText } from "../../ui";
 import { OverflowMenu, type OverflowMenuItem } from "../../ui/OverflowMenu";
@@ -22,7 +23,7 @@ import { BREAKPOINT } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
+import { approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRestart, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
 import { Mark } from "./Mark";
@@ -30,6 +31,7 @@ import { PrChip } from "./PrChip";
 import { StartRefusal } from "./StartRefusal";
 import { TaskAutoFix } from "./TaskAutoFix";
 import { useItemText } from "./useItemText";
+import type { WorkerRestart } from "./useWorkerRestarts";
 import { WorkerPodState } from "./WorkerPod";
 
 export interface BoardItemProps {
@@ -42,9 +44,12 @@ export interface BoardItemProps {
   onDecide(task: TaskRow, ask: DecisionAsk): void;
   /** Asks which tasks to put on hold so that it runs before all others (#2956). */
   onRunFirst(task: TaskRow): void;
+  /** The restart of its worker that is on its way or was refused (#2904). */
+  restart?: WorkerRestart;
+  onRestart(task: TaskRow): void;
 }
 
-export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst }: BoardItemProps) {
+export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst, restart, onRestart }: BoardItemProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -74,12 +79,14 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const deciding = mayDecide(task);
   const rejecting = mayDecide(task, true);
   const retrying = mayRetry(task);
+  const restarting = restart !== undefined && !restart.failure;
   // Every action of the card, in its one menu (3069 FR-205); what it is in stays on the card.
   const items: OverflowMenuItem[] = [];
-  const action = (name: "plan" | "open" | "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, disabled: boolean, onPress: () => void, destructive = false) =>
+  const action = (name: "plan" | "open" | "restart" | "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, disabled: boolean, onPress: () => void, destructive = false) =>
     items.push({ id: `task-${name}-${id}`, label: t(label), disabled: busy || disabled, destructive, onPress });
   if (task.plan) action("plan", "board.plan", false, () => run(() => orchestrator.getTaskPlan(id), setPlan));
   if (child?.session) items.push({ id: `task-open-${id}`, label: t("board.worker"), onPress: () => onOpenChild(child) });
+  if (mayChange && mayRestart(task)) action("restart", "board.restart.short", restarting, () => onRestart(task));
   if (mayChange && own) {
     if (task.phase === "todo") {
       action("up", "board.up", moves.up === undefined, () => move(moves.up));
@@ -159,6 +166,13 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
           text={t("board.blocked", { cause: b.cause === "go_ahead" && leftBy ? t("board.block.goAheadLeft", { name: leftBy }) : b.detail ? `${t(BLOCK_KEY[b.cause])} (${b.detail})` : t(BLOCK_KEY[b.cause]) })}
         />
       ))}
+      {task.slot_released ? <Mark testID={`task-released-${id}`} icon="map-marker-off-outline" text={t("board.released.mark")} /> : null}
+      {restarting ? <AppLoading testID={`task-restarting-${id}`} label={t("board.restart.busy")} /> : null}
+      {restart?.failure ? (
+        <AppText accessibilityRole="alert" role="caption" tone="danger" testID={`task-restart-failure-${id}`}>
+          {t(restart.failure)}
+        </AppText>
+      ) : null}
       {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
       <WorkerPodState pod={task.pod} ended={task.start_cause} testID={`task-pod-${id}`} />
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
