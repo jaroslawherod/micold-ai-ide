@@ -1207,6 +1207,7 @@
   "refusal.hold.waitsForRoom": "Zadanie jest wznowione i czeka na miejsce. Wykonawca ruszy dalej sam.",
   "refusal.hold.dependency": "Zadanie następuje po jednym z wybranych do odłożenia. Wybierz bez niego.",
   "refusal.decision.notInReview": "Element nie jest już w fazie REVIEW/SHIP.",
+  "refusal.decision.waitsForGoAhead": "Zadanie czeka na Twoją zgodę w sprawie nieudanych testów lub konfliktu. Najpierw odpowiedz na to pytanie.",
   "refusal.decision.headsChanged": "Pull requesty zmieniły się od czasu ich wyświetlenia. Obejrzyj je ponownie.",
   "refusal.decision.alreadyDecided": "Ktoś już wcześniej zdecydował o tym elemencie.",
   "refusal.decision.noteRequired": "Napisz notatkę z uzasadnieniem.",

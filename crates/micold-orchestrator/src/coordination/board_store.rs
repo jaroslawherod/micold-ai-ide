@@ -24,6 +24,7 @@ use sqlx::{AnyConnection, Row};
 
 use super::beside_store::{Beside, LastStart, Wrote};
 use super::decisions_store::StoredDecision;
+use super::go_ahead_store::GivenAnswer;
 use super::messages::BOUNCE_QUESTION;
 use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
 use super::worker_pods_store::{rows_in, PodWrite};
@@ -149,6 +150,8 @@ pub struct Loaded {
     /// What a person's orders tell and leave in the audit log, stored with them (#2956).
     pub(super) told: Vec<NewMessage>,
     pub(super) audited: Vec<NewAuditEntry>,
+    /// The user's answer about the trouble of an item, stored with what it changes (#3072).
+    pub(super) answered: Option<GivenAnswer>,
     /// The worker pods that are starting, by task, and what a hold makes of them (#2956 FR-031).
     pub(super) starting: BTreeMap<String, WorkerRecord>,
     pub(super) pods: Vec<PodWrite>,
@@ -487,6 +490,10 @@ impl Loaded {
                 t.bounces = item.bounces;
                 if !t.on_hold() {
                     t.hold = None;
+                }
+                // One that ended or left by a person's order did not pass `moved`.
+                if !t.place_in(Phase::Ci) && !t.place_in(Phase::ReviewShip) {
+                    t.trouble.hold = None;
                 }
                 if !t.is_open() || item.first.is_none() {
                     t.first = None;
@@ -1352,6 +1359,9 @@ impl SqlQueueStore {
                         done.let_go.push(t.task.id.clone());
                     }
                 }
+                let given = loaded.answered.as_ref();
+                self.settle_go_ahead(&mut tx, (t, old), reads.units, given, reads.now)
+                    .await?;
                 if t.trouble.told.is_some() && t.trouble.told != old.trouble.told {
                     done.conflicts.push(t.task.id.clone());
                 }

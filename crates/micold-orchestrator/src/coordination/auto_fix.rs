@@ -1,7 +1,8 @@
 //! Whether workers fix failed checks and conflicts without being asked (#3072): the value of a
 //! coordinator and the override of a task. Only a user sets them; agents read them with a task.
 
-use micold_core::coordination::board::{AutoFix, HoldState};
+use micold_core::access::audit::MAX_DETAIL_BYTES;
+use micold_core::coordination::board::{AutoFix, GoAhead, HoldState};
 use micold_core::coordination::coordinator::CoordinatorError;
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::CoordinatorStore as _;
@@ -12,8 +13,9 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
 use super::board_store::Loaded;
+use super::go_ahead_store::GivenAnswer;
 use super::holds::stored;
-use super::messages::Pointer;
+use super::messages::{clipped, Pointer};
 use super::operations::Asker;
 use super::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
@@ -23,6 +25,9 @@ use crate::trackers::tokens::TokenFailure;
 pub const COORDINATOR_AUTO_FIX_SET: &str = "coordinator.auto_fix_set";
 /// The audit action of a changed override of a task.
 pub const TASK_AUTO_FIX_SET: &str = "task.auto_fix_set";
+
+/// The audit action of an answer about the trouble of a task.
+pub const TASK_GO_AHEAD: &str = "task.go_ahead";
 
 fn change_detail(before: AutoFix, after: AutoFix) -> String {
     format!("before={} after={}", before.as_str(), after.as_str())
@@ -64,6 +69,42 @@ impl Loaded {
     }
 }
 
+impl Loaded {
+    /// `user`, by id and name, answers the question `request`. Whether it was open; nothing changed when
+    /// not.
+    pub(super) fn answer_go_ahead(
+        &mut self,
+        request: &str,
+        answer: GoAhead,
+        (id, name): (&str, &str),
+        now: i64,
+    ) -> bool {
+        let found = self.tasks.iter_mut().find_map(|t| {
+            let n = t.trouble.asked().filter(|_| t.is_open())?;
+            (go_ahead_request(&t.task.id, n) == request).then_some((t, n))
+        });
+        let Some((t, n)) = found else {
+            return false;
+        };
+        let task = t.task.id.clone();
+        let about = t.trouble.hold.iter().flat_map(|hold| &hold.trouble.0);
+        let prs: Vec<String> = about.map(|(pr, t)| format!("{pr}@{}", t.head)).collect();
+        let detail = format!("answer={} prs={}", answer.as_str(), prs.join(","));
+        let detail = clipped(&detail, MAX_DETAIL_BYTES);
+        let read = self.facts.get(&task).map_or(&[][..], |facts| &facts.prs);
+        if !t.trouble.answer(n, answer, name, now, read) {
+            return false;
+        }
+        self.answered = Some(GivenAnswer {
+            request: request.to_owned(),
+            by: name.to_owned(),
+            answer,
+        });
+        self.audit(id, TASK_GO_AHEAD, &task, detail, now);
+        true
+    }
+}
+
 /// The request id of the question numbered `n` about the trouble of `task`.
 pub fn go_ahead_request(task: &str, n: u32) -> String {
     format!("go_ahead:{task}:{n}")
@@ -82,7 +123,7 @@ pub(super) fn go_ahead_row(t: &StoredTask) -> Option<TaskGoAhead> {
 }
 
 /// The request id of the open question about the trouble of `t`, and what it is about.
-fn go_ahead_question(t: &StoredTask) -> Option<(String, GoAheadQuestion)> {
+pub(super) fn go_ahead_question(t: &StoredTask) -> Option<(String, GoAheadQuestion)> {
     let n = t.trouble.asked().filter(|_| t.is_open())?;
     let trouble = &t.trouble.hold.as_ref()?.trouble;
     let pr = |(pr, t): (&String, &micold_core::coordination::board::PrTrouble)| GoAheadPr {

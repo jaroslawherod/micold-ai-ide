@@ -1207,6 +1207,7 @@
   "refusal.hold.waitsForRoom": "The task was resumed and waits for room. Its worker goes on by itself.",
   "refusal.hold.dependency": "The task comes after one that you chose to put on hold. Choose without that one.",
   "refusal.decision.notInReview": "The item is not in REVIEW/SHIP any more.",
+  "refusal.decision.waitsForGoAhead": "The task waits for your go-ahead about its failed checks or its conflict. Answer that question first.",
   "refusal.decision.headsChanged": "The pull requests changed since they were shown. Look at them again.",
   "refusal.decision.alreadyDecided": "Somebody decided about this item first.",
   "refusal.decision.noteRequired": "Write a note that says why.",

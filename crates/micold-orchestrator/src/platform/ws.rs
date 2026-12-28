@@ -1968,12 +1968,12 @@ impl Connection {
                 text,
                 option,
             } => {
-                let user = self.role().as_str().to_owned();
+                let user = self.named_user();
                 let now = unix_now();
                 self.messages(id, move |c| {
                     c.told(|s| {
                         s.answer_as_user(
-                            &user,
+                            (&user.0, &user.1),
                             &request_id,
                             text.as_deref(),
                             option.as_deref(),
