@@ -271,8 +271,8 @@ pub struct WorkspaceAccess {
     pub git_identity: Option<GitIdentity>,
     /// One token per repository.
     pub grants: Vec<RepositoryGrant>,
-    /// See [`WorkOrder::auto_fix`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// See [`WorkOrder::auto_fix`]. Always written: the binary wire is positional.
+    #[serde(default)]
     pub auto_fix: Option<bool>,
 }
 
