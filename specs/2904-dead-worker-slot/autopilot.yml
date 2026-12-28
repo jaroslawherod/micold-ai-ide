@@ -132,6 +132,12 @@ reviews:
     snapshot: "5cd6862ac0f704c313808df3cc36b41ec01f50f3:f847efc149b42a6015f37d7da3c590aee04cd85d"
     head: f847efc149b42a6015f37d7da3c590aee04cd85d
     verdict: CLEAN
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "62e8d2638f4e3dcfa8d67366c8bf04c2c44e6909:ec11dd09ecac823cbeb2c33312a0b59e06603ce7"
+    head: 01139a6e7aafa466c43099e22613b03db5d936ce
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all fixed"
 declined: []
 handover: None.
 escalation: None.
