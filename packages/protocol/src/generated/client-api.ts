@@ -3235,6 +3235,43 @@ export type Phase = "todo" | "plan" | "implement" | "ci" | "review_ship";
 export type TaskPhase =
   "todo" | "plan" | "implement" | "ci" | "review_ship" | "done" | "failed" | "cancelled" | "rejected";
 /**
+ * The last start of a task was refused for its project's flow, or its worker gave it back.
+ */
+export type FlowRefusal =
+  | {
+      /**
+       * The commit of the default branch they were read from.
+       */
+      commit: string;
+      kind: "mistakes";
+      /**
+       * All of them, never empty.
+       */
+      mistakes: FlowMistake[];
+    }
+  | {
+      /**
+       * What could not be read, and the answer to it.
+       */
+      detail: string;
+      kind: "unreadable";
+      /**
+       * What stood in the way.
+       */
+      reason: FlowUnread;
+    }
+  | {
+      kind: "not_ready";
+      /**
+       * What is missing.
+       */
+      missing: string[];
+    };
+/**
+ * Why a project's flow could not be read or checked.
+ */
+export type FlowUnread = "not_on_github" | "no_answer" | "refused" | "not_found" | "labels_unread" | "check_failed";
+/**
  * One thing a refused start misses. It names no daemon and no value.
  */
 export type MissingItem =
@@ -5708,6 +5745,10 @@ export interface TaskRow {
    */
   first?: TaskFirst | null;
   /**
+   * Why the flow of its project kept it from starting (#3060); it goes once the task starts.
+   */
+  flow_refusal?: FlowRefusal | null;
+  /**
    * It is on hold until a user resumes it (#2956).
    */
   hold?: TaskHold | null;
@@ -5921,6 +5962,27 @@ export interface Taker {
    * Its title.
    */
   title: string;
+}
+/**
+ * One mistake in a project's flow files.
+ */
+export interface FlowMistake {
+  /**
+   * The file, from the root of the harness repository.
+   */
+  file: string;
+  /**
+   * The line, when the mistake is in one.
+   */
+  line?: number | null;
+  /**
+   * What is wrong, in the words of `micold-flow check`.
+   */
+  reason: string;
+  /**
+   * The action or the step it belongs to.
+   */
+  where?: string | null;
 }
 /**
  * The hold of a [`TaskRow`] (#2956 FR-006).

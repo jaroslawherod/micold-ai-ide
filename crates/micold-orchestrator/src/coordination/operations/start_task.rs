@@ -117,17 +117,20 @@ pub(crate) async fn run(
             let row = row.map_err(CoordinatorCallError::from)?;
             // What a worker on a machine has is known there alone: the daemon's own allowlist counts.
             let mut variables = None;
+            let mut github = github;
             if let Some((template, of_template)) = &template {
                 unread.clone().map_or(Ok(()), Err)?;
                 judge(&judging, &store, &named, row, coordinator, *template, until)?;
                 variables = Some(variables_of(row, of_template, settings.as_ref()));
             } else {
-                let base = store.github_api();
+                let (base, asked) = (store.github_api(), Instant::now());
                 checked = project_access::repositories(&base, store.tokens(), &named, row)?;
                 let candidates = candidates_for(&judging, &named, project);
                 let placed = placed_of(row);
                 let access = project_access::project(row, checked.clone(), &candidates, &placed);
                 project_access::admit(&access)?;
+                // That look has a bound of its own.
+                github += asked.elapsed();
             }
             let of = (&named[..], row);
             Ok(fixed_flow(

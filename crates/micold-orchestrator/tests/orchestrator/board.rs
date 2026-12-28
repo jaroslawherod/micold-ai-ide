@@ -79,7 +79,7 @@ pub(super) struct World {
     pub(super) now: i64,
 }
 
-fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
+pub(super) fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
     World {
         db: handle.clone(),
         queue: SqlQueueStore::new(handle.clone(), TenantId::default()),

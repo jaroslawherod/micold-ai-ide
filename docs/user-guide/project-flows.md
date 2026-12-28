@@ -4,8 +4,9 @@ A worker takes its task from the issue to the pull request in fixed **actions**:
 check, review, open the pull request, and so on. What happens in an action is a **step**. Micold brings default steps, the
 *light preset*. A project keeps them, or puts its own steps in its repository.
 
-This page describes the project's files and the commands that check them. Workers do not follow these files yet: the release
-that starts them with a project's flow says so here.
+This page describes the project's files and the commands that check them. Every start of a task reads and checks these files, see
+[When a task starts](#when-a-task-starts). Workers do not follow them yet: the release that starts them with a project's flow says
+so here.
 
 ## The actions
 
@@ -115,6 +116,27 @@ The `[harness]` table is optional:
 
 A project's additions to the worker's instructions in `.micold/prompts/worker.md` belong to these files as well. When its first
 line is `<!-- micold: replace -->`, it takes the place of every action but `hand-off`, and there can be no `flow.toml` beside it.
+
+## When a task starts
+
+`start_task`, auto-start and **Run first** read the files of this page from GitHub, from the newest commit of the default branch of the
+project's **harness repository**, with the project's token. What stands in the other repositories of the project, on other branches or
+only on somebody's machine does not count. A repository without these files gives the preset.
+
+The task keeps the flow it got: a later commit, or the choice of another harness repository, is for the tasks that start after it.
+
+A start is refused, and the task stays in **To do**, when
+
+- **the files have a mistake** (`flow_mistakes`): the coordinator reads all of them, in the words of [`check`](#check), with the
+  commit they were found in. Correct them on the default branch and start the task again;
+- **something could not be read** (`flow_unreadable`): GitHub did not answer within 10 seconds, refused the token, has no such branch,
+  or did not tell the labels of the task's issue. A later start tries again;
+- **the harness repository is not on github.com** (`flow_unreadable`), or another repository of the project that has no default branch in
+  the project's settings is not: Micold reads these files from GitHub only.
+
+After such a refusal Micold does not start the task by itself again, with auto-start or **Run first**. The coordinator is told the
+reason once, and starts the task again or moves it in its queue. Nothing of the project runs during the check: no command, no hook and
+no module of it.
 
 ## How a flow runs
 
@@ -258,7 +280,7 @@ In any other CI, load the file and run `python3 micold-flow.pyz check`.
 | `the project has not set up the MCP server …` | Add the server to `.mcp.json` of the harness repository |
 | `the MCP server … must be an object with command or url` | Correct its entry in `.mcp.json` |
 | `mcp does not name the server of the tool …` | Add the server to `mcp` of the step, or take the tool out |
-| `a worker has no variable …` | Set the variable for the project's workers |
+| `a worker has no variable …` | Set the variable for the project's workers. Only a start says this, and only where each worker has a pod of its own |
 | `replaces the worker's instructions, …` | Remove the first line of `worker.md`, or `flow.toml` |
 | `unknown placeholder`, `a placeholder is not closed` | `worker.md` knows `{{project}}` and `{{task}}` |
 | `minutes must be …` | A whole number from 1 to 120, on a step of `hand-off` to 30 |

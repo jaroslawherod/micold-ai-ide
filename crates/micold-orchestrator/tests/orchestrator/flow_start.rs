@@ -745,3 +745,48 @@ fn the_flow_is_stored_with_the_claim_or_not_at_all() {
         assert_eq!(w.queue.get(&task).unwrap().unwrap().flow_refusal, None);
     });
 }
+
+/// Research R5, *Both ways through `admit`*: the rules refuse the start as the board stands, and let it
+/// through a moment later. The task is judged then as any other: it gets its flow with its place, and
+/// with mistakes in the files it stays in TODO.
+#[test]
+fn a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = micold_orchestrator::platform::store::StoreHandle::open_sqlite(dir.path()).unwrap();
+    let w = crate::board::on(&db, Arc::default());
+    let selection = ["a".to_owned()];
+    let first = w.add("a", "one", None);
+    let task = w.add("a", "two", Some(&first));
+    // The first write of a start comes between the looks: the dependency goes with it.
+    let moves = "CREATE TRIGGER moves AFTER UPDATE OF auto_start_held ON queue_tasks BEGIN \
+         UPDATE queue_tasks SET after_task = NULL; END";
+    let run = |sql: &'static str| {
+        let ran = db.block_on(async { sqlx::raw_sql(sql).execute(db.pool()).await });
+        ran.unwrap().unwrap();
+    };
+    let mistakes = FlowRefusal::Mistakes {
+        commit: "c1".to_owned(),
+        mistakes: Vec::new(),
+    };
+    let mut judged = 0;
+    let mut start = |answer: Result<FixedFlow, FlowRefusal>| {
+        admit(&w.env(), "c1", &selection, &task, false, &mut |_| {
+            judged += 1;
+            answer.clone().map_err(Into::into)
+        })
+    };
+    let waits = start(Ok(flow("c1"))).unwrap_err();
+    assert_eq!(waits.code, "task_waiting", "the rules answer, not the judge");
+    run(moves);
+    let refused = start(Err(mistakes)).unwrap_err();
+    assert_eq!((&*refused.code, w.phase(&task)), ("flow_mistakes", "todo".to_owned()));
+    assert_eq!(flows(&w).get(&task).unwrap(), None);
+    run("DROP TRIGGER moves");
+    let again = "UPDATE queue_tasks SET after_task = (SELECT id FROM queue_tasks WHERE title = 'one') \
+         WHERE title = 'two'";
+    run(again);
+    run(moves);
+    start(Ok(flow("c2"))).unwrap();
+    assert_eq!(judged, 2, "each once");
+    assert_eq!(flows(&w).get(&task).unwrap().unwrap().commit, "c2");
+}
