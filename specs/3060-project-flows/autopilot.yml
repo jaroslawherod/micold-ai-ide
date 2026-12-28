@@ -741,6 +741,18 @@ reviews:
     snapshot: "f9f1fcab773d0bccb4f61e12f515146f7f0b3373:fcba5fcc5c9052961515d4376c7412afdee054b8"
     head: fcba5fcc5c9052961515d4376c7412afdee054b8
     verdict: "CLEAN: 3 MINOR left"
+  - review: Review A M2a
+    round: 1
+    scope: M2a
+    snapshot: "9742982bcbc0552f29e3365758ce9b8ab422d7f7:f99119c790b4f31afa3c4d043641d674393a8f27"
+    head: f99119c790b4f31afa3c4d043641d674393a8f27
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M2a
+    round: 1
+    scope: M2a
+    snapshot: "9742982bcbc0552f29e3365758ce9b8ab422d7f7:f99119c790b4f31afa3c4d043641d674393a8f27"
+    head: f99119c790b4f31afa3c4d043641d674393a8f27
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: "M2a is on the branch, no PR; its reviews A and B are due. For M2b: TaskRow.flow_refusal exists and queue.rs fills it already, so most of T049 is done. For M3a and M3b: T061 names the full path of bin/micold-flow and D35. SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
