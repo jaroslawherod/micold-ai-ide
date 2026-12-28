@@ -3,10 +3,9 @@
 // flow, or the issue, and where (#3060 FR-013, FR-022, FR-023). What a line quotes from the server stays as it is.
 import React, { type ReactNode } from "react";
 import { View } from "react-native";
-import { useTheme } from "react-native-paper";
 import type { AccessRefusal, FlowRefusal, FlowUnread, MissingItem } from "@micold/protocol";
 import { AppSpan, AppText } from "../../ui";
-import { AppIcon } from "../../ui/AppIcon";
+import { Mark } from "./Mark";
 import { DocsLink } from "../../ui/DocsLink";
 import { TextLink } from "../../ui/TextLink";
 import { useT } from "../../i18n/IntlProvider";
@@ -17,17 +16,9 @@ import { FLOW_UNREAD_KEY, TOKEN_REASON_KEY } from "./board";
 
 /** What failed, over the lines that say why. */
 function Refusal({ title, testID, children }: { title: string; testID: string; children: ReactNode }) {
-  const theme = useTheme();
   return (
     <View testID={testID} style={{ gap: spacing.xs }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-        <AppIcon name="alert-circle-outline" size={16} color={theme.colors.error} />
-        <View style={{ flexShrink: 1 }}>
-          <AppText role="caption" tone="danger">
-            {title}
-          </AppText>
-        </View>
-      </View>
+      <Mark icon="alert-circle-outline" tone="danger" text={title} />
       {children}
     </View>
   );

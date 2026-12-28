@@ -84,7 +84,7 @@ for (const [name, size] of SIZES) {
 // `playwright.real.config.ts`: it starts the task before, and again once the card had the mistakes.
 test("against a real orchestrator: a refused start is on its card until the next one succeeds", async ({ page }) => {
   test.skip(!REAL, "flow_refusal_e2e.rs runs this one");
-  await dialRealOrchestrator(page);
+  await dialRealOrchestrator(page, REAL!);
   await page.setViewportSize(SIZES[0][1]);
   await page.goto("/");
   await openDeskPart(page, "kanban");

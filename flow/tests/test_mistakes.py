@@ -175,6 +175,11 @@ class Limits(unittest.TestCase):
         self.assertEqual(reasons(self, {WORKER: text}), [])
         self.assertEqual(len(reasons(self, {WORKER: text}, project="p" * 100)), 1)
 
+    def test_the_rule_on_failed_checks_counts_as_long_as_it_can_be(self):
+        text = "x" * 90000 + "{{fix_rule}}"
+        self.assertEqual(reasons(self, {WORKER: text}), [])
+        self.assertEqual(len(reasons(self, {WORKER: text + "{{ fix_rule }}" * 20})), 1)
+
     def test_the_agents(self):
         def files(mine, other=""):
             flow = REPLACED + 'after = [{ step = "other" }]\n'

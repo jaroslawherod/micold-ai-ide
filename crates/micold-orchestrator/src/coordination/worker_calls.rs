@@ -746,7 +746,8 @@ pub(super) fn pod_view(row: &WorkerRecord) -> WorkerPodView {
     let unreachable = row.state == WorkerState::Unreachable;
     // Of a unit that is over too: its row says that the work is gone (FR-024).
     let lost = row.cause.as_deref() == Some(WorkerCause::Lost.key());
-    let says = starting || unreachable || lost;
+    let not_resumed = row.cause.as_deref() == Some(WorkerCause::NotResumed.key());
+    let says = starting || unreachable || lost || not_resumed;
     let unsaved = row.unsaved.as_deref().filter(|_| kept);
     WorkerPodView {
         state,

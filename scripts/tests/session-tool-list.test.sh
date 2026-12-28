@@ -39,12 +39,14 @@ session_rows() {
   return "$rc"
 }
 
-# mentions <name> <dir>: the scripts of <dir> with a whole-word match on a non-comment line.
+# mentions <name> <dir>: the first script of <dir> with a whole-word match on a non-comment line.
+# Not `grep -v | grep`: the second grep stops at its first match, and under pipefail the first one's
+# broken pipe would turn the match into a miss (#3106).
 mentions() {
   local name="$1" dir="$2" f
   for f in "$dir"/*.sh; do
     [ -f "$f" ] || continue
-    grep -v '^[[:space:]]*#' "$f" | grep -w -- "$name" >/dev/null && echo "$f"
+    if grep -qw -- "$name" <(grep -v '^[[:space:]]*#' "$f" 2>/dev/null); then echo "$f"; return 0; fi
   done
 }
 
@@ -68,14 +70,14 @@ drift() {
   for name in $(printf '%s\n' "${FIXED[@]}" $(preflight_tools "$dir") | sort -u); do
     grep -qx -- "$name" <<<"$rows" && continue
     allowed "$name" && continue
-    hit="$(mentions "$name" "$dir" | head -n 1)"
+    hit="$(mentions "$name" "$dir")"
     if [ -n "$hit" ] || printf '%s\n' "$(preflight_tools "$dir")" | grep -qx -- "$name"; then
       echo "tool $name is used by ${hit:-$dir/preflight.sh} but is no session row of $list"
       rc=1
     fi
   done
   for name in $rows; do
-    [ -n "$(mentions "$name" "$dir" | head -n 1)" ] || { echo "session row $name of $list is used by no script in $dir"; rc=1; }
+    [ -n "$(mentions "$name" "$dir")" ] || { echo "session row $name of $list is used by no script in $dir"; rc=1; }
   done
   if [ -f "$dir/preflight.sh" ]; then
     for name in $rows; do
@@ -157,6 +159,12 @@ expect "a preflight tool that is no session row fails" "tool yq is used by" "$wo
 
 good; printf 'required=(git gh)\nrequired+=(rust-analyzer)\n  git) reason="x" ;;\n  gh) reason="x" ;;\n  jq) reason="x" ;;\n' >"$work/s/preflight.sh"
 expect "rust-analyzer is on the allow-list" ok "$work/l" "$work/s"
+
+# A match early in a script far larger than a pipe buffer: the writer must not fail the match (#3106).
+mkdir "$work/big"
+printf 'git daemon session\n' >"$work/l"
+{ echo 'git status'; yes 'true # filler' | head -n 20000; } >"$work/big/a.sh" 2>/dev/null
+expect "a match early in a large script still counts" ok "$work/l" "$work/big"
 
 echo "$cases cases, $failures failed"
 [ "$failures" -eq 0 ]

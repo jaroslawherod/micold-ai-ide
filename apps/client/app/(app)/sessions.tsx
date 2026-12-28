@@ -177,20 +177,20 @@ function Home() {
   useEffect(() => {
     if (wide && history.drawer) history.closeDrawer();
   }, [wide, history.drawer, history.closeDrawer]);
-  const { online, newSession, shell, dialogs } = useSessionActions({ open, onOpen: setOpen, onCreated: openSession, preferredLocation: selectedLocation });
+  const { noDaemon, newSession, shell, dialogs } = useSessionActions({ open, onOpen: setOpen, onCreated: openSession, preferredLocation: selectedLocation });
   const fab = (variant: "floating") => (
     <NewSessionFab
       variant={variant}
       label={t("session.new.action")}
       onPress={newSession}
-      {...(online ? {} : { disabledReason: t("session.new.noDaemon") })}
+      {...(noDaemon === undefined ? {} : { disabledReason: noDaemon })}
     />
   );
   const drawer = useShellDrawer({
     onList,
     open,
     view: level,
-    online,
+    noDaemon,
     onNewSession: newSession,
     onOverview: showOverview,
     onOpenSession: openSession,

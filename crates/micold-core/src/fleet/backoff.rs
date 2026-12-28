@@ -15,11 +15,13 @@ pub const MAX_DELAY: Duration = Duration::from_secs(15);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Backoff {
     next: Duration,
+    first: Duration,
+    at_most: Duration,
 }
 
 impl Default for Backoff {
     fn default() -> Self {
-        Self { next: FIRST_DELAY }
+        Self::within(FIRST_DELAY, MAX_DELAY)
     }
 }
 
@@ -29,16 +31,25 @@ impl Backoff {
         Self::default()
     }
 
+    /// A backoff that starts at `first` and grows to `at_most`.
+    pub fn within(first: Duration, at_most: Duration) -> Self {
+        Self {
+            next: first,
+            first,
+            at_most,
+        }
+    }
+
     /// The delay to wait before the next attempt; each call grows the following one up to the cap.
     pub fn next_delay(&mut self) -> Duration {
         let delay = self.next;
-        self.next = (self.next * 2).min(MAX_DELAY);
+        self.next = (self.next * 2).min(self.at_most);
         delay
     }
 
     /// Back to the first delay: a connection succeeded, or the user asked to reconnect now.
     pub fn reset(&mut self) {
-        self.next = FIRST_DELAY;
+        self.next = self.first;
     }
 }
 
@@ -54,6 +65,15 @@ mod tests {
     #[test]
     fn delays_double_from_one_second_and_stop_at_fifteen() {
         assert_eq!(secs(&mut Backoff::new(), 8), [1, 2, 4, 8, 15, 15, 15, 15]);
+    }
+
+    /// #3074: a slower sequence, for what takes minutes to put right.
+    #[test]
+    fn a_first_delay_and_a_cap_of_its_own() {
+        let mut b = Backoff::within(Duration::from_secs(15), Duration::from_secs(900));
+        assert_eq!(secs(&mut b, 8), [15, 30, 60, 120, 240, 480, 900, 900]);
+        b.reset();
+        assert_eq!(secs(&mut b, 2), [15, 30]);
     }
 
     /// T039: a success, or an explicit reconnect, starts the sequence again.

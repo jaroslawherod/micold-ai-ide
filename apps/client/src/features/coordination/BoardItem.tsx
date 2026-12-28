@@ -5,11 +5,12 @@
 // moved between columns by hand.
 import React, { useState } from "react";
 import { Linking, useWindowDimensions, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
 import type { ChildRow, TaskPlan, TaskRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useCallerRole, useMayChange } from "../../platform/api/useMayChange";
 import { AppButton } from "../../ui/AppButton";
+import { AppCard } from "../../ui/AppCard";
+import { TextLink } from "../../ui/TextLink";
 import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
 import { AppText } from "../../ui/AppText";
 import { CutText } from "../../ui";
@@ -18,7 +19,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { BREAKPOINT } from "../../theme/layout";
-import { shape, spacing } from "../../theme/tokens.generated";
+import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
@@ -27,6 +28,7 @@ import type { DecisionAsk } from "./DecisionDialog";
 import { Mark } from "./Mark";
 import { PrChip } from "./PrChip";
 import { FlowRefused, StartRefusal } from "./StartRefusal";
+import { TaskAutoFix } from "./TaskAutoFix";
 import { useItemText } from "./useItemText";
 import { WorkerPodState } from "./WorkerPod";
 
@@ -44,7 +46,6 @@ export interface BoardItemProps {
 
 export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst }: BoardItemProps) {
   const t = useT();
-  const theme = useTheme();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const isOwner = useCallerRole() === "owner";
@@ -64,6 +65,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const maxBounces = snapshot?.projectBoards?.find((b) => b.project === task.project)?.rules.max_ci_bounces;
   const bounceCount = maxBounces === undefined ? t("board.count", { count: bounces }) : t("board.countOfLimit", { count: bounces, limit: maxBounces });
   const blockedByDependency = (task.blocks ?? []).some((b) => b.cause === "dependency");
+  const leftBy = task.go_ahead?.left_by;
   const issue = task.issue ?? undefined;
   const issueText = issue ? t("board.issue", { repository: issue.repository, number: issue.number }) : "";
   const moves = movesOf(snapshot, task);
@@ -101,36 +103,36 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
     if (task.first) action("unfirst", "board.first.clear.short", false, () => run(() => orchestrator.clearTaskFirst(id), () => {}));
   }
   return (
-    <View testID={`task-${id}`} role="group" accessibilityLabel={task.title} style={{ gap: spacing.xs, padding: spacing.sm, borderRadius: shape.small, backgroundColor: theme.colors.surfaceVariant }}>
+    <AppCard testID={`task-${id}`} label={task.title} padding="sm" gap="xs">
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
-        <Text variant="bodyLarge" testID={`task-title-${id}`} style={{ flex: 1, minWidth: 0 }}>
-          {task.title}
-        </Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText role="bodyStrong" testID={`task-title-${id}`}>
+            {task.title}
+          </AppText>
+        </View>
         {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={items} compact={!phone} plain testID={`task-menu-${id}`} /> : null}
       </View>
       {isEnded(task) ? (
-        <Text variant="labelMedium" testID={`task-ending-${id}`}>
+        <AppText role="labelMedium" testID={`task-ending-${id}`}>
           {t(PHASE_KEY[task.phase])}
-        </Text>
+        </AppText>
       ) : null}
       {own ? null : (
-        <Text variant="bodySmall" testID={`task-coordinator-${id}`}>
+        <AppText role="caption" tone="muted" testID={`task-coordinator-${id}`}>
           {t("board.otherCoordinator", { name: owner ?? t("board.unknownCoordinator") })}
-        </Text>
+        </AppText>
       )}
       {issue ? (
         issue.url ? (
-          <Text variant="bodySmall" accessibilityRole="link" testID={`task-issue-${id}`} style={{ color: theme.colors.primary, textDecorationLine: "underline" }} onPress={() => void Linking.openURL(issue.url!)}>
-            {issueText}
-          </Text>
+          <TextLink label={issueText} href={issue.url} testID={`task-issue-${id}`} onPress={() => void Linking.openURL(issue.url!)} />
         ) : (
-          <Text variant="bodySmall" testID={`task-issue-${id}`}>
+          <AppText role="caption" tone="muted" testID={`task-issue-${id}`}>
             {issueText}
-          </Text>
+          </AppText>
         )
       ) : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs }}>
-        <Text variant="bodySmall">{t(isEnded(task) ? "board.ended" : "board.since")}</Text>
+        <AppText role="caption" tone="muted">{t(isEnded(task) ? "board.ended" : "board.since")}</AppText>
         <RelativeTime at={task.phase_since * 1000} testID={`task-since-${id}`} />
       </View>
       {hold ? (
@@ -144,17 +146,17 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {first ? <Mark testID={`task-first-mark-${id}`} icon="flag-outline" text={first} /> : null}
       {lacks ? <Mark testID={`task-first-lacks-${id}`} icon="timer-sand" text={lacks} /> : null}
       {holders.map((h) => (
-        <Text key={h.task} variant="bodySmall" testID={`task-first-holder-${id}-${h.task}`}>
+        <AppText key={h.task} role="caption" tone="muted" testID={`task-first-holder-${id}-${h.task}`}>
           {h.text}
-        </Text>
+        </AppText>
       ))}
       {(task.blocks ?? []).map((b) => (
         <Mark
           key={b.cause}
           testID={`task-block-${id}-${b.cause}`}
           icon="alert-octagon-outline"
-          colour={theme.colors.error}
-          text={t("board.blocked", { cause: b.detail ? `${t(BLOCK_KEY[b.cause])} (${b.detail})` : t(BLOCK_KEY[b.cause]) })}
+          tone="danger"
+          text={t("board.blocked", { cause: b.cause === "go_ahead" && leftBy ? t("board.block.goAheadLeft", { name: leftBy }) : b.detail ? `${t(BLOCK_KEY[b.cause])} (${b.detail})` : t(BLOCK_KEY[b.cause]) })}
         />
       ))}
       {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
@@ -162,7 +164,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       <WorkerPodState pod={task.pod} ended={task.start_cause} testID={`task-pod-${id}`} />
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
       {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}
-      {task.merged_without_approval ? <Mark testID={`task-unapproved-${id}`} icon="shield-alert-outline" colour={theme.colors.error} text={t("board.mergedWithoutApproval")} /> : null}
+      {task.merged_without_approval ? <Mark testID={`task-unapproved-${id}`} icon="shield-alert-outline" tone="danger" text={t("board.mergedWithoutApproval")} /> : null}
       {decision ? <Mark testID={`task-decision-${id}`} icon="account-check-outline" text={decision} /> : null}
       {task.decision?.merging ? <Mark testID={`task-merging-${id}`} icon="source-merge" text={t("board.merging")} /> : null}
       {task.phase === "review_ship" && task.review_overdue ? <Mark testID={`task-overdue-${id}`} icon="bell-outline" text={t("board.overdue")} /> : null}
@@ -182,15 +184,16 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
           <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
         </View>
       ))}
+      {isEnded(task) ? null : <TaskAutoFix task={task} />}
       {mayChange && own && deciding && noApproval ? (
-        <Text variant="bodySmall" testID={`task-approve-why-${id}`}>
+        <AppText role="caption" tone="muted" testID={`task-approve-why-${id}`}>
           {t(noApproval)}
-        </Text>
+        </AppText>
       ) : null}
       {failure ? (
-        <Text accessibilityRole="alert" variant="bodySmall" testID={`task-failure-${id}`}>
+        <AppText accessibilityRole="alert" role="caption" tone="danger" testID={`task-failure-${id}`}>
           {t(failure)}
-        </Text>
+        </AppText>
       ) : null}
       <AppDialog
         visible={plan !== null}
@@ -205,6 +208,6 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
           </AppText>
         </AppDialogScroll>
       </AppDialog>
-    </View>
+    </AppCard>
   );
 }

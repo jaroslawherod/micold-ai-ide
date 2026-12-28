@@ -19,8 +19,10 @@ mod support;
 #[path = "support/test_wiring.rs"]
 mod test_wiring;
 
+mod acp_decode;
 mod agent_run;
 mod ai_cli_registry;
+mod antigravity_kind;
 mod attach_discovery;
 mod branch_candidates;
 mod branch_conflict;
@@ -46,6 +48,7 @@ mod env_include;
 mod env_include_diff;
 mod every_test_file_is_wired;
 mod first_turn_label;
+mod fleet_upkeep;
 mod folder_trust;
 mod fs_scan;
 mod git_fake;
@@ -150,6 +153,7 @@ mod store_roundtrip;
 mod store_terminal_mode;
 mod streaming_child;
 mod structured_commands;
+mod structured_golden;
 mod structured_input;
 mod structured_parse;
 mod structured_permission;

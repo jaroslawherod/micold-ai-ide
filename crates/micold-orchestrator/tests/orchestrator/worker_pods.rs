@@ -71,6 +71,8 @@ mod merged;
 mod resize;
 mod room;
 mod settings;
+#[path = "user_daemon_e2e.rs"]
+mod user_daemon_e2e;
 #[path = "worker_tuning_changes.rs"]
 mod worker_tuning_changes;
 #[path = "worker_tuning_choice.rs"]
@@ -111,6 +113,8 @@ enum Play {
     Silent,
     /// The status that the listener writes instead of making the pod.
     Refuse(Box<DaemonInstanceStatus>),
+    /// The pod is made and its daemon enrolls; then it ends as the status says, without a link.
+    Enroll(Box<DaemonInstanceStatus>),
 }
 
 /// The status of an instance that waits for `reason`.
@@ -130,6 +134,8 @@ struct PlayedListener {
     instances: Arc<FakeInstances>,
     settings: Arc<FakeWorkerSettings>,
     lease: Arc<MemoryLease>,
+    /// Where its daemons enroll.
+    minter: Arc<FakeMinter>,
     socket: PathBuf,
     /// The bare repositories, and the base their URLs start with.
     remotes: tempfile::TempDir,
@@ -168,6 +174,7 @@ impl PlayedListener {
             instances: Arc::new(FakeInstances::new()),
             settings: Arc::new(FakeWorkerSettings::new()),
             lease,
+            minter: FakeMinter::new(),
             socket,
             github: fake_github::start(hub.path(), false),
             hub,
@@ -232,6 +239,16 @@ impl PlayedListener {
             };
             let status = match play {
                 Play::Refuse(status) => *status,
+                Play::Enroll(status) => {
+                    pods.entry(daemon).or_insert_with_key(|daemon| {
+                        self.minter.has_enrolled(daemon);
+                        Pod {
+                            home: tempfile::tempdir().unwrap(),
+                            daemon: None,
+                        }
+                    });
+                    *status
+                }
                 Play::Silent => continue,
                 Play::HoldBack => DaemonInstanceStatus::new(Phase::Starting),
                 // An instance that was made again over a pod that is up has no status yet.
@@ -402,6 +419,16 @@ impl Stand {
         listener: Arc<PlayedListener>,
         templates: Arc<FakeTemplates>,
     ) -> Self {
+        Self::on_with(dir, listener, templates, None).await
+    }
+
+    /// [`Self::on`], making the user's daemon with the settings `user_daemon` (#3074).
+    async fn on_with(
+        dir: Arc<tempfile::TempDir>,
+        listener: Arc<PlayedListener>,
+        templates: Arc<FakeTemplates>,
+        user_daemon: Option<KindSettings>,
+    ) -> Self {
         let made = Arc::new(OnceLock::new());
         let slot = Arc::clone(&made);
         let provisioner = CrdProvisioner::new(
@@ -412,14 +439,17 @@ impl Stand {
                 poll: LOOK,
                 listener: Duration::from_secs(2),
                 enrol: listener.enrol,
+                ..CrdBounds::default()
             },
             Arc::new(|| 1_700_000_000),
         );
         let api_templates = Arc::clone(&templates);
         let instances = Arc::clone(&listener.instances);
         let settings = Arc::clone(&listener.settings);
+        let minter = Arc::clone(&listener.minter);
         let options = ApiOptions {
             pod_poll: LOOK,
+            upkeep_poll: LOOK,
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
             github_api: listener.github.base.clone(),
@@ -431,7 +461,7 @@ impl Stand {
             let service = Arc::new(ProvisioningService::new(
                 Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
                 vec![Arc::new(provisioner.with_settings(of_worker))],
-                FakeMinter::new(),
+                minter,
                 Arc::new(LinkOutcomeSink::new()),
                 Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
                 Arc::new(|| 1_700_000_000),
@@ -444,6 +474,9 @@ impl Stand {
                 relink_secs: 180,
                 on_unlinked: OnUnlinked::Replace,
             });
+            if let Some(settings) = user_daemon {
+                service.set_user_daemon(settings);
+            }
             let _ = slot.set(Arc::clone(&service));
             service
         })
@@ -2282,4 +2315,41 @@ async fn default_models_of_a_worker_in_its_own_pod_are_those_when_it_was_asked_f
     until("the second runs", async || second().await.is_some()).await;
     let at = stand.worktree(&second().await.unwrap());
     assert_eq!(runs_on(&at), on("haiku"));
+}
+
+/// FR-024 (#3072): the first order of a worker in its own pod is built before its unit exists, and
+/// carries the rule of its task; a change reaches it at work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_in_its_own_pod_starts_with_the_rule_of_its_task() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let task = stand.enqueue(&office, "one").await;
+    let mut ws = stand.api.client().await;
+    let set = async |ws: &mut crate::ws_support::Ws, value: &str| {
+        let ask = json!({"id":2,"type":"set_task_auto_fix","task":task,"value":value});
+        let answer = ws.ask(ask).await;
+        assert_eq!(answer["type"], "task", "{answer}");
+    };
+    set(&mut ws, "off").await;
+    let start = json!({ "task": task });
+    stand.call(&office, "start_task", start).await.unwrap();
+    let row = stand
+        .worker_when("the worker has its brief", |w| w.briefed)
+        .await;
+    let argv = crate::structured::record(&stand.worktree(&row), "argv-record");
+    let ask = "do not fix failed checks or merge conflicts of your";
+    assert!(argv.contains(ask), "{argv}");
+
+    let state = stand.state_of(row.instance.as_ref().unwrap());
+    let held = state.task_tokens().held();
+    let of_worker = held
+        .into_iter()
+        .map(|h| h.task_id)
+        .find(|id| id.is_location())
+        .expect("the worker's location holds the token");
+    assert_eq!(state.held_fix_rules().of(&of_worker), Some(false));
+    set(&mut ws, "on").await;
+    until("the new rule", async || {
+        state.held_fix_rules().of(&of_worker) == Some(true)
+    })
+    .await;
 }

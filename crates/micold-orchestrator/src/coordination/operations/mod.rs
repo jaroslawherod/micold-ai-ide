@@ -10,6 +10,7 @@
 //! What runs over time decides from what it sees, then acts: a start is admitted, tried and then
 //! linked or undone ([`start_task`]), and the look at the board repeats it ([`auto_start`]).
 
+pub mod answer_go_ahead;
 pub mod answer_question;
 pub mod ask_coordinator;
 pub mod auto_start;

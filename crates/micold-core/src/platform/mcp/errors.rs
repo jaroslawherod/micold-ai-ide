@@ -343,6 +343,13 @@ pub const REFUSALS: &[Refusal] = &[
         "push a fix or run the checks again, then report the pull request again",
     ),
     row(
+        "conflict_not_resolved",
+        ErrorCategory::Conflict,
+        "the pull request still conflicts with its base and nothing new was pushed",
+        "merge the base branch into yours (no rebase, no force push), resolve the conflict and push, \
+         then report the pull request again",
+    ),
+    row(
         "user_only",
         ErrorCategory::RefusedByPolicy,
         "only the user answers this question",

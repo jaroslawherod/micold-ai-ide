@@ -8,8 +8,9 @@
 import React, { useState } from "react";
 import { Pressable, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { masonry } from "./masonry";
-import { Button, Text, useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
+import { AppButton } from "../../../ui/AppButton";
+import { AppText } from "../../../ui/AppText";
 import { estimatedCardHeight, OverviewCard } from "./OverviewCard";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import { useT } from "../../../i18n/IntlProvider";
@@ -19,7 +20,8 @@ import { spacing } from "../../../theme/tokens.generated";
 import { needsYouQuestions } from "../../coordination/child";
 import { projectLabel } from "../../coordination/coordinatorCauseKey";
 import { openCoordinator } from "../../coordination/desk/address";
-import { Notice } from "../sidebar/Sidebar";
+import { useNoDaemon } from "../../fleet/noDaemon";
+import { NoDaemonNotice } from "../../fleet/NoDaemonNotice";
 import { parallelCount } from "../../coordination/runs/runs";
 import { questionTitle } from "../../coordination/workerTuning";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
@@ -63,7 +65,6 @@ export function Overview({
   onNewSession,
 }: OverviewProps) {
   const t = useT();
-  const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   const connection = useSnapshot((s) => s.connection);
   const [measured, setMeasured] = useState<number | null>(null);
@@ -75,6 +76,8 @@ export function Overview({
   );
   const board = snapshot ? triage(snapshot, connection, open) : undefined;
   const empty = board !== undefined && board.groups.length === 0;
+  // With nothing to show, why there is no daemon to work with comes before what could be added to it (#3074).
+  const noDaemon = useNoDaemon();
   const { filter, pick } = useSessionFilter();
   const shown = board ? filterTriage(board, filter, open) : undefined;
   // Coordinators' questions are listed under All and Needs you, and counted in neither.
@@ -113,48 +116,20 @@ export function Overview({
   return (
     <View style={{ gap: spacing.sm }}>
       {board && board.offline > 0 ? (
-        <Text
-          testID="triage-offline"
-          variant="bodySmall"
-          style={{ color: theme.colors.onSurfaceVariant }}
-        >
+        <AppText testID="triage-offline" role="caption" tone="muted">
           {t("overview.offline", { count: board.offline })}
-        </Text>
+        </AppText>
       ) : null}
-      {empty ? (
-        <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
-          <Notice
-            id={
-              snapshot?.locations.length === 0
-                ? "overview.empty"
-                : "overview.noSessions"
-            }
-          />
+      {empty && noDaemon ? <NoDaemonNotice t={t} state={noDaemon} /> : null}
+      {empty && !noDaemon ? (
+        <EmptyState icon="source-branch" title={t(snapshot?.locations.length === 0 ? "overview.empty" : "overview.noSessions")}>
           <WhenMayChange>
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: spacing.sm,
-              }}
-            >
-              <Button
-                mode="contained-tonal"
-                onPress={onNewSession}
-                accessibilityLabel={t("session.new.action")}
-              >
-                {t("session.new.action")}
-              </Button>
-              <Button
-                mode="outlined"
-                onPress={onAddProject}
-                accessibilityLabel={t("project.add.action")}
-              >
-                {t("project.add.action")}
-              </Button>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.sm }}>
+              <AppButton emphasis="tonal" onPress={() => onNewSession?.()} label={t("session.new.action")} />
+              <AppButton onPress={() => onAddProject?.()} label={t("project.add.action")} />
             </View>
           </WhenMayChange>
-        </View>
+        </EmptyState>
       ) : null}
       {asks ? <QuestionsGroup /> : null}
       {nothing && !empty ? <EmptyState testID="filter-empty" icon="filter-off-outline" title={t("overview.filter.empty")} text={t("overview.filter.emptyHint")} /> : null}
@@ -172,9 +147,7 @@ export function Overview({
             onLayout={measure(`group-${group.id}`)}
             style={[{ width: "100%" }, places.get(`group-${group.id}`)]}
           >
-            <Text variant="titleMedium" accessibilityRole="header">
-              {t(GROUP[group.id])}
-            </Text>
+            <AppText role="heading">{t(GROUP[group.id])}</AppText>
           </View>,
           ...group.cards.map((card) => (
             <OverviewCard
@@ -207,9 +180,7 @@ function QuestionsGroup() {
   if (questions.length === 0) return null;
   return (
     <View testID="triage-group-questions" style={{ gap: spacing.xs }}>
-      <Text variant="titleMedium" accessibilityRole="header">
-        {t("overview.group.questions")}
-      </Text>
+      <AppText role="heading">{t("overview.group.questions")}</AppText>
       {questions.map((q) => (
         <Pressable
           key={q.request_id}
@@ -217,14 +188,14 @@ function QuestionsGroup() {
           accessibilityRole="link"
           onPress={() => openCoordinator(q.coordinator)}
         >
-          <Text variant="bodyMedium">
+          <AppText>
             {t("overview.question", {
               coordinator:
                 snapshot?.coordinators?.find((c) => c.id === q.coordinator)
                   ?.name ?? "",
               subject: questionTitle(t, q, (identity) => projectLabel(identity, snapshot?.projects)),
             })}
-          </Text>
+          </AppText>
         </Pressable>
       ))}
     </View>

@@ -40,7 +40,9 @@ use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, Projects};
 use super::board_sessions;
 use super::board_store::Loaded;
-use super::daemons::{ListSessions as _, PodHost, RemoveWorktree as _, WorkerDaemon as _};
+use super::daemons::{
+    ListSessions as _, PodHost, RemoveWorktree as _, StartSession as _, WorkerDaemon as _,
+};
 use super::messages::event;
 use super::pod_ports::{NewInstance, PodHands};
 use super::queue::QueueEnv;
@@ -486,17 +488,15 @@ impl WorkerPods {
     }
 
     /// The daemon link, acting for `coordinator`: what a worker is handed is handed in its name.
-    fn directory_for(&self, coordinator: &str) -> Result<Arc<InProcess>, String> {
+    fn directory_for(&self, coordinator: &str) -> Result<InProcess, String> {
         let shared = self
             .shared
             .upgrade()
             .ok_or("the orchestrator is stopping")?;
         let services = shared.services().cloned();
-        Ok(Arc::new(
-            InProcess::new(shared)
-                .with_services(services)
-                .acting_as(format!("coordinator:{coordinator}")),
-        ))
+        Ok(InProcess::new(shared)
+            .with_services(services)
+            .acting_as(format!("coordinator:{coordinator}")))
     }
 
     async fn look(self: &Arc<Self>, unit: &str, memory: &mut Memory) -> Looked {
@@ -536,6 +536,7 @@ impl WorkerPods {
             }
             (seen.start, seen.prompt_sent, seen.unsaved) = (None, false, None);
             (seen.turn_ended, seen.hold_answer) = (false, None);
+            seen.resume_failed = None;
             let mut fed = false;
             for effect in stepped.effects {
                 fed |= self.perform(&row, effect, &mut seen, &mut started).await;
@@ -642,7 +643,8 @@ impl WorkerPods {
                 seen.start = self.session_there(row, daemon, at, started).await;
             }
             (WorkerState::Running | WorkerState::Unreachable, _)
-                if row.unlinked_since.is_some() =>
+                if row.unlinked_since.is_some()
+                    || row.cause.as_deref() == Some(WorkerCause::NotResumed.key()) =>
             {
                 seen.session = self.sessions(daemon).await;
             }
@@ -656,6 +658,26 @@ impl WorkerPods {
             _ => {}
         }
         seen
+    }
+
+    /// Start the session of `row`'s unit in its conversation; `Err` says why it did not start.
+    async fn resume_session(&self, row: &WorkerRecord) -> Result<(), String> {
+        let daemon = row.instance.as_deref().ok_or("it has no workspace")?;
+        let unit = row.unit.clone();
+        let session = self
+            .db(move |coordination| {
+                let units = coordination.units.units().map_err(text)?;
+                let unit = units.into_iter().find(|u| u.record.id.as_str() == unit);
+                Ok(unit.and_then(|unit| unit.session_id))
+            })
+            .await?
+            .ok_or("its session is not recorded")?;
+        let directory = self.directory_for(&row.coordinator)?;
+        let started = directory.start_session(daemon, &session).await;
+        match started.map_err(|error| error.message)? {
+            "failed" | "idle" => Err("its start did not leave it running".to_owned()),
+            _ => Ok(()),
+        }
     }
 
     /// The sessions on `daemon`, as [`sessions_of`] tells them.
@@ -851,6 +873,10 @@ impl WorkerPods {
                 return seen.hold_answer.is_some();
             }
             Effect::Resume => self.release_turns(row).await,
+            Effect::ResumeSession => {
+                seen.resume_failed = self.resume_session(row).await.err();
+                return seen.resume_failed.is_some();
+            }
             Effect::Suspend => self.suspend(row, true).await,
             Effect::Unsuspend => self.suspend(row, false).await,
             Effect::EndSession => {
@@ -972,7 +998,13 @@ impl WorkerPods {
     ) -> Option<StartSeen> {
         let daemon = row.instance.clone()?;
         let project = self.project(row).await.ok()?;
-        let directory = self.directory_for(&row.coordinator).ok()?;
+        // No unit is recorded yet that says which project and task the first order is for.
+        let directory = self
+            .directory_for(&row.coordinator)
+            .ok()?
+            .working_for(row.project.clone())
+            .for_task(row.task.clone());
+        let directory = Arc::new(directory);
         let snapshot = directory.list().await;
         if !listed(&daemon, &project, &snapshot) {
             // A daemon that linked again tells what it has a moment later. One that never does is
@@ -1514,6 +1546,7 @@ pub(super) fn cause_text(row: &WorkerRecord) -> String {
         Some(WorkerCause::Quota) => "the quota of the cluster is used up",
         Some(WorkerCause::ListenerNotRunning) => "the service that makes pods is not running",
         Some(WorkerCause::WaitingForRoom) => "its next pod is larger and finds no room",
+        Some(WorkerCause::NotResumed) => "its session did not resume",
         // The last two belong to a worker that has run, whose messages say it themselves.
         Some(WorkerCause::Failed | WorkerCause::Unreachable | WorkerCause::Lost) | None => {
             "its pod failed"
@@ -1667,6 +1700,16 @@ fn store_change(
                 }
                 None => "its workspace does not answer; nothing in it is lost".to_owned(),
             };
+            let why = new
+                .cause_detail
+                .as_deref()
+                .filter(|_| new.cause.as_deref() == Some(WorkerCause::NotResumed.key()))
+                .map(|why| format!(" ({why})"))
+                .unwrap_or_default();
+            let not_resumed = format!(
+                "its session did not resume{why}: ask the user to start it again, or look at what \
+                 was pushed and close its unit with close_unit"
+            );
             let (key, event, subject, cause, next) = if kind == Change::Unreachable {
                 (
                     absence,
@@ -1690,8 +1733,7 @@ fn store_change(
                     if kind == (Change::Back { resumed: true }) {
                         "its conversation goes on where it was; you are told when its turn was cut off"
                     } else {
-                        "its session did not resume: ask the user to start it again, or look at what \
-                         was pushed and close its unit with close_unit"
+                        not_resumed.as_str()
                     },
                 )
             };

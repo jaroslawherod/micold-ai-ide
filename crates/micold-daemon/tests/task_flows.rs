@@ -269,6 +269,7 @@ impl Shop {
                 task_id: TaskId::new("workspace-u-2"),
                 git_identity: None,
                 grants: Vec::new(),
+                auto_fix: None,
             },
         })
         .await;

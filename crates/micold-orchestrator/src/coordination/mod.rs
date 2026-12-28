@@ -2,6 +2,7 @@
 
 mod announce;
 pub mod area_backups;
+pub mod auto_fix;
 pub mod beside_store;
 pub mod board;
 pub mod board_sessions;
@@ -20,6 +21,7 @@ pub mod decisions_store;
 pub mod default_models_store;
 pub mod flow_program;
 pub mod flow_source;
+mod go_ahead_store;
 pub mod holds;
 pub mod host_room;
 pub mod merge_gate;

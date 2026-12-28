@@ -649,6 +649,7 @@ mod tests {
                     task_id: crate::coordination::work_order::TaskId::for_location("d:/w"),
                     git_identity: None,
                     grants: Vec::new(),
+                    auto_fix: None,
                 },
             },
             ClientMsg::CheckUnsavedWork {

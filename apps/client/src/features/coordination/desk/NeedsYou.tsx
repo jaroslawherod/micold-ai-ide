@@ -38,6 +38,10 @@ export interface WaitingCards {
 
 const NONE: ReadonlyMap<string, QuestionRow> = new Map();
 
+/** A held question as the feed has it now. */
+const latest = (held: QuestionRow, now: QuestionRow | undefined): QuestionRow =>
+  held.go_ahead ? { ...(now ?? { ...held, status: "dismissed" }), go_ahead: now?.go_ahead ?? held.go_ahead } : (now ?? held);
+
 export function useWaitingCards(coordinator: string): WaitingCards {
   const snapshot = useSnapshot((s) => s.snapshot);
   // Outside the component: a held card outlives a hidden column, the Board and a view (3069).
@@ -45,9 +49,10 @@ export function useWaitingCards(coordinator: string): WaitingCards {
   return useMemo(() => {
     const { items, gone, count } = needsYouItems(snapshot, coordinator);
     // A proposal can be over without an answer (#2996), and then leave the feed: what the user pressed on stays.
-    const over = (q: QuestionRow) => q.status === "answered" || (!!q.proposal && q.status === "dismissed");
+    // So can a question for the go-ahead (#3072), whose row then no longer says what it was about.
+    const over = (q: QuestionRow) => q.status === "answered" || (!!(q.proposal || q.go_ahead) && q.status === "dismissed");
     const now = (id: string) => snapshot?.questions?.find((q) => q.request_id === id);
-    const kept = [...held.values()].map((q) => now(q.request_id) ?? q).filter((q) => over(q) || (!!q.proposal && !now(q.request_id)));
+    const kept = [...held.values()].map((q) => latest(q, now(q.request_id))).filter((q) => over(q) || (!!q.proposal && !now(q.request_id)));
     return {
       items,
       kept: kept.map((question) => ({ kind: "question" as const, id: question.request_id, question })),
@@ -114,7 +119,7 @@ function OverdueCard({ task, onOpenBoard }: { task: TaskRow; onOpenBoard(): void
   const { wait, error } = useItemText()(task);
   return (
     <View testID={`needs-you-review-${task.id}`} role="group" accessibilityLabel={task.title}>
-      <AppCard padding="sm" tone="outlined">
+      <AppCard padding="sm">
         <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
           <AppText role="bodyStrong">{task.title}</AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>

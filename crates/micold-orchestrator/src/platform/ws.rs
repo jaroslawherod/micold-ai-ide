@@ -75,6 +75,8 @@ pub const IDLE: Duration = Duration::from_secs(40);
 pub const MALFORMED_LIMIT: u32 = 5;
 /// How long a connection may take to finish its upgrade before it is dropped.
 pub const HANDSHAKE: Duration = Duration::from_secs(10);
+/// How often the orchestrator looks after the daemons (#3074).
+const UPKEEP: Duration = Duration::from_secs(5);
 /// How long a socket may take to send its first frame (FR-002).
 pub const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Sockets served at once, upgrading or open; a connection beyond them is dropped at accept.
@@ -126,6 +128,8 @@ pub struct ApiOptions {
     pub facts: Option<crate::fleet::facts::FactsProbe>,
     /// How often a starting coordinator's dedicated pod is looked at (#2460 M2); tests shorten it.
     pub pod_poll: Duration,
+    /// How often the orchestrator looks after the daemons by itself (#3074); tests shorten it.
+    pub upkeep_poll: Duration,
     /// The review, tracker and workspace operations; the orchestrator sets them when it starts.
     /// Without them their requests are refused `unsupported`.
     pub operations: Option<runtime::Operations>,
@@ -151,6 +155,7 @@ impl Default for ApiOptions {
             shutdown: super::shutdown::Shutdown::default(),
             facts: None,
             pod_poll: crate::coordination::coordinator_hooks::POLL,
+            upkeep_poll: UPKEEP,
             operations: None,
         }
     }
@@ -1883,6 +1888,18 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::SetTaskAutoFix { task, value } => {
+                let (actor, _) = self.decider();
+                let changed = crate::platform::fix_rule::FixRuleChange::Task(task.clone());
+                let body = self
+                    .messages(id, move |c| {
+                        c.told(|s| s.set_task_auto_fix(&actor, &task, value))
+                            .map(|task| ServerBody::Task { task })
+                    })
+                    .await?;
+                self.hand_out_fix_rule(changed);
+                body
+            }
             RequestBody::RunTaskFirst { task, hold } => {
                 let by = self.decider();
                 self.messages(id, move |c| {
@@ -1956,12 +1973,12 @@ impl Connection {
                 text,
                 option,
             } => {
-                let user = self.role().as_str().to_owned();
+                let user = self.named_user();
                 let now = unix_now();
                 self.messages(id, move |c| {
                     c.told(|s| {
                         s.answer_as_user(
-                            &user,
+                            (&user.0, &user.1),
                             &request_id,
                             text.as_deref(),
                             option.as_deref(),
@@ -2107,6 +2124,20 @@ impl Connection {
                         .map(|coordinator| ServerBody::Coordinator { coordinator })
                 })
                 .await?
+            }
+            RequestBody::SetCoordinatorAutoFix { coordinator, on } => {
+                let (actor, _) = self.decider();
+                let changed =
+                    crate::platform::fix_rule::FixRuleChange::Coordinator(coordinator.clone());
+                let body = self
+                    .token_store(id, move |s| {
+                        s.coordination
+                            .set_coordinator_auto_fix(&actor, &coordinator, on)
+                            .map(|coordinator| ServerBody::Coordinator { coordinator })
+                    })
+                    .await?;
+                self.hand_out_fix_rule(changed);
+                body
             }
             RequestBody::SetDefaultModel { role, model } => {
                 let actor = self.actor();
@@ -2365,6 +2396,12 @@ impl Connection {
             ErrorCode::Forbidden,
             why,
         )))
+    }
+
+    /// Hand the workers that `change` concerns their new rule; the answer does not wait for it.
+    fn hand_out_fix_rule(&self, change: crate::platform::fix_rule::FixRuleChange) {
+        let directory = Arc::clone(&self.directory);
+        tokio::spawn(async move { directory.fix_rule_changed(change).await });
     }
 
     /// The id and name of this connection's user, for a decision about an item.

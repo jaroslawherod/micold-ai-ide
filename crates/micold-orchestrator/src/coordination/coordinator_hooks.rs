@@ -970,40 +970,39 @@ struct Owners {
 }
 
 impl CoordinatorOwners for Owners {
-    fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
-        let coordination = self.coordination.upgrade()?;
-        let row = coordination.coordinator_runtime.dedicated_on(daemon);
-        Self::named(&coordination, row)
+    fn owner_of(&self, daemon: &str) -> Result<Option<ProvisionedCoordinator>, StoreError> {
+        let Some(coordination) = self.coordination.upgrade() else {
+            return Ok(None);
+        };
+        let row = coordination.coordinator_runtime.dedicated_on(daemon)?;
+        Ok(row.map(|row| Self::named(&coordination, row)))
     }
 
     fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator> {
         let coordination = self.coordination.upgrade()?;
         let row = coordination.coordinator_runtime.get(id);
-        Self::named(&coordination, row)
+        let row = row.unwrap_or_else(|error| {
+            tracing::warn!(%error, "the coordinator of a provisioned daemon was not read");
+            None
+        });
+        row.map(|row| Self::named(&coordination, row))
     }
 }
 
 impl Owners {
-    fn named(
-        coordination: &CoordinationService,
-        row: Result<Option<RuntimeRow>, micold_core::fleet::store::StoreError>,
-    ) -> Option<ProvisionedCoordinator> {
-        let row = row.unwrap_or_else(|error| {
-            tracing::warn!(%error, "the owner of a provisioned daemon was not read");
-            None
-        })?;
+    fn named(coordination: &CoordinationService, row: RuntimeRow) -> ProvisionedCoordinator {
         let name = coordination
             .coordinators
             .get(&CoordinatorId::new(row.coordinator.as_str()))
             .ok()
             .flatten()
             .map_or_else(|| row.coordinator.clone(), |record| record.name);
-        Some(ProvisionedCoordinator {
+        ProvisionedCoordinator {
             id: row.coordinator,
             name,
             state: row.state.as_str().to_owned(),
             cause: row.cause,
-        })
+        }
     }
 }
 

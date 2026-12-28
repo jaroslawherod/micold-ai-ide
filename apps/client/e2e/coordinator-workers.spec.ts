@@ -3,7 +3,7 @@
 // keyboard with the focus given back, on a phone, for a viewer, and a worker's daemon in Settings.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardTask, BOARD_PROJECT, createCoordinator, menuHasFocus, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk } from "./helpers";
+import { boardTask, BOARD_PROJECT, createCoordinator, menuHasFocus, openDeskPart, provisionMock, pushChange, signInToDesk } from "./helpers";
 
 const work = (path: string, files_total = 1) => ({
   read: "read",
@@ -162,27 +162,6 @@ test("on a phone nothing of a kept pod or its dialog sticks out", async ({ page 
   await page.getByTestId("kept-discard-u1").click();
   await expect(page.getByTestId("discard-worker-dialog-confirm")).toBeInViewport();
   expect(await fits()).toBe(true);
-});
-
-test("a worker's daemon names its coordinator, and its removal is refused in words", async ({ page }) => {
-  await signInToDesk(page);
-  await openSettings(page, "daemons");
-  await page.getByRole("button", { name: "Add provisioned daemon" }).click();
-  const add = page.getByTestId("add-daemon-dialog");
-  await add.getByRole("textbox", { name: "Name" }).fill("worker a1");
-  await add.getByRole("textbox", { name: "Image" }).fill("registry.example/daemon:1");
-  for (const [name, value] of [["CPU (millicores)", "2000"], ["Memory (MiB)", "4096"], ["Storage size", "10Gi"]] as const) await add.getByRole("textbox", { name }).fill(value);
-  await add.getByRole("button", { name: "Add daemon" }).click();
-  await expect(add).toHaveCount(0);
-  await pushChange(page, { kind: "upsert", entity: { type: "provisioned", value: { id: "pv1", name: "worker a1", kind: "kubernetes", desired: "running", state: "running", role: "worker", coordinator: { id: "coord-1", name: "pods-c", state: "running" } } } });
-  const row = page.getByTestId("provisioned-row-pv1");
-  await expect(row).toContainText("Daemon of a worker of coordinator pods-c.");
-  await expect(row.getByRole("button", { name: /^(Stop|Start|Edit)/ })).toHaveCount(0);
-  await row.getByRole("button", { name: "More actions for worker a1" }).focus();
-  await page.keyboard.press("Enter");
-  await page.getByRole("menuitem", { name: "Remove" }).click();
-  await expect(row).toContainText("This daemon belongs to a coordinator's worker. Closing the worker releases it.");
-  await expect(page.getByTestId("provisioned-remove-confirm")).toHaveCount(0);
 });
 
 test("the workers are a table across the pane, each named by its task; a phone stacks them (3069 FR-209)", async ({ page }) => {

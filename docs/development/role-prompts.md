@@ -15,7 +15,8 @@ The prompts are versioned templates in `crates/micold-core/prompts/`:
 | `worker_before_flows.md` | the same for a task that has no stored flow, because it started before Micold stored one. It goes when no such task is left |
 
 `micold_core::coordination::role_prompt` renders them. Placeholders: `{{project}}` (the project,
-or for a coordinator its state area) and `{{task}}` (the task id, workers only). A fact the runtime
+or for a coordinator its state area), `{{task}}` (the task id, workers only) and `{{fix_rule}}` (whether the worker
+fixes failed checks and conflicts without asking, workers only). A fact the runtime
 does not have renders as "(not known to the runtime)". An unknown placeholder is an error. `worker.md` has one
 more, `{{micold-flow}}`, the full path of the program that says which step is next. It is the runtime's own: in a project's file
 it is an unknown placeholder.

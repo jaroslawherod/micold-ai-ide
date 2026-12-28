@@ -47,7 +47,7 @@ pub struct CoordinationService {
     github_api: std::sync::OnceLock<String>,
     /// The coordinators' task queues (#2778 M5, migration 0024).
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
-    /// The flow each task got at its start (#3060, migration 0043).
+    /// The flow each task got at its start (#3060, migration 0044).
     pub(crate) flows: crate::coordination::task_flows_store::SqlTaskFlowsStore,
     /// What a board change still has to tell (#2814).
     pub(crate) outbox: crate::coordination::outbox::Outbox,

@@ -4,6 +4,8 @@
 // unix-only: the link is a Unix socket and the workers' processes are looked at by pid.
 #![cfg(unix)]
 
+#[path = "hold_and_first/auto_fix_e2e.rs"]
+mod auto_fix_e2e;
 #[path = "../../micold-daemon/tests/support/conn.rs"]
 mod conn;
 #[path = "support/linked_daemon.rs"]

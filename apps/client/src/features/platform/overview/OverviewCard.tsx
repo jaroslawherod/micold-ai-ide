@@ -6,7 +6,7 @@
 // the worktree's Runs screen (#1956 FR-007).
 import React from "react";
 import { Pressable, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
 import type { LocationRowModel, SessionRowModel } from "../sidebar/store";
 import { sessionLabel } from "../../sessions/label";
@@ -14,6 +14,7 @@ import { useT } from "../../../i18n/IntlProvider";
 import { useFocusRing } from "../../../platform/focusRing";
 import type { AppTheme } from "../../../theme/buildTheme";
 import { shape, spacing } from "../../../theme/tokens.generated";
+import { AppText } from "../../../ui/AppText";
 import { RunCountBadge } from "../../coordination/runs/RunCountBadge";
 import { stateLabel, StateIndicator } from "../../../ui/StateIndicator";
 import { shownState } from "../../sessions/attention/attention";
@@ -80,19 +81,19 @@ export function OverviewCard({ row, stale, width, place, onLayout, sessions = ro
       ) : null}
       <View pointerEvents="box-none" style={{ padding: spacing.md, gap: spacing.xs }}>
         <View pointerEvents="none" style={{ paddingEnd: BADGE_RESERVE }}>
-          <Text variant="labelMedium" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
+          <AppText role="caption" tone="muted" numberOfLines={1}>
             {project.name}
-          </Text>
-          <Text variant="titleMedium" numberOfLines={1}>
+          </AppText>
+          <AppText role="heading" accessibilityRole="text" numberOfLines={1}>
             {locationTitle(location, t)}
-          </Text>
-          <Text variant="bodySmall" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
+          </AppText>
+          <AppText role="caption" tone="muted" numberOfLines={1}>
             {t("overview.branch", { branch: location.branch })}
-          </Text>
+          </AppText>
           {stale ? (
-            <Text testID="card-stale" variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+            <AppText testID="card-stale" role="caption" tone="muted">
               {t("overview.stale")}
-            </Text>
+            </AppText>
           ) : null}
         </View>
         {sessions.map((s) => (
@@ -105,7 +106,7 @@ export function OverviewCard({ row, stale, width, place, onLayout, sessions = ro
 
 function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: SessionId) => void }) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme<AppTheme>();
   const ring = useFocusRing(theme.colors.primary);
   const { session } = line;
   const name = sessionLabel(session, t);
@@ -121,14 +122,14 @@ function SessionLine({ line, onOpen }: { line: SessionRowModel; onOpen?: (id: Se
       onPress={() => onOpen?.(session.id)}
       style={({ pressed }) => [
         { height: LINE_HEIGHT, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: shape.small },
-        pressed ? { backgroundColor: theme.colors.surfaceVariant } : null,
+        pressed ? { backgroundColor: theme.extraColors.surfaceContainer } : null,
         ring.style,
       ]}
     >
       <StateIndicator state={state} />
-      <Text variant="bodySmall" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-        {name}
-      </Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <AppText numberOfLines={1}>{name}</AppText>
+      </View>
     </Pressable>
   );
 }

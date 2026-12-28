@@ -64,16 +64,11 @@ export async function pickLocale(page: Page, name: string): Promise<void> {
   await expect(page.getByTestId("overview-pane")).toBeVisible();
 }
 
-type Mock = { storePromptTemplate(daemon: string, text: string): void; setStartupEditable(daemon: string, editable: boolean): void };
+type Mock = { storePromptTemplate(daemon: string, text: string): void };
 
 /** Stores daemon `d1`'s default prompt template in the mock (mock builds only). */
 export async function storePromptTemplate(page: Page, text: string): Promise<void> {
   await page.evaluate((t) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.storePromptTemplate("d1", t), text);
-}
-
-/** Sets whether the mock's daemon `d1` lets its start script be edited (mock builds only). */
-export async function setStartupEditable(page: Page, editable: boolean): Promise<void> {
-  await page.evaluate((e) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.setStartupEditable("d1", e), editable);
 }
 
 /** Opens the first (structured) session after the mock gave it a seeded history (2296 M1). */
@@ -97,18 +92,9 @@ export async function pickFromComposerMenu(page: Page, item: "attach" | "command
   if (choice !== undefined) await page.getByTestId(`composer-menu-${item}-${choice}`).click();
 }
 
-type ProvisionMock = {
-  setProvisionerKinds(kinds: { kind: string; offered: boolean; reason?: string }[]): void;
-  failProvisionStart(failure: { step: string; cause: string; reason?: string } | null): void;
-  setProvisionedSessions(daemon: string, sessions: string[]): void;
-  setProvisionedLeftovers(leftovers: string[]): void;
-  setProvisionStepMs(ms: number): void;
-  holdProvisionSteps(hold: boolean): void;
-  advanceProvisionStep(): void;
-  setRole(role: string): void;
-};
+type ProvisionMock = { setRole(role: string): void };
 
-/** Calls one of the mock's provisioning or role hooks (#1957; mock builds only). */
+/** Calls one of the mock's role hooks (#1957; mock builds only). */
 export async function provisionMock<K extends keyof ProvisionMock>(page: Page, hook: K, ...args: Parameters<ProvisionMock[K]>): Promise<void> {
   await page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
 }
@@ -267,15 +253,18 @@ export async function enterTaskAction(page: Page, id: string, name: string): Pro
 /** Where the real orchestrator is, when a Rust test plays the installation and runs the spec with `playwright.real.config.ts`. */
 export const REAL = process.env.MICOLD_REAL_ORCHESTRATOR;
 
-/** Takes the page of the real export to {@link REAL}, signed in. Before its first load. */
-export async function dialRealOrchestrator(page: Page): Promise<void> {
-  // The harness has no sign-in page: the page's refresh gets the token that the harness takes.
+/**
+ * Takes the export of a `real orchestrator` case to the harness's orchestrator at `address`, which has no
+ * sign-in page. The export is built for the local stack's port, and the harness allows one origin
+ * (`playwright.real.config.ts`).
+ */
+export async function dialRealOrchestrator(page: Page, address: string): Promise<void> {
+  // The page's refresh gets the token that the harness takes.
   await page.route("http://127.0.0.1:8730/auth/refresh", (route) =>
     route.fulfill({ json: { access_token: process.env.MICOLD_REAL_TOKEN, expires_in: 3600 }, headers: { "access-control-allow-origin": "http://127.0.0.1:8731", "access-control-allow-credentials": "true" } }),
   );
-  // The export dials the local stack's port: take the socket to the harness's, from the origin it allows.
   await page.routeWebSocket("ws://127.0.0.1:8730/api/ws", (client) => {
-    const server = new WebSocket(`ws://${REAL}/api/ws`, { headers: { origin: "http://127.0.0.1:8731" } } as unknown as string[]);
+    const server = new WebSocket(`ws://${address}/api/ws`, { headers: { origin: "http://127.0.0.1:8731" } } as unknown as string[]);
     const early: (string | Buffer)[] = [];
     client.onMessage((m) => (server.readyState === WebSocket.OPEN ? server.send(m as string) : void early.push(m)));
     server.onopen = () => early.splice(0).forEach((m) => server.send(m as string));

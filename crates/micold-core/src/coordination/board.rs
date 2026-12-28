@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::kanban::Limits;
 use super::message::Outcome;
-use super::pr_monitor::{Ci, CiReason, PrState};
+use super::pr_monitor::{CheckLink, Ci, CiReason, PrState};
 
 /// A phase an unended item is in (FR-001), in board order.
 #[derive(
@@ -269,11 +269,13 @@ pub enum BlockCause {
     /// The next pod of its worker, which asks for more than the last one, finds no room (#2996
     /// FR-030); the size is the detail of the mark.
     WaitingForRoom,
+    /// Its checks failed or it conflicts, and the user decides before its worker fixes it (#3072).
+    GoAhead,
 }
 
 impl BlockCause {
     /// Every cause.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Question,
         Self::Dependency,
         Self::ProjectUnselected,
@@ -285,6 +287,7 @@ impl BlockCause {
         Self::PrClosed,
         Self::Unreachable,
         Self::WaitingForRoom,
+        Self::GoAhead,
     ];
 
     /// The stored text.
@@ -301,6 +304,7 @@ impl BlockCause {
             Self::PrClosed => "pr_closed",
             Self::Unreachable => "unreachable",
             Self::WaitingForRoom => "waiting_for_room",
+            Self::GoAhead => "go_ahead",
         }
     }
 
@@ -449,6 +453,9 @@ pub struct Item {
     pub position: u32,
     /// How often failed checks returned it since it was last green or a user answered (FR-035).
     pub bounces: u32,
+    /// The user let its worker fix the failed checks of its pending return, which do not count as a
+    /// bounce then (#3072 FR-020).
+    pub uncounted: bool,
     /// Whether it skips PLAN (FR-024).
     pub fast_path: bool,
     /// The mark that it runs before all others.
@@ -473,6 +480,7 @@ impl Item {
             after: None,
             position: 0,
             bounces: 0,
+            uncounted: false,
             fast_path: false,
             first: None,
             start: StartState::Ready,
@@ -531,6 +539,7 @@ impl Item {
         let blocks = self.open().map(|o| o.blocks.clone()).unwrap_or_default();
         let on_hold = self.open().is_some_and(Open::on_hold);
         self.judged = Judged::Accepted;
+        self.uncounted = false;
         self.state = ItemState::Open(Open {
             phase,
             since: now,
@@ -860,10 +869,18 @@ pub struct PrFacts {
     pub head: String,
     /// The start of its newest failed check, in a form that sorts by time; empty when none failed.
     pub checks_key: String,
+    /// The failed checks GitHub named, with their pages.
+    pub checks: Vec<CheckLink>,
+    /// A check of the head has no result yet, also beside one that failed.
+    pub checks_unfinished: bool,
     /// The latest review that asks for changes and still stands.
     pub changes_review: Option<String>,
     /// GitHub says that it conflicts with its base.
     pub conflict: bool,
+    /// GitHub has not said yet whether it conflicts.
+    pub conflict_unknown: bool,
+    /// Its base branch, once a read named it.
+    pub base: Option<String>,
     /// GitHub says that it is behind a base it has to be up to date with.
     pub behind: bool,
     /// It is a draft.
@@ -914,6 +931,9 @@ pub struct PrEvidence {
     /// The heads that conflicted.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub conflicts: BTreeSet<String>,
+    /// The heads that were behind their base. Before #3072 these were kept in `conflicts`.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub behind: BTreeSet<String>,
     /// The approvals whose merge a conflict or an old base refused.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub refused_merges: BTreeSet<String>,
@@ -939,6 +959,7 @@ impl Evidence {
             held.checks.extend(new.checks);
             held.reviews.extend(new.reviews);
             held.conflicts.extend(new.conflicts);
+            held.behind.extend(new.behind);
             held.refused_merges.extend(new.refused_merges);
             if new.green.is_some() {
                 held.green = new.green;
@@ -949,12 +970,23 @@ impl Evidence {
         }
     }
 
+    /// Takes out the conflicts of `gone`; its commits that are behind their base stay known as that.
+    pub fn forget(&mut self, gone: &Self) {
+        for (pr, gone) in &gone.0 {
+            if let Some(held) = self.0.get_mut(pr) {
+                held.conflicts.retain(|head| !gone.conflicts.contains(head));
+                held.behind.extend(gone.behind.iter().cloned());
+            }
+        }
+    }
+
     /// Whether something in it returned the item: `green` and `reported` did not.
     pub fn returned(&self) -> bool {
         self.0.values().any(|e| {
             !(e.checks.is_empty()
                 && e.reviews.is_empty()
                 && e.conflicts.is_empty()
+                && e.behind.is_empty()
                 && e.refused_merges.is_empty())
         })
     }
@@ -964,7 +996,7 @@ impl Evidence {
     }
 
     /// Whether these failed checks of `pr` already returned the item: same head, no newer run.
-    fn has_checks(&self, pr: &PrFacts) -> bool {
+    pub fn has_checks(&self, pr: &PrFacts) -> bool {
         self.of(pr)
             .and_then(|e| e.checks.get(&pr.head))
             .is_some_and(|held| pr.checks_key <= *held)
@@ -982,8 +1014,14 @@ impl Evidence {
         self.of(pr).is_some_and(|e| e.reviews.contains(review))
     }
 
-    fn has_conflict(&self, pr: &PrFacts) -> bool {
+    /// Whether a conflict of the head of `pr` already reached the worker.
+    pub fn has_conflict(&self, pr: &PrFacts) -> bool {
         self.of(pr).is_some_and(|e| e.conflicts.contains(&pr.head))
+    }
+
+    /// Whether being behind, or a conflict, of the head of `pr` already returned the item.
+    fn has_behind(&self, pr: &PrFacts) -> bool {
+        self.has_conflict(pr) || self.of(pr).is_some_and(|e| e.behind.contains(&pr.head))
     }
 
     /// Whether the approval `decision` already ended for a conflict or an old base of `pr`.
@@ -1041,6 +1079,15 @@ pub struct Facts {
     pub plan_invalid: bool,
     /// What already returned it.
     pub evidence: Evidence,
+    /// What is remembered of its failed checks and conflicts.
+    pub trouble: TroubleRecord,
+    /// The user decides before its worker fixes failed checks or a conflict: the auto-fix value in
+    /// force is OFF (#3072).
+    pub ask_first: bool,
+    /// When it is looked at, Unix seconds.
+    pub now: i64,
+    /// It was on hold, and its worker is still to be told that it goes on and what happened.
+    pub resuming: bool,
     /// Its coordinator is gone.
     pub coordinator_removed: bool,
     /// Its project is outside its coordinator's selection.
@@ -1165,6 +1212,18 @@ pub struct Observation {
     pub judged: Judged,
     /// The open approval is void: the item leaves REVIEW/SHIP, now or when there is room (FR-042).
     pub void: Option<MoveCause>,
+    /// The failed checks and conflicts a return gives its worker, for [`TroubleRecord::moved`].
+    pub given: Given,
+    /// The user let its worker fix them, so the return does not count as a bounce.
+    pub uncounted: bool,
+    /// [`Facts::trouble`] as it is after this look, without the move.
+    pub record: TroubleRecord,
+    /// The conflicts its worker hears of at work; the caller adds them to [`Facts::evidence`].
+    pub tell_conflict: Evidence,
+    /// The conflicts that are gone, for [`Evidence::forget`].
+    pub forget: Evidence,
+    /// How its wait for the user's go-ahead ended with this look.
+    pub hold_ended: Option<HoldEnd>,
 }
 
 /// How a report of an item that returned stands (FR-018).
@@ -1177,6 +1236,8 @@ pub enum Judged {
     Unread,
     /// Checks that already returned the item still fail.
     StillFailed,
+    /// Its worker knows of the conflict, and it is still there.
+    StillConflicts,
 }
 
 /// How a started item ends, if it does (the endings of FR-006). A pull request counts as unmerged
@@ -1228,7 +1289,13 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
 }
 
 /// Why `item` is BLOCKED (FR-036).
-fn blocks(board: &Board, item: &Item, open: &Open, facts: &Facts) -> BTreeSet<BlockCause> {
+fn blocks(
+    board: &Board,
+    item: &Item,
+    open: &Open,
+    facts: &Facts,
+    record: &TroubleRecord,
+) -> BTreeSet<BlockCause> {
     let started = open.phase != Phase::Todo;
     let dependency_lost = item.after.as_ref().is_some_and(|after| {
         board.item(after).is_none_or(
@@ -1275,6 +1342,7 @@ fn blocks(board: &Board, item: &Item, open: &Open, facts: &Facts) -> BTreeSet<Bl
             started && facts.waits_for_room.is_some(),
             BlockCause::WaitingForRoom,
         ),
+        (record.stopped().is_some(), BlockCause::GoAhead),
     ]
     .into_iter()
     .filter_map(|(holds, cause)| holds.then_some(cause))
@@ -1283,57 +1351,77 @@ fn blocks(board: &Board, item: &Item, open: &Open, facts: &Facts) -> BTreeSet<Bl
 
 /// The latest pull requests of `facts` that are open and were read since the report.
 fn fresh(facts: &Facts) -> Vec<&PrFacts> {
-    let since = facts.reported_at.unwrap_or(0);
     latest(&facts.prs)
         .into_iter()
-        .filter(|pr| pr.state == PrState::Open && pr.facts_at >= since)
+        .filter(|pr| pr.state == PrState::Open && is_fresh(facts, pr))
         .collect()
 }
 
-/// The return of an item in CI or REVIEW/SHIP, with everything it rests on, so that nothing of it
-/// returns the item again (FR-018). A new commit in REVIEW/SHIP goes first: its checks and reviews
-/// are judged in CI.
-fn returning(phase: Phase, facts: &Facts) -> Option<(Phase, MoveCause, Evidence)> {
-    let prs = fresh(facts);
-    let approval = facts.approval().filter(|_| phase == Phase::ReviewShip);
+/// Whether `pr` was read since the report.
+fn is_fresh(facts: &Facts, pr: &PrFacts) -> bool {
+    pr.facts_at >= facts.reported_at.unwrap_or(0)
+}
+
+/// Whether an open pull request of an item in REVIEW/SHIP has another commit than the one it came
+/// with or was approved at.
+fn has_new_head(facts: &Facts) -> bool {
+    let approval = facts.approval();
     let unseen =
         |pr: &PrFacts| approval.is_some_and(|d| d.entry(pr).is_none_or(|e| e.head != pr.head));
-    if phase == Phase::ReviewShip
-        && prs
-            .iter()
-            .any(|pr| facts.evidence.new_head(pr) || unseen(pr))
-    {
-        return Some((Phase::Ci, MoveCause::NewHead, Evidence::default()));
-    }
+    let new = |pr: &&PrFacts| facts.evidence.new_head(pr) || unseen(pr);
+    fresh(facts).iter().any(new)
+}
+
+/// The review of `pr` that asks for changes and did not return the item yet.
+fn new_review<'a>(facts: &Facts, pr: &'a PrFacts) -> Option<&'a String> {
+    let review = pr.changes_review.as_ref();
+    review.filter(|review| !facts.evidence.has_review(pr, review))
+}
+
+/// The return of an item in CI or REVIEW/SHIP because of the `given` trouble, a review or an old
+/// base, with everything it rests on, so that nothing of it returns the item again (FR-018). While
+/// it is `stopped` for the user's go-ahead an old base does not return it (#3072 FR-016).
+fn returning(
+    phase: Phase,
+    facts: &Facts,
+    given: &Given,
+    stopped: bool,
+) -> Option<(Phase, MoveCause, Evidence)> {
+    // What the hold remembers counts before the first read since the report too.
+    let open = |pr: &&PrFacts| pr.state == PrState::Open;
+    let prs = latest(&facts.prs).into_iter().filter(open);
+    let approval = facts.approval().filter(|_| phase == Phase::ReviewShip);
     let mut found = Evidence::default();
     let mut first: Option<MoveCause> = None;
     for pr in prs {
         let mut new = PrEvidence::default();
         let mut causes = Vec::new();
-        let known = facts.evidence.has_checks(pr) && !facts.evidence.reset_since_report(pr);
-        if pr.ci == Ci::Failing && !known {
-            new.checks.insert(pr.head.clone(), pr.checks_key.clone());
+        let read = is_fresh(facts, pr);
+        let wrong = given.trouble.0.get(&pr.key()).filter(|_| given.cleared);
+        if let Some(key) = wrong.and_then(|t| t.checks_key.clone()) {
+            new.checks.insert(pr.head.clone(), key);
             causes.push(MoveCause::ChecksFailed);
         }
-        if let Some(review) = &pr.changes_review {
-            if !facts.evidence.has_review(pr, review) {
-                new.reviews.insert(review.clone());
-                causes.push(MoveCause::ChangesRequested);
-            }
+        if let Some(review) = new_review(facts, pr).filter(|_| read) {
+            new.reviews.insert(review.clone());
+            causes.push(MoveCause::ChangesRequested);
         }
         // GitHub refuses the merge of either. A known one still ends each approval once (FR-044).
-        let known = approval.map_or_else(
-            || facts.evidence.has_conflict(pr),
+        let merges = phase == Phase::ReviewShip && (approval.is_some() || facts.approval_off);
+        let behind_known = approval.map_or_else(
+            || facts.evidence.has_behind(pr),
             |d| facts.evidence.has_refused(pr, &d.id),
         );
-        let merges = phase == Phase::ReviewShip && (approval.is_some() || facts.approval_off);
-        let cause = if pr.conflict {
-            Some(MoveCause::Conflict)
-        } else {
-            (pr.behind && merges).then_some(MoveCause::Behind)
-        };
-        if let Some(cause) = cause.filter(|_| !known) {
+        let refused = if wrong.is_some_and(|t| t.conflict) {
             new.conflicts.insert(pr.head.clone());
+            Some(MoveCause::Conflict)
+        } else if read && pr.behind && !pr.conflict && merges && !behind_known && !stopped {
+            new.behind.insert(pr.head.clone());
+            Some(MoveCause::Behind)
+        } else {
+            None
+        };
+        if let Some(cause) = refused {
             new.refused_merges.extend(approval.map(|d| d.id.clone()));
             causes.push(cause);
         }
@@ -1359,6 +1447,12 @@ fn judge(facts: &Facts) -> Judged {
     let still = |pr: &&PrFacts| pr.ci == Ci::Failing && facts.evidence.has_checks(pr);
     if fresh(facts).iter().any(still) {
         return Judged::StillFailed;
+    }
+    // A conflict that GitHub computes anew is not gone.
+    let still =
+        |pr: &&PrFacts| (pr.conflict || pr.conflict_unknown) && facts.evidence.has_conflict(pr);
+    if fresh(facts).iter().any(still) {
+        return Judged::StillConflicts;
     }
     Judged::Accepted
 }
@@ -1407,16 +1501,64 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         return Some(Observation {
             ending: None,
             want: None,
-            blocks: blocks(board, item, open, facts),
+            blocks: blocks(board, item, open, facts, &facts.trouble),
             checks,
             passed,
             evidence,
             judged,
             void: None,
+            given: Given::default(),
+            uncounted: false,
+            record: facts.trouble.clone(),
+            tell_conflict: Evidence::default(),
+            forget: cleared(facts),
+            hold_ended: None,
         });
     }
+    // A held item is only looked at: nobody asked for its end, and its approval stands until it is
+    // resumed (#2956 FR-008, FR-010).
+    let held = open.on_hold();
+    let without_pr = |e: &(Ending, MoveCause)| e.1 == MoveCause::DoneWithoutPr;
+    let ending = ending(open, facts).filter(|e| !(held && without_pr(e)));
+    // A new commit in REVIEW/SHIP goes first: its checks and reviews are judged in CI.
+    let changes = decided == Some(DecisionKind::Changes);
+    let new_head = open.phase == Phase::ReviewShip && !changes && has_new_head(facts);
+    let mut record = facts.trouble.clone();
+    let given = match open.phase {
+        phase @ (Phase::Ci | Phase::ReviewShip)
+            if !new_head && decided != Some(DecisionKind::RejectTodo) =>
+        {
+            let reviewed = || {
+                fresh(facts)
+                    .iter()
+                    .any(|pr| new_review(facts, pr).is_some())
+            };
+            record.judge(
+                facts,
+                trouble_now(phase, facts),
+                held,
+                changes || reviewed(),
+            )
+        }
+        _ => Given::default(),
+    };
+    if ending.is_some() || !matches!(open.phase, Phase::Ci | Phase::ReviewShip) || new_head {
+        record.hold = None;
+    }
+    let stopped = record.stopped().is_some();
+    let waited = facts.trouble.stopped().filter(|_| !stopped);
+    let hold_ended = waited.map(|hold| {
+        if ending.is_some() || decided == Some(DecisionKind::RejectTodo) {
+            HoldEnd::Ended
+        } else {
+            HoldEnd::of(hold, facts, &given.trouble)
+        }
+    });
     let want = match open.phase {
-        _ if decided == Some(DecisionKind::Changes) => {
+        _ if changes => {
+            if given.cleared {
+                evidence = given.trouble.evidence();
+            }
             Some((Phase::Implement, MoveCause::ChangesRequested))
         }
         _ if decided == Some(DecisionKind::RejectTodo) => {
@@ -1431,11 +1573,12 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
             evidence = reported_heads(facts);
             (judged == Judged::Accepted).then_some((Phase::Ci, MoveCause::Reported))
         }
+        Phase::ReviewShip if new_head => Some((Phase::Ci, MoveCause::NewHead)),
         phase @ (Phase::Ci | Phase::ReviewShip) => {
-            if let Some((to, cause, found)) = returning(phase, facts) {
+            if let Some((to, cause, found)) = returning(phase, facts, &given, stopped) {
                 evidence = found;
                 Some((to, cause))
-            } else if phase == Phase::Ci && checks == Checks::Green {
+            } else if phase == Phase::Ci && checks == Checks::Green && !stopped {
                 evidence = green_heads(facts);
                 Some((Phase::ReviewShip, MoveCause::Green))
             } else {
@@ -1444,20 +1587,39 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         }
         _ => None,
     };
-    // A held item is only looked at: nobody asked for its end, and its approval stands until it is
-    // resumed (#2956 FR-008, FR-010).
-    let held = open.on_hold();
-    let without_pr = |e: &(Ending, MoveCause)| e.1 == MoveCause::DoneWithoutPr;
     let approval = facts.approval().filter(|_| !held);
+    let blocks = blocks(board, item, open, facts, &record);
+    let mut tell_conflict = Evidence::default();
+    // A conflict during the work (#3072 FR-009). One that nobody can be told of now stays new.
+    let at_work = open.phase == Phase::Implement
+        && !held
+        && ending.is_none()
+        && want.is_none()
+        && judged != Judged::Unread
+        && !blocks.contains(&BlockCause::BounceLimit);
+    let conflicts = Some(untold_conflicts(facts)).filter(|c| at_work && !c.is_empty());
+    if let Some(conflicts) = conflicts {
+        tell_conflict = conflicts.evidence();
+        // The mark goes with this look: the answer about the failed checks tells of the return.
+        let answered =
+            open.blocks.contains(&BlockCause::BounceLimit) && facts.reported_at.is_none();
+        record.tell(conflicts, facts.resuming || answered);
+    }
     Some(Observation {
-        ending: ending(open, facts).filter(|e| !(held && without_pr(e))),
+        ending,
         want,
-        blocks: blocks(board, item, open, facts),
+        blocks,
         checks,
         passed,
         evidence,
         judged,
         void: approval.and(want).map(|(_, cause)| cause),
+        uncounted: given.by.is_some(),
+        given,
+        record,
+        tell_conflict,
+        forget: cleared(facts),
+        hold_ended,
     })
 }
 
@@ -1509,6 +1671,7 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
         item.bounces = 0;
     }
     item.judged = seen.judged;
+    item.uncounted = seen.uncounted;
     let open = item.open_mut()?;
     if let Some((ending, cause)) = seen.ending {
         let from = open.phase;
@@ -1631,8 +1794,9 @@ fn movable(board: &Board, item: &Item, open: &Open) -> Option<Want> {
 /// BLOCKED (FR-035).
 fn apply_to(item: &mut Item, limits: &Limits, now: i64) -> Option<Change> {
     let (from, want) = item.open().and_then(|o| Some((o.phase, o.want?)))?;
+    let uncounted = item.uncounted;
     item.enter(want.to, now);
-    if want.cause == MoveCause::ChecksFailed {
+    if want.cause == MoveCause::ChecksFailed && !uncounted {
         item.bounces += 1;
         if item.bounces >= limits.max_ci_bounces {
             if let Some(open) = item.open_mut() {
@@ -1833,6 +1997,14 @@ mod decision;
 pub use decision::{
     gate, merged_without_approval, DecidedPr, Decision, DecisionKind, Gate, PrResult, Ready,
     ReviewClock, Tries,
+};
+
+mod trouble;
+pub use crate::platform::client_api::messages::AutoFix;
+use trouble::{cleared, trouble_now, untold_conflicts};
+pub use trouble::{
+    Given, GoAhead, HoldEnd, HoldState, PrTrouble, ToldConflict, Trouble, TroubleHold,
+    TroubleRecord,
 };
 
 #[cfg(test)]

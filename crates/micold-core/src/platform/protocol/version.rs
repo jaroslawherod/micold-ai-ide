@@ -421,12 +421,21 @@
 /// daemon announcing `worker-hold/1`), `OperationResult::WorkerHold` and the fact `resume_held`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 ///
-/// And 135 → 136 for #3060's flow of a task: `ClientMsg::PutTaskFlow` and `{SessionCreate,
+/// And 135 → 136 for #2740's Antigravity: `AiCli::Antigravity` and `StructuredEvent::Notice`, both
+/// of which can ride the link (their files are outside `SCHEMA_HASH`, so this number is the only
+/// guard; nothing sends either while Antigravity is hidden; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays
+/// at 97).
+///
+/// And 136 → 137 for #3072's rule of a worker: `WorkOrder.auto_fix` and `WorkspaceAccess.auto_fix`
+/// (defaulted fields: an older daemon ignores them and its workers keep the instructions it was
+/// built with; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+///
+/// And 137 → 138 for #3060's flow of a task: `ClientMsg::PutTaskFlow` and `{SessionCreate,
 /// WorkspaceProvision}.flow` and `WorkspaceProvision.allow_additional_session` (sent only to a daemon
 /// announcing `task-flow/1`),
 /// `OperationResult::TaskFlowStored` and `SessionSummary.flow_missing` (`MIN_COMPATIBLE_PROTOCOL_VERSION`
 /// stays at 97).
-pub const PROTOCOL_VERSION: u32 = 136;
+pub const PROTOCOL_VERSION: u32 = 138;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

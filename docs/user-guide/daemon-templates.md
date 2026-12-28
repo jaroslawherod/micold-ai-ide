@@ -77,8 +77,8 @@ worker.
 
 ## Places
 
-`maxInstances` (10 by default) is the number of places: each coordinator, each worker and each daemon you add from
-the template takes one, from its start until its pod is gone. A worker's pod that is kept for its unsaved work and a
+`maxInstances` (10 by default) is the number of places: each coordinator, each worker, [the daemon that is made
+by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself) and each daemon you add from the template takes one, from its start until its pod is gone. A worker's pod that is kept for its unsaved work and a
 daemon that is stopped or waits for a node hold theirs too. Coordinators go first: while one waits for a
 place or for room in the cluster, no worker is started. Set it to what your cluster has memory for
 ([Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers)). An upgrade raises

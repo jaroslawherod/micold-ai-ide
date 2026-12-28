@@ -3,7 +3,7 @@
 // segmented row, the permission mode of a structured agent as a dropdown showing its hint, and an
 // optional first prompt for any agent. It holds no state of its own: the dialog owns the choices and
 // the request, so a step change loses nothing.
-import React from "react";
+import React, { type ReactNode } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import type { PermissionMode } from "@micold/protocol";
 import { SegmentedChoice } from "./SegmentedChoice";
@@ -26,7 +26,7 @@ export interface NewSessionDetailsProps {
   choice: WorktreeChoice | undefined;
   daemonName: string;
   /** Why there is nothing to start in, translated; absent when `choice` is. */
-  message?: string;
+  message?: ReactNode;
   /** Change is offered: there is a list to go back to. */
   canChange: boolean;
   providers: readonly string[];
@@ -71,7 +71,7 @@ export function NewSessionDetails({ t, choice, daemonName, message, canChange, p
           <AppButton testID="new-session-change" compact onPress={onChange} disabled={busy} label={t("session.new.change")} />
         ) : null}
       </View>
-      {message ? <AppText>{message}</AppText> : null}
+      {typeof message === "string" ? <AppText>{message}</AppText> : message}
       {choice ? (
         <>
           <AppText role="label">{t("session.new.agent")}</AppText>

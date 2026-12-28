@@ -33,7 +33,7 @@ The light preset does this:
 | `open-pr` | Rules for the title, the text and the draft state |
 | `on-red` | Decide whether the code, a flaky test or CI is at fault, then act |
 | `on-changes` | Answer each comment of the review |
-| `on-conflict` | Merge the default branch in |
+| `on-conflict` | Merge the branch that the pull request goes into |
 | `hand-off` | Check the acceptance lines on the default branch, file follow-ups, close the issue |
 
 `choose-flow`, `prepare`, `review-plan` and `check` do nothing until the project says what they do.
@@ -134,7 +134,8 @@ You are a worker of the project {{project}}, your task is {{task}}.
 Record your plan with `record_plan(plan)` before you change code. …
 ```
 
-Both forms know the placeholders `{{project}}` and `{{task}}`. With the second form, the worker's first message still ends with the
+Both forms know the placeholders `{{project}}`, `{{task}}` and `{{fix_rule}}`, which says whether the worker fixes
+[failed checks and conflicts](coordinators.md#failed-checks-and-conflicts) without asking. With the second form, the worker's first message still ends with the
 request to call `record_plan` before it changes code.
 
 ## When a task starts
@@ -377,6 +378,6 @@ In any other CI, load the file and run `python3 micold-flow.pyz check`.
 | `mcp does not name the server of the tool …` | Add the server to `mcp` of the step, or take the tool out |
 | `a worker has no variable …` | Set the variable for the project's workers. Only a start says this, and only where each worker has a pod of its own |
 | `replaces the worker's instructions, …` | Remove the first line of `worker.md`, or `flow.toml` |
-| `unknown placeholder`, `a placeholder is not closed` | `worker.md` knows `{{project}}` and `{{task}}` |
+| `unknown placeholder`, `a placeholder is not closed` | `worker.md` knows `{{project}}`, `{{task}}` and `{{fix_rule}}` |
 | `minutes must be …` | A whole number from 1 to 120, on a step of `hand-off` to 30 |
 | `is larger than …`, `at most …` | A file may have 256 KiB, a flow 200 files and 1 MiB. The texts of the steps that run as an agent may have 120 KiB together, and `worker.md` with the list of steps 96 KiB |

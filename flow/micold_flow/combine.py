@@ -50,6 +50,8 @@ MOST_BYTES = 1024 * 1024
 MOST_PROMPT = 96 * 1024
 MOST_AGENTS = 120 * 1024
 TASK_ID = 36
+# Bytes that the longest of the runtime's rules on failed checks and conflicts can have (role_prompt.rs).
+FIX_RULE = 400
 
 STEP_NAME = re.compile(r"[a-z0-9-]{1,64}")
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -183,7 +185,7 @@ def server_of(tool, servers):
 def filled_size(worker, project):
     """The bytes of the project's text once the daemon has filled its placeholders."""
     def value(match):
-        return "x" * TASK_ID if match[1] == "task" else project or match[0]
+        return {"task": "x" * TASK_ID, "fix_rule": "x" * FIX_RULE}.get(match[1], project or match[0])
     return len(re.sub(r"\{\{\s*(\w+)\s*\}\}", value, worker).encode("utf-8"))
 
 
@@ -282,7 +284,7 @@ class _Project:
                 self.add(WORKER, line, "worker.md", "a placeholder is not closed")
                 return
             name = content[at + 2:end].strip()
-            if name not in ("project", "task"):
+            if name not in ("project", "task", "fix_rule"):
                 self.add(WORKER, line, "worker.md", f"unknown placeholder {{{{{name}}}}}")
             at = content.find("{{", end + 2)
 

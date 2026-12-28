@@ -3,7 +3,7 @@
 // changes lead to the same rows in the same order, and the real client decodes the orchestrator's frames of that file to
 // what the mock gives the app. `ws_board_contract.rs` checks the same file against the orchestrator.
 import { ApiError, applyChanges, changeFromWire, type Api, type Change, type RegistryPatch } from "../src";
-import type { Change as WireChange, DecidedHead, PrRow, TaskDecision, TaskRow } from "../src/generated/client-api";
+import type { AutoFix, Change as WireChange, DecidedHead, PrRow, TaskDecision, TaskRow } from "../src/generated/client-api";
 import { createMockApi } from "../src/mock";
 import { RealOrchestratorApi } from "../src/real/RealOrchestratorApi";
 import { FakeClock, FakeTransport } from "./fakes";
@@ -42,6 +42,8 @@ function call(api: Api["orchestrator"], send: Json): Promise<unknown> {
       return api.cancelQueueTask(send.task as string);
     case "hold_task":
       return api.holdTask(send.task as string);
+    case "set_task_auto_fix":
+      return api.setTaskAutoFix(send.task as string, send.value as AutoFix);
     case "resume_task":
       return api.resumeTask(send.task as string);
     case "get_first_room":
@@ -143,6 +145,7 @@ describe("the fake backend keeps the board contract (#2814 FR-062)", () => {
       const expected = await pending;
       // The mock gives the app the same.
       control.setOwner(step.role === "owner");
+      control.setRole(step.role);
       expect(await outcome(call(api.orchestrator, send))).toEqual(expected);
       const next = rowsAfter(rows, decoded(fill(step.changes, bound)));
       expect(rowsAfter(rows, seen.splice(0))).toEqual(next);

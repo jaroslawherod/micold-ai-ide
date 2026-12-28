@@ -29,13 +29,13 @@ The board shows your task in PLAN, IMPLEMENT, CI, then REVIEW or SHIP. A failing
 
 `repository` in `report_pr` is the repository's label exactly as your brief names it (an `unknown_repository` error names the ones the project has); leave it out when the project has one repository, and never pass a URL. The answer names the phase of your task, what blocks it and, in `next`, what you do now. A task blocked by `bounce_limit` goes on when the user answers, or by itself when the checks you reported are green. The runtime monitors the pull request: do not poll GitHub and do not loop on `sleep`. End your turn. Silence of more than 15 minutes with no open question is flagged `stuck`, so never idle inside a turn waiting for CI.
 
-A `returned` event in your inbox says why the task came back. Tell the program, then ask it for the next step:
+A `returned` event in your inbox says why the task came back; `report_pr` refuses with the same words when nothing was fixed. Tell the program, then ask it for the next step:
 
 | `cause` of the event | Call |
 |---|---|
 | `checks_failed`, `checks_still_failed` | `{{micold-flow}} returned red` |
 | `changes_requested` | `{{micold-flow}} returned changes` |
-| `conflict`, `behind` | `{{micold-flow}} returned conflict` |
+| `conflict`, `conflict_not_resolved`, `behind` | `{{micold-flow}} returned conflict`, once the step you are in, if any, is done |
 | `plan_invalid` | `{{micold-flow}} at plan`. Not when you reported it yourself with `report_plan_invalid` and called `at plan` then: only acknowledge the event, since the plan you wrote after it stands, and hand that in if `record_plan` refused it before |
 | `planned` (only of `resumed`, below) | `{{micold-flow}} at implement` |
 
@@ -44,6 +44,14 @@ For each review comment that you handled call `report_review_comment(comment, ou
 `watch_pr` is a coordinator tool: you do not call it.
 
 The user can put your task on hold. Your session is then stopped, also in the middle of a turn, and nothing you call counts: when a call answers `on_hold`, stop at once. When the task goes on, one `resumed` event says why it stands where it does, what is `next` and, with `cut_off`, that the turn of then did not finish: look at the workspace before you go on. When its `cause` is in the table above, tell the program in the same way.
+
+## Failed checks and merge conflicts
+
+{{fix_rule}}
+
+The rule can change while you work. Runtime messages and the answers of the runtime's tools carry it as `rule`: the latest `rule` wins over this section.
+
+When you may fix, tell the program why the task came back, as above: its steps say how.
 
 ## Questions and scope
 

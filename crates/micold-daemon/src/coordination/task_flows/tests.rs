@@ -51,6 +51,7 @@ impl Kept {
             workspace: Path::new("/w/shop"),
             worktrees,
             project: Some("Shop"),
+            auto_fix: Some(false),
         };
         self.flows.launch(&self.flow, &launch)
     }
@@ -91,6 +92,12 @@ fn a_worker_starts_on_the_frozen_flow_alone() {
     assert!(parts.prompt.contains(&flow.index));
     let own = "Write to Shop in plain words. Your task is t-1.";
     assert!(parts.prompt.contains(own), "{}", parts.prompt);
+    // Its order said that this worker waits for the user (#3072).
+    assert!(
+        parts.prompt.contains("do not fix failed checks"),
+        "{}",
+        parts.prompt
+    );
 
     let env: BTreeMap<_, _> = parts.env.into_iter().collect();
     for (name, value) in &env {
@@ -335,6 +342,7 @@ fn a_flow_goes_with_its_workspace_and_one_that_never_ran_with_the_next_start() {
         workspace: Path::new("/data/root"),
         worktrees: &worktrees,
         project: None,
+        auto_fix: None,
     };
     kept.flows.launch(&second, &launch).unwrap();
     let third = next(3);

@@ -37,7 +37,7 @@ buttons are compact (32 px).
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
-| `mise run client-e2e-real` | the real export, then two Playwright cases in Chromium against a real orchestrator and daemon with a played cluster (#2996, #3060); on demand, not in CI |
+| `mise run client-e2e-real` | the real export, then three Playwright cases in Chromium, each against a real orchestrator and daemon: a worker setting confirmed and reverted with a played cluster (#2996), a refused start on its card (#3060), and **Go on** for a worker's fix with a scripted GitHub (#3072); on demand, not in CI |
 | `mise run client-visual` | the mock export, then the Chromium pixel diff of the key screens against baselines you captured from the merge base ([UI design rules](ui-design-rules.md#guards-ci)) |
 
 `mise run client-e2e` installs the browsers without their system libraries. On a fresh Linux
@@ -155,10 +155,26 @@ the session behind it (`?session=…&changes=…`, `features/platform/navigation
 `ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
 `AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.
 
+### Board, All sessions and runs
+
+The board and the children page (`features/coordination/`), All sessions (`features/platform/overview/`) and a
+worktree's Runs screen (`features/coordination/runs/`) use the kit (#2381 M5.8). A board item and an overview
+card are `AppCard`s; a column of the board stays a bordered region, not a card. Empty All sessions and an empty
+Runs screen are `EmptyState`s. A mark is `Mark` (`muted` or `danger`). A pull request is an `AppChip` with
+`role="link"`, or `role="text"` when it has no page. A heading in the board's outline passes `level` to
+`AppText`. The desk's count badges and its segmented tabs are still Paper's.
+
+
+### No daemon online
+
+`features/fleet/noDaemon.ts` says why no daemon is online: `waiting` (one is on its way, or the state is not known yet), `failed`
+(the start failed, with its reason; it is tried again) or `none` (none is connected and the orchestrator makes none). `NoDaemonNotice`
+draws it in place of the content (Overview, desk, **Add project**, **New session**, Settings › Integrations); a control or a tooltip
+with room for one line uses `useNoDaemonTitle()`. In a dialog pass `t` and `state` in, since a Paper `Portal` keeps only the theme.
+The mock shows each state with `?mock-daemons=waiting|failed|none`; `e2e/no-daemon.spec.ts` covers them.
+
 ### Setup and onboarding
 
 `app/sign-in.tsx` is one flat `AppCard`, centred, at most 400 px wide. With one configured provider its button is
 `primary`; with several they are all `tonal`, so that none is favoured. A failed load or sign-in is an error
-`AppBanner` holding the retry. The enrollment token section (`features/access/EnrollmentTokens.tsx`, inside
-Settings › Daemons) creates a token in an `AppDialog` whose values (`CopyField`, mono, wrapping) scroll in an
-`AppDialogScroll`. A build without a client shows an error `AppBanner` (`platform/api/ApiProvider.tsx`).
+`AppBanner` holding the retry. A build without a client shows an error `AppBanner` (`platform/api/ApiProvider.tsx`).

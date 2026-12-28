@@ -1,7 +1,6 @@
 // The Settings page (2174 FR-013-FR-016, research R6; #2277 M2 FR-008-FR-011, research R8; #2381 M5.6):
 // a full window of its own, a top bar with a way back, the section index as tabs under it and one
-// scrolling grid of section cards (Account, Appearance, Projects, Coordinators, Daemons, Integrations,
-// Tokens) that fills the width: two short sections share a row, any other has its own, and one below
+// scrolling grid of section cards (Account, Appearance, Projects, Coordinators, Integrations, Tokens) that fills the width: two short sections share a row, any other has its own, and one below
 // 600 px stands under the other. The bar and the tabs stay while the cards scroll. `?section=` scrolls
 // to its card; the index marks the card in view. Each online daemon's settings are read once for the
 // page, whichever sections show them.
@@ -27,9 +26,9 @@ import { useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { useSignOut } from "../../access/signOut";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { DaemonConnections } from "../../fleet/DaemonConnections";
-import { ProvisionedDaemons } from "../../fleet/ProvisionedDaemons";
-import { DaemonSettingsProvider, DaemonTokens, DaemonsSettings, IntegrationsSettings } from "../../fleet/DaemonSettingsSection";
+import { useNoDaemon } from "../../fleet/noDaemon";
+import { NoDaemonNotice } from "../../fleet/NoDaemonNotice";
+import { DaemonSettingsProvider, DaemonTokens, IntegrationsSettings } from "../../fleet/DaemonSettingsSection";
 import { OrchestratorGithubTokens, OrchestratorProjectsSection, OrchestratorTokensProvider } from "../../trackers/OrchestratorGithubTokens";
 import { DefaultModelsSettings } from "../../coordination/DefaultModelsSettings";
 import { ViewerProjectRepositories } from "../../workspaces/OrchestratorProjects";
@@ -37,7 +36,7 @@ import { OrchestratorUpstreams } from "../../access/OrchestratorUpstreams";
 import { Users } from "../../access/Users";
 import { useUsers } from "../../access/useUsers";
 
-export const SETTINGS_SECTIONS = ["account", "appearance", "projects", "coordinators", "daemons", "integrations", "tokens", "users"] as const;
+export const SETTINGS_SECTIONS = ["account", "appearance", "projects", "coordinators", "integrations", "tokens", "users"] as const;
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
 
 const TITLES: Record<SettingsSectionId, MessageId> = {
@@ -45,7 +44,6 @@ const TITLES: Record<SettingsSectionId, MessageId> = {
   appearance: "settings.section.appearance",
   projects: "settings.orchestratorProjects.title",
   coordinators: "coordinator.section.title",
-  daemons: "settings.daemons.title",
   integrations: "settings.section.integrations",
   tokens: "settings.section.tokens",
   users: "settings.section.users",
@@ -56,8 +54,8 @@ export function sectionOf(raw: string | undefined): SettingsSectionId {
   return (SETTINGS_SECTIONS as readonly string[]).includes(raw ?? "") ? (raw as SettingsSectionId) : "account";
 }
 
-/** The short sections: two of them in a row stand side by side in a wide window. */
-const SHORT: readonly SettingsSectionId[] = ["account", "appearance", "coordinators", "integrations"];
+/** The short sections: two of them in a row stand side by side in a wide window. None lays its groups in `SettingsColumns`, which counts on a full-width card. */
+const SHORT: readonly SettingsSectionId[] = ["account", "appearance", "coordinators"];
 /** How far below a card's top the view may be and still count it as the current one, in px. */
 const CURRENT_SLACK = 24;
 export interface SettingsPageProps {
@@ -243,7 +241,8 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
   const snapshot = useSnapshot((s) => s.snapshot);
   const known = snapshot?.daemons ?? [];
   const online = known.filter((d) => d.status === "online");
-  const noDaemon = online.length === 0 ? <AppText>{t("settings.noDaemon")}</AppText> : null;
+  const state = useNoDaemon();
+  const noDaemon = state ? <NoDaemonNotice t={t} state={state} /> : null;
   switch (id) {
     case "account":
       return <AccountSection />;
@@ -253,19 +252,6 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
       return <OrchestratorProjectsSection />;
     case "coordinators":
       return <DefaultModelsSettings />;
-    case "daemons":
-      return (
-        <>
-          <SettingsColumns>
-            <DaemonConnections daemons={known} />
-            <ProvisionedDaemons />
-          </SettingsColumns>
-          {noDaemon}
-          {online.map((d) => (
-            <DaemonsSettings key={d.id} daemon={d} />
-          ))}
-        </>
-      );
     case "integrations":
       return (
         <>

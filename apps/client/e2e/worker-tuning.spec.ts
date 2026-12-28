@@ -223,7 +223,7 @@ test("an answer and a revert of another window, simulated by a change of the fee
 // the installation, runs this with `playwright.real.config.ts` and then looks at the cluster and the store.
 test("against a real orchestrator and daemon: confirm, then revert", async ({ page }) => {
   test.skip(!REAL, "worker_tuning_e2e.rs runs this one");
-  await dialRealOrchestrator(page);
+  await dialRealOrchestrator(page, REAL!);
   await page.setViewportSize(WIDE);
   await page.goto("/");
   const shown = page.locator('[data-testid^="question-"][role="group"]');

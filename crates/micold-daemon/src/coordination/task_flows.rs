@@ -268,6 +268,7 @@ impl TaskFlows for StoredFlows {
         let role = RoleFacts {
             project: launch.project.map(str::to_owned),
             task: Some(facts.task.clone()),
+            auto_fix: launch.auto_fix,
         };
         let program = self.plugin.join("bin/micold-flow");
         let program = program.to_string_lossy();

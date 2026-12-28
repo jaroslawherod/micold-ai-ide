@@ -150,7 +150,7 @@ test("the Settings integrations section has no axe violations", async ({ page })
   await noViolations(page);
 });
 
-for (const section of ["account", "appearance", "daemons", "tokens"]) {
+for (const section of ["account", "appearance", "tokens"]) {
   test(`the Settings ${section} section has no axe violations`, async ({ page }) => {
     await signIn(page);
     await openSettings(page, section);

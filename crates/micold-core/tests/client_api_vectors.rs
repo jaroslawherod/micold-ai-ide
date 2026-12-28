@@ -417,6 +417,7 @@ mod board_scenarios {
                 BlockCause::PrClosed => 8,
                 BlockCause::Unreachable => 9,
                 BlockCause::WaitingForRoom => 10,
+                BlockCause::GoAhead => 11,
             }));
             waits.extend(row.waiting.map(|w| match w {
                 WaitCause::Phase { .. } => 0,
@@ -435,7 +436,7 @@ mod board_scenarios {
             }));
         }
         assert_eq!(phases, (0..=8).collect(), "phases");
-        assert_eq!(blocks, (0..=10).collect(), "causes of a block");
+        assert_eq!(blocks, (0..=11).collect(), "causes of a block");
         assert_eq!(waits, (0..=12).collect(), "causes of a wait");
     }
 }
@@ -478,4 +479,17 @@ fn default_models_frames_print_back_as_written() {
     snapshot["default_models"] = frames["last"].clone();
     let parsed: Snapshot = serde_json::from_value(snapshot.clone()).expect("a snapshot");
     prints_back(snapshot, serde_json::to_value(parsed).unwrap());
+}
+
+/// #3074 T005: an older client reads a row as before, and one without `lost` is not lost.
+#[test]
+fn a_provisioned_row_leaves_lost_out_when_it_is_not() {
+    use micold_core::platform::client_api::messages::ProvisionedSummary;
+    let sent = json!({
+        "id": "prov-a", "name": "a", "kind": "kubernetes", "desired": "running", "state": "running",
+    });
+    let mut row: ProvisionedSummary = serde_json::from_value(sent.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&row).unwrap(), sent);
+    row.lost = true;
+    assert_eq!(serde_json::to_value(&row).unwrap()["lost"], true);
 }

@@ -152,4 +152,4 @@ A variable is named by `env`, or by `${NAME}` without a default in the definitio
 ## `.micold/prompts/worker.md`
 
 As today ([docs/development/role-prompts.md](../../../docs/development/role-prompts.md)), read from the default
-branch of the harness repository. Placeholders `{{project}}` and `{{task}}`.
+branch of the harness repository. Placeholders `{{project}}` and `{{task}}`, and `{{fix_rule}}` of #3072.

@@ -104,9 +104,7 @@ pub(crate) async fn run<H: CreateHost>(
     }
     let provider = match kind {
         NewSessionKind::Terminal => AiCli::default(),
-        NewSessionKind::Provider(name) => AiCli::ALL
-            .into_iter()
-            .find(|cli| provider_id(*cli) == *name)
+        NewSessionKind::Provider(name) => named_provider(name)
             .ok_or_else(|| ApiError::refused("unknown_provider", format!("no provider {name}")))?,
     };
     // #2225 FR-001, FR-003, FR-005: the core resolves the kind; omitted is structured for
@@ -236,9 +234,26 @@ pub(crate) async fn run<H: CreateHost>(
     Ok(created.to_string())
 }
 
+/// The provider a client asked for by its wire id, among those on offer (#2740: not Antigravity
+/// before its sign-in, T027).
+fn named_provider(name: &str) -> Option<AiCli> {
+    micold_core::sessions::provider::offered().find(|cli| provider_id(*cli) == name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2740: a client cannot create a session on Antigravity by name before T027.
+    #[test]
+    fn a_provider_is_not_found_by_name_until_it_is_offered() {
+        assert_eq!(
+            named_provider(&provider_id(AiCli::ClaudeCode)),
+            Some(AiCli::ClaudeCode)
+        );
+        assert_eq!(named_provider(&provider_id(AiCli::Antigravity)), None);
+    }
+
     use crate::sessions::host::fixtures::{catalog, id};
     use crate::sessions::host::SessionHost;
     use micold_core::platform::protocol::messages::CatalogSnapshot;

@@ -4097,6 +4097,7 @@ mod coordinator_area_tests {
         let access = crate::coordination::work_order::WorkspaceAccess {
             task_id: crate::coordination::work_order::TaskId::for_location("d:/w"),
             git_identity: None,
+            auto_fix: None,
             grants: vec![
                 crate::coordination::work_order::RepositoryGrant {
                     repository: "github.com/octo/api".into(),

@@ -8,9 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
-    absorb, merged_without_approval, observe, settle, wants_session, BlockCause, Board, Change,
-    Checks, Ending, Evidence, Facts, FirstMark, Item, ItemState, Judged, MoveCause, Open, Phase,
-    PrFacts, ReviewClock, Slot, StartState, Want, Worker,
+    absorb, merged_without_approval, observe, settle, wants_session, AutoFix, BlockCause, Board,
+    Change, Checks, Ending, Evidence, Facts, FirstMark, Given, HoldEnd, Item, ItemState, Judged,
+    MoveCause, Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble,
+    TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
@@ -24,6 +25,7 @@ use sqlx::{AnyConnection, Row};
 
 use super::beside_store::{Beside, LastStart, Wrote};
 use super::decisions_store::StoredDecision;
+use super::go_ahead_store::GivenAnswer;
 use super::messages::BOUNCE_QUESTION;
 use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
 use super::task_flows_store::FixedFlow;
@@ -96,8 +98,8 @@ pub struct PrReport {
     pub failing: bool,
     /// The review that asks for changes.
     pub review: Option<ReviewLink>,
-    /// It conflicts with its base.
-    pub conflict: bool,
+    /// Its base branch, once a read named it.
+    pub base: Option<String>,
     /// It is behind a base it has to be up to date with.
     pub behind: bool,
 }
@@ -128,6 +130,9 @@ pub struct Loaded {
     /// The projects with a limit or rule of their own.
     pub overrides: BTreeMap<String, KanbanOverride>,
     pub(crate) facts: BTreeMap<String, Facts>,
+    /// Whether the workers of each coordinator fix failed checks and conflicts without being asked
+    /// (#3072).
+    pub(super) auto_fix: BTreeMap<String, bool>,
     /// The projects that merge without an approval of the owner (FR-049).
     pub approval_off: BTreeSet<String>,
     /// What was decided, void and finished ones too.
@@ -151,6 +156,10 @@ pub struct Loaded {
     /// What a person's orders tell and leave in the audit log, stored with them (#2956).
     pub(super) told: Vec<NewMessage>,
     pub(super) audited: Vec<NewAuditEntry>,
+    /// The user's answer about the trouble of an item, stored with what it changes (#3072).
+    pub(super) answered: Option<GivenAnswer>,
+    /// How the wait of an item for the user's go-ahead ended in this step, by task.
+    pub(super) hold_ends: BTreeMap<String, HoldEnd>,
     /// The worker pods that are starting, by task, and what a hold makes of them (#2956 FR-031).
     pub(super) starting: BTreeMap<String, WorkerRecord>,
     pub(super) pods: Vec<PodWrite>,
@@ -276,9 +285,9 @@ impl Loaded {
     }
 
     /// Records that the pull requests of the item `id` were reported at `at` (Unix milliseconds).
-    /// Refused with the failures when the reads made since show only what already returned it
+    /// Refused with what is still wrong when the reads made since show only what its worker knows
     /// (FR-018); the item keeps the report it had.
-    pub fn report(&mut self, id: &str, at: i64) -> Result<(), Vec<Failure>> {
+    pub fn report(&mut self, id: &str, at: i64) -> Result<(), Trouble> {
         let held = self.facts.get(id).and_then(|f| f.reported_at);
         self.set_reported(id, Some(at));
         let facts = self.facts.get(id).cloned().unwrap_or_default();
@@ -286,10 +295,10 @@ impl Loaded {
             .board
             .item(id)
             .and_then(|item| observe(&self.board, item, &facts));
-        if seen.is_some_and(|s| s.judged == Judged::StillFailed) {
+        let still = |s: &Judged| matches!(s, Judged::StillFailed | Judged::StillConflicts);
+        if seen.is_some_and(|s| still(&s.judged)) {
             self.set_reported(id, held);
-            let failing = self.reports(id).iter().filter(|r| r.failing);
-            return Err(failing.map(|r| r.failure.clone()).collect());
+            return Err(self.trouble_left(id));
         }
         Ok(())
     }
@@ -297,6 +306,42 @@ impl Loaded {
     /// Keeps `flow` as that of the start of `id`, stored with the claim or not at all (#3060, FR-015).
     pub fn fix_flow(&mut self, id: &str, flow: FixedFlow) {
         self.flow_write = Some((id.to_owned(), flow));
+    }
+
+    /// The failed checks and conflicts of the item `id` as they were read last. A conflict its worker
+    /// knows of counts while GitHub computes it anew. While the user decides first (#3072), only what
+    /// was handed over before counts.
+    pub fn trouble_left(&self, id: &str) -> Trouble {
+        let task = self.task(id);
+        let ask_first = task.is_some_and(|t| !self.auto_fix_of(t).in_force);
+        // Not that of the facts: a step changes the evidence of the task alone.
+        let evidence = task.map(|t| &t.evidence);
+        let one = |pr: PrFacts| {
+            let knows_checks = evidence.is_some_and(|e| e.has_checks(&pr));
+            let knows_conflict = evidence.is_some_and(|e| e.has_conflict(&pr));
+            let failed = pr.ci == Ci::Failing && (knows_checks || !ask_first);
+            let conflict = if ask_first || pr.conflict_unknown {
+                knows_conflict && (pr.conflict || pr.conflict_unknown)
+            } else {
+                pr.conflict
+            };
+            let trouble = |pr: PrFacts| PrTrouble {
+                head: pr.head,
+                checks: if failed { pr.checks } else { vec![] },
+                checks_key: failed.then_some(pr.checks_key),
+                conflict,
+                base: pr.base,
+            };
+            (failed || conflict).then(|| (pr.key(), trouble(pr)))
+        };
+        let open = |pr: &PrFacts| pr.state == PrState::Open;
+        Trouble(
+            self.pulls(id)
+                .into_iter()
+                .filter(open)
+                .filter_map(one)
+                .collect(),
+        )
     }
 
     fn set_reported(&mut self, id: &str, at: Option<i64>) {
@@ -351,10 +396,24 @@ impl Loaded {
         }
     }
 
+    /// Puts the auto-fix value in force of each item, its record of trouble and `now` into its facts: a
+    /// change of the caller may have set another value or answered the question (#3072).
+    fn refresh_facts(&mut self, now: i64) {
+        for t in &self.tasks {
+            if let Some(facts) = self.facts.get_mut(&t.task.id) {
+                let coordinator = self.auto_fix.get(&t.task.coordinator).copied();
+                facts.ask_first = !t.auto_fix.in_force(coordinator.unwrap_or(true));
+                facts.trouble.clone_from(&t.trouble);
+                facts.now = now;
+            }
+        }
+    }
+
     /// Observes every item, then settles the board. The changes, those of the caller first.
     fn step(&mut self, reads: Reads<'_>) -> Vec<Change> {
         let mut changes = std::mem::take(&mut self.moves);
         self.end_auto(reads.now);
+        self.refresh_facts(reads.now);
         for id in std::mem::take(&mut self.let_go) {
             // Its mark holds while it has bounces (FR-035).
             if let Some(item) = self.item_mut(&id) {
@@ -362,11 +421,13 @@ impl Loaded {
             }
         }
         let ids: Vec<String> = self.board.items.iter().map(|i| i.id.clone()).collect();
-        let mut evidence = BTreeMap::new();
+        let mut found = BTreeMap::new();
         // Endings first: the marks of a dependent read them.
         for only_endings in [true, false] {
             for id in &ids {
-                let facts = self.facts.get(id).cloned().unwrap_or_default();
+                let mut facts = self.facts.get(id).cloned().unwrap_or_default();
+                let note = self.task(id).and_then(|t| t.hold_note.as_ref());
+                facts.resuming = note.is_some_and(|n| n.untold().is_some());
                 let Some(item) = self.board.item(id) else {
                     continue;
                 };
@@ -395,7 +456,15 @@ impl Loaded {
                 }
                 self.checks.insert(id.clone(), seen.checks);
                 self.judged.insert(id.clone(), seen.judged);
-                evidence.insert(id.clone(), seen.evidence.clone());
+                if let Some(end) = seen.hold_ended {
+                    self.hold_ends.insert(id.clone(), end);
+                }
+                if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == *id) {
+                    t.evidence.forget(&seen.forget);
+                    t.evidence.add(seen.tell_conflict.clone());
+                    t.trouble.clone_from(&seen.record);
+                }
+                found.insert(id.clone(), (seen.evidence.clone(), seen.given.clone()));
                 changes.extend(absorb(&mut self.board, id, &seen, reads.now));
             }
         }
@@ -405,7 +474,8 @@ impl Loaded {
                 item, to, cause, ..
             } = change
             {
-                self.moved(item, *to, *cause, evidence.remove(item).unwrap_or_default());
+                let (evidence, given) = found.remove(item).unwrap_or_default();
+                self.moved(item, *to, *cause, evidence, given);
             }
         }
         changes.extend(settled);
@@ -419,7 +489,7 @@ impl Loaded {
 
     /// Keeps what a move of the rules rests on: the evidence, so that it returns the item once, and
     /// what failed. Work that goes back is reported, and a plan that does not hold recorded, again.
-    fn moved(&mut self, id: &str, to: Phase, cause: MoveCause, evidence: Evidence) {
+    fn moved(&mut self, id: &str, to: Phase, cause: MoveCause, evidence: Evidence, given: Given) {
         let failing = self.reports(id).iter().filter(|r| r.failing);
         let failing: Vec<Failure> = failing.map(|r| r.failure.clone()).collect();
         let max = self
@@ -431,6 +501,8 @@ impl Loaded {
         let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) else {
             return;
         };
+        let counted = given.by.is_none();
+        t.trouble.moved(to, cause, given);
         if cause == MoveCause::RejectedToTodo {
             starts_anew(t);
             t.attempt += 1;
@@ -438,7 +510,8 @@ impl Loaded {
             return;
         }
         t.evidence.add(evidence);
-        if cause == MoveCause::ChecksFailed {
+        // The user knows of what it went on for (#3072 FR-020).
+        if cause == MoveCause::ChecksFailed && counted {
             t.failure_log.extend(failing);
             let over = t.failure_log.len().saturating_sub(max);
             t.failure_log.drain(..over);
@@ -464,6 +537,10 @@ impl Loaded {
                 t.bounces = item.bounces;
                 if !t.on_hold() {
                     t.hold = None;
+                }
+                // One that ended or left by a person's order did not pass `moved`.
+                if !t.place_in(Phase::Ci) && !t.place_in(Phase::ReviewShip) {
+                    t.trouble.hold = None;
                 }
                 if !t.is_open() || item.first.is_none() {
                     t.first = None;
@@ -543,6 +620,8 @@ pub struct Advanced {
     /// The items that go on after the failed checks the user was asked about: by the user's answer, or
     /// by green checks.
     pub let_go: Vec<String>,
+    /// The items whose worker is to be told of a conflict during its work (#3072).
+    pub conflicts: Vec<String>,
     /// The items whose missing checks are to be told now (FR-018).
     pub no_checks: Vec<String>,
     /// The items that wait in REVIEW/SHIP longer than their project allows (FR-046).
@@ -848,6 +927,7 @@ impl SqlQueueStore {
             );
         }
         let approval_off = self.approval_off_in(&mut *conn).await?;
+        let auto_fix = self.auto_fix_in(&mut *conn).await?;
         let (mut facts, reports) = self
             .facts_in(&mut *conn, &tasks, &plans, &approval_off, reads)
             .await?;
@@ -893,10 +973,11 @@ impl SqlQueueStore {
         }
         let unstopped = self.unstopped.read();
         let unstopped = unstopped.unwrap_or_else(|e| e.into_inner()).clone();
-        Ok(Loaded {
+        let mut loaded = Loaded {
             unstopped,
             starting,
             approval_off,
+            auto_fix,
             let_go,
             block_since,
             board: Board {
@@ -912,7 +993,9 @@ impl SqlQueueStore {
             reports,
             decisions,
             ..Loaded::default()
-        })
+        };
+        loaded.refresh_facts(now);
+        Ok(loaded)
     }
 
     /// The worker `unit` of a task that goes on after a hold ([`goes_on`]) runs again, parked, whether
@@ -1050,7 +1133,7 @@ impl SqlQueueStore {
         for row in &sqlx::query(
             "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at, \
              m.head_sha, m.check_details, m.checks_at, m.changes_review, m.mergeable, \
-             m.merge_state, m.draft, m.review_required \
+             m.merge_state, m.draft, m.review_required, m.base, m.checks_unfinished \
              FROM pr_monitor_units u JOIN pr_monitors m \
              ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
              WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version",
@@ -1074,8 +1157,12 @@ impl SqlQueueStore {
                     .try_get::<Option<String>, _>("head_sha")?
                     .unwrap_or_default(),
                 checks_key: details.checks_key,
+                checks: details.checks.clone(),
+                checks_unfinished: details.checks_unfinished,
                 changes_review: details.changes_review.as_ref().map(|r| r.id.clone()),
                 conflict: details.mergeable == Mergeable::Conflicting,
+                conflict_unknown: details.mergeable == Mergeable::Unknown,
+                base: details.base.clone(),
                 behind: details.merge_state == "behind",
                 draft: details.draft,
                 review_required: details.review_required,
@@ -1092,7 +1179,7 @@ impl SqlQueueStore {
             let report = PrReport {
                 failing: open && pr.ci == Ci::Failing,
                 review: details.changes_review.filter(|_| open),
-                conflict: open && pr.conflict,
+                base: details.base,
                 behind: open && pr.behind,
                 failure: Failure {
                     pr: pr.key(),
@@ -1122,6 +1209,7 @@ impl SqlQueueStore {
                 approval_off: approval_off.contains(&t.task.project),
                 reported_at: t.reported_at,
                 evidence: t.evidence.clone(),
+                trouble: t.trouble.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
                 no_unit: t.unit.is_none(),
                 coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
@@ -1270,11 +1358,13 @@ impl SqlQueueStore {
             };
             let mut loaded = self.load(&mut tx, reads).await?;
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
+            let auto_fix = loaded.auto_fix.clone();
             let out = f(&mut loaded);
             let changes = loaded.step(reads);
             let ids = loaded.write_back(&before, reads.now);
             let plan = loaded.plan_write.take();
-            if ids.is_empty() && plan.is_none() && loaded.decisions == decided {
+            let same = loaded.decisions == decided && loaded.auto_fix == auto_fix;
+            if ids.is_empty() && plan.is_none() && same {
                 if !beside.is_empty() {
                     tx.commit().await?;
                 }
@@ -1324,6 +1414,12 @@ impl SqlQueueStore {
                         done.let_go.push(t.task.id.clone());
                     }
                 }
+                let given = loaded.answered.as_ref();
+                self.settle_go_ahead(&mut tx, (t, old), reads.units, given, reads.now)
+                    .await?;
+                if t.trouble.told.is_some() && t.trouble.told != old.trouble.told {
+                    done.conflicts.push(t.task.id.clone());
+                }
                 if t.review_reminded_at.is_some() && old.review_reminded_at.is_none() {
                     done.overdue.push(t.task.id.clone());
                 }
@@ -1337,6 +1433,8 @@ impl SqlQueueStore {
             for unit in std::mem::take(&mut loaded.closed_units) {
                 super::units_store::close_in(&mut tx, &tenant, &unit).await?;
             }
+            self.store_auto_fix(&mut tx, &auto_fix, &loaded.auto_fix)
+                .await?;
             for write in &loaded.pods {
                 super::worker_pods_store::write_in(&mut tx, &tenant, write).await?;
             }
@@ -1417,6 +1515,7 @@ impl SqlQueueStore {
                 .await?;
             }
             loaded.tell_still_held(&before);
+            loaded.tell_go_ahead_ended(&before);
             let orders = Beside {
                 messages: std::mem::take(&mut loaded.told),
                 audits: std::mem::take(&mut loaded.audited),
@@ -1512,6 +1611,37 @@ impl SqlQueueStore {
         Ok(stored)
     }
 
+    /// The value of each coordinator (#3072).
+    async fn auto_fix_in(
+        &self,
+        conn: &mut AnyConnection,
+    ) -> Result<BTreeMap<String, bool>, sqlx::Error> {
+        let rows: Vec<(String, i64)> =
+            sqlx::query_as("SELECT id, auto_fix FROM coordinators WHERE tenant_id = $1")
+                .bind(self.tenant())
+                .fetch_all(&mut *conn)
+                .await?;
+        Ok(rows.into_iter().map(|(id, on)| (id, on != 0)).collect())
+    }
+
+    /// Writes the values of `after` that are not those of `before`.
+    async fn store_auto_fix(
+        &self,
+        conn: &mut AnyConnection,
+        before: &BTreeMap<String, bool>,
+        after: &BTreeMap<String, bool>,
+    ) -> Result<(), sqlx::Error> {
+        for (id, on) in after.iter().filter(|(id, on)| before.get(*id) != Some(on)) {
+            sqlx::query("UPDATE coordinators SET auto_fix = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tenant())
+                .bind(id.clone())
+                .bind(i64::from(*on))
+                .execute(&mut *conn)
+                .await?;
+        }
+        Ok(())
+    }
+
     async fn store_task(
         &self,
         conn: &mut AnyConnection,
@@ -1539,7 +1669,8 @@ impl SqlQueueStore {
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
              auto_start_held = COALESCE($41, auto_start_held), \
-             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($42, flow_refusal) ELSE NULL END \
+             trouble = $42, auto_fix = $43, \
+             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1592,6 +1723,11 @@ impl SqlQueueStore {
         .bind(t.orders)
         // Marked first again: the start that failed is over (#2956 FR-015). Not ready: nothing starts it.
         .bind((old.held != t.held).then_some(i64::from(t.held)))
+        .bind(json_text(
+            &t.trouble,
+            t.trouble == TroubleRecord::default(),
+        )?)
+        .bind((t.auto_fix != AutoFix::Default).then(|| t.auto_fix.as_str()))
         .bind(some_json(
             t.flow_refusal
                 .as_ref()

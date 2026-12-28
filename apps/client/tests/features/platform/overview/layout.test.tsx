@@ -120,7 +120,7 @@ describe("home layout", () => {
     dims.mockReturnValue({ width: 1280, height: 900, scale: 1, fontScale: 1 });
     const { createMockApi } = require("@micold/protocol/mock");
     const mock = createMockApi();
-    mock.api.orchestrator.getSnapshot = async () => ({ seq: 0, daemons: [], projects: [], locations: [], sessions: [] });
+    mock.api.orchestrator.getSnapshot = async () => ({ seq: 0, daemons: [{ id: "d1", name: "d1", status: "online" }], projects: [], locations: [], sessions: [] });
     const { view } = renderWithApi(<Index />, mock);
     await view;
     await act(async () => {});

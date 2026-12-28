@@ -404,9 +404,11 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 133 → 134 for #3001's checked queue edit (`QueueEdit.pictures`).
 /// 134 → 135 for #2996's held worker (`ClientMsg::{WorkerResume, WorkerHold}`,
 /// `OperationResult::WorkerHold`).
-/// 135 → 136 for #3060's flow of a task (`ClientMsg::PutTaskFlow`, `{SessionCreate,
+/// 135 → 136 for #2740's Antigravity (`AiCli::Antigravity`, `StructuredEvent::Notice`).
+/// 136 → 137 for #3072's rule of a worker (`WorkOrder.auto_fix`, `WorkspaceAccess.auto_fix`).
+/// 137 → 138 for #3060's flow of a task (`ClientMsg::PutTaskFlow`, `{SessionCreate,
 /// WorkspaceProvision}.flow`, `OperationResult::TaskFlowStored`, `SessionSummary.flow_missing`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 136;
+const FEATURE_026_PROTOCOL_VERSION: u32 = 138;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

@@ -188,7 +188,7 @@ impl World {
         m.id
     }
 
-    fn read(&self, monitor: &str, state: PrState, ci: Ci) {
+    pub(super) fn read(&self, monitor: &str, state: PrState, ci: Ci) {
         self.read_at(monitor, "h1", "", state, ci);
     }
 
@@ -1521,7 +1521,7 @@ fn the_same_failure_reported_again_does_not_reach_ci_and_a_new_run_does() {
 
 impl World {
     /// Plans `task` and brings it back with the failed checks of `head`; its unit and monitor.
-    fn bounced(&self, task: &str, head: &str) -> (String, String) {
+    pub(super) fn bounced(&self, task: &str, head: &str) -> (String, String) {
         let unit = self.planned(task);
         let monitor = self.report(task, 12);
         self.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
@@ -1530,7 +1530,7 @@ impl World {
     }
 
     /// The bodies of the events of `kind` to `reader`.
-    fn bodies(&self, kind: &str, reader: Option<&str>) -> Vec<Value> {
+    pub(super) fn bodies(&self, kind: &str, reader: Option<&str>) -> Vec<Value> {
         let all = self.messages.list("c1").unwrap();
         all.into_iter()
             .filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
@@ -1634,7 +1634,7 @@ fn a_report_while_github_cannot_be_read_waits_and_is_judged_later() {
 
 impl World {
     /// Takes the report of `task` back to now, so that the next read is after it.
-    fn prs_read_later(&self, task: &str) {
+    pub(super) fn prs_read_later(&self, task: &str) {
         let unit = self.queue.get(task).unwrap().unwrap().unit.unwrap();
         reported(&self.env(), &unit, report_ms()).unwrap();
     }
@@ -1685,11 +1685,17 @@ fn the_worker_reads_one_message_with_what_brought_its_item_back() {
         reported(&w.env(), &unit, report_ms()).unwrap();
         w.store_read(&monitor, PrDetails::default(), "h3", Ci::Pending);
         w.advance();
+        let facts = || w.queue.board(&[]).unwrap().pulls(&task).remove(0);
+        assert!(facts().conflict_unknown && !facts().conflict);
+        assert_eq!(facts().base, None, "nothing was read of it");
         let conflict = PrDetails {
             mergeable: Mergeable::Conflicting,
+            base: Some("release/2".to_owned()),
             ..PrDetails::default()
         };
         w.store_read(&monitor, conflict, "h3", Ci::Pending);
+        assert!(facts().conflict && !facts().conflict_unknown);
+        assert_eq!(facts().base.as_deref(), Some("release/2"));
         w.advance();
         let told = w.bodies("returned", Some(&session));
         assert_eq!(told[2]["cause"], "conflict");
@@ -2056,7 +2062,7 @@ fn a_blocked_item_is_told_once_per_cause_and_the_mark_goes_with_its_cause() {
 
 impl World {
     /// Brings `task` back until its failed checks block it; its unit and monitor.
-    fn at_the_bounce_limit(&self, task: &str) -> (String, String) {
+    pub(super) fn at_the_bounce_limit(&self, task: &str) -> (String, String) {
         let (unit, monitor) = self.bounced(task, "h1");
         for head in ["h2", "h3"] {
             reported(&self.env(), &unit, report_ms()).unwrap();
@@ -2068,7 +2074,7 @@ impl World {
     }
 
     /// The runtime's one question to the user.
-    fn bounce_question(&self) -> (StoredMessage, MessageState) {
+    pub(super) fn bounce_question(&self) -> (StoredMessage, MessageState) {
         let all = self.messages.list("c1").unwrap();
         let mut asked = all
             .into_iter()
@@ -2220,7 +2226,7 @@ fn the_answer_to_a_report_names_what_blocks_the_item() {
 
 // Holds and first marks in the store (#2956 FR-007).
 
-fn jaro() -> OrderedBy {
+pub(super) fn jaro() -> OrderedBy {
     OrderedBy::User {
         user: "u1".into(),
         name: "jaro".into(),
@@ -2228,7 +2234,7 @@ fn jaro() -> OrderedBy {
 }
 
 impl World {
-    fn order<R>(&self, f: impl FnOnce(&mut Loaded) -> R) -> R {
+    pub(super) fn order<R>(&self, f: impl FnOnce(&mut Loaded) -> R) -> R {
         let units = self.units.units().unwrap();
         let reads = Reads {
             units: &units,
@@ -2242,7 +2248,7 @@ impl World {
         self.queue.change(reads, f).unwrap().0
     }
 
-    fn stored(&self, task: &str) -> StoredTask {
+    pub(super) fn stored(&self, task: &str) -> StoredTask {
         self.queue.get(task).unwrap().unwrap()
     }
 }
@@ -2336,9 +2342,14 @@ fn crew() -> OrderedBy {
 
 impl World {
     /// The audit log: who did what to which task.
-    fn audited(&self) -> Vec<Vec<String>> {
+    pub(super) fn audited(&self) -> Vec<Vec<String>> {
         let sql = "SELECT actor, action, target FROM audit_log ORDER BY seq";
         text_rows(&self.db, sql)
+    }
+
+    /// The details of the audit log's entries.
+    pub(super) fn audit_details(&self) -> Vec<Vec<String>> {
+        text_rows(&self.db, "SELECT detail FROM audit_log ORDER BY seq")
     }
 }
 

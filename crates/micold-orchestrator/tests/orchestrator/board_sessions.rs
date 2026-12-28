@@ -12,7 +12,7 @@ use micold_core::coordination::board::{
 };
 use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::message::{MessageKind, MessageStore, NewMessage, StatePatch};
-use micold_core::coordination::pr_monitor::{Ci, PrDetails, PrRead, PrState, Review};
+use micold_core::coordination::pr_monitor::{Ci, Mergeable, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
 use micold_core::coordination::work_order::TaskId;
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord};
@@ -1564,6 +1564,65 @@ fn a_failed_worker_never_seen_down_stays_failed_after_a_restart_of_the_orchestra
     });
 }
 
+/// A session that is being started again may still be listed with how its last process ended: it
+/// has not stopped (#3095).
+#[test]
+fn a_session_that_is_starting_is_no_exit() {
+    each(|w| {
+        let (task, _) = w.implementing();
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Stopped);
+        w.fake.process(&session, ProcessState::Starting);
+        let snapshot = w.runtime.block_on(w.fake.list());
+        assert!(stopped_sessions(&snapshot).is_empty());
+    });
+}
+
+/// One listing may catch a session between two processes: only one that two looks in a row show
+/// stopped has stopped (#3095).
+#[test]
+fn a_session_has_stopped_only_when_two_looks_in_a_row_show_it() {
+    let listed = || vec!["s".to_owned()];
+    let mut watch = LostWatch::default();
+    assert!(watch.stopped(listed()).is_empty(), "one look");
+    assert!(watch.stopped(Vec::new()).is_empty(), "it runs again");
+    assert!(watch.stopped(listed()).is_empty(), "one look again");
+    assert_eq!(watch.stopped(listed()), listed());
+}
+
+/// The coordinator that was told a worker does not go on hears when it does, once (#3095).
+#[test]
+fn the_coordinator_is_told_that_a_stopped_worker_runs_again() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.blocks(&task), [BlockCause::WorkerStopped].into());
+        let unblocked = || {
+            let all = w.messages.list(C).unwrap();
+            all.into_iter()
+                .filter(|(m, _)| m.message.event_type.as_deref() == Some("item_unblocked"))
+                .map(|(m, _)| serde_json::from_str::<Value>(&m.message.body).unwrap())
+                .collect::<Vec<_>>()
+        };
+        w.fake.state(&session, SessionState::Idle);
+        w.look();
+        assert!(unblocked().is_empty(), "one look");
+        w.look();
+        assert!(w.blocks(&task).is_empty());
+        let told = unblocked();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["cause"], "worker_stopped", "{told:?}");
+        assert_eq!(told[0]["task"]["id"], task.as_str(), "{told:?}");
+        w.look();
+        w.look();
+        assert_eq!(unblocked().len(), 1, "once");
+    });
+}
+
 #[test]
 fn a_returned_worker_that_exits_is_marked_although_it_reported_done_before() {
     each(|w| {
@@ -2177,6 +2236,60 @@ impl World {
         self.outbox.missed();
         tell_missed(&self.env());
     }
+}
+
+/// #3072 FR-009: a conflict of a task that is on hold in IMPLEMENT is named once, by the message of the
+/// resume.
+#[test]
+fn a_conflict_during_a_hold_is_named_by_the_resume_alone() {
+    each(|mut w| {
+        let (task, unit) = w.implementing();
+        let made = w.prs.register(C, "a", "repo", 12, Some(&unit), w.now);
+        let Registered::Monitor(m) = made.unwrap() else {
+            panic!("watched elsewhere");
+        };
+        // Later than its plan, which is no news of the hold.
+        w.now += 10;
+        w.hold_and_stop(&task);
+        w.now += 10;
+        let read = PrRead::Read {
+            state: PrState::Open,
+            ci: Ci::Pending,
+            failing_checks: vec![],
+            review: Review::None,
+            head: Some("h1".to_owned()),
+            url: None,
+            details: Box::new(PrDetails {
+                mergeable: Mergeable::Conflicting,
+                base: Some("main".to_owned()),
+                ..PrDetails::default()
+            }),
+        };
+        let env = PrEnv {
+            prs: &w.prs,
+            messages: &w.messages,
+            units: &w.units,
+            now: w.now,
+        };
+        apply_read(&env, &m, &read).unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.events("returned"), []);
+        w.now += 10;
+        assert_eq!(w.go_on(&task).len(), 1);
+        advance(&w.env(), &Projects::default()).unwrap();
+        w.tell_again();
+        assert_eq!(w.events("returned"), []);
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 1, "{told:?}");
+        let body = &told[0].1;
+        assert_eq!(body["cause"], "conflict");
+        assert_eq!(body["prs"][0]["base"], "main");
+        let next = body["next"].as_str().unwrap();
+        assert!(
+            next.contains("merge origin/main into your branch (no rebase, no force push)"),
+            "{next}"
+        );
+    });
 }
 
 /// FR-007, FR-012: what happens to a held task is told to nobody while it is on hold, and its worker

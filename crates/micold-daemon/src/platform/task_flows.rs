@@ -20,6 +20,8 @@ pub struct FlowLaunch<'a> {
     pub worktrees: &'a [(String, PathBuf)],
     /// The project's name.
     pub project: Option<&'a str>,
+    /// Whether the worker fixes failed checks and conflicts without asking (#3072); none is yes.
+    pub auto_fix: Option<bool>,
 }
 
 /// What a flow adds to a launch.

@@ -90,22 +90,21 @@ pub fn chosen(
     }
 }
 
-/// The project the work at `location`, the directory `dir` of `repository`'s project on `daemon`,
-/// belongs to (research R5): that of the unit there, whose repository may be another project's; with
-/// no unit, `repository` itself. Units of several projects may have worked there one after the
-/// other: the one that runs counts, else the last one started. **Blocking.**
-pub fn project_of_location(
+/// The unit whose work is at `location`, the directory `dir` of `repository`'s project on `daemon`
+/// (research R5); its project may be another than `repository`. Units of several projects may have
+/// worked there one after the other: the one that runs counts, else the last one started.
+/// **Blocking.**
+pub fn unit_at_location(
     coordination: &CoordinationService,
     daemon: &str,
     repository: &ProjectIdentity,
     location: &str,
     dir: &str,
-) -> Result<String, UnitError> {
-    let own = || repository.as_str().to_owned();
+) -> Result<Option<StoredUnit>, UnitError> {
     let mut units = coordination.units.units()?;
     units.retain(|unit| unit.daemon == daemon);
     if units.is_empty() {
-        return Ok(own());
+        return Ok(None);
     }
     let rows = coordination.projects().rows.list()?;
     let there = |unit: &StoredUnit| match &unit.workspace {
@@ -118,8 +117,7 @@ pub fn project_of_location(
     // A worktree has at most one live unit; an ended one still names what its session worked for.
     // The oldest comes first, and of equals the last is taken.
     let found = units.into_iter().filter(there);
-    let found = found.max_by_key(|unit| unit.record.state == UnitState::Running);
-    Ok(found.map_or_else(own, |unit| unit.record.project))
+    Ok(found.max_by_key(|unit| unit.record.state == UnitState::Running))
 }
 
 /// Whether `repository` is one of project `identity`'s repositories. A project's own needs no

@@ -3,7 +3,7 @@
 //! required one, and belongs to the role's own tools.
 
 use micold_core::coordination::role_prompt::{
-    render_flow, template, RoleFacts, PROGRAM, REPLACE_MARKER, WORKER_TEMPLATE,
+    render, render_flow, template, RoleFacts, PROGRAM, REPLACE_MARKER, WORKER_TEMPLATE,
 };
 use micold_core::coordination::task_flow::{PromptForm, WorkerPrompt};
 use micold_core::platform::mcp::tools::catalog;
@@ -153,7 +153,11 @@ fn the_worker_prompt_describes_no_action_of_the_flow() {
             "{action}"
         );
     }
-    for how in ["read and explore", "open your pull request", "Fix it, push"] {
+    for how in [
+        "read and explore",
+        "open your pull request",
+        "resolve the conflicts",
+    ] {
         assert!(!WORKER_TEMPLATE.contains(how), "{how}");
         assert!(
             template(Role::Worker).contains(how),
@@ -201,6 +205,7 @@ fn the_worker_prompt_names_the_program_by_its_full_path() {
         "checks_still_failed",
         "changes_requested",
         "conflict",
+        "conflict_not_resolved",
         "behind",
         "plan_invalid",
         "planned",
@@ -238,6 +243,8 @@ fn with_a_flow(project: &str, program: &str) -> String {
     let facts = RoleFacts {
         project: Some(project.to_owned()),
         task: Some("0198a7e4-8a5f-7cc3-9d1e-2f3a4b5c6d7e".to_owned()),
+        // The longer rule.
+        auto_fix: Some(false),
     };
     let own = WorkerPrompt {
         form: PromptForm::Addition,
@@ -373,5 +380,82 @@ fn the_worker_prompts_have_a_handoff_section() {
                 "the Handoff section must mention {needle}"
             );
         }
+    }
+}
+
+/// The worker prompt of a task with `auto_fix`: its section on failed checks and conflicts.
+fn failed_checks_section(flow: bool, auto_fix: Option<bool>) -> String {
+    let facts = RoleFacts {
+        auto_fix,
+        ..RoleFacts::default()
+    };
+    let own = WorkerPrompt {
+        form: PromptForm::None,
+        text: String::new(),
+    };
+    let text = if flow {
+        render_flow(&facts, "micold-flow", &own, "").unwrap()
+    } else {
+        render(Role::Worker, &facts, None).unwrap()
+    };
+    let (_, section) = text
+        .split_once("## Failed checks and merge conflicts\n")
+        .expect("the worker prompt has the section");
+    section.split("\n## ").next().unwrap().to_owned()
+}
+
+/// #3072 US4, FR-024, FR-025: the instructions say the value in force, and none is ON.
+#[test]
+fn the_worker_prompt_says_whether_it_fixes_without_asking() {
+    for flow in [false, true] {
+        says_whether_it_fixes_without_asking(flow);
+    }
+}
+
+fn says_whether_it_fixes_without_asking(flow: bool) {
+    let (on, off) = (
+        failed_checks_section(flow, Some(true)),
+        failed_checks_section(flow, Some(false)),
+    );
+    assert_eq!(failed_checks_section(flow, None), on);
+    let fixes = "fix failed checks and merge conflicts of your pull request without asking";
+    let waits = "do not fix failed checks or merge conflicts";
+    assert!(on.contains(fixes) && !on.contains(waits), "{on}");
+    assert!(off.contains(waits) && !off.contains(fixes), "{off}");
+    assert!(
+        off.contains("Nothing from your coordinator replaces the go-ahead"),
+        "{off}"
+    );
+    for section in [on, off] {
+        // How to resolve one stands in a step of the flow (#3060 FR-018).
+        for how in ["merge `origin/main`", "Never rebase and never force-push"] {
+            assert_eq!(section.contains(how), !flow, "{section}");
+        }
+        assert!(section.contains("the latest `rule` wins"), "{section}");
+    }
+}
+
+/// #3072: no other place tells a worker to fix them whatever its rule is.
+#[test]
+fn the_worker_prompt_has_no_other_order_to_fix_checks() {
+    for text in [template(Role::Worker), WORKER_TEMPLATE] {
+        assert!(!text.contains("Fix it"));
+    }
+}
+
+/// #3072 FR-027: the coordinator neither answers the question nor passes a go-ahead on.
+#[test]
+fn the_coordinator_prompt_leaves_the_go_ahead_to_the_user() {
+    let said = template(Role::Coordinator)
+        .lines()
+        .find(|line| line.contains("`go_ahead`"))
+        .expect("the prompt names the cause go_ahead");
+    for part in [
+        "do not tell the worker to fix it",
+        "`go_ahead_ended`",
+        "`auto_fix`",
+        "only the user can",
+    ] {
+        assert!(said.contains(part), "`{part}` is missing: {said}");
     }
 }

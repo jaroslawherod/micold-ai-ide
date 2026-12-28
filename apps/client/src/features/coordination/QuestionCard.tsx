@@ -1,7 +1,8 @@
 // A coordinator's question to the user (#2778 M4, #2989 FR-009): who asked and when, the question, and the
 // answer by an option or in the user's own words. A question only the user answers takes words beside its
 // options (BUG-2936); the field opens on its action there, and shows at once when there are no options. A
-// coordinator's proposal has a body of its own (#2996), with the same place, title and end.
+// coordinator's proposal has a body of its own (#2996), with the same place, title and end. A question for the
+// go-ahead (#3072) takes its two answers and no words; it can close by itself while the user answers.
 import React, { useEffect, useRef } from "react";
 import { View } from "react-native";
 import type { QuestionRow } from "@micold/protocol";
@@ -16,6 +17,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { waitsForUser } from "./child";
 import { projectLabel } from "./coordinatorCauseKey";
+import { GoAheadBody, goAheadAnswer } from "./GoAheadBody";
 import { ProposalBody } from "./ProposalBody";
 import { closedText, questionTitle } from "./workerTuning";
 
@@ -34,12 +36,17 @@ export interface QuestionCardProps {
   onSeen?(): void;
 }
 
+/** Closed without an answer: its trouble changed or cleared, or the setting returned the task. */
+const closedByItself = (q: QuestionRow): boolean => !!q.go_ahead && q.status === "dismissed";
+
 /** Who answered, and what; of a proposal, what became of it. */
 export const answeredBy = (t: ReturnType<typeof useT>, q: QuestionRow): string =>
   q.proposal
     ? (closedText(t, q, q.proposal) ?? "")
+    : closedByItself(q)
+    ? t("question.goAhead.closed")
     : q.answered_by?.kind === "user"
-    ? t("question.answeredBy.user", { name: q.answered_by.name ?? "", answer: q.answer ?? "" })
+    ? t("question.answeredBy.user", { name: q.answered_by.name ?? "", answer: q.go_ahead ? goAheadAnswer(t, q.answer ?? "") : (q.answer ?? "") })
     : t("question.answeredBy.coordinator", { answer: q.answer ?? "" });
 
 export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate, onSeen }: QuestionCardProps) {
@@ -58,13 +65,14 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
     focus.used?.();
   }, [focus]);
   const id = q.request_id;
-  const { proposal } = q;
+  const { proposal, go_ahead: goAhead } = q;
+  const closed = closedByItself(q);
   const title = questionTitle(t, q, (identity) => projectLabel(identity, projects));
   // A half-typed answer outlives a remount of the page (#2989).
   const [text, setText] = useDraft(`answer:${id}`, "");
   const [own, setOwn] = useDraft(`answer-own:${id}`, false);
   const options = q.options.length > 0;
-  const takesText = !options || q.user_only === true;
+  const takesText = !goAhead && (!options || q.user_only === true);
   const answer = (value: { text: string } | { option: string }) => {
     onTry?.();
     run(
@@ -78,7 +86,7 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
   };
   return (
     <View ref={card} tabIndex={-1} testID={`question-${id}`} role="group" accessibilityLabel={title}>
-      <AppCard padding="sm" tone="outlined">
+      <AppCard padding="sm">
         <View style={{ gap: spacing.sm }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
             <View style={{ flexShrink: 1, minWidth: 0 }}>
@@ -89,8 +97,8 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
             <RelativeTime at={q.created_at * 1000} testID={`question-time-${id}`} />
           </View>
           <AppText role="bodyStrong">{title}</AppText>
-          {proposal ? <ProposalBody question={q} proposal={proposal} request={request} onTry={onTry} onAnswered={(now, taken) => (taken ? onTaken?.() : onLate?.(now))} /> : q.body ? <AppText>{q.body}</AppText> : null}
-          {q.status === "answered" && !proposal ? (
+          {proposal ? <ProposalBody question={q} proposal={proposal} request={request} onTry={onTry} onAnswered={(now, taken) => (taken ? onTaken?.() : onLate?.(now))} /> : goAhead ? <GoAheadBody about={goAhead} testID={`question-go-ahead-${id}`} /> : q.body ? <AppText>{q.body}</AppText> : null}
+          {(q.status === "answered" && !proposal) || closed ? (
             <AppText role="caption" tone="muted" testID={`question-answered-${id}`}>
               {answeredBy(t, q)}
             </AppText>
@@ -109,9 +117,10 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
             <>
               {options ? (
                 <Row>
-                  {q.options.map((option) => (
-                    <AppButton key={option} emphasis="tonal" disabled={busy} label={option} accessibilityLabel={t("question.option", { option })} onPress={() => answer({ option })} />
-                  ))}
+                  {q.options.map((option) => {
+                    const label = goAhead ? goAheadAnswer(t, option) : option;
+                    return <AppButton key={option} emphasis="tonal" disabled={busy} label={label} accessibilityLabel={t("question.option", { option: label })} onPress={() => answer({ option })} />;
+                  })}
                 </Row>
               ) : null}
               {takesText && options && !own ? (
@@ -129,14 +138,14 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
               ) : null}
             </>
           ) : null}
-          {failure ? (
+          {failure && !closed ? (
             <View accessibilityRole="alert">
               <AppText role="caption" tone="danger" testID={`question-failure-${id}`}>
                 {t(failure)}
               </AppText>
             </View>
           ) : null}
-          {(q.status === "answered" || (proposal && q.status === "dismissed")) && onSeen && !busy ? (
+          {(q.status === "answered" || closed || (proposal && q.status === "dismissed")) && onSeen && !busy ? (
             <Row>
               <AppButton label={t(proposal ? "proposal.hide" : "desk.question.seen")} testID={`question-seen-${id}`} onPress={() => {
                 request.clear();

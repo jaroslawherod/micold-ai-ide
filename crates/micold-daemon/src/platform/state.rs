@@ -148,6 +148,9 @@ pub struct DaemonState {
     /// The issue tracker each project's work orders handed this daemon (#2341, FR-010), in memory
     /// and dropped with the task.
     held_trackers: crate::trackers::held_trackers::HeldTrackers,
+    /// What each task's order said of its worker's failed checks and conflicts (#3072).
+    held_fix_rules:
+        crate::platform::held_fix_rule::HeldFixRules<micold_core::coordination::work_order::TaskId>,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
@@ -1378,6 +1381,7 @@ impl DaemonState {
             unanswered_writes: Mutex::default(),
             secrets: Arc::default(),
             held_trackers: crate::trackers::held_trackers::HeldTrackers::default(),
+            held_fix_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
             claude_state: Arc::default(),
@@ -2899,6 +2903,9 @@ impl DaemonState {
             workspace: cwd,
             worktrees: &worktrees,
             project: project.as_deref(),
+            auto_fix: self
+                .task_at(cwd)
+                .and_then(|task| self.held_fix_rules.of(&task)),
         };
         self.task_flows()?.launch(&flow, &launch).map(Some)
     }
@@ -2916,9 +2923,11 @@ impl DaemonState {
         role: micold_core::workspaces::depth::Role,
     ) -> String {
         use micold_core::coordination::role_prompt::{self, RoleFacts};
+        let task = self.task_at(&spec.cwd);
         let facts = RoleFacts {
             project: self.project_name_of(id),
-            task: self.task_at(&spec.cwd).map(|task| task.as_str().to_owned()),
+            auto_fix: task.as_ref().and_then(|task| self.held_fix_rules.of(task)),
+            task: task.map(|task| task.as_str().to_owned()),
         };
         let extension_path = spec
             .cwd
@@ -3664,7 +3673,9 @@ impl DaemonState {
         self.credentials
             .begin_workspace(access, root, &host, &self.secrets, |held| {
                 self.task_env_with(held, any, author, missing, true)
-            })
+            })?;
+        self.held_fix_rules.hold(&access.task_id, access.auto_fix);
+        Ok(())
     }
 
     /// The orchestrator replaced token `name` with `value` for each of `tasks` (#2126, FR-010).
@@ -3958,7 +3969,7 @@ impl DaemonState {
                 .collect()
         };
         self.credentials
-            .end_vacant(occupied, |task| self.held_trackers.end(task));
+            .end_vacant(occupied, |task| self.end_held(task));
     }
 
     /// The orchestrator's `EndTask` (FR-009): a location's task ends only when its location is
@@ -3975,7 +3986,13 @@ impl DaemonState {
     /// The task is over: drop its holding, its socket and its session environment (FR-009).
     pub fn end_task(&self, task: &micold_core::coordination::work_order::TaskId) {
         self.credentials.end(task);
+        self.end_held(task);
+    }
+
+    /// Drop what is held in memory with `task`, beside its credentials.
+    fn end_held(&self, task: &micold_core::coordination::work_order::TaskId) {
         self.held_trackers.end(task);
+        self.held_fix_rules.end(task);
     }
 
     /// BUG-2222: the session an agent starts with the MCP tools in `cwd` gets the task of the
@@ -4569,6 +4586,11 @@ impl DaemonState {
                 )
             {
                 summary.lifecycle = WireLifecycle::Starting;
+                // How the previous process ended says nothing of the one being started: a list
+                // would show the session stopped (#3095).
+                if matches!(summary.activity, ActivitySignal::Ended { .. }) {
+                    summary.activity = ActivitySignal::Unknown;
+                }
             }
         }
     }
@@ -4871,6 +4893,14 @@ impl DaemonState {
     /// The issue tracker handed to this daemon for `project` with a work order, if any (#2341).
     pub fn held_trackers(&self) -> &crate::trackers::held_trackers::HeldTrackers {
         &self.held_trackers
+    }
+
+    /// The rule each task's order gave its worker (#3072).
+    pub fn held_fix_rules(
+        &self,
+    ) -> &crate::platform::held_fix_rule::HeldFixRules<micold_core::coordination::work_order::TaskId>
+    {
+        &self.held_fix_rules
     }
 
     /// Where `project`'s GitHub issues are read from: the held tracker's, else this daemon's own
@@ -8597,6 +8627,15 @@ impl DaemonState {
             ));
         };
 
+        // #2740: the create paths refuse a CLI that is not offered; a stored or restored record
+        // (a hand edit, a later build's file) reaches here without them.
+        if plan.mode == TerminalMode::AiCli && !AiCli::offered().any(|cli| cli == plan.provider) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                plan.provider.not_offered_message(),
+            ));
+        }
+
         // BUG-2626: a session resumed in a child worktree gets its task back.
         self.restore_shared_task(id, launch == LaunchMode::Resume);
 
@@ -12062,6 +12101,25 @@ mod live_session_counts_tests {
             (1, 1),
             "a finished start is not live"
         );
+    }
+
+    /// #3095: a session being started again says nothing of how its last process ended.
+    #[test]
+    fn a_session_being_started_again_is_not_listed_as_ended() {
+        let (state, _store) = daemon();
+        let ended = ActivitySignal::Ended {
+            reason: "clean exit".into(),
+        };
+        state.lock().ended.insert(id(1), ended.clone());
+        let listed = || {
+            let projects = state.catalog_snapshot().projects.into_iter();
+            let mut sessions = projects.flat_map(|p| p.sessions);
+            sessions.find(|s| s.id == id(1)).expect("the session")
+        };
+        assert_eq!(listed().activity, ended);
+        state.begin_start(id(1));
+        assert_eq!(listed().lifecycle, WireLifecycle::Starting);
+        assert_eq!(listed().activity, ActivitySignal::Unknown);
     }
 
     /// #2763 and #2996: a session that only waits for the start-up script counts, unless its worktree is

@@ -143,13 +143,18 @@ row a L02 probe first || note_rc 1
 # provision <name>: a daemon added through the owner's client API and started; waits up to 120 s for its DaemonInstance to be
 # Ready. Sets PROV_ID and PROV_PHASE and leaves the client port-forward (E2E_PF_PID) up for `unprovision`.
 provision() {
-  local added i
+  local added
   PROV_ID="" PROV_PHASE=""
   e2e_owner_signin "$NS" || { say "owner sign-in for the provisioner check failed" >&2; return 1; }
   added="$(e2e_client_call '{"id": 1, "type": "add_provisioned_daemon", "name": "'"$1"'", "settings": {"kind": "kubernetes", "image": "micold-daemon:local", "storage_size": "2Gi", "cpu_milli": 500, "memory_bytes": 1073741824}}')"
   PROV_ID="$(jq -r '.row.id // empty' <<<"$added")"
   [ -n "$PROV_ID" ] || { say "add_provisioned_daemon answered: $added" >&2; kill "$E2E_PF_PID" 2>/dev/null; return 1; }
   e2e_client_call "{\"id\": 2, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$PROV_ID\"}" >/dev/null
+  prov_ready
+}
+# prov_ready: waits up to 120 s for the DaemonInstance of PROV_ID to be Ready; sets PROV_PHASE.
+prov_ready() {
+  local i
   for i in $(seq 1 60); do
     PROV_PHASE="$(k -n "$NS" get daemoninstance "micold-$PROV_ID" -o jsonpath='{.status.phase}' 2>/dev/null)"
     [ "$PROV_PHASE" = Ready ] && break
@@ -157,6 +162,36 @@ provision() {
   done
   [ "$PROV_PHASE" = Ready ] || k -n "$NS" get daemoninstances -o yaml >&2 || true
 }
+# user_daemon (#3074): the user's daemon that the orchestrator made and started by itself; nobody adds one here. Sets PROV_ID, PROV_NAME
+# and PROV_PHASE and leaves the client port-forward up for `stop_user_daemon`.
+user_daemon() {
+  local rows i
+  PROV_ID="" PROV_NAME="" PROV_PHASE=""
+  e2e_owner_signin "$NS" || { say "owner sign-in for the user's daemon failed" >&2; return 1; }
+  for i in $(seq 1 15); do
+    rows="$(e2e_client_call '{"id": 1, "type": "list_provisioned_daemons"}' | jq -c '[.rows[]? | select(.coordinator == null and .role == null)]')"
+    [ "$(jq length <<<"${rows:-[]}")" = 0 ] || break
+    sleep 2
+  done
+  [ "$(jq length <<<"${rows:-[]}")" = 1 ] || { say "the orchestrator made not one user's daemon: ${rows:-none}" >&2; return 1; }
+  PROV_ID="$(jq -r '.[0].id' <<<"$rows")" PROV_NAME="$(jq -r '.[0].name' <<<"$rows")"
+  prov_ready
+}
+# stop_user_daemon: that daemon stopped, with its sessions; its pod is gone. It takes the template's `coordinator` entry, 8Gi here, and
+# the CI runner holds one such pod at a time. Stopped, not removed: a removed one is made again, a stopped one stays stopped.
+stop_user_daemon() {
+  local reply sessions rc=0
+  reply="$(e2e_client_call "{\"id\": 4, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$PROV_ID\"}")"
+  sessions="$(jq -c '.sessions // empty' <<<"$reply")"
+  [ -z "$sessions" ] || reply="$(e2e_client_call "{\"id\": 5, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$PROV_ID\", \"confirm_sessions\": $sessions}")"
+  kill "$E2E_PF_PID" 2>/dev/null || true
+  [ "$(jq -r .type <<<"$reply")" = ok ] || { say "the stop of the user's daemon answered: $reply" >&2; return 1; }
+  e2e_wait_gone "$NS" pod "micold.dev/daemon=$PROV_ID" || rc=1
+  [ "$rc" = 0 ] || say "the user's daemon $PROV_ID still has a pod 120 s after its stop" >&2
+  return "$rc"
+}
+# rest_user_daemon: makes room for a coordinator's pod on a new stack.
+rest_user_daemon() { user_daemon && stop_user_daemon; }
 # prov_pod: the provisioned daemon's pod (the instance micold-<id> is a Deployment's name, so the pod's name carries a suffix): the DaemonInstance's status.
 prov_pod() { k -n "$NS" get daemoninstance "micold-$PROV_ID" -o jsonpath='{.status.podName}' 2>/dev/null; }
 unprovision() {
@@ -164,20 +199,20 @@ unprovision() {
   kill "$E2E_PF_PID" 2>/dev/null || true
 }
 
-# L16 (#2689, FR-020, SC-007; #2722): the listener is Ready, and a daemon added through the owner's client
-# API gets its DaemonInstance Ready, enrols and runs a structured session in its pod; then it is removed.
+# L16 (#2689, FR-020, SC-007; #2722; #3074): the listener is Ready, and the daemon that the orchestrator made by itself gets its
+# DaemonInstance Ready, enrols and runs a structured session in its pod, with no request that adds or starts a daemon. Then it is stopped.
 provisioned_ready() {
   [ "$(k -n "$NS" get deployment micold-listener -o jsonpath='{.status.readyReplicas}')" = 1 ] || { say "the daemon listener is not Ready" >&2; return 1; }
-  provision local-prov || return 1
+  user_daemon || return 1
   # #2722: Ready is only a Running pod. The daemon in it must enrol and run a session: a project from
   # the fake GitHub cloned in the pod (the template's env carries local-fakes' git rewrite) and a
   # structured Claude session there that answers.
   local session=1
   if [ "$PROV_PHASE" = Ready ]; then
-    node "$ROOT/scripts/e2e/e2e-provisioned-session.mjs" "$ROOT/scripts/local-stack/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" 180 local-prov || session=0
+    node "$ROOT/scripts/e2e/e2e-provisioned-session.mjs" "$ROOT/scripts/local-stack/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" 180 "$PROV_NAME" || session=0
     [ "$session" = 1 ] || k -n "$NS" logs "pod/$(prov_pod)" -c daemon --tail 60 >&2 || true
   fi
-  unprovision
+  stop_user_daemon || return 1
   [ "$PROV_PHASE" = Ready ] || { say "the provisioned daemon's instance is $PROV_PHASE, not Ready in 120 s" >&2; return 1; }
   [ "$session" = 1 ] || { say "the provisioned daemon did not enrol and run a session" >&2; return 1; }
 }
@@ -432,7 +467,7 @@ no_static_daemons() {
   ! grep -q "local-stack: sign in.*micold-daemon-" "$LOG" || { say "the default stack prints a daemon sign-in line" >&2; return 1; }
   [ "$(k -n "$NS" get deployment micold-listener -o jsonpath='{.status.readyReplicas}')" = 1 ] || { say "no listener" >&2; return 1; }
   curl -fsS --retry 10 --retry-delay 2 --retry-all-errors -o /dev/null "http://127.0.0.1:${MICOLD_LOCAL_WEB_PORT:-8731}/" || { say "the web client does not answer" >&2; return 1; }
-  coordinator_runs || return 1
+  rest_user_daemon && coordinator_runs || return 1
   stop_stack
   ! kind get clusters | grep -qx "$CLUSTER" || { say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster" >&2; return 1; }
 }
@@ -446,7 +481,7 @@ row a L18 no_static_daemons || note_rc 1
 # and the worker's session record on the volume, and the same daemon. The resume itself is covered by in-process tests alone:
 # ws_stateless_restart::a_daemon_that_lists_only_a_state_area_gets_its_placed_projects_and_sessions_back and
 # ws_coordinator_runtime::starting_an_interrupted_workers_session_resumes_it (#2823).
-co_id="" co_daemon="" co_claim="" co_worker="" co_talk=""
+co_id="" co_users="" co_daemon="" co_claim="" co_worker="" co_talk=""
 CO_WORKER_DIR=/var/lib/micold-daemon/e2e-worker
 CO_TALK_DIR=/var/lib/micold-daemon/e2e-talk
 # The daemon's `<data_dir>/sessions` (session_records.rs; data_dir: provisioning/pod.rs).
@@ -475,7 +510,8 @@ co_diagnose() {
 # login file), a recorded conversation (as the CLI writes one; the pod's own CLI is signed out) and a worker's session.
 co_baseline() {
   local i snap project location
-  up_c && e2e_owner_signin "$NS" || return 1
+  up_c && rest_user_daemon && e2e_owner_signin "$NS" || return 1
+  co_users="$PROV_ID"
   co_id="$(e2e_client_call '{"id": 1, "type": "create_coordinator", "name": "kept", "projects": []}' | jq -r '.coordinator.id // empty')"
   [ -n "$co_id" ] || { say "create_coordinator gave no coordinator" >&2; return 1; }
   for i in $(seq 1 48); do [ "$(co_runtime state)" = running ] && break; sleep 2; done
@@ -508,7 +544,8 @@ kept_miss() {
   [ "$(co_daemon_now)" = "$co_daemon" ] || { MISS="the coordinator's daemon is '$(co_daemon_now)', not $co_daemon"; return; }
   # The state above is a row: right after a restart it is the one stored before it. A daemon that is back cannot be lost as unlinked.
   [ "$(co_daemon_status)" = online ] || { MISS="the coordinator's daemon is '$(co_daemon_status)', not online"; return; }
-  [ "$(k -n "$NS" get daemoninstances -o name | wc -l)" = 1 ] || { MISS="not one DaemonInstance"; return; }
+  # Beside the one of the user's daemon (#3074), which is stopped.
+  [ "$(k -n "$NS" get daemoninstances -o name | grep -cv "/micold-$co_users\$")" = 1 ] || { MISS="not one DaemonInstance"; return; }
   [ "$(co_exec "cat $CO_HOME/.claude/.credentials.json" 2>/dev/null)" = '{"sentinel":true}' ] || { MISS="the Claude login file is not the one written"; return; }
   co_exec "cat $CO_RECORDS/$co_worker.json" 2>/dev/null | jq -e --arg s "$co_worker" --arg p "$CO_WORKER_DIR" '.session.id == $s and .project == $p' >/dev/null \
     || { MISS="the worker's session record $co_worker is not on the volume"; return; }

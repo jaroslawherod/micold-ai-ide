@@ -274,6 +274,7 @@ pub(crate) async fn on_a_daemon(
         if let Some(row) = row_of(&rows, &project_arg(&args)) {
             directory = directory.working_for(row.identity.clone());
         }
+        directory = directory.for_task(claimed.as_ref().map(|(task, _)| task.clone()));
         let ops = link_start::LinkStartOps::new(
             Arc::new(directory),
             handle,

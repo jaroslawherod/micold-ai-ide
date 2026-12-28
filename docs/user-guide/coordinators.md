@@ -155,7 +155,9 @@ template's image changed, Kubernetes makes it again on the same volume. The work
 is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent.
 The coordinator is told when a turn was cut off, and why the pod failed when it did: for want of memory, with an
 error, or because the cluster evicted it. One that ran out of memory starts again with more once you confirmed a larger
-value, after a turn that still runs ([When a worker needs more](#when-a-worker-needs-more)). The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
+value, after a turn that still runs ([When a worker needs more](#when-a-worker-needs-more)). Its session is then
+started in the new pod, also if it had stopped in the old one; when that fails, the board and **Workers** show
+*Its session did not resume* with the reason, and the coordinator is told the same. The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
 first prompt of the coordinator's new session lists them as running.
 
 **Not reachable.** A worker whose pod does not answer for longer than `provisioner.crd.relinkSeconds` (180 s) is
@@ -187,7 +189,8 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   window opens the one you used last.
 - **The top bar** names the coordinator and its state, and holds its views **Chat**, **Board** and **Workers**;
   each coordinator keeps the view you chose. Its **details** control (ⓘ) shows the projects,
-  [the models](#choosing-the-model-and-effort) it and its new workers use, and the conversation's usage. The
+  [the models](#choosing-the-model-and-effort) it and its new workers use, the switch for
+  [fixing failed checks and conflicts](#failed-checks-and-conflicts), and the conversation's usage. The
   **⋮** menu holds **Start** (never started) or **Start again** (after a failure), **Edit projects and models**,
   **Remove** and the session's rename, restart and end.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
@@ -314,9 +317,10 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   green first, it is paused without a place until the other one is in **Review and ship**, so it
   never holds up the task it waits for. Such tasks are the second number in the header, for example
   *1 paused*.
-- When checks fail, a reviewer asks for changes, or the pull request conflicts with its base, the
-  task goes back to **Implement** and its worker gets one message with what happened: the failing
-  checks with their links, or the review. A task that comes back goes before new ones and may stand
+- When a reviewer asks for changes, the task goes back to **Implement** and its worker gets one
+  message with the review. Failed checks and conflicts with the base do the same, unless you want to
+  be asked first ([Failed checks and conflicts](#failed-checks-and-conflicts)). The message has the
+  failing checks with their links, or the conflict and its base branch. A task that comes back goes before new ones and may stand
   one place over the limit; when that place is taken too, it waits where it is, marked **Returning**.
 - **Sent back by failed checks: 1/3** counts how often that happened. The third time blocks the task,
   and one question with all the failures waits for you under **Needs you**. Only you can answer it, and only there: what you type to the coordinator in the chat is
@@ -334,6 +338,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   | Cause | What to do |
   |---|---|
   | its worker waits for an answer | Answer the question. |
+  | it waits for your go-ahead | Its checks failed or it conflicts, and **Fix automatically** is off for it: answer under **Needs you**, or set it to **On**. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Needs you**. Green checks of a new report clear it too. |
   | its worker failed, or stopped | Choose **Open worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
@@ -368,6 +373,45 @@ and **Implement** of all projects together (8 at first): it stops new starts onl
 
 You change a project's limits in Settings › Projects
 ([The limits of a project's board](projects.md#the-limits-of-a-projects-board)).
+
+### Failed checks and conflicts
+
+You choose whether workers fix failed checks and merge conflicts without asking. Every coordinator has
+the switch **Fix failed checks and conflicts automatically** in the top bar's **details** (ⓘ), on unless
+you turn it off. Every unfinished task's card has **Fix automatically** with three choices: **Default**,
+which names the coordinator's value, **On** and **Off**. There is no setting for a project or for the
+whole installation. An owner or an operator changes both; a viewer sees them. No agent can change
+either: a coordinator can only read the value of each of its tasks. Both values survive restarts, and
+every change and every answer below is in the audit log.
+
+**On.** A failed check or a conflict on a task in **CI** or **Review and ship** returns the task to
+**Implement**, and its worker is told once. A conflict that appears while the worker is still in
+**Implement** is told to it where it is. The worker merges the base branch into its branch (no rebase,
+no force push), resolves the conflict, pushes and reports the pull request again. Failed checks count
+towards the three attempts; a conflict alone does not.
+
+**Off.** The task stays in its column, keeps its place, takes none in **Implement** and is **Blocked:
+waits for your go-ahead**. The worker is not told, the task is not merged, the hours it waits do not
+count towards the reminder for **Review and ship**, and you cannot approve it until the trouble is
+gone. An approval you gave before is kept while it waits, and is void once it returns or gets a new
+commit. A question waits under **Needs you**, naming each pull request with its failed checks and its
+conflict:
+
+- **Go on** returns the task for what the question named. This return does not count towards the three
+  attempts.
+- **Leave it** closes the question and the task keeps waiting; the card says who left it. The same
+  trouble does not ask again. Set **Fix automatically** to **On** to let the worker fix it.
+
+Only you can answer, only in the app: neither a coordinator nor a worker can, and there is no answer in
+your own words. The question shows the current trouble, so an answer to one that has since changed is
+not taken. It closes by itself when the trouble clears, a new commit replaces it, the task ends, the
+value turns on or you ask for changes; a card you had pressed then says so until you choose **Hide
+question**. New trouble asks again.
+
+**A change while work is in progress** applies at the next look at each task, without restarting or
+interrupting a worker. Turning a task **On** returns it at once, also after **Leave it**. Turning it
+**Off** leaves with the worker what it was already told, and holds what it was not. The messages a
+worker gets state the rule in force, and the latest one wins.
 
 ### Put a task on hold, or run one first
 
@@ -420,6 +464,8 @@ every check is green, the task is not blocked, and the task it comes after is do
 | not required | yes | The task waits for the review on GitHub, then merges. |
 | not required | no | The task merges once its checks are green. |
 
+- **Trouble.** A task with a failed check or a conflict is not merged, and while it waits for your
+  go-ahead a new approval is refused ([Failed checks and conflicts](#failed-checks-and-conflicts)).
 - **Who decides.** Only an owner approves. An owner or an operator can ask for changes, reject a task,
   or try a refused merge again. All but an approval need a note. The first decision counts; a later one
   is told who decided first. No agent tool can approve.
@@ -558,6 +604,8 @@ variable that Micold sets itself, or that changes sign-in, permissions or where 
 - **Questions**: the ones the coordinator escalated, and every question of a coordinator that failed or was
   removed. Each says who asked and when, and its text. Press an option to answer at once. The question about failed
   checks also takes **Answer in your own words**, and a question without options shows the text field.
+  The question whether a worker may fix failed checks or a conflict takes only **Go on** or **Leave it**
+  ([Failed checks and conflicts](#failed-checks-and-conflicts)).
 - **Proposals** to change how the workers of a project run, answered with **Confirm** or **Decline**
   ([When a worker needs more](#when-a-worker-needs-more)).
 - **Tasks that wait in Review and ship** longer than the project's *hours in review*, each with what it waits

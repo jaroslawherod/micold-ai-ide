@@ -1243,9 +1243,40 @@ fn catalog_with_ai_cli_session(
     )
 }
 
+/// A CLI that is not offered (Antigravity, #2740) is refused at start, whatever is on `PATH`: the
+/// guard runs before the missing-binary path, so the session stays idle with no reported failure.
+#[test]
+fn a_cli_that_is_not_offered_is_refused_at_start() {
+    let _path = NoCliOnPath::new();
+
+    for (index, cli) in AiCli::ALL
+        .into_iter()
+        .filter(|cli| !AiCli::offered().any(|offered| offered == *cli))
+        .enumerate()
+    {
+        let store = tempfile::tempdir().unwrap();
+        let project_dir = tempfile::tempdir().unwrap();
+        let id = SessionId::from_uuid(Uuid::from_u128(0x0EE0 + index as u128));
+        let state = DaemonState::new(catalog_with_ai_cli_session(
+            cli,
+            project_dir.path(),
+            store.path(),
+            id,
+        ));
+
+        let result = state.start_session(id, LaunchMode::Fresh);
+
+        assert!(result.is_err(), "{cli:?}: a non-offered CLI must not start");
+        assert!(
+            state.primary_pty(id).is_none(),
+            "{cli:?}: nothing was spawned"
+        );
+    }
+}
+
 /// Starting a session whose CLI is not installed says so, and starts nothing (FR-010).
 ///
-/// Run for every CLI in `AiCli::ALL`, because the message is the provider's own and a check written
+/// Run for every CLI in `AiCli::offered()`, because the message is the provider's own and a check written
 /// against one of them would pass this test on the other by accident.
 ///
 /// Two things this holds apart, which are easy to conflate because they end up in the same variant.
@@ -1260,7 +1291,7 @@ fn catalog_with_ai_cli_session(
 fn starting_a_session_whose_cli_is_absent_reports_it_and_spends_no_restart_budget() {
     let _path = NoCliOnPath::new();
 
-    for (index, cli) in AiCli::ALL.into_iter().enumerate() {
+    for (index, cli) in AiCli::offered().enumerate() {
         let provider = cli.provider();
         let store = tempfile::tempdir().unwrap();
         let project_dir = tempfile::tempdir().unwrap();
@@ -1480,7 +1511,7 @@ fn with_environment_include_off_a_refused_start_says_sessions_get_only_the_login
     // On the host. `MICOLD_IMAGE_REFERENCE` is unset for a service started outside a container.
     let _host = ImageReference::unset(&path);
 
-    for (index, cli) in AiCli::ALL.into_iter().enumerate() {
+    for (index, cli) in AiCli::offered().enumerate() {
         for (step, launch) in [LaunchMode::Fresh, LaunchMode::Resume]
             .into_iter()
             .enumerate()
@@ -1680,7 +1711,7 @@ fn in_an_image_whose_script_ran_a_missing_cli_keeps_the_sentences_it_had() {
     let image = "registry.example/agents:7";
     let _image = ImageReference::set(&path, image);
 
-    for (index, cli) in AiCli::ALL.into_iter().enumerate() {
+    for (index, cli) in AiCli::offered().enumerate() {
         let name = cli.provider().display_name();
         let fresh = refused_start(
             cli,
@@ -1727,7 +1758,7 @@ fn in_an_image_with_environment_include_off_the_refusal_does_not_blame_the_image
     let _image = ImageReference::set(&path, image);
 
     let mut seed = 0x1D90;
-    for cli in AiCli::ALL {
+    for cli in AiCli::offered() {
         for launch in [LaunchMode::Fresh, LaunchMode::Resume] {
             seed += 1;
             let refused = refused_start(cli, launch, seed, &Include::Off);
@@ -2100,7 +2131,7 @@ fn in_an_image_with_no_startup_script_the_refusal_says_the_cli_is_not_installed(
     let _image = ImageReference::set(&path, image);
 
     let mut seed = 0x2190_0000;
-    for cli in AiCli::ALL {
+    for cli in AiCli::offered() {
         for launch in [LaunchMode::Fresh, LaunchMode::Resume] {
             seed += 1;
             let refused = refused_start(cli, launch, seed, &Include::MissingScript);
@@ -2126,7 +2157,7 @@ fn on_the_host_with_no_startup_script_the_refusal_still_names_the_script() {
     let _host = ImageReference::unset(&path);
 
     let mut seed = 0x2190_1000;
-    for cli in AiCli::ALL {
+    for cli in AiCli::offered() {
         for launch in [LaunchMode::Fresh, LaunchMode::Resume] {
             seed += 1;
             let refused = refused_start(cli, launch, seed, &Include::MissingScript);
