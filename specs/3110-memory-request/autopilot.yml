@@ -248,7 +248,33 @@ reviews:
     snapshot: "1c906344ddd3a6d6cb5ab083355a40fadf0443e0:56c115a4d818f9c735cd76f0e46c2698bf2e2f12"
     head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
     verdict: "CLEAN: 1 MINOR (T017, a parenthesis without its pair), fixed, prose only"
-declined: []
+  - review: UI review M1
+    round: 1
+    scope: M1
+    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
+    head: 83f60e09998b326d001889c6ba2ba53c9b74e478
+    verdict: "CLEAN: 3 MINOR, 1 fixed (a Polish heading), 2 declined"
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
+    head: 83f60e09998b326d001889c6ba2ba53c9b74e478
+    verdict: pending
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
+    head: 83f60e09998b326d001889c6ba2ba53c9b74e478
+    verdict: pending
+declined:
+  - milestone: M1
+    review: UI review
+    finding: "F2 (MINOR): the heading of the next worker's pod has the style of its labels"
+    why: "as the contract's mockup; a fourth text role would break R-TYPE-2"
+  - milestone: M1
+    review: UI review
+    finding: "F3 (MINOR): the sentence on what restarts also stands on a lower limit and without workers"
+    why: "FR-012: the card must say it"
 handover: "M1 (T001-T032) is built, tested, merged with main and pushed; no pull request yet. Next: act on reviews A, B and ui-review of the whole diff (prompts and the text of the pull request in /tmp/scratch-3110), then open the pull request with the label run-e2e: the kind tests T7 and T8 have never run, and chart-listener.test.sh ran here without helm. The export for a browser uses the installed Chromium by the config /tmp/scratch-3110/pw.config.ts, since the pinned Playwright wants another revision."
 escalation: None.
 followups: []

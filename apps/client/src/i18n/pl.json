@@ -1504,7 +1504,7 @@
   "proposal.new": "Propozycja",
   "proposal.removed.limit": "tyle samo co limit, {value}",
   "proposal.removed.template": "wartość domyślna administratora, {value}",
-  "proposal.next": "Pod następnego pracownika",
+  "proposal.next": "W podzie następnego pracownika",
   "proposal.next.follows": "{value}, tyle samo co limit",
   "proposal.diff": "Zmiana",
   "proposal.text.old": "Cały obecny tekst ({count, plural, one {# wiersz} few {# wiersze} many {# wierszy} other {# wiersza}})",
