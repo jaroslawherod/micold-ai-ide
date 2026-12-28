@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-g5953f
 started: 2026-12-28
 phase: milestones
-next_step: "Combined review A+B with the UI review of the whole diff (D3); then the orchestrator opens the PR"
+next_step: "One round-2 re-review of the round-1 fixes, both reviews in one; then the orchestrator opens the PR"
 prs: []
 milestones:
   - id: M1
@@ -142,6 +142,9 @@ tasks:
       - gate: kind-stack
         status: excluded
         reason: "no cluster in this container; e2e-desk-browser.mjs was not changed in M3 and its M2 check has never run"
+      - gate: review-fixes
+        status: run
+        result: "T041: whole client and protocol Jest run 291 suites, 3398 tests passed; the 5 new cases, and the 2 that name a daemon note Integrations, failed on the source before the fixes. tsc and eslint clean. Chromium: settings-tabs.spec.ts 16 of 16; with the other settings, no-daemon and default-models specs 67 passed. The new e2e case (a tab left during a scroll) passed on the build before the fix too: Chromium keeps the place of a hidden element itself, so only the Jest case shows the fault. e2e-desk-browser.mjs passed node --check only and has never run"
 decisions:
   - id: D1
     phase: tasks
@@ -203,13 +206,25 @@ reviews:
     scope: "M1, M2, M3 and the design"
     snapshot: "33d6cb17a766a1040e42b33e39604f7993ceeab9:92963d6236abea78d2c54c67a9b63a9f5560b11b"
     head: 92963d6236abea78d2c54c67a9b63a9f5560b11b
-    verdict: "pending: one combined review of the whole diff (D3)"
+    verdict: "CHANGES: 1 MAJOR (F1 e2e-desk-browser.mjs cleared the request log after Settings opened), 1 MINOR (F2 a late scroll event on a hidden panel could save 0); both fixed, round 2 to run"
   - review: "UI review"
     round: 1
     scope: "M1, M2, M3"
     snapshot: "33d6cb17a766a1040e42b33e39604f7993ceeab9:92963d6236abea78d2c54c67a9b63a9f5560b11b"
     head: 92963d6236abea78d2c54c67a9b63a9f5560b11b
-    verdict: "pending: run beside the combined review"
+    verdict: "CHANGES: 1 MAJOR (F1 no retry on the viewer page and before the first snapshot), 3 MINOR (F2 retry deviation too broad, F3 a daemon note named Settings, F4 tabs in the labelMedium row); all fixed, round 2 to run"
+  - review: "Diff review (A+B)"
+    round: 2
+    scope: fixes of round 1
+    snapshot: "2c694e7032d3c3604ad3268fab3be233c01c7bfb:f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5"
+    head: f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5
+    verdict: "pending: one re-review covers both reviews"
+  - review: UI review
+    round: 2
+    scope: fixes of round 1
+    snapshot: "2c694e7032d3c3604ad3268fab3be233c01c7bfb:f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5"
+    head: f5e1b5002c5fa2bd0ddd3818062cca13d1b8b6f5
+    verdict: "pending: one re-review covers both reviews"
 declined: []
 handover: None.
 escalation: None.
