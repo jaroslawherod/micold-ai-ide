@@ -19,6 +19,10 @@ Files that no task names:
 | `packages/protocol/` | T031: the regenerated types, their exports, and the mock's answer to **Start session**. |
 | `crates/micold-e2e/tests/workers/rows.rs`, `scripts/ci/ci-kind-checks.txt` | T034: the kind test is row W3 of the suite that the script starts. |
 | `specs/2968-free-pod-place/mockups/` | T032: the mockup. |
+| `crates/micold-orchestrator/src/platform/runtime.rs`, `tests/orchestrator/ws_support.rs` | Review round 1: the test of a revoked daemon needs the real enrollment service. |
+| `apps/client/src/features/coordination/ChildrenPane.tsx` | Review round 1: one time of the last activity in a row without a pod. |
+| `docs/user-guide/web-client.md` | Review round 1: it said that a finished worker keeps its pod. |
+| `specs/2968-free-pod-place/tdd/` | Review round 1: the record of the red runs. |
 
 Paths of a task that did not change:
 

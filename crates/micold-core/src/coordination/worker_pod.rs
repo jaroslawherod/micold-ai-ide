@@ -1150,8 +1150,10 @@ fn checking(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
                 ..record.clone()
             })
         }
+        // It was away when this look began, and answers: the next look finds it linked.
+        Some(UnsavedSeen::Nothing) => Stepped::stay(record),
         // An offline daemon is asked too: the answer says that it could not be read.
-        Some(UnsavedSeen::Nothing) | None => Stepped::ask(record, Effect::Check),
+        None => Stepped::ask(record, Effect::Check),
     }
 }
 

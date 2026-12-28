@@ -77,4 +77,18 @@ task waited for (FR-007). Two windows:
 - a look at the hosts that began before the task was marked took the cluster out of the board again: with `with_cluster`, 2 of 84 runs failed
 - a first task that was just started had its phase and no pod's row yet: with the check in `take_place`, 0 of 160 runs failed
 - new: `worker_pod_store::a_look_without_the_cluster_does_not_hide_the_first_task`, and the first task in
-  `worker_pod_store::a_worker_without_a_pod_frees_its_place_and_takes_it_again_in_its_turn`, written with the fix; no fault was run for these two
+  `worker_pod_store::a_worker_without_a_pod_frees_its_place_and_takes_it_again_in_its_turn`, written with the fix. Red with the
+  look asked once (`Some(1)` for `Some(2)`) and with the check in `take_place` taken out (`Done` for `Waits`)
+
+### An answer of "nothing unsaved" thrown away
+
+Found by three tests of `worker_pods` that ran out of their 20 s when several test processes ran at once. It looked like load and was not:
+`main` failed 0 of 24 such runs in 3 to 5 s each, this branch 11 of 24 in 10 to 20 s. A look that began while the daemon was away took its answer
+"nothing" for none, and asked again up to 16 times in the same look; here a worker stays in `checking` for the minute, so it is met often.
+
+- red: `worker_place::work_that_cannot_be_read_is_asked_for_again_for_a_minute`, extended before the fix (effects `[Check]` for none)
+- green: `checking` waits for the next look; the three tests failed 0 of 30 runs, three processes at a time
+
+Two tests raced with their own clock and were corrected: `a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work` leapt before the
+first look that saw the daemon away (failed 10 of 33 runs, then 0 of 51), and `the_worker_of_a_deleted_worktree_is_not_revived_by_its_session`
+used a daemon that was still silent after a leap (3 of 30, then 0 of 30).

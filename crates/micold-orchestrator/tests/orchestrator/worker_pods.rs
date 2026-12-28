@@ -1932,7 +1932,10 @@ async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
     assert_eq!(kept["state"], "kept", "{kept}");
     stand.sql(COUNT_REVIVED).await;
     // At such a second every tick of the capacity watch looks at the sessions of ended workers.
-    stand.later(10 - u64::try_from(stand.now() % 10).unwrap());
+    // The daemon is silent until it is asked after the leap.
+    stand
+        .leaps(10 - u64::try_from(stand.now() % 10).unwrap())
+        .await;
     let mut ws = stand.api.client().await;
     let started = ws
         .ask(json!({"id":1,"type":"start_worker_session","unit":row.unit}))
@@ -2117,7 +2120,10 @@ async fn a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work() 
     let kept = |w: &WorkerRecord| w.state == WorkerState::Kept;
     stand.leaps(61).await;
     stand.worker_when("it is kept", kept).await;
-    // And its daemon stays away.
+    // And its daemon stays away: the minute runs from the first look that sees so.
+    stand
+        .worker_when("it is seen away", |w| w.unlinked_since.is_some())
+        .await;
     stand.leaps(61).await;
     stand.is_away(&row).await;
     let mut ws = stand.api.client().await;
