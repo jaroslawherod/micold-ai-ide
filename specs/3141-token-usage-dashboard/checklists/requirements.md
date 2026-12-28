@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Token use of tasks and projects
+# Specification Quality Checklist: Token use of tasks, projects and coordinators
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-28

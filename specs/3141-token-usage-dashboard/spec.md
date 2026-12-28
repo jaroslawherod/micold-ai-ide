@@ -285,7 +285,7 @@ The user limited a chatty command last week and wants to see whether tasks becam
 - **FR-004**: Recording MUST NOT change what a session sends to the model, nor its result, and MUST NOT delay or fail a turn.
 - **FR-005**: The record MUST hold only sizes, counts, times and labels. Labels are: names of models, efforts, tools, MCP servers, skills, agents and hooks; file paths; the origin of a web page without
   its path; opaque ids (of sessions, subagents, requests, tasks, users); and for a shell command the name of the program and, for well-known programs, of its subcommand. It MUST NOT hold any text of a prompt, an answer, a tool output or a file, nor any argument of a command. The masking of credentials applies to labels too.
-- **FR-006**: The record MUST be bounded by the days on which a session worked, not by its requests: at most 200 KB per session and day (UTC), besides the ids needed to count each request once. Per day these MUST stay exact, whatever the length: the totals, the parts of FR-007,
+- **FR-006**: The record MUST be bounded by the days on which a session worked, not by its requests: at most 200 KB per session and day (UTC), besides the ids needed to count each request once. Per day these MUST stay exact, whatever the length: the totals, the parts of FR-007, the turns per part,
   the sources and named parts of FR-009, the figures per tool of FR-012, and the figures per key of FR-021. Per day each kind of name (tool, server, skill, agent, file, hook) MAY be limited to the 100 with the most tokens; the others are then summed as *other names*. Lists of single outputs, reads, rebuilds,
   compactions and subagents MAY be cut, smallest first, and then MUST say so.
 
@@ -313,10 +313,10 @@ The user limited a chatty command last week and wants to see whether tasks becam
   | Worker reports | a worker's report that it is done |
   | Returned work | failed checks, a conflict, or changes asked for |
   | Other events | any other message of the runtime |
-  | Start | the first message of a new session |
+  | Start | the first message of a new session, whatever that message is |
   | Unknown | what cannot be told, for example a turn in a terminal session |
 
-  When the runtime tells the coordinator of several waiting messages at once, the first of these rows that fits one of them has the turn. Coordination is no part of any task. A session with neither task nor coordinator has no parts.
+  The first turn of a session is *Start*, whatever else fits it. For every other turn, when the runtime tells the coordinator of several waiting messages at once, the first of these rows that fits one of them has the turn. A turn counts on the day (UTC) and in the part in which it started, also when its requests cross midnight, and each part MUST show its number of turns. Coordination is no part of any task. A session with neither task nor coordinator has no parts.
 
 - **FR-008**: The parts of a task, and those of a coordinator, MUST add up to its total, in every period, for the tokens, for each of the four kinds and for the weighted figure.
 
@@ -352,7 +352,7 @@ The user limited a chatty command last week and wants to see whether tasks becam
 
 - **FR-017**: The token use of a task MUST open from its card on the board and from its worker's session; that of a session from the session; that of a project and of a coordinator from its own page. Each MUST have its own address that survives a reload. Everybody who may read the task, session, project or coordinator
   MUST be able to read its token use. After a project or coordinator was removed, its token use MUST stay readable at its address, and that of a coordinator from the tasks that it handed out.
-- **FR-018**: Every view MUST show the total with its four kinds and the weighted figure. A period (7, 30 or 90 days, or all; 30 at first) applies to projects and coordinators, in whole days (UTC).
+- **FR-018**: Every view MUST show the total with its four kinds and the weighted figure. A period (7, 30 or 90 days, or all; 30 at first) applies to projects and coordinators, in whole days (UTC). A coordinator's view MUST show beside its total that of the requests, in the same period, of the tasks it handed out, named as not part of it.
   A request counts on the day it was made, so the carrying cost of an output is spread over the days of its requests. An entry of a list (an output, a repeated read, a rebuild, a compaction, a subagent) and the finding on it belong to the day they began and show whole figures; the page says so.
 - **FR-019**: While a session runs, an open view MUST follow it without a reload. Loading, empty, incomplete and failed states MUST each be told apart in words.
 - **FR-020**: The page MUST follow the UI design rules, in light and dark, from a phone's width to a wide window. Every text MUST exist in every language of the web client (today English and Polish), numbers in the form of that language.
@@ -381,7 +381,7 @@ The user limited a chatty command last week and wants to see whether tasks becam
 
   For a coordinator, *coordinator* (its state area) stands in place of *project*. A suggestion whose weighted saving is under 1% of the weighted total of the view MUST NOT show. The list is ordered by weighted saving. Savings can overlap: the page MUST say so and MUST NOT show a sum of them.
 - **FR-023**: An owner or operator MUST be able to mark a suggestion of a project or coordinator (a rule and its key) as *done*, with a date (today at first, not in the future), or as *not useful*, and to take either back. Either leaves the open suggestions for a list of its state and MUST NOT open again by itself. This is kept like the history. Micold MUST NOT change anything by itself.
-- **FR-024**: For a suggestion marked done the page MUST compare before and after its date, at least 3 and at most the 20 nearest on each side. For a project: ended tasks, by when they started. For a coordinator: days with requests, without the date itself, each by its tokens per turn. Compared are the medians
+- **FR-024**: For a suggestion marked done the page MUST compare before and after its date, at least 3 and at most the 20 nearest on each side. For a project: ended tasks, by when they started. For a coordinator: days with requests, without the date itself, each by its tokens per turn: the tokens of the requests made on that day, divided by the turns that started on it; a day with requests on which no turn started is left out. Compared are the medians
   of the finding's expected saving (weighted, by its rule and key, without the 1% bound and without a bound on the number of sessions) and of the total (tokens and weighted). A task or day without the finding counts as zero; one whose record has the key only within *other names* is left out and counted as such.
 
 **Proof and documentation**
