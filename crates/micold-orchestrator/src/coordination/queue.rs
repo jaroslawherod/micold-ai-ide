@@ -510,9 +510,11 @@ pub fn emit_capacity_free(
         return Ok(Vec::new());
     }
     let loaded = loaded(env)?;
+    // One that waits for its coordinator, as it was not ready or its start failed, waits for no place.
     let tasks: Vec<(&Task, bool)> = loaded
         .tasks
         .iter()
+        .filter(|t| !t.held)
         .map(|t| (&t.task, t.fast_path))
         .collect();
     let capacity = env.queue.capacity().map_err(internal)?;

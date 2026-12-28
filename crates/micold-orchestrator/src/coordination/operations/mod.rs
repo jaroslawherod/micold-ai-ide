@@ -268,6 +268,15 @@ pub(crate) mod fixtures {
         /// A started task of `c1` with a worker, whose session is `session`. The ids of the task
         /// and of the unit.
         pub(crate) fn worker(&self, title: &str, session: &str) -> (String, String) {
+            self.started(title, session, false)
+        }
+
+        /// [`Self::worker`] of a task on the fast path.
+        pub(crate) fn fast_worker(&self, title: &str, session: &str) -> (String, String) {
+            self.started(title, session, true)
+        }
+
+        fn started(&self, title: &str, session: &str, fast_path: bool) -> (String, String) {
             let task = self.task("c1", title);
             let env = self.coordination.queue_env();
             super::start_task::claim(
@@ -275,7 +284,7 @@ pub(crate) mod fixtures {
                 "c1",
                 &["p".to_owned()],
                 &task,
-                false,
+                fast_path,
                 FixedFlow::of_a_test(),
             )
             .unwrap();

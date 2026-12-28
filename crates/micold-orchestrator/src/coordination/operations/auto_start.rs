@@ -94,6 +94,10 @@ pub fn tell_auto_start(
         // Marked again it is tried again, in the same attempt.
         key.push_str(&format!(":{}", task.orders));
     }
+    if let Ok(unit) = started {
+        // A task that was not ready is started again in the same attempt (#3060 FR-013).
+        key.push_str(&format!(":{unit}"));
+    }
     key.push_str(&why);
     Ok(store_event(
         &env.message_env(),

@@ -417,3 +417,20 @@ Seen after the program was written too, by breaking one behaviour at a time.
   `coordinator_calls`, `start_flow`, `worker_pods`, `queue`, `auto_start`, `ws_default_models` 357 passed, 1 failed. That one is
   `worker_pods::a_close_goes_on_after_a_restart_and_a_failed_deletion`, known from M3a (8 of 24 runs, 8 at a time); with this code 11 of 24, and 10 of 24 before M3a.
 - Not run here: the store on Postgres (`MICOLD_TEST_POSTGRES_URL` is not set).
+
+## M3b, after round 1 of the reviews
+
+Seen before the code:
+
+| Test | Red |
+|---|---|
+| `flow/tests/runner/test_next.py`, `test_a_task_on_the_fast_path_whose_worker_goes_back_to_plan` | `'build/1' != 'write-plan/1'` |
+| `contract::the_worker_prompt_acts_once_on_a_plan_that_does_not_hold` | the row of `plan_invalid` names the call alone |
+| `board::capacity_free_leaves_out_a_task_that_is_not_ready` | `left: (1, [the task, the other])`, `right: (1, [the other])` |
+
+- `board::an_auto_start_after_a_task_was_not_ready_is_told_too` and `flow_worker::a_worker_that_reported_its_plan_invalid_keeps_its_place_when_it_reads_of_it`
+  failed before the code too, but for a mistake in the test. Their reds, by a variable in one
+  build that is not in the commit: with the old key `request_mismatch` on the second start; with the old words of the event
+  `read the reason, then call record_plan with a new plan`.
+- `op::a_task_on_the_fast_path_is_not_ready_until_its_worker_reported` describes what was there (D74) and was green at once.
+- `board::tests::a_worker_by_a_flow_is_sent_to_the_program_and_told_no_step` was written with the code.

@@ -24,6 +24,7 @@ use sqlx::{AnyConnection, Row};
 
 use super::beside_store::LastStart;
 use super::holds::{First, Hold, HoldNote};
+use super::task_flows_store::SqlTaskFlowsStore;
 use crate::platform::store::StoreHandle;
 
 pub(crate) const COLUMNS: &str =
@@ -233,6 +234,11 @@ pub struct SqlQueueStore {
 }
 
 impl SqlQueueStore {
+    /// The flows of the tasks of these queues.
+    pub(super) fn flows(&self) -> SqlTaskFlowsStore {
+        SqlTaskFlowsStore::new(Arc::clone(&self.db), self.tenant.clone())
+    }
+
     /// Keeps which held tasks still have a session, or one on a daemon that does not answer. Whether that
     /// is another set than before, which the board shows.
     pub(super) fn set_unstopped(&self, tasks: BTreeSet<String>) -> bool {

@@ -9,9 +9,7 @@ use std::time::{Duration, Instant};
 use micold_core::coordination::board::{start_check, MoveCause, Phase};
 use micold_core::coordination::coordinator::NamedPicks;
 use micold_core::coordination::queue::{start_phase, StartRefusal};
-use micold_core::coordination::task_flow::{
-    ContextRepository, PromptForm, TaskContext, TaskFlow, FORMAT,
-};
+use micold_core::coordination::task_flow::{ContextRepository, TaskContext, FORMAT};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::daemon_instance::worker_settings::choice;
 use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
@@ -617,11 +615,7 @@ pub(crate) fn prompt_of(
     task: &StoredTask,
 ) -> Result<String, StoreError> {
     let plan = coordination.queue.plan(&task.task.id)?;
-    let flow = coordination.flows.get(&task.task.id)?;
-    // A project's text that replaces the instructions says nothing of a flow (#3060 FR-017).
-    let by_flow = flow
-        .and_then(|flow| TaskFlow::read(&flow.bundle).ok())
-        .is_some_and(|flow| flow.worker_prompt.form != PromptForm::Replacement);
+    let by_flow = coordination.flows.leads(&task.task.id)?;
     Ok(first_prompt(task, plan.map(|(plan, _)| plan), by_flow))
 }
 

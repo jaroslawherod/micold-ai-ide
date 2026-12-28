@@ -35,6 +35,10 @@ pub const RETURNED_EVENT: &str = "returned";
 pub const RESUMED_EVENT: &str = "resumed";
 /// The `cause` of a [`RESUMED_EVENT`] when nothing happened during the hold.
 const GOES_ON: &str = "goes_on";
+/// What a worker by a flow does with a cause (#3060 FR-018): the program knows the steps, so they do not
+/// stand here too.
+const TELL_THE_FLOW: &str =
+    "tell micold-flow, as your instructions say, then ask it for the next step";
 /// The event of a coordinator whose item is BLOCKED (FR-036).
 pub const ITEM_BLOCKED_EVENT: &str = "item_blocked";
 /// The event of a coordinator whose item's pull requests have no check (FR-018).
@@ -348,13 +352,18 @@ fn tell_returned(
         key,
         RETURNED_EVENT,
         &format!("your item is back: {}", cause.replace('_', " ")),
-        &with_note(returned_body(board, task, cause)),
+        &with_note(returned_body(env, board, task, cause)?),
     )?;
     Ok(pointer)
 }
 
 /// What a worker is told of why its item is where it is, and what is next.
-fn returned_body(board: &Loaded, task: &StoredTask, cause: &str) -> Value {
+fn returned_body(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    task: &StoredTask,
+    cause: &str,
+) -> Result<Value, CoordinatorCallError> {
     let failed = matches!(cause, "checks_failed" | "checks_still_failed");
     let reports = board.reports(&task.task.id).iter();
     let prs: Vec<Value> = reports
@@ -378,23 +387,27 @@ fn returned_body(board: &Loaded, task: &StoredTask, cause: &str) -> Value {
         // The one that brought it back now: an older note was about another commit.
         .filter(|d| d.decision.kind == DecisionKind::Changes && d.finished_at == Some(task.since))
         .and_then(|d| d.note.clone());
+    let flows = env.queue.flows();
+    let by_flow = flows.leads(&task.task.id).map_err(internal)?;
     let next = match cause {
+        _ if by_flow => next_by_flow(cause, note.is_some()),
         "changes_requested" if note.is_some() => {
-            "do what the note asks, push, then call report_pr again"
+            "do what the note asks, push, then call report_pr again".to_owned()
         }
-        "plan_invalid" => "read the reason, then call record_plan with a new plan",
+        "plan_invalid" => "read the reason, then call record_plan with a new plan".to_owned(),
         "checks_failed" | "checks_still_failed" => {
             "fix what failed, push, then call report_pr again; a check without a name here is on \
              the pull request's page"
+                .to_owned()
         }
         "conflict" | "behind" => {
-            "bring the branch up to date with its base, push, then call report_pr again"
+            "bring the branch up to date with its base, push, then call report_pr again".to_owned()
         }
-        "planned" => "your plan is recorded and IMPLEMENT has room: go on",
-        GOES_ON => "go on with it",
-        _ => "do what the review asks, push, then call report_pr again",
+        "planned" => "your plan is recorded and IMPLEMENT has room: go on".to_owned(),
+        GOES_ON => "go on with it".to_owned(),
+        _ => "do what the review asks, push, then call report_pr again".to_owned(),
     };
-    json!({
+    Ok(json!({
         "task": task.task.id,
         "cause": cause,
         "phase": task.phase_text(),
@@ -404,7 +417,25 @@ fn returned_body(board: &Loaded, task: &StoredTask, cause: &str) -> Value {
         "bounces": task.bounces,
         "max_ci_bounces": board.limits_of(task).max_ci_bounces,
         "next": next,
-    })
+    }))
+}
+
+/// What is next for a worker by a flow that hears of `cause`: what the event has for it, and the program.
+fn next_by_flow(cause: &str, note: bool) -> String {
+    match cause {
+        "changes_requested" if note => format!("the note says what to change: {TELL_THE_FLOW}"),
+        "plan_invalid" => format!(
+            "when you reported this yourself and told micold-flow then, only acknowledge this, and \
+             hand in your new plan if it was refused before; else read the reason, and \
+             {TELL_THE_FLOW}"
+        ),
+        "checks_failed" | "checks_still_failed" => {
+            format!("{TELL_THE_FLOW}; a check without a name here is on the pull request's page")
+        }
+        "planned" => format!("your plan is recorded and IMPLEMENT has room: {TELL_THE_FLOW}"),
+        GOES_ON => "go on with it: ask micold-flow for the next step".to_owned(),
+        _ => TELL_THE_FLOW.to_owned(),
+    }
 }
 
 /// Tells `session`, the worker of `task`, of the hold that is over and of all that happened meanwhile, in
@@ -436,7 +467,7 @@ pub(super) fn tell_resumed(
         }
         _ => GOES_ON,
     };
-    let mut body = returned_body(board, task, cause);
+    let mut body = returned_body(env, board, task, cause)?;
     let what = if note.cut_off {
         "the turn that ran then was cut off, so what it ran did not finish: look at the workspace \
          first. "
@@ -1130,4 +1161,36 @@ pub fn reported(
         pointers,
     )
     .map(|((), pointers)| pointers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #3060 FR-018: whatever brought the task of a worker by a flow back, the program says how it goes on.
+    #[test]
+    fn a_worker_by_a_flow_is_sent_to_the_program_and_told_no_step() {
+        let causes = [
+            "checks_failed",
+            "checks_still_failed",
+            "changes_requested",
+            "conflict",
+            "behind",
+            "plan_invalid",
+            "planned",
+            GOES_ON,
+        ];
+        for (cause, note) in causes.into_iter().flat_map(|c| [(c, false), (c, true)]) {
+            let next = next_by_flow(cause, note);
+            assert!(next.contains("micold-flow"), "{cause}: {next}");
+            for step in ["report_pr", "record_plan", "push"] {
+                assert!(!next.contains(step), "{cause}: {next}");
+            }
+            assert_eq!(
+                next.contains("note"),
+                note && cause == "changes_requested",
+                "{cause}: {next}"
+            );
+        }
+    }
 }

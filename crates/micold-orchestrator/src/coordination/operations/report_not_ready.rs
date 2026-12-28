@@ -241,6 +241,25 @@ mod tests {
         assert!(board.told().is_empty());
     }
 
+    /// D74: the fast path has no plan, so its task is not ready until its worker reported something.
+    #[test]
+    fn a_task_on_the_fast_path_is_not_ready_until_its_worker_reported() {
+        let board = Board::new();
+        let env = board.coordination.queue_env();
+        let ((early, _), (late, reports)) = (
+            board.fast_worker("one", "s1"),
+            board.fast_worker("two", "s2"),
+        );
+        assert_eq!(board.shown(&early)["phase"], "implement");
+        let (answer, _) = run(&env, &board.unit("s1"), texts(&["a goal"])).unwrap();
+        assert_eq!(answer["phase"], "todo");
+        crate::coordination::board::reported(&env, &reports, 1_000).unwrap();
+        assert_eq!(board.shown(&late)["phase"], "implement");
+        let refused = run(&env, &board.unit("s2"), texts(&["a goal"])).unwrap_err();
+        assert_eq!(refused.code, "wrong_phase");
+        assert_eq!(board.told().len(), 1);
+    }
+
     #[test]
     fn what_is_missing_is_said_and_fits_into_the_event() {
         let ok = |missing: Vec<String>| checked(missing).map_err(|refused| refused.code);

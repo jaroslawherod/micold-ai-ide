@@ -46,8 +46,8 @@ use micold_orchestrator::coordination::operations::auto_start::{
 };
 use micold_orchestrator::coordination::operations::start_task::{admit, link_start};
 use micold_orchestrator::coordination::operations::{
-    answer_question, cancel_task, clear_task_first, hold_task, remove_dependency, resume_task,
-    run_task_first, watch_pr, Asker,
+    answer_question, cancel_task, clear_task_first, hold_task, remove_dependency, report_not_ready,
+    resume_task, run_task_first, watch_pr, Asker,
 };
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::plan_comment::{marker, post_due, Target};
@@ -409,6 +409,37 @@ fn an_auto_start_is_told_once_per_start() {
     });
 }
 
+/// #3060 FR-013: a task that was not ready starts again in the same attempt, with another worker.
+#[test]
+fn an_auto_start_after_a_task_was_not_ready_is_told_too() {
+    each(|w| {
+        w.queue.set_kanban(auto(3));
+        let task = w.add("a", "one", None);
+        let auto_starts = || {
+            assert_eq!(next(&w).as_deref(), Some(&*task));
+            let unit = w.start(&task);
+            tell_auto_start(&w.env(), &w.stored(&task), Ok(&unit)).unwrap();
+            unit
+        };
+        let first = auto_starts();
+        let units = w.units.units().unwrap();
+        let worker = units.iter().find(|u| u.record.id.as_str() == first);
+        let missing = vec!["a goal".to_owned()];
+        report_not_ready::run(&w.env(), worker.unwrap(), missing).unwrap();
+        // The units of this world are not in its database.
+        w.units
+            .set_state(&UnitId::new(&*first), UnitState::Done)
+            .unwrap();
+        assert_eq!(next(&w), None, "it waits for its coordinator");
+        let moved = json!({"task": task, "position": 0});
+        w.call("c1", "reorder_task", moved).unwrap();
+        let second = auto_starts();
+        let told = w.bodies("auto_started", None);
+        let told: Vec<_> = told.iter().map(|body| body["unit"].clone()).collect();
+        assert_eq!(told, [json!(first), json!(second)]);
+    });
+}
+
 #[test]
 fn the_global_cap_holds_over_projects() {
     each(|w| {
@@ -746,6 +777,51 @@ fn capacity_free_names_the_phase_and_comes_once_per_free_place() {
             .unwrap();
         let body: Value = serde_json::from_str(&free.0.message.body).unwrap();
         assert_eq!(body["tasks"][0]["target"], "plan", "{body}");
+    });
+}
+
+/// #3060 FR-013: a task that waits for its coordinator is not named, until that one tries to start it.
+#[test]
+fn capacity_free_leaves_out_a_task_that_is_not_ready() {
+    each(|w| {
+        let (task, other) = (w.add("a", "one", None), w.add("a", "two", None));
+        w.start(&task);
+        let session = format!("s-{task}");
+        let units = w.units.units().unwrap();
+        let worker = units
+            .iter()
+            .find(|u| u.session_id.as_deref() == Some(&*session));
+        let missing = vec!["a goal".to_owned()];
+        report_not_ready::run(&w.env(), worker.unwrap(), missing).unwrap();
+        let named = || {
+            w.queue.mark_capacity_refused("c1", w.now).unwrap();
+            emit_capacity_free(&w.env(), &["c1".to_owned()], true).unwrap();
+            let told = w.bodies("capacity_free", None);
+            for (m, _) in w.messages.list("c1").unwrap() {
+                let acked = StatePatch {
+                    acked_at: Some(w.now),
+                    ..Default::default()
+                };
+                w.messages.patch(&m.id, &acked).unwrap();
+            }
+            let last = told.last().map(|body| body["tasks"].clone());
+            let ids = last.map(|tasks| tasks.as_array().unwrap().clone());
+            let ids = ids.unwrap_or_default().into_iter();
+            (told.len(), ids.map(|t| t["id"].clone()).collect::<Vec<_>>())
+        };
+        assert_eq!(named(), (1, vec![json!(other)]));
+        let unit = w.start(&other);
+        assert_eq!(named().0, 1, "nothing else can start");
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        let judged = |_: &str| Ok(FixedFlow::of_a_test());
+        let sel = ["a".to_owned()];
+        let refused = admit(&w.env(), "c1", &sel, &task, false, &mut { judged }).unwrap_err();
+        assert_eq!(refused.code, "no_capacity");
+        w.units
+            .set_state(&UnitId::new(unit), UnitState::Done)
+            .unwrap();
+        settle(&w.env()).unwrap();
+        assert_eq!(named(), (2, vec![json!(task)]));
     });
 }
 

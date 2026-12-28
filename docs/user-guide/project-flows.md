@@ -222,7 +222,8 @@ on its memory.
 
 **Order.** The actions run in the order of the table above. In an action first the steps `before` it run, then the action or what
 replaces it, then those `after` it. Within `before` and `after`, Micold's own come first and the project's last. Steps around a skipped
-or replaced action run all the same. A task on the [fast path](coordinators.md) runs no action of Plan, and no step that is put around one.
+or replaced action run all the same. A task on the [fast path](coordinators.md) runs no action of Plan, and no step that is put around one,
+unless its worker reports that the way it chose does not hold: then the task goes to Plan and gets a plan as any other does.
 
 **When a step passes** depends on its kind:
 

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use micold_core::coordination::task_flow::{digest, TaskContext};
+use micold_core::coordination::task_flow::{digest, PromptForm, TaskContext, TaskFlow};
 use micold_core::coordination::work_order::TaskId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
@@ -110,6 +110,15 @@ impl SqlTaskFlowsStore {
             bundle: stored.bundle,
             context: stored.context,
         }))
+    }
+
+    /// Whether the worker of `task` goes by its flow: it has one, and no text of the project that replaces
+    /// the instructions, since such a text says nothing of a flow (FR-017).
+    pub fn leads(&self, task: &str) -> Result<bool, StoreError> {
+        let flow = self.get(task)?;
+        Ok(flow
+            .and_then(|flow| TaskFlow::read(&flow.bundle).ok())
+            .is_some_and(|flow| flow.worker_prompt.form != PromptForm::Replacement))
     }
 
     /// The flow of `task`; `None` for one that never started, or that started before there were flows.

@@ -36,7 +36,7 @@ A `returned` event in your inbox says why the task came back. Tell the program, 
 | `checks_failed`, `checks_still_failed` | `{{micold-flow}} returned red` |
 | `changes_requested` | `{{micold-flow}} returned changes` |
 | `conflict`, `behind` | `{{micold-flow}} returned conflict` |
-| `plan_invalid` | `{{micold-flow}} at plan` |
+| `plan_invalid` | `{{micold-flow}} at plan`. Not when you reported it yourself with `report_plan_invalid` and called `at plan` then: only acknowledge the event, since the plan you wrote after it stands, and hand that in if `record_plan` refused it before |
 | `planned` (only of `resumed`, below) | `{{micold-flow}} at implement` |
 
 For each review comment that you handled call `report_review_comment(comment, outcome, ...)` with its reference (`C-` followed by hex). When the work is finished call `report_done(outcome, body, prs?)` with `succeeded` or `failed`, what was done and the pull requests. Your unit stays running until the coordinator closes it.

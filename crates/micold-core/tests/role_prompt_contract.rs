@@ -215,6 +215,16 @@ fn the_worker_prompt_names_the_program_by_its_full_path() {
     }
 }
 
+/// #3060: the event of the worker's own report is no return of the flow, and may be read after the new plan.
+#[test]
+fn the_worker_prompt_acts_once_on_a_plan_that_does_not_hold() {
+    let mut lines = WORKER_TEMPLATE.lines();
+    let row = lines.find(|line| line.starts_with("| `plan_invalid`"));
+    let row = row.expect("the cause has a row");
+    assert!(row.contains("`report_plan_invalid`"), "{row}");
+    assert!(row.contains("acknowledge"), "{row}");
+}
+
 /// #3060, contracts/flow-files.md, *Limits*: the runtime's text leaves the rest to the flow and the project.
 #[test]
 fn the_worker_prompt_is_at_most_16_kib_once_it_is_filled() {

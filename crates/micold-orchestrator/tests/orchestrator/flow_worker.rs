@@ -703,3 +703,58 @@ async fn a_task_that_was_not_ready_starts_again_on_a_machine() {
     let (first, _) = Launched::last_in(&new).asks(&["next"]);
     assert!(first.starts_with("step ready/1 "), "{first}");
 }
+
+/// FR-018: what a worker by the flow is told of a task that came back sends it to the program, and its
+/// own report that the plan does not hold is no second return: its new plan stands. One whose project
+/// replaced the instructions is told what to do, as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_reported_its_plan_invalid_keeps_its_place_when_it_reads_of_it() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let plan = json!({"plan": "do it"});
+    let invalid = json!({"reason": "no such API"});
+    let returned = async |row: &WorkerRecord| {
+        let inbox = stand.worker_says(row, "read_inbox", json!({})).await;
+        let inbox = inbox.unwrap()["events"].clone();
+        let mut events = inbox.as_array().unwrap().iter();
+        let of_it = events.find(|m| m["type"] == "returned");
+        let body = of_it.unwrap_or_else(|| panic!("{inbox}"))["body"].clone();
+        serde_json::from_str::<Value>(body.as_str().unwrap()).unwrap()
+    };
+    let files = [(FLOW, LIGHT.to_owned())];
+    let (row, _) = stand.by_flow(&office, &files, None).await;
+    let launched = Launched::last_in(&stand.worktree(&row));
+    let says = |tool, args| stand.worker_says(&row, tool, args);
+    launched.walks(&["next"]);
+    says("record_plan", plan.clone()).await.unwrap();
+    assert!(launched.asks(&["at", "implement"]).0.starts_with("at: "));
+    let back = says("report_plan_invalid", invalid.clone()).await;
+    assert_eq!(back.unwrap()["phase"], "plan");
+    assert_eq!(names(&launched.walks(&["at", "plan"])), ["write-plan"]);
+    let planned = says("record_plan", plan.clone()).await;
+    assert_eq!(planned.unwrap()["phase"], "implement");
+    launched.asks(&["at", "implement"]);
+    let told = returned(&row).await;
+    assert_eq!(
+        (&told["cause"], &told["reason"]),
+        (&json!("plan_invalid"), &invalid["reason"])
+    );
+    let next = told["next"].as_str().unwrap();
+    assert!(next.contains("only acknowledge this"), "{next}");
+    assert!(
+        next.contains("micold-flow") && !next.contains("record_plan"),
+        "{next}"
+    );
+    let (first, _) = launched.asks(&["next"]);
+    assert!(first.starts_with("step build/1 "), "{first}");
+
+    let own = "<!-- micold: replace -->\nOnly this.\n".to_owned();
+    let (row, _) = stand.by_flow(&office, &[(WORKER, own)], None).await;
+    for (tool, args) in [("record_plan", plan), ("report_plan_invalid", invalid)] {
+        stand.worker_says(&row, tool, args).await.unwrap();
+    }
+    let next = returned(&row).await["next"].clone();
+    assert_eq!(
+        next,
+        "read the reason, then call record_plan with a new plan"
+    );
+}

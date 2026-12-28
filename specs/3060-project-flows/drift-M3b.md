@@ -17,6 +17,15 @@
 | `core/tests/mcp_tools_catalog.rs`, `crates/micold-daemon/tests/mcp_audit_log.rs`, `mcp_binding_spawn.rs` | Their lists of the tools. |
 | `flow/tests/support.py`, `test_cli.py`, `test_mistakes.py`, `runner/test_next.py`, `mistakes/hand-off-changed/`, `mistakes/minutes-hand-off/` | T062: the new mistake, and the tests that need steps on `hand-off`. |
 
+Added by the fixes of review round 1:
+
+| Path | Reason |
+|---|---|
+| `flow/micold_flow/runner.py`, `contracts/runner.md` | `at plan` on the fast path gives the actions of Plan (D75). |
+| `orch/coordination/operations/auto_start.rs` | The event of a second start in one attempt is told too. |
+| `orch/coordination/board.rs`, `task_flows_store.rs`, `queue_store.rs` | What the events `returned` and `resumed` call `next` sends a worker by a flow to the program. |
+| `docs/user-guide/daemon-configuration.md` | It says which tasks `capacity_free` leaves out. |
+
 The check resolves no short name of tasks.md (`core/…`, `daemon/…`, `orch/…`, `orch-tests/…`, `worker.md`), so it lists such a file as `MISSING` and as `UNPLANNED` at
 once; each of them is in the diff. `research.md` is a reference of T061; its R11 has one sentence more (D70).
 

@@ -61,6 +61,20 @@ after = [{ run = "echo 6" }]
         stand.call("at", "plan")
         self.assertEqual(stand.passes()[0], ["write-plan/1"])
 
+    def test_a_task_on_the_fast_path_whose_worker_goes_back_to_plan(self):
+        stand = Stand(self, flow('[actions.write-plan]\nbefore = [{ run = "exit 0" }]\n'), fast_path=True)
+        stand.to("build/1")
+        stand.call("at", "plan")
+        self.assertEqual(stand.next(), "write-plan/1")
+        # Said twice, and asked in a new session: it is still the plan that is due.
+        stand.call("at", "plan")
+        stand.launch = "two"
+        self.assertEqual(stand.passes(), (["write-plan/1", "write-plan/2"], "wait: hand in the plan"))
+        stand.call("at", "implement")
+        self.assertEqual(stand.passes(), (["build/1", "review/1", "open-pr/1"], "wait: report the pull request"))
+        stand.call("at", "todo")
+        self.assertEqual(stand.passes()[0], ["ready/1", "build/1", "review/1", "open-pr/1"])
+
     def test_the_column_where_the_flow_is_changes_nothing(self):
         stand = Stand(self)
         stand.to("review/1")
