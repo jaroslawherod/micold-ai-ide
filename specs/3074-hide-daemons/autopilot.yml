@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
-phase: close
-next_step: "Review of the close (sonnet, prompt /tmp/scratch-daemons/review-close.md), then phase done, mark #3085 ready, CI and the merge"
+phase: done
+next_step: handoff
 prs:
   - pr: 3085
     purpose: "Design, M1, M2 and close, one PR (D23)"
@@ -126,7 +126,7 @@ tasks:
     model: opus
     effort: medium
     executes: unit
-    state: in-review
+    state: done
     pr: 3085
     gates:
       - gate: speckit-tdd-verify
@@ -413,6 +413,42 @@ reviews:
     snapshot: "b0bb64983377a3146f7e911d9c6a5eac97ef329a:6abfc9e3ca0e2e21e41d31fb4061739f44eb810a"
     head: 505c2370318534788c99f360f0db83358ea73bc7
     verdict: "MINOR-ONLY: 1 MINOR (Add project checked a coordinator's daemon first); fixed in this head with a test"
+  - review: Review close
+    round: 1
+    scope: "3085"
+    snapshot: "634c0cb0a9631f3f90e092acef4f7f7b5c28f10e:15eef1aecb19ab25e9ec4b76285a0b2d1362ad18"
+    head: 304d631d440f52f1703def32418a617f725e5ead
+    verdict: "MINOR-ONLY: close review, 2 MINOR in prose, fixed, prose only"
+  - review: Review A
+    round: 4
+    scope: M1
+    snapshot: "634c0cb0a9631f3f90e092acef4f7f7b5c28f10e:15eef1aecb19ab25e9ec4b76285a0b2d1362ad18"
+    head: 304d631d440f52f1703def32418a617f725e5ead
+    verdict: "MINOR-ONLY: close review, 2 MINOR in prose, fixed, prose only"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "634c0cb0a9631f3f90e092acef4f7f7b5c28f10e:15eef1aecb19ab25e9ec4b76285a0b2d1362ad18"
+    head: 304d631d440f52f1703def32418a617f725e5ead
+    verdict: "MINOR-ONLY: close review, 2 MINOR in prose, fixed, prose only"
+  - review: Review A
+    round: 4
+    scope: M2
+    snapshot: "634c0cb0a9631f3f90e092acef4f7f7b5c28f10e:15eef1aecb19ab25e9ec4b76285a0b2d1362ad18"
+    head: 304d631d440f52f1703def32418a617f725e5ead
+    verdict: "MINOR-ONLY: close review, 2 MINOR in prose, fixed, prose only"
+  - review: Review B
+    round: 2
+    scope: M2
+    snapshot: "634c0cb0a9631f3f90e092acef4f7f7b5c28f10e:15eef1aecb19ab25e9ec4b76285a0b2d1362ad18"
+    head: 304d631d440f52f1703def32418a617f725e5ead
+    verdict: "MINOR-ONLY: close review, 2 MINOR in prose, fixed, prose only"
+  - review: UI review
+    round: 2
+    scope: M2
+    snapshot: "634c0cb0a9631f3f90e092acef4f7f7b5c28f10e:15eef1aecb19ab25e9ec4b76285a0b2d1362ad18"
+    head: 304d631d440f52f1703def32418a617f725e5ead
+    verdict: "MINOR-ONLY: close review, 2 MINOR in prose, fixed, prose only"
 declined:
   - milestone: M1
     review: A

@@ -33,5 +33,6 @@ Expected: all pass; the last command prints nothing.
   and the client's `noDaemon` and Settings tests again at the close. Four `micold-core` tests fail for root in the session and
   not in CI. The search of the docs prints nothing.
 - **B**: not done by hand, as the session has no cluster. Step 1 is row L16 of `scripts/e2e/e2e-kind-local.sh`. Steps 2 to 4 are
-  covered with a fake cluster by `settings.spec.ts`, `no-daemon.spec.ts` and the orchestrator's `upkeep` tests. The
+  covered by `settings.spec.ts` and `no-daemon.spec.ts`
+  against the mock, and by the orchestrator's `upkeep` tests with a fake cluster. The
   screenshots of step 5 were made for the UI review.
