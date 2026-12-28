@@ -10,6 +10,9 @@ Files that no task names:
 | `crates/micold-core/src/coordination/worker_resize.rs`, `crates/micold-orchestrator/src/coordination/worker_resize.rs` | T008: a changed size (#2996) and a pod given back use the same stop; a row without a pod is not resized, and the resize shares the check for a session that begins. |
 | `crates/micold-orchestrator/src/coordination/pod_ports.rs`, `daemons.rs`, `coordinator_hooks.rs` | T018: the driver's ports for stop, "is it away", "was it revoked" and restarting a session. |
 | `crates/micold-orchestrator/src/coordination/announce.rs` | T009: room is announced by the same reckoning as a start. |
+| `crates/micold-orchestrator/src/coordination/coordinator_pods.rs` | Red CI of d12326cf7: a look is dated after its link was read, so a clock leap between them replaces no healthy coordinator. |
+| `crates/micold-orchestrator/src/workspaces/projects_store.rs` | Red CI of d12326cf7: a provisioned daemon that was removed places nothing. |
+| `crates/micold-orchestrator/tests/orchestrator/worker_tuning_diagnostics.rs` | Red CI of d12326cf7: the test is adjusted to the pod being given back at once. |
 | `crates/micold-orchestrator/src/coordination/worker_state.rs` | T031: the agent's view of a worker is made here, not in `host_room.rs`. |
 | `crates/micold-orchestrator/src/fleet/provisioning/fake.rs` | T011: the double answers `enrolled` as unknown. |
 | `crates/micold-{core,orchestrator}/src/coordination/mod.rs`, `crates/micold-core/tests/main.rs` | The new modules. |

@@ -213,6 +213,12 @@ reviews:
     snapshot: "7b075aa4ea235c6e937dbd8ac86a42bf5fbbf794:91cc0d5563a20a374d3306eff5911866a1b0a1ee"
     head: 91cc0d5563a20a374d3306eff5911866a1b0a1ee
     verdict: "MINOR-ONLY: one flaky test run, recorded as a followup"
+  - review: conformance
+    round: 3
+    scope: M1
+    snapshot: "f6e23ba2245d60547e73a27c0c652686d95eb83e:82315cf32e5933dfc41a8647afb35ef20cc229b0"
+    head: 82315cf32e5933dfc41a8647afb35ef20cc229b0
+    verdict: "CHANGES: F1 major (drift record) fixed, F2 minor is a followup"
 declined: []
 handover: "Red CI of d12326cf7 on PR #3108 is fixed and pushed, main is merged. The fix changes product code (worker_pod::checking, SqlProjectStore::reconcile, the time of a look in coordinator_pods.rs and worker_pods.rs): REVIEW-NEEDED, round 3, with /tmp/scratch-2968/review-r3-prompt.txt. Next: record its verdict, wait for CI."
 escalation: None.
@@ -220,3 +226,4 @@ followups:
   - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"
   - "Review A4 of M1, a gap in plan Design 3: a kept worker whose pod can never be scheduled (no node, quota) and whose session is started keeps starting the tenant-wide quiet time and reserves a place, because no room is no failed attempt"
   - "Failed once in CI (d12326cf7), not reproduced in about 1900 runs: worker_pods::done the_first_task_goes_before_a_come_back waited 20 s for the first task. It prints the rows and messages when it fails now"
+  - "Round 3 review F2: the post-link `seen.now = now()` in worker_pods.rs has no test of its own (the coordinator twin has one)"
