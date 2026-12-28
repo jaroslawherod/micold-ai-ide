@@ -125,6 +125,13 @@ ENV PI_OFFLINE=1 \
     PI_TELEMETRY=0 \
     OPENCODE_DISABLE_AUTOUPDATE=1
 
+# The flow framework (#3060), as in packaging/orchestrator/Dockerfile: copied into this build context like the daemon
+# (README.md), and laid out as a Claude Code plugin seed folder, root's and read-only. A worker with a flow gets the
+# plugin by --plugin-dir; the variable lets a person's own session enable it.
+COPY flow/ /tmp/flow/
+RUN sh /tmp/flow/seed.sh /opt/micold-flow/seed && rm -rf /tmp/flow
+ENV CLAUDE_CODE_PLUGIN_SEED_DIR=/opt/micold-flow/seed
+
 COPY micold-daemon /usr/local/bin/micold-daemon
 
 # No USER directive: the uid is supplied at run time so the image works for every user. A uid baked

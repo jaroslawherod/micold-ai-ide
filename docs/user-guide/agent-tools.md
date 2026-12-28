@@ -677,14 +677,15 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 
 | Tool | Does |
 |---|---|
-| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, and each setting with its source. `unknown` was never measured, `unavailable` cannot be told here |
-| `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
-| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model` or `effort` before the user and returns at once. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
+| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, how the start-up script ended with the last 4 KiB of its output, and each setting with its source. A variable that the project's repository sets in `.claude/settings.json` is marked `not_in_effect`. `unknown` was never measured, `unavailable` cannot be told here |
+| `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, how the start-up script ran last (`script`), which variables the project's repository sets itself and which additions it has by the same name (`not_in_effect`), the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
+| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model`, `effort`, `startup_script`, `env:<name>`, `instructions`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>` before the user and returns at once. The last four are added to what the repository has: instructions and a skill are the whole text (of a `SKILL.md`), a hook is `{"hooks": {<event>: [...]}}` with commands for a POSIX `sh`, a server is its entry of `.mcp.json`. A text or a variable that holds a credential, a variable that the product sets, and an addition that names permission rules are refused. Each text or value has at most 64 KiB, and what the user reads is the whole of it and its difference from the one of now. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
 | `withdraw_worker_proposal {proposal}` | takes back its own open proposal |
 
 | Event | Means |
 |---|---|
 | `worker_failed` | a worker's pod failed; `reason` is `out_of_memory`, `error`, `evicted` or `could_not_start`. The worker comes back by itself. When the failure cut off a turn and the worker is back within 50 seconds, `worker_interrupted` tells it instead. It is not the `worker_failed` that `item_blocked` names as a cause |
+| `worker_script_failed` | the project's start-up script failed or ran out of time in a worker's pod; `result` and `exit_code` say how. The worker's session starts all the same. Told once until the script changes, whichever worker it was |
 | `worker_proposal_answered` | what became of a proposal: `confirmed`, `declined` with the user's `note`, `outdated` with why, or `replaced` by another coordinator's |
 
 No tool confirms, declines or reverts. When a project has a confirmed model or effort, `create_worktree` and
@@ -817,7 +818,7 @@ refused `worker_queue`.
 | `needs_evidence` | a larger size without evidence of a worker that had the value in force |
 | `out_of_range` | below the smallest limit or above double the value in force; the message has the range |
 | `declined_before` | a user declined this change, and nothing newer speaks for it |
-| `unknown_value`, `not_changeable`, `not_supported_yet` | no such value; a setting that no proposal can change; one that comes later |
+| `unknown_value`, `not_changeable` | no such value; a setting that no proposal can change, or an addition that names permission rules |
 | `no_change` | the value is already in force |
 | `project_value` | the project has a confirmed model or effort, and the start asks for another |
 

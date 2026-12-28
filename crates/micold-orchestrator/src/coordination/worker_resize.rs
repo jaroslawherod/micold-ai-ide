@@ -71,7 +71,9 @@ impl WorkerPods {
         let id = row.instance.as_deref()?;
         let facts = self.shared.upgrade()?.facts().of(id).map(|f| f.facts);
         let linked = seen.linked == Some(true);
-        let holds = facts.filter(|f| linked && f.measured.resume_held == Some(true));
+        let holds = facts
+            .as_ref()
+            .filter(|f| linked && f.measured.resume_held == Some(true));
         seen.held = holds.map(|facts| HeldSeen {
             starts: facts.measured.pod_starts,
         });

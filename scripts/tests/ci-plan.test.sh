@@ -95,6 +95,13 @@ for f in site/index.html evals/a.yaml .claude/settings.json; do
 done
 # #2716: ci/flakes.yaml is read by scripts/ci/ci-triage.sh only: its suite, no crate, not the full plan.
 plan "ci/flakes.yaml runs the triage suite only" '.shell == ["ci-triage.test.sh"] and .rust.crates == [] and (.full | not) and (.docs_only | not)' ci/flakes.yaml
+# #3060: the flow framework: its own suites, the crates whose tests read it, the jobs that build it into images.
+plan "flow/ runs its suites and the crates that read it" '.rust.crates == ["micold-core","micold-orchestrator"] and .kube and (.full | not)
+  and .shell == ["flow-plugin-smoke.test.sh","flow.test.sh"] and .e2e.kube == ["core"]' flow/micold_flow/__init__.py
+for f in packaging/sandbox/Containerfile scripts/checks/flow-plugin-smoke.{sh,py} crates/micold-e2e/src/{bin/micold-fake-model,sessions/fake_model}.rs; do
+  [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
+  plan "$f runs the job that checks the framework in the images" '.e2e.images and .e2e.kube == ["core"]' "$f"
+done
 plan "mise.toml still builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' mise.toml
 # seeded <name> <expr> <seed-path> <seed-text> <changed-path>: commit a seed file first, then change a path.
 seeded() {

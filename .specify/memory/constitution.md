@@ -210,9 +210,9 @@ what the product does, not by technical layer.
 
 - The top level is: the Cargo workspace in `crates/`, the pnpm workspace in `apps/` and
   `packages/`, Helm charts in `deploy/helm/<chart>/`, image build files in `packaging/<image>/`,
-  scripts grouped by purpose in `scripts/<purpose>/`, feature artifacts in `specs/`, documentation
-  in `docs/`. A script that an image's content hash or an agent's settings name by path MAY stay
-  directly in `scripts/`.
+  scripts grouped by purpose in `scripts/<purpose>/`, the flow framework in `flow/`, feature
+  artifacts in `specs/`, documentation in `docs/`. A script that an image's content hash or an
+  agent's settings name by path MAY stay directly in `scripts/`.
 - Rust and web client code MUST be grouped by product domain: `sessions`, `workspaces`,
   `coordination`, `review`, `trackers`, `fleet`, `access`, and `platform` for the technical kernel
   every domain uses. A new folder named only after a layer (`db`, `utils`, `helpers`) MUST NOT be
@@ -339,4 +339,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 4.4.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-26
+**Version**: 4.5.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-27

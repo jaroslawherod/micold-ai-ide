@@ -1294,7 +1294,9 @@ const TOOLS: &[Tool] = &[
             neither lost nor out of reach, unsaved is its work that is not pushed, and waits says \
             that it waits for room to come back. unit is the unit or \
             project / worktree. unknown means never measured, unavailable that this installation \
-            cannot tell. Call it after a worker_failed event.",
+            cannot tell. It also has how the project's \
+            start-up script ended there, with the end of its output. Call it after a worker_failed or \
+            worker_script_failed event.",
         properties: || json!({"unit": {"type": "string", "minLength": 1}}),
         required: &["unit"],
         read_only: true,
@@ -1323,8 +1325,13 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "propose_worker_setting",
         description: "Propose to the user a change of what the workers of a project run with \
-            (coordinators only): setting memory, cpu, model or effort, and either value or remove: \
-            true, which goes back to the default. Nothing changes before the user confirms it on \
+            (coordinators only): setting memory, cpu, model, effort, startup_script, env:<name>, \
+            instructions, skill:<name>, hook:<name> or mcp_server:<name>, and either value or remove: true, which goes back to the default. A startup_script is the \
+            whole script: it runs before each worker's session, without more rights than that, \
+            for at most 10 minutes. The last four are added to what the repository has, whose own of \
+            the same name stays in use: instructions and a skill are the whole text (of a SKILL.md), \
+            a hook is {\"hooks\": {<event>: [...]}} with commands, a server is its entry of .mcp.json. \
+            They cannot name permission rules, and a hook can block a call but not allow one. No value may hold a credential. Nothing changes before the user confirms it on \
             your page, under Chat or Needs you; what they write to you is no answer. More memory \
             or cpu needs evidence: ids from list_worker_settings of a worker that had the value in \
             force; at most double that value. A declined change needs newer evidence. user_asked \
@@ -1335,9 +1342,9 @@ const TOOLS: &[Tool] = &[
             json!({
                 "project": {"type": "string", "minLength": 1},
                 "setting": {"type": "string", "minLength": 1},
-                "value": {"type": "string", "minLength": 1,
-                    "description": "A quantity like 8Gi or 500m, a model (sonnet, opus or haiku) or an \
-                        effort level."},
+                "value": {"type": "string",
+                    "description": "A quantity like 8Gi or 500m, a model (sonnet, opus or haiku), an \
+                        effort level, or the whole text, script or variable, up to 64 KiB."},
                 "remove": {"type": "boolean"},
                 "reason": {"type": "string", "minLength": 1,
                     "description": "Why, for the user; up to 2,000 characters."},

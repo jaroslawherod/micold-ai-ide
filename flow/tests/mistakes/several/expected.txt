@@ -1,0 +1,4 @@
+.micold/flow/flow.toml:4: unknown action "chek", did you mean "check"?
+.micold/flow/flow.toml:8: build cannot be skipped
+.micold/flow/steps/mine/step.toml:4: a review cannot have the editing tool "Write"
+.micold/prompts/worker.md:1: unknown placeholder {{owner}}

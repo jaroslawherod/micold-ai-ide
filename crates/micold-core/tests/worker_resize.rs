@@ -206,6 +206,10 @@ fn only_a_kill_under_less_than_the_value_in_force_starts_a_worker_again() {
         !restarts_for(4096, Some(8192), 8192),
         "its pod has it already"
     );
+    assert!(
+        !restarts_for(12_288, Some(4096), 8192),
+        "the value in force is less than it was killed under"
+    );
 }
 
 /// The whole way: held, suspended, gone, started, back; each step is asked for again until it is

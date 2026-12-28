@@ -2,10 +2,11 @@
 // review, each oldest first and counted; then the questions whose asker has stopped. An answered question
 // leaves, except one this window tried to answer: it stays behind the counted ones, so that a refusal says who
 // answered first, until its request is taken or the user lets it go.
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { View } from "react-native";
 import type { QuestionRow, TaskRow } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
+import { useDraft } from "../../../platform/drafts";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppButton, AppCard, AppText } from "../../../ui";
 import { RelativeTime } from "../../../ui/RelativeTime";
@@ -19,6 +20,8 @@ import { Section } from "./Section";
 /** The question to bring into view; a new object for each request. */
 export interface QuestionFocus {
   question: string;
+  /** Said once the keyboard is on the card, so that a card that comes back does not take it again. */
+  used?(): void;
 }
 
 export interface WaitingCards {
@@ -33,9 +36,12 @@ export interface WaitingCards {
   release(question: string): void;
 }
 
+const NONE: ReadonlyMap<string, QuestionRow> = new Map();
+
 export function useWaitingCards(coordinator: string): WaitingCards {
   const snapshot = useSnapshot((s) => s.snapshot);
-  const [held, setHeld] = useState<ReadonlyMap<string, QuestionRow>>(new Map());
+  // Outside the component: a held card outlives a hidden column, the Board and a view (3069).
+  const [held, setHeld] = useDraft(`held:${coordinator}`, NONE);
   return useMemo(() => {
     const { items, gone, count } = needsYouItems(snapshot, coordinator);
     // A proposal can be over without an answer (#2996), and then leave the feed: what the user pressed on stays.
@@ -48,9 +54,14 @@ export function useWaitingCards(coordinator: string): WaitingCards {
       gone,
       count,
       hold: (q) => setHeld((h) => new Map([...h, [q.request_id, q]])),
-      release: (id) => setHeld((h) => new Map([...h].filter(([x]) => x !== id))),
+      release: (id) =>
+        setHeld((h) => {
+          if (!h.has(id)) return h;
+          const rest = new Map([...h].filter(([x]) => x !== id));
+          return rest.size === 0 ? NONE : rest;
+        }),
     };
-  }, [snapshot, coordinator, held]);
+  }, [snapshot, coordinator, held, setHeld]);
 }
 
 interface CardProps {

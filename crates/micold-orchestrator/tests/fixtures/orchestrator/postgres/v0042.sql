@@ -1,4 +1,4 @@
--- Schema version 42 seed (#2968): version 41's rows, the worker's pod given back and wanted again.
+-- Schema version 42 seed (#2996): version 41's rows, and one row in each table of the workers' reports.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -69,4 +69,6 @@ INSERT INTO worker_evidence VALUES ('default','e1','remote:github.com/acme-org/t
 INSERT INTO worker_proposals VALUES ('default','q1','remote:github.com/acme-org/tool','memory',NULL,'8Gi','its build was killed','[]',0,NULL,NULL,'c1',NULL,'applying',NULL,NULL,NULL,139);
 INSERT INTO worker_changes VALUES ('default','h1','remote:github.com/acme-org/tool','cpu',NULL,NULL,'2',NULL,NULL,NULL,'c1','u1','slow builds',140);
 INSERT INTO worker_settings_writes VALUES ('default','remote:github.com/acme-org/tool','memory','h2','q1',NULL,'u1',141,'jo',NULL,NULL,'8Gi',NULL);
-UPDATE worker_pods SET pod = 'away', away_since = 140, active_at = 138, wanted_since = 141, by_hand = 1, received = '["tool"]';
+UPDATE worker_pods SET script_result = '{"hash":"h","result":"failed","exit_code":3,"duration_ms":5,"tail":"no jq"}', not_in_effect = '{"settings_source":"s","not_in_effect":[]}';
+INSERT INTO worker_script_told VALUES ('default','remote:github.com/acme-org/tool','c1','h',142);
+INSERT INTO worker_setting_reports VALUES ('default','remote:github.com/acme-org/tool','env:HUB','unit-pod','v',143,NULL,'repository');

@@ -14,7 +14,7 @@ taken in one transaction.
 ## Technical Context
 
 - **Language**: Rust (workspace crates `micold-core`, `micold-orchestrator`), TypeScript + React Native (`apps/client`).
-- **Storage**: the SQL store (PostgreSQL and SQLite), migration `0042` in `crates/micold-orchestrator/migrations/{postgres,sqlite}`.
+- **Storage**: the SQL store (PostgreSQL and SQLite), migration `0043` in `crates/micold-orchestrator/migrations/{postgres,sqlite}`.
 - **Testing**: core unit tests, in-process orchestrator e2e (`crates/micold-orchestrator/tests/orchestrator/`), listener reconcile
   tests, client tests, the kind suite `scripts/e2e/e2e-kind-workers.sh`.
 - **Constraints**: a place is free only when its pod is gone; no way of a come-back deletes the instance.
@@ -227,7 +227,7 @@ The `kept`, `discardBody` and `removeBody` texts stop saying that a pod is kept 
 | listener reconcile tests | `podLeft` with a deleting pod on a suspended worker (not free, still counted), counting, limit at scale-up |
 | `crd_provisioner.rs` | at each of the three give-ups: enrolled, revoked and unreadable workers are suspended, a never enrolled one deleted |
 | in-process e2e (`tests/orchestrator/worker_pods/done.rs`, `hold.rs`, `merged.rs`) | M1: kept worker gives its place, comes back, saves, goes; discard and merge without a pod; FR-002, FR-003; upgrade rows. M2: hold past certificate expiry, resume; CI failed and green; paused; unreachable held worker; **Start session** on a paused task's worker: the session runs, then the pod goes after 10 idle minutes |
-| store migration tests | `0042` on both stores |
+| store migration tests | `0043` on both stores |
 | client tests, geometry gates | the row states, en and pl, 390 px |
 | kind (`e2e-kind-workers.sh`) | the pod goes, the claim stays, the freed place runs another worker under `maxInstances`, the come-back finds the file |
 
@@ -253,7 +253,7 @@ Two PRs. One would put the listener, the provisioner, the row's rules, the board
 - PR #3068 (#3008, use cases) changes `fleet/directory.rs` and `platform/ws.rs`, not `coordination/`; `ws.rs` may conflict on merge.
 - Coordinator worker tuning (#2996) shares `worker_pod.rs` and `worker_pods.rs`; merge `origin/main` before each milestone.
 - The idle-worker archive thread reads `away_since` and `active_at`; `Releasing` is unchanged.
-- Migration number `0042`: take the next free one at implementation.
+- Migration number `0043`: `0042` went to #2996 first. Take the next free one if this one is taken too.
 
 ## Risks
 

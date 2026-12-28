@@ -120,7 +120,7 @@ Tables, code blocks and tool cards in a conversation take the pane's width; pros
 
 ### User Story 5 - Hide the side column (Priority: P3) - Part 2
 
-I can hide the desk's right column. On the board it starts hidden.
+I can hide the desk's right column. On the board and the Workers view, which are as wide as the pane, it starts hidden.
 
 **Why this priority**: It frees 340 px for the content.
 
@@ -129,7 +129,7 @@ I can hide the desk's right column. On the board it starts hidden.
 **Acceptance Scenarios**:
 
 1. **Given** a desk wide enough for the column, **When** I press the column control in the bar, **Then** the column hides or shows, and the choice is kept after a reload.
-2. **Given** the board, **When** I open it for the first time, **Then** the column is hidden, and the control shows it there.
+2. **Given** the board or the Workers view, **When** I open it for the first time, **Then** the column is hidden, and the control shows it there. The two share one remembered choice, apart from the chat's.
 3. **Given** the column is hidden and something needs me, **Then** the bar shows "Needs you" with the count, and one press shows the waiting items with their answers.
 4. **Given** the column is hidden, **Then** workers and the queue are still reachable from the bar (the Workers view, and the bar's menu).
 
@@ -195,7 +195,7 @@ The Workers view is a table over the full width that names each worker's task.
 
 1. **Given** workers with tasks, **When** the Workers view shows on a wide window, **Then** a table fills the width with a row per worker: task, state, project, model and effort, last activity, pull requests.
 2. **Given** a worker without a task, **Then** its row is named by its project.
-3. **Given** a row, **Then** opening the worker, answering its question and everything else the old row offered still work.
+3. **Given** a row, **Then** opening the worker, answering its question and everything else the old row offered still work. With the column hidden, "Go to its question" opens the Needs you view.
 4. **Given** a phone, **Then** each worker shows as a stacked row that names its task.
 
 ### Edge Cases
@@ -256,7 +256,7 @@ The Workers view is a table over the full width that names each worker's task.
 **Part 2**
 
 - **FR-201**: Tables, code blocks and tool cards in a conversation MUST use the pane's content width; prose MUST stay at most 720 px wide; a block wider than the pane scrolls on its own.
-- **FR-202**: The user MUST be able to hide and show the desk's right column from the bar, with the choice remembered in the browser; on the board it MUST be hidden until shown there.
+- **FR-202**: The user MUST be able to hide and show the desk's right column from the bar, with the choice remembered in the browser; on the board and the Workers view it MUST be hidden until shown there, with one choice for both.
 - **FR-203**: With the column hidden, waiting items, workers and the queue MUST stay reachable from the bar.
 - **FR-204**: Board columns MUST share the available width, down to a smallest readable width below which the board scrolls sideways.
 - **FR-205**: A board card's actions MUST be in one menu; its states, refusals and errors MUST stay on the card.

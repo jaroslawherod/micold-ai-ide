@@ -1,7 +1,7 @@
 // Sessions that need the user (2174 FR-002, data-model *Needs-you set*): waiting, or flagged by the
 // daemon when one asked for the user while no window had it in view. A stopped session needs nobody, and
 // a coordinator's worker only what it waits for the user with (3075). The one open here is in view, so it
-// is left out. The status bar, the Overview, the attention list, the rows and notifications all use it.
+// is left out. The Overview, the attention list, the rows and notifications all use it.
 import type { ChildRow, Session, SessionId, SessionState } from "@micold/protocol";
 
 /** The sessions that are a coordinator's workers, each with its row. */

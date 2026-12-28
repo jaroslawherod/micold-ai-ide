@@ -155,7 +155,7 @@ rows of the workers' tables); delivery 2 has `0040`.
 ### Merge of main
 
 Main took migration 0039 (#2992), so T024's is `0040_worker_tuning.sql` with the fixtures `v0040.sql` (main's `v0039.sql` and the rows of
-the workers' tables); delivery 2 has `0041`.
+the workers' tables); delivery 2 has `0042` (main took `0041`).
 
 ### Cycle 17: findings of reviews A and B of M4, round 1 (tests first)
 
@@ -454,3 +454,193 @@ within the revert reaches it.
 - the first was green once the message waits for that end; the second was then red for its own reason: `worker_failed` came beside the read message. Green once the message has the failure's time and that is compared
 - the unit test of the wait (`a_cut_off_turn_waits_for_the_end_of_its_container_to_be_read`) was written with the code
 - green: `worker_` and `cut_off` of the suite 254, `--lib coordination::` 133, clippy of orchestrator and e2e. A2 is a bound of `tuning::t6` and was not run
+
+### Cycle 49: M11, the proof of the CLI and what a credential looks like (T080, T081)
+
+- T080 is an experiment, not a test: its results are in research.md R12
+- T081: `access/credential_shape.rs` and its five tests were written together, so there is no red run; the first run that compiled was green (5 passed). Each list has names and values that must pass beside those that must be refused
+
+### Cycle 50: a script and variables are proposed (T082)
+
+- the tests were written with the code (`Setting` had to change first for either to compile), so there is no red run of them. `a_known_secret_is_in_no_diagnostics_message_proposal_audit_entry_or_log` got its case before the code was right: the gateway masks a known secret in the arguments, so a script that holds one would have been proposed with `****` in its place
+- green: `--lib coordination::worker text_diff credential_shape` 70, `worker_tuning worker_pod_store` 112
+
+### Cycle 51: the values reach the daemon's file (T083)
+
+- the types of the file and its tests came together, so there is no red run; a `worker.toml` with a wrong type was the case that showed that the hold then goes too
+- green: `--lib provisioning worker_settings workload` 80, `--test listener_reconcile` 51, daemon `config_load hold_resume` 22
+
+### Cycle 52: the start-up script runs before a session (T084)
+
+- the runner and its five tests were written together, no red run. `a_session_starts_once_the_start_up_script_has_ended` was red once for a reason of the test (two sessions of one location without `allow_additional_session`)
+- green: `--test main worker_startup_script` 5, `--test hold_resume` 8, `--test main` start and hold 25
+
+### Cycle 53: a confirmed variable reaches the session (T085)
+
+- the tests were written with the code, no red run: `a_confirmed_variable_reaches_a_session_and_is_reported_where_the_repository_sets_it` and the unit test of `set_by_repository`
+- green: daemon `--test session_env` 2, `--test startup_script` 12; core `--lib session_env env_include worker_report` 27; clippy of core and daemon with all targets
+
+### Cycle 54: how the script and the variables went (T086, T087)
+
+- red: the three tests of T086 in `worker_tuning_script.rs` failed before the orchestrator read the report (nothing told). The test of T087 was written with the code, no red run
+- `a_failed_script_...` and `the_newest_report_...` failed once each for a race of the test: which of two workers is looked at first, and two reads around one change
+- green: `worker_tuning_script` 4, three times
+
+### Cycle 55: from the confirmation to the session (T088)
+
+- the parts were there, so the test had no red run for the product; it failed once on a process of the pod before
+- green: `worker_tuning_e2e` 7
+
+### Cycle 56: review round 1 of M11, what a script prints (F1, F2; tests before the code)
+
+- red: `no_cut_leaves_a_part_of_a_word` (`left: "éé…"`, `right: ""`), `a_known_secret_across_a_cut_leaves_no_part` (the end of the secret in the tail), `a_printed_private_key_is_not_in_the_output` (the body in the tail)
+- green: both cuts drop the word they fall in; the output is scrubbed per stream with a memory of the open block, and an end without its begin clears what came before it. `worker_startup_script` 7
+
+### Cycle 57: review round 1 of M11, a credential with a sign of a reference in it (F4; tests before the code)
+
+- red: `a_text_is_refused_for_what_it_holds_and_not_for_what_it_refers_to`, at the first new text that has to be refused (`DB_PASSWORD=hunter/22`)
+- green: only an expansion, a path from its begin or an address refers; what a value has beside an expansion is judged by itself; after `word: value` a value has to look made up. `access::` and `worker_report` 204
+
+### Cycle 58: review round 1 of M11, the two holds and a start that waits (F3, F5, F7; tests before the code)
+
+- red: `an_answer_without_a_hold_does_not_end_the_wait_for_the_script` (`assertion failed: state.script_runs()`), `a_hold_taken_as_the_script_ends_stays` (`left: 1, right: 0`: one hold of 20,000 was answered and lost), `a_start_that_waits_for_the_script_is_not_held` (`left: Held, right: Busy`), `a_stop_ends_a_start_that_waits_for_the_script` (`the stop does not wait`), `a_session_restored_while_the_start_up_script_runs_shows_as_starting` (`InterruptedResumable`)
+- green: each hold ends by itself, in one lock section; a start that waits has a number, which a hold sees and a stop, a delete or a removal takes away; what resumes after the script is a set of its own, shown as starting while something holds. `hold_resume` 12, `hold_terminal` 3, `session_records_restore` 20, `main` 117
+
+### Cycle 59: review round 1 of M11, what the repository sets (F6, F9; tests before the code)
+
+- red: `a_repositorys_settings_are_reported_for_claude_code_only` (`left: Some([NotInEffect { … }])`, `right: Some([])`), `a_confirmed_variable_reaches_a_session_and_is_reported_where_the_repository_sets_it` (`left: Some([])` once a session began elsewhere)
+- green: `session_env` 3
+
+### Cycle 60: review round 1 of M11, the size of a coordinator's list, and a revert (F8, F10)
+
+- red: `a_coordinators_list_of_changes_names_a_script_and_does_not_repeat_it` (`left: "echo first\nexit 0"`, `right: "a script of 2 lines"`)
+- green: `worker_tuning` 88. The case of the revert in `a_failed_script_is_told_once_per_change_of_the_script` is of behaviour that was there; its fault is in cycle 61
+
+### Cycle 61: review round 1 of M11, the red runs that were not recorded (T081 to T085, T087, T088, and the test-with-code of F7, F10)
+
+These tests were written with or after their code, so what follows proves that each can fail, not that it was first. As in cycle 22, the code was broken on purpose, the test failed for that reason, and the code was restored.
+
+- T081 `the_name_of_a_credential_…` (`PAT` left out): `GH_PAT`. `a_variable_that_the_product_sets_…` (no `_BASE_URL`): `SOME_BASE_URL`, `left: None`. `a_value_with_the_form_…` (nothing is random): `left: None, right: Some(SecretValue)`. `a_plain_variable_passes` (capitals are not asked for): `BUILD_REV`, `left: Some(SecretValue)`. `a_text_is_refused_…` has its red in cycle 57
+- T082 `a_text_that_cannot_be_stored_…` (the limit is nine times as large; then: no variable is judged): `left: "new"`, `right: "too_large"`, `"secret_refused"`. `a_refused_value_of_the_cluster_…`: `env:PATH`, `left: "/evil"`. `a_text_is_named_by_its_size_…` (its text is named): `right: "a script of 2 lines"`. `a_patch_of_a_text_…` (another field): `left: … "script"`. `a_text_is_outdated_by_another_old_one` (the value of before is not compared): `Ok(None)`; it stayed green while only the script's own branch was off, since the general one says `outdated` too. `a_change_has_three_lines_around_it_…` (two). `a_script_is_shown_whole_…` (no difference is made): `None` for its lines
+- T083 `a_script_and_variables_survive_the_file_…` (no variables): `no entry found for key`. `a_value_of_the_cluster_that_no_worker_can_have_…` (it is not judged): `left: Some("export T=ghp_…")`. `keys_of_a_later_release_…` (the whole error): the text is in it. `a_workers_daemon_reads_the_values_…` (another file name): the default. `a_script_and_variables_reach_the_daemon_with_the_next_pod` (the Secret gets no script): `left: None, right: Some("first\n")`
+- T084 `a_script_runs_in_the_home_…` (it runs in `/`): no file `at`. `the_first_line_…` (always `sh`): `Illegal option -o pipefail`. `a_failure_has_its_code_…` (another code): `Some(8)`. `a_script_over_its_time_…` (thirty times the limit): `began.elapsed() < LIMIT`. `the_hold_of_the_script_…` and `a_session_starts_once_…` (nothing waits for the script): `state.script_runs()`, and the message is taken
+- T085 `a_confirmed_variable_that_the_repository_sets_…` (another key): `left: [], right: ["env:B"]`. `a_confirmed_variable_reaches_a_session_…` (no session gets it): it is not in the environment
+- T086 `a_script_that_failed_is_counted_once_a_run_…` (the last run is not remembered): `left: ([ScriptFailed], [])`. `a_failed_script_is_told_once_per_change_…` (a change forgets nothing) and `a_script_that_was_changed_in_the_cluster_…`: `it is told again: nothing within 20s`. `a_known_secret_…` (the report is not masked): the secret is in the answers
+- T087 `the_newest_report_…` (no setting is marked): the mark never comes; the test ends by the rate limit of its own reads, not by its deadline
+- T088 `a_confirmed_script_and_variable_reach_…` (no session gets the variables): its process has none. The Secret of the pod is not in this test: `listener_reconcile` has it (T083)
+- F7 `a_delete_does_not_wait_for_the_start_up_script` (the delete calls no start off): `it does not wait for the script`
+- not broken: `text_diff`'s other four, `a_declined_script_needs_a_newer_failure`, `a_script_and_a_variable_are_proposed_as_they_are`, `the_script_and_each_variable_are_settings_of_their_own`, `a_report_is_optional_on_the_wire_…`, `a_project_without_values_…` and the migration test
+
+### Cycle 62: a start after a stop, both while the script runs (found on the way in F7)
+
+- red: `a_stop_ends_a_start_that_waits_for_the_script`: the session is not `Starting` once the first start was called off, though the second one waits. Green: `hold_resume` 12
+
+## M12
+
+### Cycle 63: review round 2 of M11 (N1 to N3; tests before the code)
+
+- red: `a_restored_session_that_is_stopped_while_the_script_runs_is_not_starting` (`lifecycle: Starting` after the stop); `a_text_is_refused_for_what_it_holds_and_not_for_what_it_refers_to` (`DB_PASSWORD: correcthorse` passed)
+- green: who calls a start off also takes the session from those that resume after the script; a colon is prose only after a word before the name; an expansion and `/` begin a path. `session_records_restore` 21, `credential_shape` 5
+
+### Cycle 64: what an addition can hold, and what an added hook may say (T089, T091, T092; tests first, the functions as stubs)
+
+- red: `core/sessions/additions.rs`, 5 of 8: a hook with a good form is `Form(Hook)`; `allowed-tools: Bash` in a skill's header is `None`, not `Permission`; an escaped token in a hook is not `Secret`; `{"decision":"approve"}` passes; half a decision passes
+- green: a skill's header is read by a stricter rule than YAML's; a hook and a server are parsed with no unknown key; the output of a hook is built anew from a block, a request to ask and texts. 8
+
+### Cycle 65: the plugin directory and the guard (T089, T091; tests first, the functions as stubs)
+
+- red: `tests/additions.rs`, 6 of 6: no instructions, nothing `not_in_effect` (`left: []`), the guard ends with 0 where the hook ended with 7 or 2
+- green: 6. With the pinned CLI 2.1.358 and the directory in that form (by hand, no model): the answer to `initialize` lists `project-additions:tests`, the MCP server and, through `hook-guard`, the `SessionStart` hook wrote their markers, all without a turn
+
+### Cycle 66: a launch gets them (T089, T090; tests first)
+
+- red: `added_instructions_follow_the_role_and_give_way_to_every_other` (the text without them), `each_launch_gets_the_additions_and_the_worktree_stays_clean` (no `--plugin-dir`, the role's text alone)
+- green: `structured_args_tests` 9, `mcp_binding_spawn` 24
+
+### Cycle 67: an addition is proposed, stored and given to the worker (T092; tests before the code)
+
+- red, `micold-core`, 5: `only_a_setting_of_the_workers_can_be_changed`, `an_addition_is_proposed_as_it_is_and_gives_no_permission` and `a_patch_of_an_addition_has_the_list_of_its_kind` (`not_supported_yet`), `each_addition_is_a_setting_of_its_own` and `additions_survive_the_file_as_they_are` (`left: []`)
+- red, `micold-orchestrator`: `a_confirmed_addition_reaches_the_worker_and_shows_when_it_is_not_in_effect` (`left: "Run them.\nAll of them.\n"`, `right: "a text of 2 lines"`)
+- green: `worker_tuning` 89, `listener_reconcile` 52. `the_additions_reach_the_daemon_with_the_next_pod` was written with the code of `WorkerFile::of` in place, whose red is above
+- `not_supported_yet` is gone: every setting of FR-006 can be proposed now
+
+### Cycle 68: the end-to-end case of the additions (T093; compiled, not run: no kind here)
+
+- `workers::additions::a1_a_worker_has_each_confirmed_addition` skips without a cluster, so it has no red and no green run yet. What it reads was seen by hand with the pinned CLI (cycle 65): the skill in the answer to `initialize`, and the markers of the hook and the server without a turn
+
+### Cycle 69: the scoped gate of M12
+
+- red: `documentation_is_not_read` (a test literal that is the path of a document), `image_binaries` (`/bin/sh` is not in the image's list, `sh` is); green after both were changed
+
+### Cycle 70: review round 1 of M12, what a credential is in a header, in prose and behind a name (F2, F3, F7; tests first)
+
+- red: `a_text_is_refused_for_what_it_holds_…` (`curl -H 'Authorization: Basic dXNlcjpwYXNz'` passes). The loop stops at its first text, so the new texts ran against the code of before with the check only printed: eight pass that hold a credential (five headers, `${X:-/hunter22x}`, `$HOME/${X:-hunter22}`, `'$ecret/hunter22'`), five are refused that hold none (`Authorization: Bearer ${TOKEN}` and the four texts of F3). The other new texts were judged right before and guard the change
+- green: `credential_shape` 5. After a scheme the next word is judged; at the begin of a line a value with a sentence after it, or in a `##` heading, has to look made up; only a plain `$NAME/`, `${NAME}/` or `$(…)/` begins a path
+
+### Cycle 71: review round 1 of M12, additions that are taken or refused (F1, F3, F5; tests first)
+
+- red, 4: `additions_that_name_permission_rules_are_refused` (`"timeout": 0`, `left: None`), `additions_that_change_no_permission_are_taken` (`--header "Authorization: Bearer ${TOKEN}"`, `left: Some(Secret)`), `additions_that_hold_a_credential_are_refused` (`Basic dXNlcjpwYXNz` in an argument, `left: None`), `text_passes_and_what_is_no_whole_decision_does_not` (a mark U+FEFF before the `{` of a later line)
+- green: `sessions::additions` 10 with cycle 70
+
+### Cycle 72: review round 1 of M12, the guard and the names of a repository (F1, F4, F6, F8; tests first)
+
+- red, 4: `a_hook_cannot_write_to_the_output_of_the_guard` (the allow is in stdout and stderr; the test takes CAP_SYS_PTRACE from root, the worker's 65532 has none), `a_block_does_not_wait_for_what_the_hook_left_running` (20 s), `a_script_that_cannot_be_read_blocks_nothing` (`left: Some(2)`, `right: Some(1)`), `what_a_repository_has_by_the_name_…` (`skill:bench` and `skill:fmt` are left out)
+- green: `additions::` 9
+- F4 needs the errors of the hook in a pipe of the guard's too: what it leaves running had the CLI's open
+
+## M13
+
+### Cycle 73: review round 2 of M12, the forms of a header and of a path (N1 to N3; tests first)
+
+- red: `a_text_is_refused_for_what_it_holds_and_not_for_what_it_refers_to`, with the check only printed so that each text ran. Passed, though it holds a credential: `$HOME/${X-hunter22}`, `ApiKey`, `SSWS` and `Splunk` with `a1b2c3d4e5`. Refused, though it holds none: `Bearer <yourApiToken2>`, `Bearer {apiToken2}`, `Basic {{apiToken2}}`, the same in a sentence, `$HOME/${PROFILE}/id_ed25519`. The other new texts guard the change: a mark with a key in it, or with more written on after it, is no placeholder
+- green: `credential_shape` 5, `sessions::additions` 8
+
+### Cycle 74: a text is shown whole and as a difference, and the settings say what is in effect (T094; tests first)
+
+- `ui-design` before the code, by its rules (this unit cannot fork a skill): the plan's anchors (plan.md, *7. Client*) hold. New: `FoldToggle` for each long part, `PlainText` on `surfaceContainer` with `shape.small` and `spacing.sm` (R-SHAPE-1, R-SPACE-2, R-TYPE-3), the result of the script in words and in the `danger` tone (R-COLOR-4); no nested card (R-CARD-1), no new state
+- red, 14: `names the texts, …` (`startup_script` has its own name), `says why a text or a variable is not used, …` (the server's words), the five of `proposalBody` (no part `The change`), the six of `workerSettings` (`set -e` as the value), and of the mock `gives a project a text that it had none of, …` (`Cannot read properties of undefined (reading 'source')`)
+- green: client 3251, protocol 498. The type check then showed that a proposal's `diff` has the wire's keys (`old_start`), not those `DiffView` reads; the tests had used the others. They now have the wire's, and `diffFromWire` is shared
+
+### Cycle 75: the texts in a browser (T095)
+
+- written after the code of T094, whose red is cycle 74. On the export of the release before, none of the six new cases can pass: it names a script `startup_script`
+- green: Chromium 15 of 15, the case against a real orchestrator is skipped here. Playwright on main asks for a newer Chromium than the installed one, so a config outside the repository names the installed one. Firefox and WebKit run in CI with `run-e2e`
+- `ui-review` by its steps (no fork here): lint clean; the proposal and the settings looked at wide and on a phone, light and dark; no finding. The difference wraps in the 340 px column and does not widen the page
+
+### Cycle 76: what a coordinator is told, and the guide (T096)
+
+- `.claude/skills/coordinator/` is not on main any more (#3086): FR-036's skill is the role prompt `crates/micold-core/prompts/coordinator.md`
+- red: `the_coordinator_prompt_names_every_setting_it_can_propose`, with the prompt of before: `the prompt does not name `memory``. Green: 6
+- documents: `documentation-set`, `agent-tools-parent-docs` and `check-doc-set-complete` pass
+
+### Cycle 77: the proof of delivery 2 (T097; compiled, not run: no kind here)
+
+- `workers::additions::a1` is the whole of *Delivery 2* now, so it needs no second coordinator and no second rig. It skips without a cluster, so it has no red and no green run yet; the first run is that of the pull request, with `run-e2e`
+- seen by hand: the start-up script of the test writes `first` in a process namespace without a CLI and `late` in one with a process that has `--mcp-config`; the commit of what a repository has works in `sh`; the pinned CLI, signed out, names the repository's `own` and `shared` beside `project-additions:run-tests` in the answer to `initialize`
+- the repository's own things are a commit in the worker's worktree before its container starts again: a push to the stand's repository would be there for every later test
+
+### Cycle 78: review round 1 of M13, the Rust part (A1, A2, B1 to B3; tests first)
+
+- A1, A2 red, with the check only printed so that each text ran: 14 texts passed though they hold a credential, among them `Bearer {id}_a1b2c3d4e5f6`, `Basic {user}:hunter22pass`, `Bearer {id}.wJalr…`, `${KEYS[0]:-hunter22x}`, `${!NAME:-hunter22x}` and `$HOME/${!X:-hunter22}`; found beside them, of the same cause: `Bearer <id>a1b2c3d4e5` outside a header and `${NAME:+hunter22x}`. Green: `credential_shape` and `sessions::additions` 15
+- B2 red: `the_coordinator_prompt_tells_of_the_list_of_changes` (`newest first` is missing). Green: 7
+- B3 red: `a_session_that_waits_for_the_script_in_a_removed_worktree_counts_for_nothing` (`left: (2, 0)`, `right: (1, 0)`). Green: `live_session_counts` 3
+- B1: `workers::additions::a1` cannot run here. What it commits was made by its own command and given to the pinned CLI (2.1.358), signed out, in a worktree beside a plugin with a hook and a server: a fresh and a resumed session each leave `added-hook`, `added-server`, `own-hook`, `own-server` and `own-instructions` without a turn; the CLI tells an `InstructionsLoaded` hook that it read `CLAUDE.md`
+
+### Cycle 79: review round 1 of M13, the client part (A3 to A6; tests first)
+
+- `ui-design` by its rules (no fork here): no new component; the text of now is one more `Folded` with `PlainText` as the others (R-CARD-1, R-SHAPE-1, R-TYPE-3), its words in both languages
+- red, 6: `shows the whole of a long value that a short one or none takes the place of` and `shows the text of now too when there is no difference to show` (no fold by that name), `makes a character that shows nothing or turns the text visible, …` (U+202E in the text as it is), `tells an empty value from none, …` (an empty line), the two of `workerTuning` (`env:MODE is  now, no longer a` stays as it came)
+- red of the server: `a_replaced_removal_is_told_from_the_value_default` (`replaces_removal`: `left: Null`, `right: true`)
+- green: client 3255, protocol 498, orchestrator `worker_tuning` 90
+
+### Cycle 80: the first run of `workers::additions::a1` on kind (PR 3103)
+
+- red: `the skill project-additions:run-tests on prov-… did not happen within 60s`. The test asked `open_transcript` with the project's identity; the client API's id of a project is `<daemon>:<identity>`, so each reply was `not_found`, which the wait dropped. The product is right
+- seen here with a real orchestrator and a worker's daemon (a probe in `worker_tuning_e2e.rs`, not kept): the identity gives `not_found`, `<daemon>:<identity>` the list of commands. The pinned CLI, signed out, names `own`, `lint` and `project-additions:run-tests` and leaves each mark of the test
+- the test asks with the right id, and when it gives up it now shows the last reply and the log of the worker's daemon. No kind here: the next run of the pull request is its proof
+- the shard `workers` took 27 min with A1 cut short: the job's limit goes from 35 to 40 min
+
+### Cycle 81: close (tdd-verify)
+
+- `workers::additions::a1` passed on kind in the CI of PR #3103, as did `workers::tuning` t1 to t6
+- 13 deliberate mutants, 2 survived: evidence of the same second as a decline, and a kill under more memory than is in force. An assertion for each is in `a_declined_change_needs_something_new` and `only_a_kill_under_less_than_the_value_in_force_starts_a_worker_again`; both are green. The two mutants were not run again

@@ -125,9 +125,9 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Closed: its files are kept and take no place", { exact: false });
     const times = screen.getByTestId("without-pod-u1");
     expect(times).toHaveTextContent(/Pod given back\s*3 hours ago/);
-    expect(times).toHaveTextContent(/Last active\s*4 hours ago/);
-    // Said once: not also as the row's last activity.
-    expect(screen.queryByTestId("child-time-u1")).toBeNull();
+    // Said once, as the row's last activity, and not as a time of day: it can be days ago.
+    expect(times).not.toHaveTextContent(/active/i);
+    expect(screen.getByTestId("child-time-u1")).toHaveTextContent(/^4 hours ago$/);
     expect(times).toHaveTextContent(/Unsaved work read\s*3 hours ago/);
     expect(screen.getByTestId("kept-unsaved-u1")).toHaveTextContent(/notes\.md/);
     // Discard first, Start session last (R-BTN-2).
@@ -144,8 +144,9 @@ describe("a worker's pod (#2915)", () => {
     await push({ type: "child", value: child("u1", { ...KEPT, without_pod: { since: HOURS(3) } }) });
     const times = screen.getByTestId("without-pod-u1");
     expect(times).toHaveTextContent(/3 hours ago/);
-    expect(times).not.toHaveTextContent(/Last active|read/);
-    expect(screen.getByTestId("child-time-u1")).toHaveTextContent(/Last activity/);
+    expect(times).not.toHaveTextContent(/read/);
+    expect(screen.getByTestId("child-time-u1")).toHaveTextContent(/\d/);
+    expect(screen.getByTestId("child-time-u1")).not.toHaveTextContent(/ago/);
   });
 
   it("says how far a worker is that comes back, with nothing to click but Discard", async () => {

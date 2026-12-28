@@ -1,0 +1,1 @@
+.micold/flow/steps/mine/step.toml:1: unknown kind "comand", did you mean "command"?

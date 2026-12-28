@@ -1,0 +1,1 @@
+.micold/flow/steps/mine/step.toml:4: unknown effort "hihg", did you mean "high"?

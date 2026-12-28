@@ -1,0 +1,2 @@
+.mcp.json:1: mcpServers must be an object
+.micold/flow/steps/mine/step.toml:4: the project has not set up the MCP server "tracker"

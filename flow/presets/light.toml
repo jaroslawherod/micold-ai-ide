@@ -1,0 +1,12 @@
+# The light preset: the default step of each action. An action that is not named here does nothing. The form is the one
+# of a project's flow.toml with `default`, which only a preset has.
+[actions]
+ready.default = { step = "ready" }
+write-plan.default = { step = "write-plan" }
+build.default = { step = "build" }
+review.default = { step = "review" }
+open-pr.default = { step = "open-pr" }
+on-red.default = { step = "on-red" }
+on-changes.default = { step = "on-changes" }
+on-conflict.default = { step = "on-conflict" }
+hand-off.default = { step = "hand-off" }

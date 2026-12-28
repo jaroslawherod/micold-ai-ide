@@ -1,9 +1,11 @@
 // Block markdown tokens as RN `View`s and the kit's `AppText` (#2377 FR-001 to FR-004, FR-007, FR-011).
 // Containers nest at most MAX_DEPTH deep; deeper content shows as its source text, so a hostile
-// message cannot blow the stack. Wide tables and code scroll sideways instead of widening the page.
+// message cannot blow the stack. Prose keeps a readable width; tables and code take the width they
+// are given (3069 FR-201) and scroll sideways instead of widening the page.
 import React from "react";
 import type { Token, Tokens } from "marked";
 import { ScrollView, StyleSheet, View } from "react-native";
+import { COLUMN_WIDTH } from "../../../../theme/layout";
 import { spacing } from "../../../../theme/tokens.generated";
 import { AppSpan, AppText } from "../../../../ui";
 import { CodeBlock } from "./CodeBlock";
@@ -34,7 +36,33 @@ function Plain({ text }: { text: string }) {
   );
 }
 
+/** Text at its readable width, start-aligned. */
+export function Prose({ children, testID }: { children: React.ReactNode; testID?: string }) {
+  return (
+    <View testID={testID} style={{ maxWidth: COLUMN_WIDTH }}>
+      {children}
+    </View>
+  );
+}
+
+/** Whether a block holds a table or a code block, which take the whole width also inside a list or quote. */
+function holdsWide(token: Token): boolean {
+  if (token.type === "table" || token.type === "code") return true;
+  const inner = token.type === "list" ? (token as Tokens.List).items : ((token as { tokens?: Token[] }).tokens ?? []);
+  return inner.some(holdsWide);
+}
+
 export function renderBlock(token: Token, ctx: InlineContext, depth: number, key: string): React.ReactNode {
+  const block = blockOf(token, ctx, depth, key);
+  if (block === null || holdsWide(token)) return block;
+  return (
+    <Prose key={key} {...(depth === 0 ? { testID: "md-prose" } : {})}>
+      {block}
+    </Prose>
+  );
+}
+
+function blockOf(token: Token, ctx: InlineContext, depth: number, key: string): React.ReactNode {
   const { theme } = ctx;
   switch (token.type) {
     case "heading": {
@@ -137,12 +165,13 @@ function Table({ table, ctx }: { table: Tokens.Table; ctx: InlineContext }) {
   });
   const border = { borderColor: theme.colors.outlineVariant, borderWidth: StyleSheet.hairlineWidth };
   return (
-    <ScrollView horizontal>
-      <View testID="md-table" style={border}>
+    // The columns share what the pane has beyond their own widths.
+    <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
+      <View testID="md-table" style={[border, { flexGrow: 1 }]}>
         {rows.map((row, r) => (
           <View key={r} testID="md-table-row" style={{ flexDirection: "row", backgroundColor: r === 0 ? theme.colors.surfaceVariant : undefined }}>
             {row.map((cell, c) => (
-              <View key={c} style={[border, { width: widths[c], padding: spacing.xs }]}>
+              <View key={c} style={[border, { width: widths[c], flexGrow: widths[c], padding: spacing.xs }]}>
                 <AppText selectable {...(cell.align ? { align: cell.align } : {})}>
                   {r === 0 ? <AppSpan bold>{inlineNodes(cell.tokens, ctx)}</AppSpan> : inlineNodes(cell.tokens, ctx)}
                 </AppText>

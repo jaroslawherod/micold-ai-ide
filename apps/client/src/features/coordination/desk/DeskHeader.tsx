@@ -35,11 +35,13 @@ export interface DeskBarInput {
   onTab(tab: CoordinatorTab): void;
   /** Opens the "Needs you" view, where no right column shows it. */
   onOpenNeeds?(): void;
+  /** Where there is room for the right column: whether it shows, and the press that changes that. */
+  side?: { shown: boolean; toggle(): void };
   menu: readonly OverflowMenuItem[];
 }
 
 /** Publishes the desk's part; the desk alone does, whatever it shows. */
-export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phone = false, onBack, tab, onTab, onOpenNeeds, menu }: DeskBarInput): void {
+export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phone = false, onBack, tab, onTab, onOpenNeeds, side, menu }: DeskBarInput): void {
   const t = useT();
   const projects = useSnapshot((s) => s.snapshot?.projects);
   const tasks = useSnapshot((s) => s.snapshot?.tasks);
@@ -61,6 +63,7 @@ export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phon
     subject: c.id,
     identity: { title: c.name, titleTestID: "coordinator-name" },
     ...below,
+    ...(side ? { side: { label: t(side.shown ? "desk.side.hide" : "desk.side.show"), onPress: side.toggle } } : {}),
     // A worker's state and details are its session's (contracts/bar-slot.md).
     ...(worker
       ? {}

@@ -44,12 +44,11 @@ export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | n
   );
 }
 
-/** Since when `unit`'s worker has no pod, when it last worked, and how old what is said of its unsaved work is. */
+/** Since when `unit`'s worker has no pod, and how old what is said of its unsaved work is. When it last worked stands with its row. */
 function Times({ unit, without }: { unit: string; without: WithoutPod }) {
   const t = useT();
   const times = [
     ["coordinator.worker.withoutPodSince", without.since],
-    ["coordinator.worker.lastActive", without.last_active],
     ["coordinator.worker.unsavedRead", without.checked_at],
   ] as const;
   return (

@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-w6itzx
 started: 2026-12-27
 phase: milestones
-next_step: "M1: the findings of review round 1 are fixed and pushed; one combined re-check of round 2, then the PR."
+next_step: "M1: the findings of review round 1 are fixed and origin/main (280ee14eb) is merged; one combined re-check of round 2, which also covers the merge, then the PR."
 prs:
   - pr: 3082
     purpose: design (merged as d3e6bfa52)
@@ -48,19 +48,19 @@ tasks:
     gates:
       - gate: core-tests
         status: run
-        result: "before review round 1: 4223 passed; 4 failed only because this container runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers twice). After the fixes: the worker rules (74) and lib tests of coordination (342) passed"
+        result: "before review round 1: 4223 passed; 4 failed only because this container runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers twice). After the fixes: the worker rules (74) and lib tests of coordination (342) passed. After the merge of main: the worker rules (74) and lib tests of coordination (354) passed"
       - gate: orchestrator-tests
         status: run
-        result: "--test orchestrator on the fixed code: 1297 passed, 0 failed. Before review round 1, all targets: 2100 passed, 1 failed: access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token, a flaky log capture in code that this branch does not touch; it passes alone"
+        result: "--test orchestrator on the fixed code: 1297 passed, 0 failed. Before review round 1, all targets: 2100 passed, 1 failed: access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token, a flaky log capture in code that this branch does not touch; it passes alone. After the merge of main: --test orchestrator 1307 passed, 0 failed, 71 ignored; the PostgreSQL ones on a scratch server of version 16: 69 passed"
       - gate: clippy-fmt
         status: run
-        result: "clippy -D warnings on micold-core, micold-orchestrator and micold-e2e with all targets, and cargo fmt: clean, also after the fixes"
+        result: "clippy -D warnings on micold-core, micold-orchestrator and micold-e2e with all targets, and cargo fmt: clean, also after the fixes and after the merge of main"
       - gate: client
         status: run
-        result: "before review round 1: 292 suites, 3195 tests passed; typecheck and lint clean; api-types --check: current. After the fixes: the coordination tests (387), typecheck and lint"
+        result: "before review round 1: 292 suites, 3195 tests passed; typecheck and lint clean; api-types --check: current. After the fixes: the coordination tests (387), typecheck and lint. After the merge of main: the coordination tests (451), typecheck and lint; api-types --check: current"
       - gate: client-e2e
         status: run
-        result: "Playwright on Chromium: coordinator-workers 8 passed, desk passed"
+        result: "Playwright on Chromium: coordinator-workers 8 passed, desk passed. After the merge of main: coordinator-workers and desk, 57 passed, with Chromium 1243 of the container instead of the pinned 1255"
       - gate: client-e2e-firefox-webkit
         status: excluded
         reason: "this container has Chromium only; CI runs them"
@@ -196,7 +196,7 @@ reviews:
     head: 295054a9bfbeb32634d8a0a60a8c5562e28dfd41
     verdict: "CHANGES: U1 blocker, U2-U3 minor; all fixed"
 declined: []
-handover: "Round 1 of M1 is fixed and pushed; no PR yet. REVIEW-NEEDED, round 2: one combined re-check (sonnet) with /tmp/scratch-2968/review-r2-prompt.txt. Found while fixing, beside the findings: a come-back overtook a first task (FR-007), and an answer of nothing unsaved was thrown away while the daemon linked; both are in tdd/cycle-log.md and in the prompt. PR title and body: /tmp/scratch-2968/pr-title.txt and pr-body.md; put the verdicts of round 2 into the body. Next: record them, open the PR."
+handover: "Round 1 of M1 is fixed, main is merged (migration 0042 went to #2996, ours is 0043; the Workers table of #3101) and pushed; no PR yet. REVIEW-NEEDED, round 2: one combined re-check (sonnet) with /tmp/scratch-2968/review-r2-prompt.txt. Found while fixing, beside the findings: a come-back overtook a first task (FR-007), and an answer of nothing unsaved was thrown away while the daemon linked; both are in tdd/cycle-log.md and in the prompt. PR title and body: /tmp/scratch-2968/pr-title.txt and pr-body.md; put the verdicts of round 2 into the body. Next: record them, open the PR."
 escalation: None.
 followups:
   - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"

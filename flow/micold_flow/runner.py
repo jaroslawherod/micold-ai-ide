@@ -1,0 +1,569 @@
+"""The flow in a worker (contracts/runner.md): which step is next, what counts as an attempt, and the journal.
+
+Every call reads the journal, answers with a text and writes the journal. It asks nobody but Git."""
+
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+from . import process
+from .files import Checkout, Refused, digest, frozen, printable
+from .worktrees import GitFailed, Worktree, pattern
+
+FORMAT = 1
+CHECKED = ("check", "review")
+RETURNS = {"red": "on-red", "changes": "on-changes", "conflict": "on-conflict"}
+COLUMNS = ("todo", "plan", "implement", "done")
+MOST_ATTEMPTS = 3
+MINUTE = 60
+# What the call of a command gets on top of the command's own limit, so that this one always comes first.
+LEEWAY = 30
+# How long a command may take to end after it was told to.
+GRACE = 5
+NOT_FOR_COMMANDS = ("MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
+STOP = "stop: ask your coordinator"
+
+clock = time.time
+
+
+class Stop(Exception):
+    """The flow cannot go on; the worker asks its coordinator."""
+
+
+class Misuse(Exception):
+    """A call that makes no sense where the flow stands. It changed nothing."""
+
+
+def call(name, arguments, environment, program):
+    """Exit code and answer of a call. `program`: how the worker calls this."""
+    try:
+        return getattr(_Runner(environment, program), name)(*arguments)
+    except (Stop, GitFailed) as stop:
+        return 2, f"{STOP}\n{stop}"
+    except process.Ended as ended:
+        # Nobody is there to read an answer; the journal says that the command began.
+        return 128 + ended.args[0], ""
+
+
+def _document(text, what):
+    """JSON of a format that this program knows."""
+    try:
+        document = json.loads(text)
+    except ValueError as error:
+        raise Stop(f"{what} cannot be read: {error}") from error
+    if not isinstance(document, dict) or type(document.get("format")) is not int:
+        raise Stop(f"{what} states no format.")
+    if not 1 <= document["format"] <= FORMAT:
+        raise Stop(f"{what} has format {document['format']}. This program reads formats up to {FORMAT}.")
+    return document
+
+
+def _read(path, what):
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise Stop(f"{what} cannot be read: {error}") from error
+
+
+class _Runner:
+    def __init__(self, environment, program):
+        self.environment, self.program = environment, program
+        for name in ["MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_DIR", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_REPOS"]:
+            if not environment.get(name):
+                raise Stop(f"{name} is not set, so this session does not know the flow of its task.")
+        self.folder = Path(environment["MICOLD_FLOW_DIR"])
+        self.path = Path(environment["MICOLD_FLOW_JOURNAL"])
+        self.launch = environment.get("MICOLD_FLOW_LAUNCH", "")
+        self.context = _document(_read(Path(environment["MICOLD_FLOW_CONTEXT"]), "The context of the task"), "The context of the task")
+        flow = _document(_read(self.folder / "flow.json", "The flow of the task"), "The flow of the task")
+        try:
+            self.actions = {action["action"]: action for action in flow["actions"]}
+            self.steps = {step["id"]: (action, step) for action in flow["actions"] for step in action["steps"]}
+            self.labels = {label.casefold() for label in self.context["labels"]}
+            self.fast_path, self.issue = self.context["fast_path"], self.context["issue"]
+            paths = {one["label"]: one["path"] for one in json.loads(environment["MICOLD_FLOW_REPOS"])}
+            repositories = self.context["repositories"]
+            self.trees = [Worktree(one["label"], paths[one["label"]], one["base"]) for one in repositories]
+            self.harness = next(tree for tree, one in zip(self.trees, repositories) if one["harness"])
+            self.context["task"]
+        except (KeyError, TypeError, AttributeError, ValueError, StopIteration) as error:
+            raise Stop(f"The flow, the context of the task and its worktrees do not fit together: {error!r}") from error
+        self.journal, self.fresh, self.found = None, False, None
+
+    # The journal
+
+    @contextlib.contextmanager
+    def opened(self, check=None, settle=True):
+        """The journal, for one call at a time; written when the call ends, also with a stop. `check` refuses a call that
+        makes no sense, before such a call ends a command that still runs."""
+        held = os.open(self.path.parent, os.O_RDONLY)
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self._load()
+            if check:
+                check()
+            if settle:
+                self._settle()
+            try:
+                if check:
+                    self._go_on()
+                yield self.journal
+            except (Stop, GitFailed):
+                self._save()
+                raise
+            self._save()
+        finally:
+            os.close(held)
+
+    def _load(self):
+        self.fresh, self.found = not self.path.exists(), None
+        if self.fresh:
+            first = next(iter(self.actions.values()))
+            self.journal = {
+                "format": FORMAT, "column": first["column"], "returned": None, "flow": "default", "current": None, "running": None,
+                "marks": {}, "attempts": {}, "corrected": False, "stop": None, "visit": 1, "log": [],
+            }
+        else:
+            self.journal = _document(_read(self.path, "The journal of the flow"), "The journal of the flow")
+
+    def _save(self):
+        handle, name = tempfile.mkstemp(dir=self.path.parent, prefix=f".{self.path.name}.")
+        try:
+            with open(handle, "w", encoding="utf-8") as file:
+                json.dump(self.journal, file, ensure_ascii=False)
+            os.replace(name, self.path)
+        except BaseException:
+            os.unlink(name)
+            raise
+
+    def _settle(self):
+        """End what a run left over that was cut off, and give the step in hand its time in a new launch."""
+        running, current = self.journal["running"], self.journal["current"]
+        if running:
+            process.end(running["run"], GRACE)
+            self.journal["running"] = None
+            action, step = self.steps[running["id"]]
+            if running["launch"] == self.launch:
+                self._count(action, step, "it was cut off")
+            else:
+                self._note(action, step, "failed", "it was cut off with its session")
+            current = self.journal["current"] = None if self.journal["stop"] else self._given(running["id"], cut=True)
+        if current and current["launch"] != self.launch:
+            self.journal["current"] = self._given(current["id"], cut=current["cut"])
+
+    def _given(self, step, cut=False):
+        return {"id": step, "launch": self.launch, "since": clock(), "begun": None, "cut": cut}
+
+    def _note(self, action, step, result, reason=None, commit=None):
+        entry = {"visit": self.journal["visit"], "action": action["action"], "id": step and step["id"], "name": step and step["name"],
+                 "kind": step and step["kind"], "result": result, "reason": reason, "commit": commit}
+        # What did not apply is found again for each new commit, and said once.
+        if result in ("passed", "failed") or entry not in self.journal["log"]:
+            self.journal["log"].append(entry)
+
+    def _visit(self, column, returned=None):
+        self.journal.update(column=column, returned=returned, current=None, running=None, marks={}, attempts={}, corrected=False, stop=None)
+        self.journal["visit"] += 1
+        if column == "done":
+            self.journal["merged"] = True
+
+    # The commits
+
+    def _now(self):
+        """Commit by label, and the files that are not committed. Asked once in a call."""
+        if self.found is None:
+            left = [name if len(self.trees) == 1 else f"{tree.label}: {name}" for tree in self.trees for name in tree.uncommitted()]
+            self.found = {tree.label: tree.head() for tree in self.trees}, left
+        return self.found
+
+    def _mark(self, action, step, result):
+        self.journal["marks"][step["id"]] = {"result": result}
+        if action["action"] in CHECKED:
+            heads, left = self._now()
+            self.journal["marks"][step["id"]].update(heads=heads, clean=not left)
+
+    def _drop_other_commits(self):
+        """Take back what passed in `check` and `review` for another commit than the one that is there now."""
+        marks = self.journal["marks"]
+        checked = [step for name in CHECKED if name in self.actions for step in self.actions[name]["steps"] if step["id"] in marks]
+        if not checked:
+            return
+        heads, left = self._now()
+        old = [step for step in checked if left or not marks[step["id"]]["clean"] or marks[step["id"]]["heads"] != heads]
+        dropped = [(step, marks.pop(step["id"])) for step in old]
+        passed = [step for step, mark in dropped if mark["result"] == "passed"]
+        if self.journal["corrected"]:
+            # The failure was counted; the new commit corrects it.
+            self.journal["corrected"] = not passed
+            return
+        for step in passed:
+            attempts = self.journal["attempts"]
+            attempts[step["id"]] = attempts.get(step["id"], 0) + 1
+        for step in passed:
+            if self.journal["attempts"][step["id"]] >= MOST_ATTEMPTS:
+                self._stop(self.steps[step["id"]][0], step,
+                           f"the commit, or a file, changed again after it had passed; after {MOST_ATTEMPTS} attempts the coordinator decides",
+                           failed=False)
+
+    def _remember(self):
+        """Where each branch left the default branch, and its head. After the merge Git no longer tells them."""
+        kept = self.journal.setdefault("branches", {})
+        for tree in self.trees:
+            try:
+                base, head = tree.merge_base(), self._now()[0][tree.label]
+            except GitFailed:
+                # The default branch was never fetched. A step that needs it says so.
+                continue
+            if base != head or tree.label not in kept:
+                if self.journal.get("merged") and tree.label in kept:
+                    # A merge moved what Git calls the start of the branch; the task began where it did.
+                    base = kept[tree.label]["base"]
+                kept[tree.label] = {"base": base, "head": head}
+
+    def _branch(self, tree):
+        """The commits between which the task's changes lie; in Done those from before the merge."""
+        kept = self.journal.get("branches", {}).get(tree.label) if self.journal["column"] == "done" else None
+        return (kept["base"], kept["head"]) if kept else (tree.merge_base(), tree.head())
+
+    # What an attempt comes to
+
+    def _passed(self, step):
+        action, step = self.steps[step]
+        self._mark(action, step, "passed")
+        self.journal["current"] = None
+        commit = None
+        if action["action"] in CHECKED:
+            self.journal["corrected"] = False
+            commit = self._now()[0][self.harness.label]
+        self._note(action, step, "passed", commit=commit)
+        if self.journal["column"] == "implement":
+            self._remember()
+        chosen = f"Call `{self.program} flow <name>` with the flow that was chosen, unless you did. Then call" if action["action"] == "choose-flow" else "Call"
+        return 0, f"passed: {step['id']}\n{chosen} `{self.program} next`."
+
+    def _count(self, action, step, reason, output=""):
+        """A failed attempt; the third ends the visit until the coordinator answers."""
+        attempts = self.journal["attempts"]
+        attempts[step["id"]] = attempts.get(step["id"], 0) + 1
+        self.journal["current"] = None
+        if action["action"] in CHECKED:
+            self.journal["corrected"] = True
+        self._note(action, step, "failed", reason)
+        if attempts[step["id"]] >= MOST_ATTEMPTS:
+            self.journal["stop"] = {"id": step["id"], "reason": f"{reason}; after {MOST_ATTEMPTS} attempts the coordinator decides{output}"}
+
+    def _failed(self, step, reason, output=""):
+        """The step says no: of `ready` that is an answer, of any other a failed attempt."""
+        action, step = self.steps[step]
+        if action["action"] == "ready":
+            self._note(action, step, "failed", reason)
+            self.journal["current"] = None
+            return f"wait: report that the task is not ready\nReport what is missing, as your instructions say, and write no plan.{output}"
+        return self._again(action, step, reason, output)
+
+    def _again(self, action, step, reason, output=""):
+        self._count(action, step, reason, output)
+        self._go_on()
+        left = MOST_ATTEMPTS - self.journal["attempts"][step["id"]]
+        return (f"failed: {step['id']}\n{reason[0].upper()}{reason[1:]}. {left} of {MOST_ATTEMPTS} attempts left. "
+                f"Correct the cause, commit, and call `{self.program} next`.{output}")
+
+    def _stop(self, action, step, reason, output="", failed=True):
+        self.journal["current"] = None
+        if failed and action["action"] in CHECKED:
+            self.journal["corrected"] = True
+        self._note(action, step, "stopped", reason)
+        self.journal["stop"] = {"id": step["id"], "reason": reason + output}
+        self._go_on()
+
+    def _go_on(self):
+        """Refuse everything while a stop waits for its answer."""
+        stop = self.journal["stop"]
+        if stop:
+            raise Stop(f"Step {stop['id']} ({self.steps[stop['id']][1]['name']}): {stop['reason']}\n\n"
+                       f"Once your coordinator has answered, and you did what it says, call `{self.program} answered` and then `{self.program} next`.")
+
+    def _in_hand(self, step, kinds):
+        """Refuse a call for a step that was not given out, or is of none of these kinds."""
+        current = self.journal["current"]
+        if self.journal["stop"]:
+            raise Misuse(f"the flow is stopped at {self.journal['stop']['id']}: call `{self.program} next` for the reason")
+        if not current or current["id"] != step:
+            raise Misuse(f"{step} is not the step in hand" + (f", {current['id']} is" if current else "") + f": call `{self.program} next`")
+        kind = self.steps[step][1]["kind"]
+        if kind not in kinds:
+            raise Misuse(f"{step} is a {kind}: call `{self.program} next` for how to do it")
+
+    def _in_time(self, action, step):
+        if clock() - self.journal["current"]["since"] > step["minutes"] * MINUTE:
+            self._stop(action, step, f"it took longer than its limit of {step['minutes']} minutes")
+
+    def _unchanged(self, step):
+        """A step whose files are not those the task was started with is not run."""
+        frozen_folder, files = Checkout(self.folder), {}
+        try:
+            for root in [step["folder"], *(f"skills/{name}" for name in step["skills"])]:
+                if root:
+                    files.update({f"{root}/{path}": frozen(*file) for path, file in (frozen_folder.folder(root) or {}).items()})
+            same = digest(step, files) == step["digest"]
+        except (Refused, OSError):
+            same = False
+        if not same:
+            raise Stop(f"Step {step['id']} ({step['name']}): its files are not those that the task was started with. It is not run.")
+
+    # Which step is next
+
+    def _stage(self):
+        """The actions from the first one of the column to the next report, in their order."""
+        journal = self.journal
+        if journal["returned"]:
+            return [journal["returned"], *CHECKED]
+        columns = [journal["column"]]
+        if journal["column"] == "todo":
+            columns.append("plan")
+        if self.fast_path and columns[-1] == "plan":
+            columns.append("implement")
+        return [name for name, action in self.actions.items() if action["column"] in columns and name not in RETURNS.values()]
+
+    def _open_step(self):
+        """The first step that is neither done nor passed over."""
+        for name in self._stage():
+            action = self.actions[name]
+            if self.fast_path and action["column"] == "plan":
+                self._note(action, None, "left out", "the task is on the fast path")
+                continue
+            if action["skipped"]:
+                self._note(action, None, "skipped", action["skipped"])
+            elif not action["steps"]:
+                self._note(action, None, "nothing to do", "the project names no step")
+            for step in action["steps"]:
+                if step["id"] in self.journal["marks"]:
+                    continue
+                reason = self._does_not_apply(action, step)
+                if reason is None:
+                    self.journal["column"] = action["column"]
+                    return action, step
+                self._mark(action, step, "passed over")
+                self._note(action, step, "did not apply", reason)
+        return None
+
+    def _does_not_apply(self, action, step):
+        if step["part"] == "default":
+            for other in action["steps"]:
+                if other["part"] == "replace" and self.journal["marks"][other["id"]]["result"] == "passed":
+                    return f"{other['id']} takes its place"
+        when = step["when"]
+        if when["flow"] is not None and when["flow"] != self.journal["flow"]:
+            return f"the flow is {self.journal['flow']}, not {when['flow']}"
+        if when["labels"] and not self.labels & {label.casefold() for label in when["labels"]}:
+            return f"the issue has none of the labels {', '.join(when['labels'])}"
+        if when["paths"]:
+            patterns = [pattern(glob) for glob in when["paths"]]
+            if not any(one.fullmatch(name) for tree in self.trees for name in tree.changed(*self._branch(tree)) for one in patterns):
+                return f"no changed file matches {', '.join(when['paths'])}"
+        return None
+
+    # The calls
+
+    def next(self):
+        with self.opened() as journal:
+            self._go_on()
+            self._drop_other_commits()
+            found = self._open_step()
+            if found is None:
+                journal["current"] = None
+                if journal["column"] == "implement":
+                    self._remember()
+                return 0, self._end_of_stage()
+            action, step = found
+            self._unchanged(step)
+            if not journal["current"] or journal["current"]["id"] != step["id"]:
+                journal["current"] = self._given(step["id"])
+            first = f"step {step['id']} ({step['kind']}): {step['name']}"
+            lines = ["cut off: run it again", first] if journal["current"]["cut"] else [first]
+            if self.fresh:
+                lines.append(f"The flow begins here. When your task is past the column To do already, call `{self.program} at <column>` first."
+                             + (f" When it is past To do, then also call `{self.program} flow <name>` with the flow that choose-flow chose."
+                                if self._unchosen() else ""))
+            if action["action"] in CHECKED and self._now()[1]:
+                lines.append(f"Commit or remove these files first; it passes only for a commit: {_some(self._now()[1])}.")
+            if action["action"] == "choose-flow":
+                lines.append(f"It chooses the flow: call `{self.program} flow <name>` with the one that was chosen, before the next step.")
+            return 0, "\n".join(lines + self._how(step))
+
+    def _how(self, step):
+        """What the worker does for the step, and what it calls afterwards."""
+        name, me, minutes = step["id"], self.program, f"It has {step['minutes']} minutes."
+        if step["kind"] == "command":
+            timeout = (step["minutes"] * 60 + LEEWAY) * 1000
+            return [f"Call this with your shell tool, with timeout {timeout}, and wait for it:", "", f"    {me} run {name}", "", f"Then call `{me} next`."]
+        if step["kind"] == "review":
+            return [f"1. Call `{me} begin {name}`.",
+                    f"2. Start the agent `{step['agent']}` anew, not one that reviewed before. Tell it the task, its issue and plan, and what to review: "
+                    + "; ".join("{}, commit {head} against {base}".format(tree.path, **dict(zip(("base", "head"), self._branch(tree))))
+                                for tree in self.trees) + ".",
+                    "   Change nothing while it works.",
+                    f"3. Call `{me} verdict {name} clean` or `{me} verdict {name} changes`, as it answered. {minutes}"]
+        if step["runs"] == "agent":
+            how = f"Start the agent `{step['agent']}`, tell it the task and what it needs to know, and wait for it."
+        elif step["kind"] == "skill":
+            how = f"Use the skill `{step['skill']}`."
+        else:
+            how = f"Read {self.folder / step['read']} and do what it says."
+        return [f"{how} {minutes}", f"Then call `{me} done {name}`, or `{me} failed {name} <reason>`."]
+
+    def _end_of_stage(self):
+        column = self.journal["column"]
+        if column == "done":
+            return "action done: hand-off\nThe flow is at its end. Report the hand-off, as your instructions say."
+        if column in ("todo", "plan") and not self.fast_path:
+            return (f"wait: hand in the plan\nHand it in as your instructions say, unless you did. When you may go on, call `{self.program} at implement` "
+                    f"and then `{self.program} next`.")
+        again = " again" if self.journal["returned"] else ""
+        heads = "; ".join(f"{tree.path}, commit {self._now()[0][tree.label]}" for tree in self.trees)
+        return (f"wait: report the pull request\nPush each branch first, unless `origin` has this commit, the one that passed: {heads}.\n"
+                f"Then report it{again} as your instructions say, unless you did, with what `{self.program} report` prints. "
+                f"When the task comes back, call `{self.program} returned red`, `returned changes` or `returned conflict`, and after the merge "
+                f"`{self.program} at done`.")
+
+    def run(self, name):
+        with self.opened(lambda: self._in_hand(name, ["command"])) as journal:
+            _, step = self.steps[name]
+            self._unchanged(step)
+            before = self._now()
+            environment = self._variables(step)
+            number = uuid.uuid4().hex
+            journal["running"] = {"id": name, "launch": self.launch, "run": number}
+            journal["current"]["cut"] = False
+        code, output = process.run(step["run"], self.harness.path, environment, number, step["minutes"] * MINUTE, GRACE)
+        with self.opened(settle=False) as journal:
+            if not journal["running"] or journal["running"]["run"] != number:
+                raise Misuse(f"another call ended this run of {name}")
+            journal["running"] = None
+            # The commit it was started with is the one it checked.
+            self.found = before
+            action = self.steps[name][0]
+            shown = f"\n\nThe end of its output:\n\n{output}\n" if output else "\n\nIt printed nothing.\n"
+            if code == 0:
+                return 0, self._passed(name)[1] + shown
+            if code == 1:
+                return 1, self._failed(name, "it ended with 1", shown)
+            self._stop(action, step, f"it took longer than its limit of {step['minutes']} minutes" if code is None else
+                       f"it could not run, it ended with {code}" if code > 0 else f"it could not run, signal {-code} ended it", shown)
+        return None
+
+    def _variables(self, step):
+        repositories = [{"label": tree.label, "path": str(tree.path), **dict(zip(("base", "head"), self._branch(tree)))} for tree in self.trees]
+        harness = next(one for one in repositories if one["label"] == self.harness.label)
+        return {
+            **{name: value for name, value in self.environment.items() if name not in NOT_FOR_COMMANDS},
+            "MICOLD_FLOW_TASK": self.context["task"],
+            "MICOLD_FLOW_ISSUE": f"{self.issue['repository']}#{self.issue['number']}" if self.issue else "",
+            "MICOLD_FLOW_COLUMN": self.steps[step["id"]][0]["column"],
+            "MICOLD_FLOW_BASE": harness["base"],
+            "MICOLD_FLOW_HEAD": harness["head"],
+            "MICOLD_FLOW_STEP": str(self.folder / step["folder"]) if step["folder"] else "",
+            "MICOLD_FLOW_REPOS": json.dumps(repositories, ensure_ascii=False),
+        }
+
+    def _state(self):
+        return hashlib.sha256("\n".join(tree.state() for tree in self.trees).encode()).hexdigest()
+
+    def begin(self, name):
+        with self.opened(lambda: self._in_hand(name, ["review"])) as journal:
+            _, step = self.steps[name]
+            self._unchanged(step)
+            journal["current"] = {**self._given(name), "begun": self._state()}
+            return 0, f"begun: {name}\nStart the agent `{step['agent']}` now. Then call `{self.program} verdict {name} clean` or `changes`."
+
+    def verdict(self, name, found):
+        with self.opened(lambda: self._in_hand(name, ["review"])) as journal:
+            action, step = self.steps[name]
+            if not journal["current"]["begun"]:
+                raise Misuse(f"no review of {name} began in this session: call `{self.program} begin {name}`")
+            self._in_time(action, step)
+            if self._state() != journal["current"]["begun"]:
+                return 0, self._again(action, step, "the commit or a file changed during the review, so its verdict does not count")
+            return self._passed(name) if found == "clean" else (0, self._failed(name, "the reviewer asks for changes"))
+
+    def done(self, name):
+        with self.opened(lambda: self._in_hand(name, ["prompt", "skill"])):
+            self._in_time(*self.steps[name])
+            return self._passed(name)
+
+    def failed(self, name, *reason):
+        with self.opened(lambda: self._in_hand(name, ["prompt", "skill", "review"])):
+            self._in_time(*self.steps[name])
+            return 0, self._failed(name, " ".join(reason).strip() or "the worker gave no reason")
+
+    def _unchosen(self):
+        """Whether a flow should be chosen and the journal knows of no choice: before choose-flow, and when it was lost after it."""
+        chooses = self.actions.get("choose-flow", {}).get("steps")
+        return bool(chooses) and self.journal["flow"] == "default" and not any(entry["action"] == "choose-flow" for entry in self.journal["log"])
+
+    def _then_next(self, past_todo=True):
+        """What a worker whose task moved on calls now; past To do a lost choice of the flow is asked for first."""
+        chosen = (f"This journal knows of no flow: call `{self.program} flow <name>` with the one that choose-flow chose. Then call"
+                  if past_todo and self._unchosen() else "Call")
+        return f"{chosen} `{self.program} next`."
+
+    def flow(self, name):
+        with self.opened(settle=False) as journal:
+            current = journal["current"]
+            action = self.steps[current["id"]][0]["action"] if current else journal["log"][-1]["action"] if journal["log"] else None
+            if action != "choose-flow" and not self._unchosen():
+                raise Misuse("the flow is chosen in choose-flow, and that is not the action in hand")
+            journal["flow"] = name
+            return 0, f"flow: {name}"
+
+    def returned(self, reason):
+        if reason not in RETURNS or RETURNS[reason] not in self.actions:
+            raise Misuse(f"a task comes back for one of {', '.join(RETURNS)}")
+        with self.opened():
+            self._visit("implement", RETURNS[reason])
+            return 0, f"returned: {reason}\n{self._then_next()}"
+
+    def at(self, column):
+        if column not in COLUMNS:
+            raise Misuse(f"a column is one of {', '.join(COLUMNS)}")
+        if not any(action["column"] == column for action in self.actions.values()):
+            raise Misuse(f"the flow has no action in {column}")
+        with self.opened(settle=False) as journal:
+            if journal["column"] != column:
+                self._settle()
+                self._visit(column)
+            return 0, f"at: {column}\n{self._then_next(column != 'todo')}"
+
+    def answered(self):
+        with self.opened(settle=False) as journal:
+            if not journal["stop"]:
+                raise Misuse("the flow is not stopped")
+            # Steps that went back together reach the limit together, and one answer is for all of them.
+            journal["attempts"] = {step: count for step, count in journal["attempts"].items() if count < MOST_ATTEMPTS and step != journal["stop"]["id"]}
+            journal["stop"] = None
+            return 0, f"answered\nCall `{self.program} next`."
+
+    def report(self):
+        self._load()
+        lines, visit = [], 0
+        if self.journal["flow"] != "default":
+            lines.append(f"Flow: {self.journal['flow']}")
+        for entry in self.journal["log"]:
+            if entry["visit"] != visit:
+                if visit:
+                    lines += ["", f"Then, in visit {entry['visit']}:"]
+                visit = entry["visit"]
+            what = f"{entry['id']} {entry['name']}" if entry["id"] else entry["action"]
+            said = entry["result"] + (f" for {entry['commit'][:12]}" if entry["commit"] else "") + (f", {entry['reason']}" if entry["reason"] else "")
+            lines.append(f"- {what}: {said}")
+        return 0, "\n".join(lines) or "Nothing ran yet."
+
+
+def _some(names):
+    return ", ".join(printable(name) for name in names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")

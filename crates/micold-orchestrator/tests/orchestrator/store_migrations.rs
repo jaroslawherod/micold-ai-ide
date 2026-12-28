@@ -1357,3 +1357,36 @@ fn the_worker_tuning_migration_adds_its_tables_and_keeps_one_row_where_one_may_b
         );
     }
 }
+
+/// #2996 T086: a worker of before the migration reported nothing, and one failure of a script and one
+/// report of a setting are kept.
+#[test]
+fn the_worker_script_migration_adds_its_tables_and_keeps_one_row_where_one_may_be() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_worker_script.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        target.execute(
+            "INSERT INTO worker_pods (tenant_id, unit_id, coordinator, project, branch, worktree, \
+             start_id, state, created_at, updated_at) \
+             VALUES ('default','u1','c1','p','b','w','s1','running',100,100)",
+        );
+        drop(target.open().unwrap());
+        let kept = "SELECT count(*) FROM worker_pods WHERE script_result IS NULL \
+             AND not_in_effect IS NULL";
+        assert_eq!(target.int(kept), 1, "{dialect}: a worker of before");
+        let takes = |sql: &'static str| {
+            target.with_pool(|pool| async move { sqlx::raw_sql(sql).execute(&pool).await.is_ok() })
+        };
+        let told = "INSERT INTO worker_script_told VALUES ('default','p','c1','h',100)";
+        assert!(takes(told) && !takes(told), "{dialect}: told once");
+        let report = "INSERT INTO worker_setting_reports (tenant_id, project, setting, unit, \
+             value_hash, reported_at) VALUES ('default','p','env:A','u1','v',100)";
+        assert!(takes(report) && !takes(report), "{dialect}: the newest");
+    }
+}

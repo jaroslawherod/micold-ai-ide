@@ -10,11 +10,13 @@
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
+use micold_core::fleet::daemon_instance::worker_settings::source_hash;
 use micold_core::fleet::daemon_instance::{
     AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, EndReason,
     ParentRef, Phase, Reason, Retention, Role, TemplateEnv, TemplateRef, WorkerSettingsRef,
     WorkerSettingsSpec,
 };
+use micold_core::fleet::worker_file::WorkerFile;
 use micold_orchestrator::fleet::listener::executor::Executor;
 use micold_orchestrator::fleet::listener::lease::{
     try_lead, LeaseApi, LeaseRecord, MemoryLease, DURATION_SECS,
@@ -1288,6 +1290,15 @@ fn memory(quantity: &str) -> Result<WorkerSettingsSpec, String> {
 const GIB: u64 = 1 << 30;
 
 impl World {
+    /// What the pod of the worker `name` was made with, as its daemon reads it.
+    fn worker_file(&self, name: &str) -> WorkerFile {
+        let secret = self
+            .cluster
+            .body(ObjectKind::Secret, &format!("{name}-config"));
+        let text = &secret.unwrap()["stringData"]["worker.toml"];
+        WorkerFile::parse(text.as_str().unwrap()).unwrap()
+    }
+
     /// The one pod of `deployment` that is not being deleted, with its body.
     async fn live(&self, deployment: &str) -> (String, Value) {
         let selector = format!("micold.dev/instance={deployment}");
@@ -1362,9 +1373,85 @@ async fn a_worker_waits_at_its_gate_and_starts_with_the_values_in_force() {
     assert_eq!(status.wanted, None);
     assert_eq!(w.count("patch pods"), 1);
     assert_eq!(w.count("patch deployments"), 0);
-    let config = format!("{name}-config");
-    let files = &w.cluster.body(ObjectKind::Secret, &config).unwrap()["stringData"];
-    assert_eq!(files["worker.toml"], "hold_resume = true\n");
+    assert!(w.worker_file(&name).hold_resume);
+}
+
+/// T083, FR-021, FR-022, FR-027: the script and the variables go into the Secret of a pod that is
+/// made or replaced; a running one, whose container can start again, keeps its own.
+#[tokio::test]
+async fn a_script_and_variables_reach_the_daemon_with_the_next_pod() {
+    let w = world(Retention::Delete);
+    let with = |script: &str| {
+        values(json!({
+            "startupScript": {"value": script},
+            "env": [{"name": "CACHE", "value": "/c"}, {"name": "PATH", "value": "/x"}]
+        }))
+    };
+    w.store.put_settings(VALUES, with("first\n"));
+    let (name, pod) = w.runs("w1").await;
+    let first = w.worker_file(&name);
+    assert_eq!(first.startup_script.as_deref(), Some("first\n"));
+    let given: Vec<_> = first
+        .env
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        given,
+        [("CACHE", "/c")],
+        "one that the product sets is left out"
+    );
+    let hash = source_hash(with("first\n").ok().as_ref());
+    assert_eq!(first.settings_source, Some(hash));
+
+    let before = w.writes();
+    w.store.put_settings(VALUES, with("second\n"));
+    w.passes(3).await;
+    assert_eq!(w.writes(), before, "nothing is written to the cluster");
+    assert_eq!(w.worker_file(&name), first);
+    w.kill(&pod).await;
+    w.passes(3).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    let second = w.worker_file(&name);
+    assert_eq!(second.startup_script.as_deref(), Some("second\n"));
+    assert_ne!(second.settings_source, first.settings_source);
+}
+
+/// T092, FR-023, FR-024: so do the additions; one of the cluster that would widen the permissions is
+/// left out, and one that was reverted is missing in the next pod.
+#[tokio::test]
+async fn the_additions_reach_the_daemon_with_the_next_pod() {
+    let w = world(Retention::Delete);
+    let one = |content: &str| json!([{"name": "a", "content": content}]);
+    let hook = r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}"#;
+    let all = values(json!({
+        "instructions": {"value": "be short"},
+        "skills": [{"name": "a", "content": "Run them."},
+                   {"name": "b", "content": "---\nallowed-tools: Bash\n---\n"}],
+        "hooks": one(hook),
+        "mcpServers": one(r#"{"command": "db"}"#)
+    }));
+    w.store.put_settings(VALUES, all);
+    let (name, pod) = w.runs("w1").await;
+    let given = w.worker_file(&name).additions;
+    let settings: Vec<String> = given.settings().collect();
+    assert_eq!(
+        settings,
+        ["instructions", "skill:a", "hook:a", "mcp_server:a"]
+    );
+    assert_eq!(given.instructions.as_deref(), Some("be short"));
+    assert_eq!(
+        (given.skills["a"].as_str(), given.hooks["a"].as_str()),
+        ("Run them.", hook)
+    );
+    w.store
+        .put_settings(VALUES, values(json!({"skills": one("Run them.")})));
+    w.passes(3).await;
+    assert_eq!(w.worker_file(&name).additions, given, "it runs");
+    w.kill(&pod).await;
+    w.passes(3).await;
+    let next: Vec<String> = w.worker_file(&name).additions.settings().collect();
+    assert_eq!(next, ["skill:a"]);
 }
 
 /// The gate of another controller is not the listener's to open.

@@ -1,0 +1,2 @@
+.micold/flow/flow.toml:6: holds a NUL character
+.micold/prompts/worker.md:2: holds a NUL character

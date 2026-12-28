@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "tracker": "t",
+    "wiki": { "args": ["w"] },
+    "unused": null
+  }
+}

@@ -9,6 +9,7 @@ export { AppMenu, type AppMenuItem, type AppMenuProps } from "./AppMenu";
 export { AppPopover, type AppPopoverProps, type PopoverAnchor } from "./AppPopover";
 export { AppPill, type AppPillProps, type PillTone } from "./AppPill";
 export { AppSpan, type AppSpanProps } from "./AppSpan";
+export { AppTable, useTableStacked, type AppTableColumn, type AppTableProps, type AppTableRow } from "./AppTable";
 export { AppText, type AppTextProps, type TextRole, type TextTone } from "./AppText";
 export { AppTextField, type AppTextFieldProps } from "./AppTextField";
 export { CutText, type CutTextProps } from "./CutText";
