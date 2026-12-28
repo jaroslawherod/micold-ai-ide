@@ -124,3 +124,23 @@ test("the model chip changes the model, marks it, shows a refusal, and checks a 
   await dialog.getByTestId("model-name-confirm").click();
   await expect(chip).toHaveAccessibleName("Model: Sonnet 5.5");
 });
+
+// #2333: the composer's own commands. The mock refuses nothing here: a pick shows on the chip.
+test("/model and /effort open the chips' choices or pick, and are not sent", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const prompt = page.getByLabel("Prompt", { exact: true });
+  await prompt.fill("/model");
+  await prompt.press("Enter");
+  // The Enter that opened the menu picks nothing in it.
+  await expect(page.getByTestId("model-chip-opus")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("model-chip-opus")).toHaveCount(0);
+  await expect(prompt).toHaveValue("");
+
+  await prompt.fill("/effort max");
+  await prompt.press("Enter");
+  await expect(page.getByTestId("effort-chip")).toHaveText("Effort: Max");
+  await expect(prompt).toHaveValue("");
+  await expect(page.getByTestId("transcript-scroll")).not.toContainText("/effort");
+});

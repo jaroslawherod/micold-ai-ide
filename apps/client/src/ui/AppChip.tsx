@@ -117,7 +117,8 @@ export const AppChip = forwardRef<React.ComponentRef<typeof View>, AppChipProps>
         aria-expanded={expanded}
         aria-pressed={selected}
         rippleColor={ink}
-        style={[box, { paddingHorizontal: spacing.sm }, ring.style]}
+        // 1 px off, not 2: a phone's 40 px chip and its ring then fit above the 48 px bar's line.
+        style={[box, { paddingHorizontal: spacing.sm }, ring.style, ring.style ? { outlineOffset: 1 } : null]}
       >
         {content}
       </TouchableRipple>
