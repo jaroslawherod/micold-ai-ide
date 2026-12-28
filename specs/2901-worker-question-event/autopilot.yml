@@ -11,7 +11,7 @@ model: opus
 supervised: false
 worktree_branch: task-b25c31ed
 started: 2026-12-28
-phase: spec
+phase: clarify
 next_step: "clarify: one open marker in spec.md (Edge Cases). The whole feature ships as one pull request from this branch, opened only after implementation; no design PR; never merge it or ask the user"
 prs: []
 milestones: []
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -57,7 +57,19 @@ decisions:
     answer: "Yes, one entry for the event. #2894 is closed, and what workers are told about asking stays."
     by: agent-resolved
     evidence: "crates/micold-core/prompts/coordinator.md, Your inbox"
-reviews: []
+reviews:
+  - review: Spec 2901
+    round: 1
+    scope: design
+    snapshot: "ec7e22b523569f8e82e369574dd372eeaf40239f:60b9016e1baa0ae6f0eb04bd775119ce1dc87795"
+    head: 5025bb1af4f9887eb063b25f1c5987d097aef617
+    verdict: "CHANGES: F1 to F3 MAJOR, F4 to F6 MINOR; all 6 fixed, none declined"
+  - review: Spec 2901
+    round: 2
+    scope: design
+    snapshot: "d21f6fa7375b0ac05bda532ead0e89260aadf9a9:5025bb1af4f9887eb063b25f1c5987d097aef617"
+    head: 5025bb1af4f9887eb063b25f1c5987d097aef617
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
