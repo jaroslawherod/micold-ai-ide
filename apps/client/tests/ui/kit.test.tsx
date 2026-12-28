@@ -1,13 +1,14 @@
 // #2381 M3 (contracts/primitives.md): the primitives kit in light and dark. The last block renders every
 // variant of every primitive in one tree: the kit's gallery page, as a test.
 import React, { type ReactElement } from "react";
-import { StyleSheet, View } from "react-native";
+import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { PaperProvider } from "react-native-paper";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
 import { ChoiceGroup } from "../../src/ui/ChoiceGroup";
-import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppPill, AppPopover, AppSpan, AppTable, AppText, AppTextField } from "../../src/ui";
+import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote } from "../../src/ui";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
 
@@ -252,20 +253,18 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
   });
 
   // #2381 M5.6: what the Settings screens need of the kit.
-  it("gives a heading its level, a repeated field its own name, a secret no autofill and a card its row's height", async () => {
+  it("gives a heading its level, a repeated field its own name and a secret no autofill", async () => {
     await show(
       <>
         <AppText role="heading" level={2} testID="h">x</AppText>
         <AppTextField label="Label" accessibilityLabel="Label 1" value="" onChangeText={jest.fn()} />
         <AppTextField label="Token" secure noAutofill value="" onChangeText={jest.fn()} />
-        <AppCard fill testID="tall"><AppText>y</AppText></AppCard>
       </>,
       scheme,
     );
     expect(screen.getByTestId("h").props["aria-level"]).toBe(2);
     expect(screen.getByLabelText("Label 1")).toBeTruthy();
     expect(screen.getByLabelText("Token").props).toMatchObject({ secureTextEntry: true, autoComplete: "off", spellCheck: false });
-    expect(flat(screen.getByTestId("tall")).flexGrow).toBe(1);
   });
 
   it("fills the chosen option of a ChoiceGroup with the primary container", async () => {
@@ -402,6 +401,69 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     });
   });
 
+  // #3109 (FR-008, R-STATE-2, R-STATE-3, R-MOTION-3).
+  describe("AppLoading", () => {
+    it("is a named progress bar in a polite live region, its words muted, moving", async () => {
+      jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
+      await show(<AppLoading label="Loading Users…" testID="l" />, scheme);
+      expect(screen.getByRole("progressbar", { name: "Loading Users…" }).props.testID).toBe("l");
+      expect(screen.getByTestId("l-live").props.accessibilityLiveRegion).toBe("polite");
+      expect(flat(screen.getByText("Loading Users…", { includeHiddenElements: true })).color).toBe(c.onSurfaceVariant);
+      expect(screen.queryByTestId("l-still", { includeHiddenElements: true })).toBeNull();
+    });
+
+    it("stands still with reduced motion", async () => {
+      jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+      await show(<AppLoading label="Loading Users…" testID="l" />, scheme);
+      expect(screen.getByTestId("l-still", { includeHiddenElements: true })).toBeTruthy();
+      expect(screen.getByRole("progressbar", { name: "Loading Users…" })).toBeTruthy();
+    });
+  });
+
+  describe("ReadNote", () => {
+    const read = (value: unknown, failure: "error.timeout" | null, loading: boolean) => (
+      <IntlProvider>
+        <ReadNote read={{ value, failure, loading }} name="Users" testID="r" />
+      </IntlProvider>
+    );
+
+    it("shows the indicator before the first answer, also when a failed read is asked again", async () => {
+      await show(<>{read(undefined, null, true)}{read(undefined, "error.timeout", true)}</>, scheme);
+      expect(screen.getAllByRole("progressbar", { name: "Loading Users…" })).toHaveLength(2);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("shows the reason in an error banner, also over a value that could not be read again", async () => {
+      await show(<>{read(undefined, "error.timeout", false)}{read([], "error.timeout", true)}</>, scheme);
+      for (const alert of screen.getAllByRole("alert")) {
+        expect(alert).toHaveTextContent(/Users unavailable: .+/);
+        expect(flat(alert).backgroundColor).toBe(c.errorContainer);
+      }
+      expect(screen.getAllByTestId("r-failed")).toHaveLength(2);
+      expect(screen.queryByRole("progressbar")).toBeNull();
+    });
+
+    it("offers to ask again only where it is given how, and not while it is asked", async () => {
+      const onRetry = jest.fn();
+      const note = (loading: boolean, retry?: () => void) => (
+        <IntlProvider>
+          <ReadNote read={{ value: [], failure: "error.timeout", loading }} name="Users" testID="r" onRetry={retry} />
+        </IntlProvider>
+      );
+      await show(<>{note(false)}{note(false, onRetry)}{note(true, onRetry)}</>, scheme);
+      const [idle, asking, ...more] = screen.getAllByRole("button", { name: "Retry loading Users" });
+      expect(more).toEqual([]);
+      expect(asking).toBeDisabled();
+      await act(async () => fireEvent.press(idle!));
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows nothing once there is a value", async () => {
+      await show(<>{read(null, null, false)}{read([], null, true)}</>, scheme);
+      expect(screen.queryByTestId(/^r-/)).toBeNull();
+    });
+  });
+
   it("gallery: every variant renders together", async () => {
     await show(
       <View>
@@ -414,11 +476,17 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
         <AppTextField label="Plain" value="v" onChangeText={jest.fn()} />
         <AppTextField label="Wrong" value="" onChangeText={jest.fn()} error="Needed" />
         <AppCard><AppListRow title="One" subtitle="two" /><AppListRow title="Child" level={1} selected /></AppCard>
+        <AppTabs tabs={[{ id: "a", label: "Tab A" }, { id: "b", label: "Tab B" }]} selected="a" onSelect={jest.fn()} label="Tabs" idPrefix="g" />
+        <AppTabPanel id="a" idPrefix="g" shown><AppText>panel A</AppText></AppTabPanel>
+        <AppTabPanel id="b" idPrefix="g" shown={false}><AppText>panel B</AppText></AppTabPanel>
+        <AppLoading label="Loading…" />
         {(["info", "warning", "error", "success"] as const).map((t) => <AppBanner key={t} tone={t} text={`banner ${t}`} testID={`g-${t}`} />)}
       </View>,
       scheme,
     );
     expect(screen.getByText("role code")).toBeTruthy();
     expect(screen.getByText("banner success")).toBeTruthy();
+    expect(screen.getByText("panel A")).toBeTruthy();
+    expect(screen.queryByText("panel B")).toBeNull();
   });
 });

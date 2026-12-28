@@ -4,8 +4,11 @@ The rules every screen of the micold client follows (#2381). They describe the a
 **L1 Focus**, **theme A** (warm neutrals, one muted green accent, soft radii, relaxed spacing, a
 bundled UI font). The mockups in `specs/2381-ui-design-rules/mockups/` (`layout-1.html`) are the
 reference; where this page and a mockup disagree, the mockup wins and this page is the bug. For the composer and
-the desk's status the reference is `specs/3030-desk-bottom/design/approved.md` instead. A change
-to the look itself needs the user's approval.
+the desk's status the reference is `specs/3030-desk-bottom/design/approved.md` instead. The Settings page shows one
+section at a time under its tabs, not the mockup's grid of all of them (asked for in #3109). A `ReadNote` under one of
+those tabs has no retry (R-STATE-3), since opening its tab again asks again; the project list, the worker settings,
+what comes with the first snapshot and a viewer's page, which has no tabs, keep theirs. A change to the look itself
+needs the user's approval.
 
 Values live in the Rust token source (`crates/micold-core/src/platform/tokens/`) and reach the client as
 `apps/client/src/theme/tokens.generated.ts` (see [client theme tokens](client-theme.md)). A screen
@@ -53,7 +56,7 @@ states a size, line height or weight.
 | `bodyMedium` | 14 / 21 | 400 | **default** text: inputs, list rows, descriptions |
 | `bodySmall` | 12 / 18 | 400 | secondary text only: paths, timestamps, helper text |
 | `labelLarge` | 14 / 20 | 500 | button text |
-| `labelMedium` | 12 / 16 | 500 | chip text, tabs |
+| `labelMedium` | 12 / 16 | 500 | chip text |
 | `labelSmall` | 11 / 16 | 500 | badges, captions |
 
 - **R-TYPE-1** Default text is `bodyMedium`. `bodySmall` is for secondary text, never the default.
@@ -267,9 +270,12 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 | `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
 | `StateMark` | a glyph and a word in a state tone (`success`, `attention`, `error`, `muted`); pulses only on request and never with reduced motion | R-COLOR-3, R-MOTION-3 |
 | `EmptyState` | what is so, one line on what it means, at most one action | R-STATE-1 |
+| `AppLoading` | a small indicator beside what is waited for, in the place of the content; a named progress bar in a polite live region, a still mark with reduced motion | R-STATE-2, R-MOTION-3 |
+| `ReadNote` | what stands where a read's data will be: `AppLoading`, then an error `AppBanner` when it failed, nothing once there is a value; `onRetry` adds the retry where showing the place again does not ask again; it writes its own texts around the `name` it is given | R-STATE-2/3, R-BANNER-1 |
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
 | `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`, `size` `small`/`large`/`wide` (900 px, for long text); `AppDialogScroll` is its scrolling part; Escape and scrim close it unless `busy` | R-DIALOG-1 |
 | `AppTable` | a header row and rows of cells that share the width; stacked rows where narrow | R-TABLE-1 |
+| `AppTabs`, `AppTabPanel` | a row of tabs, the selected one `bodyStrong` over a 2 px `primary` line, and the panel each shows; the row is one tab stop, arrows move the focus and Enter or Space opens; a panel not shown stays mounted | R-DENS-1, R-COLOR-1/4 |
 | `AppPopover` | free content in a panel beside its anchor, a labelled dialog; Escape or an outside press closes it and returns the keyboard to the anchor | R-MENU-1 |
 | `OverflowMenu`, `SelectField` | the two menus: actions behind a button, and a labelled dropdown field; both draw `AppMenu` | R-MENU-1 |
 

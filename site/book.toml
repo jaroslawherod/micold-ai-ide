@@ -58,6 +58,11 @@ enable = true
 limit-results = 20
 use-boolean-and = true
 
+# The design notes are records, not the guide. Indexed, their long pages outrank the guide page a
+# reader names in the search box (FR-026).
+[output.html.search.chapter]
+"design" = { enable = false }
+
 [output.html.fold]
 enable = true
 level = 1

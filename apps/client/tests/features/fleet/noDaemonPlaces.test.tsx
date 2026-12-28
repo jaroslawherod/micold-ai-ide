@@ -6,7 +6,7 @@ import { act, screen } from "@testing-library/react-native";
 import { daemonId, projectId, type ProvisionedSummary, type Snapshot } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { Overview } from "../../../src/features/platform/overview/Overview";
-import { SettingsSections } from "../../../src/features/platform/settings/SettingsPage";
+import { SettingsSection } from "../../../src/features/platform/settings/SettingsPage";
 import { useSessionActions } from "../../../src/features/platform/shell/useSessionActions";
 import { Sidebar } from "../../../src/features/platform/sidebar/Sidebar";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
@@ -14,7 +14,9 @@ import { NewSessionDialog } from "../../../src/features/sessions/NewSessionDialo
 import { AddProjectDialog } from "../../../src/features/workspaces/AddProjectDialog";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { WithBar } from "../../support/bar";
+import { expectFailed, expectLoading, holdFirst } from "../../support/reads";
 import { renderWithApi } from "../../support/renderWithApi";
+import { openPanels } from "../../support/settings";
 
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 
@@ -140,7 +142,22 @@ describe("without an online daemon (#3074)", () => {
   });
 
   it("Settings, Integrations shows the message", async () => {
-    await show(<SettingsSections sections={["integrations"]} />);
+    await show(<SettingsSection id="integrations" />);
     expect(screen.getByTestId("no-daemon-waiting")).toBeTruthy();
   });
+});
+
+// #3109 (FR-008).
+it("Settings, Integrations and Tokens show an indicator until the daemons are known, and why they are not", async () => {
+  localeStore.getState().setLocale("en");
+  const mock = createMockApi();
+  const read = holdFirst(mock, "getSnapshot");
+  const { show: open } = await openPanels("integrations", mock);
+  expectLoading("settings-integrations", "Integrations");
+  await open("tokens");
+  expectLoading("settings-tokens-daemons", "GitHub token");
+  await read.fail();
+  expectFailed("settings-tokens-daemons", "GitHub token");
+  await open("integrations");
+  expectFailed("settings-integrations", "Integrations");
 });

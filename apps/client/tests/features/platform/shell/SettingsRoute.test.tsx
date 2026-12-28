@@ -1,6 +1,6 @@
 // #2277 T026 (FR-008, US2 scenarios 1 and 2): the Settings route fills the window with no navigation
 // drawer, wide or narrow; its back control returns to the page it was opened from, or home when it
-// was opened directly; a section picked in its index replaces the address's section.
+// was opened directly; a tab picked replaces the address's section, and the address is the selection (#3109).
 import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react-native";
@@ -60,7 +60,12 @@ describe("Settings route", () => {
     sized(390);
     await settings();
     await act(async () => fireEvent.press(screen.getByTestId("settings-section-projects")));
-    expect(routerCalls.replace).toHaveBeenLastCalledWith({ pathname: "/settings", params: { section: "projects" } });
+    // Not `replace`, which would build the page anew and lose what the opened tabs hold.
+    expect(routerCalls.setParams.mock.calls).toEqual([[{ section: "projects" }]]);
+    expect(routerCalls.replace).not.toHaveBeenCalled();
     expect(routerCalls.push).not.toHaveBeenCalled();
+    expect(screen.getByRole("tab", { selected: true })).toBe(screen.getByTestId("settings-section-projects"));
+    expect(screen.getByTestId("settings-panel-projects")).toBeTruthy();
+    expect(screen.queryByTestId("settings-panel-account")).toBeNull();
   });
 });

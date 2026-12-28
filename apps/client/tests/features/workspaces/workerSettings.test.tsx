@@ -8,7 +8,8 @@ import { localeStore } from "../../../src/i18n/localeStore";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { ViewerProjectRepositories } from "../../../src/features/workspaces/OrchestratorProjects";
 import { renderWithApi } from "../../support/renderWithApi";
-import { openSettings } from "../../support/settings";
+import { holdFirst } from "../../support/reads";
+import { openPanels, openSettings } from "../../support/settings";
 import { PROJECT, proposalQuestion, proposalRow } from "../../support/workerTuning";
 
 jest.setTimeout(20_000);
@@ -217,4 +218,27 @@ it("a viewer reads the values and the changes, with no revert", async () => {
   expect(group().getByTestId("worker-setting-memory")).toBeTruthy();
   expect(ids()).toEqual(["worker-change-c1"]);
   expect(screen.queryByTestId("worker-revert-c1")).toBeNull();
+});
+
+// #3109 (FR-007, FR-008).
+it("announces that it loads, sends one request however often it is left, and asks again after a failure when it is opened again", async () => {
+  const mock = createMockApi();
+  const read = holdFirst(mock, "workerSettings");
+  const { show } = await openPanels("projects", mock);
+  const asked = read.calls();
+  const reopen = async () => {
+    await show("account");
+    await show("projects");
+  };
+  expect(group().getByTestId("worker-settings-loading")).toBe(group().getByRole("progressbar", { name: en["workerSettings.loading"] }));
+  await reopen();
+  expect(read.calls()).toBe(asked);
+  await read.fail();
+  expect(group().getByTestId("worker-settings-failed")).toBeTruthy();
+  await reopen();
+  expect(read.calls()).toBe(asked + 1);
+  expect(group().queryByTestId("worker-settings-failed")).toBeNull();
+  expect(group().getByTestId("worker-setting-memory")).toBeTruthy();
+  await reopen();
+  expect(read.calls()).toBe(asked + 1);
 });

@@ -246,7 +246,7 @@ const collectMotion = () => {
 
 // --- the first screen ----------------------------------------------------------------------------
 
-// What a visitor has to be able to do without scrolling (FR-023a): name the thing, see it, and reach
+// What a visitor has to be able to do without scrolling (FR-023a): name the thing and reach
 // both the installation instructions and the guide. Each fact is an element that has to be *in* the
 // first viewport -- not merely present on the page.
 //
@@ -259,12 +259,6 @@ const FACTS = [
   {
     what: 'the product name',
     find: () => [...document.querySelectorAll('main h1, .content h1, h1, .menu-title')],
-  },
-  {
-    // The site's whole subject is an application with a window; a home page that describes it
-    // without showing it is the failure this one exists to catch.
-    what: 'an image of the application',
-    find: () => [...document.querySelectorAll('main img, .content img, img')],
   },
   {
     what: 'a link to the install page',

@@ -46,7 +46,7 @@ test("the section stays inside the page at 300 px", async ({ page }) => {
   await page.setViewportSize({ width: 300, height: 800 });
   await signIn(page);
   await openSettings(page, "tokens");
-  const dialog = await page.getByTestId("settings-content").boundingBox();
+  const dialog = await page.getByTestId("settings-panel-tokens").boundingBox();
   const section = page.getByTestId("settings-orchestrator-upstreams");
   await section.scrollIntoViewIfNeeded();
   const box = await section.boundingBox();

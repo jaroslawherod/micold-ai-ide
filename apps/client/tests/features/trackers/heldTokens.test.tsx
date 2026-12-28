@@ -7,6 +7,7 @@ import { daemonId } from "@micold/protocol";
 import { localeStore } from "../../../src/i18n/localeStore";
 import en from "../../../src/i18n/en.json";
 import pl from "../../../src/i18n/pl.json";
+import { checkRead } from "../../support/reads";
 import { openSettings } from "../../support/settings";
 
 jest.setTimeout(20_000);
@@ -47,4 +48,20 @@ describe("held tokens (#2126 M6)", () => {
       expect(pl).toHaveProperty([key]);
     }
   });
+});
+
+// #3109 (FR-007, FR-008).
+it("shows an indicator while they are read; an answer that did not come is no word that the daemon keeps its own", async () => {
+  localeStore.getState().setLocale("en");
+  const mock = createMockApi();
+  mock.control.setHeldTokens(d1, []);
+  await checkRead({
+    mock,
+    section: "tokens",
+    method: "getHeldTokens",
+    note: "settings-held-tokens-d1",
+    name: en["settings.heldTokens.title"],
+    ready: () => screen.queryByTestId("settings-held-tokens-d1") ?? screen.queryByTestId("settings-github-tokens-d1"),
+  });
+  expect(screen.getByTestId("settings-held-tokens-d1")).toBeTruthy();
 });
