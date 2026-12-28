@@ -1,0 +1,40 @@
+flow: feature
+issue: 2905
+slug: main-ci-event
+input: "/speckit-autopilot 2905: The coordinator is told when CI on main fails"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-7b8c3845
+started: 2026-12-28
+phase: spec
+next_step: "review spec.md, then the clarify unit (one marker, FR-006). One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 2905
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Read the check state of main's newest commit, as the recorded plan sketches, or the workflow runs of main?"
+    answer: "The runs. A newer push replaces the waiting CI run, and the commit then shows SUCCESS from the release workflow alone: a false recovery. Failed runs of a commit that is no longer the newest would be missed."
+    by: agent-resolved
+    evidence: "gh api graphql statusCheckRollup of 6adbbde4, 03b3e8f7, eead9045: SUCCESS with 9 checks while CI was pending or cancelled; .github/workflows/ci.yml#concurrency"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
