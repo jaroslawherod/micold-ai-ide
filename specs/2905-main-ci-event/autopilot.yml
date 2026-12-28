@@ -14,7 +14,12 @@ started: 2026-12-28
 phase: tasks
 next_step: "tasks unit. One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T022
+    tier: full
+    deliverable: main_ci_failed and main_ci_recovered reach the coordinator's inbox
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2905

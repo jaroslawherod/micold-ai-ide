@@ -13,7 +13,9 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 ## Phase 1: Setup
 
 - [ ] T001 Add the empty modules `main_ci` to `core/mod.rs`, and `main_ci_store` and `main_ci_watch` to
-  `orch/mod.rs`, with the files `core/main_ci.rs`, `orch/main_ci_store.rs` and `orch/main_ci_watch.rs`
+  `orch/mod.rs`, with the files `core/main_ci.rs`, `orch/main_ci_store.rs` and `orch/main_ci_watch.rs`, and the
+  serialisable types of `data-model.md` without behaviour: `RepoState`, `Run`, `JobResult` in `core/main_ci.rs`,
+  `Budget`'s fields in `orch/main_ci_watch.rs`
 
 ## Phase 2: Foundational
 
@@ -48,10 +50,11 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   a gap; runs in progress, a run that vanished from both lists, a deleted run (404); older run ending later;
   re-runs and attempt 1 unread while attempt 2 runs; looks at old runs; settled; a changed default branch; no
   event for passed, waiting, running or cancelled runs or a pull request's run; two workflows give two events;
-  the body of `main_ci_failed` with 20 jobs, new ones first, `more_failed_jobs`, long and multi-byte names
-  within `MAX_BODY_BYTES`, and `meaning`
-- [ ] T008 [US1] `RepoState`, `Run`, `JobResult` and `next`, `take`, `tell` in `core/main_ci.rs` as
-  `data-model.md` and `research.md` R2 to R5, R7 and R8 give them
+  the body of `main_ci_failed` with 20 jobs, `more_failed_jobs`, long and multi-byte names
+  within `MAX_BODY_BYTES`, and `meaning`; every event here is for a coordinator not yet told
+- [ ] T008 [US1] `next`, `take`, `tell` in `core/main_ci.rs` as `research.md` R2 to R5, R7 and R8 and `data-model.md`
+  give them, only as far as T007 tests: `tell` answers `main_ci_failed` for the broken jobs, all new; comparing
+  them with what was told is T017, `main_ci_recovered` is T020
 - [ ] T009 [US1] Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` with a scripted `GhRunner`: one
   cycle raises one event and its pointer (FR-011), to the coordinator only; two coordinators with the project
   and a third without it; a stopped one, told when it runs again; a project no longer selected; two projects
@@ -80,13 +83,13 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   same run read again; re-run failing in the same or fewer jobs; newer run failing in them; a new job gives one
   event with `already_failing` and `new`; a told job that passes and fails again before a recovery; several
   failed runs between two reads; told entries of one coordinator do not count for another; passed results older
-  than 30 days that are no told job are dropped, told entries of coordinators that no longer exist too (R6)
+  than 30 days that are no told job are dropped, told entries of coordinators that no longer exist too (R6); in the body, the new jobs first
 - [ ] T015 [US2] Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` (FR-007, FR-010): store reopened
   gives no further event, on both databases; two failure events about one run are both stored; a stop between
   the transaction and the pointer: `pointer_again` in the first cycle, no second message; an outage and then the
   same failure gives none
-- [ ] T016 [US2] Make T014 and T015 pass in `core/main_ci.rs` and `orch/main_ci_watch.rs`
-- [ ] T017 [US2] Extend `orch-tests/main_ci.rs`: read again, re-run and fail again: no further event
+- [ ] T016 [US2] Extend `orch-tests/main_ci.rs`: read again, re-run and fail again: no further event
+- [ ] T017 [US2] Make T014, T015 and T016 pass in `core/main_ci.rs` and `orch/main_ci_watch.rs`
 
 ## Phase 5: User Story 3 - The coordinator learns that main is well again (P2)
 
@@ -99,8 +102,8 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   gives none; a broken job skipped gives none, then one; the nameless job; two passed runs between two reads
   name the newer; never told gives none; a later failure after a recovery is told again; body of
   `main_ci_recovered` with `meaning`
-- [ ] T019 [US3] Make T018 pass in `core/main_ci.rs`
-- [ ] T020 [US3] Extend `orch-tests/main_ci.rs`: a newer run passes: one `main_ci_recovered`
+- [ ] T019 [US3] Extend `orch-tests/main_ci.rs`: a newer run passes: one `main_ci_recovered`
+- [ ] T020 [US3] Make T018 and T019 pass in `core/main_ci.rs`
 
 ## Phase 6: Documentation
 
