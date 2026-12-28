@@ -27,4 +27,4 @@ For a question with `go_ahead`: only `option`, exactly `Go on` or `Leave it`. An
 
 - Coordinator header: switch "Fix failed checks and conflicts automatically".
 - Board card of an unfinished task: "Fix automatically": "Default (on)" / "Default (off)", "On", "Off".
-- Blocked line: "Blocked: waits for your go-ahead"; after **Leave it**: "Blocked: waits for your go-ahead. You left it; set Fix automatically to On to let the worker fix it".
+- Blocked line: "Blocked: waits for your go-ahead"; after **Leave it**, with the name of who did: "Blocked: waits for your go-ahead. {name} left it; set Fix automatically to On to let the worker fix it".
