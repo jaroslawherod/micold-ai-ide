@@ -3,7 +3,7 @@
 // contract. The same against a real orchestrator and daemon is the last case (T073).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, signInToDesk } from "./helpers";
+import { BOARD_PROJECT, createCoordinator, dialRealOrchestrator, openSettings, provisionMock, pushChange, REAL, signInToDesk } from "./helpers";
 
 const RULES = ["color-contrast", "button-name", "label", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr", "aria-valid-attr-value"];
 const WIDE = { width: 1440, height: 900 };
@@ -221,23 +221,9 @@ test("an answer and a revert of another window, simulated by a change of the fee
 
 // T073: the same over the real protocol. `crates/micold-orchestrator/tests/orchestrator/worker_tuning_e2e.rs` plays
 // the installation, runs this with `playwright.real.config.ts` and then looks at the cluster and the store.
-const REAL = process.env.MICOLD_REAL_ORCHESTRATOR;
 test("against a real orchestrator and daemon: confirm, then revert", async ({ page }) => {
   test.skip(!REAL, "worker_tuning_e2e.rs runs this one");
-  // The harness has no sign-in page: the page's refresh gets the token that the harness takes.
-  await page.route("http://127.0.0.1:8730/auth/refresh", (route) =>
-    route.fulfill({ json: { access_token: process.env.MICOLD_REAL_TOKEN, expires_in: 3600 }, headers: { "access-control-allow-origin": "http://127.0.0.1:8731", "access-control-allow-credentials": "true" } }),
-  );
-  // The export dials the local stack's port: take the socket to the harness's, from the origin it allows.
-  await page.routeWebSocket("ws://127.0.0.1:8730/api/ws", (client) => {
-    const server = new WebSocket(`ws://${REAL}/api/ws`, { headers: { origin: "http://127.0.0.1:8731" } } as unknown as string[]);
-    const early: (string | Buffer)[] = [];
-    client.onMessage((m) => (server.readyState === WebSocket.OPEN ? server.send(m as string) : void early.push(m)));
-    server.onopen = () => early.splice(0).forEach((m) => server.send(m as string));
-    server.onmessage = (e) => client.send(e.data as string);
-    server.onclose = () => void client.close();
-    client.onClose(() => server.close());
-  });
+  await dialRealOrchestrator(page);
   await page.setViewportSize(WIDE);
   await page.goto("/");
   const shown = page.locator('[data-testid^="question-"][role="group"]');

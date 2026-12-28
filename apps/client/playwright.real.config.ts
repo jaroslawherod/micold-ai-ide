@@ -1,5 +1,6 @@
-// #2996 T073: the real web export in Chromium against a real orchestrator and daemon. Not run by itself: the Rust
-// test that plays the installation (`worker_tuning_e2e.rs`) starts it and says where the orchestrator is.
+// #2996 T073, #3060 T047: the real web export in Chromium against a real orchestrator and daemon. Not run by itself: a
+// Rust test that plays the installation (`worker_tuning_e2e.rs`, `flow_refusal_e2e.rs`) starts it with the name of its
+// spec and says where the orchestrator is.
 import { defineConfig, devices } from "@playwright/test";
 
 /** The one origin that the harness's listener allows (`ws_support.rs`, `ALLOWED`). */
@@ -8,7 +9,7 @@ const channel = process.env.PW_CHROMIUM_CHANNEL;
 
 export default defineConfig({
   testDir: "e2e",
-  testMatch: /worker-tuning\.spec\.ts/,
+  testMatch: /(worker-tuning|flow-refusal)\.spec\.ts/,
   grep: /real orchestrator/,
   reporter: "list",
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "off" },

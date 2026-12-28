@@ -37,7 +37,7 @@ buttons are compact (32 px).
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
-| `mise run client-e2e-real` | the real export, then one Playwright case in Chromium against a real orchestrator and daemon with a played cluster (#2996); on demand, not in CI |
+| `mise run client-e2e-real` | the real export, then two Playwright cases in Chromium against a real orchestrator and daemon with a played cluster (#2996, #3060); on demand, not in CI |
 | `mise run client-visual` | the mock export, then the Chromium pixel diff of the key screens against baselines you captured from the merge base ([UI design rules](ui-design-rules.md#guards-ci)) |
 
 `mise run client-e2e` installs the browsers without their system libraries. On a fresh Linux

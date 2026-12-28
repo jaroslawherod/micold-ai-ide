@@ -24,11 +24,6 @@
       "count": 1
     }
   },
-  "src/features/coordination/StartRefusal.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/features/coordination/WorkerPod.tsx": {
     "no-restricted-imports": {
       "count": 2

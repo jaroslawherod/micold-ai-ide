@@ -15,10 +15,11 @@ use super::worker_tuning_write::object;
 use super::*;
 use crate::board::{each, World};
 use crate::ws_default_models::starts::{Coordinator, Rig, PROJECT};
+use crate::ws_support::Ws;
 
-const FLOW: &str = ".micold/flow/flow.toml";
+pub(super) const FLOW: &str = ".micold/flow/flow.toml";
 const WORKER: &str = ".micold/prompts/worker.md";
-const LIGHT: &str = "framework = 1\npreset = \"light\"\n";
+pub(super) const LIGHT: &str = "framework = 1\npreset = \"light\"\n";
 /// A step of the project in place of the preset's review.
 const REVIEW: &str =
     "framework = 1\npreset = \"light\"\n[actions.review]\nreplace = { step = \"mine\" }\n";
@@ -91,7 +92,7 @@ fn steps(flow: &StoredFlow, action: &str) -> String {
 
 impl Stand {
     /// [`publish`] in the harness repository of project [`A`].
-    fn has_flow(&self, files: &[(&str, &str)]) -> String {
+    pub(super) fn has_flow(&self, files: &[(&str, &str)]) -> String {
         publish(self.listener.hub.path(), "acme/a", |root| {
             write(root, files)
         })
@@ -105,14 +106,22 @@ impl Stand {
         made["id"].as_str().unwrap().to_owned()
     }
 
-    async fn begins(&self, office: &Office, task: &str) -> Result<Value, CoordinatorCallError> {
+    pub(super) async fn begins(
+        &self,
+        office: &Office,
+        task: &str,
+    ) -> Result<Value, CoordinatorCallError> {
         self.call(office, "start_task", json!({ "task": task }))
             .await
     }
 
     /// The refusal of a start of `task`, which leaves the task in TODO without a flow, and the card
     /// with the reason.
-    async fn refused(&self, office: &Office, task: &str) -> (CoordinatorCallError, FlowRefusal) {
+    pub(super) async fn refused(
+        &self,
+        office: &Office,
+        task: &str,
+    ) -> (CoordinatorCallError, FlowRefusal) {
         let error = self.begins(office, task).await.unwrap_err();
         let of_task = stored(self.dir(), task).await;
         assert_eq!(of_task.phase_text(), "todo", "{error:?}");
@@ -318,6 +327,86 @@ async fn what_cannot_be_read_refuses_a_start_and_says_what() {
     assert!(stand.workers().await.is_empty());
     stand.begins(&office, &task).await.unwrap();
     assert_eq!(stored(stand.dir(), &task).await.flow_refusal, None);
+}
+
+/// The row of `task` that a subscribed client is sent next and that `is` so.
+async fn row_when(ws: &mut Ws, task: &str, is: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        for change in ws.changes().await {
+            let (kind, row) = (&change["entity"]["type"], &change["entity"]["value"]);
+            if kind == "task" && row["id"] == task && is(row) {
+                return row.clone();
+            }
+        }
+    }
+}
+
+/// US4.1, US4.3 to US4.5, FR-022: the client has the reason on the row of the task, every mistake with its
+/// file and line, or what could not be read; a client that comes later has it too, and it goes with the
+/// next start that succeeds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_has_the_reason_of_a_refused_start_until_one_succeeds() {
+    let (stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    let mut ws = stand.api.client().await;
+    let subscribe = json!({"id": 1, "type": "subscribe"});
+    let of_snapshot = |snapshot: Value| {
+        let rows = snapshot["snapshot"]["tasks"].as_array().unwrap().clone();
+        rows.into_iter().find(|row| row["id"] == *task).unwrap()
+    };
+    let before = of_snapshot(ws.ask(subscribe.clone()).await);
+    assert_eq!(before["flow_refusal"], Value::Null, "{before}");
+
+    let step = ".micold/flow/steps/mine/step.toml";
+    let commit = stand.has_flow(&[
+        (
+            FLOW,
+            "framework = 1\npreset = \"light\"\n[actions.chek]\nskip = \"no\"\n\
+             [actions.review]\nafter = [{ step = \"mine\" }]\n",
+        ),
+        (
+            step,
+            "kind = \"review\"\nrubric = \"r.md\"\n[harness]\nmcp = [\"tracker\"]\n",
+        ),
+        (".micold/flow/steps/mine/r.md", "Look.\n"),
+    ]);
+    let (error, _) = stand.refused(&office, &task).await;
+    let refused = |row: &Value| !row["flow_refusal"].is_null();
+    let row = row_when(&mut ws, &task, refused).await;
+    let why = &row["flow_refusal"];
+    assert_eq!(
+        (&row["phase"], &why["kind"], &why["commit"]),
+        (&json!("todo"), &json!("mistakes"), &json!(commit))
+    );
+    let mistakes = why["mistakes"].as_array().unwrap();
+    let at: Vec<_> = mistakes.iter().map(|m| (&m["file"], &m["line"])).collect();
+    assert_eq!(
+        at,
+        [(&json!(FLOW), &json!(3)), (&json!(step), &json!(4))],
+        "{why}"
+    );
+    for (mistake, says) in mistakes.iter().zip(["chek", "tracker"]) {
+        let reason = mistake["reason"].as_str().unwrap();
+        assert!(reason.contains(says), "{reason}");
+        assert!(error.message.contains(reason), "{error:?}");
+    }
+    let mut later = stand.api.client().await;
+    assert_eq!(of_snapshot(later.ask(subscribe).await), row);
+
+    let branch = "/repos/acme/a/git/ref/heads/main";
+    stand.listener.github.fail(branch, 401);
+    stand.refused(&office, &task).await;
+    let unreadable = |row: &Value| row["flow_refusal"]["kind"] == "unreadable";
+    let row = row_when(&mut ws, &task, unreadable).await;
+    let why = &row["flow_refusal"];
+    assert_eq!(why["reason"], "refused", "{why}");
+    assert!(why["detail"].as_str().unwrap().contains("401"), "{why}");
+
+    stand.listener.github.fail(branch, 200);
+    stand.has_flow(&[(FLOW, LIGHT)]);
+    stand.begins(&office, &task).await.unwrap();
+    let row = row_when(&mut ws, &task, |row| row["phase"] != "todo").await;
+    assert_eq!(row["flow_refusal"], Value::Null, "{row}");
 }
 
 /// A repository that was renamed or transferred is read where GitHub says it is now.

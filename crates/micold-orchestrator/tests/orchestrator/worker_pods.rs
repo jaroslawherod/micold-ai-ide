@@ -60,6 +60,8 @@ use crate::ws_support::{fast, Api};
 
 mod away;
 mod done;
+#[path = "flow_refusal_e2e.rs"]
+mod flow_refusal_e2e;
 #[path = "flow_start.rs"]
 mod flow_start;
 mod hold;
@@ -678,6 +680,27 @@ impl Stand {
     }
 
     /// A task of the coordinator's queue on project [`A`].
+    /// Playwright on the case of `spec` for a real orchestrator, which is this one. Needs Node, Chromium and
+    /// the export `apps/client/dist-e2e`.
+    fn browser(&self, spec: &str) -> tokio::process::Command {
+        let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
+        let token = micold_orchestrator::access::authn::STATIC_TOKEN;
+        let mut browser = tokio::process::Command::new("npx");
+        browser
+            .args([
+                "playwright",
+                "test",
+                "-c",
+                "playwright.real.config.ts",
+                spec,
+            ])
+            .current_dir(client)
+            .env("MICOLD_REAL_ORCHESTRATOR", self.api.addr.to_string())
+            .env("MICOLD_REAL_TOKEN", token)
+            .kill_on_drop(true);
+        browser
+    }
+
     async fn enqueue(&self, office: &Office, title: &str) -> String {
         let args = json!({"project": A, "title": title, "brief": format!("do {title}")});
         let made = self.call(office, "enqueue_task", args).await.unwrap();
