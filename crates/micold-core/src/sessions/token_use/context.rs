@@ -62,6 +62,13 @@ pub struct Fitted {
     pub step: Step,
 }
 
+impl Fitted {
+    /// The reported growth.
+    pub fn room(&self) -> i64 {
+        self.step.room
+    }
+}
+
 /// The order in which a request after a boundary sends its blocks.
 const TOOLS: u8 = 0;
 const SYSTEM: u8 = 1;
@@ -1070,5 +1077,246 @@ mod tests {
         c.begin();
         attach(&mut c, snapshot(&["Bash", "Late"]));
         assert!(c.pending().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+    use crate::sessions::token_use::estimate::median_difference;
+    use crate::sessions::token_use::transcript::Call;
+    use crate::sessions::token_use::Piece;
+    use serde_json::json;
+
+    fn request(id: &str, read: u64, write_1h: u64, output: u64) -> Request {
+        Request {
+            id: id.into(),
+            at: 0,
+            last_at: 0,
+            model: "m".into(),
+            effort: None,
+            usage: Kinds {
+                read,
+                write_1h,
+                output,
+                ..Kinds::default()
+            },
+            uuids: vec![format!("u-{id}")],
+            calls: Vec::new(),
+            copied: false,
+            complete: true,
+        }
+    }
+
+    /// Fits and asserts the invariant: the blocks' sizes sum to `T(i)`.
+    fn fit(c: &mut Context, request: &Request) -> Fitted {
+        let estimates: Vec<u64> = c.open.as_ref().unwrap().iter().map(|b| b.tokens).collect();
+        let fitted = c.fit(request).unwrap();
+        let sum: u64 = c.blocks().iter().map(|b| b.tokens).sum();
+        assert_eq!(sum, fitted.context);
+        // The step's estimates are those that were fitted.
+        let mut step: Vec<u64> = fitted.step.blocks.iter().map(estimate).collect();
+        let mut estimates = estimates;
+        step.sort_unstable();
+        estimates.sort_unstable();
+        assert_eq!(step, estimates);
+        fitted
+    }
+
+    fn attach(c: &mut Context, attachment: Value) {
+        c.record(&json!({"type": "attachment", "cwd": "/repo", "attachment": attachment}));
+    }
+
+    fn user(c: &mut Context, uuid: &str, bytes: usize) {
+        c.record(&json!({"type": "user", "uuid": uuid, "message": {"content": "p".repeat(bytes)}}));
+    }
+
+    fn kinds_of<'a>(fitted: &'a Fitted, part: PartKind) -> Kinds {
+        let found = fitted.sources.iter().filter(|(o, _)| o.part == part);
+        let mut sum = Kinds::default();
+        for (_, k) in found {
+            sum.input += k.input;
+            sum.write_5m += k.write_5m;
+            sum.write_1h += k.write_1h;
+            sum.read += k.read;
+            sum.output += k.output;
+        }
+        sum
+    }
+
+    fn written(tokens: u64) -> Kinds {
+        Kinds {
+            write_1h: tokens,
+            ..Kinds::default()
+        }
+    }
+
+    fn size_of(c: &Context, part: PartKind) -> u64 {
+        let found = c.blocks().iter().filter(|b| b.owner.part == part);
+        found.map(|b| b.tokens).sum()
+    }
+
+    #[test]
+    fn the_worked_example() {
+        let piece = Piece {
+            owner: Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
+            bytes: 4520,
+            code: false,
+        };
+        let note = LaunchNote {
+            pieces: vec![piece],
+            ..LaunchNote::default()
+        };
+        let system = json!({"type": "prompt_snapshot", "systemPrompt": ["x".repeat(4520 + 20340)]});
+        let claude = json!({"type": "instructions", "files": [
+            {"path": "/repo/CLAUDE.md", "type": "Project", "content": "c".repeat(3390)}]});
+        let tool = |pad: usize| json!({"name": "Bash", "description": "d".repeat(pad)});
+        let pad = 12_720 - tool(0).to_string().len();
+        let mut tools = system.clone();
+        tools["tools"] = json!([tool(pad)]);
+
+        let mut c = Context::new(0, None, Setup::default());
+        c.launch(&note);
+        user(&mut c, "p1", 1062);
+        attach(&mut c, claude.clone());
+        attach(&mut c, system.clone());
+        c.begin();
+        let call = Call {
+            id: "t1".into(),
+            name: "Bash".into(),
+            input: json!({}),
+        };
+        c.calls(std::slice::from_ref(&call));
+        attach(&mut c, tools.clone());
+        c.record(&json!({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "r".repeat(5356)}]}}));
+
+        let first = fit(&mut c, &request("m1", 0, 20_000, 300));
+        c.begin();
+        assert!(first.step.boundary);
+        for (part, tokens) in [
+            (PartKind::RolePrompt, 2_000),
+            (PartKind::OwnInstructions, 9_000),
+            (PartKind::Tool, 6_000),
+            (PartKind::Instructions, 1_500),
+            (PartKind::Messages, 500),
+            (PartKind::NotExplained, 1_000),
+        ] {
+            assert_eq!(kinds_of(&first, part), written(tokens), "{part:?}");
+        }
+        assert_eq!(kinds_of(&first, PartKind::Answers).output, 300);
+        assert!(first.startup.iter().all(|(o, _)| o.part != PartKind::Messages));
+        assert_eq!(first.startup.iter().map(|(_, n)| n).sum::<u64>(), 19_500);
+
+        let second = fit(&mut c, &request("m2", 20_000, 3_000, 0));
+        assert_eq!((second.room(), second.step.boundary), (3_000, false));
+        assert_eq!(kinds_of(&second, PartKind::Answers), written(333));
+        assert_eq!(kinds_of(&second, PartKind::ToolOutputs), written(2_667));
+        let role = kinds_of(&second, PartKind::RolePrompt);
+        assert_eq!(role, Kinds { read: 2_000, ..Kinds::default() });
+        assert_eq!(kinds_of(&first, PartKind::RolePrompt).weighted() + role.weighted(), 4_200_000);
+        assert!(second.startup.is_empty());
+
+        // A compaction that keeps no message; the startup texts are written again, unchanged.
+        c.compact(&[]);
+        c.record(&json!({"type": "user", "isCompactSummary": true,
+            "message": {"content": "s".repeat(5130)}}));
+        attach(&mut c, claude);
+        attach(&mut c, tools);
+        user(&mut c, "p2", 158);
+        c.begin();
+        let third = fit(&mut c, &request("m3", 0, 22_000, 0));
+        assert!(third.step.boundary);
+        assert_eq!(third.room(), 2_500);
+        assert_eq!(size_of(&c, PartKind::Messages), 2_400);
+        assert_eq!(size_of(&c, PartKind::NotExplained), 1_100);
+        assert_eq!(size_of(&c, PartKind::ToolOutputs), 0);
+        let steps = [first.step, second.step, third.step];
+        assert_eq!(median_difference(&steps), Some(100));
+    }
+
+    /// A context whose first request has a date (100 tokens) and a message of 1,030.
+    fn begun(total: u64) -> Context {
+        let mut c = Context::new(0, None, Setup::default());
+        attach(&mut c, json!({"type": "date", "date": "d".repeat(226 - 24)}));
+        user(&mut c, "a", 2260);
+        c.begin();
+        fit(&mut c, &request("m1", 0, total, 0));
+        c
+    }
+
+    fn next(c: &mut Context, uuid: &str, total: u64) -> Fitted {
+        c.begin();
+        fit(c, &request(uuid, 0, total, 0))
+    }
+
+    #[test]
+    fn estimates_above_the_room_are_scaled_to_it() {
+        let mut c = Context::new(0, None, Setup::default());
+        user(&mut c, "a", 2260);
+        next(&mut c, "m1", 515);
+        assert_eq!(size_of(&c, PartKind::Messages), 515);
+    }
+
+    #[test]
+    fn growth_far_above_the_estimates_is_not_explained() {
+        let mut c = begun(1_130);
+        user(&mut c, "b", 226);
+        let second = next(&mut c, "m2", 2_130);
+        assert_eq!(second.room(), 1_000);
+        assert_eq!(size_of(&c, PartKind::NotExplained), 870);
+        assert!(!c.blocks().last().unwrap().startup);
+    }
+
+    #[test]
+    fn a_surplus_is_taken_from_what_is_not_explained_then_from_messages_then_from_startup() {
+        let mut c = begun(1_500);
+        assert_eq!(size_of(&c, PartKind::NotExplained), 370);
+        user(&mut c, "b", 226);
+        next(&mut c, "m2", 1_200);
+        assert_eq!(size_of(&c, PartKind::NotExplained), 0);
+        assert_eq!(size_of(&c, PartKind::Messages), 977 + 123);
+        assert_eq!(size_of(&c, PartKind::OwnInstructions), 100);
+        next(&mut c, "m3", 50);
+        assert_eq!(size_of(&c, PartKind::Messages), 0);
+        assert_eq!(size_of(&c, PartKind::OwnInstructions), 50);
+    }
+
+    #[test]
+    fn a_compaction_keeps_startup_and_preserved_messages_only() {
+        let mut c = begun(1_130);
+        user(&mut c, "b", 226);
+        next(&mut c, "m2", 1_260);
+        user(&mut c, "c", 226);
+        c.compact(&["b".to_owned()]);
+        assert!(c.pending().is_empty(), "what was new before the boundary is gone too");
+        let uuids: Vec<&String> = c.blocks().iter().flat_map(|b| &b.uuids).collect();
+        assert!(uuids.contains(&&"b".to_owned()));
+        assert!(!uuids.contains(&&"a".to_owned()));
+    }
+
+    #[test]
+    fn a_block_on_a_border_has_two_kinds() {
+        let mut c = Context::new(0, None, Setup::default());
+        attach(&mut c, json!({"type": "date", "date": "d".repeat(226 - 24)}));
+        user(&mut c, "a", 226);
+        c.begin();
+        let mut r = request("m1", 30, 50, 0);
+        r.usage.write_5m = 40;
+        r.usage.input = 110;
+        let fitted = fit(&mut c, &r);
+        let startup = Kinds {
+            read: 30,
+            write_1h: 50,
+            write_5m: 20,
+            ..Kinds::default()
+        };
+        let message = Kinds {
+            write_5m: 20,
+            input: 110,
+            ..Kinds::default()
+        };
+        assert_eq!(kinds_of(&fitted, PartKind::OwnInstructions), startup);
+        assert_eq!(kinds_of(&fitted, PartKind::Messages), message);
     }
 }
