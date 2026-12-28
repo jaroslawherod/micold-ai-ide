@@ -7,6 +7,7 @@ pub mod labels;
 pub mod owner;
 pub mod record;
 pub mod split;
+pub mod transcript;
 
 pub use kinds::Kinds;
 pub use owner::{Opener, Owner, Part, PartKind, Rule, Source, Thing};
