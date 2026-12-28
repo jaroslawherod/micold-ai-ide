@@ -84,7 +84,7 @@ repository that its project's token may not read. The event names the first such
 ### One cycle (FR-002 to FR-009)
 
 Every 40 seconds (`MICOLD_PR_POLL_SECS`, the variable of the PR poller, shortens it in tests), one
-scoped thread for each repository, so a slow one delays no other:
+blocking task for each repository, never two at once, so a slow one delays no other:
 
 1. Load the state. If there is none, or the default branch is another one than the state's, begin anew.
    The default branch is read every 5 minutes and before the first list.

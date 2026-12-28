@@ -22,6 +22,8 @@ pub mod default_models_store;
 mod go_ahead_store;
 pub mod holds;
 pub mod host_room;
+pub mod main_ci_store;
+pub mod main_ci_watch;
 pub mod merge_gate;
 pub mod messages;
 pub mod messages_store;

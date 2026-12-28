@@ -6,7 +6,7 @@
 |---|---|---|
 | `tenant_id` | TEXT NOT NULL | |
 | `repository` | TEXT NOT NULL | `owner/name` on GitHub, lower case |
-| `state` | TEXT | `RepoState` as JSON; none before the first list |
+| `state` | TEXT | `RepoState` as JSON; none before the default branch was read |
 | `requests` | TEXT NOT NULL | `Budget` as JSON |
 
 Primary key (`tenant_id`, `repository`). One writer, the watcher. A state that cannot be read is logged
@@ -21,8 +21,8 @@ and stops the watching of that repository; it is not replaced, as that would tel
 | `read_to` | creation time of the newest run at the last complete list; none before the first |
 | `listed_at` | when the last complete list began, by our clock; set only when a list was read to its end, so an outage shows as a gap (R2) |
 | `ci` | workflow id to whether it runs on pushes |
-| `live` | id of each counting run last seen unfinished, and whether it was running or waiting |
-| `seen` | run id to the attempt whose result was taken; kept for runs of the last 24 hours, on the last list, in `unread` or holding a broken job |
+| `live` | id of each counting run last seen unfinished, its workflow, and whether it was running or waiting |
+| `seen` | run id to the attempt whose result was taken and the creation time; kept for runs of the last 24 hours, on the last list, in `unread` or holding a broken job |
 | `unread` | runs with a result whose jobs are not read yet: `Run` and whether it failed |
 | `workflows` | workflow id to its name and, for each job name, `JobResult { run: Run, failed: bool }` |
 | `told` | coordinator id to workflow id to the set of told jobs; no entry: not told as failing |

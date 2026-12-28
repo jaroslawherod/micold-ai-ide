@@ -12,7 +12,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 
 ## Phase 1: Setup
 
-- [ ] T001 Add the empty modules `main_ci` to `core/mod.rs`, and `main_ci_store` and `main_ci_watch` to
+- [X] T001 Add the empty modules `main_ci` to `core/mod.rs`, and `main_ci_store` and `main_ci_watch` to
   `orch/mod.rs`, with the files `core/main_ci.rs`, `orch/main_ci_store.rs` and `orch/main_ci_watch.rs`, and the
   serialisable types of `data-model.md` without behaviour: `RepoState`, `Run`, `JobResult` in `core/main_ci.rs`,
   `Budget`'s fields in `orch/main_ci_watch.rs`
@@ -33,7 +33,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 - [ ] T004 `SqlMainCiStore` in `orch/main_ci_store.rs` (`load`, `save_requests` before a request is sent,
   `save` with `messages_store::insert_in`, rolled back whole when it answers `None`), a field of
   `CoordinationService` in `orch/service.rs`
-- [ ] T005 [P] Move the reason of a failed answer out of `read_batch` into `reason_of` in `orch/pr_watch.rs`;
+- [X] T005 [P] Move the reason of a failed answer out of `read_batch` into `reason_of` in `orch/pr_watch.rs`;
   behaviour unchanged, `orch-tests/orchestrator/pr_monitors.rs` and `merge_gate.rs` pass as they are (FR-014)
 - [ ] T006 [P] Scripted runs in `crates/micold-e2e/src/trackers/fake_github.rs`, with its own tests there:
   `POST /__main_ci` as `contracts/events.md` gives it (a run with a higher attempt keeps the jobs of its
@@ -70,7 +70,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   other requests are used; the distances hold over a restart; a time is saved before its request is sent; passed-run jobs that are not urgent
   stop at 35 of the 55 requests, urgent ones go on
 - [ ] T011 [US1] `Budget` (`cycle` 40 s, `branch` 5 min, `look` every second cycle, `other` at most 55 in 60
-  minutes, passed-run jobs only under 35), `watched`, `cycle_once` and `watch` (one scoped thread for each
+  minutes, passed-run jobs only under 35), `watched`, `cycle_once` and `watch` (one blocking task for each
   repository; `MICOLD_PR_POLL_SECS` shortens the cycle) in `orch/main_ci_watch.rs`; events through
   `messages::pointers_of` and `coordinator_calls::deliver_or_park`
 - [ ] T012 [US1] End-to-end test in `orch-tests/main_ci.rs` (new `[[test]] main_ci` in

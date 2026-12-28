@@ -7,6 +7,7 @@ pub mod coordinator;
 pub mod coordinator_permissions;
 pub mod coordinator_pod;
 pub mod kanban;
+pub mod main_ci;
 pub mod message;
 pub mod placement;
 pub mod places;

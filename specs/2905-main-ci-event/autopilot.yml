@@ -11,15 +11,15 @@ model: opus
 supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
-phase: milestone
-next_step: "milestone unit M1. ONE pull request for spec and code together; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
+phase: milestones
+next_step: "milestone unit M1 again, from handover: T002 is next. ONE pull request for spec and code together; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T022
     tier: full
     deliverable: main_ci_failed and main_ci_recovered reach the coordinator's inbox
-    state: queued
+    state: handover
 tasks:
   - id: SPEC
     unit: Spec 2905
@@ -61,6 +61,22 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: M1
+    unit: Milestone M1 2905
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: not run yet; T005: pr_monitors and merge_gate 59 passed, unchanged
+      - gate: visual
+        status: excluded
+        reason: no client change
+      - gate: e2e-kind
+        status: excluded
+        reason: on demand only
 decisions:
   - id: D1
     phase: spec
@@ -142,7 +158,21 @@ reviews:
     head: 85800f4b5d043e3e701565685cb2537aa513ccd2
     verdict: CLEAN
 declined: []
-handover: None.
+handover: |
+  Done: branch-start (merge of origin/main 3607b6a2c). T001: the types of data-model.md in core/main_ci.rs, Budget's fields in orch/main_ci_watch.rs, an empty main_ci_store.rs. T005: reason_of(&RunOutcome) in pr_watch.rs. Nothing else is written; no test of this feature exists yet.
+  Next: T002, T006, then T003, T004, T007 and on, in the order of tasks.md. T003: the next free number is 0047; the newest is 0046_worker_places.
+  Tools: cargo runs as `mise exec -- cargo ...` (mise installed the pinned toolchain in this pod during this unit; a new pod does it again). There is no LSP tool in this session. Foreground Bash at most 250 s: detach and hold.sh.
+  speckit-implement's mandatory hook speckit-tdd-run wants tdd/test-list.md, which this feature has not: write short tdd/test-list.md and tdd/cycle-log.md as in specs/2901-worker-question-event/tdd, and record the real red of each batch (rubrics/conformance.md asks for it). Milestone gate list: scoped-gate; excluded: visual (no client change), mutants and e2e-kind (on demand).
+
+  Design worked out for the code (keeps to research.md and data-model.md):
+  CORE. enum Request { Runs{page,per_page}, Running{page}, Run{id}, Look{id}, Workflow{id}, Newest{event}, Jobs{run,attempt,page,urgent} } with path(repo, branch) and a budget class: Cycle (page 1 of Runs and of Running), Look, Other (urgent, limit 55), Spare (jobs of a passed run that is not urgent, limit 35). Answer = Found(Value) or Missing (404 of Run, Look, Workflow, Jobs only). A transient Cycle { now, day_ago, gap, look_due, next page of each list, ids listed, ids found, ids read, job pages gathered so far, newest candidates } from begin(now, every, look_due, looked). next(&cycle) gives the request, take(&mut cycle, request, answer) learns or says unreadable, tell(&cycle, reader) gives events, prune(&cycle, coordinators).
+  Stages of next: Runs pages, Running pages, vanished (live and running, not found in this cycle), all old runs after a gap, unknown workflows, the first read's Newest x3; the cycle is complete when none of these is left, and only then are read_to and listed_at set and may tell speak. Then one look when due, then jobs: failed runs, urgent passed, spare, each newest first.
+  Traps: (1) an empty list must still set read_to (to since), else every cycle is a first read and burns 3 requests. (2) after a gap a 100-run page reaches behind the bound min(read_to, day_ago): an unknown ended run created before it was taken before and is skipped; an unfinished one is not. (3) a gap's looks skip runs looked at since listed_at, so an exhausted budget does not start over. (4) ci = true from any push run on the branch; a run of an unknown workflow waits in unread and live until Workflow{id} answers, and is dropped with its seen when false; a 404 there is false. (5) the first read wants the newest result only if seen is empty after the workflow checks. (6) a page is the last when it is short or its oldest run is older than the bound. (7) take a workflow's name from the lists, newest first, not from the look at an old run. (8) a duplicate job name in a run: failed wins. (9) a deleted run (404) leaves live, seen and unread, but its broken jobs stay (FR-008). (10) replace control characters in names by spaces before clipping to 200 bytes: JSON escapes them sixfold and 20 names would pass 16 KiB; clip the workflow to 100 bytes in the subject so that the run number stays. (11) prune drops unread spare runs older than 30 days too. (12) settled(w) = complete and no urgent unread run of w.
+  clipped moves to core coordination/message.rs beside MAX_BODY_BYTES; users: messages.rs, board.rs, go_ahead_store.rs, auto_fix.rs, operations/record_parent_input.rs. No percent-encoder exists in the workspace: write a small one.
+  ORCHESTRATOR. Fields of CoordinationService are pub(crate), so the tests in tests/orchestrator drive pub functions over stores, as pr_monitors.rs does: cycle_once(env, &Watched, memory, runner_of) for one repository gives the pointers. env has a clock closure, as other counts real times. watched(running coordinators, records, rows, source_of) is pure. Token groups by value; the first that lists the runs serves the cycle; a token that fails at the branch or the first list gives way to the next. Memory of the process: last look by run, last reason by repository and project, whether to run pointer_again (at the first round, and again after pointers_of failed). NewMessage from messages::event with a UUID; insert_in; None rolls back.
+  watch: a tick each second against coordination.now() (tests move that clock); a round when now >= next; each due repository in its own spawn_blocking, never two at once (tasks.md and plan.md now say so); stamp Budget.cycle with the round's own now, else a second's jitter skips a cycle; next = the earliest budget.cycle + every. every = pr_watch::poll_interval() when POLL_ENV is set, else 40.
+  T006: put the runs into a new file crates/micold-e2e/src/trackers/fake_github_runs.rs (fake_github.rs has 1653 lines; the name keeps quickstart's filter), with a pub answer over a value, so that the scripted GhRunner of tests/orchestrator/main_ci.rs reuses it (micold-e2e is a dev-dependency there).
+  T009: captured log as in tests/orchestrator/ws_settings.rs:611. T012: the rig of unreported_pr.rs without the worker; its spawned clock is needed.
 escalation: None.
 followups: []
 phase_times:
@@ -166,6 +196,11 @@ phase_times:
     started_at: "2026-12-28T22:12:20Z"
     ended_at: "2026-12-28T22:18:06Z"
     wall_seconds: 346
+  - phase: milestone
+    kind: work
+    started_at: "2026-12-28T22:18:06Z"
+    ended_at: "2026-12-28T22:33:25Z"
+    wall_seconds: 919
 tokens:
   - phase: spec
     kind: unit
@@ -690,5 +725,95 @@ tokens:
     cost_eq: 1381203
     wall_s: 13016
     tool_calls: 115
+    rebuilds: 3
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 4
+    cache_read: 97911
+    cache_write: 1839
+    output: 919
+    cost_eq: 18068
+    wall_s: 199
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Tasks 2905 part 2 [a10ebb]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 2
+    cache_read: 60057
+    cache_write: 1444
+    output: 320
+    cost_eq: 9413
+    wall_s: 5
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Milestone M1 2905 [a12e40]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 30
+    cache_read: 1766048
+    cache_write: 216491
+    output: 42534
+    cost_eq: 659919
+    wall_s: 3149
+    tool_calls: 44
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 346
+    cache_read: 9854631
+    cache_write: 1387641
+    output: 282977
+    cost_eq: 4199964
+    wall_s: 23916
+    tool_calls: 308
+    rebuilds: 5
+    review_rounds: "8"
+  - phase: milestone
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 180
+    cache_read: 6575917
+    cache_write: 901955
+    output: 201213
+    cost_eq: 2791280
+    wall_s: 10696
+    tool_calls: 191
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestone
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 166
+    cache_read: 3278714
+    cache_write: 485686
+    output: 81764
+    cost_eq: 1408684
+    wall_s: 13220
+    tool_calls: 117
     rebuilds: 3
     review_rounds: -
