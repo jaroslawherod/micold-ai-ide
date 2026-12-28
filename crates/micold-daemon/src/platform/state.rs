@@ -5593,8 +5593,12 @@ impl DaemonState {
         let workspace = inner.catalog.workspace();
         let (mut workers, mut coordinators) = (0, 0);
         // A session still starting counts too, even before it has an entry in `sessions`.
-        let starting = inner.queues.lock().starting_or_waiting();
-        let mut ids: std::collections::BTreeSet<SessionId> = starting.iter().copied().collect();
+        let (starting, starting_or_waiting) = {
+            let queues = inner.queues.lock();
+            (queues.starting_sessions(), queues.starting_or_waiting())
+        };
+        let mut ids: std::collections::BTreeSet<SessionId> =
+            starting_or_waiting.into_iter().collect();
         ids.extend(inner.live.lock().iter().filter_map(|(id, live)| {
             live.procs
                 .get(&SessionProcess::Primary)
@@ -5609,7 +5613,8 @@ impl DaemonState {
             if session.mode != TerminalMode::AiCli || session.archived {
                 continue;
             }
-            // A start in flight counts whatever the disk says: it is refused on its own.
+            // A start in flight counts whatever the disk says: it is refused on its own. One that only
+            // waits for the start-up script is none yet.
             let worktree = (matches!(session.location, SessionLocation::Worktree(_))
                 && !starting.contains(id))
             .then(|| session.location.cwd(project));
@@ -11784,26 +11789,28 @@ mod live_session_counts_tests {
     /// A daemon storing the sessions 1 (a worker, no stored role), 2 (stored as a coordinator),
     /// 3 (archived), 4 (a shell, not an AI CLI) and 5 (a worker); none of them runs a process.
     fn daemon() -> (DaemonState, tempfile::TempDir) {
-        let store = tempfile::tempdir().unwrap();
         let project = PathBuf::from("/tmp/live-counts-project");
         let mut coordinator = record(2, TerminalMode::AiCli);
         coordinator.standing = Some(Standing::coordinator_area());
         let mut archived = record(3, TerminalMode::AiCli);
         archived.archive();
+        let sessions = vec![
+            record(1, TerminalMode::AiCli),
+            coordinator,
+            archived,
+            record(4, TerminalMode::Regular),
+            record(5, TerminalMode::AiCli),
+        ];
+        loaded(project, sessions)
+    }
+
+    /// A daemon that stores `sessions` of `project`.
+    fn loaded(project: PathBuf, sessions: Vec<Session>) -> (DaemonState, tempfile::TempDir) {
+        let store = tempfile::tempdir().unwrap();
         let workspace = Workspace {
             projects: vec![Project::new(project.clone(), true, Availability::Available)],
             active: Some(project.clone()),
-            sessions: [(
-                project,
-                vec![
-                    record(1, TerminalMode::AiCli),
-                    coordinator,
-                    archived,
-                    record(4, TerminalMode::Regular),
-                    record(5, TerminalMode::AiCli),
-                ],
-            )]
-            .into(),
+            sessions: [(project, sessions)].into(),
             ..Default::default()
         };
         JsonFileStore::at(store.path().join("projects.json"))
@@ -11853,6 +11860,26 @@ mod live_session_counts_tests {
             (1, 1),
             "a finished start is not live"
         );
+    }
+
+    /// #2763 and #2996: a session that only waits for the start-up script counts, unless its worktree is
+    /// gone; a start in flight counts whatever the disk says.
+    #[test]
+    fn a_session_that_waits_for_the_script_in_a_removed_worktree_counts_for_nothing() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".claude/worktrees/there")).unwrap();
+        let in_worktree = |(n, dir): (u128, &str)| {
+            let mut session = record(n, TerminalMode::AiCli);
+            session.location = SessionLocation::Worktree(dir.into());
+            session
+        };
+        let sessions = [(6, "there"), (7, "gone")].map(in_worktree).to_vec();
+        let (state, _store) = loaded(project.path().to_path_buf(), sessions);
+        state.script_begins();
+        state.resume_after_script(&[id(6), id(7)]);
+        assert_eq!(state.live_session_counts(), (1, 0), "only the one there");
+        state.begin_start(id(7));
+        assert_eq!(state.live_session_counts(), (2, 0), "its start is refused");
     }
 }
 
