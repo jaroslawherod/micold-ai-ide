@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: milestones
-next_step: "Review A of M1, round 2 (prompt /tmp/scratch-daemons/review-A-M1-r2.md, sonnet, on the fix diff), then its verdict; after that M2 on this branch into PR #3085"
+next_step: "Review A of M1, round 3, the last counted one (prompt /tmp/scratch-daemons/review-A-M1-r3.md, sonnet, on the fix diff), then its verdict; after that M2 on this branch into PR #3085"
 prs:
   - pr: 3085
     purpose: "Design, M1, M2 and close, one PR (D23)"
@@ -309,10 +309,16 @@ reviews:
     snapshot: "70ce908babbdf67d34cbf32d4a037931fada7121:f89ee1aef44e5735de0cf2045dded2c3896e7531"
     head: c2c2c9fa2d2106405a64b7089b7dff773a8df075
     verdict: "MINOR-ONLY: 2 MINOR (B1, B2); both fixed in this head, wording only"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "a92de3b1c4a4704b93ff180ab8a07e640671aa9f:d633ea6c2433d03b8b3e4890bfddb5730e4a0a60"
+    head: 57b79e251467337d856763039d00a03f40164817
+    verdict: "CHANGES: 1 MAJOR (F1), 2 MINOR (F2, F3); all fixed in this head, round 3 due"
 declined: []
 handover: |
-  M1 is done and pushed; review A round 1 (CHANGES, 6 findings) and review B round 1 (MINOR-ONLY, 2) are fixed and recorded. Next:
-  review A round 2 on the fix diff, prompt /tmp/scratch-daemons/review-A-M1-r2.md. CI was green on f89ee1aef; look at it for this head.
+  M1 is done and pushed; review A rounds 1 and 2 (CHANGES, 6 and 3 findings) and review B round 1 (MINOR-ONLY, 2) are fixed and recorded. Next:
+  review A round 3 on the fix diff, prompt /tmp/scratch-daemons/review-A-M1-r3.md. CI was green on f89ee1aef; look at it for this head.
   For the owner to weigh: the daemon made by itself takes the template's coordinator entry, 8Gi on the local stack, so a machine with
   room for one coordinator there runs it only when that daemon is stopped (docs/user-guide/web-client.md says so).
 escalation: None.
