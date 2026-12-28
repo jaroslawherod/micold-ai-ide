@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
-phase: clarify
-next_step: "clarify unit: resolve the two open markers, FR-008 and FR-012. Delivery is one PR for design and code; no merge without the user's explicit approval"
+phase: plan
+next_step: "plan unit. Delivery is one PR for design and code; no merge without the user's explicit approval"
 prs: []
 milestones: []
 tasks:
@@ -20,6 +20,16 @@ tasks:
     unit: Spec unit
     model: opus
     effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec only, no code changed"
+  - id: C
+    unit: Clarify unit
+    model: opus
+    effort: medium
     executes: unit
     state: done
     gates:
@@ -45,6 +55,24 @@ decisions:
     answer: "No, only for a stopped or failed worker: a request to a machine that does not answer cannot succeed"
     by: agent-resolved
     evidence: "issue #2904, plan comment, section Design 3; spec.md FR-013"
+  - id: D4
+    phase: clarify
+    question: "Does an item on an offline shared daemon give its slot up?"
+    answer: "Yes, 15 minutes after the mark unreachable, which is set once the daemon is offline for longer than 180 seconds (FR-018)"
+    by: agent-resolved
+    evidence: "issue #2904, Goal; orchestrator answer; 2814 FR-038; coordination/messages.rs UNREACHABLE_SECS and LostWatch"
+  - id: D5
+    phase: clarify
+    question: "Does an item whose workspace is gone give its slot up (FR-008)?"
+    answer: "Yes, after the same 15 minutes"
+    by: agent-resolved
+    evidence: "orchestrator answer; issue #2904, Goal"
+  - id: D6
+    phase: clarify
+    question: "What does a restarted worker do while its phase is full (FR-012)?"
+    answer: "It is parked once its turn ends, until a slot frees"
+    by: agent-resolved
+    evidence: "orchestrator answer; 2956 FR-011 and FR-035; 2814 FR-030"
 reviews:
   - review: Spec review
     round: 1
@@ -68,3 +96,145 @@ declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T19:46:38Z"
+    ended_at: "2026-12-28T19:56:29Z"
+    wall_seconds: 591
+tokens:
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 42
+    cache_read: 1375344
+    cache_write: 100393
+    output: 13032
+    cost_eq: 403522
+    wall_s: 468
+    tool_calls: 35
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 2904 [a7cd09]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 297346
+    cache_write: 100733
+    output: 13636
+    cost_eq: 223847
+    wall_s: 561
+    tool_calls: 13
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review spec 2904 round 3 [a8fe99]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 47613
+    cache_write: 22117
+    output: 1598
+    cost_eq: 40404
+    wall_s: 412
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review spec 2904 [a95459]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 183058
+    cache_write: 64964
+    output: 7132
+    cost_eq: 135181
+    wall_s: 283
+    tool_calls: 9
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review spec 2904 round 2 [adc645]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 129246
+    cache_write: 41875
+    output: 6446
+    cost_eq: 97508
+    wall_s: 383
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 2904 [afa8d8]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 34
+    cache_read: 1005088
+    cache_write: 128169
+    output: 26212
+    cost_eq: 391814
+    wall_s: 433
+    tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 118
+    cache_read: 3037695
+    cache_write: 458251
+    output: 68056
+    cost_eq: 1292276
+    wall_s: 2540
+    tool_calls: 90
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 60
+    cache_read: 1485492
+    cache_write: 293866
+    output: 46980
+    cost_eq: 750842
+    wall_s: 1277
+    tool_calls: 45
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 58
+    cache_read: 1552203
+    cache_write: 164385
+    output: 21076
+    cost_eq: 541434
+    wall_s: 1263
+    tool_calls: 45
+    rebuilds: 0
+    review_rounds: -

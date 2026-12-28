@@ -13,16 +13,38 @@ restart, clearing stale blocks when the session runs again."
 ## Terms
 
 - **Item**, **slot**, **phase**, **BLOCKED**, **on hold**: as in spec 2814 and spec 2956.
-- **Dead worker**: the worker of an open item past TODO that failed, was stopped other than by the board itself, or whose
-  machine does not answer. The board marks its item BLOCKED with *its worker failed*, *its worker stopped* or *its worker
-  cannot be reached*. A worker that the board parked, one that is on hold, one that waits for an answer and one whose next
-  machine waits for room are not dead.
-- **Dead since**: the moment at which the first of these three marks was set since the worker last ran. A change from one of
-  the three causes to another, or a moment without a mark in which the worker does not *run again*, does not move it.
+- **Dead worker**: the worker of an open item past TODO that failed, was stopped other than by the board itself, whose machine
+  does not answer, or whose workspace is gone. The board marks its item BLOCKED with *its worker failed*, *its worker stopped*,
+  *its worker cannot be reached* or *its workspace is gone*. A worker without one of these marks is not dead, whether it is
+  parked, on hold, waits for an answer or waits for room for its next machine.
+- **Dead since**: the moment at which the first of these four marks was set since the worker last ran. A change from one of
+  the four causes to another, or a moment without a mark in which the worker does not *run again*, does not move it.
 - **Released item**: an item whose slot was taken back because its worker was dead for longer than the timeout.
 - **Runs again**: two looks of the board in a row, about 10 seconds apart, find the session of a dead worker live, whoever or
   whatever brought it back. One look that finds it live is not enough. A worker that was marked failed
   while its session was live, and whose session neither ended nor was restarted since, does not run again: it stays failed.
+  A worker whose workspace is gone does not run again while it is gone. A parked worker has no session to find: it counts as
+  running again once its machine answers and its workspace is there.
+
+## Clarifications
+
+### Session 2026-12-28
+
+- Q: Does an item on a shared daemon (a machine that is no pod of the worker's own) give its slot up when the daemon is offline?
+  → A: Yes, after the same 15 minutes. The issue names "machine does not answer" without a limit to pods.
+  _(agent-resolved: issue #2904, Goal)_
+- Q: Does an item whose workspace is gone give its slot up? → A: Yes, after the same 15 minutes; it has a dead worker.
+  _(agent-resolved: issue #2904, Goal; answer of the orchestrator)_
+- Q: What does a worker that runs again do while its phase is full? → A: It is parked until a slot frees, as in 2956 FR-011 and
+  FR-035. _(agent-resolved: specs/2956-hold-and-run-first/spec.md#FR-011)_
+- Q: How and when is a worker on an offline shared daemon marked? → A: With the existing cause *its worker cannot be reached*, once
+  the daemon is offline for longer than 180 seconds, the moment at which its coordinator is told already. A daemon that waits for
+  an update is not offline. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-038;
+  crates/micold-orchestrator/src/coordination/messages.rs `UNREACHABLE_SECS`, `LostWatch`)_
+- Q: Is a worker that runs again without a slot cut off in its turn? → A: No, it is parked once its turn ends, as every worker whose
+  item needs none. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-030)_
+- Q: Does the mark *its worker cannot be reached* go when the item needs its parked worker no more only because its slot was taken
+  back? → A: No, the release never ends the mark it came from. _(agent-resolved: FR-005 of this specification)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -43,8 +65,8 @@ clock, and see a waiting item enter the phase.
    IMPLEMENT column, BLOCKED with the same cause, shown as holding no slot.
 2. **Given** the same board, **When** the worker has been dead for less than 15 minutes, **Then** the count is `2/2` and
    nothing enters.
-3. **Given** a worker that failed, and another whose machine does not answer, **When** each has been dead for longer than 15
-   minutes, **Then** each item gives its slot up in the same way.
+3. **Given** a worker that failed, another whose machine does not answer and a third whose workspace is gone, **When** each has
+   been dead for longer than 15 minutes, **Then** each item gives its slot up in the same way.
 4. **Given** the global cap over PLAN and IMPLEMENT is reached and one of the counted items has a dead worker, **When** the
    timeout passes, **Then** that item no longer counts against the cap and the coordinator is told of the free slot as for
    any other.
@@ -54,13 +76,18 @@ clock, and see a waiting item enter the phase.
 7. **Given** a worker that was dead for 14 minutes and ran again, **When** it stops once more, **Then** the 15 minutes start anew.
 8. **Given** a released item in IMPLEMENT and a free slot there, **When** its worker is still dead, **Then** the item does not
    take the slot.
+9. **Given** a worker in IMPLEMENT on a daemon that it shares with others, **When** that daemon is offline for longer than 180 seconds,
+   **Then** its item is BLOCKED with *its worker cannot be reached*, and 15 minutes later it gives its slot up, also in an install
+   that waits for such daemons without a limit.
+10. **Given** an item in REVIEW/SHIP whose worker is parked on a shared daemon, **When** that daemon goes offline, **Then** the item
+    gets no mark, keeps its slot and merges as today.
 
 ---
 
 ### User Story 2 - A worker that runs again loses its stale marks (Priority: P1)
 
 A person, the coordinator or the machine itself brings the worker back. Its item must stop saying that the worker is stopped,
-failed or cannot be reached, and must take part in the board again.
+failed, cannot be reached or has no workspace, and must take part in the board again.
 
 **Why this priority**: With a stale mark the item neither moves nor merges although its worker works, and after story 1 it
 would also never get its slot back.
@@ -80,7 +107,8 @@ without any other action.
 4. **Given** a released item whose worker runs again and a free slot in its phase, **When** the board looks next, **Then** the item
    holds a slot and moves and merges like any other.
 5. **Given** a released item whose worker runs again while its phase is full, **When** a slot frees, **Then** the item takes it
-   before new items enter the phase; until then its card says that it waits for a free place and it moves nowhere.
+   before new items enter the phase; until then its card says that it waits for a free place, it moves nowhere, and its worker is
+   parked once its turn ends. With the slot the worker is resumed and told to go on.
 6. **Given** a released item whose worker stopped or failed and that was then put on hold, **When** the user resumes it, **Then** its
    mark goes with the resume, it waits for its place like any resumed item, and its worker is started once it has the place
    (2956 FR-014).
@@ -88,6 +116,8 @@ without any other action.
    goes, the question's stays, and the coordinator's message names both.
 8. **Given** a released item in IMPLEMENT whose worker runs again, a free slot in IMPLEMENT and a global cap that is reached,
    **When** the board looks, **Then** the item waits; **When** a place under the cap frees, **Then** it takes its slot.
+9. **Given** an item BLOCKED with *its workspace is gone*, **When** the workspace is there again, **Then** the mark goes, and a released
+   item takes its slot back as in 4 and 5.
 
 ---
 
@@ -109,8 +139,8 @@ the card lose its mark.
    its conversation, no dialog asks anything, and the mark goes as in story 2.
 3. **Given** a restart that is refused or fails, **When** the answer arrives, **Then** the card shows why, the item stays BLOCKED and the
    action can be chosen again.
-4. **Given** a worker that runs and is not marked failed, is parked, is on hold, or whose only cause is that its machine does not answer, **When** the
-   actions are opened, **Then** **Restart worker** is not there.
+4. **Given** a worker that runs and is not marked failed, is parked, is on hold, or whose only cause is that its machine does not answer or its
+   workspace is gone, **When** the actions are opened, **Then** **Restart worker** is not there.
 5. **Given** a viewer, **When** they look at the card, **Then** they see the mark and no **Restart worker**.
 6. **Given** a task of another coordinator of the same project, **When** an owner or operator opens the card, **Then** the action is there
    as well.
@@ -121,6 +151,11 @@ the card lose its mark.
 
 - The orchestrator restarts while a worker is dead: *dead since* is kept, so the timeout neither starts anew nor is
   forgotten, and an item that was released stays released.
+- The orchestrator restarts while a shared daemon is offline: a mark that was set stays until the daemon answers. The 180 seconds
+  before the mark may start anew.
+- A shared daemon stays offline so long that its workers count as stopped (2814 FR-038): the cause changes to *its worker stopped*,
+  *dead since* does not, and the worker runs again when the daemon is back with a live session.
+- An item needs its parked worker again while the worker's shared daemon is offline: it is marked and released like one whose worker ran.
 - The orchestrator was away when the timeout passed: the slot is freed at its first look after the start.
 - A worker is restarted and dies again before it counts as running again: a mark for its stop or failure never went, and
   *dead since* is unchanged. When it dies after that, the mark is a new one and the 15 minutes start anew.
@@ -135,8 +170,10 @@ the card lose its mark.
 - A user cancels, rejects or sends a released item back to TODO, or the coordinator closes its unit: that is carried out as for
   any BLOCKED item. A new start from TODO has no trace of the release.
 - A released item is put on hold: it is on hold like any other. **Resume** of one whose worker stopped or failed takes the mark
-  and the release away and starts the worker when there is room, as 2956 FR-014 says. One whose machine still does not answer
-  takes no room after **Resume** until it does.
+  and the release away and starts the worker when there is room, as 2956 FR-014 says. One whose machine still does not answer,
+  or whose workspace is still gone, takes no room after **Resume** until that is over.
+- An item waits for a free place with its worker parked, and the worker's machine goes away: it takes no slot until the machine
+  answers, and holds up no other item.
 - A released item in REVIEW/SHIP keeps its approval, and does not merge until it has a slot again. While it has none, it is
   not ready for the items that come after it (2814 FR-019). That time does not count for the review reminder, and none is sent
   during it, as for time on hold (2956 FR-005).
@@ -168,7 +205,7 @@ the card lose its mark.
 - **FR-002**: The time MUST count from *dead since*, across a change of the cause and a restart of the orchestrator, and MUST start
   anew once the worker ran again.
 - **FR-003**: FR-001 MUST hold in every phase that has a limit, also when the item has other causes of BLOCKED. An item with none of
-  the three causes of a dead worker MUST keep its slot as spec 2814 FR-036 says.
+  the four causes of a dead worker MUST keep its slot as spec 2814 FR-036 says.
 - **FR-004**: A released item MUST count neither against the limit of its phase nor against the global cap, and its slot MUST be
   given to waiting items and told to coordinators like any slot that frees.
 - **FR-005**: A released item MUST stay in its column, BLOCKED with its cause. While its worker is dead it MUST take no slot in any
@@ -178,27 +215,31 @@ the card lose its mark.
   `n/limit` and count it apart, as it does for paused items and items on hold. The coordinator's list of the queue MUST show the same.
 - **FR-007**: The release MUST NOT touch the worker's session, worktree, branch, pull request, conversation, or its machine and that
   machine's place.
-- **FR-008**: Whether an item whose workspace is gone (*its workspace is gone*) also gives its slot up after the same 15 minutes.
-  [NEEDS CLARIFICATION: The issue and the recorded plan name stopped, failed and unreachable workers only. A worker with a lost
-  workspace is dead for good and cannot be restarted, yet would hold its slot until the coordinator closes the unit; an item
-  released as unreachable can also turn into this case. Release it too, or leave its slot rule as it is?]
+- **FR-008**: FR-001 MUST hold for each of the four causes of a dead worker, *its workspace is gone* included.
+- **FR-018**: An item whose worker is on a daemon without a pod of its own MUST be BLOCKED with *its worker cannot be reached* once
+  that daemon is offline for longer than 180 seconds, when its worker is not parked or the item needs its worker now. A daemon that
+  waits for an update is not offline. The mark MUST NOT add a message to the one the coordinator gets today (2814 FR-038), and MUST
+  stay until the daemon answers or another cause of a dead worker takes its place, also when the install waits for such daemons
+  without a limit. An item whose parked worker is not needed MUST get no mark for it. That
+  the item gave its slot up does not end its need for the worker.
 
 **Running again**
 
-- **FR-009**: When a dead worker runs again, the causes *its worker failed*, *its worker stopped* and *its worker cannot be reached*
-  MUST go from its item within one minute, whoever or whatever brought it back, whether the item was released or not, whether it was
+- **FR-009**: When a dead worker runs again, the causes *its worker failed*, *its worker stopped*, *its worker cannot be reached*
+  and *its workspace is gone* MUST go from its item within one minute, whoever or whatever brought it back, whether the item was released or not, whether it was
   on hold in between, and whether or not the board saw the session down. Other causes MUST stay.
 - **FR-010**: The coordinator MUST get one message for each worker that runs again after a stop or a failure. It MUST name the cause
-  that went and any other cause that still blocks the item. For a machine that answers again it gets the message it gets today. The
-  worker MUST be told to go on when its item needs it now, as today.
+  that went and any other cause that still blocks the item. For a machine that answers again, or a workspace that is there
+  again, it gets what it gets today. The worker MUST be told to go on when its item holds a slot and needs it now, as today.
 - **FR-011**: A released item whose worker runs again MUST take a slot in its phase when one is free and, in PLAN or IMPLEMENT, when
   the global cap has room too. Taking its slot back this way MUST pass neither the limit nor the cap. In the order of 2956 FR-013 it is one of
   the started tasks without a slot, and its waiting time counts from when its worker ran again. It MUST show until then that it waits
   for a free place. A return that is due follows
   the rules for returns instead, which the cap does not stop (2814 FR-014 and FR-015).
-- **FR-012**: What the worker does between running again and getting its slot. [NEEDS CLARIFICATION: When the phase is full, does the
-  restarted worker work on at once without a slot, so that more workers run than the limit says for a while, or is it parked until a
-  slot is free, like a task that was resumed after a hold?]
+- **FR-012**: While a released item whose worker runs again waits for its slot, its worker MUST be parked once its current turn ends,
+  and MUST NOT be told to go on before. With the slot the worker MUST be resumed in the same conversation and told to go on when the
+  item needs it. While it waits, the rules of 2956 FR-035 for a resumed task that waits for room hold for the item. A parked worker MUST NOT
+  count as dead for being parked.
 
 **The restart**
 
@@ -224,6 +265,7 @@ the card lose its mark.
 | 2814 Q6 and FR-036: a BLOCKED item keeps its slot | Except when its worker has been dead for 15 minutes (FR-001). |
 | 2814 FR-010: a limit counts BLOCKED items too | A released item is not counted (FR-004). |
 | 2814 FR-014: a return is admitted while there is room | Not for a released item while its worker is dead (FR-005). |
+| 2814 FR-036: *its worker cannot be reached* is set for a worker in a pod of its own (2915 FR-034) | Also for a worker on a shared daemon (FR-018). |
 | 2814 FR-046: time in REVIEW/SHIP leads to a reminder | Time as a released item does not count, until it has a slot again. |
 | 2956 FR-013: started tasks without a slot wait in one group | Released items whose worker runs again are in it (FR-011). |
 
@@ -240,8 +282,8 @@ the card lose its mark.
 
 - **SC-001**: In a phase whose every slot is held by a dead worker, waiting items enter within 16 minutes of the marks being set, with no
   action by a person; today they never do.
-- **SC-002**: Over every combination of the three causes of death and the ways to run again (**Restart worker**, a restart from the
-  session, the machine coming back, after a hold), the item has no stale mark one minute after the worker runs.
+- **SC-002**: Over every combination of the four causes of death and the ways to run again (**Restart worker**, a restart from the
+  session, the machine or the workspace coming back, after a hold), the item has no stale mark one minute after the worker runs.
 - **SC-003**: An owner brings a stopped worker back from the board with two choices: the card's menu and **Restart worker**.
 - **SC-004**: In no tested order of deaths, returns, restarts and starts does a phase hold more slots than its limit, except the one
   place that spec 2814 already allows a returning item, and in none does a released item take its slot back
@@ -252,10 +294,10 @@ the card lose its mark.
 
 - 15 minutes is the time after which the runtime already calls a silent worker stuck. The recorded plan of the issue fixes it and
   rules a setting out.
-- *Cannot be reached* is the mark that the board has today: for a worker in a pod of its own, set after its own short grace
-  period. The 15 minutes start with the mark.
+- *Cannot be reached* is the mark that the board has today for a worker in a pod of its own, set after its own short grace period.
+  A shared daemon gets the same mark after the same 180 seconds. The 15 minutes start with the mark.
 - For an unreachable machine no restart is offered, because it could not succeed. Its worker goes on by itself when the machine is
-  back, and **Discard** in **Workers** is there when it never will be.
+  back, and **Discard** in **Workers** is there for one in a pod of its own when it never will be.
 - The right to restart a session is the one that exists: owners and operators.
 - A restart from the board does the same as the restart in the session's own menu.
 - The marks for a stopped or failed worker already go when it runs again in the common case (#3095). This feature closes the cases
@@ -263,7 +305,6 @@ the card lose its mark.
 
 ## Out of Scope
 
-- A mark or a release for a worker on a shared daemon that is offline. The board has no mark for it today, so its item keeps its slot.
 - Making the timeout a setting, or restarting dead workers without a person or coordinator asking.
 - Moving a worker to another machine, or replacing one whose workspace is lost.
 - Freeing the machine or the pod place of a dead worker (#2968).
