@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: milestones
-next_step: "Review A of M2, round 2 (fix diff, sonnet, prompt /tmp/scratch-daemons/review-A-M2-r2.md), then close"
+next_step: "Review A of M2, round 3 (fix diff, sonnet, prompt /tmp/scratch-daemons/review-A-M2-r3.md), then close"
 prs:
   - pr: 3085
     purpose: "Design, M1, M2 and close, one PR (D23)"
@@ -375,6 +375,12 @@ reviews:
     snapshot: "c1ae9d2bddfa30384808696a2178deba77bdc8e2:2fd243df425526e7bf2beab5bb67d077b4d1d43b"
     head: 2fd243df425526e7bf2beab5bb67d077b4d1d43b
     verdict: pending
+  - review: Review A
+    round: 2
+    scope: M2
+    snapshot: "c1ae9d2bddfa30384808696a2178deba77bdc8e2:2fd243df425526e7bf2beab5bb67d077b4d1d43b"
+    head: 68aa864f628d61360c1c34832be5e1602e605c4e
+    verdict: "CHANGES: 1 MAJOR (F1, a coordinator's daemon takes a person's sessions); fixed in this head, round 3 due"
 declined:
   - milestone: M1
     review: A
@@ -393,7 +399,7 @@ declined:
     finding: "F4: a wrapped caption of EmptyState is left-aligned (MINOR)"
     why: "existing look of the shared component on every screen that uses it"
 handover: |
-  M1 is done and reviewed. M2 is built, and round 1 of its reviews is handled; round 2 of review A waits for the orchestrator to
+  M1 is done and reviewed. M2 is built, and rounds 1 and 2 of its reviews are handled; round 3 of review A (the last) waits for the orchestrator to
   dispatch it. Then the close, CI and the visual baselines (visual-update).
   For the owner to weigh: the daemon made by itself takes the template's coordinator entry, 8Gi on the local stack, so a machine with
   room for one coordinator there runs it only when that daemon is stopped (docs/user-guide/web-client.md says so).
