@@ -57,8 +57,8 @@ export function StartRefusal({ task, refusal }: { task: string; refusal: AccessR
   );
 }
 
-/** What the project's settings can put right: its token, its repositories and their default branch. */
-const IN_SETTINGS: ReadonlySet<FlowUnread> = new Set(["not_on_github", "refused", "not_found"]);
+/** What the project's settings can put right: its token, its repositories and the default branch of its harness. */
+const IN_SETTINGS: ReadonlySet<FlowUnread> = new Set(["not_on_github", "refused", "not_found", "labels_unread"]);
 
 export function FlowRefused({ task, refusal }: { task: string; refusal: FlowRefusal }) {
   const t = useT();

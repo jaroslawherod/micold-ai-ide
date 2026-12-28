@@ -282,3 +282,18 @@ T049 was built in M2a, so T048 is seen red with its line `flow_refusal:` of `tas
 - Green: `flow-refusal`, `coordinator-board` and `worker-tuning` in Chromium, 28 passed; the two cases against a real orchestrator
   (`client-e2e-real`'s test filter, `in_the_browser`), 2 passed; jest `features/coordination`, `i18n` and `lint`, 701; typecheck and lint.
 - Not run here: Firefox and WebKit, which CI runs on PR 2.
+
+### The findings of round 1
+
+Seen red before the fix:
+
+| Finding | Test | Red |
+|---|---|---|
+| A-F1 | `board.test.tsx`, *says in en / pl what could not be read* | "GitHub did not tell the labels of the task's issue." |
+| A-F2 | the same file, *names each mistake as the check does* | the next step names the default branch alone |
+| A-F4 | `a_part_of_a_list_is_no_answer` | `left: Refused, right: NoAnswer` |
+
+- A-F2 also changes the coordinator's text (`FlowRefusal::message`). A-F3 is the guide: a repository keeps its branch when another becomes the harness, as
+  `only_the_files_of_the_harness_repository_make_the_flow` already shows. A-F5 is a timeout, A-F6 the place of a comment: neither has a test of its own.
+- Green: jest `features/coordination` and `i18n` 664; orchestrator `flow_start` 19; core `flow` 17; `flow-refusal` in Chromium 4; clippy of core and the
+  orchestrator; typecheck and lint. The case against a real orchestrator was not run again.

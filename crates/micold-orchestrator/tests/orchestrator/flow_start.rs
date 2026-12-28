@@ -5,6 +5,9 @@
 use micold_core::coordination::task_flow::digest;
 use micold_core::platform::client_api::flow_refusal::{FlowRefusal, FlowUnread};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::trackers::github::GithubRepo;
+use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
+use micold_orchestrator::coordination::flow_source::Repository;
 use micold_orchestrator::coordination::operations::start_task::{admit, claim, link_start};
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
 use micold_orchestrator::coordination::task_flows_store::{
@@ -327,6 +330,36 @@ async fn what_cannot_be_read_refuses_a_start_and_says_what() {
     assert!(stand.workers().await.is_empty());
     stand.begins(&office, &task).await.unwrap();
     assert_eq!(stored(stand.dir(), &task).await.flow_refusal, None);
+}
+
+/// A GitHub that lists only a part of each folder.
+struct PartOfAList;
+
+impl GhRest for PartOfAList {
+    fn send(&self, _: &str, path: &str, _: Option<&Value>) -> Result<(u16, Value), NoAnswer> {
+        Ok((
+            200,
+            if path.contains("/git/trees/") {
+                json!({"tree": [], "truncated": true})
+            } else {
+                json!({"object": {"sha": "c1"}})
+            },
+        ))
+    }
+}
+
+/// FR-023: a part of a list is no answer that can be used. GitHub did not refuse, so nobody is sent to the
+/// project's token.
+#[test]
+fn a_part_of_a_list_is_no_answer() {
+    let repo = GithubRepo::from_remote_url("https://github.com/acme/a").unwrap();
+    let github = Repository {
+        repo: &repo,
+        gh: &PartOfAList,
+    };
+    let why = github.files("main").unwrap_err();
+    assert_eq!(why.reason, FlowUnread::NoAnswer);
+    assert!(why.detail.contains("only a part"), "{}", why.detail);
 }
 
 /// The row of `task` that a subscribed client is sent next and that `is` so.

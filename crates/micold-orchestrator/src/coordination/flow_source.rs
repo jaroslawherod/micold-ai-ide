@@ -181,7 +181,7 @@ impl Repository<'_> {
         // A part of the list would be checked as if it were all.
         if answer["truncated"].as_bool() == Some(true) {
             let too_many = "GitHub lists only a part of so many files";
-            return Err(self.unread(FlowUnread::Refused, folder, too_many));
+            return Err(self.unread(FlowUnread::NoAnswer, folder, too_many));
         }
         let entries = answer["tree"].as_array().ok_or_else(broken)?;
         let node = |entry: &Value| {

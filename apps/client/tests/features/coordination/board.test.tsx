@@ -428,7 +428,8 @@ describe("a start refused for the project's flow (#3060 FR-013, FR-022, FR-023)"
     no_answer: { en: /GitHub gave no answer in time/, pl: /GitHub nie odpowiedział na czas/, settings: false },
     refused: { en: /GitHub refused to answer/, pl: /GitHub odmówił odpowiedzi/, settings: true },
     not_found: { en: /does not exist, or the project's token does not see it/, pl: /nie istnieje albo token projektu/, settings: true },
-    labels_unread: { en: /labels of the task's issue/, pl: /etykiet zgłoszenia/, settings: false },
+    // GitHub may not have been asked: the issue's repository can have left the project, or have no token.
+    labels_unread: { en: /The labels of the task's issue could not be read/, pl: /Nie udało się odczytać etykiet zgłoszenia/, settings: true },
     check_failed: { en: /could not be checked/, pl: /nie udało się ich sprawdzić/, settings: false },
   };
   const refused = (flow_refusal: FlowRefusal): Partial<TaskRow> => ({ flow_refusal });
@@ -466,6 +467,8 @@ describe("a start refused for the project's flow (#3060 FR-013, FR-022, FR-023)"
     expect(screen.getByTestId("task-flow-mistake-a-0")).toHaveTextContent("flow.toml:4: unknown action");
     expect(screen.getByTestId("task-flow-mistake-a-1")).toHaveTextContent("worker.md: not closed");
     expect(screen.getByTestId("task-flow-refusal-a")).toHaveTextContent(/Read at commit 1a2b3c4\./);
+    // Not every mistake is one of the files: a variable that no worker has is set for the project's workers.
+    expect(screen.getByTestId("task-flow-refusal-a")).toHaveTextContent(/or set what the project's workers lack/);
     expect(screen.getByTestId("task-flow-refusal-a")).not.toHaveTextContent(/more/);
     expect(screen.getByTestId("task-flow-refusal-b")).toHaveTextContent(/and 1 more mistake\./);
     await press("task-flow-docs-a");

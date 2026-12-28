@@ -10,11 +10,11 @@ labels: `a` is a refusal for mistakes, `b` for a flow that could not be read, `c
 | a1, b1, c1 | Title row: what failed. "Not started: …" for `a` and `b`, "Back in To do: …" for `c` | `AppIcon` `alert-circle-outline` 16 and `AppText` `caption` `danger` | R-STATE-3, R-COLOR-2, R-COLOR-4, R-ICON-2 |
 | a2, a3 | One mistake, `file:line: reason`, the text that `check` prints and the coordinator reads; the file alone when it has no line | `AppText` `caption`, the place in `AppSpan` `code` | R-TYPE-3, FR-022 |
 | a4 | How many more there are, and the command that prints all (D52); only when there are more | `AppText` `caption` `muted` | R-TYPE-4 |
-| a5, b4, c4 | The next step. For mistakes with the commit that was read, 7 characters | `AppText` `caption` `muted` | R-STATE-3 |
+| a5, b4, c4 | The next step. For mistakes also what is no mistake of a file, a variable that the project's workers lack, and the commit that was read, 7 characters | `AppText` `caption` `muted` | R-STATE-3 |
 | b2 | Which of the six reasons, in the user's language | `AppText` `caption` | R-TYPE-1 |
 | b3 | The server's own sentence: what was read and GitHub's answer | `AppText` `caption` `muted` | R-TYPE-4 |
 | c2, c3 | Each thing that is missing | `AppText` `caption` | R-TYPE-1 |
-| b5 | The project's settings, for a refused token, a repository that is not found and one that is not on GitHub | `TextLink` | R-COLOR-1 |
+| b5 | The project's settings, for a refused token, a repository that is not found, one that is not on GitHub, and labels that could not be read (the issue's repository may have left the project, or have no token) | `TextLink` | R-COLOR-1 |
 | a6, b6, c5 | The user guide: what each mistake means, or when a task starts | `DocsLink` | R-COLOR-1 |
 
 - One gap, `spacing.xs`, in the whole block (R-SPACE-3); no fill, border or card of its own (R-CARD-1).

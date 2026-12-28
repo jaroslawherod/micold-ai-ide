@@ -129,26 +129,38 @@ A start is refused, and the task stays in **To do**, when
 
 - **the files have a mistake** (`flow_mistakes`): the coordinator reads all of them, in the words of [`check`](#check), with the
   commit they were found in. Of very many it reads the first 100 and how many more there are; `check` prints all. Correct them on
-  the default branch and start the task again;
+  the default branch, or set the variable that a worker lacks for the project's workers, and start the task again;
 - **something could not be read** (`flow_unreadable`): GitHub did not answer in time (10 seconds; 5 where each worker has a pod of
-  its own), refused the token, has no such branch, or did not tell the labels of the task's issue. A later start tries again. When the
+  its own), refused the token or has no such branch, or the labels of the task's issue could not be read. A later start tries again. When the
   issue's repository is no longer one of the project's, add it again or queue the task anew. An issue that was transferred to
   another repository is not read there: queue the task anew with the issue as it is now;
-- **the harness repository is not on github.com** (`flow_unreadable`), or another repository of the project that has no default branch in
-  the project's settings is not: Micold reads these files from GitHub only. Choose a repository on
-  github.com as the [harness repository](projects.md#the-harness-repository), and set the default branch of each other one in the
-  project's settings. A project without a repository on github.com cannot start tasks.
+- **the harness repository is not on github.com** (`flow_unreadable`), or another repository of the project is not and Micold does
+  not know its default branch: Micold reads a flow and a default branch from GitHub only. Choose a repository on github.com as the
+  [harness repository](projects.md#the-harness-repository). Remove each other one from the project, or
+  [enter its default branch](#the-default-branch-of-a-repository-that-is-not-on-githubcom). A project without a repository on
+  github.com cannot start tasks.
 
 The card of the task in **To do** says the same, until a start succeeds:
 
 | The card says | Below it |
 |---|---|
 | **Not started: the flow files have mistakes.** | Each mistake as `check` prints it, `file:line: reason`, how many more there are when it does not list all, and the commit that was read |
-| **Not started: the project's flow could not be read.** | What stood in the way, what was read and GitHub's answer. For a refused token, a repository that is not there and one that is not on github.com also a link to the project's settings |
+| **Not started: the project's flow could not be read.** | What stood in the way, what was read and GitHub's answer. For a refused token, a repository that is not there, one that is not on github.com and labels that could not be read also a link to the project's settings |
 
 After such a refusal Micold does not start the task by itself again, with auto-start or **Run first**. The coordinator is told the
 reason once, and starts the task again or moves it in its queue. Nothing of the project runs during the check: no command, no hook and
 no module of it.
+
+### The default branch of a repository that is not on github.com
+
+The project's settings have one field for it, **Default branch of …**, and it is that of the harness repository. Each repository keeps
+the branch that was saved while it was the harness, so:
+
+1. Under **Repositories**, make the repository the harness.
+2. Enter its default branch and save. When the field already shows the right name, it is the one of the repository before: clear it,
+   save, enter it again and save.
+3. Make the repository on github.com the harness again. When the field now shows the branch of the other one, enter the right one and
+   save.
 
 ## How a flow runs
 

@@ -149,8 +149,8 @@ impl FlowRefusal {
                 }
                 format!(
                     "the project's flow files have mistakes, so the task stays in TODO. Correct them \
-                     on the default branch of its harness repository (read at commit {commit}) and \
-                     start the task again:\n{}",
+                     on the default branch of its harness repository (read at commit {commit}), or set \
+                     what the project's workers lack, and start the task again:\n{}",
                     lines.join("\n")
                 )
             }

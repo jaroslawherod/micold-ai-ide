@@ -679,7 +679,6 @@ impl Stand {
         Arc::clone(&pod.unwrap().state)
     }
 
-    /// A task of the coordinator's queue on project [`A`].
     /// Playwright on the case of `spec` for a real orchestrator, which is this one. Needs Node, Chromium and
     /// the export `apps/client/dist-e2e`.
     fn browser(&self, spec: &str) -> tokio::process::Command {
@@ -701,6 +700,7 @@ impl Stand {
         browser
     }
 
+    /// A task of the coordinator's queue on project [`A`].
     async fn enqueue(&self, office: &Office, title: &str) -> String {
         let args = json!({"project": A, "title": title, "brief": format!("do {title}")});
         let made = self.call(office, "enqueue_task", args).await.unwrap();

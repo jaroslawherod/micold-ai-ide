@@ -92,6 +92,7 @@ test("against a real orchestrator: a refused start is on its card until the next
   await expect(refusal(page, task)).toContainText("Not started: the flow files have mistakes.");
   for (const mistake of JSON.parse(process.env.MICOLD_REAL_MISTAKES!) as string[]) await expect(refusal(page, task)).toContainText(mistake);
   writeFileSync(process.env.MICOLD_REAL_SEEN!, "");
-  await expect(refusal(page, task)).toHaveCount(0);
+  // The second start reads and checks the files first.
+  await expect(refusal(page, task)).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId(`task-${task}`)).toBeVisible();
 });
