@@ -51,7 +51,7 @@ impl Stand {
     async fn has_its_place_again(&self, office: &Office, task: &str) {
         let back = |item: &Value| blocks(item).is_empty() && item["holds_slot"] == true;
         let item = self.item_when(office, task, "it is back", back).await;
-        assert!(item.get("slot_released").is_none(), "{item}");
+        assert_eq!(item["slot_released"], false, "{item}");
     }
 
     /// The unit of the only worker failed, as after its last restart.
