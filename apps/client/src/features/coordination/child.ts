@@ -10,6 +10,7 @@ import type {
   Session,
   Snapshot,
 } from "@micold/protocol";
+import type { StateTone } from "../../ui/StateMark";
 import { overdueItems } from "./board";
 import { isUsers } from "./worker";
 
@@ -126,3 +127,15 @@ export function needsYouCounts(
     out.set(q.coordinator, (out.get(q.coordinator) ?? 0) + 1);
   return out;
 }
+
+/** A worker's state as a mark (R-COLOR-4), beside its word wherever workers are listed. */
+export const childMark = (state: ChildState): { glyph: string; tone: StateTone } => MARK[state] ?? MARK.stopped;
+
+const MARK: Record<ChildState, { glyph: string; tone: StateTone }> = {
+  working: { glyph: "●", tone: "success" },
+  waiting_on_user: { glyph: "◆", tone: "attention" },
+  ready_for_review: { glyph: "◆", tone: "attention" },
+  done: { glyph: "✓", tone: "muted" },
+  failed: { glyph: "✕", tone: "error" },
+  stopped: { glyph: "■", tone: "muted" },
+};

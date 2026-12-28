@@ -22,6 +22,14 @@ export const CARD_GAP = 16;
 export const MAX_COLUMNS = 5;
 /** The top bar's details panel and the status panel (3069). */
 export const POPOVER_WIDTH = 320;
+/** The smallest width a board column is read at, in px: below the sum of them the board scrolls sideways (3069 FR-204). */
+export const BOARD_COLUMN_MIN_WIDTH = 200;
+/** The least widths of the Workers table's columns whose words must not be cut: a time, and a pull request's chip. */
+export const TIME_COLUMN_MIN_WIDTH = 75;
+export const PR_COLUMN_MIN_WIDTH = 180;
+/** The Workers table's own width under which its rows stack: six columns are not read in less (at 1280 beside
+ * the desk's right column it has about 610). */
+export const WORKERS_TABLE_MIN_WIDTH = 800;
 /** The sidebar's width in the wide arrangement. */
 export const SIDEBAR_WIDTH = 300;
 
@@ -82,3 +90,6 @@ export function gridColumns(width: number, wide: boolean): number {
   if (!wide) return 1;
   return Math.min(MAX_COLUMNS, Math.max(1, Math.floor((width + CARD_GAP) / (CARD_MIN_WIDTH + CARD_GAP))));
 }
+
+/** The widest prose is drawn in a conversation, in px (R-TCARD-1); tables, code and cards take the pane (3069 FR-201). */
+export const COLUMN_WIDTH = 720;

@@ -39,7 +39,7 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
   const set = (key: string, value: number) => setWidths((w) => (same(w[key], value) && same(w[last(key)], value) ? w : { ...w, [key]: value, [last(key)]: value }));
   const measure = (key: string) => (e: LayoutChangeEvent) => set(key, e.nativeEvent.layout.width);
 
-  const { identity, state, views, needs, figures, back } = bar;
+  const { identity, state, views, needs, side, figures, back } = bar;
   const path = identity?.path ?? [];
   const keys = {
     title: `title:${identity?.title ?? ""}`,
@@ -63,6 +63,7 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
     bar.notes?.length ? at(keys.notes) : 0,
     needs ? at(keys.needs) : 0,
     bar.details.length ? ICON_TARGET : 0,
+    side ? ICON_TARGET : 0,
     bar.menu.length ? ICON_TARGET : 0,
   ].filter((w) => w > 0);
   const nav = ICON_TARGET + spacing.xs;
@@ -236,6 +237,7 @@ export function ContextBar({ leadWidth, onSettings, onSignOut, ...app }: Context
               {details}
             </AppPopover>
           ) : null}
+          {side ? <IconAction icon="dock-right" label={side.label} onPress={side.onPress} testID="desk-side-toggle" /> : null}
           {items.length ? (
             <OverflowMenu key={bar.subject ?? ""} label={bar.menuLabel ?? t("bar.more")} items={items} testID={bar.menuTestID ?? (bar.menu.length ? "session-menu" : "bar-menu")} />
           ) : null}

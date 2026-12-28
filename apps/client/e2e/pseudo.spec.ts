@@ -130,11 +130,11 @@ test("the pseudo-locale transforms the project and worktree dialogs", async ({ p
   }
 });
 
-// #2061 T091: the status bar and the session breadcrumb show no untransformed string.
-test("the pseudo-locale transforms the status bar and the session header", async ({ page }) => {
+// #2061 T091: the sidebar's status and the session breadcrumb show no untransformed string.
+test("the pseudo-locale transforms the sidebar status and the session header", async ({ page }) => {
   await startInLocale(page, "pseudo");
   await signIn(page);
-  expect(await plainTextIn(page, "status-bar")).toEqual([]);
+  expect(await plainTextIn(page, "desk-status")).toEqual([]);
   await page.getByTestId("session-row").first().click();
   await expect(page.getByTestId("breadcrumb")).toBeVisible();
   expect(await plainTextIn(page, "session-content")).toEqual([]);
@@ -174,14 +174,14 @@ test("the pseudo-locale transforms the top app bar and the sign-in card", async 
   await expect(page.getByTestId("sign-out")).not.toHaveText("Sign out");
 });
 
-// 2174 T021 (SC-009): the triage Overview, the Need-you jump and the New session search show no
+// 2174 T021 (SC-009): the triage Overview, the sidebar status and the New session search show no
 // untransformed string.
 test("the pseudo-locale transforms the triage Overview and the New session search", async ({ page }) => {
   await startInLocale(page, "pseudo");
   await signIn(page);
   await expect(page.getByTestId("session-filters")).not.toContainText("Needs you");
   expect(await plainTextIn(page, "overview-pane")).toEqual([]);
-  expect(await plainTextIn(page, "status-bar")).toEqual([]);
+  expect(await plainTextIn(page, "desk-status")).toEqual([]);
   const labels = await page.getByTestId("overview-pane").getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
   expect(labels.filter((l) => /^Open /.test(l))).toEqual([]);
   await page.getByTestId("new-session-fab").click();
