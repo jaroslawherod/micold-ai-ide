@@ -85,7 +85,7 @@ A worker that records its plan while IMPLEMENT is full is told in the answer tha
 - **The worker is still in the turn in which it recorded the plan** when its task moves: it is told as in User Story 1, and is not stopped for good by the parking of waiting workers.
 - **The task leaves IMPLEMENT, is put on hold, or ends before its worker could be told**: the runtime stops trying for that move. After a hold, the resume tells the worker, as today.
 - **The worker's session is gone for good** (it failed or its workspace is lost): the existing recovery and marks of the board apply; this feature adds none.
-- **The orchestrator does not answer `whoami`**: the call still answers within 5 seconds with what it has today, and says that the task's state could not be read.
+- **The orchestrator does not answer `whoami`** of a session that may be a worker's: the call still answers within 5 seconds with what it has today, and says that the task's state could not be read.
 - **Parts of different versions**: a client or daemon that gets no position shows the wait as today, without one.
 - **Browsers**: the change is one more part of an existing text, so browsers do not differ.
 
@@ -106,7 +106,7 @@ A worker that records its plan while IMPLEMENT is full is told in the answer tha
 
 **Worker's view**
 
-- **FR-006**: The answer to a recorded plan whose task stays in PLAN MUST say what holds it, as the board shows it: the wait for IMPLEMENT with its position, or else each cause for which the task is blocked, an open question among them.
+- **FR-006**: The answer to a recorded plan whose task stays in PLAN MUST say what holds it, as the board shows it: the wait for IMPLEMENT with its position, or else each cause for which the task is blocked, an open question among them, or that it is on hold.
 - **FR-007**: `whoami` of the worker of an open task MUST add the task's phase and, while it waits for IMPLEMENT, the wait and the position. For a session that is known to be no such worker it MUST answer as today.
 - **FR-008**: When the state of the task cannot be read for a session that may be a worker's, `whoami` MUST still give today's answer within 5 seconds and say that the state is not known.
 
