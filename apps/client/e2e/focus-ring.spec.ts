@@ -18,18 +18,22 @@ function cut(page: Page): Promise<{ ringed: boolean; cut: string | null }> {
       ring ||= solid;
       // A scrolling region is taller or wider than the window by nature.
       if (!solid && (up > 0 || ringed.getAttribute("role") === "group")) continue;
-      const out = solid ? Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)) : 0;
+      // Two edges to keep whole: the control's own, and the ring's, inside it when its offset says so.
+      // The bar draws its 1 px bottom line (top-app-bar-line) over its controls, so a ring stays above it.
+      const edges = [{ out: 0, line: 0 }, ...(solid ? [{ out: parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset), line: 1 }] : [])];
       const r = ringed.getBoundingClientRect();
-      let [left, top, right, bottom] = [0, 0, window.innerWidth, window.innerHeight];
-      for (let p = ringed.parentElement; p; p = p.parentElement) {
-        const s = getComputedStyle(p);
-        const bar = p.getAttribute("data-testid") === "top-app-bar";
-        const box = p.getBoundingClientRect();
-        if (bar || s.overflowX !== "visible") [left, right] = [Math.max(left, box.left), Math.min(right, box.right)];
-        if (bar || s.overflowY !== "visible") [top, bottom] = [Math.max(top, box.top), Math.min(bottom, box.bottom)];
+      for (const { out, line } of edges) {
+        let [left, top, right, bottom] = [0, 0, window.innerWidth, window.innerHeight];
+        for (let p = ringed.parentElement; p; p = p.parentElement) {
+          const s = getComputedStyle(p);
+          const bar = p.getAttribute("data-testid") === "top-app-bar";
+          const box = p.getBoundingClientRect();
+          if (bar || s.overflowX !== "visible") [left, right] = [Math.max(left, box.left), Math.min(right, box.right)];
+          if (bar || s.overflowY !== "visible") [top, bottom] = [Math.max(top, box.top), Math.min(bottom, box.bottom - (bar ? line : 0))];
+        }
+        const by = [left - (r.left - out), top - (r.top - out), r.right + out - right, r.bottom + out - bottom];
+        over = over.map((v, i) => Math.max(v, by[i]! > 0.5 ? Math.round(by[i]!) : 0));
       }
-      const by = [left - (r.left - out), top - (r.top - out), r.right + out - right, r.bottom + out - bottom];
-      over = over.map((v, i) => Math.max(v, by[i]! > 0.5 ? Math.round(by[i]!) : 0));
     }
     if (!over.some(Boolean)) return { ringed: ring, cut: null };
     const name = el.getAttribute("data-testid") ?? el.getAttribute("aria-label") ?? el.textContent?.slice(0, 30) ?? el.tagName;

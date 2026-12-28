@@ -130,7 +130,7 @@ interface TabProps {
 
 function Tab({ id, controls, label, selected, tabStop, testID, onPress, onKey, onFocus, onBlur, elementRef }: TabProps) {
   const { colors } = useTheme();
-  const ring = useFocusRing(colors.primary, true);
+  const ring = useFocusRing(colors.primary);
   return (
     <Pressable
       ref={elementRef as React.Ref<never>}
@@ -153,8 +153,9 @@ function Tab({ id, controls, label, selected, tabStop, testID, onPress, onKey, o
       }}
       style={[
         { minHeight: TAB_HEIGHT, justifyContent: "center", paddingHorizontal: spacing.xs, borderBottomWidth: TAB_LINE, borderBottomColor: selected ? colors.primary : "transparent" },
-        // Inset: the row clips what is drawn around a tab.
         ring.style,
+        // Inside the tab: the row clips what is drawn around it.
+        ring.style ? { outlineOffset: -TAB_LINE } : null,
       ]}
     >
       <AppText role={selected ? "bodyStrong" : "body"} tone={selected ? "default" : "muted"} numberOfLines={1}>
@@ -182,7 +183,7 @@ const SCROLL_NOTE_MS = 16;
 export function AppTabPanel<Id extends string>({ id, idPrefix, shown, label, children, testID }: AppTabPanelProps<Id>) {
   const { colors } = useTheme();
   const { wide } = useLayout();
-  const ring = useFocusRing(colors.primary, true);
+  const ring = useFocusRing(colors.primary);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   // Browsers do not agree on keeping the offset of a hidden element, so the panel keeps it.
   const offset = useRef(0);
@@ -208,7 +209,7 @@ export function AppTabPanel<Id extends string>({ id, idPrefix, shown, label, chi
         if (visible.current) offset.current = e.nativeEvent.contentOffset.y;
       }}
       scrollEventThrottle={SCROLL_NOTE_MS}
-      style={[{ flex: 1, display: shown ? "flex" : "none" }, ring.style]}
+      style={[{ flex: 1, display: shown ? "flex" : "none" }, ring.style, ring.style ? { outlineOffset: -TAB_LINE } : null]}
       contentContainerStyle={{ padding: wide ? spacing.lg : spacing.sm, gap: spacing.lg }}
     >
       <ShownContext.Provider value={shown}>{children}</ShownContext.Provider>
