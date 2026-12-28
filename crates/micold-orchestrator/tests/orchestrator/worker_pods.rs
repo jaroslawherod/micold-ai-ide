@@ -138,6 +138,22 @@ struct Pod {
     ended: bool,
 }
 
+/// Delete the volume at `home` as far as it goes, as the storage of a cluster does: as root, for whom a
+/// folder that its owner may not write to, such as that of a frozen flow, is no obstacle.
+fn delete_volume(home: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    fn open(dir: &Path) {
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                open(&entry.path());
+            }
+        }
+    }
+    open(home);
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// Plays the listener and the kubelet: a daemon per instance on `socket`, whose clones come from
 /// local bare repositories. It outlives an orchestrator that is started again on the same socket.
 struct PlayedListener {
@@ -287,7 +303,7 @@ impl PlayedListener {
         }
         left.retain(|home| {
             let is_there = home.path().exists();
-            let _ = std::fs::remove_dir_all(home.path());
+            delete_volume(home.path());
             is_there
         });
     }
