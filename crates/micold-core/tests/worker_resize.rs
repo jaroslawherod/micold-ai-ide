@@ -860,3 +860,38 @@ fn a_wait_for_room_names_what_found_none() {
         (Resize::Starting, Some("8Gi"))
     );
 }
+
+/// #3110 FR-009: a worker that waits for the room of its limit, since a quota counts limits, goes on
+/// waiting while the listener names no refusal, as it does after each change of a value: it is told
+/// once. A refusal that does not count the limit, and a limit that is no larger, end the wait.
+#[test]
+fn a_wait_for_the_room_of_a_limit_goes_on_while_no_refusal_is_named() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    let small = with_request(8192, 2048, 2000);
+    let seen = |now, wanted, refused, counts_limit| {
+        with(no_room(now), |s| {
+            (s.applied, s.wanted) = (Some(small), Some(wanted));
+            (s.no_room, s.counts_limit) = (refused, counts_limit);
+        })
+    };
+    let larger_limit = with_request(10_240, 2048, 2000);
+    let waits = run(&down, &seen(T0 + 180, larger_limit, true, true));
+    assert_eq!(waits.change, Some(Change::WaitingForRoom));
+    let between = run(&waits.record, &seen(T0 + 200, larger_limit, false, false));
+    assert_eq!((&between.record, between.change), (&waits.record, None));
+    let again = run(&between.record, &seen(T0 + 400, larger_limit, true, true));
+    assert_eq!((&again.record, again.change), (&waits.record, None));
+    for ends in [
+        seen(T0 + 200, larger_limit, true, false),
+        seen(T0 + 200, small, false, false),
+        with(seen(T0 + 200, larger_limit, false, false), |s| {
+            s.fails = true
+        }),
+    ] {
+        let ended = run(&waits.record, &ends).record;
+        assert_eq!(ended.resize, Resize::Starting, "{:?}", ends.sizes);
+    }
+}

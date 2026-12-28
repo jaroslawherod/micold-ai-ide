@@ -475,7 +475,11 @@ fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
     let Some(sizes) = &seen.sizes else {
         return Stepped::stay(record);
     };
-    let not_larger = sizes.wanted.is_some() && sizes.applied.is_some() && sizes.larger().is_none();
+    // While no refusal is named, as after each change of a value, nobody knows yet whether a quota
+    // counts the limit: one that is larger goes on waiting.
+    let counts_limit = sizes.counts_limit || !sizes.no_room;
+    let not_larger = matches!((sizes.wanted, sizes.applied),
+        (Some(wanted), Some(applied)) if !wanted.asks_more_than(applied, counts_limit));
     let fails = sizes.fails && !sizes.no_room;
     if sizes.bound || not_larger || fails {
         // What waited was the request; what is under way is a pod with this limit.

@@ -6,7 +6,7 @@
 cargo test -p micold-core -- daemon_instance worker_tuning worker_resize
 cargo test -p micold-orchestrator --test listener_reconcile
 cargo test -p micold-orchestrator --test orchestrator -- worker_tuning worker_pods::resize store_migrations
-cargo test -p micold-orchestrator --test kube_adapters
+cargo test -p micold-orchestrator --test main -- kube_
 bash scripts/tests/chart-listener.test.sh
 pnpm --filter @micold/client test
 ```

@@ -3,10 +3,13 @@
 //! kubelet are played, the worker's daemon is a real one.
 
 use micold_core::coordination::worker_resize::Resize;
+use micold_core::fleet::daemon_instance::worker_settings::{effective_memory, effective_request};
 use micold_core::fleet::daemon_instance::{AppliedSettings, EndReason, Termination};
 use micold_core::platform::local_time::rfc3339_utc;
 
 use super::away::blocks;
+use super::worker_tuning_proposals::{memory, request, roomy};
+use super::worker_tuning_write::{newest, revert};
 use super::*;
 
 /// The pod that a played worker has at first.
@@ -467,5 +470,66 @@ async fn a_wait_for_room_names_the_request_or_the_limit_that_a_quota_counts() {
         stand.says(&row, status(("8Gi", "2Gi")));
         let ended = stand.resizes(&row, Resize::Starting).await;
         assert_eq!(ended.resize_memory.as_deref(), Some("8Gi"));
+    }
+}
+
+/// #3110 SC-008: a worker that waits for the room of its request goes on once a smaller one is
+/// confirmed, or the larger one is reverted, and without another action. What its next pod asks for
+/// is made of the values that are stored then, as the listener does it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confirmed_and_a_reverted_request_each_end_the_wait_for_room() {
+    for reverts in [false, true] {
+        let (stand, office) = Stand::proposing().await;
+        let mut ws = stand.api.client().await;
+        let (row, task) = stand.at_work(&office).await;
+        stand.ran_out("e1", stand.now() - 10).await;
+        let limit = memory("10Gi", &["e1"]);
+        stand.confirmed(&office, &mut ws, limit).await;
+        let lower = request(Some("4Gi"), &[]);
+        stand.confirmed(&office, &mut ws, lower.clone()).await;
+        let next_pod = || {
+            let values = stand.values();
+            let limit = effective_memory(values.as_ref(), &roomy()).unwrap().size;
+            let request = effective_request(values.as_ref(), &roomy()).unwrap().size;
+            sized_with(&limit.to_string(), &request.to_string())
+        };
+        let had = next_pod();
+        stand.was_evicted("e2").await;
+        let higher = request(Some("8Gi"), &["e2"]);
+        stand.confirmed(&office, &mut ws, higher).await;
+        let larger = newest(&mut ws).await;
+        stand.goes_away(&row).await;
+        let refused = || DaemonInstanceStatus {
+            applied: had.clone(),
+            wanted: next_pod(),
+            ..without_room("8Gi", Reason::Unschedulable)
+        };
+        stand.says(&row, refused());
+        stand.leaps(181).await;
+        let waits = stand.resizes(&row, Resize::WaitingForRoom).await;
+        assert_eq!(waits.resize_memory.as_deref(), Some("8Gi"));
+
+        if reverts {
+            let done = revert(&mut ws, &larger).await;
+            assert_eq!(done["outcome"], json!({"outcome": "reverted"}), "{done}");
+        } else {
+            stand.confirmed(&office, &mut ws, lower).await;
+        }
+        assert_eq!(next_pod(), had, "4Gi again");
+        stand.says(&row, refused());
+        let ended = stand.resizes(&row, Resize::Starting).await;
+        assert_eq!(ended.resize_memory.as_deref(), Some("10Gi"), "its limit");
+        assert!(blocks(&stand.task(&office, &task).await).is_empty());
+        let placed = DaemonInstanceStatus {
+            applied: next_pod(),
+            ..up(NEXT, "10Gi")
+        };
+        stand.says(&row, placed);
+        stand.listener.revive(row.instance.as_ref().unwrap()).await;
+        let back = stand.resizes(&row, Resize::None).await;
+        assert_eq!((back.state, back.attempts), (WorkerState::Running, 0));
+        let mut told = stand.events_since(&office).await;
+        told.retain(|event| event != "worker_proposal_answered");
+        assert_eq!(told, ["worker_waiting_for_room", "worker_back"]);
     }
 }

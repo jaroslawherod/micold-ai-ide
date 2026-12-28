@@ -85,6 +85,18 @@ impl Stand {
         )
     }
 
+    /// The project has the evidence `id`: a worker with 10Gi and a request of 4Gi was evicted.
+    pub(super) async fn was_evicted(&self, id: &str) {
+        self.run(format!(
+            "INSERT INTO worker_evidence (tenant_id, id, project, coordinator, unit, kind, \
+             measured, value_in_force, request_in_force, first_at, last_at, last_source) VALUES \
+             ('default', '{id}', '{A}', 'gone', 'u', 'evicted_for_memory', 'evicted', '10Gi', \
+             '4Gi', {0}, {0}, 's')",
+            self.now()
+        ))
+        .await;
+    }
+
     /// The proposal of `args`, confirmed.
     pub(super) async fn confirmed(&self, office: &Office, ws: &mut Ws, args: Value) -> String {
         let id = self.proposed(office, args).await;
@@ -670,7 +682,7 @@ pub(super) async fn listed_changes(ws: &mut Ws) -> Vec<Value> {
     changes.unwrap_or_else(|| panic!("{answer}")).clone()
 }
 
-async fn newest(ws: &mut Ws) -> String {
+pub(super) async fn newest(ws: &mut Ws) -> String {
     let changes = listed_changes(ws).await;
     changes[0]["id"].as_str().unwrap().to_owned()
 }
@@ -840,15 +852,7 @@ async fn a_memory_request_is_changed_and_reverted_apart_from_the_limit() {
         .await;
     assert_eq!(stand.request().as_deref(), Some("4Gi"), "it stays");
     let limit = newest(&mut ws).await;
-    stand
-        .run(format!(
-            "INSERT INTO worker_evidence (tenant_id, id, project, coordinator, unit, kind, \
-             measured, value_in_force, request_in_force, first_at, last_at, last_source) VALUES \
-             ('default', 'e2', '{A}', 'gone', 'u', 'evicted_for_memory', 'evicted', '10Gi', '4Gi', \
-             {0}, {0}, 's')",
-            stand.now()
-        ))
-        .await;
+    stand.was_evicted("e2").await;
     stand
         .confirmed(&office, &mut ws, request(Some("8Gi"), &["e2"]))
         .await;

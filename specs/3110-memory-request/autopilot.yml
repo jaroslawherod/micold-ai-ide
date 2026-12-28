@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5r8ud6
 started: 2026-12-28
 phase: milestones
-next_step: "reviews A and B of the whole diff; then the pull request of M1, with run-e2e"
+next_step: "round 2 of review B on the fix diff; then the pull request of M1, with run-e2e"
 prs: []
 milestones:
   - id: M1
@@ -117,6 +117,15 @@ tasks:
       - gate: e2e-inventory, ci-plan, ci-plan-select, e2e-kind, e2e-kind-common, check-ci-paths, check-doc-set-complete
         status: run
         result: pass
+      - gate: cargo check --workspace
+        status: run
+        result: pass
+      - gate: scripts/checks/check-user-guide-updated.sh origin/main HEAD
+        status: run
+        result: "pass, with the title of the pull request and also with a title that begins with feat:; the guide has the change (T029)"
+      - gate: "after review round 1: fmt, clippy (core, orchestrator), core worker_resize, orchestrator kube_* and worker_*, e2e-inventory, e2e-kind, e2e-kind-common"
+        status: run
+        result: "pass, on SQLite"
       - gate: "kind T7 and T8 (tests/workers/tuning.rs)"
         status: excluded
         reason: "no cluster here; CI, on the pull request (run-e2e). Their twins were each seen to fail on a seeded fault"
@@ -254,18 +263,6 @@ reviews:
     snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
     head: 83f60e09998b326d001889c6ba2ba53c9b74e478
     verdict: "CLEAN: 3 MINOR, 1 fixed (a Polish heading), 2 declined"
-  - review: Review A M1
-    round: 1
-    scope: M1
-    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
-    head: 83f60e09998b326d001889c6ba2ba53c9b74e478
-    verdict: pending
-  - review: Review B M1
-    round: 1
-    scope: M1
-    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
-    head: 83f60e09998b326d001889c6ba2ba53c9b74e478
-    verdict: pending
 declined:
   - milestone: M1
     review: UI review
@@ -275,7 +272,7 @@ declined:
     review: UI review
     finding: "F3 (MINOR): the sentence on what restarts also stands on a lower limit and without workers"
     why: "FR-012: the card must say it"
-handover: "M1 (T001-T032) is built, tested, merged with main and pushed; no pull request yet. Next: act on reviews A, B and ui-review of the whole diff (prompts and the text of the pull request in /tmp/scratch-3110), then open the pull request with the label run-e2e: the kind tests T7 and T8 have never run, and chart-listener.test.sh ran here without helm. The export for a browser uses the installed Chromium by the config /tmp/scratch-3110/pw.config.ts, since the pinned Playwright wants another revision."
+handover: "M1 (T001-T032) is built, tested, merged with main and pushed; no pull request yet. Round 1 of reviews A and B is done and all its findings are fixed. Next: round 2 of review B on the fix diff (/tmp/scratch-3110/code-review-r2-prompt.txt), record it, then open the pull request (its text in /tmp/scratch-3110) with the label run-e2e: the kind tests T7 and T8 have never run, and chart-listener.test.sh ran here without helm. The export for a browser uses the installed Chromium by the config /tmp/scratch-3110/pw.config.ts, since the pinned Playwright wants another revision."
 escalation: None.
 followups: []
 phase_times:

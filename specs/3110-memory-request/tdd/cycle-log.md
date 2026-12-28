@@ -95,3 +95,20 @@ T7 and T8 compile and pass clippy; they first run in CI. A fault for each twin:
 - a confirmed request is written as the limit: `a_request_and_a_larger_limit_are_confirmed_and_the_limit_is_taken_back` (the project has no request)
 - the request is not in the hash of the values: `a_changed_memory_request_reaches_only_a_pod_that_is_not_placed` (`at once`: no pod is replaced)
 - a wait names the limit: `a_wait_for_room_names_the_request_or_the_limit_that_a_quota_counts` (`left: 8Gi right: 6Gi`)
+
+### Cycle 10: after review round 1
+
+- a wait for the room of a limit goes on while no refusal is named (review A, F1). Red:
+  `a_wait_for_the_room_of_a_limit_goes_on_while_no_refusal_is_named`: `left: … state: Running … resize: Starting … right: … state: Unreachable …
+  resize: WaitingForRoom`. Green: `--test main -- worker_resize`: `ok. 23 passed`
+- the strict patch and the dry run, which cycle 4 did not see red (review B, F1). A fault for each, seeded in the finished code of
+  `worker_settings.rs`, then `cargo test -p micold-orchestrator --test main -- kube_`, `23 passed; 1 failed` both times:
+  - no `validation_strict()`: `kube_worker_settings_are_read_made_patched_at_a_version_and_deleted` (`a cluster that does not know a field says
+    so: …/workersettings/project-1?&fieldManager=micold-orchestrator`)
+  - no dry run before the create: `a_memory_request_that_the_cluster_would_drop_is_refused` (`kube_adapters.rs:659`, the first request has no
+    `dryRun=All`)
+  - without the faults: `ok. 24 passed`
+- `a_confirmed_and_a_reverted_request_each_end_the_wait_for_room` (review B, F4) confirms and reverts a request for a waiting worker and makes the
+  next status of the stored values. It passed at first, since the code was there; with a fault, a wait that a smaller size does not end:
+  `it is Starting: nothing within 20s`
+- green: `--test orchestrator -- worker_`: `ok. 276 passed`, on SQLite
