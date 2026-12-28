@@ -15,7 +15,13 @@ session). Decisions, milestones and tests are in [plan.md](plan.md); the MVP cut
 - **Requirement (M6)**: a pointer ("N messages, call `read_inbox`") that could not be typed into
   its session is not dropped: it is retried on each tick for up to 10 minutes while the answer is unread; the message stays in the inbox after that.
 - **Requirement (M6)**: `answer_question` states the delivery of the pointer to the answering
-  coordinator as `typed`, `queued` (retried) or `outstanding` (a batch already awaits its ack).
-  Whether the worker read the answer is not part of the result.
+  coordinator as `typed`, `queued` (retried), `parked` (the reader is parked or on hold) or `outstanding` (a batch
+  already awaits its ack).
+- **Requirement (M6)**: a pointer that could not be typed is retried every second, independently of the capacity
+  watch. When the retry window ends, the coordinator gets one `answer_undelivered` event for each unread answer.
+- **Requirement (M6)**: `get_session` lists, for each answer to the worker, `read` (acknowledged by the worker),
+  `typed`, `queued`, `parked` or `undelivered`.
+- **Requirement (M5)**: an answer that comes while the worker is parked in CI or REVIEW/SHIP resumes it (#2814
+  FR-030, exception).
 
 Record: [bugs/BUG-2899.md](bugs/BUG-2899.md).
