@@ -36,6 +36,7 @@ case "$1 $2" in
     jq -r "$(q "$@")" "$f" ;;
   "pr merge")
     n="$3"; echo "$*" >> "$F/gh.log"
+    case "$*" in *--disable-auto*) exit 0 ;; esac
     if [ -f "$F/merge-$n.fail" ]; then cat "$F/merge-$n.fail" >&2; exit 1; fi
     for k in "$F/pr-$n.json".*; do [ -f "$k" ] && rm -f "$k"; done
     cp "$F/pr-$n.merged.json" "$F/pr-$n.json" ;;

@@ -372,6 +372,10 @@ check "wait-merge: a PR that left the queue unmerged fails" 4 '^MERGE-FAILED 5 r
 queue_repo; echo true > "$d/fx/queued"
 check "wait-merge: a queue that never lands times out" 6 '^TIMEOUT 5 waiting in the merge queue' \
   env AUTOPILOT_POLL=1 AUTOPILOT_MAX_WAIT=2 "$S/wait-merge.sh" 5
+queue_repo; echo true > "$d/fx/queued"
+jq -c '.headRefOid = "2222222222222222222222222222222222222222"' "$d/fx/pr-5.json" > "$d/fx/queue-lands.json"
+check "wait-merge: a head pushed while queued is refused" 7 '^VERDICT-REFUSED 5 reviewed 1{40} current 2{40}' "$S/wait-merge.sh" 5
+check "wait-merge: and auto-merge is turned off" 0 'pr merge 5 --disable-auto' cat "$d/fx/gh.log"
 queue_repo; echo '[]' > "$d/fx/rules.json"
 check "wait-merge: without a queue a PR still open after the merge fails" 4 '^MERGE-FAILED 5 state is OPEN after merge' "$S/wait-merge.sh" 5
 

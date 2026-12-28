@@ -229,11 +229,20 @@ fi
 [ "$(view state .state)" = MERGED ] && { announce_skip; merged_line; exit 0; }
 # #3131: on a branch that requires a merge queue, `gh pr merge` only queues the PR: wait for the queue's merge.
 base="$(view baseRefName .baseRefName 2>/dev/null)"
-if gh api "repos/{owner}/{repo}/rules/branches/${base:-main}" -q '.[].type' 2>/dev/null | grep -qx merge_queue; then
+until rules="$(gh api "repos/{owner}/{repo}/rules/branches/${base:-main}" -q '.[].type' 2>/dev/null)"; do
+  tick "reading the base branch's rules"  # an unreadable answer is not "no queue"
+done
+if grep -qx merge_queue <<<"$rules"; then
   echo "QUEUED $pr"
   out=0
   while :; do
     tick "waiting in the merge queue"  # exits once merged or closed
+    # Auto-merge outlives a push by someone with write access: never let an unreviewed head queue.
+    now="$(view headRefOid .headRefOid 2>/dev/null)"
+    if [ -n "$now" ] && [ "$now" != "$head" ]; then
+      gh pr merge "$pr" --disable-auto >/dev/null 2>&1
+      echo "VERDICT-REFUSED $pr reviewed $head current $now re-review: the head moved while queued"; exit 7
+    fi
     # Queued, or waiting to be (auto-merge); a failed query is not "out of the queue".
     queued="$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isInMergeQueue autoMergeRequest{enabledAt}}}}' \
       -F o='{owner}' -F r='{repo}' -F n="$pr" -q '.data.repository.pullRequest | .isInMergeQueue or (.autoMergeRequest != null)' 2>/dev/null)"
