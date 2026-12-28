@@ -16,3 +16,5 @@ tasks.md names it by a short path (`core/`, `orch/`); the `MISSING` lines are th
 | `crates/micold-orchestrator/tests/orchestrator/{worker_pods,worker_pod_store,messages}.rs` | T049, T050 | the modules; the store on both databases; the viewer |
 | `packages/protocol/{schema,src/generated,tests/vectors}` | T056 | generated |
 | `packages/protocol/src/{order,types,wire}.ts`, `tests/queue.test.ts` | T049, T056 | the client keeps the mark; nothing is shown before M9 |
+| `crates/micold-orchestrator/src/coordination/board_sessions.rs` | T058 | found at close: a session whose model is not known any more takes what its worker was started on, the project's values among it (FR-020) |
+| `packages/protocol/tests/vectors/sidebar-order.json` | T049 | found at close: the feed has the list `worker_settings` |

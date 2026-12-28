@@ -1102,6 +1102,12 @@ mod tests {
             "declined_before",
             "it does not speak for more memory"
         );
+        case.evidence[0].last.at = 150;
+        assert_eq!(
+            case.with(Memory, Some("12Gi"), &["oom"]).code(),
+            "declined_before",
+            "of the same second, so not after the decline"
+        );
         case.evidence[0].last.at = 151;
         assert_eq!(case.with(Memory, Some("12Gi"), &["oom"]).code(), "new");
         assert_eq!(
