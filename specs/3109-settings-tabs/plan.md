@@ -39,18 +39,29 @@ No violations.
 
 ## Design rules (ui-design analysis)
 
-Rules from `docs/development/ui-design-rules.md`. The page keeps the approved look: today's row under the title and
-today's section cards; what changes is that one card shows at a time. No mockup section covers Settings and none is
-needed, since no element gets a new look. **Deviations: none.**
+Rules from `docs/development/ui-design-rules.md`. The mockup covers this page: the "Settings (full width)" boards
+(`#settings-light`, `#settings-dark`) of `specs/2381-ui-design-rules/mockups/layout-1.html` show the title bar, the tab
+row and, under it, section cards in three columns. The title bar, the tab row and the cards keep that look.
+
+**Deviations** (two; the same PR records both in `ui-design-rules.md`, which otherwise says the mockup wins):
+
+1. One section at a time in place of the card grid. The user asked for it in #3109 ("redesign the settings to use real
+   tabs with lazy load"), and that request is the approval a change of the look needs.
+2. A failed read's banner has no retry button (R-STATE-3: "a retry or next step"). FR-007 sets the next step: opening
+   the tab again asks again; no retry control is added beyond those of today.
 
 | Element | Rules (section) | Use |
 |---|---|---|
-| Tab row | `labelMedium` is the role of tabs (*Type scale and roles*), R-COLOR-1, R-COLOR-4 (*Colour roles*), R-DENS-1 (*Density*), R-SPACE-1/3 (*Spacing scale*) | `AppText role="labelMedium"`; selected: tone `default` and a 2 px `primary` line, others `muted`; 40 px high; gap `spacing.sm`, row padding `spacing.md` |
+| Tab row | *Type scale and roles*, R-COLOR-1, R-COLOR-4 (*Colour roles*), R-DENS-1 (*Density*), R-SPACE-1/3 (*Spacing scale*) | As today: `AppText` `bodyStrong` and tone `default` with a 2 px `primary` line when selected, else `body` and `muted`; 40 px high; gap `spacing.sm`, row padding `spacing.md` |
 | Focus | R-COLOR-1, R-COLOR-3 | `useFocusRing(colors.primary)`, drawn inside, on a tab and on the panel for its own focus only |
 | Panel | R-SPACE-2, R-CARD-1 (*Cards*), R-TYPE-2 | padding `spacing.lg` (wide) or `spacing.sm`; one `SettingsCard level="section"`, its groups as today |
 | Waiting | R-STATE-2 (*Empty, loading and error states*), R-MOTION-3 (*Motion*) | `AppLoading` where the data will be, never full screen; with reduced motion a still `timer-sand` mark, as `NoDaemonNotice` does |
 | Failed read | R-STATE-3, R-BANNER-1 (*Banners*) | `AppBanner tone="error"` in the place of the indicator, above the fields that do not need the data |
 | Empty | R-STATE-1 | the texts of today (FR-013) |
+
+**Recorded conflict.** The type table gives tabs `labelMedium` (12 / 16). The row keeps `body` / `bodyStrong` as
+today: the mockup draws the selected tab at weight 600, and where the page and the mockup disagree, the mockup wins.
+This change does not settle the table.
 
 **Narrow** (below `BREAKPOINT`, down to 360 px): the row scrolls sideways and brings the selected tab into view; the
 panel is one column. **Wide**: the section fills the width; `SettingsColumns` lays its groups in columns as today.
@@ -100,6 +111,7 @@ Labels never wrap. Both schemes come from the same roles (R-THEME-1). Before/aft
   value is there or a read is under way. `set` (a save's answer) also drops a read under way. Only the latest read lands,
   and one lands whether its tab is shown or not. While a failed read is asked again, `failure` stays set and `loading`
   is true, so what stands on it is not unmounted. A new `read` starts over.
+- `reload()` asks again and keeps the value on screen while it does.
 - `useRead(read)` is that with `ensure()` called on mount and each time `useShown()` turns true: FR-007's three cases.
 - `AppLoading({ label, testID })`: the indicator with `role="progressbar"` and its name, in a polite live region.
 - `ReadNote({ read, name, testID })`: `AppLoading` while loading without a value, else the reason, else nothing.
@@ -110,12 +122,21 @@ Labels never wrap. Both schemes come from the same roles (R-THEME-1). Before/aft
 | Token list (`OrchestratorTokensProvider`) | on page open | The provider stays above the panels, on `useLazyRead`; `useOrchestratorTokens` calls `ensure()` when its section is shown. So whichever of Tokens and Projects opens first asks, once; a failure is asked again from either. Projects shows its projects once the first answer came, good or bad, and has its own `ReadNote` for the tokens. |
 | Daemon settings (`DaemonSettingsProvider`) | on page open | Moves inside Integrations, its only reader. Its effect also runs when shown and clears a failure before asking again. |
 | Project list (`OrchestratorProjects`) | on mount, every 5 s | Keeps its save numbering. Runs only while shown; shown again it reads at once (FR-009); hiding does not drop a first read under way, and no second read starts while one runs. `ReadNote`-like: indicator before the first answer; the banner with Retry stays. |
-| Viewer's projects (`ViewerProjectRepositories`) | silent | `useRead` + `ReadNote`; the empty text of Projects when there are none. |
+| Viewer's projects (`ViewerProjectRepositories`) | silent; read again when the sidebar's project set changes | `useRead` + `ReadNote`; the empty text of Projects when there are none. A change of the sidebar's project set calls `reload()`, so the list on screen stays until the new one lands. |
 | Upstream credentials and their projects (`OrchestratorUpstreams`), per project (`ProjectMcpGroup`) | silent wait | `useRead` + `ReadNote` each. |
 | Users (`useUsers`) | page and section | `Users` checks the role first and says "not allowed" without a request; the list on `useRead`, kept on screen while it is read again. |
 | Label mapping, Jira token, GitHub token, held tokens, interrupted tasks, project warnings | silent or partly silent wait | `useRead` + `ReadNote`; "no warnings" only once read. Held tokens: a `refused` answer still means the daemon keeps its own token; any other error is a failed read (research R6). |
 | Worker settings (`WorkerSettingsGroup`) | own indicator and Retry | Uses `AppLoading`; also asks again after a failure when shown. |
-| Default models; the daemon parts of Integrations and Tokens | from the snapshot | Not a request of the section. An `AppLoading` until the first snapshot, the reason when it failed (`SnapshotState.failed`); in Integrations also while no daemon is online and `useNoDaemon` does not yet know why. |
+| Default models; the daemon parts of Integrations and Tokens | from the snapshot | Not a request of the section. Before the first snapshot: the reason when it failed (`SnapshotState.failure`), else an `AppLoading` unless the connection is `offline`. |
+| Why no daemon is online (Integrations only; `useNoDaemon`'s offer read, `listProvisioners`) | silent; retried every 5 s | See below. |
+
+**The offer read (Integrations).** `useNoDaemon()` is `null` when the connection is not `connected`, and stays so
+while `listProvisioners` keeps failing, so it cannot drive an indicator. `features/fleet/noDaemon.ts` keeps the offer
+read's `failure` (the error's message id, set on a refusal that is asked again, cleared by an answer) and gains
+`useNoDaemonRead()`, returning `{ notice, pending, failure }`; `useNoDaemon()` stays for its other callers.
+Integrations shows: an `AppLoading` only while `connected`, no daemon online, `notice` unknown and no `failure`
+(`pending`, the first offer read); the reason in its place once that read failed; the notice once known. On a lost
+connection it shows nothing, as today: `ConnectionBanner` speaks.
 
 Account and Appearance read nothing. Reads that follow a word of the feed (worker settings, a daemon that comes online)
 go on in opened tabs as today; only the timer stops (FR-009).
@@ -125,6 +146,8 @@ go on in opened tabs as today; only the timer stops (FR-009).
 - `packages/protocol/src/mock/index.ts`: `control.requestLog(): string[]` (names of the orchestrator calls since the
   last look), and `control.holdRequests(names)` with `control.releaseRequests()`, which hold back and then give the
   answers of the named calls. They wrap the methods in place, so `jest.spyOn` keeps working. Tested in `packages/protocol/tests`.
+- Panel testIDs are `settings-panel-<id>` (`AppTabPanel`); `settings-body-<id>` stays on the section's card.
+  `settings-content` goes, since there is no one scroller any more.
 - `tests/support/settings.tsx` renders `SettingsSection` for the listed ids, so the section tests keep their content.
 
 ## Requirements to design and tests
@@ -138,7 +161,7 @@ Jest = component test; PW = Playwright mock export, three engines.
 | FR-004 | 1 | PW: scroll Projects, leave, return; first open at the top; row and back control stay |
 | FR-005 | 2 | Jest and PW: text kept in two tabs |
 | FR-006 | 2, 3 | Jest: calls of the spied API per opened tab; PW `requestLog`; kind stack: frames of the real socket |
-| FR-007, 008 | 3 | Jest `useRead.test`, and per section held, failed, reopened; role unknown and offline; PW `holdRequests` |
+| FR-007, 008 | 3 | Jest `useRead.test`, and per section held, failed, reopened; role unknown and offline; a project added while a viewer has Settings open (list stays, new one appears); Integrations with no daemon: offer read pending, failed (reason, no indicator), then answered, and connection lost (no indicator); PW `holdRequests` |
 | FR-009 | 3 | Jest with fake timers: no poll while hidden, a read on return, text kept |
 | FR-010 | 1 | Jest `appTabs.test` (roles, roving stop, wrap, RTL, no select on arrows); PW keyboard and axe |
 | FR-011 | 1 | PW 360 and 1920 px: no sideways overflow, last tab in view |
@@ -147,11 +170,20 @@ Jest = component test; PW = Playwright mock export, three engines.
 | FR-014 | 4 | PW `settings-tabs.spec.ts` (new) |
 | FR-015 | docs | review; docs build |
 
-`settings-layout.spec.ts` loses its grid, scroll-follow and shared-row cases, and keeps the full window, regions,
-columns of groups, unsaved text over a resize and overflow. `sectionIndex.test.tsx` becomes `tests/ui/appTabs.test.tsx`;
-`kit.test.tsx` gains the new parts. Every `aria-current="location"` on a settings tab becomes `aria-selected`
-(`settings.spec`, `settings-layout.spec`, `e2e-desk-browser.mjs`). The kind check also opens Settings and sees that no
-section request is on the socket until Tokens is opened. Visual screens: add `settings-coordinators`.
+Existing end-to-end tests that change:
+
+| File | Change |
+|---|---|
+| `e2e/settings-layout.spec.ts` | loses its grid, scroll-follow and shared-row cases; keeps full window, regions, columns of groups, unsaved text over a resize and overflow, on `settings-panel-<id>`; Tab order is back, one tab, panel; `aria-selected` |
+| `e2e/settings.spec.ts` | `aria-current` becomes `aria-selected`; "each section and group is a named region" opens each tab in turn |
+| `e2e/settings-tokens.spec.ts` | `settings-content` becomes `settings-panel-tokens`; "maps a project to a second token" switches to Projects for the project card and back to Tokens for "Used by" |
+| `e2e/settings-allowlist.spec.ts`, `settings-project-config.spec.ts` | `settings-content` becomes `settings-panel-projects` |
+| `e2e/settings-upstreams.spec.ts` | `settings-content` becomes `settings-panel-tokens` |
+| `e2e/smoke.spec.ts` | the keyboard path reaches Appearance by arrow key and Enter, not Tab |
+| `e2e/visual/screens.ts` | adds `settings-coordinators` |
+| `scripts/e2e/e2e-desk-browser.mjs` | `aria-selected`; sees no section request on the socket until Tokens is opened |
+
+`sectionIndex.test.tsx` becomes `tests/ui/appTabs.test.tsx`; `kit.test.tsx` gains the new parts.
 
 ## Project Structure
 
@@ -159,6 +191,8 @@ section request is on the socket until Tokens is opened. Visual screens: add `se
 apps/client/src/ui/            AppTabs.tsx AppLoading.tsx ReadNote.tsx (new), SettingsCard.tsx, index.ts
 apps/client/src/platform/      shown.ts, api/useRead.ts (new), reveal.ts
 apps/client/src/features/platform/settings/   SettingsPage.tsx; SectionIndex.tsx removed
+apps/client/src/features/platform/sidebar/    store.ts (`failure?: MessageId` beside `failed`, from `errorKeyOf`)
+apps/client/src/features/fleet/               noDaemon.ts (the offer read's `failure`, `useNoDaemonRead`)
 apps/client/src/features/      access/{Users,useUsers,OrchestratorUpstreams}, coordination/DefaultModelsSettings,
                                fleet/{DaemonSettingsSection,InterruptedTasks}, trackers/{OrchestratorGithubTokens,
                                GithubTokens,HeldTokens,JiraTokens,LabelMappingEditor}, workspaces/{OrchestratorProjects,
@@ -166,7 +200,8 @@ apps/client/src/features/      access/{Users,useUsers,OrchestratorUpstreams}, co
 apps/client/src/i18n/          en.json, pl.json
 packages/protocol/src/mock/index.ts
 docs/user-guide/web-client.md (Settings, and "The project list follows…"), docs/development/client.md (Settings),
-docs/development/ui-design-rules.md (primitives table: AppTabs, AppLoading, ReadNote)
+docs/development/ui-design-rules.md (primitives table: AppTabs, AppLoading, ReadNote; the two deviations)
+apps/client/e2e/, scripts/e2e/e2e-desk-browser.mjs (the changed specs: Design 4)
 ```
 
 No data model or contract document: no stored data and no interface outside the client changes; the props above are

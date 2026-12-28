@@ -42,3 +42,12 @@ indicator while the state is `offline`. A role known before the connection dropp
 
 **R9. Real path.** `e2e-desk-browser.mjs` already opens Settings on the kind stack, so the lazy load is checked there
 over the real socket. Rejected: a second harness beside `worker_tuning_e2e.rs` for a change with no server part.
+
+**R10. The offer read's failure is shown.** `useNoDaemon` answers `null` for "daemon there", "no snapshot",
+"disconnected" and "not yet known", and a failing `listProvisioners` stays in the last forever. Integrations therefore
+reads pending and failure apart. Rejected: an indicator on `null` (spins forever), and a timeout (a guess about how
+long an orchestrator takes).
+
+**R11. The look against the mockup.** The mockup's Settings boards show a three-column card grid; one section at a
+time follows from the user's request in #3109. The tab row keeps `body`/`bodyStrong`, which the mockup's weight 600
+supports, against `labelMedium` in the type table. Rejected: changing the row's type in a change about behaviour.
