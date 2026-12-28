@@ -2954,7 +2954,7 @@ pub(crate) fn read_output(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .plain_tail(pty.term(), asked + mask.longest());
     text = mask.apply_rows(text);
-    let (text, cut) = micold_core::sessions::structured::plain::tail(text, asked);
+    let (text, cut) = micold_core::platform::mcp::tail::tail(text, asked);
     truncated |= cut;
     Ok(json!({ "lines": text, "truncated": truncated }))
 }
@@ -2972,7 +2972,10 @@ fn read_structured_output(
         .event_stream_loading(session, false)
         .ok_or_else(|| not_running(session))?;
     let (_, events, _) = stream.saved_snapshot();
-    let (text, truncated) = plain::tail(plain::plain_lines(&events), usize::from(lines.get()));
+    let (text, truncated) = micold_core::platform::mcp::tail::tail(
+        plain::plain_lines(&events),
+        usize::from(lines.get()),
+    );
     Ok(json!({ "lines": text, "truncated": truncated }))
 }
 

@@ -2,8 +2,8 @@
 
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::platform::client_api::messages::ContentEntry;
+use micold_core::platform::mcp::tail::MAX_TAIL_BYTES;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
-use micold_core::sessions::structured::plain::MAX_TAIL_BYTES;
 use tokio::runtime::Handle;
 
 use super::workers::{api, session_place, Workers};
