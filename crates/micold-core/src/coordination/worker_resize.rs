@@ -9,6 +9,7 @@ use super::worker_pod::{
     WorkerCause, WorkerRecord, WorkerState,
 };
 use super::worker_tuning::{cpu_value, memory_mib_of, memory_value};
+use crate::fleet::daemon_instance::room::quota_counts_limit;
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::{
     AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason,
@@ -45,8 +46,10 @@ text_enum!(Resize {
 /// The size of a worker's pod.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
-    /// Its memory: whole MiB, which is all that a daemon can tell of its limit.
+    /// Its memory limit: whole MiB, which is all that a daemon can tell of it.
     pub memory_mib: u64,
+    /// Its memory request, which is what a node or a quota has to have room for (#3110).
+    pub request_mib: u64,
     /// Its processor, in thousandths of a core.
     pub cpu_milli: u64,
 }
@@ -55,22 +58,38 @@ impl Size {
     /// The size that the listener wrote.
     #[must_use]
     pub fn of(applied: &AppliedSettings) -> Option<Self> {
+        let request = applied.memory_request.as_ref().unwrap_or(&applied.memory);
         Some(Self {
             memory_mib: memory_mib_of(&applied.memory)?,
+            request_mib: memory_mib_of(request)?,
             cpu_milli: parse_cpu_milli(applied.cpu.trim())?.into(),
         })
     }
 
-    /// Whether it asks for more memory or more processor than `other`.
+    /// Whether it asks for more memory or more processor than `other`; of its memory the request,
+    /// and the limit only where the quota that refused it `counts_limit` (#3110).
     #[must_use]
-    pub fn asks_more_than(self, other: Self) -> bool {
-        self.memory_mib > other.memory_mib || self.cpu_milli > other.cpu_milli
+    pub fn asks_more_than(self, other: Self, counts_limit: bool) -> bool {
+        self.request_mib > other.request_mib
+            || self.cpu_milli > other.cpu_milli
+            || (counts_limit && self.memory_mib > other.memory_mib)
     }
 
-    /// Its memory as a quantity.
+    /// Its memory limit as a quantity.
     #[must_use]
     pub fn memory(self) -> String {
         memory_value(self.memory_mib)
+    }
+
+    /// The memory that has to be free for it, as a quantity: its request, or its limit where the
+    /// quota that refused it `counts_limit` (#3110).
+    #[must_use]
+    pub fn room(self, counts_limit: bool) -> String {
+        memory_value(if counts_limit {
+            self.memory_mib
+        } else {
+            self.request_mib
+        })
     }
 
     /// Its processor as a quantity.
@@ -92,8 +111,10 @@ pub struct EndSeen {
 /// Which sizes in force are values that the project confirmed; the template decides the others.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Confirmed {
-    /// The memory.
+    /// The memory limit.
     pub memory: bool,
+    /// The memory request (#3110).
+    pub request: bool,
     /// The processor.
     pub cpu: bool,
 }
@@ -115,6 +136,8 @@ pub struct SizesSeen {
     pub bound: bool,
     /// The next one finds no node, or the quota refused it.
     pub no_room: bool,
+    /// The quota that refused it counts memory limits (#3110).
+    pub counts_limit: bool,
     /// The next one is kept away by something that room does not change.
     pub fails: bool,
     /// The instance is to have no pod.
@@ -158,6 +181,8 @@ impl SizesSeen {
                 Some(Reason::QuotaExceeded) => pod.is_none(),
                 _ => false,
             },
+            counts_limit: reason == Some(Reason::QuotaExceeded)
+                && status.message.as_deref().is_some_and(quota_counts_limit),
             // The last two are said beside a pod that comes.
             fails: reason.is_some_and(|reason| {
                 !reason.is_room()
@@ -271,15 +296,20 @@ impl SizesSeen {
     /// The size of a next pod that asks for more than the last one.
     fn larger(&self) -> Option<Size> {
         let wanted = self.wanted?;
-        wanted.asks_more_than(self.applied?).then_some(wanted)
+        wanted
+            .asks_more_than(self.applied?, self.counts_limit)
+            .then_some(wanted)
     }
 
     /// [`Self::larger`], when it is larger by a value that the project confirmed.
     fn larger_as_confirmed(&self) -> Option<Size> {
-        let (wanted, applied) = (self.larger()?, self.applied?);
-        let memory = self.confirmed.memory && wanted.memory_mib > applied.memory_mib;
-        let cpu = self.confirmed.cpu && wanted.cpu_milli > applied.cpu_milli;
-        (memory || cpu).then_some(wanted)
+        let (wanted, applied, of) = (self.larger()?, self.applied?, self.confirmed);
+        // A request that is the limit is as large as a confirmed limit made it.
+        let of_limit = of.memory && wanted.request_mib == wanted.memory_mib;
+        let request = (of.request || of_limit) && wanted.request_mib > applied.request_mib;
+        let limit = of.memory && self.counts_limit && wanted.memory_mib > applied.memory_mib;
+        let cpu = of.cpu && wanted.cpu_milli > applied.cpu_milli;
+        (request || limit || cpu).then_some(wanted)
     }
 }
 
@@ -418,25 +448,22 @@ fn suspending(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
 /// Its pod is away: unreachable after the bound, or without room if that is why.
 fn waiting_or_away(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     let away = unlinked(record, seen, bounds);
-    let larger = seen
-        .sizes
-        .as_ref()
-        .filter(|sizes| sizes.no_room)
-        .and_then(SizesSeen::larger_as_confirmed);
+    let larger = seen.sizes.as_ref().filter(|sizes| sizes.no_room);
+    let larger = larger.and_then(|sizes| Some((sizes.larger_as_confirmed()?, sizes.counts_limit)));
     match larger {
-        Some(size) if away.record.state == WorkerState::Unreachable => Stepped {
+        Some((size, counts_limit)) if away.record.state == WorkerState::Unreachable => Stepped {
             change: Some(Change::WaitingForRoom),
-            ..Stepped::stay(&no_room_for(&away.record, size))
+            ..Stepped::stay(&no_room_for(&away.record, size, counts_limit))
         },
         _ => away,
     }
 }
 
-fn no_room_for(record: &WorkerRecord, size: Size) -> WorkerRecord {
-    let words = format!("{}, {} CPU", size.memory(), size.cpu());
+fn no_room_for(record: &WorkerRecord, size: Size, counts_limit: bool) -> WorkerRecord {
+    let words = format!("{}, {} CPU", size.room(counts_limit), size.cpu());
     WorkerRecord {
         resize: Resize::WaitingForRoom,
-        resize_memory: Some(size.memory()),
+        resize_memory: Some(size.room(counts_limit)),
         resize_cpu: Some(size.cpu()),
         ..record.with_cause(WorkerCause::WaitingForRoom, Some(words))
     }
@@ -448,10 +475,17 @@ fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
     let Some(sizes) = &seen.sizes else {
         return Stepped::stay(record);
     };
-    let not_larger = sizes.wanted.is_some() && sizes.applied.is_some() && sizes.larger().is_none();
+    // While no refusal is named, as after each change of a value, nobody knows yet whether a quota
+    // counts the limit: one that is larger goes on waiting.
+    let counts_limit = sizes.counts_limit || !sizes.no_room;
+    let not_larger = matches!((sizes.wanted, sizes.applied),
+        (Some(wanted), Some(applied)) if !wanted.asks_more_than(applied, counts_limit));
     let fails = sizes.fails && !sizes.no_room;
     if sizes.bound || not_larger || fails {
+        // What waited was the request; what is under way is a pod with this limit.
+        let next = sizes.wanted.or(sizes.applied.filter(|_| sizes.bound));
         return Stepped::stay(&WorkerRecord {
+            resize_memory: next.map(Size::memory).or(record.resize_memory.clone()),
             state: WorkerState::Running,
             cause: None,
             cause_detail: None,
@@ -461,7 +495,7 @@ fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
         });
     }
     match sizes.larger() {
-        Some(size) => Stepped::stay(&no_room_for(record, size)),
+        Some(size) => Stepped::stay(&no_room_for(record, size, sizes.counts_limit)),
         None => Stepped::stay(record),
     }
 }

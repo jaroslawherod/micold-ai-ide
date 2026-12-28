@@ -58,6 +58,7 @@ fn settings(image: &str) -> KindSettings {
         storage_class: None,
         cpu_milli: 2000,
         memory_bytes: 4 << 30,
+        memory_limit_bytes: None,
         allowed_secrets: Vec::new(),
         project_repo: None,
     })

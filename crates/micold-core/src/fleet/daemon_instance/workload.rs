@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::names::INSTANCE_LABEL;
 use super::room::quota_refusal;
-use super::spec::{memory_bytes, parse_cpu_milli};
+use super::spec::{apart, memory_bytes, parse_cpu_milli};
 use super::spec::{AppliedSettings, TemplateEnv};
 use super::worker_settings::{short_hash, PodValues};
 use crate::fleet::provisioning::KubernetesSettings;
@@ -35,6 +35,8 @@ impl From<&PodValues> for AppliedSettings {
         Self {
             settings_hash: values.settings_hash.clone(),
             memory: values.memory_bytes.to_string(),
+            memory_request: apart(Some(values.memory_request_bytes), values.memory_bytes)
+                .map(|request| request.to_string()),
             cpu: format!("{}m", values.cpu_milli),
         }
     }
@@ -131,9 +133,13 @@ pub fn settings_in(annotations: &Value, spec: &Value) -> Option<AppliedSettings>
     let containers = spec["containers"].as_array()?;
     let daemon = containers.iter().find(|c| c["name"] == "daemon")?;
     let limit = |key: &str| daemon["resources"]["limits"][key].as_str();
+    let memory = memory_bytes(limit("memory")?)?;
+    let request = daemon["resources"]["requests"]["memory"].as_str();
     // The API server may write a quantity another way than it got it.
     Some(AppliedSettings::from(&PodValues {
-        memory_bytes: memory_bytes(limit("memory")?)?,
+        memory_bytes: memory,
+        // Without one the cluster takes the limit.
+        memory_request_bytes: request.map_or(Some(memory), memory_bytes)?,
         cpu_milli: parse_cpu_milli(limit("cpu")?)?,
         settings_hash: hash.to_owned(),
         source_hash: String::new(),
@@ -233,6 +239,7 @@ mod tests {
     fn values() -> PodValues {
         PodValues {
             memory_bytes: 8 << 30,
+            memory_request_bytes: 8 << 30,
             cpu_milli: 4000,
             settings_hash: "settings".into(),
             source_hash: "source".into(),
@@ -298,6 +305,31 @@ mod tests {
         assert_eq!(settings_in(&Value::Null, &Value::Null), None);
     }
 
+    /// #3110: the request is told only when it is another one than the limit.
+    #[test]
+    fn both_memory_values_are_read_back_from_a_pod() {
+        let annotations = json!({"micold.dev/worker-settings-hash": "settings"});
+        let of = |resources: Value| {
+            let spec = json!({"containers": [{"name": "daemon", "resources": resources}]});
+            settings_in(&annotations, &spec).unwrap()
+        };
+        let apart = of(json!({"requests": {"cpu": "4", "memory": "2Gi"},
+            "limits": {"cpu": "4", "memory": "8Gi"}}));
+        let lower = PodValues {
+            memory_request_bytes: 2 << 30,
+            ..values()
+        };
+        assert_eq!(apart, AppliedSettings::from(&lower));
+        let two = (2_u64 << 30).to_string();
+        assert_eq!(apart.memory_request.as_deref(), Some(two.as_str()));
+        assert_eq!(apart.memory, (8_u64 << 30).to_string());
+        assert_eq!(json!(apart)["memoryRequest"], json!(two));
+        let equal = of(json!({"requests": {"cpu": "4", "memory": "8192Mi"},
+            "limits": {"cpu": "4", "memory": "8Gi"}}));
+        assert_eq!(equal, AppliedSettings::from(&values()));
+        assert!(json!(equal).get("memoryRequest").is_none(), "{equal:?}");
+    }
+
     /// The settings of a template, mutated by `edit` first.
     fn settings(edit: impl FnOnce(&mut Value)) -> KubernetesSettings {
         let mut t = json!({
@@ -344,7 +376,11 @@ mod tests {
             name: "A".into(),
             value: "1".into(),
         }];
+        let limit = settings(|t| {
+            t["roles"]["coordinator"]["memory"] = json!({"requests": "256Mi", "limits": "1Gi"});
+        });
         for other in [
+            template_hash(&limit, &[]),
             template_hash(&image, &[]),
             template_hash(&cpu, &[]),
             template_hash(&settings(|_| {}), &env),

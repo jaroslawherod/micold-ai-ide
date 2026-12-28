@@ -229,10 +229,17 @@ const MOCK_PULL_REQUESTS: Omit<PullRequestBadge, "number" | "url">[] = [
 /** What a project's workers get before anything was confirmed (#2996): the template's sizes, the CLI's own model and effort. */
 const MOCK_WORKER_SETTINGS: readonly WorkerSettingRow[] = [
   { setting: "memory", value: "4Gi", source: "template", allowed: { min: "1Gi", max: "8Gi" } },
+  { setting: "memory_request", value: "4Gi", source: "memory_limit", allowed: { min: "1Gi", max: "8Gi" } },
   { setting: "cpu", value: "2", source: "template", allowed: { min: "500m", max: "4" } },
   { setting: "model", value: "default", source: "default" },
   { setting: "effort", value: "default", source: "default" },
 ];
+
+/** Whether the memory `a` is less than `b`, both a quantity such as `1536Mi` or `8Gi`. */
+const lessMemory = (a: string, b: string): boolean => {
+  const mib = (quantity: string) => Number.parseFloat(quantity) * (quantity.endsWith("Gi") ? 1024 : 1);
+  return mib(a) < mib(b);
+};
 
 /** The changes in one answer, as the orchestrator's. */
 const WORKER_CHANGES_PAGE = 50;
@@ -310,18 +317,46 @@ export function createMockApi(): { api: Api; control: MockControl } {
     return workerTuning.get(project)!;
   };
   const markWorkers = (project: string) => pushBatch([{ kind: "upsert", entity: { type: "worker-settings", value: { project, revision: `r${++workerChanges}` } } }]);
+  // The memory request that each project has of its own (#3110), which a smaller limit cuts and does not end.
+  const ownRequests = new Map<string, string>();
+  /** The request row beside the memory `limit`: the project's own up to that limit, else the limit. */
+  const requestBeside = (row: WorkerSettingRow, limit: string, own: string | undefined): WorkerSettingRow => {
+    const { mark: _was, ...rest } = row;
+    if (own === undefined) return { ...rest, value: limit, source: "memory_limit" };
+    return lessMemory(limit, own) ? { ...rest, value: limit, source: "project", mark: "cut_to_memory_limit" } : { ...rest, value: own, source: "project" };
+  };
+  /** What an open proposal says of the next pod, after another change of the project's memory. */
+  const podsAfter = (project: string): ChangeInput[] => {
+    const limit = workersOf(project).settings.find((s) => s.setting === "memory")?.value;
+    if (limit === undefined) return [];
+    const pod = (of: string, own: string | undefined) => ({ limit: of, request: own === undefined || lessMemory(of, own) ? of : own, follows: own === undefined });
+    const own = ownRequests.get(project);
+    return (snap.questions ?? []).flatMap((q) => {
+      const p = q.proposal;
+      if (!p?.memory || p.project !== project || p.state !== "open") return [];
+      const next = p.setting === "memory" ? pod(p.new_value ?? MOCK_WORKER_SETTINGS[0]!.value, own) : pod(limit, p.new_value ?? undefined);
+      return [{ kind: "upsert", entity: { type: "question", value: { ...q, proposal: { ...p, memory: { now: pod(limit, own), next } } } } }];
+    });
+  };
   const changeWorkers = (project: string, change: Pick<WorkerChangeRow, "setting" | "new_value" | "reason" | "coordinator" | "reverts">) => {
     const { settings, changes } = workersOf(project);
     // A text or a variable has no value of its own: the project has it or not.
     const base = MOCK_WORKER_SETTINGS.find((s) => s.setting === change.setting);
     const now = settings.find((s) => s.setting === change.setting);
-    const row: WorkerChangeRow = { ...change, id: `change-${++workerChanges}`, old_value: now?.source === "project" ? now.value : null, by: "you", at: Math.floor(Date.now() / 1000), in_force: true };
+    const ofRequest = change.setting === "memory_request";
+    const old_value = ofRequest ? (ownRequests.get(project) ?? null) : now?.source === "project" ? now.value : null;
+    if (ofRequest && change.new_value) ownRequests.set(project, change.new_value);
+    else if (ofRequest) ownRequests.delete(project);
+    const row: WorkerChangeRow = { ...change, id: `change-${++workerChanges}`, old_value, by: "you", at: Math.floor(Date.now() / 1000), in_force: true };
     const next: WorkerSettingRow | undefined = change.new_value ? { setting: change.setting, ...base, value: change.new_value, source: "project" } : base && { ...base };
+    const changed = now ? settings.flatMap((s) => (s.setting !== change.setting ? [s] : next ? [next] : [])) : [...settings, ...(next ? [next] : [])];
+    const limit = changed.find((s) => s.setting === "memory")?.value;
     workerTuning.set(project, {
-      settings: now ? settings.flatMap((s) => (s.setting !== change.setting ? [s] : next ? [next] : [])) : [...settings, ...(next ? [next] : [])],
+      settings: changed.map((s) => (s.setting === "memory_request" && limit !== undefined ? requestBeside(s, limit, ownRequests.get(project)) : s)),
       changes: [row, ...changes.map((c) => (c.setting === change.setting ? { ...c, in_force: false } : c))],
     });
     markWorkers(project);
+    if (ofRequest || change.setting === "memory") pushBatch(podsAfter(project));
   };
   /** What an answer to a proposal that is not open is told, as the orchestrator's `outcome_of`. */
   const lateOutcome = (p: WorkerProposal, question: QuestionRow): ProposalOutcome => {

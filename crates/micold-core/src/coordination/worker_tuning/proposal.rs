@@ -6,15 +6,17 @@ use std::cmp::Ordering;
 
 use serde_json::{json, Value};
 
-pub use crate::platform::client_api::worker_tuning::{Cited, ProposalState};
+pub use crate::platform::client_api::worker_tuning::{
+    Cited, PodMemory, PodMemoryChange, ProposalState,
+};
 
 use super::{EvidenceKind, EvidenceRecord};
 use crate::access::credential_shape::holds_credential;
 use crate::coordination::worker_settings_view::{Setting, Unfit};
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::worker_settings::{
-    effective_cpu, effective_memory, Addition, EnvSetting, NameSetting, SettingChange, SizeSetting,
-    TextSetting,
+    effective_cpu, effective_memory, effective_request, uncut_request, Addition, EnvSetting,
+    NameSetting, SettingChange, SizeOf, SizeSetting, TextSetting,
 };
 use crate::fleet::daemon_instance::{DaemonTemplateSpec, SizeRange, WorkerSettingsSpec};
 use crate::fleet::kube_settings::Quantity;
@@ -37,6 +39,12 @@ impl From<&EvidenceRecord> for Cited {
             kind: last.kind,
             measured: last.measured.clone(),
             value_in_force: last.value_in_force.clone(),
+            // A record from before has one value for both.
+            request_in_force: last
+                .request_in_force
+                .clone()
+                .or_else(|| Some(last.value_in_force.clone()))
+                .filter(|request| last.kind.names_request() && !request.is_empty()),
             exit_code: last.exit_code,
             task: record.task.clone(),
             count: record.count,
@@ -80,6 +88,9 @@ pub struct Proposal {
 pub struct Draft {
     /// The value in force: a size always, a model or an effort only when the project has one.
     pub old_value: Option<String>,
+    /// Of a memory request, what its old value comes from ([`request_basis`]); `None` of any other
+    /// setting (#3110).
+    pub old_basis: Option<String>,
     /// The new value of the project; `None` removes it.
     pub new_value: Option<String>,
     /// The evidence it names.
@@ -169,8 +180,8 @@ pub fn setting_of(name: &str) -> Result<Setting, Refused> {
     let Some(setting) = Setting::parse(name) else {
         return Err(refused(
             "not_changeable",
-            "a coordinator can propose memory, cpu, model, effort, startup_script, instructions, \
-             env:<name>, skill:<name>, hook:<name> and mcp_server:<name> of the project's workers, \
+            "a coordinator can propose memory, memory_request, cpu, model, effort, startup_script, \
+             instructions, env:<name>, skill:<name>, hook:<name> and mcp_server:<name> of the project's workers, \
              nothing else",
         ));
     };
@@ -212,6 +223,7 @@ pub fn applied(
     let size = |value| SizeSetting { value, above_limit };
     match setting {
         Setting::Memory => spec.memory = value.map(size),
+        Setting::MemoryRequest => spec.memory_request = value.map(size),
         Setting::Cpu => spec.cpu = value.map(size),
         Setting::Model => spec.model = value.map(|value| NameSetting { value }),
         Setting::Effort => spec.effort = value.map(|value| NameSetting { value }),
@@ -258,7 +270,9 @@ fn read(setting: &Setting, value: &str) -> Result<String, Refused> {
     }
     let value = value.trim();
     let (read, form) = match setting {
-        Setting::Memory => (setting.renamed(value), "a quantity of memory like 8Gi"),
+        Setting::Memory | Setting::MemoryRequest => {
+            (setting.renamed(value), "a quantity of memory like 8Gi")
+        }
         Setting::Cpu => (
             setting.renamed(value),
             "a quantity of processors like 2 or 500m",
@@ -307,7 +321,7 @@ struct Sizes {
 /// A size as [`Setting::named`] writes it, in bytes or millicpus.
 fn size_of(setting: &Setting, value: &str) -> Option<u64> {
     match setting {
-        Setting::Memory => Quantity::parse_k8s(value).map(|q| q.0),
+        Setting::Memory | Setting::MemoryRequest => Quantity::parse_k8s(value).map(|q| q.0),
         _ => parse_cpu_milli(value).map(u64::from),
     }
 }
@@ -320,10 +334,76 @@ fn in_force(
 ) -> Option<String> {
     let size = match setting {
         Setting::Memory => effective_memory(spec, template)?,
+        Setting::MemoryRequest => effective_request(spec, template)?,
         Setting::Cpu => effective_cpu(spec, template)?,
         _ => return None,
     };
     Some(setting.named(size.size))
+}
+
+/// What a memory request comes from that no own value of the project or the template decides.
+const FOLLOWS: &str = "the memory limit";
+
+/// What the memory request in force comes from, before the cut to the limit (#3110 FR-013): the
+/// project's own, else the one that the template sets apart, else [`FOLLOWS`]. With it an open
+/// proposal for the request outlives a change of the limit.
+fn request_basis(
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<String> {
+    let request = uncut_request(spec, template)?;
+    Some(match request.of {
+        SizeOf::MemoryLimit => FOLLOWS.to_owned(),
+        SizeOf::Project | SizeOf::Template => Setting::MemoryRequest.named(request.size),
+    })
+}
+
+/// The size that holds once the project's own value of `setting` is gone: a memory request then goes
+/// by the project's memory limit, not by the template alone.
+fn without_own(
+    setting: &Setting,
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<String> {
+    let without = applied(spec, setting, None, None, "");
+    in_force(setting, Some(&without), template)
+}
+
+/// Why the memory limit and the memory request of a pod would not fit each other with `new` for the
+/// one that `setting` is (#3110 FR-017). Only the project's own request keeps a limit from being
+/// lowered: that of the template is cut to it.
+fn each_other(
+    setting: &Setting,
+    new: u64,
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Result<(), Refused> {
+    match setting {
+        Setting::MemoryRequest => {
+            let limit = effective_memory(spec, template).map(|limit| limit.size);
+            let Some(limit) = limit.filter(|limit| new > *limit) else {
+                return Ok(());
+            };
+            let message = format!(
+                "the memory request can be at most the memory limit in force, {}",
+                setting.named(limit)
+            );
+            Err(refused("above_memory_limit", message))
+        }
+        Setting::Memory => {
+            let own = uncut_request(spec, template).filter(|own| own.of == SizeOf::Project);
+            let Some(own) = own.filter(|own| own.size > new) else {
+                return Ok(());
+            };
+            let message = format!(
+                "the project's memory request, {}, would be above this memory limit: change the \
+                 request first",
+                setting.named(own.size)
+            );
+            Err(refused("below_memory_request", message))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Whether a record of `kind` speaks for `setting` getting more, or, for no raise, against what
@@ -333,20 +413,32 @@ fn speaks(setting: &Setting, raise: bool, kind: EvidenceKind) -> bool {
         (Setting::Memory, true) => {
             matches!(kind, EvidenceKind::OutOfMemory | EvidenceKind::MemoryUse)
         }
+        // Use above the request is what a limit above it is for.
+        (Setting::MemoryRequest, true) => {
+            matches!(
+                kind,
+                EvidenceKind::OutOfMemory | EvidenceKind::EvictedForMemory
+            )
+        }
         (Setting::Cpu, true) => kind == EvidenceKind::CpuUse,
-        (Setting::Memory | Setting::Cpu, false) => true,
+        (Setting::Memory | Setting::MemoryRequest | Setting::Cpu, false) => true,
         _ => kind.is_failure(),
     }
 }
 
 /// Whether `cited` speaks for the change: for a raise only what has seen the value in force, `old`.
 fn supports(setting: &Setting, raise: bool, old: Option<&str>, cited: &Cited) -> bool {
-    let in_force = Some(cited.value_in_force.as_str()) == old;
+    let had = match (setting, &cited.request_in_force) {
+        (Setting::MemoryRequest, Some(request)) => request,
+        _ => &cited.value_in_force,
+    };
+    let in_force = Some(had.as_str()) == old;
     speaks(setting, raise, cited.kind) && (!raise || in_force)
 }
 
 /// The limit that `value` is above, or why the change `sizes` is refused (FR-018). A removal takes
-/// the administrator's own size, so only the doubling counts for it.
+/// the administrator's own size, so only the doubling counts for it, and not even that for the memory
+/// request, which the limit bounds.
 fn within(
     setting: &Setting,
     sizes: &Sizes,
@@ -359,7 +451,8 @@ fn within(
     };
     let most = sizes.old.saturating_mul(2);
     let name = setting.as_str();
-    if sizes.new > most || (!removal && sizes.new < min) {
+    let doubles = sizes.new > most && !(removal && *setting == Setting::MemoryRequest);
+    if doubles || (!removal && sizes.new < min) {
         return Err(refused(
             "out_of_range",
             if most < min {
@@ -407,8 +500,8 @@ fn declined_at(
     sizes: Option<&Sizes>,
     known: &Known<'_>,
 ) -> Option<i64> {
-    let of_template = in_force(setting, None, known.template);
-    let size = |value: Option<&str>| size_of(setting, value.or(of_template.as_deref())?);
+    let removed = without_own(setting, known.spec, known.template);
+    let size = |value: Option<&str>| size_of(setting, value.or(removed.as_deref())?);
     let direction = |old: u64, new: u64| new.cmp(&old);
     let again = |decline: &&Decline| {
         if decline.new_value.as_deref() == new_value {
@@ -445,7 +538,9 @@ fn old_value(
     template: &DaemonTemplateSpec,
 ) -> Option<String> {
     match setting {
-        Setting::Memory | Setting::Cpu => in_force(setting, spec, template),
+        Setting::Memory | Setting::MemoryRequest | Setting::Cpu => {
+            in_force(setting, spec, template)
+        }
         // One that no CLI or worker can have is not in force.
         _ => {
             let (value, _) = setting.written(spec?)?;
@@ -515,16 +610,17 @@ fn change_of(
     let mut above_limit = None;
     if let Some(old) = &old_value {
         let new = new_value.clone();
-        let new = new.or_else(|| in_force(setting, None, template));
+        let new = new.or_else(|| without_own(setting, spec, template));
         let ends = (
             size_of(setting, old),
             new.and_then(|new| size_of(setting, &new)),
         );
-        if let (Setting::Memory | Setting::Cpu, (Some(old), Some(new))) = (setting, ends) {
+        if let (true, (Some(old), Some(new))) = (setting.is_size(), ends) {
+            each_other(setting, new, spec, template)?;
             let range = template.limits();
             let range = match setting {
-                Setting::Memory => range.memory,
-                _ => range.cpu,
+                Setting::Cpu => range.cpu,
+                _ => range.memory,
             };
             let ends = Sizes { old, new };
             above_limit = within(setting, &ends, new_value.is_none(), &range)?;
@@ -541,6 +637,39 @@ fn change_of(
         sizes,
         limits,
         above_limit,
+    })
+}
+
+/// The memory of the next pods without `proposal` and with it, by what the cluster has now (#3110):
+/// of one for a memory setting that still holds.
+#[must_use]
+pub fn memory_change(
+    proposal: &Proposal,
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<PodMemoryChange> {
+    let (setting, draft) = (&proposal.setting, &proposal.draft);
+    if !matches!(setting, Setting::Memory | Setting::MemoryRequest) {
+        return None;
+    }
+    let above = recheck(proposal, spec, template).ok()?;
+    let value = draft.new_value.as_deref();
+    let next = applied(spec, setting, value, above.as_deref(), &proposal.id);
+    Some(PodMemoryChange {
+        now: pod_memory(spec, template)?,
+        next: pod_memory(Some(&next), template)?,
+    })
+}
+
+/// The memory of a pod made now.
+fn pod_memory(
+    spec: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<PodMemory> {
+    Some(PodMemory {
+        limit: in_force(&Setting::Memory, spec, template)?,
+        request: in_force(&Setting::MemoryRequest, spec, template)?,
+        follows: effective_request(spec, template)?.of == SizeOf::MemoryLimit,
     })
 }
 
@@ -600,6 +729,10 @@ pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
                     "more memory needs evidence of a worker that had the value in force: that it \
                      ran out of memory, or used over 90% of it"
                 }
+                Setting::MemoryRequest => {
+                    "a larger memory request needs evidence of a worker that had the request in \
+                     force: that it ran out of memory, or was evicted for want of memory"
+                }
                 _ => {
                     "more processor needs evidence of a worker that had the value in force: that \
                      it used over 90% of it for a minute"
@@ -625,6 +758,10 @@ pub fn judge(ask: &Ask<'_>, known: &Known<'_>) -> Result<Judged, Refused> {
     }
     Ok(Judged::New(Draft {
         old_value: change.old_value,
+        old_basis: match setting {
+            Setting::MemoryRequest => request_basis(known.spec, known.template),
+            _ => None,
+        },
         new_value: change.new_value,
         evidence,
         user_asked: on_word,
@@ -644,16 +781,20 @@ pub fn recheck(
     let (setting, draft) = (&proposal.setting, &proposal.draft);
     let outdated = |message: String| Err(refused("outdated", message));
     let named = |value: Option<&str>| setting.in_words(value);
-    let old = old_value(setting, spec, template);
-    if old != draft.old_value && *setting == Setting::StartupScript {
+    // The request in force also follows a change of the limit, which ends no proposal for it.
+    let (old, then) = match setting {
+        Setting::MemoryRequest => (request_basis(spec, template), &draft.old_basis),
+        _ => (old_value(setting, spec, template), &draft.old_value),
+    };
+    if old != *then && *setting == Setting::StartupScript {
         return outdated("the start-up script is another one now".into());
     }
-    if old != draft.old_value {
+    if old != *then {
         return outdated(format!(
             "{} is {} now, no longer {}",
             setting.as_str(),
             named(old.as_deref()),
-            named(draft.old_value.as_deref()),
+            named(then.as_deref()),
         ));
     }
     let change = change_of(setting, draft.new_value.as_deref(), spec, template)?;
@@ -667,7 +808,9 @@ pub fn recheck(
             ));
         }
     }
-    let raise = change.is_raise();
+    // The larger limit that made the removal of a request a raise was confirmed itself.
+    let of_limit = *setting == Setting::MemoryRequest && draft.new_value.is_none();
+    let raise = change.is_raise() && !of_limit;
     let backed = |cited: &Cited| supports(setting, raise, draft.old_value.as_deref(), cited);
     if raise && !draft.user_asked && !draft.evidence.iter().any(backed) {
         return outdated(
@@ -684,8 +827,11 @@ pub fn patch_of(setting: &Setting, spec: &WorkerSettingsSpec) -> Value {
     // A list is replaced as a whole.
     let (field, written) = match setting {
         // A merge would keep the mark of the value before.
-        Setting::Memory | Setting::Cpu => (
-            setting.as_str(),
+        Setting::Memory | Setting::MemoryRequest | Setting::Cpu => (
+            match setting {
+                Setting::MemoryRequest => "memoryRequest",
+                named => named.as_str(),
+            },
             json!(written.map(|(value, above)| json!({"value": value, "aboveLimit": above}))),
         ),
         Setting::Env(_) => ("env", json!(spec.env)),
@@ -747,6 +893,7 @@ mod tests {
                 kind,
                 measured: "much".into(),
                 value_in_force: value.into(),
+                request_in_force: None,
                 exit_code: None,
                 at,
                 source: "s".into(),
@@ -848,7 +995,7 @@ mod tests {
         }
     }
 
-    use Setting::{Cpu, Effort, Memory, Model, StartupScript};
+    use Setting::{Cpu, Effort, Memory, MemoryRequest, Model, StartupScript};
 
     #[test]
     fn only_a_setting_of_the_workers_can_be_changed() {
@@ -1403,6 +1550,23 @@ mod tests {
             patch_of(&Memory, &none),
             json!({"memory": null, "changes": changes})
         );
+        // #3110 FR-010: one memory value leaves the other.
+        let request = applied(Some(&old), &MemoryRequest, Some("4Gi"), None, "b");
+        assert_eq!(request.memory, old.memory);
+        let changes = json!([{"setting": "cpu", "id": "a"},
+            {"setting": "memory_request", "id": "b"}]);
+        assert_eq!(
+            patch_of(&MemoryRequest, &request),
+            json!({"memoryRequest": {"value": "4Gi", "aboveLimit": null}, "changes": changes})
+        );
+        let limit = applied(Some(&request), &Memory, Some("8Gi"), None, "c");
+        assert_eq!(limit.memory_request, request.memory_request);
+        assert!(patch_of(&Memory, &limit).get("memoryRequest").is_none());
+        let none = applied(Some(&request), &MemoryRequest, None, None, "b");
+        assert_eq!(
+            (none.memory, none.memory_request),
+            (old.memory.clone(), None)
+        );
         let model = applied(Some(&old), &Model, Some("opus"), None, "b");
         assert_eq!(patch_of(&Model, &model)["model"], json!({"value": "opus"}));
     }
@@ -1634,5 +1798,375 @@ mod tests {
             patch_of(&StartupScript, &gone)["startupScript"],
             json!(null)
         );
+    }
+
+    // #3110: the memory request beside the limit.
+
+    fn memory(limits: Option<&str>, request: &str) -> DaemonTemplateSpec {
+        let mut template = template();
+        let mut memory = json!({"requests": request});
+        if let Some(limits) = limits {
+            memory["limits"] = json!(limits);
+        }
+        template.roles.worker.memory = serde_json::from_value(memory).unwrap();
+        template
+    }
+
+    /// Evidence of a worker with this limit and this request.
+    fn under(id: &str, kind: EvidenceKind, limit: &str, request: &str, at: i64) -> EvidenceRecord {
+        let mut record = record(id, kind, limit, at);
+        record.last.request_in_force = Some(request.into());
+        record
+    }
+
+    fn of_project(limit: Option<&str>, request: Option<&str>) -> WorkerSettingsSpec {
+        let size = |value: Option<&str>| value.map(|value| json!({"value": value}));
+        let mut values = json!({});
+        for (name, value) in [("memory", size(limit)), ("memoryRequest", size(request))] {
+            if let Some(value) = value {
+                values[name] = value;
+            }
+        }
+        spec(values)
+    }
+
+    #[test]
+    fn a_memory_request_is_a_setting_of_its_own() {
+        assert_eq!(setting_of("memory_request"), Ok(MemoryRequest));
+        let refused = setting_of("image").unwrap_err();
+        assert!(refused.message.contains("memory_request"), "{refused:?}");
+        let mut case = Case::new();
+        let bad = case.with(MemoryRequest, Some("much"), &[]);
+        assert_eq!(bad.code(), "unknown_value");
+        // A request that follows the limit: that is what the next worker gets already.
+        let same = case.with(MemoryRequest, Some("6144Mi"), &[]);
+        assert_eq!(same.code(), "no_change");
+        assert_eq!(case.with(MemoryRequest, None, &[]).code(), "no_change");
+        let lower = case.with(MemoryRequest, Some("4096Mi"), &[]).draft();
+        assert_eq!(lower.old_value.as_deref(), Some("6Gi"));
+        assert_eq!(lower.new_value.as_deref(), Some("4Gi"));
+        assert_eq!(lower.limits, Some(case.template.limits().memory));
+        // One that is cut to the limit: the request in force is that limit.
+        case.spec = Some(of_project(None, Some("8Gi")));
+        let same = case.with(MemoryRequest, Some("6Gi"), &[]);
+        assert_eq!(same.code(), "no_change");
+        assert_eq!(case.with(MemoryRequest, None, &[]).code(), "new");
+    }
+
+    /// FR-017: told by the limit in force, also where the allowed range would refuse it too.
+    #[test]
+    fn a_request_above_the_memory_limit_is_refused_with_that_limit() {
+        let mut case = Case::new();
+        for value in ["8Gi", "13Gi"] {
+            let refused = case.with(MemoryRequest, Some(value), &["oom"]);
+            assert_eq!(refused.code(), "above_memory_limit", "{value}");
+            assert_eq!(
+                refused.says(),
+                "the memory request can be at most the memory limit in force, 6Gi"
+            );
+        }
+        case.spec = Some(of_project(Some("10Gi"), Some("6Gi")));
+        assert_eq!(
+            case.with(MemoryRequest, Some("8Gi"), &["oom"]).code(),
+            "new"
+        );
+    }
+
+    #[test]
+    fn a_limit_below_the_projects_request_is_refused_with_that_request() {
+        let mut case = Case::new();
+        case.spec = Some(of_project(Some("8Gi"), Some("4Gi")));
+        for value in ["3Gi", "512Mi"] {
+            let refused = case.with(Memory, Some(value), &[]);
+            assert_eq!(refused.code(), "below_memory_request", "{value}");
+            assert_eq!(
+                refused.says(),
+                "the project's memory request, 4Gi, would be above this memory limit: change the \
+                 request first"
+            );
+        }
+        assert_eq!(case.with(Memory, Some("4Gi"), &[]).code(), "new");
+        // A removal takes the template's limit, 6Gi.
+        assert_eq!(case.with(Memory, None, &[]).code(), "new");
+        case.spec = Some(of_project(Some("8Gi"), Some("7Gi")));
+        assert_eq!(case.with(Memory, None, &[]).code(), "below_memory_request");
+        // The request counts as it is held to the range, whose largest is 12Gi.
+        case.spec = Some(of_project(Some("12Gi"), Some("20Gi")));
+        let refused = case.with(Memory, Some("11Gi"), &[]);
+        assert!(refused.says().contains("request, 12Gi,"), "{refused:?}");
+        // A request of the template is no request of the project: it is cut.
+        case.spec = None;
+        case.template = memory(Some("8Gi"), "4Gi");
+        assert_eq!(case.with(Memory, Some("3Gi"), &[]).code(), "new");
+    }
+
+    #[test]
+    fn a_request_has_the_range_of_the_memory_and_its_removal_may_more_than_double() {
+        let mut case = Case::new();
+        assert_eq!(
+            case.with(MemoryRequest, Some("512Mi"), &[]).code(),
+            "out_of_range"
+        );
+        case.spec = Some(of_project(Some("8Gi"), Some("2Gi")));
+        case.evidence = vec![record("oom", EvidenceKind::OutOfMemory, "2Gi", 100)];
+        let refused = case.with(MemoryRequest, Some("5Gi"), &["oom"]);
+        assert_eq!(refused.code(), "out_of_range");
+        assert!(refused.says().contains("1Gi to 4Gi"), "{refused:?}");
+        let removed = case.with(MemoryRequest, None, &["oom"]).draft();
+        assert_eq!(removed.old_value.as_deref(), Some("2Gi"));
+        assert_eq!(removed.old_basis.as_deref(), Some("2Gi"));
+        // Without evidence a removal that raises is not put to a user; one that raises nothing is.
+        let refused = case.with(MemoryRequest, None, &[]);
+        assert_eq!(refused.code(), "needs_evidence");
+        case.spec = Some(of_project(None, Some("6Gi")));
+        assert_eq!(case.with(MemoryRequest, None, &[]).code(), "new");
+    }
+
+    #[test]
+    fn a_larger_request_needs_a_kill_or_an_eviction_under_the_request_in_force() {
+        let mut case = Case::new();
+        case.spec = Some(of_project(None, Some("4Gi")));
+        case.evidence = vec![
+            under("killed", EvidenceKind::OutOfMemory, "6Gi", "4Gi", 100),
+            under("evicted", EvidenceKind::EvictedForMemory, "6Gi", "4Gi", 100),
+            under("disk", EvidenceKind::Evicted, "6Gi", "4Gi", 100),
+            under("used", EvidenceKind::MemoryUse, "6Gi", "4Gi", 100),
+            under("other", EvidenceKind::EvictedForMemory, "6Gi", "3Gi", 100),
+            under("unknown", EvidenceKind::OutOfMemory, "6Gi", "unknown", 100),
+            // From before: its one value was the request, too.
+            record("before", EvidenceKind::OutOfMemory, "4Gi", 100),
+            record("follows", EvidenceKind::OutOfMemory, "6Gi", 100),
+        ];
+        for (id, code) in [
+            ("killed", "new"),
+            ("evicted", "new"),
+            ("before", "new"),
+            ("disk", "needs_evidence"),
+            ("used", "needs_evidence"),
+            ("other", "needs_evidence"),
+            ("unknown", "needs_evidence"),
+            ("follows", "needs_evidence"),
+        ] {
+            let of = case.with(MemoryRequest, Some("5Gi"), &[id]);
+            assert_eq!(of.code(), code, "{id}");
+        }
+        let refused = case.with(MemoryRequest, Some("5Gi"), &[]);
+        assert!(refused.says().contains("evicted"), "{refused:?}");
+        case.last_prompt = Some(200);
+        assert!(
+            case.on_request(MemoryRequest, Some("5Gi"))
+                .draft()
+                .user_asked
+        );
+        // An eviction is none for the limit; a kill is, whatever the request was.
+        for (id, code) in [
+            ("evicted", "needs_evidence"),
+            ("unknown", "new"),
+            ("used", "new"),
+        ] {
+            assert_eq!(case.with(Memory, Some("8Gi"), &[id]).code(), code, "{id}");
+        }
+        assert_eq!(case.with(MemoryRequest, Some("3Gi"), &[]).code(), "new");
+    }
+
+    /// The card and the coordinator read the request beside the limit, of the kinds that name it.
+    #[test]
+    fn evidence_names_the_request_of_its_worker() {
+        let of = |record: &EvidenceRecord| Cited::from(record).request_in_force;
+        let kill = EvidenceKind::OutOfMemory;
+        assert_eq!(
+            of(&under("a", kill, "6Gi", "4Gi", 1)).as_deref(),
+            Some("4Gi")
+        );
+        assert_eq!(
+            of(&under("a", kill, "6Gi", "unknown", 1)).as_deref(),
+            Some("unknown")
+        );
+        assert_eq!(of(&record("a", kill, "6Gi", 1)).as_deref(), Some("6Gi"));
+        assert_eq!(of(&record("a", EvidenceKind::CpuUse, "4", 1)), None);
+        assert_eq!(of(&record("a", EvidenceKind::Error, "6Gi", 1)), None);
+    }
+
+    /// FR-013: what the old request came from is kept with a proposal.
+    #[test]
+    fn a_proposal_for_the_request_keeps_what_the_old_one_comes_from() {
+        let mut case = Case::new();
+        let basis = |case: &Case| {
+            let draft = case.with(MemoryRequest, Some("2Gi"), &[]).draft();
+            (draft.old_value.unwrap(), draft.old_basis.unwrap())
+        };
+        let is = |value: &str, basis: &str| (value.to_owned(), basis.to_owned());
+        assert_eq!(basis(&case), is("6Gi", "the memory limit"));
+        case.template = memory(Some("8Gi"), "4Gi");
+        assert_eq!(basis(&case), is("4Gi", "4Gi"));
+        case.spec = Some(of_project(None, Some("3Gi")));
+        assert_eq!(basis(&case), is("3Gi", "3Gi"));
+        // Before the cut to the limit.
+        case.spec = Some(of_project(Some("3Gi"), Some("6Gi")));
+        assert_eq!(basis(&case), is("3Gi", "6Gi"));
+        let limit = case.with(Memory, Some("12Gi"), &[]);
+        assert_eq!(limit.code(), "out_of_range");
+        assert_eq!(
+            Case::new().with(Memory, Some("4Gi"), &[]).draft().old_basis,
+            None
+        );
+    }
+
+    fn after(spec: Option<&WorkerSettingsSpec>, proposal: &Proposal) -> WorkerSettingsSpec {
+        let draft = &proposal.draft;
+        applied(
+            spec,
+            &proposal.setting,
+            draft.new_value.as_deref(),
+            draft.above_limit.as_deref(),
+            "c",
+        )
+    }
+
+    /// FR-013, SC-005: a value or a removal of the request beside a larger limit, in both orders.
+    #[test]
+    fn a_request_and_a_larger_limit_are_confirmed_in_either_order() {
+        let mut case = Case::new();
+        for (own, new) in [
+            (None, Some("4Gi")),
+            (Some("3Gi"), Some("4Gi")),
+            (Some("6Gi"), None),
+        ] {
+            case.spec = own.map(|own| of_project(None, Some(own)));
+            case.evidence[0] = under(
+                "oom",
+                EvidenceKind::OutOfMemory,
+                "6Gi",
+                own.unwrap_or("6Gi"),
+                1,
+            );
+            let limit = stored(Memory, case.with(Memory, Some("10Gi"), &["oom"]).draft());
+            let request = case.with(MemoryRequest, new, &["oom"]).draft();
+            let request = stored(MemoryRequest, request);
+            for (first, second) in [(&limit, &request), (&request, &limit)] {
+                let then = after(case.spec.as_ref(), first);
+                let holds = recheck(second, Some(&then), &template());
+                assert_eq!(holds, Ok(None), "{own:?} {new:?}");
+                let both = after(Some(&then), second);
+                assert_eq!(in_force(&Memory, Some(&both), &template()).unwrap(), "10Gi");
+                let request = in_force(&MemoryRequest, Some(&both), &template());
+                assert_eq!(request.as_deref(), new.or(Some("10Gi")));
+            }
+        }
+    }
+
+    /// D12: a removal that a larger limit made a raise is asked for no evidence again.
+    #[test]
+    fn a_removal_stays_open_when_the_limit_grew() {
+        let mut case = Case::new();
+        case.spec = Some(of_project(Some("4Gi"), Some("4Gi")));
+        let removal = stored(MemoryRequest, case.with(MemoryRequest, None, &[]).draft());
+        let now = of_project(Some("8Gi"), Some("4Gi"));
+        assert_eq!(recheck(&removal, Some(&now), &template()), Ok(None));
+        // The template's own rose, which is no change of the project's.
+        assert_eq!(
+            recheck(
+                &removal,
+                Some(&of_project(None, Some("4Gi"))),
+                &memory(None, "12Gi")
+            ),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn a_proposal_for_the_request_is_outdated_by_what_it_rests_on() {
+        let mut case = Case::new();
+        let code = |proposal: &Proposal, spec: Option<&WorkerSettingsSpec>, template| {
+            recheck(proposal, spec, &template).map_err(|refused| (refused.code, refused.message))
+        };
+        let lower = stored(
+            MemoryRequest,
+            case.with(MemoryRequest, Some("4Gi"), &[]).draft(),
+        );
+        // Somebody set another request, the administrator set one apart: another basis.
+        let own = of_project(None, Some("5Gi"));
+        let (refused, why) = code(&lower, Some(&own), template()).unwrap_err();
+        assert_eq!(refused, "outdated");
+        assert_eq!(why, "memory_request is 5Gi now, no longer the memory limit");
+        let refused = code(&lower, None, memory(Some("6Gi"), "5Gi")).unwrap_err();
+        assert_eq!(refused.0, "outdated");
+        // A smaller limit, still above it: it stays. Below it, or the same: it does not.
+        let limit = |value| of_project(Some(value), None);
+        assert_eq!(code(&lower, Some(&limit("5Gi")), template()), Ok(None));
+        let below = code(&lower, Some(&limit("3Gi")), template()).unwrap_err();
+        assert_eq!(below.0, "above_memory_limit");
+        let same = code(&lower, Some(&limit("4Gi")), template()).unwrap_err();
+        assert_eq!(same.0, "no_change");
+        // The range left it.
+        let range = code(&lower, None, limited("12Gi", "5Gi")).unwrap_err();
+        assert_eq!(range.0, "out_of_range");
+
+        // A template whose request rose, with the evidence of before.
+        case.template = memory(Some("8Gi"), "2Gi");
+        case.evidence = vec![under("e", EvidenceKind::EvictedForMemory, "8Gi", "2Gi", 1)];
+        let raise = stored(
+            MemoryRequest,
+            case.with(MemoryRequest, Some("4Gi"), &["e"]).draft(),
+        );
+        assert_eq!(code(&raise, None, memory(Some("8Gi"), "2Gi")), Ok(None));
+        let rose = code(&raise, None, memory(Some("8Gi"), "3Gi")).unwrap_err();
+        assert_eq!(rose.0, "outdated");
+
+        // The limit's own: once it would leave the project's request above it.
+        let case = Case::new();
+        let limit = stored(Memory, case.with(Memory, Some("4Gi"), &[]).draft());
+        let own = of_project(None, Some("5Gi"));
+        let refused = code(&limit, Some(&own), template()).unwrap_err();
+        assert_eq!(refused.0, "below_memory_request");
+        let own = of_project(None, Some("4Gi"));
+        assert_eq!(code(&limit, Some(&own), template()), Ok(None));
+    }
+
+    /// A removal goes to what holds without the project's own value, by the other values it has.
+    #[test]
+    fn a_declined_removal_of_the_request_is_met_again_by_its_direction() {
+        let mut case = Case::new();
+        case.spec = Some(of_project(Some("8Gi"), Some("4Gi")));
+        case.evidence = vec![under("oom", EvidenceKind::OutOfMemory, "8Gi", "4Gi", 100)];
+        case.declines = vec![declined(Some("4Gi"), None, 150)];
+        for again in [None, Some("6Gi")] {
+            let refused = case.with(MemoryRequest, again, &["oom"]);
+            assert_eq!(refused.code(), "declined_before", "{again:?}");
+        }
+        assert_eq!(case.with(MemoryRequest, Some("3Gi"), &[]).code(), "new");
+    }
+
+    /// FR-012: both values of the next pod, without a proposal and with it.
+    #[test]
+    fn an_open_memory_proposal_says_what_the_next_pod_has() {
+        let case = Case::new();
+        let pod = |limit: &str, request: &str, follows| PodMemory {
+            limit: limit.into(),
+            request: request.into(),
+            follows,
+        };
+        let limit = stored(Memory, case.with(Memory, Some("10Gi"), &["oom"]).draft());
+        let of = |proposal: &Proposal, spec: Option<&WorkerSettingsSpec>| {
+            memory_change(proposal, spec, &template()).map(|change| (change.now, change.next))
+        };
+        let six = pod("6Gi", "6Gi", true);
+        assert_eq!(
+            of(&limit, None),
+            Some((six.clone(), pod("10Gi", "10Gi", true)))
+        );
+        let request = case.with(MemoryRequest, Some("4Gi"), &[]).draft();
+        let request = stored(MemoryRequest, request);
+        assert_eq!(of(&request, None), Some((six, pod("6Gi", "4Gi", false))));
+        let ten = of_project(Some("10Gi"), None);
+        assert_eq!(
+            of(&request, Some(&ten)),
+            Some((pod("10Gi", "10Gi", true), pod("10Gi", "4Gi", false))),
+            "by the values of now"
+        );
+        let own = of_project(None, Some("4Gi"));
+        assert_eq!(of(&request, Some(&own)), None, "outdated");
+        let cpu = stored(Cpu, case.with(Cpu, Some("2"), &[]).draft());
+        assert_eq!(of(&cpu, None), None);
     }
 }

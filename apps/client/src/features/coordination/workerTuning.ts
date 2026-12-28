@@ -7,10 +7,12 @@ import type { MessageId } from "../../i18n/catalog";
 import { effortLabel, modelLabel } from "../sessions/transcript/sessionChoices";
 
 type T = Translator["t"];
+type PodMemory = NonNullable<WorkerProposal["memory"]>["next"];
 type ScriptRun = NonNullable<WorkerSettingRow["script"]>;
 
 const SETTINGS: Readonly<Record<string, MessageId>> = {
   memory: "workerTuning.setting.memory",
+  memory_request: "workerTuning.setting.memoryRequest",
   cpu: "workerTuning.setting.cpu",
   model: "workerTuning.setting.model",
   effort: "workerTuning.setting.effort",
@@ -35,7 +37,7 @@ export function settingName(t: T, setting: string): string {
 }
 
 /** The settings that a project has or has not, whose value is taken as it is: no word of the server stands for it. */
-export const isText = (setting: string): boolean => !["memory", "cpu", "model", "effort", undefined].includes(parts(setting)?.kind);
+export const isText = (setting: string): boolean => !["memory", "memory_request", "cpu", "model", "effort", undefined].includes(parts(setting)?.kind);
 const ONE_LINE = 80;
 /** Whether `value` is named by its size, and shown whole below. */
 export const isLong = (setting: string, value: string | null | undefined): value is string =>
@@ -49,7 +51,7 @@ export const visible = (text: string): string => text.replace(HIDDEN, (c) => `[U
 /** The lines of `text`; the last one may have no end. */
 export const linesOf = (text: string): number => text.replace(/\n$/, "").split("\n").length;
 
-const isSize = (setting: string) => setting === "memory" || setting === "cpu";
+const isSize = (setting: string) => setting === "memory" || setting === "memory_request" || setting === "cpu";
 
 /** `quantity` in words, such as `4 GiB` or `0.5 CPUs`; `undefined` when it is none. */
 export function sizeText(t: T, quantity: string): string | undefined {
@@ -69,11 +71,33 @@ export function valueText(t: T, setting: string, value: string | null | undefine
     const lines = linesOf(value);
     return parts(setting)!.kind === "env" && lines === 1 ? `${visible(value.slice(0, ONE_LINE))}\u2026` : t("workerTuning.value.lines", { count: lines });
   }
-  if (value === null || value === undefined || value === "default") return t(isSize(setting) ? "workerTuning.value.template" : "workerTuning.value.cli");
+  const unset = value === null || value === undefined || value === "default";
+  // Without a request of its own a project has the template's, or its limit (#3110).
+  if (unset && setting === "memory_request") return t("workerTuning.value.noRequest");
+  if (unset) return t(isSize(setting) ? "workerTuning.value.template" : "workerTuning.value.cli");
   if (value === "unknown") return t("workerTuning.value.unknown");
   if (value === "unavailable") return t("workerTuning.value.unavailable");
   if (isSize(setting)) return sizeText(t, value) ?? value;
   return setting === "effort" ? effortLabel(t, value) : setting === "model" ? modelLabel(t, value) : value;
+}
+
+/** What a pod requests, and whether that is its limit because nobody set a request (#3110). */
+export const requestText = (t: T, { request, follows }: PodMemory): string => {
+  const value = valueText(t, "memory_request", request);
+  return follows ? t("proposal.next.follows", { value }) : value;
+};
+
+/** What a proposal of `p` has now and asks for. Of a memory value the next pod says what a removal comes to. */
+export function proposedValues(t: T, p: WorkerProposal): { old: string; next: string } {
+  const stored = { old: valueText(t, p.setting, p.old_value), next: valueText(t, p.setting, p.new_value) };
+  if (p.state !== "open" || !p.memory) return stored;
+  const { now, next } = p.memory;
+  const ofRequest = p.setting === "memory_request";
+  const removed = ofRequest && next.follows ? "proposal.removed.limit" : "proposal.removed.template";
+  return {
+    old: ofRequest ? requestText(t, now) : valueText(t, p.setting, now.limit),
+    next: typeof p.new_value === "string" ? stored.next : t(removed, { value: valueText(t, p.setting, ofRequest ? next.request : next.limit) }),
+  };
 }
 
 /** The server's reasons that have fixed words (`why`, `note` and `because`), and what they are called here. */
@@ -106,6 +130,7 @@ export const REASONS: Readonly<Record<string, MessageId>> = {
 
 /** A value in a reason of the server, which names a text by its size. */
 function saidValue(t: T, setting: string, said: string): string {
+  if (setting === "memory_request" && said === "the memory limit") return t("workerTuning.value.sameAsLimit");
   if (!isText(setting)) return valueText(t, setting, said);
   const [, lines] = /^a (?:script|text) of (\d+) lines?$/.exec(said) ?? [];
   if (lines && parts(setting)!.kind !== "env") return t("workerTuning.value.lines", { count: Number(lines) });
@@ -117,6 +142,10 @@ export function reasonText(t: T, why: string): string {
   if (Object.hasOwn(REASONS, why)) return t(REASONS[why]!);
   const [, setting, now, then] = /^(\S+) is (.*) now, no longer (.*)$/.exec(why) ?? [];
   if (setting && now !== undefined && then !== undefined && parts(setting)) return t("workerTuning.reason.valueChanged", { setting: settingName(t, setting), now: saidValue(t, setting, now), then: saidValue(t, setting, then) });
+  const [, inForce] = /^the memory request can be at most the memory limit in force, (.+)$/.exec(why) ?? [];
+  if (inForce) return t("workerTuning.reason.requestAboveLimit", { limit: sizeText(t, inForce) ?? inForce });
+  const [, request] = /^the project's memory request, (.+), would be above this memory limit: change the request first$/.exec(why) ?? [];
+  if (request) return t("workerTuning.reason.limitBelowRequest", { request: sizeText(t, request) ?? request });
   const [, repository] = /^set by the repository (.+)$/.exec(why) ?? [];
   if (repository) return t("workerTuning.reason.ofRepository", { repository });
   const [, max, size] = /^one value has at most (\d+) bytes, and this one has (\d+)$/.exec(why) ?? [];
@@ -143,6 +172,7 @@ const KINDS: Record<Cited["kind"], MessageId> = {
   out_of_memory: "proposal.evidence.outOfMemory",
   error: "proposal.evidence.error",
   evicted: "proposal.evidence.evicted",
+  evicted_for_memory: "proposal.evidence.evictedForMemory",
   no_room: "proposal.evidence.noRoom",
   script_failed: "proposal.evidence.scriptFailed",
   could_not_start: "proposal.evidence.couldNotStart",
@@ -151,10 +181,11 @@ const KINDS: Record<Cited["kind"], MessageId> = {
   cpu_use: "proposal.evidence.cpuUse",
 };
 
-/** One piece of evidence on one line: what, how often, when last, what was measured, the limit then, and the task. */
+/** One piece of evidence on one line: what, how often, when last, what was measured, the limit and the request then, and the task. */
 export function evidenceText(t: T, e: Cited, when: string, task: string | undefined): string {
   const measured = sizeText(t, e.measured);
   const limit = e.value_in_force ? sizeText(t, e.value_in_force) : undefined;
+  const request = e.request_in_force ? sizeText(t, e.request_in_force) : undefined;
   return [
     t(KINDS[e.kind]),
     t("proposal.evidence.count", { count: e.count }),
@@ -162,6 +193,7 @@ export function evidenceText(t: T, e: Cited, when: string, task: string | undefi
     ...(measured ? [t("proposal.evidence.measured", { value: measured })] : []),
     ...(typeof e.exit_code === "number" ? [t("proposal.evidence.exitCode", { code: String(e.exit_code) })] : []),
     ...(limit ? [t("proposal.evidence.limit", { value: limit })] : []),
+    ...(request ? [t("proposal.evidence.request", { value: request })] : e.request_in_force ? [t("proposal.evidence.requestUnknown")] : []),
     ...(task ? [t("proposal.evidence.task", { task })] : []),
   ].join(" · ");
 }
@@ -174,11 +206,13 @@ export function runText(t: T, { result, exit_code: code, duration_ms: ms }: Scri
   return typeof code === "number" ? t("workerSettings.script.failedWith", { code: String(code), time }) : t("workerSettings.script.failed", { time });
 }
 
-/** Whom the change reaches: a size or a text comes with a worker's next pod, a model and an effort only with the next worker. */
+/** Whom the change reaches: a size or a text comes with a worker's next pod, a model and an effort only with the next worker.
+ *  Of a memory value also what starts again for it: a killed worker for a larger limit, none for a request (#3110). */
 export function affectsText(t: T, { setting, affects }: WorkerProposal): string {
-  if (affects.workers === 0) return t("proposal.affects.none");
-  const reach = t(isSize(setting) || isText(setting) ? "proposal.affects" : "proposal.affects.choice", { count: affects.workers });
-  return affects.restarts > 0 ? `${reach} ${t("proposal.restarts", { count: affects.restarts })}` : reach;
+  const reach = affects.workers === 0 ? t("proposal.affects.none") : t(isSize(setting) || isText(setting) ? "proposal.affects" : "proposal.affects.choice", { count: affects.workers });
+  if (affects.restarts > 0) return `${reach} ${t("proposal.restarts", { count: affects.restarts })}`;
+  if (setting === "memory") return `${reach} ${t("proposal.restarts.limit")}`;
+  return setting === "memory_request" ? `${reach} ${t("proposal.restarts.request")}` : reach;
 }
 
 /** What became of a proposal that takes no answer (any more); `undefined` of an open one. */

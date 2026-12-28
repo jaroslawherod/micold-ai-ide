@@ -253,7 +253,7 @@ endings (fix after 200 loaded green iterations, or a `ci/flakes.yaml` entry), is
 
 ## Main runs the planned scope
 
-A push to `main` (#2578) uses the same plan as a pull request: the crates and their dependents, the
+A push to `main` (#2578) uses the same plan as a pull request (as does a [merge group](#merge-queue)): the crates and their dependents, the
 client jobs, the shell suites, and `docs_only`. The range is not the push's own diff. #2577 skips the
 commits superseded while waiting, so `classify` plans from **the newest earlier commit of main that
 has a CI run** (`scripts/ci/ci-main-base.sh`, cases in `scripts/tests/ci-main-base.test.sh`) to the pushed
@@ -289,8 +289,48 @@ unavailable" and select everything.
 
 The step has `pull-requests: write` and `issues: write` through `permissions:` on the `ci complete`
 job alone; no other job holds them. It does not run on pull requests. Auto-revert is not done. A
-merge queue (the ruleset would then run the full suite on the queued commit before it lands) is the
-stronger alternative; it is a repository setting, outside this change.
+[merge queue](#merge-queue) catches a break between pull requests before it lands.
+
+## Merge queue
+
+`ci.yml` runs on `merge_group` (#3131), so the default branch can require GitHub's merge queue: each
+pull request is tested on the tree that lands, and nobody merges `main` in by hand and waits again.
+Turning the queue on is the owner's step, and it needs an organization-owned repository.
+
+**What a merge-group run does.** It reports `ci complete`, and fails when a job it selects fails or
+is skipped. It is planned like a pull request, by the paths it changes against
+`merge_group.base_sha` (the commit the group is built on): the same crates, client jobs, shell
+suites and e2e jobs, in Chromium alone. `assertion freeze` judges the same range. A red cheap check
+cancels the run.
+
+**What it does not do.** A merge group carries no pull request, so:
+
+- the labels `full-ci`, `ci:full`, `run-e2e` and `run-mutants` do not reach it: what a label adds to a
+  pull request's run is not repeated in the queue, and `mutants` never runs there;
+- diff coverage (Rust and web), `no new images`, the user-guide gate and the documentation
+  completeness check do not run again. They need the pull request, and `ci complete` was green on it
+  before it could enter the queue.
+
+**Main after the queue.** The group's head commit becomes `main`'s, and the push to `main` runs as
+before. [`pr-proven.sh`](#main-pushes-that-repeat-the-pull-request-run) proves it only when the tree
+equals the pull request's head, so a pull request that was behind `main` gets the planned run again.
+The release gate counts a green e2e job of the merge-group run, as it is the same commit.
+
+**Settings for the owner.** Require the merge queue on `main` with merge method **squash** (the
+ruleset requires linear history), keep `ci complete` as the required check, and set the queue's
+status-check timeout above the longest CI run.
+
+**Merging with a queue.** A direct merge (`PUT pulls/<n>/merge`) is refused: "Changes must be made
+through the merge queue". The pull request is queued instead:
+
+- **Web:** **Merge when ready**.
+- **CLI and autopilot:** `scripts/autopilot/wait-merge.sh <n>` as before. Its `gh pr merge` queues
+  the pull request, it prints `QUEUED` and waits for the queue's merge, or prints `MERGE-FAILED` when
+  the queue drops it (read the `merge_group` run).
+- **Cloud thread** (REST only): enable auto-merge, which queues the pull request once its
+  requirements are met. Steps: `.claude/skills/speckit-autopilot/rules/cloud.md`, *Merge*.
+
+The queue paths are tested against a stub only; neither has run against a real queue.
 
 ## Main pushes that repeat the pull request run
 
@@ -493,7 +533,7 @@ and starts at once, beside the cheap checks; the `fail-fast` job (`cancel the ru
 check`) undoes the cost when one of them goes red:
 
 - It `needs: [classify, lint, client]` and runs on `failure()` of any of them, on pull requests
-  only. It calls `gh run cancel` for its own run with a token holding `actions: write` (that job's
+  and [merge groups](#merge-queue) only. It calls `gh run cancel` for its own run with a token holding `actions: write` (that job's
   permission alone). Main pushes and the nightly run on, so their red shows every failure.
 - **The red check still blocks.** `ci complete` runs on `always()` and reads lint's and the
   client's own results (`failure` is `BLOCKED`). The cancelled jobs report `cancelled`, also

@@ -18,8 +18,14 @@ const SMALL: Size = size(4096, 2000);
 const LARGE: Size = size(8192, 2000);
 
 const fn size(memory_mib: u64, cpu_milli: u64) -> Size {
+    with_request(memory_mib, memory_mib, cpu_milli)
+}
+
+/// A pod whose memory request is another one than its limit (#3110).
+const fn with_request(memory_mib: u64, request_mib: u64, cpu_milli: u64) -> Size {
     Size {
         memory_mib,
+        request_mib,
         cpu_milli,
     }
 }
@@ -437,6 +443,7 @@ fn no_room(now: i64) -> Seen {
         (s.bound, s.no_room, s.wanted) = (false, true, Some(LARGE));
         s.confirmed = Confirmed {
             memory: true,
+            request: false,
             cpu: true,
         };
     })
@@ -455,7 +462,11 @@ fn only_the_values_of_the_project_make_a_worker_wait_for_room() {
         (true, false, Change::WaitingForRoom),
     ] {
         let seen = with(no_room(T0 + 180), |s| {
-            s.confirmed = Confirmed { memory, cpu };
+            s.confirmed = Confirmed {
+                memory,
+                cpu,
+                request: false,
+            };
         });
         assert_eq!(run(&down, &seen).change, Some(want), "{memory} {cpu}");
     }
@@ -650,6 +661,7 @@ fn the_sizes_are_read_from_the_status() {
         Some(AppliedSettings {
             settings_hash: "h".into(),
             memory: memory.into(),
+            memory_request: None,
             cpu: "2".into(),
         })
     };
@@ -661,6 +673,8 @@ fn the_sizes_are_read_from_the_status() {
             exit_code: Some(137),
             finished_at: "x".into(),
             memory_limit: "4Gi".into(),
+            memory_request: None,
+            for_memory: false,
             pod_name: "a".into(),
             restart_count: 3,
         }),
@@ -719,6 +733,168 @@ fn a_step_is_stored_as_its_word() {
         Resize::WaitingForRoom,
     ] {
         assert_eq!(Resize::parse(step.as_str()), Some(step));
+    }
+}
+
+/// #3110 FR-009, research R6: a node has to have room for the request; the limit counts only for a
+/// quota that names it.
+#[test]
+fn a_pod_asks_for_more_by_its_request_and_its_processor() {
+    let had = with_request(8192, 4096, 2000);
+    for (next, node, quota_of_limits) in [
+        (had, false, false),
+        (with_request(8192, 6144, 2000), true, true),
+        (with_request(8192, 4096, 3000), true, true),
+        (with_request(10240, 4096, 2000), false, true),
+        (with_request(10240, 2048, 1000), false, true),
+        (with_request(6144, 2048, 2000), false, false),
+    ] {
+        assert_eq!(next.asks_more_than(had, false), node, "{next:?}");
+        assert_eq!(next.asks_more_than(had, true), quota_of_limits, "{next:?}");
+    }
+}
+
+/// #3110: the status says the request where it is another one, and which quota refused the pod.
+#[test]
+fn the_request_and_the_quota_are_read_from_the_status() {
+    let applied = |request: Option<&str>| AppliedSettings {
+        settings_hash: "h".into(),
+        memory: "8Gi".into(),
+        memory_request: request.map(str::to_owned),
+        cpu: "2".into(),
+    };
+    assert_eq!(Size::of(&applied(None)), Some(LARGE));
+    let lower = Size::of(&applied(Some("2147483648")));
+    assert_eq!(lower, Some(with_request(8192, 2048, 2000)));
+    assert_eq!(Size::of(&applied(Some("some"))), None);
+
+    let counts = |reason, message: &str| {
+        let status = DaemonInstanceStatus {
+            message: Some(message.into()),
+            ..DaemonInstanceStatus::new(Phase::Starting).with_reason(reason)
+        };
+        SizesSeen::of(Some(LARGE), false, Some(&status)).counts_limit
+    };
+    let of_limits = "pods \"a\" is forbidden: exceeded quota: q, requested: limits.memory=8Gi, \
+                     used: limits.memory=8Gi, limited: limits.memory=12Gi";
+    assert!(counts(Reason::QuotaExceeded, of_limits));
+    assert!(!counts(Reason::Unschedulable, of_limits));
+    let of_requests = of_limits.replace("limits.memory", "requests.memory");
+    assert!(!counts(Reason::QuotaExceeded, &of_requests));
+}
+
+/// #3110 FR-008: a start after a kill goes by the limits alone, whatever the requests are.
+#[test]
+fn a_restart_goes_by_the_limit_alone() {
+    const KILLED: EndSeen = EndSeen {
+        out_of_memory: true,
+        restarts: 1,
+    };
+    let of = |in_force, pod| {
+        with(killed(T0 + 1), |s| {
+            (s.in_force, s.applied, s.end) = (Some(in_force), Some(pod), Some(KILLED));
+        })
+    };
+    let held = HeldSeen { starts: Some(2) };
+    let pod = with_request(4096, 2048, 2000);
+    for (in_force, restarts) in [
+        (with_request(4096, 4096, 2000), false),
+        (with_request(4096, 1024, 2000), false),
+        (with_request(8192, 2048, 2000), true),
+        (with_request(8192, 1024, 2000), true),
+    ] {
+        let seen = of(in_force, pod);
+        let holds = run(&worker(), &seen).record.resize != Resize::None;
+        assert_eq!(holds, restarts, "{in_force:?}");
+        let want = if restarts {
+            Answer::Restart
+        } else {
+            Answer::Go
+        };
+        assert_eq!(answer(held, seen.sizes.as_ref()), want, "{in_force:?}");
+    }
+}
+
+/// #3110 FR-009: a worker waits for the room of its request; for that of its limit only under a quota
+/// that counts limits.
+#[test]
+fn a_wait_for_room_names_what_found_none() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    let small = with_request(8192, 2048, 2000);
+    let seen = |wanted: Size, counts_limit, confirmed: (bool, bool)| {
+        with(no_room(T0 + 180), |s| {
+            (s.applied, s.wanted, s.counts_limit) = (Some(small), Some(wanted), counts_limit);
+            s.confirmed = Confirmed {
+                memory: confirmed.0,
+                request: confirmed.1,
+                cpu: false,
+            };
+        })
+    };
+    let waits = |wanted, counts, confirmed| {
+        let came = run(&down, &seen(wanted, counts, confirmed));
+        (came.change == Some(Change::WaitingForRoom))
+            .then(|| came.record.resize_memory.clone().unwrap())
+    };
+    let larger_request = with_request(8192, 4096, 2000);
+    let four = Some("4Gi".to_owned());
+    assert_eq!(waits(larger_request, false, (false, true)), four);
+    assert_eq!(waits(larger_request, false, (true, true)), four);
+    // The template's request grew, whatever limit the project has.
+    assert_eq!(waits(larger_request, false, (true, false)), None);
+    let larger_limit = with_request(10_240, 2048, 2000);
+    assert_eq!(waits(larger_limit, false, (true, true)), None);
+    let ten = Some("10Gi".to_owned());
+    assert_eq!(waits(larger_limit, true, (true, false)), ten);
+    assert_eq!(waits(larger_limit, true, (false, true)), None);
+    // A request that follows a confirmed limit.
+    let follows = with_request(10_240, 10_240, 2000);
+    assert_eq!(waits(follows, false, (true, false)), ten);
+
+    // Once a smaller request is in force, it waits for nothing; what is under way is its limit.
+    let waiting = run(&down, &seen(larger_request, false, (false, true))).record;
+    let ended = run(&waiting, &seen(small, false, (false, false))).record;
+    assert_eq!(
+        (ended.resize, ended.resize_memory.as_deref()),
+        (Resize::Starting, Some("8Gi"))
+    );
+}
+
+/// #3110 FR-009: a worker that waits for the room of its limit, since a quota counts limits, goes on
+/// waiting while the listener names no refusal, as it does after each change of a value: it is told
+/// once. A refusal that does not count the limit, and a limit that is no larger, end the wait.
+#[test]
+fn a_wait_for_the_room_of_a_limit_goes_on_while_no_refusal_is_named() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    let small = with_request(8192, 2048, 2000);
+    let seen = |now, wanted, refused, counts_limit| {
+        with(no_room(now), |s| {
+            (s.applied, s.wanted) = (Some(small), Some(wanted));
+            (s.no_room, s.counts_limit) = (refused, counts_limit);
+        })
+    };
+    let larger_limit = with_request(10_240, 2048, 2000);
+    let waits = run(&down, &seen(T0 + 180, larger_limit, true, true));
+    assert_eq!(waits.change, Some(Change::WaitingForRoom));
+    let between = run(&waits.record, &seen(T0 + 200, larger_limit, false, false));
+    assert_eq!((&between.record, between.change), (&waits.record, None));
+    let again = run(&between.record, &seen(T0 + 400, larger_limit, true, true));
+    assert_eq!((&again.record, again.change), (&waits.record, None));
+    for ends in [
+        seen(T0 + 200, larger_limit, true, false),
+        seen(T0 + 200, small, false, false),
+        with(seen(T0 + 200, larger_limit, false, false), |s| {
+            s.fails = true
+        }),
+    ] {
+        let ended = run(&waits.record, &ends).record;
+        assert_eq!(ended.resize, Resize::Starting, "{:?}", ends.sizes);
     }
 }
 

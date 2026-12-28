@@ -1,5 +1,6 @@
 //! The project's values for its workers (#2996): what the chart installs for them, how a worker's instance refers to them (T1, T2),
-//! and steps 1 to 11 of specs/2996-coordinator-worker-tuning/quickstart.md (T3 to T6).
+//! steps 1 to 11 of specs/2996-coordinator-worker-tuning/quickstart.md (T3 to T6), and the memory request beside the limit, as
+//! specs/3110-memory-request/quickstart.md has it (T7, T8).
 
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
@@ -12,9 +13,13 @@ use micold_e2e::platform::mcp_tools::{binding_files_in, on_daemon};
 use serde_json::{json, Value};
 
 use crate::crew::{delete, kubectl, Crew};
-use crate::proposals::{gib, listeners, memory_of, read, restart_listener, LostNode, Tuned};
+use crate::proposals::{
+    both_of, create, gib, listeners, memory_of, read, restart_listener, FullQuota, LostNode, Tuned,
+};
+use crate::rig::refusal;
 use crate::rows::{
-    at_work, is_back, ran_out, restarts, AtWork, DRAFT, FILLS_MEMORY, RELEASED, RESUMED, STARTS,
+    at_work, is_back, patch_template, ran_out, restarts, AtWork, DRAFT, FILLS_MEMORY, RELEASED,
+    RESUMED, STARTS,
 };
 use crate::support::{claude_sessions_lock, Api};
 
@@ -36,19 +41,15 @@ struct Values<'a> {
 
 impl<'a> Values<'a> {
     fn create(cluster: &'a Cluster, settings: &str, spec: &Value) -> Self {
-        let id = std::process::id();
-        let file = std::env::temp_dir().join(format!("micold-e2e-{settings}-{id}.json"));
         let object = json!({
             "apiVersion": "micold.dev/v1alpha1",
             "kind": "WorkerSettings",
             "metadata": {"name": settings},
             "spec": spec
         });
-        std::fs::write(&file, object.to_string()).expect("a file");
         let name = format!("workersettings/{settings}");
         let values = Self { cluster, name };
-        kubectl(cluster, &["create", "-f", file.to_str().expect("a path")]);
-        let _ = std::fs::remove_file(&file);
+        create(cluster, settings, &object);
         values
     }
 }
@@ -387,7 +388,8 @@ fn t5_without_the_listener_a_killed_worker_holds_until_its_larger_pod() {
 }
 
 /// Steps 8 and 9: the pod that follows a deleted one has the value in force from its first start; so has the one that follows a
-/// pod on a lost node, which nobody waits for although it is still listed. Last, since it stops the cluster's only kubelet.
+/// pod on a lost node, which nobody waits for although it is still listed. It stops the cluster's only kubelet, and ends once that
+/// is back.
 #[test]
 fn t6_the_pod_after_one_on_a_lost_node_has_the_value_in_force() {
     let Some(cluster) = cluster_or_skip("workers::t6") else {
@@ -438,4 +440,122 @@ fn t6_the_pod_after_one_on_a_lost_node_has_the_value_in_force() {
     crew.reopen(later.get_or_init(|| Api::open(&cluster)));
     crew.goes_on_with(&daemon, &second, gib(2), &conversation);
     crew.has_its_draft(&daemon);
+}
+
+/// A worker's memory by deploy/environments/e2e/workers.yaml.
+const WORKER: u64 = 1536 << 20;
+
+/// #3110 SC-001, FR-021: a template gives both roles a limit above their request. Then a user confirms a larger limit and a
+/// request below it for the project: the running worker keeps its pod, and the next one has both numbers.
+#[test]
+fn t7_a_request_and_a_larger_limit_reach_the_next_workers_pod() {
+    let Some(cluster) = cluster_or_skip("workers::t7") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let tuned = Tuned::with_largest(&api, &cluster, DOUBLE);
+    let apart = json!({"memory": {"requests": "1Gi", "limits": "1536Mi"}});
+    patch_template(
+        &api,
+        json!({"roles": {"coordinator": apart, "worker": apart}}),
+    );
+    let mut crew = Crew::start(&api, "e2e-t7");
+    let tasks = ["one", "two", "three"].map(|t| crew.enqueue(t));
+    let (unit, first) = crew.run_task(&tasks[0], STARTS);
+    for daemon in [&crew.daemon, &first] {
+        assert_eq!(both_of(&crew.pods(daemon)[0]), (gib(1), WORKER), "{daemon}");
+    }
+    crew.tools.call("close_unit", json!({"session": unit}));
+    crew.gone(&first, RELEASED);
+    api.until("its instance gone", RELEASED, || {
+        crew.instances().is_empty().then_some(())
+    });
+
+    // The coordinator's daemon takes the template's change at once, in another pod.
+    patch_template(&api, json!({"roles": tuned.roles}));
+    api.until("the coordinator's pod with equal numbers", STARTS, || {
+        crew.pod(&crew.daemon)?;
+        let pods = crew.pods(&crew.daemon);
+        (pods.len() == 1 && both_of(&pods[0]) == (gib(1), gib(1))).then_some(())
+    });
+    crew.reopen(&api);
+    let (_, running) = crew.run_task(&tasks[1], STARTS);
+    assert_eq!(both_of(&crew.pods(&running)[0]), (WORKER, WORKER));
+    let follows = crew.setting("memory_request");
+    assert_eq!(follows["source"], "memory_limit", "{follows}");
+    assert_eq!(follows["value"], crew.memory()["value"], "{follows}");
+
+    let before = crew.in_the_cluster();
+    let uid = |daemon: &str| crew.pods(daemon)[0]["metadata"]["uid"].clone();
+    let uids = [uid(&running), uid(&crew.daemon)];
+    crew.writes("give the workers a request of 1Gi and a limit of 3Gi");
+    let request = json!({"setting": "memory_request", "value": "1Gi", "user_asked": true});
+    let request = crew.propose(request);
+    let limit = crew.propose(json!({"setting": "memory", "value": DOUBLE, "user_asked": true}));
+    let above = json!({"project": "repo", "setting": "memory_request", "value": "2Gi",
+        "reason": "its tests need it", "user_asked": true});
+    let (code, says) = refusal(&crew.tools.result("propose_worker_setting", above));
+    assert_eq!(code, "above_memory_limit", "{says}");
+    let ids = |asked: Vec<Value>| -> BTreeSet<String> {
+        let id = |q: &Value| q["request_id"].as_str().expect("an id").to_owned();
+        asked.iter().map(id).collect()
+    };
+    let id = |made: &Value| made["proposal"].as_str().expect("an id").to_owned();
+    assert_eq!(
+        ids(crew.asked()),
+        BTreeSet::from([id(&request), id(&limit)])
+    );
+    std::thread::sleep(LEFT_ALONE);
+    assert_eq!(crew.in_the_cluster(), before, "before the user confirmed");
+
+    crew.confirm(&limit);
+    assert_eq!(ids(crew.asked()), BTreeSet::from([id(&request)]));
+    crew.confirm(&request);
+    assert_eq!(crew.setting("memory_request")["source"], "project");
+    std::thread::sleep(LEFT_ALONE);
+    assert_eq!([uid(&running), uid(&crew.daemon)], uids, "left alone");
+
+    let (_, next) = crew.run_task(&tasks[2], STARTS);
+    assert_eq!(both_of(&crew.pods(&next)[0]), (gib(1), gib(3)));
+}
+
+/// #3110 SC-008: room is counted by the request. A worker whose larger pod a quota refuses goes on once a smaller request is
+/// confirmed, with the limit that it waited for.
+#[test]
+fn t8_a_worker_that_waits_for_room_goes_on_with_a_smaller_request() {
+    let Some(cluster) = cluster_or_skip("workers::t8") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let _tuned = Tuned::with_largest(&api, &cluster, DOUBLE);
+    let crew = Crew::start(&api, "e2e-t8");
+    let AtWork {
+        daemon,
+        pod,
+        conversation,
+        ..
+    } = at_work(&crew);
+    let coordinator = crew.pod(&crew.daemon).expect("the coordinator's pod");
+    let _full = FullQuota::of(&api, gib(1) + WORKER);
+    crew.gives(DOUBLE);
+
+    delete(&cluster, "pods", &daemon);
+    let asked = gib(3).to_string();
+    let wanted = api.until("the larger pod refused", RESUMED, || {
+        let status = instance(&cluster, &daemon)["status"].clone();
+        let refused = status["reason"] == "QuotaExceeded" && crew.pods(&daemon).is_empty();
+        // First the pod of before may be refused, while the deleted one still counts.
+        let larger = status["wanted"]["memory"] == asked;
+        (refused && larger).then(|| status["wanted"].clone())
+    });
+    // Absent when it is the limit.
+    assert!(wanted["memoryRequest"].is_null(), "{wanted}");
+
+    crew.confirm(&crew.propose(json!({"setting": "memory_request", "value": "1Gi"})));
+    crew.goes_on_with(&daemon, &pod, gib(3), &conversation);
+    assert_eq!(both_of(&crew.pods(&daemon)[0]), (gib(1), gib(3)));
+    crew.has_its_draft(&daemon);
+    assert_eq!(crew.pod(&crew.daemon), Some(coordinator), "the only one");
 }

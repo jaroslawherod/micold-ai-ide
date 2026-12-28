@@ -59,6 +59,12 @@ run "push, the plan needs Rust, lint skipped" 1 EVENT=push RUST=false LINT=skipp
 run "push, full ci forced, lint skipped" 1 EVENT=push RUST=false FULL_CI=true LINT=skipped
 run "schedule, test skipped" 1 EVENT=schedule TEST=skipped
 
+# #3131: a merge group is planned like a pull request, and has no diff coverage of its own (it ran on the pull request).
+run "merge_group, rust=false, lint skipped" 0 PLAN="$plan_none" EVENT=merge_group RUST=false LINT=skipped TEST=skipped MUTANTS=skipped DIFFCOVERAGE=skipped
+run "merge_group, the plan needs Rust, lint skipped" 1 EVENT=merge_group RUST=false LINT=skipped
+run "merge_group, a failed job blocks" 1 EVENT=merge_group TEST=failure
+run "merge_group, diff coverage skipped" 0 EVENT=merge_group DIFFCOVERAGE=skipped GUARDRAIL_COVERAGE_BLOCK=true
+
 # Documentation-only and proven pushes.
 run "docs only, Rust jobs skipped" 0 DOCS_ONLY=true RUST=false EVENT=push LINT=skipped TEST=skipped
 run "proven push, lint skipped" 0 EVENT=push PR_PROVEN=true LINT=skipped E2EIMAGES=success KUBEE2E=success KUBEPRODE2E=success KUBEPOLICY=success COMPOSEEXAMPLE=success

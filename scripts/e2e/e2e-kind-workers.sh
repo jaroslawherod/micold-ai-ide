@@ -30,8 +30,11 @@
 #   T5  step 11: no listener while a worker runs out of memory: it holds, and goes on in its larger pod once there is one.
 #   T6  steps 8 and 9: the pod after a deleted one has the value in force; so has the one after a pod on a node whose kubelet is
 #       stopped, while that one is still listed.
+#   T7  the memory request beside the limit (#3110, specs/3110-memory-request/quickstart.md): both numbers of the template are in the
+#       pods, and both that the user confirms are in the next worker's pod; the running ones are left alone.
+#   T8  room is counted by the request: a full quota refuses a worker's next pod, and a smaller request that the user confirms starts it.
 #
-# CI runs T1 to T6 in a shard of their own, `workers2` (scripts/ci/ci-kube-shards.json).
+# CI runs T1 to T8 in a shard of their own, `workers2` (scripts/ci/ci-kube-shards.json).
 #
 #   R1  from the pods of a coordinator, a worker and a daemon a user added: what the network policy names opens, and nothing else (#3015).
 #   R2  the policy off, on and with an exception more, by `helm upgrade`: running pods follow and none restarts.

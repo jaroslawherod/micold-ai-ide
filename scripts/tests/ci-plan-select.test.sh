@@ -184,6 +184,15 @@ for job in e2e-images kube-e2e kube-prod-e2e kube-policy compose-example; do
   wired "$job is gated by run_e2e" "$(job_block "$CI" "$job")" "needs.classify.outputs.run_e2e == 'true'"
 done
 
+# #3131: the merge queue's runs report `ci complete` and are selected by the paths the group changes.
+wired "ci.yml runs on merge_group" "$(cat "$CI")" "  merge_group:"
+wired "classify takes the group's base" "$(job_block "$CI" classify)" 'BASE="${{ github.event.merge_group.base_sha }}"'
+[ "$(job_block "$CI" classify | grep -c 'pull_request | push | merge_group)')" = 2 ] && two=2 || two=no
+wired "the image and flow checks read a merge group's diff" "$two" "2"
+wired "kube-chart is path-gated on a merge group" "$(job_block "$CI" kube-chart)" "github.event_name != 'merge_group'"
+wired "a red cheap check cancels a merge group" "$(job_block "$CI" fail-fast)" "github.event_name == 'merge_group'"
+wired "the assertion freeze diffs the group" "$(job_block "$CI" assertions)" 'github.event.merge_group.base_sha'
+
 out="$(PLAN="$leaf" "$S" summary)"
 cases=$((cases + 1))
 if grep -q 'micold' <<<"$out" || grep -q 'Skipped: Jest' <<<"$out"; then echo "ok   summary names the skips"

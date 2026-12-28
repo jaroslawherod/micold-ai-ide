@@ -830,6 +830,7 @@ mod evidence {
             kind: EvidenceKind::OutOfMemory,
             measured: "1 killed".into(),
             value_in_force: value.into(),
+            request_in_force: None,
             exit_code: Some(137),
             at,
             source: source.into(),
@@ -914,6 +915,48 @@ mod evidence {
             assert_eq!(all[3].coordinator, rig.coordinator);
             assert_eq!(all[3].task.as_deref(), Some("t1"));
             assert_eq!(store.of_project("other", 200).unwrap(), []);
+        });
+    }
+
+    /// #3110 FR-018: another request in force is another record, and one that nobody could tell is
+    /// neither.
+    #[test]
+    fn a_record_is_kept_for_each_memory_request() {
+        each(|rig| {
+            let one = rig.worker("u1");
+            let store = rig.evidence();
+            let requests = [None, Some("2Gi"), Some("unknown"), Some("2Gi")];
+            for (n, request) in requests.into_iter().enumerate() {
+                let at = 100 + i64::try_from(n).unwrap();
+                let seen = Sighting {
+                    request_in_force: request.map(str::to_owned),
+                    ..killed("4Gi", at, &format!("s{n}"))
+                };
+                let stored = store.record(&one, &found(vec![seen]), &[], None, 200);
+                assert_eq!(stored.unwrap(), Some(vec![]));
+            }
+            let all = store.of_project(PROJECT, 200).unwrap().into_iter();
+            let shown: Vec<_> = all.map(|r| (r.last.request_in_force, r.count)).collect();
+            let two = ("2Gi".to_owned(), 2);
+            let unknown = ("unknown".to_owned(), 1);
+            let some = |(request, count)| (Some(request), count);
+            assert_eq!(shown, [some(two), some(unknown), (None, 1)]);
+        });
+    }
+
+    /// A record of an older release has one value for both, and its eviction is for no known reason.
+    #[test]
+    fn a_record_from_before_reads_as_it_was() {
+        each(|rig| {
+            rig.run(&format!(
+                "INSERT INTO worker_evidence (tenant_id, id, project, coordinator, unit, kind, \
+                 measured, value_in_force, first_at, last_at, last_source) VALUES \
+                 ('default', 'e1', '{PROJECT}', 'c', 'u', 'evicted', 'evicted', '4Gi', 100, 100, \
+                 's')"
+            ));
+            let all = rig.evidence().of_project(PROJECT, 200).unwrap();
+            assert_eq!(all[0].last.request_in_force, None);
+            assert_eq!(all[0].last.kind, EvidenceKind::Evicted);
         });
     }
 
@@ -1169,6 +1212,17 @@ mod proposals {
             let all = audit.recent(50, None).unwrap();
             all.iter().filter(|e| e.action == "worker_setting").count()
         }
+    }
+
+    /// #3110 FR-013.
+    #[test]
+    fn a_proposal_keeps_what_its_old_request_comes_from() {
+        each(|rig| {
+            let mut new = rig.proposal("p1", Setting::MemoryRequest, None);
+            new.draft.old_basis = Some("the memory limit".into());
+            assert!(rig.propose(&new));
+            assert_eq!(rig.proposals().get("p1").unwrap(), Some(new));
+        });
     }
 
     #[test]
