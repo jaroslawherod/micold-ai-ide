@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "Reviews A and B of M2a, round 3 (the last), on the fix diff; then M2b (T046). No PR before M3c"
+next_step: "Reviews A and B of M2b on 754cc27..2d50145, which holds the two minor fixes of M2a too; then M3a (T052). No PR before M3c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -53,7 +53,7 @@ milestones:
     tasks: "T046-T048, T050, T051"
     tier: full
     deliverable: "the card shows every mistake in three browsers"
-    state: queued
+    state: in-review
   - id: M3a
     tasks: T052-T058
     tier: full
@@ -80,12 +80,49 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: "T046-T048, T050, T051"
+    unit: M2b
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: "Verify: quickstart A6, flow-refusal in Chromium"
+        status: run
+        result: "with coordinator-board and worker-tuning 28 passed, wide and 390 px"
+      - gate: a refused start in the browser against a real orchestrator
+        status: run
+        result: "client-e2e-real's two tests by hand with the installed Chromium: 2 passed"
+      - gate: "Verify: Firefox and WebKit"
+        status: excluded
+        reason: "not installed here; client-e2e runs them in CI on PR 2"
+      - gate: orchestrator flow_start and worker_tuning
+        status: run
+        result: "108 passed"
+      - gate: daemon github_http
+        status: run
+        result: "9 passed, the fix of the two minor findings of M2a"
+      - gate: client and protocol
+        status: run
+        result: "jest features/coordination, i18n, lint: 701 passed; protocol 498 passed; tsc and eslint clean, one suppression fewer"
+      - gate: ui-review
+        status: run
+        result: "CLEAN, no finding; pictures of four variants in two languages"
+      - gate: clippy, fmt
+        status: run
+        result: "micold-orchestrator and -daemon, all targets, -D warnings: clean; cargo fmt --check clean"
+      - gate: suites of the changed declarations
+        status: run
+        result: "ci-plan, documentation-set, check-doc-set-complete, no-new-images green"
+      - gate: tests of the whole workspace, kind suites
+        status: excluded
+        reason: "rules/gate.md: a unit runs the touched parts, CI runs all"
   - id: "T036-T045, T039a, T049"
     unit: M2a
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: "Verify: orchestrator flow_start"
         status: run
@@ -566,6 +603,24 @@ decisions:
     answer: "Kept and recorded: T040 regenerates the client types, which have FlowRefusal only through a message. T049 is ticked; T048 sees its tests red with the field set to None for one run"
     by: agent-resolved
     evidence: "review B of M2a, F1; drift-M2a.md"
+  - id: D56
+    phase: milestones
+    question: "What is the answer to a read of a moved issue when GitHub refuses the look at the repository's name?"
+    answer: "That refusal, with its status: 401, 403 and 429 as for any read, and 5xx too, in place of no answer"
+    by: agent-resolved
+    evidence: "review A of M2a, round 3; HttpGh::goes_on"
+  - id: D57
+    phase: milestones
+    question: "What does the card show beside the coordinator's text?"
+    answer: "The reason of an unreadable flow in the user's language over the server's own sentence, the project's settings where they can put it right, and the guide. Not the action or step of a mistake: check's text has none"
+    by: agent-resolved
+    evidence: "design/card.md; FR-022: the same text"
+  - id: D58
+    phase: milestones
+    question: "Does CI run the card against a real orchestrator?"
+    answer: "No: client-e2e-real, on demand, as for #2996. CI has the row over the socket (flow_start) and the card on the mock in three browsers"
+    by: agent-resolved
+    evidence: "tasks.md T047, as worker_tuning_e2e.rs does"
 reviews:
   - review: Spec 3060
     round: 1
@@ -855,7 +910,25 @@ reviews:
     snapshot: "5d76a1eec8f7b5d7de354796f85a90ebe4c0565c:c1c0fff8219991d9204d803c51170083edf745cb"
     head: c1c0fff8219991d9204d803c51170083edf745cb
     verdict: CLEAN
+  - review: Review A M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: "pending: reviewer not dispatched yet"
+  - review: UI review M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: CLEAN
 declined: []
-handover: "M2a is on the branch, no PR; the findings of its reviews A and B, rounds 1 and 2, are all fixed (none declined) and round 3, one narrow review of both concerns on the fix diff, is due. For M2b: T049 is done and ticked; T048 sees its tests red with flow_refusal of task_row in queue.rs set to None for one run; the card also shows more, the number of mistakes beyond those listed (D52). For M3a and M3b: T061 names the full path of bin/micold-flow and D35. SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M2b is on the branch, no PR; its reviews A and B, round 1, are due on 754cc27..2d50145, and ui-review is CLEAN. M2a is reviewed: round 3 CLEAN, its two minor findings are fixed in 63a057e, part of M2b's diff. The text of PR 2 needs the pictures of the card (design/card.md; images are not committed). For M3a and M3b: T061 names the full path of bin/micold-flow and D35; the card already shows not_ready, which M3b fills (FR-013); project-flows.md says what the card says and needs the row for an issue that is not ready then. A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name (Stand::browser, dialRealOrchestrator). SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []
