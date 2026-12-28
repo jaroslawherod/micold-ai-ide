@@ -82,6 +82,31 @@ async function lazySettings() {
   await see(id("desk"));
 }
 
+/** The latest snapshot the page's socket carried, for a failure's report. */
+let snapshot;
+page.on("websocket", (socket) =>
+  socket.on("framereceived", ({ payload }) => {
+    const text = String(payload);
+    if (!text.includes('"daemons"')) return;
+    const message = JSON.parse(text);
+    snapshot = message.snapshot ?? message.result?.snapshot ?? (message.daemons ? message : snapshot);
+  }),
+);
+
+/** What decides the missing-daemon notice, by id and state only: the notices shown, and the daemons, their provisioned rows and the projects' placement after a reload. */
+async function daemonState() {
+  const shown = await page.locator('[data-testid^="no-daemon-"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+  snapshot = undefined;
+  await page.reload();
+  await page.waitForTimeout(5_000);
+  return JSON.stringify({
+    shown,
+    daemons: snapshot?.daemons?.map((d) => ({ id: d.id, status: d.status })),
+    provisioned: snapshot?.provisioned?.map((r) => ({ id: r.id, role: r.role, state: r.state, desired: r.desired, lost: r.lost })),
+    projects: snapshot?.projects?.map((p) => ({ daemonId: p.daemonId ?? p.daemon_id, coordinator: Boolean(p.coordinator) })),
+  });
+}
+
 async function create(name) {
   await id("new-coordinator-action").click();
   const dialog = id("new-coordinator-dialog");
@@ -219,6 +244,7 @@ try {
 } catch (err) {
   console.error(`e2e-desk-browser: ${clean(err?.message ?? err)}`);
   console.error(`e2e-desk-browser: at ${clean(page.url())}`);
+  console.error(`e2e-desk-browser: daemons ${await daemonState().catch((e) => `unreadable: ${clean(e.message)}`)}`);
   process.exitCode = 1;
 } finally {
   await browser.close();
