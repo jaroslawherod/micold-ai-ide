@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: milestones
-next_step: "Milestone M2 (T022-T031) on this branch into PR #3085"
+next_step: "Reviews A and B of M2, then close"
 prs:
   - pr: 3085
     purpose: "Design, M1, M2 and close, one PR (D23)"
@@ -28,7 +28,7 @@ milestones:
     tier: full
     deliverable: "Settings has no Daemons section; with no online daemon the client says why"
     pr: 3085
-    state: running
+    state: in-review
 tasks:
   - id: spec
     unit: Spec unit
@@ -97,21 +97,24 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: in-review
     pr: 3085
     gates:
       - gate: "client: tsc, eslint, Jest, Playwright of the touched specs"
         status: run
-        result: pending
+        result: "tsc and eslint clean; Jest of client and protocol green (3 failures named the old section, fixed); Playwright (chromium): no-daemon, settings*, rate-limit, smoke, pseudo, shortcuts, projects, dialogs, new-session*, drawer, desk, md3, coordinator-workers, worktree-session, sidebar and phone green but smoke @latency, as slow at the base on this machine (141 to 188 ms there, 141 to 149 ms here); 3 desk-bottom width cases hit their 30 s limit here, code untouched; Firefox and WebKit in CI"
       - gate: ui-review
         status: run
-        result: pending
+        result: "round 1 CLEAN: 5 MINOR; F2 (Add button) and F5 (rules text) fixed, F1, F3, F4 declined"
       - gate: doc-set-complete and the scripts' suites that change
         status: run
-        result: pending
+        result: "doc set complete; no Settings > Daemons left in docs, deploy, README; documentation-set, media-references, ui-skills, e2e-inventory, e2e-kind suites green; the token example ran against a real orchestrator"
       - gate: scoped-gate
         status: excluded
-        reason: "no Rust code changes in M2"
+        reason: "two Rust comments change, no code; cargo fmt --check clean"
+      - gate: plan-drift
+        status: run
+        result: "none unrecorded (drift-M2.md)"
       - gate: "kind e2e (L26), duplication, visual baselines"
         status: excluded
         reason: "CI only; no kind in the cloud session"
@@ -350,8 +353,21 @@ declined:
     review: A
     finding: "round 3: a person's stop that arrives in the few store round-trips after a failed start's last cancel check is answered OK but not recorded (MINOR)"
     why: "a window of a few store round-trips; closing it needs the stop and the start's last write serialized"
+  - milestone: M2
+    review: UI review
+    finding: "F1: on a desk without coordinators the message and the empty state stand one above the other (MINOR)"
+    why: "contracts/ui.md: above the desk's content; a coordinator can be made while the workspace is waited for"
+  - milestone: M2
+    review: UI review
+    finding: "F3: no text while it is not known why no daemon is online (MINOR)"
+    why: "contracts/ui.md: null until settled; it lasts one read, and a lost connection has its own banner"
+  - milestone: M2
+    review: UI review
+    finding: "F4: a wrapped caption of EmptyState is left-aligned (MINOR)"
+    why: "existing look of the shared component on every screen that uses it"
 handover: |
-  M1 is done, reviewed and pushed. M2 is under way.
+  M1 is done and reviewed. M2 is built and pushed; reviews A and B of M2 wait for the orchestrator to dispatch them
+  (prompts in /tmp/scratch-daemons/review-A-M2.md and review-B-M2.md). Then CI and the visual baselines (visual-update).
   For the owner to weigh: the daemon made by itself takes the template's coordinator entry, 8Gi on the local stack, so a machine with
   room for one coordinator there runs it only when that daemon is stopped (docs/user-guide/web-client.md says so).
 escalation: None.
