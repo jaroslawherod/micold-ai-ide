@@ -1051,7 +1051,9 @@ impl WorkerPods {
             Ok(Err(StartRefusal::NoCapacity { .. })) => Some(StartSeen::Failed(
                 "its worktree or its session could not be made".to_owned(),
             )),
-            Ok(Err(StartRefusal::TooOld(cause))) => Some(StartSeen::Failed(cause)),
+            Ok(Err(StartRefusal::TooOld(cause) | StartRefusal::FlowRefused(cause))) => {
+                Some(StartSeen::Failed(cause))
+            }
             Ok(Err(StartRefusal::Store(error))) | Err(error) => {
                 tracing::warn!(unit = row.unit, %error, "worker pod: its session was not started");
                 None

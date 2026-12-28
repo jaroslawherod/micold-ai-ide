@@ -422,7 +422,8 @@
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 ///
 /// And 135 → 136 for #3060's flow of a task: `ClientMsg::PutTaskFlow` and `{SessionCreate,
-/// WorkspaceProvision}.flow` (sent only to a daemon announcing `task-flow/1`),
+/// WorkspaceProvision}.flow` and `WorkspaceProvision.allow_additional_session` (sent only to a daemon
+/// announcing `task-flow/1`),
 /// `OperationResult::TaskFlowStored` and `SessionSummary.flow_missing` (`MIN_COMPATIBLE_PROTOCOL_VERSION`
 /// stays at 97).
 pub const PROTOCOL_VERSION: u32 = 136;

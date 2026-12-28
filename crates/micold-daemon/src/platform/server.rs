@@ -428,6 +428,22 @@ pub async fn run() -> io::Result<()> {
         tokio::spawn(crate::workspaces::unsaved_work::keep(Arc::clone(&state)));
     }
     spawn_history_saver(Arc::clone(&state));
+    // The loopback activity-hook receiver (US2, T045/T046): bind an ephemeral 127.0.0.1 port and
+    // record it on the shared state so AI-CLI spawns point `claude`'s lifecycle hooks at it. A bind
+    // failure is non-fatal — activity degrades to `Unknown` (H1), never to a wrong signal. Before anything
+    // resumes: a worker that runs by its task's flow starts on its settings file alone (#3060).
+    match hooks::HookReceiver::bind(hooks::default_settings_dir()).await {
+        Ok((receiver, listener)) => {
+            let tokens = receiver.tokens();
+            state.set_hooks(receiver);
+            tokio::spawn(hooks::serve(listener, tokens, Arc::clone(&state)));
+            tracing::info!("activity-hook receiver listening on loopback");
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "could not bind the activity-hook receiver; activity will be Unknown");
+        }
+    }
+
     // #2383 (FR-010, FR-011): the sessions that were running resume on their own. Before the
     // sampler, which rewrites `memory-last.json` the sweep compares the `oom_kill` counter against.
     runtime::resume_after_restart(Arc::clone(&state)).await;
@@ -440,21 +456,6 @@ pub async fn run() -> io::Result<()> {
     spawn_conversation_reports(Arc::clone(&state));
     spawn_model_reports(Arc::clone(&state));
     spawn_input_driver(Arc::clone(&state));
-
-    // The loopback activity-hook receiver (US2, T045/T046): bind an ephemeral 127.0.0.1 port and
-    // record it on the shared state so AI-CLI spawns point `claude`'s lifecycle hooks at it. A bind
-    // failure is non-fatal — activity degrades to `Unknown` (H1), never to a wrong signal.
-    match hooks::HookReceiver::bind(hooks::default_settings_dir()).await {
-        Ok((receiver, listener)) => {
-            let tokens = receiver.tokens();
-            state.set_hooks(receiver);
-            tokio::spawn(hooks::serve(listener, tokens, Arc::clone(&state)));
-            tracing::info!("activity-hook receiver listening on loopback");
-        }
-        Err(e) => {
-            tracing::warn!(error = %e, "could not bind the activity-hook receiver; activity will be Unknown");
-        }
-    }
 
     // The tool server (feature 034): a loopback MCP endpoint every bound AI session reaches with its
     // own credential. A bind failure is non-fatal — sessions start unbound, each logging why (FR-005).
@@ -2794,6 +2795,7 @@ where
                 model,
                 effort,
                 flow,
+                allow_additional_session,
             } => {
                 if refuse_flow(state, id, req, flow.as_ref()) {
                     continue;
@@ -2803,7 +2805,13 @@ where
                     let worktrees = located(worktrees);
                     let access = access.as_ref();
                     let made = preparing.start_workspace_session(
-                        &unit, &name, provider, &worktrees, &harness, access,
+                        &unit,
+                        &name,
+                        provider,
+                        &worktrees,
+                        &harness,
+                        access,
+                        allow_additional_session.into(),
                     )?;
                     preparing.keep_flow(made.0, flow)?;
                     Ok(made)

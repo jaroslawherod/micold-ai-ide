@@ -171,7 +171,6 @@ pub(crate) mod starts {
     use std::path::{Path, PathBuf};
 
     use micold_core::platform::protocol::messages::CoordinatorCallError;
-    use micold_daemon::coordination::task_flows::StoredFlows;
     use micold_e2e::trackers::fake_github;
     use micold_orchestrator::platform::ws::ApiOptions;
 
@@ -226,8 +225,7 @@ pub(crate) mod starts {
             };
             let api = Api::start_with_tokens(options, |_, _| {}).await;
             let d = daemon_with_room(&api, &s).await;
-            let flows = StoredFlows::installed(s.root.path());
-            d.state.set_task_flows(Arc::new(flows));
+            crate::support::keeps_flows(&d.state, s.root.path());
             d.state.set_pasted_data_dir(s.root.path().to_path_buf());
             let mut ws = api.client().await;
             project_of(&mut ws, "max-speed/app").await;

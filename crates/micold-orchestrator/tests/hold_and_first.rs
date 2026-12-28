@@ -28,6 +28,7 @@ use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
 use micold_daemon::coordination::task_flows::StoredFlows;
 use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::hooks::HookReceiver;
 use micold_daemon::trackers::github_http::API_URL_ENV;
 use micold_e2e::trackers::fake_github;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
@@ -116,6 +117,9 @@ impl Rig {
         let state = mcp::state_over(vec![(repo, true, vec![])], home.path());
         // Kept beside the store: a start of a task hands its flow to the daemon.
         state.set_task_flows(Arc::new(StoredFlows::installed(home.path())));
+        // A worker with a flow starts on its settings file alone.
+        let hooks = HookReceiver::bind(home.path().join("hooks")).await;
+        state.set_hooks(hooks.unwrap().0);
         let daemon = link(&api, state).await;
         let mut ws = api.client().await;
         let tokens = ws

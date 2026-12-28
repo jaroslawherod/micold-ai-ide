@@ -2417,6 +2417,7 @@ fn workspace_provision(req: u64, worktrees: Vec<(String, String)>, harness: &str
         model: Default::default(),
         effort: Default::default(),
         flow: None,
+        allow_additional_session: false,
     }
 }
 

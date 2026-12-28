@@ -16,6 +16,7 @@ Both are added to the catalog, to `tools.rs` of the daemon, and to the worker's 
 |---|---|---|
 | `flow_mistakes` | `start_task` | Every mistake as `<file>:<line>: <reason>`, a line each, and the commit; past 100 mistakes or 32 KiB how many more there are |
 | `daemon_too_old` | `start_task` | The release of Micold that the host needs, when no host that could take the task runs flows |
+| `flow_refused` | `start_task` | What the host said, when every host that could take the task refused its flow for a reason that does not pass by itself; one that gave no answer is `no_capacity` |
 | `flow_unreadable` | `start_task` | What could not be read (files, labels, a default branch), and that a later start tries again |
 | `task_finished` (FR-034) | `send_session_input`, `answer_question` and any other path that stores a message for a worker | The task is Done and its hand-off is over; make a new task for more work |
 
@@ -32,7 +33,13 @@ Events in the coordinator's inbox: `start_refused` as today for auto-start, once
   start; it never starts the worker with other instructions. The daemon keeps both with the session's record.
 - The report is `SessionSummary.flow_missing { task, digest }`: a session whose flow this daemon does not have, or no longer as it
   was stored. The orchestrator hands the flow again when the daemon links, before a prompt that resumes the session and before a
-  restart of it, when the stored flow of the task still has that digest. A session that waited for it resumes then.
+  restart of it, when the stored flow of the task still has that digest. A session that waited for it resumes then, so it is
+  handed last, after the access of the session. A flow that the daemon refuses keeps no other session from its own.
+- The session that replaces one over several repositories is started by `WorkspaceProvision` too, with
+  `allow_additional_session`: the daemon has the worktrees and the access before the first launch.
+- The daemon refuses a launch, with the reason on the session, when the task's facts name several repositories and it does
+  not know their worktrees; when the `--settings` file could not be written; and when the instructions do not fit (below).
+- A flow is removed when a worktree of its worker is deleted and no session that is left runs by it.
 - A daemon announces `task-flow/1`. One that does not (an older image) makes the start fail with the release it needs: the
   refusal `daemon_too_old` of `start_task`, or the cause of `worker_start_failed` for a worker with a pod of its own. A newer
   one reads every earlier format of the major (bundle.md, *Formats*), so a new pod goes on with a running task.
@@ -55,6 +62,9 @@ Environment: `MICOLD_FLOW_DIR`, `MICOLD_FLOW_CONTEXT`, `MICOLD_FLOW_JOURNAL`, `M
 could name another flow; one of the settings file wins (research.md R13).
 
 With `form: replacement` the prompt is that text, filled, and the hand-off's index comes with the hand-off prompt.
+The instructions that the project added to its workers (#2996, at most 64 KiB) follow the prompt in the same argument. Both limits
+together are over the 131,071 bytes of one argument, so the daemon measures it at each launch and refuses a longer one with the
+size of both.
 `check` and `combine` hold both long texts under the limit of one argument (flow-files.md, *Limits*). A launch test
 starts a real process with a flow exactly at both limits, full of quotes, line ends and non-ASCII characters, and
 finds the texts unchanged in it; one byte more is a mistake of `check`.

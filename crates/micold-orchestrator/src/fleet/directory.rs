@@ -761,8 +761,11 @@ impl RestartHost for InProcess {
         project: &ProjectSnapshot,
         summary: &SessionSummary,
     ) -> Result<bool, ApiError> {
-        self.give_missing_flow(daemon, summary).await?;
         self.hold_if_workspace(daemon, project, summary).await
+    }
+
+    async fn give_flow(&self, daemon: &str, summary: &SessionSummary) -> Result<(), ApiError> {
+        self.give_missing_flow(daemon, summary).await
     }
 
     fn has_work_order(&self, daemon: &str, project: &ProjectSnapshot, dir: &str) -> bool {
@@ -2031,15 +2034,14 @@ impl InProcess {
         if summary_is_hosted(&summary.lifecycle) {
             return Ok(());
         }
-        self.give_missing_flow(daemon, summary).await?;
-        if self.hold_if_workspace(daemon, project, summary).await? {
-            return Ok(());
+        if !self.hold_if_workspace(daemon, project, summary).await? {
+            let dir = summary.worktree_dir.as_deref().unwrap_or("");
+            let (id, placed) = (project_id(project), Placed::of(project));
+            self.hold_location(conversation, daemon, &id, &placed, dir, Hold::Begin)
+                .await?;
         }
-        let dir = summary.worktree_dir.as_deref().unwrap_or("");
-        let (id, placed) = (project_id(project), Placed::of(project));
-        self.hold_location(conversation, daemon, &id, &placed, dir, Hold::Begin)
-            .await?;
-        Ok(())
+        // Last: a session that waited for its flow resumes as soon as the daemon has it.
+        self.give_missing_flow(daemon, summary).await
     }
 
     /// Hand `summary`'s session its access again when it is a unit's over several repositories
@@ -3181,7 +3183,7 @@ impl InProcess {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         // Held until the daemon has them, as for a location (#2780).
         let _no_change = self.shared.token_changes.read().await;
-        let access = match &self.working_for {
+        let access = match ask.project.as_ref().or(self.working_for.as_ref()) {
             Some(project) => {
                 let labels = ask
                     .worktrees
@@ -3271,7 +3273,7 @@ impl InProcess {
     }
 
     /// Give `daemon`, which linked, every flow that its sessions run by and that it lost (#3060). Its
-    /// sessions that waited for one resume then.
+    /// sessions that waited for one resume then. A flow that it refuses keeps no other session waiting.
     pub(crate) async fn give_missing_flows(&self, daemon: &str) {
         if self.services.is_none() || !self.announced(daemon, CAP_TASK_FLOW) {
             return;
@@ -3279,7 +3281,15 @@ impl InProcess {
         let given = past_a_cut_link(HOLD_TRIES, || async {
             let (_, catalog) = self.welcome(daemon).await?;
             for summary in catalog.projects.iter().flat_map(|p| &p.sessions) {
-                self.give_missing_flow(daemon, summary).await?;
+                match self.give_missing_flow(daemon, summary).await {
+                    Err(error) if link_was_cut(&error) || error.code == ErrorCode::Timeout => {
+                        return Err(error);
+                    }
+                    Err(error) => {
+                        tracing::warn!(%daemon, session = %summary.id, error = %error.message, "the flow a session runs by was refused")
+                    }
+                    Ok(()) => {}
+                }
             }
             Ok(())
         });

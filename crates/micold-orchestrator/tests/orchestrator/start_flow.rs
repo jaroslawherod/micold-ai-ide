@@ -243,6 +243,7 @@ mod service {
     use std::sync::Mutex;
 
     use micold_core::coordination::placement::{Candidate, PlacedRepository};
+    use micold_core::platform::client_api::messages::ErrorCode;
     use micold_orchestrator::coordination::start_flow::{start_unit, StartOps, StartRefusal};
     use micold_orchestrator::fleet::directory::ApiError;
 
@@ -264,7 +265,11 @@ mod service {
         fn hand_flow(&self, daemon: &str) -> Result<(), ApiError> {
             let refused = self.no_flow.iter().find(|(d, _)| *d == daemon);
             refused.map_or(Ok(()), |(_, code)| {
-                Err(ApiError::refused(*code, "it needs micold 9.9.9 or later"))
+                Err(match *code {
+                    "timeout" => ApiError::new(ErrorCode::Timeout, "no answer"),
+                    "refused" => ApiError::refused(*code, "it cannot read the flow"),
+                    _ => ApiError::refused(*code, "it needs micold 9.9.9 or later"),
+                })
             })
         }
         fn prepare_session(&self, _: &micold_core::coordination::coordinator::WorkerSession) {}
@@ -457,8 +462,8 @@ mod service {
     }
 
     /// #3060: a daemon that does not take the flow makes nothing, and the next one is tried. When none
-    /// runs flows, the refusal says the release that is needed; when one does and could not take it
-    /// now, a later start may.
+    /// runs flows, the refusal says the release that is needed, and when one does and refuses it, what
+    /// it said; when one could not take it now, a later start may.
     #[test]
     fn nothing_starts_on_a_daemon_that_does_not_take_the_flow() {
         let started = |no_flow: &[(&'static str, &'static str)]| {
@@ -480,9 +485,21 @@ mod service {
         assert_eq!(none.code(), "daemon_too_old");
         assert_eq!(none.cause(), "it needs micold 9.9.9 or later");
         assert!(calls.is_empty(), "{calls:?}");
+        // What a daemon that runs flows says does not pass by itself, so it is no missing room.
+        for refused in [
+            [("d1", "daemon_too_old"), ("d2", "refused")],
+            [("d1", "refused"), ("d2", "daemon_too_old")],
+        ] {
+            let (none, calls) = started(&refused);
+            let none = none.unwrap_err();
+            assert_eq!(none.code(), "flow_refused");
+            assert_eq!(none.cause(), "it cannot read the flow");
+            assert!(calls.is_empty(), "{calls:?}");
+        }
         for lost in [
             [("d1", "daemon_too_old"), ("d2", "timeout")],
             [("d1", "timeout"), ("d2", "daemon_too_old")],
+            [("d1", "timeout"), ("d2", "refused")],
         ] {
             let (none, calls) = started(&lost);
             assert_eq!(none.unwrap_err().code(), "no_capacity");

@@ -630,6 +630,7 @@ mod tests {
                 model: Default::default(),
                 effort: Default::default(),
                 flow: None,
+                allow_additional_session: false,
             },
             ClientMsg::PutTaskFlow {
                 req: 10,

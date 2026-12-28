@@ -37,7 +37,8 @@ fn plugin_in(seed: &Path) -> PathBuf {
 }
 
 /// The most milliseconds a shell call may ask for, so that the longest command step of `flow` ends in one
-/// call (contracts/runner.md, *Long commands*).
+/// call (contracts/runner.md, *Long commands*). It is said for every flow: else the worker's branch could
+/// lower it, and end a step that is well within its time.
 fn shell_limit(flow: &TaskFlow) -> u64 {
     let steps = flow.actions.iter().flat_map(|action| &action.steps);
     let commands = steps.filter(|step| step["runs"] == "process");
@@ -152,8 +153,8 @@ impl StoredFlows {
     }
 
     /// Forget every flow whose worker ran in the folder `workspace`, or on it as one of several; those of
-    /// no worker yet when it is `None`. Of `task` alone when one is named.
-    fn forget_where(&self, task: Option<&str>, workspace: Option<&Path>) {
+    /// no worker yet when it is `None`. Of `task` alone when one is named, and none of those `in_use`.
+    fn forget_where(&self, task: Option<&str>, workspace: Option<&Path>, in_use: &[TaskFlowRef]) {
         let names = |dir: &Path| -> Vec<String> {
             let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
             entries
@@ -167,6 +168,11 @@ impl StoredFlows {
                 let Some(digest) = name.strip_suffix(".bundle.json") else {
                     continue;
                 };
+                let is_used =
+                    |flow: &TaskFlowRef| flow.task.as_str() == task && flow.digest == digest;
+                if in_use.iter().any(is_used) {
+                    continue;
+                }
                 let files = Files {
                     dir: dir.clone(),
                     digest: digest.to_owned(),
@@ -204,7 +210,7 @@ impl TaskFlows for StoredFlows {
         }
         if files.read().is_none() {
             // One that was handed for a start that came to nothing.
-            self.forget_where(Some(flow.task.as_str()), None);
+            self.forget_where(Some(flow.task.as_str()), None, &[]);
             let write = |what: &str, text: &str| {
                 let name = format!("{}.{what}", files.digest);
                 owner_only::write(&files.dir, &name, text.as_bytes())
@@ -244,6 +250,13 @@ impl TaskFlows for StoredFlows {
             );
         };
         let (flow, facts) = self.read(&bundle, &context)?;
+        if facts.repositories.len() > 1 && launch.worktrees.is_empty() {
+            return Err(
+                "the task works in several repositories, and this daemon was not told where they are; \
+                 its session starts once the orchestrator handed it the access to them"
+                    .to_owned(),
+            );
+        }
         let failed = |error: io::Error| format!("the flow could not be laid out: {error}");
         let frozen = files.frozen();
         freeze(&frozen, &flow).map_err(failed)?;
@@ -307,8 +320,8 @@ impl TaskFlows for StoredFlows {
         })
     }
 
-    fn remove(&self, workspace: &Path) {
-        self.forget_where(None, Some(workspace));
+    fn remove(&self, workspace: &Path, in_use: &[TaskFlowRef]) {
+        self.forget_where(None, Some(workspace), in_use);
     }
 }
 

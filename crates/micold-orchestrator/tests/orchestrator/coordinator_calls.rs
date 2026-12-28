@@ -669,6 +669,7 @@ fn a_workspace_start_without_a_harness_or_a_root_or_an_answer_is_refused() {
 #[test]
 fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
     let ask = WorkspaceAsk {
+        project: None,
         unit: "root".to_owned(),
         name: "shop / feat".to_owned(),
         provider: micold_core::sessions::session::AiCli::ClaudeCode,
@@ -677,6 +678,7 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
         harness: "api".to_owned(),
         picks: Default::default(),
         flow: Some(flow().flow),
+        replaces: true,
     };
     let ClientMsg::WorkspaceProvision {
         req,
@@ -686,6 +688,7 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
         worktrees,
         harness,
         flow: named,
+        allow_additional_session,
         ..
     } = ask.into_message(7, None)
     else {
@@ -698,6 +701,7 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
     assert_eq!(worktrees, [("api".to_owned(), "/w/api".to_owned())]);
     assert_eq!(harness, "api");
     assert_eq!(named, Some(flow().flow));
+    assert!(allow_additional_session);
 }
 
 /// The flow of a task.

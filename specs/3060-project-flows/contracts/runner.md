@@ -61,7 +61,8 @@ moved to the background after 10. A command step may take up to 120 minutes. So:
 
 - The daemon sets `BASH_MAX_TIMEOUT_MS` to the largest `minutes` of the bundle's command steps plus one, at least
   10 minutes. It writes it into `env` of the settings file it already gives with `--settings`: a variable of the
-  process loses to `.claude/settings.json` of the branch, the settings file wins (research.md R13). The default
+  process loses to `.claude/settings.json` of the branch, the settings file wins (research.md R13). It is written for
+  every flow, so the branch cannot lower it; a higher limit of the project does not hold for these workers either. The default
   for a call without a limit stays 2 minutes, so a hanging command of the worker's own is still ended.
 - `next` prints for a command step the whole call: the command line and the `timeout` to give it, in
   milliseconds, which is `minutes` plus 30 seconds. So the runner's own limit always comes first.

@@ -202,7 +202,7 @@ joined!(
 );
 joined!(
     /// What the board's look at its workers' sessions asks.
-    BoardHost: SendPrompt, StopSession, RestartSession, HandFlow, OpenSession
+    BoardHost: SendPrompt, StopSession, RestartSession, HandFlow, LayOutWorkspace, OpenSession
 );
 joined!(
     /// What running a coordinator asks.

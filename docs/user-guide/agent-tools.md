@@ -811,6 +811,8 @@ refused `worker_queue`.
 | `kept_for_first` | the free room is kept for a task that runs first |
 | `flow_mistakes` | the project's flow files have mistakes; the message has each with its file and line ([Project flows](project-flows.md)) |
 | `flow_unreadable` | the flow files, the issue's labels or a default branch could not be read; try again later |
+| `daemon_too_old` | no host that could take the task runs project flows yet; the message names the release it needs |
+| `flow_refused` | no host that could take the task takes its project's flow; the message has what the host said, and the task stays in TODO |
 | `held_dependency` | a task in `hold` is one that the first task comes after |
 | `checks_still_failed` | the reported pull request still has the failed checks it came back for; push a fix first |
 | `user_only` | only the user answers whether a worker goes on after its checks failed too often, on the coordinator's page under **Chat** or **Needs you** |

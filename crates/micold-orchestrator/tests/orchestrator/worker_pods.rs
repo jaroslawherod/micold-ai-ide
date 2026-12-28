@@ -24,7 +24,6 @@ use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::platform::settings::JsonFileSettingsStore;
 use micold_core::workspaces::store::JsonFileStore;
-use micold_daemon::coordination::task_flows::StoredFlows;
 use micold_daemon::fleet::orchestrator_link::{announcement, spawn_with};
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
@@ -275,7 +274,7 @@ impl PlayedListener {
         );
         catalog.set_daemon_id(id.parse().unwrap());
         let state = Arc::new(DaemonState::new(catalog));
-        state.set_task_flows(Arc::new(StoredFlows::installed(&data)));
+        super::support::keeps_flows(&state, &data);
         state.set_pasted_data_dir(data);
         state.recover_clones(None, Some(&clones));
         state.with_clones(|clones, _| {

@@ -45,6 +45,8 @@ pub fn project_holding<'a>(
 /// A `WorkspaceProvision` request to a daemon (#2778 M2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceAsk {
+    /// The project whose access the session gets; that of the directory when it is `None`.
+    pub project: Option<String>,
     /// The unit's key, the root's directory name on the daemon (sanitised by [`Self::new`]).
     pub unit: String,
     /// The root project's display name.
@@ -62,6 +64,8 @@ pub struct WorkspaceAsk {
     pub picks: SessionPicks,
     /// The flow the session runs by (#3060).
     pub flow: Option<TaskFlowRef>,
+    /// Whether it replaces a session that the root has; only for a daemon that runs flows.
+    pub replaces: bool,
 }
 
 impl WorkspaceAsk {
@@ -79,6 +83,7 @@ impl WorkspaceAsk {
             model: self.picks.model,
             effort: self.picks.effort,
             flow: self.flow,
+            allow_additional_session: self.replaces,
         }
     }
 }
@@ -195,6 +200,7 @@ impl LinkStartOps {
             return Err("a session over several worktrees needs a workspace root".to_owned());
         }
         let ask = WorkspaceAsk {
+            project: None,
             unit: root_name(&pending.unit),
             name: pending.unit.clone(),
             // The coordinator runtime starts Claude Code sessions only (the start flow's provider
@@ -211,6 +217,7 @@ impl LinkStartOps {
             // It is always structured; one that asked for another has no picks.
             picks: self.session().picks,
             flow: self.flow().cloned(),
+            replaces: false,
         };
         let answered = self
             .handle

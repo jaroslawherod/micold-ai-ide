@@ -4,20 +4,24 @@
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::SinkExt;
 use micold_core::coordination::task_flow::digest;
 use micold_core::coordination::work_order::TaskId;
+use micold_core::fleet::worker_file::WorkerFile;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, OperationResult, TaskFlowRef,
 };
+use micold_core::sessions::additions::Additions;
 use micold_core::sessions::session::{AiCli, PermissionMode, SessionId, SessionKind};
 use micold_daemon::coordination::task_flows::StoredFlows;
+use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::hooks::HookReceiver;
+use serde_json::{json, Value};
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -110,6 +114,7 @@ async fn a_session_starts_on_the_flow_it_names_or_not_at_all() {
         model: Default::default(),
         effort: Default::default(),
         flow: Some(flow.clone()),
+        allow_additional_session: false,
     };
     let refused = asks(&mut client, provision, 3).await;
     assert_eq!(refused.unwrap_err(), missing);
@@ -176,4 +181,280 @@ async fn a_session_starts_on_the_flow_it_names_or_not_at_all() {
     let stored = asks(&mut client, put(8, &flow, &bundle, &context), 8).await;
     assert!(stored.is_ok(), "{stored:?}");
     assert_eq!((starts(dir), listed(session).flow_missing), (ran, None));
+}
+
+/// A daemon whose project has the worktrees `one`, `two` and `three`.
+struct Shop {
+    data: tempfile::TempDir,
+    project: tempfile::TempDir,
+    state: Arc<DaemonState>,
+    client: Client,
+    req: u64,
+}
+
+impl Shop {
+    async fn open() -> Self {
+        fake_stream_cli();
+        let (data, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let dir = project.path().canonicalize().unwrap();
+        mcp::init_repo(&dir);
+        for name in ["one", "two", "three"] {
+            stream_script(&mcp::add_worktree(&dir, name), "");
+        }
+        let state = mcp::state_over(vec![(dir, true, vec![])], data.path());
+        state.set_pasted_data_dir(data.path().to_owned());
+        state.set_task_flows(Arc::new(StoredFlows::installed(data.path())));
+        let client = connect_link(&state).await;
+        Self {
+            data,
+            project,
+            state,
+            client,
+            req: 0,
+        }
+    }
+
+    async fn with_hooks() -> Self {
+        let shop = Self::open().await;
+        let hooks = HookReceiver::bind(shop.data.path().join("hooks")).await;
+        shop.state.set_hooks(hooks.unwrap().0);
+        shop
+    }
+
+    fn dir(&self) -> PathBuf {
+        self.project.path().canonicalize().unwrap()
+    }
+
+    fn at(&self, worktree: &str) -> PathBuf {
+        self.dir().join(".claude/worktrees").join(worktree)
+    }
+
+    async fn asks(&mut self, request: impl FnOnce(u64) -> ClientMsg) -> OperationResult {
+        self.req += 1;
+        let answered = asks(&mut self.client, request(self.req), self.req).await;
+        answered.unwrap()
+    }
+
+    /// The daemon has the flow of `task`, which works in the repositories `labels`.
+    async fn has_flow(&mut self, task: &str, labels: &[&str], own: &str) -> TaskFlowRef {
+        let changed = |name: &str, change: &dyn Fn(&mut Value)| {
+            let mut json: Value = serde_json::from_str(&example(name)).unwrap();
+            change(&mut json);
+            json.to_string()
+        };
+        let context = changed("1/context.json", &|facts| {
+            let named = |(at, label): (usize, &&str)| json!({"label": label, "base": "main", "harness": at == 0});
+            facts["task"] = json!(task);
+            facts["repositories"] = labels.iter().enumerate().map(named).collect();
+        });
+        let bundle = changed("1/bundle.json", &|flow| {
+            flow["worker_prompt"] = json!({"form": "addition", "text": own});
+        });
+        let flow = TaskFlowRef {
+            task: TaskId::new(task),
+            digest: digest(&bundle, &context),
+        };
+        self.asks(|req| put(req, &flow, &bundle, &context)).await;
+        flow
+    }
+
+    /// A session of its own in `worktree`, whether its CLI runs or not.
+    async fn session_in(&mut self, worktree: &str, flow: &TaskFlowRef) -> SessionId {
+        let project = self.dir();
+        let made = self.asks(|req| match create(req, &project, Some(flow.clone())) {
+            ClientMsg::SessionCreate {
+                req,
+                project,
+                provider,
+                allow_additional_session,
+                kind,
+                permission_mode,
+                first_prompt,
+                model,
+                effort,
+                flow,
+                ..
+            } => ClientMsg::SessionCreate {
+                req,
+                project,
+                worktree_dir: worktree.to_owned(),
+                provider,
+                allow_additional_session,
+                kind,
+                permission_mode,
+                first_prompt,
+                model,
+                effort,
+                flow,
+            },
+            _ => unreachable!(),
+        });
+        match made.await {
+            OperationResult::SessionCreated { session } => session,
+            other => panic!("not created: {other:?}"),
+        }
+    }
+
+    /// A session over the worktrees `two` and `three`, and its folder.
+    async fn session_over_two(&mut self, flow: &TaskFlowRef) -> (SessionId, PathBuf) {
+        let at = |name: &str| self.at(name).to_string_lossy().into_owned();
+        let worktrees = vec![
+            ("shop".to_owned(), at("two")),
+            ("docs".to_owned(), at("three")),
+        ];
+        let made = self.asks(|req| ClientMsg::WorkspaceProvision {
+            req,
+            unit: "u-2".to_owned(),
+            name: "two".to_owned(),
+            provider: AiCli::ClaudeCode,
+            first_prompt: String::new(),
+            worktrees,
+            harness: "shop".to_owned(),
+            access: None,
+            model: Default::default(),
+            effort: Default::default(),
+            flow: Some(flow.clone()),
+            allow_additional_session: true,
+        });
+        let OperationResult::WorkspaceProvisioned { session, .. } = made.await else {
+            panic!("not provisioned")
+        };
+        let root = self.data.path().join("workspaces/u-2");
+        (session, root.canonicalize().unwrap())
+    }
+
+    async fn delete(&mut self, worktree: &str) {
+        let project = self.dir();
+        self.asks(|req| ClientMsg::WorktreeDelete {
+            req,
+            project,
+            dir_name: worktree.to_owned(),
+            stop_sessions: true,
+            delete_branch: true,
+        })
+        .await;
+    }
+
+    /// Why `session` does not run.
+    fn failure(&self, session: SessionId) -> String {
+        let all = self.state.catalog_snapshot().projects.into_iter();
+        let mut all = all.flat_map(|p| p.sessions);
+        format!("{:?}", all.find(|s| s.id == session).unwrap().lifecycle)
+    }
+}
+
+/// The CLI was started `times` times in `dir`: the daemon answers before it has written that down.
+async fn has_run(dir: &Path, times: usize) {
+    let ran = async {
+        while starts(dir) != times {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let ran = tokio::time::timeout(Duration::from_secs(10), ran).await;
+    assert!(ran.is_ok(), "{} of {times} starts", starts(dir));
+}
+
+/// Contracts/runtime.md: the files of a flow go with the worktree its worker ran in. A worker over several
+/// repositories runs on when one of its worktrees is deleted, and keeps its flow and its place in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_worktree_takes_the_flow_of_its_worker_and_of_no_other() {
+    let mut shop = Shop::with_hooks().await;
+    let alone = shop.has_flow("t-1", &["shop"], "").await;
+    shop.session_in("one", &alone).await;
+    let over = shop.has_flow("t-2", &["shop", "docs"], "").await;
+    let (session, root) = shop.session_over_two(&over).await;
+    has_run(&shop.at("one"), 1).await;
+    has_run(&root, 1).await;
+    let folder = shop.data.path().join("task-flows");
+    let journal = folder.join(format!("t-2/{}.journal.json", over.digest));
+    std::fs::write(&journal, "{}").unwrap();
+
+    shop.delete("one").await;
+    assert!(!folder.join("t-1").exists());
+    assert!(shop.state.flow_refusal(Some(&alone)).is_some());
+
+    shop.delete("two").await;
+    assert_eq!(shop.state.flow_refusal(Some(&over)), None);
+    assert!(journal.is_file(), "it knows its place in the flow");
+
+    shop.state.stop_session(session);
+    shop.state.delete_session(session).unwrap();
+    shop.delete("three").await;
+    assert!(!folder.join("t-2").exists());
+}
+
+/// A session that replaces one over several repositories is laid out as the first was: it knows where
+/// each repository is from its first launch on. One that is only created in the folder does not start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_session_of_a_workspace_knows_its_repositories_too() {
+    let mut shop = Shop::with_hooks().await;
+    let flow = shop.has_flow("t-2", &["shop", "docs"], "").await;
+    let (first, root) = shop.session_over_two(&flow).await;
+    let repositories = |root: &Path| {
+        let env = record(root, "env-record");
+        let mut lines = env.lines();
+        let known = lines.find_map(|line| line.strip_prefix("MICOLD_FLOW_REPOS="));
+        known.unwrap().to_owned()
+    };
+    let known = repositories(&root);
+    assert!(known.contains("shop") && known.contains("docs"), "{known}");
+    has_run(&root, 1).await;
+    shop.state.stop_session(first);
+
+    let ran = starts(&root);
+    let bare = shop.asks(|req| create(req, &root, Some(flow.clone())));
+    let OperationResult::SessionCreated { session: bare } = bare.await else {
+        panic!("not created")
+    };
+    let why = shop.failure(bare);
+    assert!(why.contains("several repositories"), "{why}");
+    assert_eq!(starts(&root), ran);
+    shop.state.delete_session(bare).unwrap();
+
+    let (second, _) = shop.session_over_two(&flow).await;
+    assert_ne!(first, second);
+    has_run(&root, ran + 1).await;
+    assert_eq!(repositories(&root), known);
+}
+
+/// Contracts/runtime.md: the flow's instructions and those that the project added to its workers are one
+/// argument. What is too long for it starts nothing, and both are named.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_whose_instructions_do_not_fit_in_one_argument_does_not_start() {
+    let mut shop = Shop::with_hooks().await;
+    let own = "ż".repeat(45 * 1024);
+    let flow = shop.has_flow("t-1", &["shop"], &own).await;
+    let adds = |shop: &Shop, bytes: usize| {
+        let additions = Additions {
+            instructions: Some("y".repeat(bytes)),
+            ..Additions::default()
+        };
+        shop.state.worker_start().given(&WorkerFile {
+            additions,
+            ..WorkerFile::default()
+        });
+    };
+    adds(&shop, 64 * 1024);
+    let long = shop.session_in("one", &flow).await;
+    let why = shop.failure(long);
+    for part in ["too long", "flow have ", "workers 65536", "131071"] {
+        assert!(why.contains(part), "{part}: {why}");
+    }
+    assert_eq!(starts(&shop.at("one")), 0);
+
+    adds(&shop, 24 * 1024);
+    shop.session_in("two", &flow).await;
+    let argv = record(&shop.at("two"), "argv-record");
+    assert!(argv.contains(&own) && argv.contains(&"y".repeat(24 * 1024)));
+}
+
+/// Without the settings file the branch's own could name another flow, so nothing starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_does_not_start_without_its_settings_file() {
+    let mut shop = Shop::open().await;
+    let flow = shop.has_flow("t-1", &["shop"], "").await;
+    let session = shop.session_in("one", &flow).await;
+    let why = shop.failure(session);
+    assert!(why.contains("settings file"), "{why}");
+    assert_eq!(starts(&shop.at("one")), 0);
 }

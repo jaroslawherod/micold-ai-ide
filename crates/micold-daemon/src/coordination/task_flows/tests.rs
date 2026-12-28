@@ -141,6 +141,23 @@ fn a_session_over_several_repositories_names_each() {
     assert_eq!(repositories, both);
 }
 
+/// A task over several repositories never starts as if it had one: the runner would not find the others.
+#[test]
+fn a_task_over_several_repositories_does_not_start_before_they_are_known() {
+    let context = changed(&example("1/context.json"), |facts| {
+        let docs = json!({"label": "docs", "base": "main", "harness": false});
+        facts["repositories"].as_array_mut().unwrap().push(docs);
+    });
+    let kept = Kept::of(&example("1/bundle.json"), &context);
+    let refused = kept.launch().unwrap_err();
+    assert!(refused.contains("several repositories"), "{refused}");
+    let worktrees = [
+        ("shop".to_owned(), "/w/a".into()),
+        ("docs".to_owned(), "/w/b".into()),
+    ];
+    kept.launch_in(&worktrees).unwrap();
+}
+
 /// What a flow does not have it does not name: neither an agent nor a server.
 #[test]
 fn a_flow_without_agents_and_servers_adds_no_argument_for_them() {
@@ -321,13 +338,17 @@ fn a_flow_goes_with_its_workspace_and_one_that_never_ran_with_the_next_start() {
     };
     kept.flows.launch(&second, &launch).unwrap();
     let third = next(3);
-    kept.flows.remove(Path::new("/w"));
+    kept.flows.remove(Path::new("/w"), &[]);
     assert!(kept.flows.has(&second));
-    // One of its repositories is gone.
-    kept.flows.remove(Path::new("/w/a"));
+    // One of its repositories is gone, and its session is not; then its session is gone too.
+    kept.flows
+        .remove(Path::new("/w/a"), std::slice::from_ref(&second));
+    assert!(kept.flows.has(&second));
+    kept.flows
+        .remove(Path::new("/w/a"), std::slice::from_ref(&third));
     assert!(!kept.flows.has(&second) && kept.flows.has(&third));
     kept.flows.launch(&third, &launch).unwrap();
-    kept.flows.remove(Path::new("/data/root"));
+    kept.flows.remove(Path::new("/data/root"), &[]);
     assert!(!kept.at("").exists());
 }
 

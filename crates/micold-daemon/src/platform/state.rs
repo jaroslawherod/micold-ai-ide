@@ -785,6 +785,9 @@ const PLAN_USAGE_UNCHANGED_SECS: i64 = 60;
 /// Makes the `claude` CLI load the `CLAUDE.md` of its `--add-dir` directories.
 const ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
 
+/// The most bytes that one argument of a process has on Linux: 128 KiB with its closing NUL.
+const MAX_ARGUMENT_BYTES: usize = 128 * 1024 - 1;
+
 const PI_ACTIVITY_LOG_VAR: &str = "MICOLD_PI_ACTIVITY_LOG";
 
 /// The component itself, compiled into this binary so it travels with the session service
@@ -1658,7 +1661,9 @@ impl DaemonState {
     /// registered as a tagged project (announced to no orchestrator, like a state area), the
     /// session a worker at the root whose settings file carries the plan's deny rules. The guard
     /// stays off for it: the root's links lead outside it, and the deny rules are the boundary.
-    /// The caller starts the session. **Blocking**: it reads the worktrees.
+    /// The caller starts the session. It is refused beside another one, unless `additional`.
+    /// **Blocking**: it reads the worktrees.
+    #[allow(clippy::too_many_arguments)]
     pub fn start_workspace_session(
         &self,
         unit: &str,
@@ -1667,6 +1672,7 @@ impl DaemonState {
         worktrees: &[(String, PathBuf)],
         harness: &str,
         access: Option<&micold_core::coordination::work_order::WorkspaceAccess>,
+        additional: micold_core::sessions::occupancy::Additional,
     ) -> Result<
         (
             SessionId,
@@ -1713,7 +1719,7 @@ impl DaemonState {
                 provider,
                 SessionKind::Structured,
                 PermissionMode::Default,
-                micold_core::sessions::occupancy::Additional::No,
+                additional,
                 micold_core::workspaces::depth::Standing::worker(
                     micold_core::workspaces::depth::Depth(0),
                 ),
@@ -2617,7 +2623,9 @@ impl DaemonState {
     /// structured session its permission arguments (#942, contracts/claude-permission.md
     /// *Launch*), then, last of all so no positional argument can follow it, the tool-server
     /// binding (contracts/binding.md §4). The prompt tool is named whenever the session is bound
-    /// (T067).
+    /// (T067). An error refuses the launch of a worker that runs by a `flow` (#3060): its settings file
+    /// is not there, so its branch could name another flow, or its instructions are too long for one
+    /// argument.
     fn ai_cli_extra(
         &self,
         id: SessionId,
@@ -2625,7 +2633,8 @@ impl DaemonState {
         respawn: bool,
         kind: SessionKind,
         flow: Option<LaunchParts>,
-    ) -> Vec<OsString> {
+    ) -> Result<Vec<OsString>, String> {
+        let by_flow = flow.is_some();
         let (prompt, of_flow) = match flow {
             None => (None, Vec::new()),
             Some(parts) => {
@@ -2637,12 +2646,32 @@ impl DaemonState {
             }
         };
         let mut extra = self.activity_launch_for(id, spec);
+        if by_flow && !extra.iter().any(|arg| arg == "--settings") {
+            return Err(
+                "the settings file of the session, which keeps the task's flow from being \
+                        changed on its branch, could not be written"
+                    .to_owned(),
+            );
+        }
         extra.extend(self.workspace_launch_for(id, spec));
         // Before the binding, which must stay last so no positional argument can follow it.
         let (plugin, added) = self.additions_launch_for(id, spec);
         extra.extend(plugin);
         extra.extend(of_flow);
-        extra.extend(self.role_prompt_launch_for(id, spec, added.as_deref(), prompt));
+        let lengths = (
+            prompt.as_ref().map_or(0, String::len),
+            added.as_ref().map_or(0, String::len),
+        );
+        let role = self.role_prompt_launch_for(id, spec, added.as_deref(), prompt);
+        if by_flow && role.iter().any(|arg| arg.len() > MAX_ARGUMENT_BYTES) {
+            let (of_flow, added) = lengths;
+            return Err(format!(
+                "the worker's instructions are too long to start it with: those of the project's flow \
+                 have {of_flow} bytes and the added instructions of its workers {added}, together at \
+                 most {MAX_ARGUMENT_BYTES} fit"
+            ));
+        }
+        extra.extend(role);
         let binding = self.tool_server_launch_for(id, spec, respawn, kind);
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
@@ -2663,7 +2692,7 @@ impl DaemonState {
             );
         }
         extra.extend(binding);
-        extra
+        Ok(extra)
     }
 
     /// A workspace session's directory arguments (#2778 M2, FR-091): one `--add-dir <worktree>` per
@@ -2819,10 +2848,14 @@ impl DaemonState {
         })
     }
 
-    /// `workspace` is gone, and with it what its workers ran by (#3060). **Blocking**.
+    /// `workspace` is gone, and with it what its workers ran by (#3060). A session that is not archived
+    /// keeps its flow: one over several repositories runs on when one of its worktrees goes.
+    /// **Blocking**.
     pub fn forget_flows_in(&self, workspace: &Path) {
         if let Ok(flows) = self.task_flows() {
-            flows.remove(workspace);
+            let left = self.sessions_for_resume().into_iter();
+            let in_use: Vec<_> = left.filter_map(|session| session.flow).collect();
+            flows.remove(workspace, &in_use);
         }
     }
 
@@ -4153,6 +4186,13 @@ impl DaemonState {
         let mut inner = self.lock();
         inner.start_failures.insert(id, reason.to_string());
         inner.env_include_cache.remove(cwd);
+    }
+
+    /// The launch of `id` in `cwd` is refused for `reason`, which its flow gives (#3060).
+    fn refuse_launch(&self, id: SessionId, cwd: &Path, reason: String) -> io::Error {
+        tracing::warn!(session = %id.0, "{reason}; not starting");
+        self.refuse_and_forget_env(id, cwd, &reason);
+        io::Error::new(io::ErrorKind::NotFound, reason)
     }
 
     /// Adopt the token this daemon will require, read from `path`.
@@ -8681,11 +8721,7 @@ impl DaemonState {
             TerminalMode::AiCli => self.flow_launch(id, &plan.cwd),
             TerminalMode::Regular => Ok(None),
         };
-        let flow = flow.map_err(|reason| {
-            tracing::warn!(session = %id.0, "{reason}; not starting");
-            self.refuse_and_forget_env(id, &plan.cwd, &reason);
-            io::Error::new(io::ErrorKind::NotFound, reason)
-        })?;
+        let flow = flow.map_err(|reason| self.refuse_launch(id, &plan.cwd, reason))?;
 
         let size = self.desired_size(id);
         let cwd = plan.cwd.clone();
@@ -8722,6 +8758,7 @@ impl DaemonState {
                 // mode: it is `claude`'s mechanism, and `copilot` has no `--settings` flag to hand
                 // it to (feature 026, T016a).
                 let extra = self.ai_cli_extra(id, &mut spec, false, plan.kind, flow);
+                let extra = extra.map_err(|reason| self.refuse_launch(id, &cwd, reason))?;
                 // What a stop in the middle of a turn left there (#2816, FR-017).
                 self.mask_session_files(id);
                 match plan.kind {
@@ -10527,7 +10564,13 @@ impl DaemonState {
                     Proc::Pty { .. } => SessionKind::Terminal,
                     Proc::Structured(_) => SessionKind::Structured,
                 };
-                let extra = self.ai_cli_extra(id, &mut spec, true, kind, flow);
+                let extra = match self.ai_cli_extra(id, &mut spec, true, kind, flow) {
+                    Ok(extra) => extra,
+                    Err(reason) => {
+                        tracing::warn!(session = %id.0, "{reason}; not restarting");
+                        return;
+                    }
+                };
                 self.mask_session_files(id);
                 match dead {
                     Proc::Pty { pty, .. } => {

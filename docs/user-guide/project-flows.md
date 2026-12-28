@@ -139,10 +139,7 @@ A start is refused, and the task stays in **To do**, when
   not know its default branch: Micold reads a flow and a default branch from GitHub only. Choose a repository on github.com as the
   [harness repository](projects.md#the-harness-repository). Remove each other one from the project, or
   [enter its default branch](#the-default-branch-of-a-repository-that-is-not-on-githubcom). A project without a repository on
-  github.com cannot start tasks;
-- **the host of the worker is too old** (`daemon_too_old`): it cannot run flows. The coordinator reads the release it needs; update
-  the host, and start the task again. Where each worker has a pod of its own, the coordinator reads this a little later, as a start
-  that failed.
+  github.com cannot start tasks.
 
 The card of the task in **To do** says the same, until a start succeeds:
 
@@ -154,6 +151,18 @@ The card of the task in **To do** says the same, until a start succeeds:
 After such a refusal Micold does not start the task by itself again, with auto-start or **Run first**. The coordinator is told the
 reason once, and starts the task again or moves it in its queue. Nothing of the project runs during the check: no command, no hook and
 no module of it.
+
+Two more refusals come from the host of the worker. Only the coordinator reads them, as an answer to its start, or a little later as a
+start that failed where each worker has a pod of its own. **The card shows no reason for them**, so ask the coordinator when a task stays in
+**To do** without one:
+
+- **the host is too old** (`daemon_too_old`): it cannot run flows. The coordinator reads the release it needs; update the host, and start
+  the task again;
+- **the host does not take the flow** (`flow_refused`), for example because it cannot store it. The coordinator reads what the host said.
+
+A worker that was started and whose session cannot run by the flow says so on the session. One reason is that its instructions are too
+long: those of the flow and the [instructions you added to the project's workers](coordinators.md) are one text with room for 131,071 bytes,
+although each may be within its own limit. The message has the size of both; shorten one of them.
 
 ### The default branch of a repository that is not on github.com
 
@@ -202,7 +211,8 @@ files. When there is a new commit before the pull request is opened, they run ag
 a failure of `check` or `review` is not: the failure was counted already. So a check should
 not leave files behind that Git does not ignore, and a step that changes files belongs before `check`.
 
-**Long commands.** A command may take up to 120 minutes, when `minutes` says so. At its limit it is ended with everything it started, and
+**Long commands.** A command may take up to 120 minutes, when `minutes` says so. A worker with a flow gets its longest shell call from there, at
+least 10 minutes: `BASH_MAX_TIMEOUT_MS` in the project's `.claude/settings.json` does not hold for it, neither a lower nor a higher one. At its limit it is ended with everything it started, and
 the worker asks its coordinator. What it leaves running when it exits is ended too. When a restart of the worker cuts it off, it runs
 again.
 

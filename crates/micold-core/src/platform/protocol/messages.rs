@@ -1350,6 +1350,10 @@ pub enum ClientMsg {
         /// The flow it runs by, as [`ClientMsg::SessionCreate`]'s (#3060).
         #[serde(default)]
         flow: Option<TaskFlowRef>,
+        /// Whether it is started beside a session that the root has: it replaces one that does not
+        /// come back (#3060).
+        #[serde(default)]
+        allow_additional_session: bool,
     },
     /// The orchestrator hands the access of a unit's workspace session again (#2816, FR-013): after
     /// a restart of the daemon, before the session resumes, and when a token or the author of its
@@ -4088,6 +4092,7 @@ mod coordinator_area_tests {
             model: Default::default(),
             effort: Default::default(),
             flow: None,
+            allow_additional_session: false,
         });
         let access = crate::coordination::work_order::WorkspaceAccess {
             task_id: crate::coordination::work_order::TaskId::for_location("d:/w"),
@@ -4132,6 +4137,7 @@ mod coordinator_area_tests {
                 crate::sessions::structured::effort::EffortLevel::parse("low").unwrap(),
             ),
             flow: None,
+            allow_additional_session: true,
         });
         both_wires(&OperationResult::WorkspaceProvisioned {
             session: crate::sessions::session::SessionId::new(),

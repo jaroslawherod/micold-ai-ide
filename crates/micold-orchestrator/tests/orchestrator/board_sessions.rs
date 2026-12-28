@@ -23,7 +23,9 @@ use micold_core::platform::client_api::messages::{
     ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind,
     ProcessState, Project, RequestBody, Session, SessionKind, SessionState, Snapshot,
 };
-use micold_core::platform::protocol::messages::{ActivitySignal, TaskFlowRef, WireLifecycle};
+use micold_core::platform::protocol::messages::{
+    ActivitySignal, OperationResult, TaskFlowRef, WireLifecycle,
+};
 use micold_core::sessions::session::SessionId;
 use micold_orchestrator::coordination::board::{
     advance, record_plan, reported, tell_missed, wall_ms, Projects,
@@ -56,6 +58,7 @@ use micold_orchestrator::coordination::unit_supervision::{
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
 use micold_orchestrator::fleet::directory::{ApiError, CreateOptions};
+use micold_orchestrator::fleet::link_start::{root_name, WorkspaceAsk};
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
@@ -83,6 +86,8 @@ struct Fake {
     at_stop: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// What each new session was asked to run on.
     on: Mutex<Vec<(Option<String>, Option<String>)>>,
+    /// The workspace that was laid out for a new session.
+    asked: Mutex<Option<WorkspaceAsk>>,
     /// How often its sessions were listed.
     listed: Mutex<u32>,
 }
@@ -194,6 +199,29 @@ impl HandFlow for Fake {
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.call(format!("flow {}", flow.flow.digest));
         async { Ok(()) }.boxed()
+    }
+}
+
+impl LayOutWorkspace for Fake {
+    fn provision_workspace<'a>(
+        &'a self,
+        _: &'a str,
+        ask: WorkspaceAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        let new = SessionId::from_uuid(uuid::Uuid::from_u128(7));
+        let digest = ask.flow.as_ref().map(|flow| flow.digest.clone());
+        self.call(format!(
+            "lay out {} for {:?} by {digest:?}",
+            ask.name, ask.project
+        ));
+        *self.asked.lock().unwrap() = Some(ask);
+        async move {
+            Ok(OperationResult::WorkspaceProvisioned {
+                session: new,
+                plan: Default::default(),
+            })
+        }
+        .boxed()
     }
 }
 
@@ -1101,6 +1129,47 @@ fn the_session_that_replaces_one_runs_by_the_flow_of_its_task() {
         w.look();
         let made = format!("create d1:a d1:{} by d1ge57", task_branch(&task));
         assert_eq!(w.fake.called(), ["flow d1ge57".to_owned(), made]);
+    });
+}
+
+/// #3060: the session that replaces one over several repositories is started with all of them and with
+/// the access of its project, as the first was; a bare session would run without both.
+#[test]
+fn the_session_that_replaces_one_over_several_repositories_is_laid_out_again() {
+    each(|mut w| {
+        let (task, unit, _, monitor) = w.parked();
+        let sources = json!([["api", "d1:api#f"], ["web", "d1:web#f"]]);
+        let workspace =
+            json!({"repositories": ["api", "web"], "harness": "web", "sources": sources});
+        let stored = w.db.block_on(async {
+            sqlx::query("UPDATE units SET workspace = $1 WHERE id = $2")
+                .bind(workspace.to_string())
+                .bind(unit.clone())
+                .execute(w.db.pool())
+                .await
+        });
+        assert_eq!(stored.unwrap().unwrap().rows_affected(), 1);
+        w.flow = Some(HandedFlow {
+            flow: TaskFlowRef {
+                task: TaskId::new(&*task),
+                digest: "d1ge57".to_owned(),
+            },
+            bundle: "{}".to_owned(),
+            context: "{}".to_owned(),
+        });
+        w.read(&monitor, "h1", Ci::Failing);
+        w.give_up();
+        w.fake.called();
+        w.look();
+        let name = format!("a / {}", task_branch(&task));
+        let made = format!("lay out {name} for Some(\"a\") by Some(\"d1ge57\")");
+        assert_eq!(w.fake.called(), ["flow d1ge57".to_owned(), made]);
+        let asked = w.fake.asked.lock().unwrap().take().unwrap();
+        assert_eq!(asked.unit, root_name(&name));
+        assert_eq!((json!(asked.worktrees), &*asked.harness), (sources, "web"));
+        assert!(asked.replaces && asked.first_prompt.is_empty());
+        let new = uuid::Uuid::from_u128(7).to_string();
+        assert_eq!(w.unit(&unit).session_id, Some(new));
     });
 }
 

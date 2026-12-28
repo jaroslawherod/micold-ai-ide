@@ -10,6 +10,13 @@ M3a adds and no task of it names:
 | `orch/fleet/link.rs` | The daemon's report of a missing flow is answered when it links. |
 | `orch/coordination/service.rs` | It holds the store of the flows. |
 | `core/platform/mcp/errors.rs` | The refusal `daemon_too_old`, which names the release that is needed. |
+| `core/coordination/work_order.rs` | `CAP_TASK_FLOW`, the capability `task-flow/1`, beside the other capabilities. |
+| `core/platform/protocol/routing.rs` | `PutTaskFlow` has a route, as every message; its test builds each message. |
+| `core/platform/protocol/version.rs` | The protocol is 136, with what changed. |
+| `crates/micold-daemon/Cargo.toml` | The test target `task_flows`. |
+| `daemon/coordination/mod.rs`, `daemon/platform/mod.rs` | They name the new modules. |
+| `orch/sessions/restart_session.rs` | The flow is given after the access, before the restart (review round 1). |
+| `orch-tests/board_sessions.rs`, `start_flow.rs`, `ws_session_token.rs`, `coordinator_calls.rs`, `support.rs` | The replaced session, the refusals of a flow, the order of access and flow, the hook receiver of a daemon in the test's process (review round 1). |
 | `core/coordination/role_prompt.rs` | The worker's text from the flow. M3b rewrites the words. |
 | `core/sessions/session.rs`, `core/workspaces/store.rs`, `daemon/platform/catalog.rs` | A session keeps the name of its flow over a restart of the daemon. |
 | `daemon/sessions/hooks.rs` | `env` of the `--settings` file. |

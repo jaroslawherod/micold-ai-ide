@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use micold_core::sessions::session::SessionId;
-use micold_daemon::coordination::task_flows::StoredFlows;
 use micold_daemon::platform::state::DaemonState;
 use micold_e2e::trackers::fake_github;
 use micold_orchestrator::platform::ws::ApiOptions;
@@ -100,7 +99,7 @@ impl Crew {
         own.set_pasted_data_dir(data.clone());
         let d1 = link(&api.orchestrator, "d1", own).await;
         let theirs = mcp::state_over(vec![(repo.clone(), true, vec![])], dir.path());
-        theirs.set_task_flows(Arc::new(StoredFlows::installed(dir.path())));
+        super::support::keeps_flows(&theirs, dir.path());
         micold_daemon::platform::server::spawn_supervisor(Arc::clone(&theirs));
         let d2 = link(&api.orchestrator, "d2", theirs).await;
 

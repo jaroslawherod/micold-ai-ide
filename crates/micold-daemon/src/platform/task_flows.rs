@@ -47,6 +47,7 @@ pub trait TaskFlows: Send + Sync {
     /// Lay the flow out for a launch, as it was stored. An error when it is not here.
     fn launch(&self, flow: &TaskFlowRef, launch: &FlowLaunch<'_>) -> Result<LaunchParts, String>;
 
-    /// `workspace` is gone: forget what ran in it.
-    fn remove(&self, workspace: &Path);
+    /// `workspace` is gone: forget what ran in it, or on it as one of several, except the flows `in_use`,
+    /// those of the sessions that are left.
+    fn remove(&self, workspace: &Path, in_use: &[TaskFlowRef]);
 }

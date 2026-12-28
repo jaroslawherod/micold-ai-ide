@@ -162,6 +162,12 @@ pub const REFUSALS: &[Refusal] = &[
         "ask the user to update the hosts to the release that the message names, then call again",
     ),
     row(
+        "flow_refused",
+        ErrorCategory::ServiceError,
+        "no host that could take the task can run it by the project's flow (#3060): the message says what the host answered; nothing was created and the task stays queued",
+        "tell the user what the message says; a call that changes nothing before is refused again",
+    ),
+    row(
         "several_repositories",
         ErrorCategory::RefusedByPolicy,
         "a worker in a pod of its own cannot work over several repositories, or over one that is another project's, yet (#2915); nothing was created and the task stays queued",
@@ -834,6 +840,7 @@ mod tests {
             "flow_mistakes",
             "flow_unreadable",
             "daemon_too_old",
+            "flow_refused",
             "removed",
             "starting",
             "on_hold",

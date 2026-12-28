@@ -322,6 +322,36 @@ Each behaviour broken alone, by a variable in one build that is not in the commi
   and pass since it has one. The fifth, `ws_turn_queue::a_take_back_whose_daemon_is_gone_says_that_no_answer_came`, failed once in that run, beside other
   builds; it passed 6 times alone and 64 times with 16 at a time. Its cause is not known. The whole suite was not run again.
 - Four tests of core and one of the daemon take a right away from a file, which root does not notice; they fail here as root and pass as another user.
-- Not broken alone: that the flow is handed before a worktree is made (`start_flow.rs`), that a replaced session has the flow (`board_sessions.rs`), and
-  that both texts arrive whole at their limits. They have tests that are green.
 - Two `--mcp-config` add up: tried with Claude Code 2.1.358, both servers started. No test has the real CLI.
+
+### M3a, after round 1 of the reviews
+
+All reds of M3a, those above and these, were seen **after** the program was written, by breaking one behaviour at a time in a build that is not in the
+commit. None is a red from before the code. `lib` and `conn` as above; `orch` is the suite `orchestrator`.
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| a worktree is made before the flow is handed | orch `nothing_starts_on_a_daemon_that_does_not_take_the_flow` | `left: ["make d1 api", "make d2 api", "make d2 api", "start d2 1"]`, `right: ["make d2 api", "start d2 1"]` |
+| a replacing session is created without the flow | orch `the_session_that_replaces_one_runs_by_the_flow_of_its_task` | `left: [… "create d1:a d1:task-48fb0363"]`, `right: [… "create d1:a d1:task-48fb0363 by d1ge57"]` |
+| the prompt's `\r\n` arrive as `\n` | lib `a_process_gets_both_texts_whole_at_their_limits` | `assertion failed: prompt.contains(&index) && prompt.contains(&own)` |
+| `--agents` is cut at 100,000 characters | the same | `left == right` on the text of `--agents` |
+| a refusal by the daemon is taken for no room | orch `nothing_starts_on_a_daemon_that_does_not_take_the_flow` | `left: "no_capacity"`, `right: "flow_refused"` |
+| the session that replaces one over several repositories is only created | orch `the_session_that_replaces_one_over_several_repositories_is_laid_out_again` | `left: [… "create d1:a … by d1ge57"]`, `right: [… "lay out a / task-1286e971 …"]` |
+| a task over several repositories starts without them | lib `a_task_over_several_repositories_does_not_start_before_they_are_known`; conn `a_second_session_of_a_workspace_knows_its_repositories_too` | `unwrap_err()` on `Ok`; the session is `Running` |
+| a deleted worktree takes the flow although a session is left | conn `a_deleted_worktree_takes_the_flow_of_its_worker_and_of_no_other`; lib `a_flow_goes_with_its_workspace_and_one_that_never_ran_with_the_next_start` | `left: Some("this daemon does not have the flow of the session's task")`, `right: None` |
+| `WorktreeDelete` forgets no flow | conn, the same | `assertion failed: !folder.join("t-1").exists()` |
+| the flow is handed before the access | orch `a_session_without_its_flow_has_its_token_before_it_gets_the_flow` | `left: Some(false)`, `right: Some(true)` |
+| a refused flow ends the round over the sessions | orch `a_refused_flow_keeps_no_other_session_waiting` | `both flows are handed: nothing within 20s` |
+| the instructions are not measured | conn `a_worker_whose_instructions_do_not_fit_in_one_argument_does_not_start` | `Couldn't start this session: Argument list too long (os error 7)` |
+| a launch without the settings file is not refused | conn `a_worker_does_not_start_without_its_settings_file` | the session is `Running` |
+
+- Found on the way: `a_daemon_that_starts_a_second_time_in_its_pod_waits_for_the_orchestrator` failed (`it resumes by itself: nothing within 20s`) once a
+  launch without the settings file was refused. The daemon resumed its sessions **before** it bound the receiver of the hooks, so a worker that it
+  resumed after a restart had no settings file, and its branch could have named another flow. The receiver is bound first now; the test passes.
+- Not changed: `BASH_MAX_TIMEOUT_MS` is written for every flow (A-F8). T005 and contracts/runner.md want it so, as the branch could lower it; the guide and
+  the contract say now that a higher limit of the project does not hold either.
+- Green at the end, on the code without a break: daemon lib 557 and `task_flows` 5, `auto_resume`, `hold_resume`, `stateless_order`, `session_survival`,
+  `session_start`, `hooks_receiver`, `history_service_restart`, `one_session_per_worktree`, `worktree_processes`, `startup_script`, `mcp_binding_spawn`,
+  `supervision_giveup`; core lib, protocol and mcp 104; orchestrator lib 460, `hold_and_first` 9; the modules of the suite `orchestrator` that the fixes touch: 235
+  passed, 1 failed. That one, `worker_pods::a_close_goes_on_after_a_restart_and_a_failed_deletion` (a placement of the closed worker is still there), is older:
+  alone it passes, and with 8 at a time it fails in 8 of 24 runs here and in 10 of 24 runs of the build from before M3a.

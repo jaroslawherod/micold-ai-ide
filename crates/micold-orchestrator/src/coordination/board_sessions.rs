@@ -17,7 +17,9 @@ use micold_core::platform::client_api::messages::{
     DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
     SessionKind, SessionState, Snapshot,
 };
-use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::platform::protocol::messages::{
+    CoordinatorCallError, OperationResult, TaskFlowRef,
+};
 use micold_core::sessions::structured::model::ModelChoice;
 
 use super::board::{advance, change, tell_resumed, Projects};
@@ -29,7 +31,8 @@ use super::queue::{internal, QueueEnv};
 use crate::coordination::board_store::Loaded;
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::task_flows_store::HandedFlow;
-use crate::fleet::directory::CreateOptions;
+use crate::fleet::directory::{ApiError, CreateOptions};
+use crate::fleet::link_start::{root_name, unit_key, WorkspaceAsk};
 
 /// How long a claimed resume may take, in seconds: then it counts as failed.
 const RESUME_SECS: i64 = 60;
@@ -846,17 +849,30 @@ fn replace(
                     ..SessionPicks::default()
                 }),
             };
-            let made = env.handle.block_on(env.directory.create_session(
-                &h.unit.daemon,
-                &location.project_id,
-                &location.id,
-                &NewSessionKind::Provider(provider),
-                CreateOptions {
-                    picks: Some(&picks),
-                    flow: flow.as_ref().map(|flow| &flow.flow),
-                    ..CreateOptions::default()
-                },
-            ));
+            let flow = flow.map(|flow| flow.flow);
+            let made = match workspace_of(h.unit, &picks, flow.as_ref()) {
+                // Its daemon has to know the worktrees and their access before the first launch.
+                Some(ask) => {
+                    let laid_out = env.directory.provision_workspace(&h.unit.daemon, ask);
+                    env.handle.block_on(laid_out).and_then(|done| match done {
+                        OperationResult::WorkspaceProvisioned { session, .. } => {
+                            Ok(session.to_string())
+                        }
+                        _ => Err(ApiError::new(ErrorCode::Internal, "no session created")),
+                    })
+                }
+                None => env.handle.block_on(env.directory.create_session(
+                    &h.unit.daemon,
+                    &location.project_id,
+                    &location.id,
+                    &NewSessionKind::Provider(provider),
+                    CreateOptions {
+                        picks: Some(&picks),
+                        flow: flow.as_ref(),
+                        ..CreateOptions::default()
+                    },
+                )),
+            };
             match made {
                 Ok(id) => id,
                 Err(error) => {
@@ -885,6 +901,31 @@ fn replace(
         }
     }
     Ok(())
+}
+
+/// The workspace of `unit` as it was laid out at its start, for another session there by `flow`; `None`
+/// for a unit over one repository. Without a flow its daemon may be of a release that starts no second
+/// session this way.
+fn workspace_of(
+    unit: &StoredUnit,
+    picks: &SessionPicks,
+    flow: Option<&TaskFlowRef>,
+) -> Option<WorkspaceAsk> {
+    let (workspace, flow) = (unit.workspace.as_ref()?, flow?);
+    let project = &unit.record.project;
+    let name = unit_key(project, &unit.record.worktree);
+    Some(WorkspaceAsk {
+        project: Some(project.clone()),
+        unit: root_name(&name),
+        name,
+        provider: micold_core::sessions::session::AiCli::ClaudeCode,
+        first_prompt: String::new(),
+        worktrees: workspace.sources.clone(),
+        harness: workspace.harness.clone().unwrap_or_default(),
+        picks: picks.clone(),
+        flow: Some(flow.clone()),
+        replaces: true,
+    })
 }
 
 /// The agent session at `location` that is neither one of `known` nor a unit's.

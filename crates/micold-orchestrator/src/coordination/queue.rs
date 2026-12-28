@@ -1367,13 +1367,16 @@ mod tests {
 
     use super::*;
     use crate::coordination::daemons::{
-        Answer, HandFlow, ListSessions, OpenSession, RestartSession, SendPrompt, StopSession,
+        Answer, HandFlow, LayOutWorkspace, ListSessions, OpenSession, RestartSession, SendPrompt,
+        StopSession,
     };
     use crate::coordination::operations::start_task::claim;
     use crate::coordination::service::alone;
     use crate::coordination::service::CoordinationService;
     use crate::coordination::task_flows_store::{FixedFlow, HandedFlow};
     use crate::fleet::directory::{ApiError, CreateOptions};
+    use crate::fleet::link_start::WorkspaceAsk;
+    use micold_core::platform::protocol::messages::OperationResult;
 
     fn enqueue(coordination: &CoordinationService, title: &str) -> String {
         enqueue_for(coordination, "c1", title)
@@ -1490,6 +1493,16 @@ mod tests {
     impl HandFlow for OneWorkspace {
         fn put_task_flow<'a>(&'a self, _: &'a str, _: &'a HandedFlow) -> Answer<'a, ()> {
             async { Ok(()) }.boxed()
+        }
+    }
+
+    impl LayOutWorkspace for OneWorkspace {
+        fn provision_workspace<'a>(
+            &'a self,
+            _: &'a str,
+            _: WorkspaceAsk,
+        ) -> Answer<'a, OperationResult> {
+            unreachable!("its unit is over one repository")
         }
     }
 
