@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
 phase: plan
-next_step: "the plan unit; the spec escalation is still open with the coordinator. One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
+next_step: "plan unit, continued: the plan review (rubrics/plan.md, round 1, opus), then tasks unit. One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones: []
 tasks:
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: escalated
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -32,6 +32,16 @@ tasks:
     effort: medium
     executes: unit
     state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2905
+    model: opus
+    effort: high
+    executes: unit
+    state: running
     gates:
       - gate: local-gate
         status: excluded
@@ -49,6 +59,18 @@ decisions:
     answer: "A second event, once per such job until the recovery. The acceptance exempts only a repeat of the same failure."
     by: agent-resolved
     evidence: "issue #2905 Acceptance; specs/2778-coordinator-web/spec.md FR-073"
+  - id: D3
+    phase: plan
+    question: "Category 5: may the spec go on with the fixes of review round 3 not re-reviewed?"
+    answer: "Go on with the fixes as they are."
+    by: coordinator
+    evidence: "the coordinator's answer to the escalation of the spec phase; the plan review reads the spec again"
+  - id: D4
+    phase: plan
+    question: "Which GitHub API, and how are a re-run of an old run and 60 seconds kept within 300 requests an hour?"
+    answer: "REST; every 40 s the newest runs and the runs in progress, at most 100 further requests an hour, failed runs first."
+    by: agent-resolved
+    evidence: "research.md R1 to R5, read live from this repository"
 reviews:
   - review: Spec review
     round: 1
@@ -69,16 +91,11 @@ reviews:
     head: d9c4059d2f4125de377adf4e4f139c95368c8ab8
     verdict: "CHANGES: 1 MAJOR, 2 MINOR, all fixed after the last round, the fixes not re-reviewed (round limit)"
 declined: []
-handover: None.
-escalation: |
-  Category 5, non-convergence: the spec review found a MAJOR in its third and last round.
-  Question: may the spec go on to clarify with the fixes of round 3 not re-reviewed?
-  What happened: rounds 1 and 2 found that a run which passes by skipping jobs hides a failure of main, so main is now judged job by job. Round 3 (1 MAJOR, 2 MINOR) found that FR-008 set no bound on the history read at the first look at a repository. All three are fixed: the first read takes the main runs of the last 24 hours and the newest one with a result; an older failure that every later run skipped is not told (accepted limit).
-  Options:
-  1. Go on to clarify with the fixes as they are (Recommended). The last MAJOR has one local fix, the one the reviewer proposed; the plan review reads the spec again.
-  2. Allow one more review of the fix diff only, then go on.
-  3. Simplify: judge a workflow by its newest finished run, not by job. Less to build, but a documentation-only push after a failure would then be told as a recovery.
-  Evidence: spec.md FR-008, the edge case "An older failure at the first read", the terms "Job result" and "Broken job"; scripts/ci/ci-main-base.sh and .github/workflows/ci.yml (jobs skipped by path, nightly beside pushes).
+handover: |
+  Done: plan.md, research.md, data-model.md, contracts/events.md and quickstart.md are written and committed. The spec escalation is answered (D3). No review has run yet.
+  Next: read the five files once against spec.md, then the plan review (tasks/review.md with rubrics/plan.md, round 1, model opus; the reviewer reads spec.md again, as D3 says), fix, record the verdict, set next_step to "tasks unit", PLAN to done, and commit.
+  Open: no findings. Known corners that the plan states as limits: more than 100 extra requests in an hour (FR-013 against FR-004), a re-run under 40 s of one of several old failed runs (R4), a tag called as the default branch (R3). gh answers only when it is called from inside the worktree.
+escalation: None.
 followups: []
 phase_times:
   - phase: spec
