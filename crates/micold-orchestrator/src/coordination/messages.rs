@@ -1332,6 +1332,8 @@ pub fn question_row(
         answer: answer_text(all, &question.id),
         // `with_proposals` adds it.
         proposal: None,
+        // `with_go_ahead` adds it.
+        go_ahead: None,
     }
 }
 

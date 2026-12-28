@@ -501,6 +501,7 @@ async fn try_revert(
         project: change.project.clone(),
         setting: change.setting.clone(),
         proposal: None,
+        go_ahead: None,
         reverts: Some(change.id.clone()),
         by: by.clone(),
         old: change.new.clone(),

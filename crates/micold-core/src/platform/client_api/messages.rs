@@ -3273,6 +3273,43 @@ pub struct QuestionRow {
     /// `answer_worker_proposal` answers it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<Box<WorkerProposal>>,
+    /// The failed checks and conflicts it is about, while it asks whether the worker fixes them
+    /// (#3072): `options` are its only answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub go_ahead: Option<Box<GoAheadQuestion>>,
+}
+
+/// What a question for the user's go-ahead is about (#3072).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GoAheadQuestion {
+    /// The task's id.
+    pub task: String,
+    /// Its title.
+    pub title: String,
+    /// Its pull requests that have a failed check or a conflict.
+    pub prs: Vec<GoAheadPr>,
+}
+
+/// A pull request with a failed check or a conflict (#3072).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GoAheadPr {
+    /// The repository's label and the number, `web#12`.
+    pub pr: String,
+    /// Its page, when it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The commit.
+    pub head: String,
+    /// The failed checks GitHub named.
+    #[serde(default)]
+    pub checks: Vec<crate::coordination::pr_monitor::CheckLink>,
+    /// A check failed, named or not.
+    pub failed: bool,
+    /// It conflicts with its base.
+    pub conflict: bool,
+    /// Its base branch, when it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 /// A user's answer to a proposal (#2996 FR-010).
@@ -3753,6 +3790,9 @@ pub struct TaskRow {
     /// Whether its worker fixes failed checks and conflicts without being asked (#3072).
     #[serde(default)]
     pub auto_fix: TaskAutoFix,
+    /// It waits for the user's go-ahead to fix failed checks or a conflict (#3072).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub go_ahead: Option<Box<TaskGoAhead>>,
 }
 
 /// Whether the worker of an item fixes failed checks and conflicts without being asked: the user's
@@ -3806,6 +3846,16 @@ impl From<bool> for AutoFix {
             Self::Off
         }
     }
+}
+
+/// See [`TaskRow::go_ahead`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskGoAhead {
+    /// Since when, Unix seconds.
+    pub since: i64,
+    /// Who picked **Leave it**; none while the question is open or not asked yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_by: Option<String>,
 }
 
 /// See [`TaskRow::auto_fix`]; the default is that of a task and a coordinator nobody set.

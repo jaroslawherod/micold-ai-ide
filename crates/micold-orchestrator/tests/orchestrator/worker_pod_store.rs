@@ -1575,6 +1575,7 @@ mod changes {
 
             let back = |id: &str, of: &str| Write {
                 proposal: None,
+                go_ahead: None,
                 reverts: Some(of.into()),
                 ..write(id, last.setting.clone(), "")
             };

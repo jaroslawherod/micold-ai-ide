@@ -1012,6 +1012,7 @@ pub fn task_row(
         waits_since: t.waits_since(),
         first: super::holds::first_row(t, loaded, sessions).map(Box::new),
         auto_fix: loaded.auto_fix_of(t),
+        go_ahead: super::auto_fix::go_ahead_row(t).map(Box::new),
     }
 }
 

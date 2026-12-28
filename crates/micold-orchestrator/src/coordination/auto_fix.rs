@@ -1,11 +1,13 @@
 //! Whether workers fix failed checks and conflicts without being asked (#3072): the value of a
 //! coordinator and the override of a task. Only a user sets them; agents read them with a task.
 
-use micold_core::coordination::board::AutoFix;
+use micold_core::coordination::board::{AutoFix, HoldState};
 use micold_core::coordination::coordinator::CoordinatorError;
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::CoordinatorStore as _;
-use micold_core::platform::client_api::messages::{CoordinatorRow, TaskAutoFix, TaskRow};
+use micold_core::platform::client_api::messages::{
+    CoordinatorRow, GoAheadPr, GoAheadQuestion, QuestionRow, TaskAutoFix, TaskGoAhead, TaskRow,
+};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
@@ -58,6 +60,54 @@ impl Loaded {
         if before != value {
             let detail = change_detail(before, value);
             self.audit(actor, TASK_AUTO_FIX_SET, task, &detail, now);
+        }
+    }
+}
+
+/// The request id of the question numbered `n` about the trouble of `task`.
+pub fn go_ahead_request(task: &str, n: u32) -> String {
+    format!("go_ahead:{task}:{n}")
+}
+
+/// Since when `t` waits for the user's go-ahead, and who left it; none when it does not wait.
+pub(super) fn go_ahead_row(t: &StoredTask) -> Option<TaskGoAhead> {
+    let hold = t.trouble.stopped().filter(|_| t.is_open())?;
+    Some(TaskGoAhead {
+        since: hold.since,
+        left_by: match &hold.state {
+            HoldState::Left { by, .. } => Some(by.clone()),
+            _ => None,
+        },
+    })
+}
+
+/// The request id of the open question about the trouble of `t`, and what it is about.
+fn go_ahead_question(t: &StoredTask) -> Option<(String, GoAheadQuestion)> {
+    let n = t.trouble.asked().filter(|_| t.is_open())?;
+    let trouble = &t.trouble.hold.as_ref()?.trouble;
+    let pr = |(pr, t): (&String, &micold_core::coordination::board::PrTrouble)| GoAheadPr {
+        pr: pr.clone(),
+        // GitHub's page of it is not stored.
+        url: None,
+        head: t.head.clone(),
+        checks: t.checks.clone(),
+        failed: t.checks_key.is_some(),
+        conflict: t.conflict,
+        base: t.base.clone(),
+    };
+    let question = GoAheadQuestion {
+        task: t.task.id.clone(),
+        title: t.task.title.clone(),
+        prs: trouble.0.iter().map(pr).collect(),
+    };
+    Some((go_ahead_request(&t.task.id, n), question))
+}
+
+/// Gives the open questions among `rows` that ask for a go-ahead what they are about.
+pub(super) fn with_go_ahead(rows: &mut [QuestionRow], tasks: &[StoredTask]) {
+    for (request, question) in tasks.iter().filter_map(go_ahead_question) {
+        if let Some(row) = rows.iter_mut().find(|row| row.request_id == request) {
+            row.go_ahead = Some(Box::new(question));
         }
     }
 }

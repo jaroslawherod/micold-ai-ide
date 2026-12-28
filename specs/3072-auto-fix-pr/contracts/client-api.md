@@ -21,7 +21,7 @@ For a question with `go_ahead`: only `option`, exactly `Go on` or `Leave it`. An
 
 - `CoordinatorRow`, `CoordinatorView`: `auto_fix: bool`, absent reads as `true`.
 - `TaskRow`: `auto_fix: { value: "default" | "on" | "off", in_force: bool }`; `go_ahead?: { since, left_by?: string }` while the mark is there. `blocks` holds `go_ahead`.
-- `QuestionRow`: `go_ahead?: { task, title, prs: [{ pr, url?, head, checks: [{ name, url? }], conflict, base? }] }`, with `user_only: true`, `escalated: true`, `options: ["Go on", "Leave it"]`. The client builds the text from these fields and offers no field for own words. `subject` and `body` say the same in English for other readers.
+- `QuestionRow`: `go_ahead?: { task, title, prs: [{ pr, url?, head, checks: [{ name, url? }], failed, conflict, base? }] }` while it is open (`failed`: a check failed, named or not), with `user_only: true`, `escalated: true`, `options: ["Go on", "Leave it"]`. The client builds the text from these fields and offers no field for own words. `subject` and `body` say the same in English for other readers.
 
 ## Screens
 
