@@ -11,20 +11,25 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-g5953f
 started: 2026-12-28
-phase: tasks
-next_step: "Run the review in /tmp/scratch-settings/tasks-review-prompt.txt (plan round 2 and tasks round 1), act on it, open the design PR, then milestone M1"
+phase: milestones
+next_step: "Milestone M1 (T001-T010): implement, then its combined review A+B"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T010
     tier: full
     deliverable: "Settings shows one section per tab, by mouse or keyboard, a section built only when its tab is first opened"
-    state: pending
+    state: running
   - id: M2
-    tasks: T011-T029
+    tasks: T011-T024
     tier: full
-    deliverable: "A section's data is requested only when its tab is first opened, with a loading indicator or the reason in its place"
-    state: pending
+    deliverable: "A section's data is requested only when its tab is first opened, and timers run only while it is shown"
+    state: queued
+  - id: M3
+    tasks: T025-T040
+    tier: full
+    deliverable: "Every part of a section that waits shows a loading indicator, then its data or the reason it could not be read"
+    state: queued
 tasks:
   - id: spec
     unit: Spec 3109
@@ -51,7 +56,7 @@ tasks:
     model: sonnet
     effort: medium
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: speckit-analyze
         status: run
@@ -59,7 +64,13 @@ tasks:
       - gate: spec-checklist
         status: run
         result: "checklists/requirements.md: every item already ticked"
-decisions: []
+decisions:
+  - id: D1
+    phase: tasks
+    question: "How do the milestones ship?"
+    answer: "The design, M1, M2, M3 and the close all ship in ONE pull request of this branch; the orchestrator opens it"
+    by: agent-resolved
+    evidence: "decided by the orchestrator, which reports that the user asked on 2026-12-20 for more per PR; M2 split into M2 and M3 by review finding F3"
 reviews:
   - review: Spec review
     round: 1
@@ -84,13 +95,13 @@ reviews:
     scope: design
     snapshot: "919ac82ed04531eb17abf01f05635ced96e33037:04c5d17aadcfe5ff14ca1303dba476bfa692c6b9"
     head: 04c5d17aadcfe5ff14ca1303dba476bfa692c6b9
-    verdict: "pending: the orchestrator runs the reviewer"
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR in one combined round (F1 role check of Users into M1, F2 ensure() after a failed reload, F3 split M2 into M2 and M3, F4 hiding stops only the retry, F5 docs line into T009, F6 test files named); all fixed in plan.md and tasks.md; the fixes were not re-reviewed, the orchestrator dispatched M1 with them"
   - review: Tasks review
     round: 1
     scope: design
     snapshot: "919ac82ed04531eb17abf01f05635ced96e33037:04c5d17aadcfe5ff14ca1303dba476bfa692c6b9"
     head: 04c5d17aadcfe5ff14ca1303dba476bfa692c6b9
-    verdict: "pending: the orchestrator runs the reviewer"
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR in one combined round (F1 role check of Users into M1, F2 ensure() after a failed reload, F3 split M2 into M2 and M3, F4 hiding stops only the retry, F5 docs line into T009, F6 test files named); all fixed in plan.md and tasks.md; the fixes were not re-reviewed, the orchestrator dispatched M1 with them"
 declined: []
 handover: None.
 escalation: None.

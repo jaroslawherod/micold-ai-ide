@@ -17,7 +17,7 @@ loading indicator, then data or the reason, asked again when the tab is opened a
 **Testing**: Jest (`apps/client/tests`), Playwright on the mock export (`apps/client/e2e`; Chromium, Firefox, WebKit),
 the kind stack's browser check (`scripts/e2e/e2e-desk-browser.mjs`).
 **Scope**: `apps/client`, test hooks in `packages/protocol/src/mock`, docs. No server, daemon, wire, token or Rust
-change, no new dependency. **Milestones**: two (M1, M2).
+change, no new dependency. **Milestones**: three (M1, M2, M3), all in one pull request.
 **Constraints**: the existing section tests keep their assertions on what a section offers (FR-013); a hidden section
 must not lose text on a refresh.
 
@@ -43,7 +43,7 @@ Rules from `docs/development/ui-design-rules.md`. The mockup covers this page: t
 (`#settings-light`, `#settings-dark`) of `specs/2381-ui-design-rules/mockups/layout-1.html` show the title bar, the tab
 row and, under it, section cards in three columns. The title bar, the tab row and the cards keep that look.
 
-**Deviations** (two; the pull request of the milestone that brings each records it in `ui-design-rules.md`, which otherwise says the mockup wins):
+**Deviations** (two; the milestone that brings each records it in `ui-design-rules.md`, which otherwise says the mockup wins):
 
 1. One section at a time in place of the card grid. The user asked for it in #3109 ("redesign the settings to use real
    tabs with lazy load"), and that request is the approval a change of the look needs.
@@ -108,7 +108,8 @@ Labels never wrap. Both schemes come from the same roles (R-THEME-1). Before/aft
 ### 3. Reads (`src/platform/api/useRead.ts`, new; `src/ui/AppLoading.tsx`, `src/ui/ReadNote.tsx`, new)
 
 - `useLazyRead(read)` returns `{ value, failure, loading, ensure(), reload(), set(value) }`. `ensure()` asks unless a
-  value is there or a read is under way. `set` (a save's answer) also drops a read under way. Only the latest read lands,
+  read is under way, or a value is there and the last read did not fail. So a `reload()` that failed with a value on
+  screen is asked again when the tab is opened again, and the value stays meanwhile. `set` (a save's answer) also drops a read under way. Only the latest read lands,
   and one lands whether its tab is shown or not. While a failed read is asked again, `failure` stays set and `loading`
   is true, so what stands on it is not unmounted. A new `read` starts over.
 - `reload()` asks again and keeps the value on screen while it does.
@@ -124,7 +125,7 @@ Labels never wrap. Both schemes come from the same roles (R-THEME-1). Before/aft
 | Project list (`OrchestratorProjects`) | on mount, every 5 s | Keeps its save numbering. Runs only while shown; shown again it reads at once (FR-009); hiding does not drop a first read under way, and no second read starts while one runs. `ReadNote`-like: indicator before the first answer; the banner with Retry stays. |
 | Viewer's projects (`ViewerProjectRepositories`) | silent; read again when the sidebar's project set changes | `useRead` + `ReadNote`; the empty text of Projects when there are none. A change of the sidebar's project set calls `reload()`, so the list on screen stays until the new one lands. |
 | Upstream credentials and their projects (`OrchestratorUpstreams`), per project (`ProjectMcpGroup`) | silent wait | `useRead` + `ReadNote` each. |
-| Users (`useUsers`) | page and section | `Users` checks the role first and says "not allowed" without a request; the list on `useRead`, kept on screen while it is read again. |
+| Users (`useUsers`) | page and section | M1: `Users` checks the role first and says "not allowed" without a request. M2: the list on `useRead`, kept on screen while it is read again. |
 | Label mapping, Jira token, GitHub token, held tokens, interrupted tasks, project warnings | silent or partly silent wait | `useRead` + `ReadNote`; "no warnings" only once read. Held tokens: a `refused` answer still means the daemon keeps its own token; any other error is a failed read (research R6). |
 | Worker settings (`WorkerSettingsGroup`) | own indicator and Retry | Uses `AppLoading`; also asks again after a failure when shown. |
 | Default models; the daemon parts of Integrations and Tokens | from the snapshot | Not a request of the section. Before the first snapshot: the reason when it failed (`SnapshotState.failure`), else an `AppLoading` unless the connection is `offline`. |
@@ -137,7 +138,8 @@ read's `failure` (the error's message id, set on a refusal that is asked again, 
 Integrations shows: an `AppLoading` only while `connected`, no daemon online, `notice` unknown and no `failure`
 (`pending`, the first offer read); the reason in its place once that read failed; the notice once known. On a lost
 connection it shows nothing, as today: `ConnectionBanner` speaks. The call moves into the Integrations body (today every
-section makes it) and asks only while that panel is shown.
+section makes it) and asks only while that panel is shown: hiding stops the 5 s retry and nothing else. A read under way
+when the tab is hidden still lands, and `ask()` starts none while one runs, so a quick return sends no second request.
 
 Account and Appearance read nothing. Reads that follow a word of the feed (worker settings, a daemon that comes online)
 go on in opened tabs as today; only the timer stops (FR-009).
@@ -210,11 +212,14 @@ the contract of the primitives.
 
 ## Milestones
 
-The whole feature is well over one milestone's size (about 800 changed lines), so it ships as two, each one issue's
-(#3109) pull request.
+The whole feature is well over one milestone's size (about 800 changed lines), so it is built and reviewed as three. The
+three, the design and the close ship in one pull request (issue #3109): the user asked for more per pull request.
 
 - **M1, real tabs** (stories 1 and 3): `ShownContext`, `AppTabs` and `AppTabPanel`, the page, the changed
-  end-to-end specs, docs. A section is built on first opening, so its own reads are lazy already; the token list and
-  daemon settings are still read on page open, as today.
-- **M2, loaded when opened** (story 2): mock hooks, `useRead`, `AppLoading`, `ReadNote`, the reads table, the lazy
-  end-to-end cases and the kind check, docs.
+  end-to-end specs, the role check of `Users`, docs. A section is built on first opening, so its own reads are lazy
+  already; the token list and daemon settings are still read on page open, as today.
+- **M2, nothing requested before opening** (story 2, scenarios 1, 2, 4 and 5): `requestLog`, `useRead`, the token list,
+  the daemon settings and the users on it, the offer read inside Integrations, the project list's poll only while shown,
+  the no-request end-to-end case and the kind check, docs.
+- **M3, an indicator or a reason for every wait** (story 2, scenario 3): `holdRequests`, `AppLoading`, `ReadNote`, the
+  rest of the reads table, the unknown role, the held end-to-end cases, docs.
