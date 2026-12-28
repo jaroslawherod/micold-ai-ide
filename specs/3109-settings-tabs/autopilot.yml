@@ -79,6 +79,18 @@ reviews:
     snapshot: "377b162402874b09e3832c8967d7a99327e1dec0:defd61f9cca50430f075dd5615a55ad4daddf734"
     head: defd61f9cca50430f075dd5615a55ad4daddf734
     verdict: "CHANGES: 3 MAJOR, 3 MINOR (opus); all fixed in 1700f02; round 2 to run with the tasks review"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "919ac82ed04531eb17abf01f05635ced96e33037:04c5d17aadcfe5ff14ca1303dba476bfa692c6b9"
+    head: 04c5d17aadcfe5ff14ca1303dba476bfa692c6b9
+    verdict: "pending: the orchestrator runs the reviewer"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "919ac82ed04531eb17abf01f05635ced96e33037:04c5d17aadcfe5ff14ca1303dba476bfa692c6b9"
+    head: 04c5d17aadcfe5ff14ca1303dba476bfa692c6b9
+    verdict: "pending: the orchestrator runs the reviewer"
 declined: []
 handover: None.
 escalation: None.
