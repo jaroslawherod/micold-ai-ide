@@ -93,3 +93,9 @@ handover: None.
 escalation: None.
 followups:
   - "Pre-existing (#3110): a confirmed memory raise that lifts a memory request previously cut to the limit, where the template sets it below its limit, is not reported as waiting for room (worker_resize.rs larger_as_confirmed)"
+phase_times:
+  - phase: bugfix
+    kind: work
+    started_at: "2026-12-28T21:30:14Z"
+    ended_at: "2026-12-28T22:43:02Z"
+    wall_seconds: 4368
