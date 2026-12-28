@@ -33,6 +33,17 @@ describe("worker proposals over the mock (#2996 M9)", () => {
     expect(await revision(orchestrator)).not.toBe(before);
   });
 
+  it("gives a project a text that it had none of, and a revert takes it away again", async () => {
+    const { orchestrator } = await withProposal({ setting: "startup_script", old_value: null, new_value: "set -e\n" });
+    await orchestrator.answerWorkerProposal("p1", "confirm");
+    const { settings, changes } = await orchestrator.workerSettings(PROJECT);
+    expect(settings.map((s) => s.setting)).toEqual(["memory", "cpu", "model", "effort", "startup_script"]);
+    expect(settings[4]).toEqual({ setting: "startup_script", value: "set -e\n", source: "project" });
+    expect(changes[0]).toMatchObject({ old_value: null, new_value: "set -e\n", in_force: true });
+    expect(await orchestrator.revertWorkerChange(changes[0]!.id)).toEqual({ outcome: "reverted" });
+    expect((await orchestrator.workerSettings(PROJECT)).settings).toHaveLength(4);
+  });
+
   it("declines with a note, and changes nothing", async () => {
     const { orchestrator } = await withProposal();
     const { outcome, question: q } = await orchestrator.answerWorkerProposal("p1", "decline", "Too much");

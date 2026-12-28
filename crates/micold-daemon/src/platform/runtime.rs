@@ -17,6 +17,20 @@ pub(super) fn hold_resume_on_another_start(state: &DaemonState, starts: Option<u
     }
 }
 
+/// The binary's entry point for `hook-guard` (#2996); returns the process exit status.
+pub(super) fn hook_guard(args: &[std::ffi::OsString]) -> i32 {
+    crate::sessions::hook_guard::main(args)
+}
+
+/// Start the start-up script of the project's workers, if the pod was made with one (#2996).
+pub(super) fn begin_startup_script(state: &Arc<DaemonState>) {
+    use crate::sessions::startup_script::{begin, worker_file, TIME_LIMIT};
+    if let Some(config) = &crate::platform::settings::current().config_path {
+        let file = worker_file(config);
+        begin(state, file, TIME_LIMIT);
+    }
+}
+
 /// The orchestrator said to go on: the held sessions work again.
 pub(super) async fn release_held_resume(state: &Arc<DaemonState>) {
     crate::sessions::resume_hold::release(state).await;
@@ -25,7 +39,7 @@ pub(super) async fn release_held_resume(state: &Arc<DaemonState>) {
 /// The startup resume sweep (#2383, FR-010): resume what was running, and keep planning for the
 /// sessions queued behind the memory gate until none waits.
 pub(super) async fn resume_after_restart(state: Arc<DaemonState>) {
-    let held = state.turns_held();
+    let held = state.turns_held() || state.script_runs();
     let config =
         crate::sessions::resume::ResumeConfig::from_settings(&crate::platform::settings::current());
     let source = memory_source();
@@ -38,13 +52,16 @@ pub(super) async fn resume_after_restart(state: Arc<DaemonState>) {
     let Some(oom_lost) = begun else {
         return;
     };
+    let all = state.sessions_for_resume().into_iter();
+    let due: Vec<_> = all.filter(|s| s.was_running).map(|s| s.id).collect();
+    state.resume_after_script(&due);
     let resuming = async move {
         use crate::sessions::resume::first_pass;
         let waiting = first_pass(&state, config, source.as_ref(), oom_lost, &launch).await;
         keep_waiting(state, config, source, waiting);
     };
     if held {
-        // Not awaited: the link that brings the answer comes up after it.
+        // Not awaited: the link that brings the answer comes up after it, and tells of the script.
         tokio::spawn(resuming);
     } else {
         resuming.await;

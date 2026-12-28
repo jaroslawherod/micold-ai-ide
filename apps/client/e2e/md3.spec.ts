@@ -65,14 +65,14 @@ for (const scheme of ["light", "dark"] as const) {
     const drawer = await bg(page, "drawer");
     const content = await bg(page, "content-pane");
     const card = await bg(page, "overview-card");
-    // #2381 M5.8: a card takes the card surface (R-CARD-1), which theme A gives the drawer too, so it is
-    // set apart from the page by its tone and its 1 px border.
-    expect(content).not.toBe(card);
-    expect(content).not.toBe(drawer);
-    await expect(page.getByTestId("overview-card-open").first().locator("..")).toHaveCSS("border-top-width", "1px");
+    // R-CARD-1: a card takes `surfaceContainerLow`, the drawer's tone in theme A, and its hairline
+    // border (3069 M2 review); both stand off the content.
+    expect(card).toBe(drawer);
+    expect(card).not.toBe(content);
+    expect(await page.getByTestId("overview-card").first().evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
     // #2381 M5.9: menus and dialogs take the card surface, as the approved mockup draws them (the
-    // drawer's and the cards' tone in theme A), and are set apart from the page by their tone, and by a
-    // 1 px border and a shadow.
+    // drawer's tone in theme A), and are set apart by a 1 px border and a shadow, not by a tone of
+    // their own.
     const floating = (testId: string) =>
       page.getByTestId(testId).first().evaluate((el) => {
         const s = getComputedStyle(el);
@@ -84,7 +84,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByTestId("new-session-fab").click();
     const dialog = await floating("new-session-dialog-surface");
     for (const surface of [menu, dialog]) {
-      expect(surface.fill).not.toBe(content);
+      expect(surface.fill).toBe(card);
       expect(surface.border).toBe("1px");
       expect(surface.shadow).not.toBe("none");
     }

@@ -41,6 +41,9 @@ crates/micold-core/tests/fixtures/stream-json/*.jsonl -text
 
 docs/**       micold-docs
 specs/**      micold-docs
+# Left out of `git archive`: other projects load this repository as a GitHub action (flow/), and the screenshots
+# are nine tenths of it (specs/3060-project-flows/research.md, R3). A checkout has them.
+specs/**/*.png export-ignore
 /*.md         micold-docs
 /LICENSE      micold-docs
 /*.png        micold-docs
@@ -53,8 +56,6 @@ specs/**      micold-docs
 # one exists; the autopilot shell suite builds its own. `docs check` runs scripts/checks/check-doc-set-complete.sh
 # (frontmatter present, linked files exist) instead of any test.
 .claude/agents/** micold-docs
-# The coordinator's task books and ledgers (untracked today; declared so one that is tracked is docs).
-.orchestrator/** micold-docs
 
 # Spec Kit prose the coding agent reads (#2523): the constitution and its history, the document
 # templates, and the extension command and template markdown. Checked for readers: no crate, script,
@@ -106,6 +107,7 @@ specs/**      micold-docs
 # failure direction is "run it". Read by scripts/ci/classify-change.sh (`packaging=` output), pinned by
 # scripts/tests/classify-change.test.sh. Later gates add their own attribute the same way.
 packaging/**                          micold-packaging
+flow/**                               micold-packaging
 /Cargo.toml                           micold-packaging
 /Cargo.lock                           micold-packaging
 /.github/workflows/release.yml        micold-packaging
@@ -115,6 +117,7 @@ packaging/**                          micold-packaging
 /assets/fonts/LICENSE*                micold-packaging
 /assets/fonts/PROVENANCE.md           micold-packaging
 scripts/dev/build-lock.sh                 micold-packaging
+scripts/flow/**                       micold-packaging
 /rust-toolchain.toml                  micold-packaging
 /.cargo/config.toml                   micold-packaging
 
@@ -162,6 +165,8 @@ scripts/lib/local-stack-secrets.sh    micold-kube
 scripts/tests/helmfile.test.sh        micold-kube
 deploy/examples/**                    micold-kube
 scripts/dev/install-kube-tools.sh         micold-kube
+# #3060: the flow framework is in the images.
+flow/**                               micold-kube
 # The chart job's own check and the tests only it runs.
 scripts/checks/chart-check.sh                micold-kube
 # The `kube-chart` job builds the user guide's own-image example with it (#2492).
@@ -242,6 +247,8 @@ crates/**                             micold-rust
 /.release-please-manifest.json        micold-rust
 deploy/**                             micold-rust
 packaging/**                          micold-rust
+# The flow framework (#3060): tests of micold-core and micold-orchestrator read it, and `flow.test.sh` runs its own.
+flow/**                               micold-rust
 assets/**                             micold-rust
 scripts/**                            micold-rust
 # Data the CI triage reads (#2716); a change runs only scripts/tests/ci-triage.test.sh (scripts/ci/ci-plan.sh).

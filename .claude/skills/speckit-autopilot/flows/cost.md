@@ -15,8 +15,8 @@ file has a *Requires* table. In short:
 | plan | none: no code | none | the plan review, round 1 opus | `plan-tasks.sh` dry run, then apply |
 
 **Docs-only** means every changed path is a doc: `docs/`, `*.md`, `specs/` (spec, plan, tasks and
-other Spec Kit artifacts), `.claude/skills/`, `.claude/agents/`, and ledgers (`.orchestrator/`,
-autopilot ledgers, `tasks/` notes). It is a chore. It needs no test, no TDD artifact and no prose
+other Spec Kit artifacts), `.claude/skills/`, `.claude/agents/`, and ledgers (autopilot
+ledgers, `tasks/` notes). It is a chore. It needs no test, no TDD artifact and no prose
 review: only `scripts/checks/check-doc-set-complete.sh origin/main HEAD`, which fails when a file a touched
 spec directory, skill or agent requires is gone. It never judges wording. A path in that set that
 can change behaviour (a file a script parses, a spec file a test reads) is not docs-only: the
@@ -39,7 +39,7 @@ is the starting point; refine it from measured cost and quality.
 
 - **Haiku is never a session or a unit model.** Only an agent inside a unit (`Explore`, a worker)
   may run on it.
-- The bot sets the session `model` and `effort` in `create_session` from the labels, and passes the
+- A parent session sets the session `model` and `effort` in `create_session` from the labels, and passes the
   same choice in the orchestrator block: a session's model cannot change without re-writing its
   context. The unit applies the row to the subagents it dispatches (the Agent tool's `model`).
 - Work that needs more (a flow switch) returns `NEXT:`. A heavier model applies at once to new
@@ -50,6 +50,6 @@ is the starting point; refine it from measured cost and quality.
 ## Check the flow
 
 The unit writes the flow, model and effort in its ledger (`flow`, `effort`, `model`), says
-whether it confirmed or overrode the bot's `flow:*`, and before the PR checks the flow against the
+whether it confirmed or overrode the parent's `flow:*`, and before the PR checks the flow against the
 real diff (`git diff --name-only origin/main...HEAD`): a chore that changed behaviour, or a docs task
 that touched code or a path a script or test reads, is the wrong flow ([switch.md](switch.md)).

@@ -1,5 +1,5 @@
-// Browser preferences (2174 R7, data-model *Browser preferences*): the theme and the drawer's width
-// and collapsed state, per browser, never sent anywhere. Each value is validated when read; storage
+// Browser preferences (2174 R7, data-model *Browser preferences*): the theme, the drawer's width and
+// collapsed state, and the desk's side column (3069 FR-202), per browser, never sent anywhere. Each value is validated when read; storage
 // that throws leaves the values in memory for the page's life (src/platform/storage.ts).
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
@@ -8,6 +8,9 @@ import { browserStorage, safeRead, safeWrite, type KeyValueStorage } from "./sto
 export const THEME_KEY = "micold.theme";
 export const DRAWER_WIDTH_KEY = "micold.drawer.width";
 export const DRAWER_COLLAPSED_KEY = "micold.drawer.collapsed";
+
+export const SIDE_HIDDEN_KEY = "micold.desk.sideHidden";
+export const WIDE_SIDE_SHOWN_KEY = "micold.desk.wideSideShown";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type ThemePreference = (typeof THEMES)[number];
@@ -20,6 +23,12 @@ export interface PreferencesState {
   theme: ThemePreference;
   drawerWidth: number;
   drawerCollapsed: boolean;
+  /** The desk's right column is hidden beside the chat. */
+  sideHidden: boolean;
+  /** The column is shown on the board and the Workers view, which start without it. */
+  wideSideShown: boolean;
+  setSideHidden(hidden: boolean): void;
+  setWideSideShown(shown: boolean): void;
   setTheme(theme: ThemePreference): void;
   setDrawerWidth(width: number): void;
   setDrawerCollapsed(collapsed: boolean): void;
@@ -40,6 +49,16 @@ export function createPreferencesStore({ storage }: { storage: KeyValueStorage |
     theme: parseTheme(safeRead(storage, THEME_KEY)),
     drawerWidth: parseWidth(safeRead(storage, DRAWER_WIDTH_KEY)),
     drawerCollapsed: safeRead(storage, DRAWER_COLLAPSED_KEY) === "true",
+    sideHidden: safeRead(storage, SIDE_HIDDEN_KEY) === "true",
+    wideSideShown: safeRead(storage, WIDE_SIDE_SHOWN_KEY) === "true",
+    setSideHidden: (sideHidden) => {
+      set({ sideHidden });
+      safeWrite(storage, SIDE_HIDDEN_KEY, String(sideHidden));
+    },
+    setWideSideShown: (wideSideShown) => {
+      set({ wideSideShown });
+      safeWrite(storage, WIDE_SIDE_SHOWN_KEY, String(wideSideShown));
+    },
     setTheme: (theme) => {
       if (!(THEMES as readonly string[]).includes(theme)) return;
       set({ theme });

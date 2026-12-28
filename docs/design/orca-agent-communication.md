@@ -1,5 +1,7 @@
 # Orca agent communication: what to copy for micold
 
+> The script-based coordinator this page names (skills, scripts, `.orchestrator/` ledgers) was removed in #3021; Micold's own coordinator replaces it.
+
 Input to the orchestrator roles plan (#2404, PR #2407) and epic #2286. Issue #2409.
 
 ## Impact on our design

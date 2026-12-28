@@ -1,0 +1,1 @@
+.micold/flow/steps/mine/step.toml:3: holds a NUL character

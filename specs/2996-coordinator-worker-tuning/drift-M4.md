@@ -18,3 +18,4 @@ tasks.md names it by a short path (`core/`, `orch/`); the `MISSING` lines are th
 | `crates/micold-orchestrator/tests/orchestrator/{worker_pods,worker_news}.rs` | T030 | the first names the new test file; the second has the orchestrator without worker pods |
 | `crates/micold-core/prompts/coordinator.md`, `crates/micold-core/tests/role_prompt_contract.rs` | T033 | a coordinator that the runtime starts reads this prompt, not the skill |
 | `specs/2996-coordinator-worker-tuning/{spec,research,plan,contracts/agent-tools}.md` | T054, T031 | `plan.md` (reason D46); the two MINORs of M3's review A, round 3; what the answers are in detail |
+| `crates/micold-core/src/sessions/secret_mask.rs`, `crates/micold-orchestrator/src/access/audit_store.rs` (not touched) | T030 to T032 | found at close: used as they are |

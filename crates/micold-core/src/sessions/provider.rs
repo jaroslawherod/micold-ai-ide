@@ -383,6 +383,11 @@ pub trait AiCliProvider {
     /// the first typed prompt. Added to every launch of the session, resumes and respawns too.
     fn role_prompt_args(&self, prompt: &str) -> Option<Vec<String>>;
 
+    /// The arguments that give a session its [`system_prompt`] from `role` and `added` (#2996).
+    fn system_prompt_args(&self, role: Option<&str>, added: Option<&str>) -> Option<Vec<String>> {
+        self.role_prompt_args(&system_prompt(role, added)?)
+    }
+
     fn tool_server_support(&self) -> ToolServerSupport;
 
     /// The signal that says a freshly started session is ready for its first prompt (FR-017,
@@ -2707,9 +2712,42 @@ impl AiCliProvider for FakeAiCliProvider {
     }
 }
 
+/// The text for [`AiProvider::role_prompt_args`]: that of the session's `role`, and after it the
+/// instructions that a user confirmed for the workers of the project (#2996 FR-023), which are the
+/// weakest source of all. `None` without either.
+#[must_use]
+pub fn system_prompt(role: Option<&str>, added: Option<&str>) -> Option<String> {
+    const ADDED: &str = "## Added instructions\n\nA user confirmed them for the workers of this \
+        project. Where they disagree with anything else that you are told, as by the CLAUDE.md of a \
+        repository, the other holds.\n\n";
+    let added = added.map(|text| format!("{ADDED}{}", text.trim()));
+    match (role.map(str::trim_end), added) {
+        (Some(role), Some(added)) => Some(format!("{role}\n\n{added}")),
+        (role, added) => added.or_else(|| role.map(str::to_owned)),
+    }
+}
+
 #[cfg(test)]
 mod structured_args_tests {
     use super::*;
+
+    /// #2996 FR-023: one text, for the CLI takes the option once, and it says what goes before it.
+    #[test]
+    fn added_instructions_follow_the_role_and_give_way_to_every_other() {
+        assert_eq!(system_prompt(None, None), None);
+        assert_eq!(
+            system_prompt(Some("be a worker\n"), None).unwrap(),
+            "be a worker"
+        );
+        let both = system_prompt(Some("be a worker\n"), Some("\nbe short\n")).unwrap();
+        let alone = system_prompt(None, Some("be short")).unwrap();
+        assert_eq!(both, format!("be a worker\n\n{alone}"));
+        assert!(alone.starts_with("## Added instructions\n"), "{alone}");
+        assert!(
+            alone.contains("the CLAUDE.md of a repository") && alone.ends_with("\n\nbe short"),
+            "{alone}"
+        );
+    }
 
     /// #2894: Claude Code takes the role prompt as an appended system prompt; the other CLIs have
     /// no such flag, so they return `None` and the prompt goes in front of the first typed one.

@@ -12,22 +12,26 @@ supervised: false
 worktree_branch: claude/project-thread-kqxbdw
 started: 2026-12-27
 phase: milestones
-next_step: "Review round 2 of M1 on the pushed head, then PR #3083 ready"
+next_step: "M2: PR #3101 in CI, merges when green"
 prs:
   - pr: 3083
     purpose: "Spec, plan and M1"
-    state: ci
+    state: merged
+    merge: 94e194a16faf52f0c91d859def1795442bc05948
+  - pr: 3101
+    purpose: "M2"
+    state: open
 milestones:
   - id: M1
     deliverable: "One bar, status on press, no Go to"
     tasks: "T001-T024"
     tier: full
-    state: queued
+    state: merged
   - id: M2
     deliverable: "Content uses the space"
     tasks: "T025-T038"
     tier: full
-    state: queued
+    state: review
 tasks:
   - id: S
     unit: Spec 3069
@@ -84,6 +88,43 @@ tasks:
       - gate: "scripts/e2e/e2e-desk-browser.mjs on kind"
         status: excluded
         reason: "needs the kind stack, not available here; CI runs it"
+      - gate: "after review round 2: client tsc, eslint, Jest, Chromium, scripts/tests (the five above)"
+        status: run
+        result: "tsc and eslint clean; Jest 298 suites, 3281 tests; Chromium 603 passed, 1 skipped, 1 failed (shortcuts.spec, a race in the test, fixed and run 15 times, not the whole suite again); scripts green"
+      - gate: "speckit-tdd-verify"
+        status: excluded
+        reason: "left to the close unit"
+  - id: M2
+    unit: Milestone M2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "client: tsc, eslint, Jest"
+        status: run
+        result: "after the fixes of review round 1: clean; 297 suites, 3264 tests"
+      - gate: "Playwright, Chromium, the whole suite"
+        status: run
+        result: "after the fixes: 602 passed, 1 skipped, 2 failed (md3.spec tones, light and dark: it asked for the old card surface). The expectation was corrected to R-CARD-1 and md3.spec run again (17 passed); the whole suite was not run again after that one-spec change"
+      - gate: "scripts/tests: ui-rules-doc, documentation-set, links, e2e-inventory, no-new-images"
+        status: run
+        result: "green; links skipped its link checks (no lychee)"
+      - gate: "plan-drift"
+        status: run
+        result: "plan-drift.sh says M2's tasks name no file (it reads no .ts/.tsx path); drift-M2.md was built by hand from the diff"
+      - gate: "Playwright, Firefox and WebKit"
+        status: excluded
+        reason: "not run in this unit; CI runs them on the PR"
+      - gate: "pixel spec (e2e/visual)"
+        status: excluded
+        reason: "baselines are made in CI; the changed screens need an update there"
+      - gate: "scripts/e2e/e2e-desk-browser.mjs on kind"
+        status: excluded
+        reason: "needs the kind stack, not available here; CI runs it. Syntax checked only"
+      - gate: "ui-review"
+        status: excluded
+        reason: "left to the orchestrator's review; screenshots at 1920, 1280 and 390, dark and light, were looked at"
       - gate: "speckit-tdd-verify"
         status: excluded
         reason: "left to the close unit"
@@ -114,13 +155,18 @@ reviews:
     snapshot: "cbf91c25ea6c0cbe1aff37ce458bea1c4b7dea34:c27565b9bb23a8439203af04210481a35541c790"
     head: c27565b9bb23a8439203af04210481a35541c790
     verdict: CLEAN
+  - review: "M2 A+B+ui"
+    round: 3
+    scope: "3101"
+    snapshot: "37a8ad184e46bfd5e7c4bca024b2736bbbab309b:9716ec8e58b63bb5e1bde7a8e3333458c072c8ff"
+    head: 9716ec8e58b63bb5e1bde7a8e3333458c072c8ff
+    verdict: MINOR-ONLY
 # reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
 declined: []
 handover: |
-  M1 and the fixes of review round 1 are committed and pushed to draft PR #3083 (T001-T024 ticked).
-  Gates are under tasks M1; reasons per path in drift-M1.md; red runs in tdd/cycle-log.md.
-  Review rounds 2 and 3 are done (CLEAN). Next: PR ready, CI, merge; then M2 on the branch restarted from main.
-  Open note: at 320 px a phone's view title beside the needs-you count is cut to one letter (the bar holds
-  back, state, needs-you, details and menu).
+  M1 is merged (PR #3083). M2 is PR #3101, reviewed in three rounds; it closes #3069 when it merges. Checks are
+  under tasks M2 and in tdd/cycle-log.md; paths and the T038 gap in drift-M2.md.
 escalation: None.
-followups: []
+followups:
+  - "speckit-tdd-verify was not run"
+  - "The real-stack script shows no worker row: that stack starts no worker"

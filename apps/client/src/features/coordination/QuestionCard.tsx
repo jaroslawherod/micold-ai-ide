@@ -8,7 +8,7 @@ import type { QuestionRow } from "@micold/protocol";
 import { useDraft } from "../../platform/drafts";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
-import { useRequest } from "../../platform/api/useRequest";
+import { useKeptRequest } from "../../platform/api/useKeptRequest";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { AppButton, AppCard, AppText, AppTextField, CutText } from "../../ui";
@@ -23,8 +23,8 @@ export interface QuestionCardProps {
   question: QuestionRow;
   /** Who asked, in words. */
   asker: string;
-  /** A new object brings the card into view with the keyboard on it. */
-  focus?: object;
+  /** A new object brings the card into view with the keyboard on it, and is then told so. */
+  focus?: { used?(): void };
   /** An answer is on its way, and it was taken. */
   onTry?(): void;
   onTaken?(): void;
@@ -48,11 +48,14 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
   const mayChange = useMayChange();
   const coordinators = useSnapshot((s) => s.snapshot?.coordinators);
   const projects = useSnapshot((s) => s.snapshot?.projects);
-  const request = useRequest();
+  // Outside the card, which goes with a hidden column or another view while its answer is on its way (3069).
+  const request = useKeptRequest(q.request_id);
   const { busy, failure, run } = request;
   const card = useRef<React.ComponentRef<typeof View>>(null);
   useEffect(() => {
-    if (focus) (card.current as unknown as { focus?(): void } | null)?.focus?.();
+    if (!focus) return;
+    (card.current as unknown as { focus?(): void } | null)?.focus?.();
+    focus.used?.();
   }, [focus]);
   const id = q.request_id;
   const { proposal } = q;
@@ -135,7 +138,10 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onLate
           ) : null}
           {(q.status === "answered" || (proposal && q.status === "dismissed")) && onSeen && !busy ? (
             <Row>
-              <AppButton label={t(proposal ? "proposal.hide" : "desk.question.seen")} testID={`question-seen-${id}`} onPress={onSeen} />
+              <AppButton label={t(proposal ? "proposal.hide" : "desk.question.seen")} testID={`question-seen-${id}`} onPress={() => {
+                request.clear();
+                onSeen();
+              }} />
             </Row>
           ) : null}
         </View>

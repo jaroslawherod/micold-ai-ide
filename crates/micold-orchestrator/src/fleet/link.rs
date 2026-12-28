@@ -792,7 +792,7 @@ where
                         // Only this daemon's confirmed link reports: a replaced or unconfirmed
                         // link's frame is not its facts.
                         if shared.registry().confirmed_link(daemon) == Some(link) {
-                            shared.facts().store(daemon.as_str(), link, facts, shared.now(), shared.wall_secs());
+                            shared.facts().store(daemon.as_str(), link, *facts, shared.now(), shared.wall_secs());
                         }
                     }
                     Inbound::AreaBundle(part) => {
@@ -1038,7 +1038,7 @@ enum Inbound {
         args: String,
     },
     /// A daemon's `DaemonFacts` from a link that announced `daemon-facts/1` (#2452).
-    Facts(micold_core::fleet::facts::DaemonFacts),
+    Facts(Box<micold_core::fleet::facts::DaemonFacts>),
     /// A daemon's area backup from a link that announced `coordinator-area-backup/1` (#2460 M4).
     AreaBundle(micold_daemon::fleet::orchestrator_link::area_parts::Part),
     Goodbye,
@@ -1092,7 +1092,7 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
                 tool,
                 args,
             },
-            Ok(ClientMsg::DaemonFacts { facts }) if facts_cap => Inbound::Facts(facts),
+            Ok(ClientMsg::DaemonFacts { facts }) if facts_cap => Inbound::Facts(Box::new(facts)),
             Ok(ClientMsg::CoordinatorAreaBundle {
                 coordinator,
                 head,
@@ -1197,6 +1197,7 @@ mod tests {
             cores: 4,
             git_author: false,
             measured: Default::default(),
+            worker: Default::default(),
         }
     }
 
@@ -1219,7 +1220,7 @@ mod tests {
     #[test]
     fn a_facts_frame_is_kept_only_from_a_daemon_that_announced_the_capability() {
         let payload = frame(&ClientMsg::DaemonFacts { facts: facts() });
-        assert!(matches!(read(true, &payload), Inbound::Facts(got) if got == facts()));
+        assert!(matches!(read(true, &payload), Inbound::Facts(got) if *got == facts()));
         assert!(matches!(read(false, &payload), Inbound::Handled));
     }
 

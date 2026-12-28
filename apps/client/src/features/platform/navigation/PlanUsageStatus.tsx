@@ -1,15 +1,12 @@
-// The Claude plan usage of online daemons, for the status bar and the desk's status (#2061 M6c2, T257, #3030):
-// how it is read and worded, and the status bar's element for one daemon, its headline
-// window and when it resets, read from the daemon every minute. A window at or over the daemon's
-// warning threshold shows in the error colour with a note, so the warning does not rest on colour
-// alone. The accessible label and the web tooltip list every window; a window past its reset is left out.
+// The Claude plan usage of online daemons, for the status at the sidebar's foot (#2061 M6c2, T257, #3030):
+// how it is read, every minute, and worded. A window at or over the daemon's warning threshold carries a
+// note, so the warning does not rest on colour alone; a window past its reset is left out.
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { Platform } from "react-native";
 import type { Daemon, PlanUsage, PlanWindow } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
-import { useT, useTranslator } from "../../../i18n/IntlProvider";
+import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
-import { AppText } from "../../../ui/AppText";
 
 type Translate = ReturnType<typeof useT>;
 
@@ -79,12 +76,8 @@ export function usePlanUsages(ids: readonly Daemon["id"][]): Usages {
 
 /** A usage in words. */
 export interface PlanReading {
-  /** The headline window: its name, whole percent, and what follows them, the warning and the reset. */
-  headline: { window: string; percent: number; after: string[]; line: string };
   /** Every window's line, for hover and screen readers. */
   all: string;
-  /** A window is at or over the daemon's warning level. */
-  warning: boolean;
   /** Each window not past its reset. */
   windows: { percent: number; warning: boolean; line: string }[];
 }
@@ -106,35 +99,13 @@ export function planReading(t: Translate, locale: string, usage: PlanUsage): Pla
     const window = NAMES[w.key] ? t(NAMES[w.key]!) : w.name;
     const percent = percentOf(w);
     const after = [warns(w) ? t("status.plan.warn") : null, resets(w)].filter((x) => x !== null);
-    return { window, percent, after, line: [t("status.plan.window", { window, percent }), ...after].join(" · ") };
+    return [t("status.plan.window", { window, percent }), ...after].join(" · ");
   };
-  const each = windows.map((w) => ({ percent: percentOf(w), warning: warns(w), line: read(w).line }));
-  return { headline: read(windows[Math.min(usage.headline, windows.length - 1)]!), all: each.map((w) => w.line).join("; "), warning: windows.some(warns), windows: each };
+  const each = windows.map((w) => ({ percent: percentOf(w), warning: warns(w), line: read(w) }));
+  return { all: each.map((w) => w.line).join("; "), windows: each };
 }
-
-/** The label that lists every window, after the daemon's name where there are several. */
-export const planLabel = (t: Translate, all: string, daemon?: string): string => `${t("status.plan.label")}: ${daemon === undefined ? "" : `${daemon}: `}${all}`;
 
 /** react-native-web does not pass `title` on Text, so the web tooltip is a plain element around it. */
 export function Titled({ title, children }: { title: string; children: React.ReactElement }) {
   return Platform.OS === "web" ? React.createElement("div", { title, style: { display: "contents" } }, children) : children;
-}
-
-export function PlanUsageStatus({ daemon, showDaemon }: { daemon: Daemon; showDaemon: boolean }) {
-  const t = useT();
-  const { locale } = useTranslator();
-  const usage = usePlanUsages(daemon.status === "online" ? [daemon.id] : []).get(daemon.id);
-  const reading = usage ? planReading(t, locale, usage) : null;
-  if (!reading) return null;
-  const { line } = reading.headline;
-  const label = planLabel(t, reading.all, showDaemon ? daemon.name : undefined);
-  return (
-    <Titled title={label}>
-      <View testID={`status-bar-plan-${daemon.id}`} accessible accessibilityLabel={label}>
-        <AppText role="caption" tone={reading.warning ? "danger" : "muted"}>
-          {showDaemon ? t("status.plan.daemon", { daemon: daemon.name, text: line }) : line}
-        </AppText>
-      </View>
-    </Titled>
-  );
 }

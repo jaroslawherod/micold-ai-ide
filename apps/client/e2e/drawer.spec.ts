@@ -100,13 +100,14 @@ test("the rail's FAB opens New session and its Overview destination shows the Ov
   await expect(page.getByTestId("new-session-dialog")).toBeVisible();
 });
 
+// The status mark (3069 FR-207) sits at the rail's foot, above its expand control.
 test("Tab runs top app bar, rail (FAB first), then content", async ({ page }) => {
   await signIn(page);
   await page.getByTestId("nav-toggle").click();
   await expect(page.getByTestId("rail")).toBeVisible();
   await page.getByTestId("account-menu").focus();
   const seen: string[] = [];
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     await page.keyboard.press("Tab");
     seen.push(
       await page.evaluate(() => {
@@ -116,7 +117,7 @@ test("Tab runs top app bar, rail (FAB first), then content", async ({ page }) =>
       }),
     );
   }
-  expect(seen).toEqual(["rail:new-session-fab", "rail:rail-destination-coordinators", "rail:rail-destination-overview", "rail:rail-expand", "content"]);
+  expect(seen).toEqual(["rail:new-session-fab", "rail:rail-destination-coordinators", "rail:rail-destination-overview", "rail:desk-status-mark", "rail:rail-expand", "content"]);
 });
 
 for (const scheme of ["light", "dark"] as const) {

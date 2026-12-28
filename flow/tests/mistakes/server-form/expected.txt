@@ -1,0 +1,2 @@
+.mcp.json:3: the MCP server "tracker" must be an object with command or url
+.mcp.json:4: the MCP server "wiki" must be an object with command or url

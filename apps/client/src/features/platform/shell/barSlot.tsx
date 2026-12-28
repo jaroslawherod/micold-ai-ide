@@ -75,6 +75,8 @@ export interface BarPart {
   views?: BarViews;
   notes?: readonly BarNote[];
   needs?: { count: number; label: string; onPress(): void };
+  /** The control that hides and shows the screen's side column, where there is room for one. */
+  side?: { label: string; onPress(): void };
   /** Cost and tool calls. */
   figures?: string;
   /** Panel content, plain props only: a popover's portal has no translator. */
@@ -103,6 +105,7 @@ export function mergeBar({ screen, session, run }: BarParts): Bar {
     views: screen?.views,
     notes: [...(screen?.notes ?? []), ...(session?.notes ?? [])],
     needs: screen?.needs,
+    side: screen?.side,
     figures: run?.figures,
     details,
     menu: [...(session?.menu ?? []), ...(screen?.menu ?? [])],

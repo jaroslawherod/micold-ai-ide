@@ -53,7 +53,7 @@ const openPanel = () => press("desk-status-line");
 
 const reading = (...windows: [percent: number, warning?: boolean][]): PlanReading => {
   const each = windows.map(([percent, warning = false]) => ({ percent, warning, line: `${percent}${warning ? "!" : ""}` }));
-  return { headline: { window: "w", percent: each[0]!.percent, after: [], line: "" }, all: each.map((w) => w.line).join("; "), warning: each.some((w) => w.warning), windows: each };
+  return { all: each.map((w) => w.line).join("; "), windows: each };
 };
 const named = (...ids: string[]) => ids.map((id) => ({ id: daemonId(id), name: id }));
 

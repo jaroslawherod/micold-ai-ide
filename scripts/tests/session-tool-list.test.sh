@@ -44,7 +44,7 @@ mentions() {
   local name="$1" dir="$2" f
   for f in "$dir"/*.sh; do
     [ -f "$f" ] || continue
-    grep -v '^[[:space:]]*#' "$f" | grep -qw -- "$name" && echo "$f"
+    grep -v '^[[:space:]]*#' "$f" | grep -w -- "$name" >/dev/null && echo "$f"
   done
 }
 

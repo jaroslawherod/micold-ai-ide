@@ -1,5 +1,5 @@
 kind: blocked
-about: A unit cannot go on and no answer from the bot or owner would change that (a red CI it cannot fix, a missing tool). The bot decides whether to restart or escalate.
+about: A unit cannot go on and no answer from the parent or owner would change that (a red CI it cannot fix, a missing tool). The parent decides whether to restart or escalate.
 fields:
   msg: {type: "const:BLOCKED", example: BLOCKED}
   unit: {type: string, example: u2484}

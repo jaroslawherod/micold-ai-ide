@@ -476,17 +476,6 @@ def iso_week(day):
         return "-"
 
 
-def done_events(text):
-    """(week, text) of each `Tokens:` source in a --done file: the events of a bot ledger
-    (schemas/bot-ledger.yml), or any other text as one source of no week."""
-    import schema
-    try:
-        events = schema.parse(text)["events"]
-        return [(iso_week(str(e["at"])), "%s\n%s" % (e.get("tokens", ""), e.get("text", ""))) for e in events]
-    except (schema.YamlError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-        return [("-", text)]
-
-
 def load_runs(paths, done_texts):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import schema
@@ -500,7 +489,7 @@ def load_runs(paths, done_texts):
         runs.append(dict(flow=y["flow"] or "?", issue=y["issue"] or "#?",
                          week=iso_week(y["started"]), rows=[r for r in rows if r["Kind"] == "unit"], reviews=reviews))
     have = {r["issue"] for r in runs}
-    for week, text in [e for t in done_texts for e in done_events(t)]:
+    for text in done_texts:
         for m in DONE_RE.finditer(text):
             if m.group(1) in have:
                 continue
@@ -510,7 +499,7 @@ def load_runs(paths, done_texts):
                 "Cache read": int(m.group(4)), "Cache write": int(m.group(5)),
                 "Output": int(m.group(6)), "Cost eq": int(m.group(7)), "Wall s": 0,
                 "Tool calls": 0, "Rebuilds": 0}
-            runs.append(dict(flow=m.group(2), issue=m.group(1), week=week, rows=[row], reviews=[]))
+            runs.append(dict(flow=m.group(2), issue=m.group(1), week="-", rows=[row], reviews=[]))
     return runs
 
 

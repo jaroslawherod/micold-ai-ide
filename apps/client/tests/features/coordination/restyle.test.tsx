@@ -92,9 +92,9 @@ async function desk(tab: "kanban" | "children") {
 }
 
 describe("The board's look (#2381 M5.8)", () => {
-  it("draws an item as a card with the kit's buttons", async () => {
+  it("draws an item as a card with its actions in a menu", async () => {
     await desk("kanban");
     expect(styleOf(byId("task-a"))).toEqual(expect.objectContaining(CARD));
-    expect(styleOf(byId("task-cancel-a"))).toEqual(expect.objectContaining({ borderRadius: shape.medium, backgroundColor: c.secondaryContainer }));
+    expect(byId("task-menu-a")).toBeTruthy();
   });
 });

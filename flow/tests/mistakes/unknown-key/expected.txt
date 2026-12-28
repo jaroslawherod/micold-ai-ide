@@ -1,0 +1,3 @@
+.micold/flow/flow.toml:3: unknown key "presets", did you mean "preset"?
+.micold/flow/flow.toml:6: unknown key "replce", did you mean "replace"?
+.micold/flow/flow.toml:9: unknown key "path", did you mean "paths"?

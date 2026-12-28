@@ -123,7 +123,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         </>
       ) : (
         // Scrolled with the arrow keys once focused: a column without a control is reachable too.
-        <ScrollView horizontal tabIndex={0} accessibilityLabel={t("board.columns", { project: name })} role="group" testID={`${id}-columns`} contentContainerStyle={{ gap: spacing.sm, alignItems: "flex-start" }}>
+        <ScrollView horizontal tabIndex={0} accessibilityLabel={t("board.columns", { project: name })} role="group" testID={`${id}-columns`} contentContainerStyle={{ gap: spacing.sm, width: "100%" }}>
           {columns.map(column)}
         </ScrollView>
       )}

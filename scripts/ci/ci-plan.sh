@@ -34,7 +34,8 @@
 #                Whole workspace: any micold-rust path outside a crate (Cargo.lock, Cargo.toml, toolchain,
 #                clippy.toml, .cargo/**, deploy/**, ...) or a build.rs in a crate. A path only the shell
 #                suites read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**) selects no
-#                crate unless a file under crates/ names it or its file name (#2463).
+#                crate unless a file under crates/ names it or its file name (#2463). flow/** selects the two
+#                crates whose tests read it, micold-core and micold-orchestrator (#3060).
 #   run_lint     crates is not empty.   run_mutants: a .rs file changed.
 #   client.jest  changed files under apps/client/{src,app,tests}, for `jest --findRelatedTests`; "*" for
 #                config, packages/** or the pnpm files. client.e2e: changed spec files only when nothing
@@ -215,6 +216,8 @@ for p in "${paths[@]}"; do
       scripts/tests/*.test.sh) if git cat-file -e "$head:$p" 2>/dev/null; then add_suite "$(basename -- "$p")"; fi ;;
       # ci/** is data for scripts/ci/ci-triage.sh (#2716): its suite, no crate and no other suite.
       ci/*) add_suite "ci-triage.test.sh" ;;
+      # The flow framework (#3060): its own suites, and below the crates whose tests read it.
+      flow/*) add_suite "flow.test.sh"; add_suite "flow-plugin-smoke.test.sh" ;;
       scripts/*.sh)
         s="$(basename -- "$p" .sh).test.sh"
         # A script another script mentions (calls, sources) can break that one's suite: all suites.
@@ -227,6 +230,7 @@ for p in "${paths[@]}"; do
     # #2463: a path the shell suites read builds no crate, unless a file under crates/ names it.
     case "$p" in
       apps/client/* | ci/*) ;;
+      flow/*) changed_crates+=("micold-core" "micold-orchestrator") ;;
       scripts/* | site/* | evals/* | .claude/* | docs/user-guide/*)
         if crate_reads "$p"; then whole_rust=true; notes+=("a crate names $p"); fi ;;
       *) whole_rust=true ;;

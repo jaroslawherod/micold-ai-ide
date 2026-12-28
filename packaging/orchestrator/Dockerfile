@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
-# The orchestrator image (#1981, FR-001): `micold-daemon orchestrator` on distroless cc, UID 65532.
+# The orchestrator image (#1981, FR-001): `micold-daemon orchestrator` on distroless Python, UID 65532.
 # Named by specs/1722-rn-client-k8s/plan.md: ghcr.io/jaroslawherod/micold-orchestrator (`:dev`
 # locally and in CI). Build from the repository root:
 #
 #   docker build -f packaging/orchestrator/Dockerfile -t ghcr.io/jaroslawherod/micold-orchestrator:dev .
 #
 # The builder is the Debian 12 (bookworm) rust image, so the binary's glibc matches the
-# distroless cc-debian12 runtime. All bases are digest-pinned; bump them together.
+# distroless debian12 runtimes. All bases are digest-pinned; bump them together.
 #
 # #2473: CI compiles the binaries once (scripts/e2e/e2e-images.sh) and builds the images from them with
 # `--build-arg BIN_SOURCE=prebuilt` (+ `PREBUILT_DIR`, the directory of the build context that holds
@@ -35,6 +35,13 @@ FROM scratch AS daemon-prebuilt
 ARG PREBUILT_DIR
 COPY ${PREBUILT_DIR}/micold-daemon /micold-daemon
 FROM daemon-${BIN_SOURCE} AS daemon-bin
+
+# The flow framework (#3060) in the layout of a Claude Code plugin seed folder, for the daemon and the orchestrator image.
+# flow/seed.sh describes it; packaging/sandbox/Containerfile holds the same.
+FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS flow-seed
+COPY flow/ /flow/
+# The images copy the folder above it: COPY makes its destination writable for root, and keeps what is inside as it is.
+RUN sh /flow/seed.sh /micold-flow/seed
 
 # The daemon image (`--target daemon`, scripts/local-stack/local-stack-kind.sh): the same binary on Node 24 (Debian 12
 # bookworm, glibc 2.36 like the builder) with git, gh, ca-certificates and Claude Code, because the daemon
@@ -78,6 +85,9 @@ RUN set -eu; \
     rm -f "$file" /tmp/mise.sha256
 # The root is read-only and the version pinned above: Claude Code's own updater must not try.
 ENV DISABLE_AUTOUPDATER=1
+# #3060: a worker with a flow gets the plugin by --plugin-dir; this variable lets a person's own session enable it.
+COPY --from=flow-seed /micold-flow /opt/micold-flow
+ENV CLAUDE_CODE_PLUGIN_SEED_DIR=/opt/micold-flow/seed
 COPY --from=daemon-bin /micold-daemon /micold-daemon
 USER 65532:65532
 ENTRYPOINT ["/micold-daemon"]
@@ -123,7 +133,20 @@ COPY --from=fake-idp-bin /micold-fake-idp /micold-fake-idp
 USER 65532:65532
 ENTRYPOINT ["/micold-fake-idp"]
 
-FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
+# The stand-in for the model API (`--target fake-model --output type=local,dest=<dir>`; #3060): the binary alone, for
+# scripts/checks/flow-plugin-smoke.sh where scripts/e2e/e2e-images.sh did not compile it. Tests only, never a release image.
+FROM builder AS fake-model-build
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
+    cargo build --release --locked -p micold-e2e --bin micold-fake-model \
+    && install -m 0755 /build/target/release/micold-fake-model /micold-fake-model
+FROM scratch AS fake-model
+COPY --from=fake-model-build /micold-fake-model /micold-fake-model
+
+# The orchestrator image. Python, not distroless cc (#3060): the orchestrator checks a project's flow files with the
+# flow framework, which is Python. This base is cc-debian12 with Python 3.11 on top, so it has all the binary links.
+FROM gcr.io/distroless/python3-debian12:nonroot@sha256:7d1042ce588ab97019fe95c24ffca7bc5a82ccdac572511d5e09bda4435c89c5
+COPY --from=flow-seed /micold-flow /opt/micold-flow
 COPY --from=daemon-bin /micold-daemon /micold-daemon
 USER 65532:65532
 ENTRYPOINT ["/micold-daemon", "orchestrator"]

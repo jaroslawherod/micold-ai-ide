@@ -1,5 +1,7 @@
 # Orchestrator roles: Orca analysis and adaptation
 
+> The script-based coordinator this page names (skills, scripts, `.orchestrator/` ledgers) was removed in #3021; Micold's own coordinator replaces it.
+
 Issue #2404, epic #2286. Analysis only: no spec, plan or code yet. Revision 2 (see *Changelog*):
 it applies the user's four decisions of 2026-12-12 (comment on #2404) and adds a study of Orca's
 source. Facts about Orca come from its public docs and, where marked **source**, from its code;

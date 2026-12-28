@@ -1,7 +1,7 @@
 // #2989 FR-023: the coordinator desk, wide, on a phone and between, against the mock. `?mock-coordinators=` seeds running coordinators
 // (`coord-1`, ...) that a reload finds again; the mock's sign-in is in memory, so a reload signs in again.
 import { expect, test, type Page } from "@playwright/test";
-import { openAllSessions, openDeskPart, pushChange, signInToDesk, withDetails } from "./helpers";
+import { openAllSessions, openDeskPart, pushChange, signInToDesk, taskAction, withDetails } from "./helpers";
 
 /** A started coordinator: its own word, or its conversation's run state (3069 FR-023). */
 const RUNNING = /^(running|Running|Idle)$/;
@@ -220,9 +220,11 @@ test.describe("wide", () => {
     await task(page, "t2", { position: 2 });
     await page.getByTestId("coordinator-tab-kanban").click();
     await expect(page.getByTestId("coordinator-board")).toBeVisible();
-    await page.getByTestId("task-down-t1").click();
+    // The board starts without the right column (3069 FR-202), which has the queue.
+    await page.getByTestId("desk-side-toggle").click();
+    await (await taskAction(page, "t1", "down")).click();
     await expect(page.getByTestId(/^desk-queue-t\d$/).first()).toContainText("task t2");
-    await page.getByTestId("task-cancel-t1").click();
+    await (await taskAction(page, "t1", "cancel")).click();
     await expect(page.getByTestId("desk-queue-t1")).toHaveCount(0);
     await page.getByTestId("coordinator-tab-children").click();
     await expect(page.getByTestId("coordinator-children")).toBeVisible();
@@ -530,6 +532,21 @@ for (const [width, height] of [[390, 844], [1024, 800], [1440, 900]] as const)
     await expect(page.getByTestId("question-q6")).toBeInViewport({ ratio: 0.9 });
   });
 
+test("a question once gone to does not take the keyboard when the column comes back (3069 M2 review)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInToDesk(page, TWO);
+  await ask(page, "q1");
+  await worker(page, "u1", { state: "waiting_on_user", question: "q1" });
+  await openDeskPart(page, "children");
+  await page.getByTestId("child-question-u1").click();
+  await expect(page.getByTestId("question-q1")).toBeFocused();
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(page.getByTestId("desk-side")).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-chat").click();
+  await expect(page.getByTestId("question-q1")).toBeVisible();
+  await expect(page.getByTestId("coordinator-tab-chat")).toBeFocused();
+});
+
 test("on a phone an answer that comes second leaves the place to the next question, and goes once seen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signInToDesk(page, TWO);
@@ -648,3 +665,46 @@ for (const [width, height] of [[390, 667], [390, 844]] as const)
       expect((await page.getByTestId("desk-item-area").boundingBox())!.height).toBeGreaterThanOrEqual(64);
       expect(await fits(page)).toBe(true);
     });
+
+// 3069 US5, FR-202, FR-203: the right column hides, the choice survives a reload, and the board starts without it.
+test("the side column hides and shows from the bar, is kept after a reload, and starts hidden on the board and the Workers view", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInToDesk(page, TWO);
+  const side = page.getByTestId("desk-side");
+  const centre = async () => (await page.getByTestId("desk-centre").boundingBox())!.width;
+  await expect(side).toBeVisible();
+  const narrow = await centre();
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(side).toHaveCount(0);
+  await expect.poll(centre).toBeGreaterThanOrEqual(narrow + 340);
+  await page.reload();
+  await github(page);
+  await expect(page.getByTestId("desk")).toBeVisible();
+  await expect(side).toHaveCount(0);
+  await ask(page, "q1");
+  await page.getByTestId("desk-needs-badge").click();
+  await expect(page.getByTestId("question-q1")).toBeInViewport({ ratio: 1 });
+  await page.getByTestId("desk-view-back").click();
+  await page.getByTestId("desk-menu").click();
+  await page.getByTestId("desk-open-queue").click();
+  await expect(page.getByTestId("desk-queue-empty")).toBeVisible();
+  await page.getByTestId("desk-view-back").click();
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(side).toBeVisible();
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
+  await expect(side).toHaveCount(0);
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(side).toBeVisible();
+  await page.reload();
+  await github(page);
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
+  await expect(side).toBeVisible();
+  // The Workers view is as wide as the board and shares its choice.
+  await page.getByTestId("coordinator-tab-children").click();
+  await expect(side).toBeVisible();
+  await page.getByTestId("desk-side-toggle").click();
+  await expect(side).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(side).toHaveCount(0);
+});

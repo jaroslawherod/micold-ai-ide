@@ -25,14 +25,12 @@ time row only.
 
 ```bash
 scripts/autopilot/time-report.sh                                   # wall time over specs/
-scripts/autopilot/token-report.sh --done .orchestrator/<bot>.yml   # tokens, with the runs only a bot ledger knows
-scripts/autopilot/bot-status.sh --failures --ledger .orchestrator/<bot>.yml --since 2026-12-14
+scripts/autopilot/token-report.sh                                  # tokens over specs/
 ```
 
 Both reports read `specs/*/autopilot.yml` and `specs/quick/*.autopilot.yml`, and skip a ledger they cannot
-read with a warning that names it. The last command counts the coordinator's failure events per cause
-and week: by the event's cause, else by keywords of its text. A `started`, `merged`, `done`, `answered` or
-`deleted` event counts only when it has a cause.
+read with a warning that names it. For a run whose ledger is gone, `token-report.sh --done <file>` reads
+the `Tokens:` lines of its `done` message or issue comment.
 
 ## Baseline, 2026-09-29
 

@@ -14,6 +14,7 @@ use micold_daemon::platform::config_load::{
     load_startup, parse_args, DefaultLocations, LoadError, StartupArgs,
 };
 use micold_daemon::platform::settings::DaemonSettings;
+use micold_daemon::sessions::startup_script::worker_file;
 
 const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
@@ -590,4 +591,27 @@ fn without_a_file_the_old_inference_still_decides() {
         credential_root_of(&DaemonSettings::resolve(None, &env_of(&[]))),
         None
     );
+}
+
+/// #2996 R12: what the listener writes of a project's values with a worker's pod is what its daemon
+/// reads at each start; what cannot be read is no script and no variable, and stops nothing.
+#[test]
+fn a_workers_daemon_reads_the_values_of_its_pod_beside_its_own_file() {
+    use micold_core::fleet::worker_file::WorkerFile;
+    let dir = tempfile::tempdir().unwrap();
+    let config = put(dir.path(), "daemon.toml", &config_text("w", "", ""));
+    assert_eq!(worker_file(&config), WorkerFile::default(), "no worker");
+    let written = WorkerFile {
+        hold_resume: true,
+        settings_source: Some("ab12".into()),
+        startup_script: Some("#!/bin/sh\necho \"$CACHE\"\n".into()),
+        env: [("CACHE".to_owned(), "/c d".to_owned())].into(),
+        ..WorkerFile::default()
+    };
+    put(dir.path(), "worker.toml", &written.to_text());
+    assert_eq!(worker_file(&config), written);
+    for text in ["not toml [", "startup_script = 1\n"] {
+        put(dir.path(), "worker.toml", text);
+        assert_eq!(worker_file(&config), WorkerFile::default(), "{text}");
+    }
 }

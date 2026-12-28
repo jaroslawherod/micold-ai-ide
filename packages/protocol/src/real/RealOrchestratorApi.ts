@@ -114,7 +114,7 @@ import type * as Wire from "../generated/client-api";
 import { applyChanges } from "../order";
 import { decodeBase64, encodeBase64 } from "../terminalBytes";
 import { daemonId, locationId, projectId, sessionId, type PermissionMode, type Change, type ConnectionState, type DaemonId, type DefaultModels, type LocationId, type ProjectId, type SessionId, type Snapshot } from "../types";
-import { changeFromWire, snapshotFromWire } from "../wire";
+import { changeFromWire, diffFromWire, snapshotFromWire } from "../wire";
 
 export interface RealOptions extends ConnectionOptions {
   /** Ping interval; 20 s (R7). */
@@ -1766,29 +1766,6 @@ function changedFile(f: { path: string; from?: string | null; status: ChangedFil
   const file: ChangedFile = { path: f.path, status: f.status, untracked: f.untracked, added: f.added, removed: f.removed, binary: f.binary, large: f.large };
   if (f.from != null) file.from = f.from;
   return file;
-}
-
-/** The client's diff for the wire's: the same, with the hunks' keys in camel case. */
-function diffFromWire(diff: Extract<Wire.ServerMessage, { type: "file_diff" }>["diff"]): FileDiff {
-  if (diff.kind !== "text") return diff;
-  return {
-    kind: "text",
-    hunks: diff.hunks.map((h) => ({
-      oldStart: h.old_start,
-      oldLen: h.old_len,
-      newStart: h.new_start,
-      newLen: h.new_len,
-      section: h.section,
-      lines: h.lines.map((l) => {
-        const line: DiffLine = { kind: l.kind, text: l.text };
-        if (l.old != null) line.old = l.old;
-        if (l.new != null) line.new = l.new;
-        return line;
-      }),
-      oldNoNewline: h.old_no_newline,
-      newNoNewline: h.new_no_newline,
-    })),
-  };
 }
 
 /** A wire registry project as the web sees it (#2126 M4). */

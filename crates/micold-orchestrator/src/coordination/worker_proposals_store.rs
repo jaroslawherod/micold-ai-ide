@@ -337,8 +337,11 @@ pub(super) async fn barred_in(
 }
 
 /// The open proposal for `setting` among `all` of a project, and those that a user declined.
-pub fn standing(all: &[Proposal], setting: Setting) -> (Option<&Proposal>, Vec<Decline>) {
-    let of_it = || all.iter().filter(|proposal| proposal.setting == setting);
+pub fn standing<'a>(
+    all: &'a [Proposal],
+    setting: &Setting,
+) -> (Option<&'a Proposal>, Vec<Decline>) {
+    let of_it = || all.iter().filter(|proposal| proposal.setting == *setting);
     let open = of_it().find(|p| matches!(p.state, ProposalState::Open | ProposalState::Applying));
     let declined = of_it().filter(|p| p.state == ProposalState::Declined);
     let declines = declined.map(|p| Decline {

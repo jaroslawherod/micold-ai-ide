@@ -117,8 +117,9 @@ unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the g
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon and home link; `ContextBar` fills the rest
 from the slot in `barSlot.tsx`, where screens publish their identity, state, views, details and menu with
 `useBarPart`; `barFit.ts` says what is given up when room runs out), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
-`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border; only on `/sessions`). The desk's status is `features/coordination/desk/DeskStatus.tsx`: one line under the coordinator list, and a mark
-in the collapsed rail's `foot`, both opening one `AppPopover`. Both read plan usage through `usePlanUsages`, in `PlanUsageStatus.tsx`.
+The status is `features/coordination/desk/DeskStatus.tsx`: one line at the foot of the sidebar (the coordinator list, and
+All sessions' tree through `useShellDrawer`), and a mark in the collapsed rail's `foot`, both opening one `AppPopover`.
+It reads plan usage through `usePlanUsages`, in `features/platform/navigation/PlanUsageStatus.tsx`.
 
 ### Transcript and tool cards
 

@@ -6,7 +6,7 @@ When: the chore flow starts. The scope is the issue's text. No spec, plan or tas
    as `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.yml`, `flow: chore`, `issue` and
    `input` from your prompt, one `milestones` row `C`, and one `tasks` row `C` with its gate list ([gate.md](gate.md)). The directory is gitignored: the ledger is
    never committed. Also write the `model` field and the chore's kind, **docs-only** or **CI or
-   scripts** ([../flows/cost.md](../flows/cost.md)), decided from the issue's paths; the bot's
+   scripts** ([../flows/cost.md](../flows/cost.md)), decided from the issue's paths; the
    expected flow is confirmed or overridden here.
 2. **Check it is a chore**, now and at every later step. **All** of these hold:
    - No behaviour a user sees changes, and no spec requirement is touched.

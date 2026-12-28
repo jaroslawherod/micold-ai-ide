@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/autopilot/time-report.sh (#2558) over two YAML fixture ledgers (golden file), the done line,
-# a ledger tree with a broken ledger, the rows checkpoint.sh and handoff-check.sh append on their own
-# (record_phase.py, #2724), and the unit's elapsed time in bot-status.sh.
+# a ledger tree with a broken ledger, and the rows checkpoint.sh and handoff-check.sh append on their own
+# (record_phase.py, #2724).
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -123,11 +123,4 @@ ok "no transcripts: the done line says unknown" "$(python3 -I "$S/autopilot-toke
 # a ledger of another branch is another run's
 run_repo chore chore; "$S/schema.sh" set "$W/$L" worktree_branch other; cpt >/dev/null; set_phase done; cpt >/dev/null
 ok "a ledger of another branch gets no row" "$(phases)" ""
-
-# bot-status: the elapsed time joins the activity cell, only when the unit has a start time
-printf 'bot: bot-4\nprojects: [default]\ncap: 3\npriority: "none"\nlast_tick: "t"\nunits:\n  - {unit: u1, project: default, issue: 1, goal: g, depth: 1, flow: chore, model: sonnet, state: running, queue: 0, started_at: "2026-12-16T10:00:00Z", done_received: false, worktree_deleted: false, resets: []}\n  - {unit: u2, project: default, issue: 2, goal: g, depth: 1, flow: chore, model: sonnet, state: running, queue: 0, done_received: false, worktree_deleted: false, resets: []}\n' >"$tmp/bot.yml"
-echo '{"time":"2026-12-16T11:05:00Z","gate":"PASS"}' >"$tmp/live.json"
-out="$("$ROOT/scripts/autopilot/bot-status.sh" --ledger "$tmp/bot.yml" --live "$tmp/live.json")"
-ok "elapsed in the row" "$(grep -c '| u1 | #1 | chore | sonnet | running | n/a (1h05m) |' <<<"$out")" "1"
-ok "no start time, no elapsed" "$(grep -c '| u2 | #2 | chore | sonnet | running | n/a |' <<<"$out")" "1"
 exit $fail

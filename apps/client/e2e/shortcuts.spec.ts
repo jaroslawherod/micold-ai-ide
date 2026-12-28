@@ -69,9 +69,12 @@ test("the New session FAB names its shortcut, and there is no Go to", async ({ p
   await expect(page.getByText("Go to…")).toHaveCount(0);
   // Ctrl+K stays the browser's (3069 FR-018).
   await blur(page);
-  const taken = page.evaluate(() => new Promise<boolean>((done) => document.addEventListener("keydown", (e) => e.key === "k" && setTimeout(() => done(e.defaultPrevented)))));
+  // The listener is in place before the key is sent, which can otherwise arrive first.
+  const listener = await page.evaluateHandle(() => ({
+    taken: new Promise<boolean>((done) => document.addEventListener("keydown", (e) => e.key === "k" && setTimeout(() => done(e.defaultPrevented)))),
+  }));
   await page.keyboard.press("Control+k");
-  expect(await taken).toBe(false);
+  expect(await listener.evaluate((l) => l.taken)).toBe(false);
   await page.getByTestId("drawer").getByTestId("new-session-fab").hover();
   await expect(page.getByTestId("tooltip")).toHaveText("New session (Alt+N)");
   await page.getByTestId("nav-toggle").click();

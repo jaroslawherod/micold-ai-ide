@@ -381,12 +381,6 @@ pub const REFUSALS: &[Refusal] = &[
         "tell the user; an owner or the administrator changes it",
     ),
     row(
-        "not_supported_yet",
-        ErrorCategory::RefusedByPolicy,
-        "this release cannot change this setting",
-        "propose memory, cpu, model or effort only",
-    ),
-    row(
         "no_change",
         ErrorCategory::Conflict,
         "the next worker gets this value already",
@@ -830,7 +824,6 @@ mod tests {
             "declined_before",
             "unknown_value",
             "not_changeable",
-            "not_supported_yet",
             "no_change",
             "no_worker_pods",
             "busy",

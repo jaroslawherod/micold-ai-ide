@@ -216,3 +216,23 @@ describe("Markdown theme and selection", () => {
     all.filter((t) => !inCopyAction(t)).forEach((t) => expect(t.props.selectable).toBe(true));
   });
 });
+
+// 3069 FR-201, SC-201: prose keeps a readable line; tables and code use the width they are given.
+describe("Markdown widths", () => {
+  const capped = (el: unknown) => {
+    for (let n = el as Node | null; n; n = n.parent) if ((styleOf(n) as { maxWidth?: unknown }).maxWidth === 720) return true;
+    return false;
+  };
+
+  it("keeps paragraphs, headings, lists and quotes at 720 px", async () => {
+    await show("# Head\n\nwords\n\n- item\n\n> quoted");
+    for (const text of ["Head", "words", "item", "quoted"]) expect([text, capped(screen.getByText(text))]).toEqual([text, true]);
+  });
+
+  it("does not cap a table or a code block, also one inside a list", async () => {
+    await show("| h |\n|---|\n| a |\n\n```\ncode\n```\n\n- item\n\n  ```\n  inner\n  ```");
+    expect(capped(screen.getByTestId("md-table"))).toBe(false);
+    for (const code of screen.getAllByTestId("md-code-block")) expect(capped(code)).toBe(false);
+    expect(capped(screen.getByText("item"))).toBe(true);
+  });
+});

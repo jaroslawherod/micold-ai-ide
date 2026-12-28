@@ -5,6 +5,7 @@ import React, { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useTheme } from "react-native-paper";
 import { useT } from "../../i18n/IntlProvider";
+import { BOARD_COLUMN_MIN_WIDTH } from "../../theme/layout";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { AppText } from "../../ui/AppText";
 import { FoldToggle } from "../../ui/FoldToggle";
@@ -21,13 +22,11 @@ export interface BoardColumnProps {
   onHold?: number;
   mark?: "full" | "over";
   foldable?: boolean;
-  /** Fills the width given to it (a phone) instead of a fixed one. */
+  /** Fills the width given to it (a phone) instead of an equal share of its row. */
   wide?: boolean;
   testID: string;
   children?: ReactNode;
 }
-
-const WIDTH = 272;
 
 export function BoardColumn({ title, label, count, limit, paused, onHold = 0, mark, foldable = false, wide = false, testID, children }: BoardColumnProps) {
   const t = useT();
@@ -38,7 +37,7 @@ export function BoardColumn({ title, label, count, limit, paused, onHold = 0, ma
       testID={testID}
       role="region"
       accessibilityLabel={label}
-      style={{ ...(wide ? { width: "100%" } : { width: WIDTH }), gap: spacing.sm, padding: spacing.sm, borderRadius: shape.medium, borderWidth: 1, borderColor: theme.colors.outlineVariant, alignSelf: "flex-start" }}
+      style={{ ...(wide ? { width: "100%" } : { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: BOARD_COLUMN_MIN_WIDTH }), gap: spacing.sm, padding: spacing.sm, borderRadius: shape.medium, borderWidth: 1, borderColor: theme.colors.outlineVariant }}
     >
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
         <AppText role="bodyStrong" accessibilityRole="header" level={4}>
