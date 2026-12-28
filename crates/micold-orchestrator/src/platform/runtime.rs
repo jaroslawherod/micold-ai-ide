@@ -22,7 +22,7 @@ use crate::fleet::daemon_migrations_store::SqlMigrationStore;
 use crate::fleet::directory::{ApiError, LinkDirectory};
 use crate::fleet::{
     directory, edge_controller, edge_registry, facts, hub, link, link_listener, list, listener_api,
-    provisioning,
+    provisioning, upkeep,
 };
 use crate::platform::{config, ops, shutdown, store as db, ws};
 use crate::sessions::env_notices_store::SqlEnvNoticeStore;
@@ -45,6 +45,8 @@ use micold_core::access::revocation::{NoRevocations, RevocationSource};
 use micold_core::access::scoped_credential::SecretToken;
 use micold_core::coordination::message::StoredMessage;
 use micold_core::fleet::endpoint::Endpoint;
+use micold_core::fleet::provisioning::settings::KubernetesSettings;
+use micold_core::fleet::provisioning::KindSettings;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::registry::{Registry, Snapshot};
 use micold_core::fleet::store::RegistryStore;
@@ -762,9 +764,14 @@ async fn build_provisioning(
         )),
         clock,
     ));
+    // #3074: the orchestrator makes the user's daemon by itself.
+    if let Some(made) = user_daemon(settings, e2e_switch(E2E_NO_USER_DAEMON)) {
+        service.set_user_daemon(made);
+    }
     // Created coordinators get a daemon of their own from the template (#2460, FR-001, R7).
     let namespace = settings.pod_namespace.as_deref();
-    if let Some(namespace) = own_pods_namespace(crd, namespace, e2e_shared_coordinators()) {
+    if let Some(namespace) = own_pods_namespace(crd, namespace, e2e_switch(E2E_SHARED_COORDINATORS))
+    {
         if let Ok(client) = kube::Client::try_default().await {
             service.set_coordinator_template(provisioning::CoordinatorTemplate {
                 api: Arc::new(provisioning::crd::KubeTemplates::new(
@@ -799,23 +806,38 @@ pub fn returning(
 
 /// Where the daemons that coordinators and their workers get of their own run: the orchestrator's
 /// namespace under the `crd` backend. `None` leaves both on the daemons there already are, as does
-/// `shared` ([`e2e_shared_coordinators`]).
+/// `shared` ([`E2E_SHARED_COORDINATORS`]).
 fn own_pods_namespace(crd: bool, pod_namespace: Option<&str>, shared: bool) -> Option<&str> {
     pod_namespace.filter(|_| crd && !shared)
 }
 
+/// The settings of the daemon that the orchestrator makes by itself (#3074, FR-011): the install's
+/// image and the sizes of the guide's example. The `crd` backend reads its template instead. `None`
+/// with `none` ([`E2E_NO_USER_DAEMON`]).
+fn user_daemon(settings: &config::ProvisioningSettings, none: bool) -> Option<KindSettings> {
+    let made = KubernetesSettings {
+        image: settings.pod_image.clone().unwrap_or_default(),
+        storage_size: "10Gi".to_owned(),
+        storage_class: None,
+        cpu_milli: 2000,
+        memory_bytes: 4 << 30,
+        allowed_secrets: Vec::new(),
+        project_repo: None,
+    };
+    (!none).then_some(KindSettings::Kubernetes(made))
+}
+
 /// The kind e2e's switch that leaves coordinators without a daemon of their own (#2838): its
-/// coordinator suite starts each one on a daemon it chose. Only an `auth-test-control` build,
-/// never a release image, reads it.
-fn e2e_shared_coordinators() -> bool {
-    #[cfg(feature = "auth-test-control")]
-    {
-        std::env::var_os("MICOLD_E2E_SHARED_COORDINATORS").is_some()
-    }
-    #[cfg(not(feature = "auth-test-control"))]
-    {
-        false
-    }
+/// coordinator suite starts each one on a daemon it chose.
+const E2E_SHARED_COORDINATORS: &str = "MICOLD_E2E_SHARED_COORDINATORS";
+/// The kind e2e's switch that leaves an install without the daemon it would make by itself (#3074):
+/// its suites count daemons and a template's places.
+const E2E_NO_USER_DAEMON: &str = "MICOLD_E2E_NO_USER_DAEMON";
+
+/// Whether the kind e2e's switch `name` is set. Only an `auth-test-control` build, never a release
+/// image, reads it.
+fn e2e_switch(name: &str) -> bool {
+    cfg!(feature = "auth-test-control") && std::env::var_os(name).is_some()
 }
 
 /// Serve `/listener/v1` on the enrollment listener when the chart mounted the listener
@@ -1445,14 +1467,15 @@ struct Opened {
 pub const DATA_LOCK_FILE: &str = "orchestrator.lock";
 
 /// [`run_configured_with_api`] on the SQLite store in `data_dir`, provisioning daemons with the
-/// service `provisioning` makes over the open store (#2460 M2): tests stand fakes in for the
-/// cluster, so tokens, provisioning and coordinators' dedicated pods run together.
+/// service `provisioning` makes over the open store (#2460 M2), and checking certificates with the
+/// enrollment service beside it, if any: tests stand fakes in for the cluster, so tokens,
+/// provisioning and coordinators' dedicated pods run together.
 pub async fn run_configured_with_provisioning(
     socket: PathBuf,
     clock: Arc<dyn Clock>,
     data_dir: PathBuf,
     api: ApiListener,
-    services: impl FnOnce(
+    provisioning: impl FnOnce(
         &Arc<db::StoreHandle>,
     ) -> (
         Arc<provisioning::ProvisioningService>,
@@ -1460,7 +1483,7 @@ pub async fn run_configured_with_provisioning(
     ),
 ) -> io::Result<()> {
     let opened = open_store(None, data_dir, Arc::clone(&clock), None).await?;
-    let (service, enrollment) = services(&opened.handle);
+    let (service, enrollment) = provisioning(&opened.handle);
     let shutdown = api.options.shutdown.clone();
     let served = serve_all(
         config::endpoint_at(socket),
@@ -1827,8 +1850,8 @@ async fn serve_all(
     // writes the registry file after that.
     // The load runs on a blocking thread: a SQL store blocks on its own runtime.
     let loaded = tokio::task::spawn_blocking({
-        let store = Arc::clone(&store);
-        move || store.load()
+        let (store, now) = (Arc::clone(&store), clock.wall_secs());
+        move || upkeep::load(&*store, now)
     })
     .await
     .map_err(io::Error::other)?
@@ -1975,6 +1998,14 @@ async fn serve_all(
             let units = Arc::clone(&directory);
             AbortOnDrop(tokio::spawn(units.keep_units_watched()))
         });
+        // #3074: the user's daemon is made and started, and stale daemons are forgotten.
+        let upkeep = upkeep::Loop {
+            shared: Arc::clone(&shared),
+            directory: Arc::clone(&directory),
+            service: pods.clone(),
+            coordinators: hooked.map(|services| Arc::clone(&services.coordination)),
+        };
+        let upkeep = AbortOnDrop(tokio::spawn(upkeep.run(api.options.upkeep_poll)));
         let options = ws::ApiOptions {
             operations: Some(Operations::new(Arc::clone(&directory))),
             ..api.options
@@ -1985,7 +2016,7 @@ async fn serve_all(
             directory,
             options,
         )));
-        (serving, migrating, driving, keeping)
+        (serving, migrating, driving, keeping, upkeep)
     });
     // Served until this future ends.
     let mut _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));
@@ -2037,7 +2068,7 @@ async fn serve_all(
     // The accept loops of the client API and the TLS link listener end at the same signal; await
     // them, so a connection accepted just before is tracked before the wait begins (it would be
     // aborted unannounced when they drop).
-    if let Some((serving, _, _, _)) = &mut _api {
+    if let Some((serving, ..)) = &mut _api {
         let _ = (&mut serving.0).await;
     }
     if let Some(serving) = &mut _link {
@@ -2496,8 +2527,28 @@ mod tests {
 }
 
 #[cfg(test)]
-mod own_pods_namespace_tests {
-    use super::own_pods_namespace;
+mod own_daemons_tests {
+    use super::*;
+
+    /// #3074 FR-011, research R10: the image of the install, and sizes nobody is asked for.
+    #[test]
+    fn the_users_daemon_is_made_with_what_the_install_configures() {
+        let settings = config::ProvisioningSettings {
+            pod_image: Some("registry.example/daemon:1".to_owned()),
+            ..Default::default()
+        };
+        let made = user_daemon(&settings, false);
+        let Some(KindSettings::Kubernetes(made)) = made else {
+            panic!("one is made: {made:?}")
+        };
+        assert_eq!(made.image, "registry.example/daemon:1");
+        assert_eq!(
+            (made.storage_size.as_str(), made.storage_class),
+            ("10Gi", None)
+        );
+        assert_eq!((made.cpu_milli, made.memory_bytes), (2000, 4 << 30));
+        assert_eq!(user_daemon(&settings, true), None, "the kind e2e's switch");
+    }
 
     #[test]
     fn there_are_own_pods_only_under_crd_in_a_known_namespace() {

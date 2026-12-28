@@ -80,3 +80,51 @@ fn the_runtime_label_is_the_plain_value() {
     let removed: DaemonRuntime = serde_json::from_str(r#"{"kind":"host"}"#).unwrap();
     assert_eq!(removed.label(), "Unsupported");
 }
+
+/// #3074 T004 (FR-017): a dial that is refused for its version is a sign of life. The other fields
+/// of the record, and a daemon that is linked, are not touched.
+#[test]
+fn a_refused_dial_sets_the_last_seen_time_of_an_unlinked_daemon_only() {
+    use micold_core::fleet::announce::LinkAnnouncement;
+    use micold_core::fleet::registry::{Claim, Registry};
+    use micold_core::platform::daemon_config::Kind;
+    use micold_core::platform::protocol::routing::WireDaemonId;
+    use micold_core::platform::protocol::version::PROTOCOL_VERSION;
+
+    let announce = |id: &str, protocol_version| LinkAnnouncement {
+        format: 1,
+        id: WireDaemonId::new(id).unwrap(),
+        kind: Kind::Kubernetes.into(),
+        name: id.to_owned(),
+        protocol_version,
+        capabilities: Default::default(),
+        tenant: None,
+        streams: Vec::new(),
+        boot_id: None,
+        project_identities: Vec::new(),
+    };
+    let now = std::time::Instant::now();
+    let mut registry = Registry::new();
+    let refused = registry.claim(&announce("old", 1), now);
+    assert!(matches!(refused, Claim::NeedsUpdate { .. }), "{refused:?}");
+    let before = registry.list();
+    assert_eq!(before[0].last_seen, 0);
+
+    let snapshot = registry.seen(&before[0].id, 500).expect("it changed");
+
+    let mut expected = before.clone();
+    expected[0].last_seen = 500;
+    assert_eq!(registry.list(), expected, "only the time changes");
+    assert_eq!(snapshot.records, expected);
+
+    let Claim::Reserved { link, .. } = registry.claim(&announce("new", PROTOCOL_VERSION), now)
+    else {
+        panic!("a current version is let in");
+    };
+    registry.confirm(link, now, 600).unwrap();
+    let linked = WireDaemonId::new("new").unwrap();
+    assert!(registry.seen(&linked, 700).is_none(), "its link says when");
+    assert!(registry
+        .seen(&WireDaemonId::new("nobody").unwrap(), 700)
+        .is_none());
+}

@@ -16,7 +16,7 @@ use micold_core::fleet::store::StoreError;
 use micold_core::platform::cancel::CancelToken;
 use micold_orchestrator::fleet::listener::lease::{LeaseApi, LeaseRecord, MemoryLease};
 use micold_orchestrator::fleet::provisioned_store::{Desired, MadeFor, ProvisionedRow};
-use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner};
+use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner, InstanceApi as _};
 use micold_orchestrator::fleet::provisioning::fake_instances::FakeInstances;
 use micold_orchestrator::fleet::provisioning::worker_settings::{
     refer_to_settings, SettingsOfWorker,
@@ -66,6 +66,7 @@ struct Rig {
     provisioner: Arc<CrdProvisioner>,
     waits: Arc<Mutex<Vec<RoomWait>>>,
     cancel: CancelToken,
+    by_itself: bool,
 }
 
 /// A rig whose listener lease is fresh (`renewed` far in the future) or stale (`0`).
@@ -96,6 +97,7 @@ async fn rig(lease_fresh: bool) -> Rig {
         provisioner,
         waits: Arc::default(),
         cancel: CancelToken::new(),
+        by_itself: false,
     }
 }
 
@@ -122,6 +124,7 @@ impl Rig {
             minter: self.minter.clone(),
             links: self.links.clone(),
             ledger: Ledger::detached(),
+            by_itself: self.by_itself,
         };
         let provisioner = self.provisioner.clone();
         tokio::spawn(async move { provisioner.start(run).await })
@@ -229,13 +232,14 @@ async fn stop_suspends_and_a_restart_resumes_the_same_instance_without_a_duplica
 
     // A new orchestrator process over the same instances (US4.2).
     let restarted = Rig {
-        cancel: CancelToken::new(),
         minter: FakeMinter::new(),
         instances: rig.instances.clone(),
         lease: rig.lease.clone(),
         links: Arc::new(LinkOutcomeSink::new()),
         provisioner: rig.provisioner.clone(),
         waits: Arc::default(),
+        cancel: CancelToken::new(),
+        by_itself: false,
     };
     let again = restarted.start();
     advance(3).await;
@@ -307,13 +311,14 @@ async fn a_failed_status_from_an_earlier_generation_is_ignored_on_takeover() {
 
     let links = Arc::new(LinkOutcomeSink::new());
     let restarted = Rig {
-        cancel: CancelToken::new(),
         minter: FakeMinter::new(),
         instances: rig.instances.clone(),
         lease: rig.lease.clone(),
         links: links.clone(),
         provisioner: rig.provisioner.clone(),
         waits: Arc::default(),
+        cancel: CancelToken::new(),
+        by_itself: false,
     };
     let again = restarted.start();
     advance(3).await;
@@ -391,7 +396,7 @@ async fn a_given_up_worker_keeps_its_volume_unless_it_never_enrolled() {
         for (enrolled, unreadable) in [(true, false), (false, true), (false, false)] {
             let rig = rig(true).await;
             if enrolled {
-                rig.minter.enrolled(ID);
+                rig.minter.has_enrolled(ID);
             }
             if unreadable {
                 rig.minter.unreadable();
@@ -411,7 +416,7 @@ async fn a_given_up_worker_keeps_its_volume_unless_it_never_enrolled() {
     }
     // An owner's daemon goes as before.
     let rig = rig(true).await;
-    rig.minter.enrolled(ID);
+    rig.minter.has_enrolled(ID);
     let start = rig.start();
     advance(3).await;
     rig.status(Phase::Starting, None);
@@ -668,4 +673,82 @@ async fn a_lost_volume_is_still_told_after_the_instance_got_the_reference() {
     assert_eq!(refer_to_settings(&*instances, &workers).await, Ok(()));
     assert_eq!(instances.instance(&name()).unwrap().generation, 2);
     assert_eq!(made.state(&worker).await, TargetState::Emptied);
+}
+
+/// A rig whose starts are the orchestrator's own (#3074).
+async fn own_rig() -> Rig {
+    Rig {
+        by_itself: true,
+        ..rig(true).await
+    }
+}
+
+/// #3074 T008 (research R8): nobody waits for this start, and the first pull of the image can take
+/// longer than the bound of a person's start.
+#[tokio::test(start_paused = true)]
+async fn a_start_by_itself_waits_a_quarter_of_an_hour_while_no_reason_is_named() {
+    let rig = own_rig().await;
+    let start = rig.start();
+    advance(3).await;
+    rig.status(Phase::Starting, None);
+    advance(14 * 60).await;
+    assert!(!start.is_finished(), "slow is not failed");
+    assert_eq!(cause(start.await.unwrap()), FailureCause::LinkTimeout);
+    let kept = rig.instances.instance(&name()).expect("it is not deleted");
+    assert!(!kept.spec.suspended, "nor suspended");
+}
+
+/// #3074 T008: what the listener names ends the start at the bound a person's has, and is its cause.
+#[tokio::test(start_paused = true)]
+async fn a_start_by_itself_ends_at_the_usual_bound_for_a_named_reason() {
+    for (reason, want) in [
+        (Reason::ImagePull, FailureCause::ImagePull),
+        (Reason::TemplateFull, FailureCause::Internal),
+        (Reason::CrashLoop, FailureCause::Internal),
+    ] {
+        let rig = own_rig().await;
+        let start = rig.start();
+        let began = tokio::time::Instant::now();
+        advance(3).await;
+        let mut status = DaemonInstanceStatus::new(Phase::Starting).with_reason(reason);
+        status.message = Some("in the listener's words".to_owned());
+        rig.instances.set_status(&name(), status);
+        let failure = start.await.unwrap().expect_err("it fails");
+        assert_eq!(failure.cause, want, "{reason:?}");
+        assert_eq!(failure.output, "in the listener's words");
+        assert!(began.elapsed() < Duration::from_secs(150));
+        assert!(rig.instances.instance(&name()).is_some());
+    }
+}
+
+/// #3074 T006 (FR-027): the supervisor decides what becomes of the instance, once the row says how
+/// the start ended.
+#[tokio::test(start_paused = true)]
+async fn a_start_by_itself_that_is_cancelled_leaves_its_instance() {
+    let rig = own_rig().await;
+    let start = rig.start();
+    advance(3).await;
+    rig.cancel.cancel();
+    assert_eq!(cause(start.await.unwrap()), FailureCause::Cancelled);
+    assert!(rig.instances.instance(&name()).is_some());
+}
+
+/// #3074 (FR-013): the daemon of an instance that goes down may dial once more, and does not run.
+#[tokio::test(start_paused = true)]
+async fn an_instance_that_goes_down_may_not_run() {
+    let rig = own_rig().await;
+    let may_run = || async { rig.provisioner.may_run(&row()).await };
+    assert!(!may_run().await, "none is there");
+    let _start = rig.start();
+    advance(1).await;
+    assert!(may_run().await);
+    rig.instances.set_down(true);
+    assert!(may_run().await, "the API does not say");
+    rig.instances.set_down(false);
+    rig.provisioner.stop(&row()).await.unwrap();
+    assert!(!may_run().await, "suspended");
+    rig.instances.set_suspended(&name(), false).await.unwrap();
+    rig.instances.set_deleting(&name());
+    assert!(!may_run().await, "its finalizer still holds it");
+    assert_eq!(rig.provisioner.state(&row()).await, TargetState::Present);
 }

@@ -11,7 +11,7 @@ Files that no task names:
 | `crates/micold-orchestrator/src/coordination/pod_ports.rs`, `daemons.rs`, `coordinator_hooks.rs` | T018: the driver's ports for stop, "is it away", "was it revoked" and restarting a session. |
 | `crates/micold-orchestrator/src/coordination/announce.rs` | T009: room is announced by the same reckoning as a start. |
 | `crates/micold-orchestrator/src/coordination/worker_state.rs` | T031: the agent's view of a worker is made here, not in `host_room.rs`. |
-| `crates/micold-orchestrator/src/fleet/provisioning/fake.rs` | T011: the double answers `never_enrolled`. |
+| `crates/micold-orchestrator/src/fleet/provisioning/fake.rs` | T011: the double answers `enrolled` as unknown. |
 | `crates/micold-{core,orchestrator}/src/coordination/mod.rs`, `crates/micold-core/tests/main.rs` | The new modules. |
 | `crates/micold-core/tests/{places,worker_place,worker_pod,worker_resize}.rs`, `crates/micold-core/src/coordination/board/room/tests.rs` | T003 to T005, T017: the crate keeps the tests of these modules in `tests/`, not beside the code. |
 | `crates/micold-orchestrator/tests/orchestrator/{board,worker_pod_store,worker_tuning_resume}.rs`, `tests/fixtures/orchestrator/*/v0043.sql` | T002: the new columns and fields. |

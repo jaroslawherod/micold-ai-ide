@@ -90,7 +90,7 @@ test("Alt+N with no daemon online shows the no-daemon toast and creates no sessi
   const sessions = await page.getByTestId("session-row").count();
   await blur(page);
   await page.keyboard.press("Alt+KeyN");
-  await expect(page.getByTestId("no-daemon-toast")).toContainText("No daemon is online");
+  await expect(page.getByTestId("no-daemon-toast")).toContainText("No daemon is connected");
   await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
   await expect(page.getByTestId("session-row")).toHaveCount(sessions);
 });

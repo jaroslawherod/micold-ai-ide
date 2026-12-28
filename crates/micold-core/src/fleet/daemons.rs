@@ -166,7 +166,7 @@ pub struct FileSettings {
     /// The SSH key, signing key, CA bundle and session files (#1536).
     #[serde(default, skip_serializing_if = "SessionExtras::is_empty")]
     pub extras: SessionExtras,
-    /// The `[[ai.cli]]` entries Settings → Daemons configures (#1532, FR-013d).
+    /// The daemon's `[[ai.cli]]` entries (#1532, FR-013d).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ai_cli: Vec<AiCliSetting>,
     /// `daemon.id`: the id a provisioned daemon announces to the orchestrator (#1726, R6),

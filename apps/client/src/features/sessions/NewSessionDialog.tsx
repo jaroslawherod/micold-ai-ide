@@ -3,8 +3,8 @@
 // the rest. Given a `locationId` the dialog is for that worktree and opens on Details (FR-003); without
 // one it opens on the Picker (FR-004), on the selected worktree, else the open session's (2174 FR-010),
 // and the daemon's default kind. A refusal is shown translated and the form stays open; with no daemon
-// online the dialog says so and cannot start. A structured session also offers its permission mode,
-// Auto pre-selected and always sent; Bypass asks first (#2206 FR-012). This component owns the state
+// online, or no project on one, the dialog says so and cannot start (#3074). A structured session also offers
+// its permission mode, Auto pre-selected and always sent; Bypass asks first (#2206 FR-012). This component owns the state
 // and the request, so Change and Next lose nothing; the two steps only draw it.
 import React, { useEffect, useMemo, useState } from "react";
 import { AppButton } from "../../ui/AppButton";
@@ -20,6 +20,8 @@ import { NewSessionPicker } from "./NewSessionPicker";
 import { newWorktreeProject, preselection, worktreeChoices } from "./worktreeChoices";
 import { useT } from "../../i18n/IntlProvider";
 import { useRequest } from "../../platform/api/useRequest";
+import { onlineDaemons, useNoDaemon } from "../fleet/noDaemon";
+import { NoDaemonNotice } from "../fleet/NoDaemonNotice";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 /** Providers whose CLI the daemon can run as a structured session (micold-core `structured_args`). */
 const STRUCTURED_PROVIDERS: ReadonlySet<string> = new Set(["claude_code"]);
@@ -73,7 +75,9 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   const daemon = choice?.daemonId;
   const daemonName = snapshot?.daemons.find((d) => d.id === daemon)?.name ?? daemon ?? "";
   // Why there is nothing to start in, if so.
-  const pickerMessage = pending ? t("session.new.waitingLocation") : choices.length === 0 ? t("session.new.noDaemon") : undefined;
+  const noDaemon = useNoDaemon();
+  const noPlace = connection.kind !== "connected" ? "session.new.disconnected" : snapshot && onlineDaemons(snapshot).length > 0 ? "session.new.noProject" : "noDaemon.waiting.title";
+  const pickerMessage = pending ? t("session.new.waitingLocation") : choices.length > 0 ? undefined : noDaemon ? <NoDaemonNotice t={t} state={noDaemon} /> : t(noPlace);
   const message = pickerMessage ?? (!choice ? t("session.new.locationGone") : undefined);
   const newWorktree = onNewWorktree && newWorktreeProject(choices, choice?.location.id, [preferredLocationId, openLocation]);
   const [providers, setProviders] = useState<string[]>([]);

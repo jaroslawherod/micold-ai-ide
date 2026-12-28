@@ -32,6 +32,10 @@ pub enum Behavior {
     Gate(Arc<Semaphore>),
     /// Wait for the cancel, then fail as cancelled.
     WaitForCancel,
+    /// Wait for the cancel, then fail with this: the two came together.
+    FailOnCancel(ProvisionFailure),
+    /// Wait for the daemon's link, for half a second.
+    AwaitLink,
 }
 
 /// A [`Provisioner`] that records what it was asked and does what it was told.
@@ -44,8 +48,10 @@ pub struct FakeProvisioner {
     rollbacks: Mutex<Vec<Vec<CreatedResource>>>,
     rollback_leaves: Mutex<Vec<String>>,
     target: Mutex<TargetState>,
+    targets: Mutex<HashMap<String, TargetState>>,
     reinstate: Mutex<Option<Arc<Semaphore>>>,
     stop: Mutex<Option<Arc<Semaphore>>>,
+    rollback: Mutex<Option<Arc<Semaphore>>>,
 }
 
 impl FakeProvisioner {
@@ -60,8 +66,10 @@ impl FakeProvisioner {
             rollbacks: Mutex::default(),
             rollback_leaves: Mutex::default(),
             target: Mutex::new(TargetState::Present),
+            targets: Mutex::default(),
             reinstate: Mutex::default(),
             stop: Mutex::default(),
+            rollback: Mutex::default(),
         })
     }
 
@@ -83,6 +91,12 @@ impl FakeProvisioner {
         *self.target.lock().unwrap() = state;
     }
 
+    /// What the target holds for `daemon_id` from now on.
+    pub fn target_of(&self, daemon_id: &str, state: TargetState) {
+        let mut targets = self.targets.lock().unwrap();
+        targets.insert(daemon_id.to_owned(), state);
+    }
+
     /// Each reinstatement from now on waits for a permit of `gate`.
     pub fn gate_reinstate(&self, gate: Arc<Semaphore>) {
         *self.reinstate.lock().unwrap() = Some(gate);
@@ -91,6 +105,11 @@ impl FakeProvisioner {
     /// Each stop from now on waits for a permit of `gate`.
     pub fn gate_stop(&self, gate: Arc<Semaphore>) {
         *self.stop.lock().unwrap() = Some(gate);
+    }
+
+    /// Each rollback from now on waits for a permit of `gate`.
+    pub fn gate_rollback(&self, gate: Arc<Semaphore>) {
+        *self.rollback.lock().unwrap() = Some(gate);
     }
 
     /// Resources a rollback cannot delete.
@@ -174,6 +193,14 @@ impl Provisioner for FakeProvisioner {
                     run.cancel.cancelled().await;
                     return Err(failed(Step::CreatePod));
                 }
+                Behavior::FailOnCancel(failure) => {
+                    run.cancel.cancelled().await;
+                    return Err(failure);
+                }
+                Behavior::AwaitLink => {
+                    let bound = std::time::Duration::from_millis(500);
+                    run.links.expect(&id).wait(bound, &run.cancel).await?;
+                }
             }
             Ok(Started {
                 target_ref: Some(format!("pod-{id}")),
@@ -221,7 +248,8 @@ impl Provisioner for FakeProvisioner {
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState> {
         Box::pin(async move {
             self.note("state", daemon);
-            *self.target.lock().unwrap()
+            let own = self.targets.lock().unwrap().get(&daemon.id).copied();
+            own.unwrap_or(*self.target.lock().unwrap())
         })
     }
 
@@ -230,9 +258,13 @@ impl Provisioner for FakeProvisioner {
         daemon: &'a ProvisionedRow,
         created: &'a [CreatedResource],
     ) -> BoxFuture<'a, Result<(), Vec<String>>> {
+        let gate = self.rollback.lock().unwrap().clone();
         Box::pin(async move {
             self.note("rollback", daemon);
             self.rollbacks.lock().unwrap().push(created.to_vec());
+            if let Some(gate) = gate {
+                gate.acquire().await.expect("an open gate").forget();
+            }
             let leaves = self.rollback_leaves.lock().unwrap().clone();
             if leaves.is_empty() {
                 Ok(())
@@ -250,6 +282,7 @@ pub struct FakeMinter {
     enrolled: Mutex<Vec<String>>,
     unreadable: std::sync::atomic::AtomicBool,
     expired: std::sync::atomic::AtomicBool,
+    revoke: Mutex<Option<Arc<Semaphore>>>,
 }
 
 impl FakeMinter {
@@ -264,7 +297,7 @@ impl FakeMinter {
     }
 
     /// `daemon_id` has enrolled: a further mint for it is refused [`MintError::Enrolled`].
-    pub fn enrolled(&self, daemon_id: &str) {
+    pub fn has_enrolled(&self, daemon_id: &str) {
         self.enrolled.lock().unwrap().push(daemon_id.to_owned());
     }
 
@@ -272,6 +305,11 @@ impl FakeMinter {
     pub fn unreadable(&self) {
         self.unreadable
             .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Each revocation from now on waits for a permit of `gate`.
+    pub fn gate_revoke(&self, gate: Arc<Semaphore>) {
+        *self.revoke.lock().unwrap() = Some(gate);
     }
 
     /// Every daemon's certificate has expired (#3064).
@@ -297,22 +335,25 @@ impl EnrollmentMinter for FakeMinter {
     }
 
     fn revoke_unused<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, ()> {
+        let gate = self.revoke.lock().unwrap().clone();
         Box::pin(async move {
+            if let Some(gate) = gate {
+                let _ = gate.acquire().await.map(|permit| permit.forget());
+            }
             self.revoked.lock().unwrap().push(daemon_id.to_owned());
         })
+    }
+
+    fn enrolled<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, bool> {
+        let enrolled = self.enrolled.lock().unwrap().iter().any(|d| d == daemon_id);
+        // One that cannot be told may have enrolled, as the real one says.
+        let unreadable = self.unreadable.load(std::sync::atomic::Ordering::Relaxed);
+        Box::pin(async move { enrolled || unreadable })
     }
 
     fn expired<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
         let expired = self.expired.load(std::sync::atomic::Ordering::Relaxed);
         Box::pin(async move { expired })
-    }
-
-    fn never_enrolled<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, bool> {
-        let enrolled = self.enrolled.lock().unwrap();
-        // One that cannot be told may have enrolled, as the real one says.
-        let unreadable = self.unreadable.load(std::sync::atomic::Ordering::Relaxed);
-        let never = !unreadable && !enrolled.iter().any(|d| d == daemon_id);
-        Box::pin(async move { never })
     }
 }
 

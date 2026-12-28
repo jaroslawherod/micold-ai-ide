@@ -7,7 +7,7 @@ mod store_support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use micold_core::fleet::provisioning::pod::{names, DAEMON_LABEL, MANAGED_BY_LABEL};
+use micold_core::fleet::provisioning::pod::{labels, names, DAEMON_LABEL, MANAGED_BY_LABEL};
 use micold_core::fleet::provisioning::{
     FailureRecord, KindSettings, KubernetesSettings, ProvisionKind, ProvisionState, Step,
 };
@@ -21,7 +21,7 @@ use micold_orchestrator::fleet::provisioning::pod::{
     availability, PodConfig, PodProvisioner, StepBounds,
 };
 use micold_orchestrator::fleet::provisioning::{
-    Availability, FakeMinter, LinkOutcome, LinkOutcomeSink, Refusal, Supervisor,
+    Availability, FakeMinter, LinkOutcome, LinkOutcomeSink, Provisioner as _, Refusal, Supervisor,
 };
 use serde_json::json;
 use store_support::SqliteBackend;
@@ -33,6 +33,7 @@ struct Rig {
     cluster: Arc<FakeCluster>,
     minter: Arc<FakeMinter>,
     links: Arc<LinkOutcomeSink>,
+    target: Arc<PodProvisioner>,
     supervisor: Supervisor,
 }
 
@@ -60,6 +61,7 @@ fn rig_with(availability: Availability) -> Rig {
     );
     config.bounds = bounds();
     let provisioner = PodProvisioner::new(cluster.clone(), config);
+    let target = provisioner.clone();
     let supervisor = Supervisor::new(
         Arc::clone(&store),
         vec![provisioner.clone()],
@@ -78,6 +80,7 @@ fn rig_with(availability: Availability) -> Rig {
         cluster,
         minter,
         links,
+        target,
         supervisor,
     }
 }
@@ -122,6 +125,15 @@ impl Rig {
         self.store.get(id).unwrap().unwrap().state
     }
 
+    /// The next start of the daemon `id`, which has a row, by the orchestrator itself (#3074).
+    fn again_by_itself(&self, id: &str) -> ProvisionState {
+        self.rt.block_on(async {
+            self.supervisor.start_by_itself(id).await.unwrap();
+            self.supervisor.idle(id).await;
+        });
+        self.store.get(id).unwrap().unwrap().state
+    }
+
     /// The daemon links as soon as its pod exists.
     fn link_when_the_pod_exists(&self, id: &str, outcome: LinkOutcome) {
         let (cluster, links, id) = (
@@ -140,6 +152,13 @@ impl Rig {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         });
+    }
+
+    /// The claim of an earlier start of `id`.
+    fn has_a_volume(&self, id: &str) {
+        let ours = labels(id);
+        let ours: Vec<(&str, &str)> = ours.iter().map(|(k, v)| (k.as_ref(), v.as_ref())).collect();
+        self.cluster.seed(ObjectKind::Pvc, &names(id).pvc, &ours);
     }
 
     fn failure(&self, id: &str) -> FailureRecord {
@@ -326,4 +345,120 @@ fn the_kind_is_not_offered_without_the_chart_switch_or_a_service_account_token()
         "{refused:?}"
     );
     assert_eq!(rig.cluster.calls(), Vec::<String>::new());
+}
+
+/// #3074 T008 (story 1, scenario 9): a restart cut the start off after it made the pod.
+#[test]
+fn a_pod_left_by_a_start_that_was_cut_off_is_replaced() {
+    let rig = rig();
+    let name = names("d1").pod;
+    let ours = labels("d1");
+    let ours: Vec<(&str, &str)> = ours.iter().map(|(k, v)| (k.as_ref(), v.as_ref())).collect();
+    rig.cluster.seed(ObjectKind::Pod, &name, &ours);
+    rig.link_when_the_pod_exists("d1", LinkOutcome::Accepted);
+    assert_eq!(rig.run("d1"), ProvisionState::Running);
+    let calls = rig.cluster.calls();
+    let deleted = calls
+        .iter()
+        .filter(|c| **c == format!("delete pods {name}"));
+    assert_eq!(deleted.count(), 1, "{calls:?}");
+}
+
+/// #3074 T008 (FR-027): the volume holds the only certificate the daemon will ever have.
+#[test]
+fn a_start_by_itself_deletes_no_volume_of_a_daemon_that_enrolled() {
+    let rig = rig();
+    rig.store.insert(&row("d1")).unwrap();
+    rig.minter.has_enrolled("d1");
+    rig.has_a_volume("d1");
+    for attempt in 1..=2 {
+        rig.again_by_itself("d1");
+        assert_eq!(rig.failure("d1").step, Step::AwaitLink, "attempt {attempt}");
+        assert_eq!(rig.cluster.names(ObjectKind::Pvc), [names("d1").pvc]);
+    }
+    let calls = rig.cluster.calls();
+    let volume = names("d1").pvc;
+    let gone = calls
+        .iter()
+        .any(|c| c.starts_with("delete") && c.contains(&volume));
+    assert!(!gone, "{calls:?}");
+}
+
+/// #3074 T014 (FR-011, FR-015): the install names no image, and the row says what to set.
+#[test]
+fn a_start_without_an_image_fails_and_names_the_setting() {
+    let rig = rig();
+    let mut row = row("d1");
+    let KindSettings::Kubernetes(settings) = &mut row.settings;
+    settings.image = String::new();
+    rig.store.insert(&row).unwrap();
+    rig.again_by_itself("d1");
+    let failure = rig.failure("d1");
+    assert!(
+        failure.reason.contains("MICOLD_PROVISION_POD_IMAGE"),
+        "{failure:?}"
+    );
+    rig.nothing_left();
+}
+
+/// #3074 T008: a volume of a daemon that never enrolled holds nothing, and a wrong storage class
+/// must not outlive the setting that named it.
+#[test]
+fn a_start_by_itself_of_a_daemon_that_never_enrolled_leaves_nothing_behind() {
+    let rig = rig();
+    rig.store.insert(&row("d1")).unwrap();
+    rig.again_by_itself("d1");
+    assert_eq!(rig.failure("d1").step, Step::AwaitLink);
+    rig.nothing_left();
+}
+
+/// #3074 (FR-008, spec *Terms*): an id enrolls once, so a daemon whose volume is gone or holds no
+/// certificate can never link again. The start says so instead of trying for ever.
+#[test]
+fn a_start_of_an_enrolled_daemon_without_its_volume_says_that_it_is_lost() {
+    let rig = rig();
+    for by_itself in [true, false] {
+        let id = format!("gone-{by_itself}");
+        rig.minter.has_enrolled(&id);
+        if by_itself {
+            rig.store.insert(&row(&id)).unwrap();
+            rig.again_by_itself(&id);
+        } else {
+            rig.run(&id);
+        }
+        assert_eq!(rig.failure(&id).cause, "volume_replaced", "{id}");
+        rig.nothing_left();
+    }
+
+    rig.store.insert(&row("emptied")).unwrap();
+    rig.minter.has_enrolled("emptied");
+    rig.has_a_volume("emptied");
+    rig.cluster
+        .set_pod_status(json!({"phase": "Pending", "initContainerStatuses": [
+        {"name": "identity", "state": {"terminated": {"exitCode": 1,
+            "message": "the volume holds no certificate of this daemon"}}}]}));
+    rig.again_by_itself("emptied");
+    let failure = rig.failure("emptied");
+    assert_eq!(
+        (failure.step, failure.cause.as_str()),
+        (Step::AwaitPod, "volume_replaced")
+    );
+    assert_eq!(rig.cluster.names(ObjectKind::Pvc), [names("emptied").pvc]);
+}
+
+/// #3074 (FR-013): the daemon of a pod that is being deleted may dial once more, and does not run.
+#[test]
+fn a_pod_that_is_being_deleted_may_not_run() {
+    let rig = rig();
+    let may_run = || rig.rt.block_on(rig.target.may_run(&row("d1")));
+    assert!(!may_run(), "none is there");
+    let ours = labels("d1");
+    let ours: Vec<(&str, &str)> = ours.iter().map(|(k, v)| (k.as_ref(), v.as_ref())).collect();
+    let pod = names("d1").pod;
+    rig.cluster.seed(ObjectKind::Pod, &pod, &ours);
+    assert!(may_run());
+    rig.cluster.set_deleting(ObjectKind::Pod, &pod);
+    assert!(!may_run());
+    rig.cluster.set_unreachable(true);
+    assert!(may_run(), "the cluster does not say");
 }

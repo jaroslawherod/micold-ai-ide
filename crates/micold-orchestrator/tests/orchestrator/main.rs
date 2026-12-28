@@ -68,6 +68,7 @@ mod store_sql_errors;
 mod store_suite;
 mod task_book_persist;
 mod task_tokens_git;
+mod upkeep;
 mod version_mismatch;
 mod worker_news;
 mod worker_pod_store;

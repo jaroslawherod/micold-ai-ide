@@ -178,7 +178,7 @@ describe("NewSessionDialog", () => {
     const snap = await mock.api.orchestrator.getSnapshot();
     mock.control.pushBatch(snap.daemons.map((d) => ({ kind: "daemon-status", daemonId: d.id, status: "offline" }) as const));
     await show(mock);
-    expect(screen.getByText("No daemon is online. Start one to create a session.")).toBeTruthy();
+    expect(screen.getByTestId("no-daemon-none")).toHaveTextContent(/No daemon is connected/);
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     expect(screen.queryByTestId("new-session-location-search")).toBeNull();
   });
@@ -412,7 +412,7 @@ describe("NewSessionDialog steps", () => {
     const snap = await mock.api.orchestrator.getSnapshot();
     mock.control.pushBatch(snap.daemons.map((d) => ({ kind: "daemon-status", daemonId: d.id, status: "offline" }) as const));
     await show(mock, { locationId: L3 });
-    expect(screen.getByText("No daemon is online. Start one to create a session.")).toBeTruthy();
+    expect(screen.getByTestId("no-daemon-none")).toHaveTextContent(/No daemon is connected/);
     expect(screen.queryByTestId("new-session-change")).toBeNull();
   });
 

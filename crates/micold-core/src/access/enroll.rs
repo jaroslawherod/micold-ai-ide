@@ -801,12 +801,6 @@ impl EnrollmentService {
         }))
     }
 
-    /// Whether `daemon` certainly never enrolled: nothing that is on its volume was ever linked
-    /// (#2968). A revoked one did enroll.
-    pub fn never_enrolled(&self, daemon: &WireDaemonId) -> Result<bool, StoreError> {
-        Ok(self.enrolled(daemon)?.is_none())
-    }
-
     /// Whether `daemon` enrolled and was revoked since: it cannot link again (#2968).
     pub fn was_revoked(&self, daemon: &WireDaemonId) -> Result<bool, StoreError> {
         let row = self.enrolled(daemon)?;
@@ -1201,7 +1195,7 @@ mod tests {
     fn a_revoked_daemon_did_enroll_and_one_without_a_row_never_did() {
         let rig = rig();
         let of = |id: &WireDaemonId| {
-            let never = rig.service.never_enrolled(id).unwrap();
+            let never = rig.service.enrolled(id).unwrap().is_none();
             (never, rig.service.was_revoked(id).unwrap())
         };
         let id = WireDaemonId::new("d1").unwrap();

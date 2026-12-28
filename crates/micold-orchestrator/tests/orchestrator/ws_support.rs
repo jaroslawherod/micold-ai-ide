@@ -194,11 +194,14 @@ impl Api {
         options: ApiOptions,
         make: impl FnOnce(&Arc<StoreHandle>) -> Arc<ProvisioningService> + Send + 'static,
     ) -> Self {
-        Self::start_enrolling_in(dir, options, move |handle| (make(handle), None)).await
+        let clock = TestClock::new(1_700_000_000);
+        Self::start_provisioning_on(clock, dir, options, |handle| (make(handle), None)).await
     }
 
-    /// [`Self::start_provisioning_in`], with the service that knows which daemons enrolled.
-    pub async fn start_enrolling_in(
+    /// [`Api::start_provisioning_in`] on `clock`, with the enrollment service `make` gives, if any,
+    /// checking certificates.
+    pub async fn start_provisioning_on(
+        clock: Arc<TestClock>,
         dir: Arc<tempfile::TempDir>,
         options: ApiOptions,
         make: impl FnOnce(&Arc<StoreHandle>) -> (Arc<ProvisioningService>, Option<Arc<EnrollmentService>>)
@@ -207,7 +210,6 @@ impl Api {
     ) -> Self {
         let options = signed_in_by_default(options);
         let socket = dir.path().join("orchestrator.sock");
-        let clock = TestClock::new(1_700_000_000);
         let (api, addr) = api_listener(options).await;
         let task = tokio::spawn(
             micold_orchestrator::platform::runtime::run_configured_with_provisioning(

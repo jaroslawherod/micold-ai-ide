@@ -17,6 +17,7 @@ use micold_core::access::audit::MemoryAuditStore;
 use micold_core::access::auth::Role;
 use micold_core::fleet::provisioning::ProvisionKind;
 use micold_core::fleet::record::TenantId;
+use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::messages::ProvisionedCoordinator;
 use micold_core::platform::client_api::origin::OriginAllowList;
 use micold_orchestrator::access::authn::{StaticAuthenticator, STATIC_TOKEN};
@@ -352,13 +353,13 @@ impl CoordinatorOwners for OwnedBy {
         None
     }
 
-    fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
-        (daemon == self.0).then(|| ProvisionedCoordinator {
+    fn owner_of(&self, daemon: &str) -> Result<Option<ProvisionedCoordinator>, StoreError> {
+        Ok((daemon == self.0).then(|| ProvisionedCoordinator {
             id: "c1".to_owned(),
             name: "api".to_owned(),
             state: "failed".to_owned(),
             cause: Some("coordinator.pod.not_enrolled".to_owned()),
-        })
+        }))
     }
 }
 

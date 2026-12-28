@@ -3,7 +3,6 @@
 // names do not widen the sidebar. Assertions for L1 regions that M5 has not built yet are added by the
 // M5 PR that builds them. Uses the screens of e2e/visual/screens.ts.
 import { expect, test, type Page } from "@playwright/test";
-import { openSettings, signIn } from "./helpers";
 import { openScreen, screens, variants } from "./visual/screens";
 
 const keyScreens = screens.filter((s) => ["overview", "session-transcript", "changes-worktree", "settings-appearance"].includes(s.name));
@@ -50,18 +49,6 @@ for (const width of [1280, 390]) {
       await page.getByRole("button", { name: /GitHub/ }).click();
       await expect(page.getByText(/has not been invited/)).toBeVisible();
       await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-    });
-    test("the enrollment token dialog cuts no value off", async ({ page }) => {
-      await signIn(page);
-      await openSettings(page, "daemons");
-      await page.getByRole("button", { name: "Create token" }).click();
-      const dialog = (await page.getByTestId("enroll-token-body").boundingBox())!;
-      for (const id of ["secret", "command", "config"]) {
-        const value = page.getByTestId(`enroll-token-${id}-value`);
-        const box = (await value.boundingBox())!;
-        expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width + 1);
-        expect(await value.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      }
     });
   });
 }

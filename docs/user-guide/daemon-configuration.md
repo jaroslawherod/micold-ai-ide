@@ -42,7 +42,7 @@ none, is refused; see [When the daemon refuses to start](#when-the-daemon-refuse
 | Key | Default | Meaning |
 |---|---|---|
 | `schema` | required | Schema version; `1`. |
-| `daemon.name` | required | Display name; matches the daemon in Settings. |
+| `daemon.name` | required | Display name, as the web client shows it. |
 | `daemon.id` | `"local"` | The id this daemon puts on every session, worktree and project row it sends, so an orchestrator driving several daemons can tell their rows apart. 1 to 63 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. Read at start; a change needs a restart. |
 | `daemon.kind` | required | `"kubernetes"`, the only runtime. |
 | `daemon.data_dir` | `/var/lib/micold-ai-ide` | State directory. |
@@ -336,19 +336,18 @@ On Kubernetes, put the credential in a Secret and mount it as a file (the pod's 
 
 #### Seeing whether Claude Code is signed in
 
-**Settings → Daemons → Connections** shows, in each daemon's row, whether Claude Code is signed in
-on that daemon and by which route: *signed in* with the method (own sign-in, API key, Amazon
-Bedrock, Google Vertex AI or Microsoft Foundry), *not signed in*, or *unknown* with the reason (not
-installed, the check timed out, an unrecognised answer, not checked yet, or a provider route that
-cannot be verified). A daemon that never reported its state, such as one running an older build,
-shows *unknown*, never *signed in*. For a provider route, *signed in* means the route is selected:
-Claude Code does not prove the cloud credential works until a session uses it.
+A session on a daemon where Claude Code is not signed in says so in its transcript. Before you start one, the request
+`list_daemon_details` of the client API ([how to send it](enrolling-daemons.md#requests-to-the-client-api)) answers with a
+`claude_state` for each daemon: whether Claude Code is signed in on it and by which route: *signed in* with the method
+(own sign-in, API key, Amazon Bedrock, Google Vertex AI or Microsoft Foundry), *not signed in*, or *unknown* with the
+reason (not installed, the check timed out, an unrecognised answer, not checked yet, or a provider route that cannot be
+verified). A daemon that never reported its state, such as one running an older build, counts as *unknown*, never as
+*signed in*. For a provider route, *signed in* means the route is selected: Claude Code does not prove the cloud
+credential works until a session uses it.
 
 The daemon checks with `claude auth status` when it starts, when a session start fails because
-Claude Code is not signed in, and when you ask. When the last check is more than five minutes old,
-the row shows when it ran and a **Check again** button, which runs the check on the daemon now
-(the daemon must be online). Each row links to this section, as does the *not signed in* notice in a
-session's transcript.
+Claude Code is not signed in, and when you ask. The request `refresh_claude_state` runs the check on the
+daemon now (the daemon must be online). The *not signed in* notice in a session's transcript links to this guide.
 
 #### Anthropic's terms
 
@@ -630,12 +629,12 @@ stays unset. The session view lists the names it received, never the values.
 `GIT_TERMINAL_PROMPT` can never be allowlisted: use the token store.
 
 After an upgrade the daemon tells you once which of the variables it had are no longer passed on,
-by name (the *Settings > Daemons* row in orchestrator mode, a notice in the client otherwise). It
+by name: `env_notice` in the answer to `list_daemon_details`. It
 writes `env-notice` in its data directory once a client has taken the notice; until then it keeps
 `env-notice.pending` and repeats the notice on every connect. An orchestrator keeps the names in its
-database until you dismiss them under the daemon's row, so restarting it before you read the notice
-loses nothing. The daemon-wide list is `session.env_allowlist` in the daemon's configuration file; the web
-client shows it read only, because whatever provisions the pod builds that file.
+database until you send `dismiss_env_notice`, so restarting it before you read the notice
+loses nothing. The daemon-wide list is `session.env_allowlist` in the daemon's configuration file; the
+request `get_daemon_env_allowlist` reads it.
 
 #### SSH remotes, signing and registry files
 
@@ -703,15 +702,15 @@ directory. Nothing connects while it runs.
 
 #### How it reaches the daemon
 
-Mount the script and its `env_file` into the pod and name their paths in the table. The web client shows the
-script and how its last run went, and cannot change it. See [the pod's start
+Mount the script and its `env_file` into the pod and name their paths in the table. The request `get_startup` of
+the client API answers with the script and how its last run went. See [the pod's start
 script](kubernetes-daemons.md#a-start-script-for-a-pod).
 
 #### When it fails
 
-A start the script refused shows the daemon in an error state with the exit status and the last 200
-lines of the script's output. With `on_failure = "warn"`
-the daemon serves, and the web client shows the failure and the same lines under **Start script**. The output is also in the daemon log under the `startup` target.
+A start the script refused shows the daemon in an error state with the exit status and the last 200 lines of the script's
+output. With `on_failure = "warn"` the daemon serves, and `get_startup` answers with the failure and the same lines. The
+output is also in the daemon log under the `startup` target.
 The output can echo what the script read: do not print secrets.
 
 ## Removing the settings keys of the retired runtimes
@@ -750,7 +749,7 @@ the message gives and start it again.
 A pod that restarts in a loop cannot be entered with `kubectl exec`, so run the command in a pod of
 its own on the same volume:
 
-1. Stop the daemon (**Stop** in the web client, or scale its workload to 0), so the volume is free.
+1. Stop the daemon (`stop_provisioned_daemon`, or scale its workload to 0), so the volume is free.
 2. Start a pod with the same image, user and group, the daemon's volume claim mounted where its
    `daemon.data_dir` is, and the command
    `micold-daemon config --migrate <data_dir>/settings.json`. Its log lists the keys it removed.

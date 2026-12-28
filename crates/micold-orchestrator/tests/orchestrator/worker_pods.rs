@@ -59,7 +59,7 @@ use serde_json::{json, Value};
 use crate::coordinator_pods::{create, read, runtime_when};
 use crate::linked_daemon::{config, Daemon as LinkedDaemon};
 use crate::mcp::github_bare;
-use crate::support::{within, WITHIN};
+use crate::support::{within, TestClock, WITHIN};
 use crate::ws_coordinators::register;
 use crate::ws_support::{fast, Api};
 
@@ -70,6 +70,8 @@ mod merged;
 mod resize;
 mod room;
 mod settings;
+#[path = "user_daemon_e2e.rs"]
+mod user_daemon_e2e;
 #[path = "worker_tuning_changes.rs"]
 mod worker_tuning_changes;
 #[path = "worker_tuning_choice.rs"]
@@ -110,6 +112,8 @@ enum Play {
     Silent,
     /// The status that the listener writes instead of making the pod.
     Refuse(Box<DaemonInstanceStatus>),
+    /// The pod is made and its daemon enrolls; then it ends as the status says, without a link.
+    Enroll(Box<DaemonInstanceStatus>),
 }
 
 /// The status of an instance that waits for `reason`.
@@ -147,7 +151,7 @@ struct PlayedListener {
     lingers: std::sync::atomic::AtomicBool,
     /// The most pods that were there at one look, with those that end.
     most: std::sync::atomic::AtomicUsize,
-    /// Knows which daemons enrolled, as the store of a real orchestrator does.
+    /// Where its daemons enroll, and who knows which did, as the store of a real orchestrator does.
     minter: Arc<FakeMinter>,
     /// How long the provisioner waits for a daemon, or for room for a worker's.
     enrol: Duration,
@@ -286,6 +290,18 @@ impl PlayedListener {
             let generation = view.generation;
             let status = match play {
                 Play::Refuse(status) => *status,
+                Play::Enroll(status) => {
+                    pods.entry(daemon).or_insert_with_key(|daemon| {
+                        self.minter.has_enrolled(daemon);
+                        Pod {
+                            home: tempfile::tempdir().unwrap(),
+                            daemon: None,
+                            suspended: false,
+                            ended: false,
+                        }
+                    });
+                    *status
+                }
                 Play::Silent => continue,
                 _ if view.spec.suspended => DaemonInstanceStatus {
                     observed_generation: Some(generation),
@@ -329,7 +345,7 @@ impl PlayedListener {
 
     /// The daemon `id` on the volume `home`, linking.
     fn boot(&self, id: &str, home: &Path) -> LinkedDaemon {
-        self.minter.enrolled(id);
+        self.minter.has_enrolled(id);
         self.link(id, self.state_on(id, home))
     }
 
@@ -480,6 +496,16 @@ impl Stand {
         listener: Arc<PlayedListener>,
         templates: Arc<FakeTemplates>,
     ) -> Self {
+        Self::on_with(dir, listener, templates, None).await
+    }
+
+    /// [`Self::on`], making the user's daemon with the settings `user_daemon` (#3074).
+    async fn on_with(
+        dir: Arc<tempfile::TempDir>,
+        listener: Arc<PlayedListener>,
+        templates: Arc<FakeTemplates>,
+        user_daemon: Option<KindSettings>,
+    ) -> Self {
         let made = Arc::new(OnceLock::new());
         let slot = Arc::clone(&made);
         let provisioner = CrdProvisioner::new(
@@ -490,6 +516,7 @@ impl Stand {
                 poll: LOOK,
                 listener: Duration::from_secs(2),
                 enrol: listener.enrol,
+                ..CrdBounds::default()
             },
             Arc::new(|| 1_700_000_000),
         );
@@ -499,40 +526,50 @@ impl Stand {
         let minter = Arc::clone(&listener.minter);
         let options = ApiOptions {
             pod_poll: LOOK,
+            upkeep_poll: LOOK,
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
             ..fast()
         };
-        let api = Api::start_enrolling_in(dir, options, move |handle| {
-            let tenant = TenantId::default();
-            let (ca, _) = BuiltinCa::generate(1_700_000_000).unwrap();
-            let enrollment = Arc::new(EnrollmentService::new(
-                tenant.clone(),
-                Arc::new(SqlAuthStore::new(Arc::clone(handle), tenant.clone())),
-                Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant.clone())),
-                Arc::new(ca),
-                CertLifetime::default(),
-            ));
-            let of_worker = Arc::new(SqlWorkerPodStore::new(Arc::clone(handle), tenant.clone()));
-            let service = Arc::new(ProvisioningService::new(
-                Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
-                vec![Arc::new(provisioner.with_settings(of_worker))],
-                minter,
-                Arc::new(LinkOutcomeSink::new()),
-                Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
-                Arc::new(|| 1_700_000_000),
-            ));
-            service.set_coordinator_template(CoordinatorTemplate {
-                api: api_templates,
-                instances,
-                settings,
-                name: TEMPLATE.to_owned(),
-                relink_secs: 180,
-                on_unlinked: OnUnlinked::Replace,
-            });
-            let _ = slot.set(Arc::clone(&service));
-            (service, Some(enrollment))
-        })
+        let api = Api::start_provisioning_on(
+            TestClock::new(1_700_000_000),
+            dir,
+            options,
+            move |handle| {
+                let tenant = TenantId::default();
+                let (ca, _) = BuiltinCa::generate(1_700_000_000).unwrap();
+                let enrollment = Arc::new(EnrollmentService::new(
+                    tenant.clone(),
+                    Arc::new(SqlAuthStore::new(Arc::clone(handle), tenant.clone())),
+                    Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant.clone())),
+                    Arc::new(ca),
+                    CertLifetime::default(),
+                ));
+                let of_worker =
+                    Arc::new(SqlWorkerPodStore::new(Arc::clone(handle), tenant.clone()));
+                let service = Arc::new(ProvisioningService::new(
+                    Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
+                    vec![Arc::new(provisioner.with_settings(of_worker))],
+                    minter,
+                    Arc::new(LinkOutcomeSink::new()),
+                    Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
+                    Arc::new(|| 1_700_000_000),
+                ));
+                service.set_coordinator_template(CoordinatorTemplate {
+                    api: api_templates,
+                    instances,
+                    settings,
+                    name: TEMPLATE.to_owned(),
+                    relink_secs: 180,
+                    on_unlinked: OnUnlinked::Replace,
+                });
+                if let Some(settings) = user_daemon {
+                    service.set_user_daemon(settings);
+                }
+                let _ = slot.set(Arc::clone(&service));
+                (service, Some(enrollment))
+            },
+        )
         .await;
         let service = Arc::clone(made.get().expect("the orchestrator built its provisioning"));
         Self {

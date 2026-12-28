@@ -46,6 +46,8 @@ pub struct InstanceView {
     pub status: Option<DaemonInstanceStatus>,
     /// `metadata.generation`: bumped by every spec change.
     pub generation: i64,
+    /// Whether `metadata.deletionTimestamp` is set: the listener still takes its pod down.
+    pub deleting: bool,
 }
 
 /// Why an instance call failed.
@@ -151,6 +153,7 @@ fn view_of(object: &kube::api::DynamicObject) -> Option<InstanceView> {
             .get("status")
             .and_then(|s| serde_json::from_value(s.clone()).ok()),
         generation: object.metadata.generation.unwrap_or(0),
+        deleting: object.metadata.deletion_timestamp.is_some(),
     })
 }
 
@@ -307,6 +310,9 @@ pub struct CrdBounds {
     pub listener: Duration,
     /// From the first status until the daemon linked (120 s).
     pub enrol: Duration,
+    /// The same for a start of the orchestrator's own, while the instance names no reason (15 min):
+    /// a first pull of the image takes its time (#3074).
+    pub unexplained: Duration,
     /// Between two looks at the instance.
     pub poll: Duration,
 }
@@ -316,6 +322,7 @@ impl Default for CrdBounds {
         Self {
             listener: Duration::from_secs(30),
             enrol: Duration::from_secs(120),
+            unexplained: Duration::from_secs(15 * 60),
             poll: Duration::from_secs(2),
         }
     }
@@ -374,6 +381,11 @@ fn current_status(view: InstanceView) -> Option<DaemonInstanceStatus> {
 /// its current generation (#2968).
 pub fn is_away(view: InstanceView) -> bool {
     view.spec.suspended && current_status(view).is_some_and(|status| status.is_away())
+}
+
+/// Whether `reason` says why the daemon is not up: the other two are about its template.
+fn keeps_down(reason: Reason) -> bool {
+    !matches!(reason, Reason::RolloutPending | Reason::StorageDrift)
 }
 
 fn failed(step: Step, status: &DaemonInstanceStatus) -> ProvisionFailure {
@@ -501,6 +513,7 @@ impl CrdProvisioner {
         let mut placed_since: Option<tokio::time::Instant> = None;
         let mut waiting_since: Option<tokio::time::Instant> = None;
         let mut waited_for: Option<RoomWait> = None;
+        let mut named_since: Option<tokio::time::Instant> = None;
         let mut api_down_since: Option<tokio::time::Instant> = None;
         // The enrol clock is ours; the link wait only needs to outlive it.
         let waiting = link.wait(Duration::from_secs(24 * 3600), &run.cancel);
@@ -508,7 +521,8 @@ impl CrdProvisioner {
         loop {
             tokio::select! {
                 linked = &mut waiting => {
-                    if matches!(&linked, Err(f) if f.cause == FailureCause::Cancelled) {
+                    let cancelled = matches!(&linked, Err(f) if f.cause == FailureCause::Cancelled);
+                    if cancelled && !run.by_itself {
                         self.give_up(&run, &name).await;
                     }
                     return linked.map(|()| Started { target_ref: Some(name.clone()) });
@@ -576,6 +590,24 @@ impl CrdProvisioner {
                 (run.events)(ProvisionEvent::Entered(Step::AwaitLink));
                 now
             });
+            if run.by_itself {
+                // Nothing is undone here: the supervisor knows whether the volume must stay.
+                if status.reason.is_some_and(keeps_down) {
+                    let named = *named_since.get_or_insert(now);
+                    if now.duration_since(named) >= self.bounds.enrol {
+                        return Err(failed(Step::AwaitPod, &status));
+                    }
+                } else {
+                    named_since = None;
+                }
+                if now.duration_since(since) >= self.bounds.unexplained.max(self.bounds.enrol) {
+                    return Err(ProvisionFailure::new(
+                        Step::AwaitLink,
+                        FailureCause::LinkTimeout,
+                    ));
+                }
+                continue;
+            }
             if now.duration_since(since) >= self.bounds.enrol {
                 // The volume of a daemon that only came too late to renew is not given up (#3064):
                 // its pod is stopped, and the next start is on the same volume.
@@ -599,7 +631,7 @@ impl CrdProvisioner {
     /// unless its daemon certainly never enrolled, so its instance is suspended, not deleted (#2968).
     async fn give_up(&self, run: &StartRun, name: &str) {
         let is_worker = matches!(run.daemon.made_for, MadeFor::Worker { .. });
-        let left = if is_worker && !run.minter.never_enrolled(&run.daemon.id).await {
+        let left = if is_worker && run.minter.enrolled(&run.daemon.id).await {
             self.instances.set_suspended(name, true).await
         } else {
             self.instances.delete(name).await
@@ -713,6 +745,17 @@ impl Provisioner for CrdProvisioner {
                 }
                 Ok(_) => TargetState::Absent,
                 Err(_) => TargetState::Unknown,
+            }
+        })
+    }
+
+    fn may_run<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            match self.instances.get(&instance_name(&daemon.id)).await {
+                Ok(view) => view.is_some_and(|view| {
+                    view.spec.daemon_id == daemon.id && !view.deleting && !view.spec.suspended
+                }),
+                Err(_) => true,
             }
         })
     }

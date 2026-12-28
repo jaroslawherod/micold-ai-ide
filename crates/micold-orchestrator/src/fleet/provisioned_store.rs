@@ -88,6 +88,33 @@ pub struct ProvisionedRow {
     pub updated_at: u64,
 }
 
+impl ProvisionedRow {
+    /// The row of daemon `id`, added for the owner by `created_by` at `now` and not started.
+    pub fn added(
+        id: String,
+        name: String,
+        settings: KindSettings,
+        created_by: &str,
+        now: u64,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            kind: settings.kind(),
+            settings,
+            made_for: MadeFor::Owner,
+            desired: Desired::Stopped,
+            state: ProvisionState::Stopped,
+            attempt: 0,
+            failure: None,
+            target_ref: None,
+            created_by: created_by.to_owned(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+}
+
 /// What [`SqlProvisionedStore::insert`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Insert {

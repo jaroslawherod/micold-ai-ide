@@ -225,6 +225,11 @@ spec:
               value: /etc/micold/listener/credential
             - name: MICOLD_PROVISION_LISTENER_LEASE
               value: {{ printf "%s-listener" (include "micold.fullname" .) | quote }}
+            {{- else }}
+            {{- /* #3074: the crd backend reads the image from the template; this one is told it. */}}
+            {{- $template := get (default dict .Values.daemonTemplates) .Values.provisioner.crd.template | default dict }}
+            - name: MICOLD_PROVISION_POD_IMAGE
+              value: {{ default (include "micold.daemonImage" .) $template.image | quote }}
             {{- end }}
             {{- end }}
             {{- with .Values.orchestrator.env }}

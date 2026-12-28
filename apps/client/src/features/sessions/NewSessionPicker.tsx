@@ -3,7 +3,7 @@
 // each row with the worktree, its branch, its session count and status. Down and Up move the selection,
 // Enter in the search box is Next, "+ New worktree…" starts the new-worktree flow. The dialog owns the pick
 // and the Next button; the list logic is `pickerModel`.
-import React, { useMemo, useState } from "react";
+import React, { type ReactNode, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { Daemon, LocationId } from "@micold/protocol";
 import { PickerRow } from "./PickerRow";
@@ -28,7 +28,7 @@ export interface NewSessionPickerProps {
   preferred?: LocationId;
   open?: LocationId;
   /** Why nothing can be picked, translated (no daemon online, a new worktree not in yet). */
-  message?: string;
+  message?: ReactNode;
   onPick(id: LocationId): void;
   /** Enter in the search box. */
   onSubmit(): void;
@@ -83,7 +83,7 @@ export function NewSessionPicker({ t, choices, daemons, picked, preferred, open,
   const newWorktreeLabel = t("session.new.newWorktree", { project: newWorktreeProject ?? "" });
   return (
     <>
-      {note ? <AppText>{note}</AppText> : null}
+      {typeof note === "string" ? <AppText>{note}</AppText> : note}
       {model.empty !== "none" ? (
         <AppTextField
           testID="new-session-location-search"

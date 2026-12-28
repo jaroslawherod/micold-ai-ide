@@ -29,7 +29,7 @@ Run one test with `scripts/dev/build-lock.sh cargo test -p <crate> <name>`.
 - [x] T008 Write `core/src/coordination/worker_place.rs` (due for `Kept`, `suspending`, `away`, `resuming`, attempts, last order) with `Effect::GiveBack`/`BringBack`; `step` in `worker_pod.rs` hands a row with `pod != present` to it
 - [x] T009 Places: one function in `core/src/coordination/places.rs` for what is held for waiting come-backs, `Asks::Worker { first }` and `Asks::ComeBack`; `PoolRoom.reserved` (the `by_hand` count, subtracted by every ask but a first task's) in `core/src/coordination/board/room.rs`; `pods_pool` in `orch/src/coordination/host_room.rs` leaves `away` rows out, also `Kept` ones
 - [x] T010 [P] `podLeft` and the worker's `Suspended` rules in `core/src/fleet/daemon_instance/{reconcile,spec,crd}.rs`, `deploy/helm/micold/crds/daemoninstances.yaml` and `orch/src/fleet/listener/executor.rs` (observe it, count by role and pod)
-- [x] T011 [P] `never_enrolled` in `core/src/access/enroll.rs` and `orch/src/fleet/provisioning/link_outcome.rs`; give-up suspends an enrolled worker in `orch/src/fleet/provisioning/crd.rs`; `Failed -> Stopping` in `state.rs`
+- [x] T011 [P] The minter's `enrolled` (#3074) in `orch/src/fleet/provisioning/link_outcome.rs`; give-up suspends an enrolled worker in `orch/src/fleet/provisioning/crd.rs`; `Failed -> Stopping` in `state.rs`
 
 ## Phase 3: US1, a finished worker takes no place (P1, M1)
 

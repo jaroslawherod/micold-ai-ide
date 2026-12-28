@@ -64,16 +64,11 @@ export async function pickLocale(page: Page, name: string): Promise<void> {
   await expect(page.getByTestId("overview-pane")).toBeVisible();
 }
 
-type Mock = { storePromptTemplate(daemon: string, text: string): void; setStartupEditable(daemon: string, editable: boolean): void };
+type Mock = { storePromptTemplate(daemon: string, text: string): void };
 
 /** Stores daemon `d1`'s default prompt template in the mock (mock builds only). */
 export async function storePromptTemplate(page: Page, text: string): Promise<void> {
   await page.evaluate((t) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.storePromptTemplate("d1", t), text);
-}
-
-/** Sets whether the mock's daemon `d1` lets its start script be edited (mock builds only). */
-export async function setStartupEditable(page: Page, editable: boolean): Promise<void> {
-  await page.evaluate((e) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.setStartupEditable("d1", e), editable);
 }
 
 /** Opens the first (structured) session after the mock gave it a seeded history (2296 M1). */
@@ -97,18 +92,9 @@ export async function pickFromComposerMenu(page: Page, item: "attach" | "command
   if (choice !== undefined) await page.getByTestId(`composer-menu-${item}-${choice}`).click();
 }
 
-type ProvisionMock = {
-  setProvisionerKinds(kinds: { kind: string; offered: boolean; reason?: string }[]): void;
-  failProvisionStart(failure: { step: string; cause: string; reason?: string } | null): void;
-  setProvisionedSessions(daemon: string, sessions: string[]): void;
-  setProvisionedLeftovers(leftovers: string[]): void;
-  setProvisionStepMs(ms: number): void;
-  holdProvisionSteps(hold: boolean): void;
-  advanceProvisionStep(): void;
-  setRole(role: string): void;
-};
+type ProvisionMock = { setRole(role: string): void };
 
-/** Calls one of the mock's provisioning or role hooks (#1957; mock builds only). */
+/** Calls one of the mock's role hooks (#1957; mock builds only). */
 export async function provisionMock<K extends keyof ProvisionMock>(page: Page, hook: K, ...args: Parameters<ProvisionMock[K]>): Promise<void> {
   await page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
 }

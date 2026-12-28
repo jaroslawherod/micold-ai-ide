@@ -45,7 +45,7 @@ taken in one transaction.
 | `core/src/coordination/board.rs` | M2: `admit` carries out `Step::Pod`, `wait_cause` |
 | `core/src/fleet/daemon_instance/{reconcile,spec,crd}.rs`, `deploy/helm/micold/crds/daemoninstances.yaml` | the worker's `Suspended` rules, status `podLeft` |
 | `core/src/fleet/provisioning/state.rs` | `Failed -> Stopping` allowed |
-| `core/src/access/enroll.rs`, `orch/src/fleet/provisioning/link_outcome.rs` | `never_enrolled` |
+| `core/src/access/enroll.rs`, `orch/src/fleet/provisioning/link_outcome.rs` | `was_revoked`; the minter's `enrolled` (#3074) |
 | `orch/src/fleet/listener/executor.rs` | `podLeft` observed, `others_counted` by role and pod |
 | `orch/src/fleet/provisioning/crd.rs` | give-up of an enrolled worker suspends, never deletes |
 | `orch/src/coordination/worker_pods.rs`, `worker_place.rs` (new), `worker_pods_store.rs` | driver: observe, `Effect::GiveBack`/`BringBack`, store |
