@@ -1,0 +1,40 @@
+flow: feature
+issue: 2903
+slug: implement-wait-position
+input: "/speckit-autopilot 2903: a task that waits for IMPLEMENT shows the wait and its position on the board and to its worker, and phase_open reliably resumes the worker"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-a7a32059
+started: 2026-12-28
+phase: spec
+next_step: "clarify unit. The whole feature ships as ONE pull request at the end; open none before, never merge it"
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 2903
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: how does the feature ship
+    answer: one pull request at the end, opened by the parent or at its request; no merge, no auto-merge
+    by: supervisor
+    evidence: constraint of the parent in the unit prompt
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
