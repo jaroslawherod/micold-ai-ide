@@ -183,7 +183,7 @@ impl World {
         m.id
     }
 
-    fn read(&self, monitor: &str, state: PrState, ci: Ci) {
+    pub(super) fn read(&self, monitor: &str, state: PrState, ci: Ci) {
         self.read_at(monitor, "h1", "", state, ci);
     }
 

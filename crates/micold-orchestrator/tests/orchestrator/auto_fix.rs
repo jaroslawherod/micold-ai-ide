@@ -5,7 +5,7 @@ use std::time::Duration;
 use micold_core::access::auth::Role;
 use micold_core::coordination::board::{AutoFix, DecisionKind, Gate};
 use micold_core::coordination::message::{MessageState, MessageStore, StoredMessage};
-use micold_core::coordination::pr_monitor::{CheckLink, Ci, Mergeable, PrDetails};
+use micold_core::coordination::pr_monitor::{CheckLink, Ci, Mergeable, PrDetails, PrState};
 use micold_core::coordination::queue::Enqueue;
 use micold_core::coordination::unit::{UnitId, UnitState};
 use micold_core::fleet::record::TenantId;
@@ -17,7 +17,7 @@ use micold_orchestrator::coordination::board_sessions::needed_units;
 use micold_orchestrator::coordination::board_store::Reads;
 use micold_orchestrator::coordination::messages::{serve, Caller, MessageEnv};
 use micold_orchestrator::coordination::operations::{
-    answer_go_ahead, answer_question, cancel_task, hold_task, resume_task, Asker,
+    answer_go_ahead, answer_question, hold_task, resume_task,
 };
 use micold_orchestrator::coordination::pr_monitors_store::Registered;
 use micold_orchestrator::coordination::queue::boot;
@@ -852,8 +852,8 @@ fn the_end_of_a_wait_is_told_once_with_why() {
             w.stops_before_it_tells();
         }),
         ("setting_on", |w, task, _| w.turn_on(task)),
-        ("ended", |w, task, _| {
-            cancel_task::run(&w.env(), Asker::Coordinator("c1"), task).unwrap();
+        ("ended", |w, _, monitor| {
+            w.read(monitor, PrState::Merged, Ci::Passing);
         }),
     ];
     for (outcome, end) in cases {
