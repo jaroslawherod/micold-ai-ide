@@ -25,6 +25,10 @@ pub fn base_url() -> String {
 
 /// How long one request may take.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// How often a read follows GitHub to where a repository went.
+const REDIRECTS: usize = 3;
+/// How many connections wait for the next request: a start reads as many files at once.
+const IDLE_CONNECTIONS: usize = 8;
 
 /// GitHub gave no answer to a request: it may have acted on it or not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +55,8 @@ pub struct HttpGh {
     last_status: Mutex<Option<u16>>,
     /// When every request is over, whatever [`TIMEOUT`] leaves it.
     until: Option<Instant>,
+    /// What sends the requests of [`GhRest`]: they share its connections.
+    agent: ureq::Agent,
 }
 
 impl std::fmt::Debug for HttpGh {
@@ -135,7 +141,71 @@ impl HttpGh {
             token,
             last_status: Mutex::new(None),
             until: None,
+            agent: ureq::Agent::config_builder()
+                .max_redirects(0)
+                .max_idle_connections_per_host(IDLE_CONNECTIONS)
+                .http_status_as_error(false)
+                .build()
+                .new_agent(),
         }
+    }
+
+    /// Where an answer with `status` and `location` sends a read, as a path below [`Self::base`]: GitHub
+    /// answers so for a repository that was renamed or transferred. `None` for a place that is not below
+    /// it, which must not see the token.
+    fn moved_to(&self, status: u16, location: Option<&str>) -> Option<String> {
+        let location = location.filter(|_| matches!(status, 301 | 302 | 307 | 308))?;
+        let path = location.strip_prefix(&self.base)?.strip_prefix('/')?;
+        Some(path.to_owned())
+    }
+
+    /// [`GhRest::send`] of one request, and where its answer sends a read.
+    fn send_once(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<(u16, serde_json::Value, Option<String>), NoAnswer> {
+        let left = self.until.map_or(TIMEOUT, |until| {
+            TIMEOUT.min(until.saturating_duration_since(Instant::now()))
+        });
+        if left.is_zero() {
+            return Err(NoAnswer);
+        }
+        let agent = &self.agent;
+        let url = format!("{}/{path}", self.base);
+        let bearer = format!("Bearer {}", self.token.expose());
+        let sent = match (method, body) {
+            ("GET", _) => agent
+                .get(&url)
+                .config()
+                .timeout_global(Some(left))
+                .build()
+                .header("Authorization", &bearer)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "micold-ai-ide")
+                .call(),
+            (_, body) => match method {
+                "PATCH" => agent.patch(&url),
+                "PUT" => agent.put(&url),
+                _ => agent.post(&url),
+            }
+            .config()
+            .timeout_global(Some(left))
+            .build()
+            .header("Authorization", &bearer)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "micold-ai-ide")
+            .header("Content-Type", "application/json")
+            .send(body.map(ToString::to_string).unwrap_or_default()),
+        };
+        let mut response = sent.map_err(|_| NoAnswer)?;
+        let status = response.status().as_u16();
+        let location = response.headers().get("location");
+        let moved = self.moved_to(status, location.and_then(|to| to.to_str().ok()));
+        let bytes = response.body_mut().read_to_vec().map_err(|_| NoAnswer)?;
+        let body = serde_json::from_slice(&bytes).unwrap_or_default();
+        Ok((status, body, moved))
     }
 
     /// These requests with one end for all of them: none waits for an answer past `until`.
@@ -213,42 +283,15 @@ impl GhRest for HttpGh {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<(u16, serde_json::Value), NoAnswer> {
-        let left = self.until.map_or(TIMEOUT, |until| {
-            TIMEOUT.min(until.saturating_duration_since(Instant::now()))
-        });
-        if left.is_zero() {
-            return Err(NoAnswer);
+        let mut answer = self.send_once(method, path, body)?;
+        for _ in 0..REDIRECTS {
+            // Only a read: a write is for the place that was asked for.
+            let Some(moved) = answer.2.take().filter(|_| method == "GET") else {
+                break;
+            };
+            answer = self.send_once(method, &moved, None)?;
         }
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(left))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build()
-            .new_agent();
-        let url = format!("{}/{path}", self.base);
-        let bearer = format!("Bearer {}", self.token.expose());
-        let sent = match (method, body) {
-            ("GET", _) => agent
-                .get(&url)
-                .header("Authorization", &bearer)
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "micold-ai-ide")
-                .call(),
-            (_, body) => match method {
-                "PATCH" => agent.patch(&url),
-                "PUT" => agent.put(&url),
-                _ => agent.post(&url),
-            }
-            .header("Authorization", &bearer)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "micold-ai-ide")
-            .header("Content-Type", "application/json")
-            .send(body.map(ToString::to_string).unwrap_or_default()),
-        };
-        let mut response = sent.map_err(|_| NoAnswer)?;
-        let status = response.status().as_u16();
-        let bytes = response.body_mut().read_to_vec().map_err(|_| NoAnswer)?;
-        Ok((status, serde_json::from_slice(&bytes).unwrap_or_default()))
+        Ok((answer.0, answer.1))
     }
 }
 
@@ -451,5 +494,56 @@ mod tests {
     fn a_base_url_override_loses_its_trailing_slash() {
         let http = HttpGh::new("http://127.0.0.1:9/", SecretToken::new("t"));
         assert_eq!(http.base, "http://127.0.0.1:9");
+    }
+
+    /// #3060: a read follows GitHub to a renamed repository, and takes the token to no other place.
+    #[test]
+    fn a_read_follows_a_renamed_repository_on_the_same_host_alone() {
+        let gh = HttpGh::new("https://api.example", SecretToken::new("t".to_owned()));
+        let to = |status, location| gh.moved_to(status, Some(location));
+        let moved = "https://api.example/repositories/7/git/trees/a?recursive=1";
+        for status in [301, 302, 307, 308] {
+            let path = Some("repositories/7/git/trees/a?recursive=1".to_owned());
+            assert_eq!(to(status, moved), path, "{status}");
+        }
+        assert_eq!(to(200, moved), None);
+        assert_eq!(gh.moved_to(301, None), None);
+        for other in [
+            "https://api.example.evil/repositories/7",
+            "https://evil/https://api.example/repositories/7",
+            "http://api.example/repositories/7",
+            "//evil/repositories/7",
+        ] {
+            assert_eq!(to(301, other), None, "{other}");
+        }
+    }
+
+    /// #3060: a start reads tens of files; they do not each pay for a new connection.
+    #[test]
+    fn the_requests_of_one_reader_share_a_connection() {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let mut requests = 0;
+            // The end of a request's head; its connection ends with its reader.
+            while let Some(Ok(line)) = lines.next() {
+                if line.is_empty() {
+                    requests += 1;
+                    let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+                    stream.write_all(answer).unwrap();
+                }
+            }
+            requests
+        });
+        let until = Instant::now() + Duration::from_secs(5);
+        let gh = HttpGh::new(&base, SecretToken::new("t".to_owned())).until(until);
+        for _ in 0..3 {
+            assert_eq!(gh.send("GET", "x", None).unwrap().0, 200);
+        }
+        drop(gh);
+        assert_eq!(served.join().unwrap(), 3);
     }
 }

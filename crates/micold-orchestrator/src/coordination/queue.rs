@@ -930,10 +930,20 @@ pub(crate) fn reads_fast_path(
         read.labels = unread(format!("{of}: the task was not in TODO"));
         return read;
     }
-    let source = match coordination.projects().rows.list() {
-        Ok(rows) => super::pr_watch::source_in(coordination, &rows, &t.task.project, repository),
-        Err(_) => super::pr_watch::Source::default(),
-    };
+    let rows = coordination.projects().rows.list().unwrap_or_default();
+    // The same number in another repository is another issue.
+    let repositories = rows.iter().find(|row| row.identity == t.task.project);
+    let mut repositories = repositories
+        .iter()
+        .flat_map(|row| &row.repositories)
+        .peekable();
+    if repositories.peek().is_some() && !repositories.any(|one| one.label == *repository) {
+        read.labels = unread(format!(
+            "{of}: the project has no repository {repository} any more"
+        ));
+        return read;
+    }
+    let source = super::pr_watch::source_in(coordination, &rows, &t.task.project, repository);
     let (Some(repo), Some(token)) = (source.repo, source.token) else {
         let why = "the repository is not on github.com, or no saved token reads it";
         read.labels = unread(format!("{of}: {why}"));

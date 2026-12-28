@@ -138,6 +138,8 @@ impl Repository<'_> {
             // 409: the repository has no commit yet.
             404 | 409 | 410 => FlowUnread::NotFound,
             401 | 403 | 429 => FlowUnread::Refused,
+            // It is at another address, and a read does not find it from this one.
+            300..=399 => FlowUnread::NotFound,
             _ => FlowUnread::NoAnswer,
         };
         let said = body["message"].as_str().unwrap_or_default();

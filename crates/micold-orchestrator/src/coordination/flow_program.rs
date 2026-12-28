@@ -14,8 +14,8 @@ use serde_json::Value;
 
 use super::flow_source::{Entry, Files};
 
-/// How long the check may take.
-const TIME_LIMIT: Duration = Duration::from_secs(3);
+/// How long the check may take, when its start has as much time.
+pub(crate) const TIME_LIMIT: Duration = Duration::from_secs(3);
 /// The address space it may have. It is set in the process itself: where the system does not know such a
 /// limit, as on a developer's Mac, there is none.
 const LIMITED: &str = "\
@@ -64,12 +64,13 @@ impl FlowProgram {
 
     /// The combined flow of `files` for a task of `project`, or every mistake in them. `variables`: the
     /// names a worker of the project has, when that is known. Any other end of the run is an error, in
-    /// words for a person. **Blocking**, up to [`TIME_LIMIT`].
+    /// words for a person. **Blocking**, up to [`TIME_LIMIT`] and not longer than `within`.
     pub fn combine(
         &self,
         files: &Files,
         variables: Option<&[String]>,
         project: &str,
+        within: Duration,
     ) -> Result<Checked, String> {
         let program = self.framework.join("bin/micold-flow");
         if !program.is_file() {
@@ -93,7 +94,9 @@ impl FlowProgram {
             .arg(program)
             .args(["combine", "--json", "--root"])
             .arg(&root)
-            .args(["--commit", &files.commit, "--project", project])
+            // As one argument each: a name may begin with `-`.
+            .arg(format!("--commit={}", files.commit))
+            .arg(format!("--project={project}"))
             .env_clear()
             .current_dir(scratch.path())
             .stdin(Stdio::null());
@@ -102,7 +105,8 @@ impl FlowProgram {
             std::fs::write(&list, names.join("\n")).map_err(failed)?;
             command.arg("--variables").arg(list);
         }
-        match run_bounded(command, TIME_LIMIT) {
+        let limit = within.min(TIME_LIMIT);
+        match run_bounded(command, limit) {
             RunOutcome::Exited { code, stdout, .. } if matches!(code, 0 | 1) => {
                 answer(code == 0, stdout)
             }
@@ -111,8 +115,8 @@ impl FlowProgram {
                 Err(format!("the check ended with {code}"))
             }
             RunOutcome::TimedOut { .. } => Err(format!(
-                "the check took longer than {} s",
-                TIME_LIMIT.as_secs()
+                "the check took longer than {:.1} s",
+                limit.as_secs_f32()
             )),
             RunOutcome::SpawnFailed(error) => Err(format!(
                 "Python could not be started for the check: {error}"
@@ -206,13 +210,15 @@ mod tests {
 
     fn end_of(script: &str) -> Result<Checked, String> {
         let (_dir, program) = program(script);
-        program.combine(&Files::default(), None, "p")
+        program.combine(&Files::default(), None, "p", TIME_LIMIT)
     }
 
     #[test]
     fn a_project_without_files_gets_the_preset() {
         let names = ["HOME".to_owned()];
-        let checked = FlowProgram::installed().combine(&Files::default(), Some(&names), "p");
+        // The name of a project is no option of the program's.
+        let program = FlowProgram::installed();
+        let checked = program.combine(&Files::default(), Some(&names), "--p", TIME_LIMIT);
         let Ok(Checked::Flow(text, flow)) = checked else {
             panic!("{checked:?}");
         };
@@ -223,7 +229,8 @@ mod tests {
     /// Any end but the documented ones is a check that failed, never a flow and never a mistake.
     #[test]
     fn a_check_that_does_not_answer_is_no_mistake_of_the_project() {
-        let gone = FlowProgram::at("/nowhere".into()).combine(&Files::default(), None, "p");
+        let gone = FlowProgram::at("/nowhere".into());
+        let gone = gone.combine(&Files::default(), None, "p", TIME_LIMIT);
         assert!(gone.unwrap_err().contains("/nowhere"));
         for (script, says) in [
             ("import sys; sys.exit(2)", "ended with 2"),
@@ -244,7 +251,12 @@ mod tests {
     fn a_check_gets_little_time_little_memory_and_no_environment() {
         let asked = Instant::now();
         let failed = end_of("import time; time.sleep(60)").unwrap_err();
-        assert!(failed.contains("longer than 3 s"), "{failed}");
+        assert!(failed.contains("longer than 3.0 s"), "{failed}");
+        // A start that has less time left gives it less.
+        let (_dir, slow) = program("import time; time.sleep(60)");
+        let little = Duration::from_millis(200);
+        let failed = slow.combine(&Files::default(), None, "p", little);
+        assert!(failed.unwrap_err().contains("longer than 0.2 s"));
         assert!(
             asked.elapsed() < Duration::from_secs(20),
             "{:?}",

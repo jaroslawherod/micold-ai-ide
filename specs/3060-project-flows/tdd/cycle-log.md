@@ -194,12 +194,43 @@ orchestrator can read. So the red below was observed again, by taking parts of t
 | the reason in the key of the event | `a_refused_auto_start_and_first_are_told_once_for_each_reason` | the second reason was not told |
 | the limits of time and memory | `a_check_gets_little_time_little_memory_and_no_environment` | it ran on, and had 512 MiB |
 
-- `a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow` was red there through a fault of the test (its trigger was made
-  twice), which was corrected. Its own red was not observed.
-- Never observed red: `what_cannot_be_read_…`, `a_silent_github_…`, `a_start_runs_nothing_of_the_project_…`,
-  `a_harness_that_is_not_on_github_…`, and the tests of T036, which were first run against the finished types.
+- Seen red in the round after the reviews, by taking away or breaking what each covers (`test result: FAILED` of `flow_start`: 10 of 15, of
+  `task_flow`: 6 of 6):
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| a branch that is not there gives the preset | `what_cannot_be_read_refuses_a_start_and_says_what` | the start went through; its first case, the branch, was seen, the later ones were not |
+| GitHub gets the whole bound of the start | `a_silent_github_refuses_a_start_in_time` | 8.27 s in place of less than 8 |
+| no `-I`, and the step's folder as the current one | `a_start_runs_nothing_of_the_project_and_adds_little_time` | the project's module ran in the check: `flow_unreadable` in place of `flow_mistakes` |
+| a repository that is not on GitHub gives the preset | `a_harness_that_is_not_on_github_refuses_the_start` | never refused |
+| no judge for a start that the rules refused a moment ago | `a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow` | the start went through |
+| only the first mistake is handed on | `every_mistake_refuses_a_start_with_the_text_of_the_check`, `a_flow_at_both_argument_limits_…` | `bad-mcp`: the second line is missing |
+| any format is read | `a_newer_format_and_a_text_that_is_no_flow_are_refused` | format 2 was read |
+| `skipped` is not written | `every_format_the_framework_ever_wrote_is_read_…` | the field is missing |
+| a path that leaves the folder is let through | `a_file_outside_the_frozen_folder_is_refused` | `../x` was read |
+| the digest of the bundle alone | `the_digest_is_of_both_texts` | another digest |
+| `place` instead of `where` | `a_refusal_names_every_mistake_and_reads_back_…` | `Null` in place of `review` |
+
 - Red on the way, for a fault that was there before: with another harness repository the project's own one was read at the harness's URL
   (`repository app is not on github.com`). Corrected in `repository_url_of`.
 - Green: flow_start 13; the whole suite `orchestrator` 1297 (before `a_board_that_moves_…` was added and the bound of T044 corrected); lib 459;
   `hold_and_first` 9; `bounce_limit` 3; store and board tests on PostgreSQL 16 as well, 116.
 - Not run here: the kind suites. `access::refusal` changed with FR-023: a start that a silent GitHub does not answer is refused now.
+
+### The findings of round 1
+
+Each with its fix taken away, in the same runs:
+
+| Finding | Test | Red |
+|---|---|---|
+| A-F1 | `a_renamed_harness_repository_is_read_where_it_went`, `a_read_follows_a_renamed_repository_on_the_same_host_alone` | `GitHub answered 301: Moved Permanently`; `None` |
+| A-F2 | `only_the_files_of_the_harness_repository_make_the_flow` | `develop` of the repository before was looked for in the new one |
+| A-F3 | `a_silent_github_…`, `a_slow_github_leaves_a_pod_its_check_and_its_place`, `a_check_gets_little_time_…` | 8.27 s; 0 s left for the check; it had 3 s |
+| A-F4 | `a_step_whose_variable_no_worker_has_refuses_the_start` | `a worker has no variable "LC_ALL"` |
+| A-F5 | `an_issue_of_a_repository_that_left_the_project_refuses_the_start` | `acme/a/issues/45` was read and the task started |
+| A-F6 | `a_refusal_keeps_a_limited_part_of_very_many_mistakes` | 5,000 kept |
+| A-F7 | `a_project_without_files_gets_the_preset` | `the check ended with 2` |
+| A-F8 | `the_requests_of_one_reader_share_a_connection` | the second request had no answer |
+
+- Green: the whole suite `orchestrator` 1300 (flow_start 15), its lib 460, `hold_and_first` 9, `bounce_limit` 3; core task_flow, client_api, errors, mcp
+  169; daemon `github` 25; e2e `fake_github` 10; clippy of the four crates with `-D warnings`; `tsc` of the protocol and the client.

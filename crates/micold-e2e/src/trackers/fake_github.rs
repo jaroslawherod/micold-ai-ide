@@ -79,7 +79,7 @@ index 1111111..2222222 100644\n\
 +more\n";
 
 /// One request as the log keeps it.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Seen {
     /// The HTTP method.
     pub method: String,
@@ -459,6 +459,12 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
             .and_then(|s| s.parse().ok())
             .unwrap_or(401);
         return Reply::json(status, &json!({"message": "Bad credentials"}));
+    }
+    if let Some(renamed) = renamed(request, repos) {
+        return match renamed {
+            Ok(moved) => moved,
+            Err(request) => route(&request, authorization, repos, private_git),
+        };
     }
     let path = request.path();
     let mut named = path
@@ -894,6 +900,40 @@ fn fail(repos: &Path, path: &str, status: u16) {
     } else {
         failures.insert(key, status);
     }
+}
+
+/// The repositories that were renamed: what is asked of one by its name is sent to its number, as GitHub
+/// does. Each fake has its own.
+static RENAMED: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+
+/// For a request of a renamed repository by its old name the way to its number, and for one by its number
+/// the request to answer instead.
+fn renamed(request: &Request, repos: &Path) -> Option<Result<Reply, Request>> {
+    let all = lock(&RENAMED);
+    if let Some(rest) = request.target.strip_prefix("/repositories/") {
+        let (number, rest) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+        let (_, repo) = all.get(number.parse::<usize>().ok()?)?;
+        let target = format!("/repos/{repo}{rest}");
+        return Some(Err(Request {
+            method: request.method.clone(),
+            target,
+            headers: vec![("x-by-number".into(), "1".into())],
+            body: request.body.clone(),
+        }));
+    }
+    if request.header("x-by-number").is_some() {
+        return None;
+    }
+    let (number, rest) = all.iter().enumerate().find_map(|(number, (of, repo))| {
+        let rest = request.target.strip_prefix(&format!("/repos/{repo}"))?;
+        let whole = rest.is_empty() || rest.starts_with(['/', '?']);
+        (of == repos && whole).then_some((number, rest))
+    })?;
+    let host = request.header("host").unwrap_or_default();
+    let to = format!("http://{host}/repositories/{number}{rest}");
+    let mut reply = Reply::json(301, &json!({"message": "Moved Permanently", "url": to}));
+    reply.headers.push(("Location".into(), to));
+    Some(Ok(reply))
 }
 
 fn failure_of(repos: &Path, path: &str) -> Option<u16> {
@@ -1337,6 +1377,11 @@ impl Running {
     /// Every REST request whose path starts with `path` answers `status` from now on; 200 ends that.
     pub fn fail(&self, path: &str, status: u16) {
         fail(&self.repos, path, status);
+    }
+
+    /// `repo` was renamed: a request by this name is sent on to the repository's number.
+    pub fn rename(&self, repo: &str) {
+        lock(&RENAMED).push((self.repos.clone(), repo.to_owned()));
     }
 
     /// The issue `number` of `repo` has these labels. Every fake of the process shows them.

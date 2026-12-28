@@ -17,7 +17,7 @@ use micold_core::fleet::store::UnitStore as _;
 use micold_core::fleet::worker_file::WorkerFile;
 use micold_core::platform::client_api::flow_refusal::{FlowRefusal, FlowUnread};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
-use micold_core::sessions::session_env::BASICS;
+use micold_core::sessions::session_env::{is_basic, BASICS, PLUGIN_SEED_DIR};
 use micold_core::trackers::github::GithubRepo;
 use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
@@ -30,7 +30,7 @@ use crate::access::project_access;
 use crate::coordination::board::{change, Projects};
 use crate::coordination::coordinator_calls::{display_name, selection_of, CallRefusal, CallerRole};
 use crate::coordination::daemons::SendPrompt;
-use crate::coordination::flow_program::{Checked, FlowProgram};
+use crate::coordination::flow_program::{Checked, FlowProgram, TIME_LIMIT};
 use crate::coordination::flow_source::{at_once, Repository, Unread};
 use crate::coordination::placing::{candidates_for, placed_of, row_of};
 use crate::coordination::pr_watch::source_in;
@@ -48,6 +48,10 @@ use crate::workspaces::projects_store::ProjectRow;
 
 /// How long GitHub may take for the issue's labels and the project's flow together (#3060, R4).
 const FLOW_LIMIT: Duration = Duration::from_secs(10);
+/// What a pod's start keeps of its bound for its place in the cluster, and before that for the check of
+/// the flow: a slow GitHub refuses a start for itself, and never reads as a cluster without room.
+const FOR_THE_PLACE: Duration = Duration::from_secs(2);
+const FOR_THE_CHECK: Duration = Duration::from_secs(1);
 /// The variables that a step's command gets from the flow itself (contracts/flow-files.md).
 const OF_THE_FLOW: &[&str] = &[
     "MICOLD_FLOW_TASK",
@@ -97,8 +101,14 @@ pub(crate) async fn run(
     let unread = confirmed.as_ref().err().cloned();
     let settings = confirmed.as_ref().ok().cloned().flatten();
     // A pod's start is answered within its own bound (#2915); on a machine only GitHub's counts.
-    let limit = template.as_ref().map(|_| until.at_most(FLOW_LIMIT));
-    let github = Instant::now() + limit.unwrap_or(FLOW_LIMIT);
+    let bounds = if template.is_some() {
+        Bounds::of_pod(until)
+    } else {
+        Bounds {
+            github: Instant::now() + FLOW_LIMIT,
+            check: None,
+        }
+    };
     let caller = CallerRole::Coordinator(id.clone());
     let (store, judging) = (Arc::clone(&coordination), Arc::clone(shared));
     let named = rows.clone();
@@ -110,14 +120,14 @@ pub(crate) async fn run(
         };
         let coordinator = id.as_str();
         // Read before the claim: it decides the phase whose place is taken (FR-024).
-        let issue = reads_fast_path(&store, &task, github);
+        let issue = reads_fast_path(&store, &task, bounds.github);
         let mut checked = Vec::new();
         let mut judge_project = |project: &str| {
             let row = row_of(&named, project).ok_or(CallRefusal::NotFound);
             let row = row.map_err(CoordinatorCallError::from)?;
             // What a worker on a machine has is known there alone: the daemon's own allowlist counts.
             let mut variables = None;
-            let mut github = github;
+            let mut bounds = bounds;
             if let Some((template, of_template)) = &template {
                 unread.clone().map_or(Ok(()), Err)?;
                 judge(&judging, &store, &named, row, coordinator, *template, until)?;
@@ -130,7 +140,7 @@ pub(crate) async fn run(
                 let access = project_access::project(row, checked.clone(), &candidates, &placed);
                 project_access::admit(&access)?;
                 // That look has a bound of its own.
-                github += asked.elapsed();
+                bounds.github += asked.elapsed();
             }
             let of = (&named[..], row);
             Ok(fixed_flow(
@@ -139,7 +149,7 @@ pub(crate) async fn run(
                 &task,
                 &issue,
                 variables.as_deref(),
-                github,
+                bounds,
             )?)
         };
         let claimed = admit(
@@ -257,9 +267,28 @@ fn for_want_of_room(refused: &CoordinatorCallError) -> bool {
     matches!(&*refused.code, "no_capacity" | "kept_for_first")
 }
 
+/// Until when a start may read its flow and check it.
+#[derive(Debug, Clone, Copy)]
+struct Bounds {
+    /// GitHub has answered.
+    github: Instant,
+    /// The check is over, when anything but its own limit bounds it.
+    check: Option<Instant>,
+}
+
+impl Bounds {
+    /// Those of a start in a pod, which is answered by `until`.
+    fn of_pod(until: Until) -> Self {
+        Self {
+            github: until.less(FOR_THE_PLACE + FOR_THE_CHECK),
+            check: Some(until.less(FOR_THE_PLACE)),
+        }
+    }
+}
+
 /// The names of the variables that a worker of `row` in a pod has (#3060, FR-021), values never:
-/// the basics, what the template sets and the project lets through, what a user confirmed for the
-/// project's workers, and those of the flow.
+/// the basics, what the template sets and its daemon passes on (`session_env::build`), what the image
+/// sets of that kind, what a user confirmed for the project's workers, and those of the flow.
 fn variables_of(
     row: &ProjectRow,
     of_template: &[String],
@@ -267,8 +296,9 @@ fn variables_of(
 ) -> Vec<String> {
     let let_through = of_template
         .iter()
-        .filter(|name| row.env_allowlist.contains(name));
-    let own = BASICS.iter().chain(OF_THE_FLOW).map(|&n| n.to_owned());
+        .filter(|name| is_basic(name) || row.env_allowlist.contains(name));
+    let own = BASICS.iter().chain([&PLUGIN_SEED_DIR]).chain(OF_THE_FLOW);
+    let own = own.map(|&n| n.to_owned());
     own.chain(let_through.cloned())
         .chain(WorkerFile::of(settings).env.into_keys())
         .collect()
@@ -276,14 +306,14 @@ fn variables_of(
 
 /// The flow that `task` of the project `row`, one of `rows`, gets if it starts now, and the facts that go
 /// with it (#3060, FR-014, FR-015): the files of the harness repository's default branch, checked.
-/// `variables`: the names a worker has, when they are known. **Blocking**; GitHub answers before `until`.
+/// `variables`: the names a worker has, when they are known. **Blocking**, not past `bounds`.
 fn fixed_flow(
     coordination: &CoordinationService,
     (rows, row): (&[ProjectRow], &ProjectRow),
     task: &str,
     issue: &IssueRead,
     variables: Option<&[String]>,
-    until: Instant,
+    bounds: Bounds,
 ) -> Result<FixedFlow, FlowRefusal> {
     let unreadable = |why: Unread| FlowRefusal::Unreadable {
         reason: why.reason,
@@ -304,14 +334,13 @@ fn fixed_flow(
             reason: FlowUnread::Refused,
             detail: format!("no saved token reads repository {label}"),
         })?;
-        Ok((repo, HttpGh::new(&base, token).until(until)))
+        Ok((repo, HttpGh::new(&base, token).until(bounds.github)))
     };
-    let known = |branch: Option<&String>| branch.filter(|b| !b.trim().is_empty()).cloned();
     let repositories = at_once(&row.repositories, |one| {
-        // The row's own branch is the harness repository's.
-        let of_row = row.default_branch.as_ref().filter(|_| one.harness);
-        let base = match known(one.default_branch.as_ref()).or_else(|| known(of_row)) {
-            Some(base) => base,
+        // The row's own branch may be that of the repository which was the harness before.
+        let known = one.default_branch.as_ref().filter(|b| !b.trim().is_empty());
+        let base = match known {
+            Some(base) => base.clone(),
             None => {
                 let (repo, gh) = of_github(&one.label)?;
                 let github = Repository {
@@ -341,14 +370,13 @@ fn fixed_flow(
         gh: &gh,
     };
     let files = github.files(&harness.base).map_err(unreadable)?;
-    let checked = FlowProgram::installed().combine(&files, variables, &project);
+    let left = |end: Instant| end.saturating_duration_since(Instant::now());
+    let within = bounds.check.map_or(TIME_LIMIT, left);
+    let checked = FlowProgram::installed().combine(&files, variables, &project, within);
     let (bundle, flow) = match checked {
         Ok(Checked::Flow(bundle, flow)) => (bundle, flow),
         Ok(Checked::Mistakes(mistakes)) => {
-            return Err(FlowRefusal::Mistakes {
-                commit: files.commit,
-                mistakes,
-            })
+            return Err(FlowRefusal::of_mistakes(files.commit, mistakes))
         }
         Err(detail) => {
             return Err(unreadable(Unread {
@@ -686,6 +714,18 @@ mod tests {
         assert_eq!(kept(), (Some(unread), false));
         start(&mut |_| Ok(FixedFlow::of_a_test())).unwrap();
         assert_eq!(kept(), (None, false));
+    }
+
+    /// A start in a pod keeps time for the check and for its place, however long GitHub takes.
+    #[test]
+    fn a_slow_github_leaves_a_pod_its_check_and_its_place() {
+        let until = Until::of_start();
+        let bounds = Bounds::of_pod(until);
+        let check = bounds.check.unwrap();
+        assert_eq!(check - bounds.github, FOR_THE_CHECK);
+        assert_eq!(until.less(Duration::ZERO) - check, FOR_THE_PLACE);
+        // GitHub answers in time for the 5 s of SC-008.
+        assert!(bounds.github - Instant::now() > Duration::from_secs(4));
     }
 
     #[test]

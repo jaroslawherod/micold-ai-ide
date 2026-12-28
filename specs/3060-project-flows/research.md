@@ -128,7 +128,9 @@ already uses (`GhRest`, `trackers/github_writes.rs`): the default branch, its he
 that commit down to `.micold` and `.claude/skills`, then the blobs of `.micold/flow/**`,
 `.micold/prompts/worker.md`, `.mcp.json` and of the skills that steps name, at most eight at once. A tree entry
 that is a link or a submodule is passed on as such, and the check refuses it. In the same 10 s it reads the
-issue's labels and the default branch of each further repository that has none set in the project. SC-008's
+issue's labels and the default branch of each repository that has none of its own set in the project. A worker with a
+pod is answered within 8 s, so there GitHub has 5 s, and the check and the place in the cluster keep 1 s and 2 s. A
+read follows GitHub to a renamed or transferred repository, and takes the token to no other host. SC-008's
 5 s is measured in the e2e test against the fake GitHub.
 
 `reads_fast_path` (`coordination/queue.rs`) becomes this one read of the labels: it runs before `admit`, since the

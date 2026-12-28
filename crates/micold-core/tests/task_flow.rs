@@ -82,20 +82,24 @@ fn the_digest_is_of_both_texts() {
     assert_ne!(digest("a", "c"), ab);
 }
 
-#[test]
-fn a_refusal_names_every_mistake_and_reads_back_as_it_was_written() {
-    let mistake = |line, place: Option<&str>, reason: &str| FlowMistake {
+fn mistake(line: Option<u32>, place: Option<&str>, reason: &str) -> FlowMistake {
+    FlowMistake {
         file: ".micold/flow/flow.toml".into(),
         line,
         place: place.map(str::to_owned),
         reason: reason.into(),
-    };
+    }
+}
+
+#[test]
+fn a_refusal_names_every_mistake_and_reads_back_as_it_was_written() {
     let mistakes = FlowRefusal::Mistakes {
         commit: "0a1b".into(),
         mistakes: vec![
             mistake(Some(7), Some("review"), "unknown action \"reviev\""),
             mistake(None, None, "is larger than 256 KiB"),
         ],
+        more: 0,
     };
     assert_eq!(mistakes.code(), "flow_mistakes");
     let said = mistakes.message();
@@ -110,6 +114,7 @@ fn a_refusal_names_every_mistake_and_reads_back_as_it_was_written() {
     assert_eq!(written["kind"], "mistakes");
     assert_eq!(written["mistakes"][0]["where"], "review");
     assert_eq!(written["mistakes"][1].get("line"), None);
+    assert_eq!(written.get("more"), None);
 
     let reasons = [
         (FlowUnread::NotOnGithub, "not_on_github"),
@@ -144,4 +149,32 @@ fn a_refusal_names_every_mistake_and_reads_back_as_it_was_written() {
         let text = serde_json::to_string(&refused).unwrap();
         assert_eq!(serde_json::from_str::<FlowRefusal>(&text).unwrap(), refused);
     }
+}
+
+/// A file may hold thousands of mistakes, and one may quote the file: what is kept has a limit and says
+/// how many more there are.
+#[test]
+fn a_refusal_keeps_a_limited_part_of_very_many_mistakes() {
+    let of = |all: Vec<FlowMistake>| {
+        let refused = FlowRefusal::of_mistakes("0a1b".into(), all);
+        let message = refused.message();
+        let FlowRefusal::Mistakes { mistakes, more, .. } = refused else {
+            panic!("{message}");
+        };
+        (mistakes, more, message)
+    };
+    let few = vec![mistake(Some(7), Some("review"), "unknown action"); 3];
+    let (kept, more, message) = of(few.clone());
+    assert_eq!((kept, more), (few, 0));
+    assert!(message.ends_with("unknown action"), "{message}");
+
+    let (kept, more, message) = of(vec![mistake(Some(1), None, "unknown key"); 5_000]);
+    assert_eq!((kept.len(), more), (100, 4_900));
+    assert!(message.contains("\nand 4900 more: "), "{message}");
+
+    let long = "\u{fc}".repeat(100_000);
+    let (kept, more, message) = of(vec![mistake(Some(1), Some(&long), &long); 100]);
+    assert!(!kept.is_empty() && kept.len() + more as usize == 100);
+    assert!(kept[0].reason.ends_with("\u{fc}\u{2026}"));
+    assert!(message.len() < 40 * 1024, "{}", message.len());
 }

@@ -253,6 +253,7 @@ async fn every_mistake_refuses_a_start_with_the_text_of_the_check() {
         let FlowRefusal::Mistakes {
             commit: at,
             mistakes,
+            ..
         } = kept
         else {
             panic!("{name}: {error:?}");
@@ -319,7 +320,73 @@ async fn what_cannot_be_read_refuses_a_start_and_says_what() {
     assert_eq!(stored(stand.dir(), &task).await.flow_refusal, None);
 }
 
-/// Research R4: a GitHub that stays silent ends the start within its bound.
+/// A repository that was renamed or transferred is read where GitHub says it is now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renamed_harness_repository_is_read_where_it_went() {
+    let (stand, office) = Stand::with_office().await;
+    let commit = stand.has_flow(&[(FLOW, LIGHT)]);
+    let github = &stand.listener.github;
+    github.label("acme/a", 44, &["docs"]);
+    let task = stand.for_issue(&office, "one", 44).await;
+    github.rename("acme/a");
+    stand.begins(&office, &task).await.unwrap();
+    let flow = flow_of(stand.dir(), &task).await.unwrap();
+    assert_eq!(flow.commit, commit);
+    assert!(
+        flow.context.contains(r#""labels":["docs"]"#),
+        "{}",
+        flow.context
+    );
+}
+
+/// The issue of a task whose repository left the project is not looked for in another one, which has other
+/// issues by the same numbers.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issue_of_a_repository_that_left_the_project_refuses_the_start() {
+    let (stand, office) = Stand::with_office().await;
+    stand.has_flow(&[(FLOW, LIGHT)]);
+    let mut ws = stand.api.client().await;
+    let add = json!({"id": 1, "type": "add_project_repository", "project": A,
+        "url": "https://github.com/acme/tools"});
+    let added = ws.ask(add).await;
+    let projects = added["projects"].as_array().unwrap();
+    let project = projects.iter().find(|p| p["identity"] == A).unwrap();
+    let mut all = project["repositories"].as_array().unwrap().iter();
+    let tools = all.find(|r| r["label"] == "tools").unwrap()["id"].clone();
+    let task = json!({"project": A, "title": "one", "brief": "go",
+        "issue": {"repository": "tools", "number": 45}});
+    let task = stand.call(&office, "enqueue_task", task).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let remove = json!({"id": 2, "type": "remove_project_repository", "project": A,
+        "repository": tools});
+    let removed = ws.ask(remove).await;
+    assert_eq!(removed["type"], "project_registry", "{removed}");
+
+    let before = stand.listener.github.requests().len();
+    let (error, kept) = stand.refused(&office, &task).await;
+    assert!(
+        matches!(
+            kept,
+            FlowRefusal::Unreadable {
+                reason: FlowUnread::LabelsUnread,
+                ..
+            }
+        ),
+        "{kept:?}"
+    );
+    let says = "issue #45 of tools: the project has no repository tools any more";
+    assert!(error.message.contains(says), "{error:?}");
+    let asked = stand.listener.github.requests().split_off(before);
+    assert!(
+        !asked.iter().any(|r| r.path.contains("/issues/")),
+        "{asked:?}"
+    );
+}
+
+/// Research R4: a GitHub that stays silent ends the start within its bound, with time left for the check
+/// and for a place.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_silent_github_refuses_a_start_in_time() {
     let stand = Stand::start().await;
@@ -328,7 +395,7 @@ async fn a_silent_github_refuses_a_start_in_time() {
     let asked = std::time::Instant::now();
     let (_, kept) = stand.refused(&office, &task).await;
     assert!(
-        asked.elapsed() < Duration::from_secs(15),
+        asked.elapsed() < Duration::from_secs(8),
         "{:?}",
         asked.elapsed()
     );
@@ -394,10 +461,15 @@ async fn a_flow_at_both_argument_limits_is_stored_unchanged() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_whose_variable_no_worker_has_refuses_the_start() {
     let (stand, office) = Stand::with_office().await;
+    // A daemon passes on what is basic (`session_env::is_basic`), which the project need not let through.
+    let mut template = serde_json::to_value(template(4)).unwrap();
+    template["env"] = json!([{"name": "LC_ALL", "value": "C.UTF-8"}]);
+    let template = serde_json::from_value(template).unwrap();
+    stand.templates.put(TEMPLATE, template);
     stand.has_flow(&[
         (FLOW, "framework = 1\npreset = \"light\"\n[actions.check]\nreplace = { step = \"mine\" }\n"),
         (".micold/flow/steps/mine/step.toml",
-            "kind = \"command\"\nrun = \"true\"\nenv = [\"HOME\", \"MICOLD_FLOW_TASK\", \"CI_HUB\"]\n"),
+            "kind = \"command\"\nrun = \"true\"\nenv = [\"HOME\", \"LC_ALL\", \"CLAUDE_CODE_PLUGIN_SEED_DIR\", \"MICOLD_FLOW_TASK\", \"CI_HUB\"]\n"),
     ]);
     let task = stand.enqueue(&office, "one").await;
     let (error, _) = stand.refused(&office, &task).await;
@@ -642,9 +714,28 @@ async fn only_the_files_of_the_harness_repository_make_the_flow() {
     assert_eq!(flow.commit, of_app);
     assert!(flow.bundle.contains("app says so") && !flow.bundle.contains("web says so"));
 
+    // The branch in the project's settings is that of the repository it was entered for.
+    let develop = std::process::Command::new("git")
+        .arg("--git-dir")
+        .arg(repos.join("max-speed/app.git"))
+        .args(["branch", "develop", "main"])
+        .status();
+    assert!(develop.unwrap().success());
+    let branch =
+        json!({"type":"update_project","project":PROJECT,"patch":{"default_branch":"develop"}});
+    let saved = rig.ask(branch).await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
     harness(&mut rig, 1).await;
     let (_, flow) = start(&rig, &c, "three").await;
     assert_eq!((&*flow.harness, &flow.commit), ("web", &of_web));
+    let context: Value = serde_json::from_str(&flow.context).unwrap();
+    assert_eq!(
+        marks(&context),
+        [
+            (json!("app"), json!("develop"), json!(false)),
+            (json!("web"), json!("main"), json!(true))
+        ]
+    );
     assert!(flow.bundle.contains("web says so") && !flow.bundle.contains("app says so"));
     // A task that runs keeps what it got.
     let kept = flow_of(rig.api.orchestrator.dir.path(), &first).await;
@@ -767,6 +858,7 @@ fn a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow() {
     let mistakes = FlowRefusal::Mistakes {
         commit: "c1".to_owned(),
         mistakes: Vec::new(),
+        more: 0,
     };
     let mut judged = 0;
     let mut start = |answer: Result<FixedFlow, FlowRefusal>| {

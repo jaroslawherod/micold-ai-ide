@@ -128,9 +128,11 @@ The task keeps the flow it got: a later commit, or the choice of another harness
 A start is refused, and the task stays in **To do**, when
 
 - **the files have a mistake** (`flow_mistakes`): the coordinator reads all of them, in the words of [`check`](#check), with the
-  commit they were found in. Correct them on the default branch and start the task again;
-- **something could not be read** (`flow_unreadable`): GitHub did not answer within 10 seconds, refused the token, has no such branch,
-  or did not tell the labels of the task's issue. A later start tries again;
+  commit they were found in. Of very many it reads the first 100 and how many more there are; `check` prints all. Correct them on
+  the default branch and start the task again;
+- **something could not be read** (`flow_unreadable`): GitHub did not answer in time (10 seconds; 5 where each worker has a pod of
+  its own), refused the token, has no such branch, or did not tell the labels of the task's issue. A later start tries again. When the
+  issue's repository is no longer one of the project's, add it again or queue the task anew;
 - **the harness repository is not on github.com** (`flow_unreadable`), or another repository of the project that has no default branch in
   the project's settings is not: Micold reads these files from GitHub only.
 

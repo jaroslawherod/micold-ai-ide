@@ -3245,9 +3245,13 @@ export type FlowRefusal =
       commit: string;
       kind: "mistakes";
       /**
-       * All of them, never empty.
+       * They, never empty: all of them, or as many as [`FlowRefusal::of_mistakes`] keeps.
        */
       mistakes: FlowMistake[];
+      /**
+       * How many there are beside them.
+       */
+      more?: number;
     }
   | {
       /**

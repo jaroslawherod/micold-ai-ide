@@ -74,6 +74,11 @@ impl Until {
     pub(super) fn at_most(self, limit: Duration) -> Duration {
         limit.min(self.0.saturating_duration_since(Instant::now()))
     }
+
+    /// The end of what leaves `reserved` of the bound to what comes after it.
+    pub(super) fn less(self, reserved: Duration) -> Instant {
+        self.0.checked_sub(reserved).unwrap_or(self.0)
+    }
 }
 
 /// Neither the template nor the cluster says how much room there is.
@@ -812,5 +817,7 @@ mod tests {
         assert_eq!(Until::of_start().at_most(second), second);
         assert!(Until::of_start().at_most(second * 60) <= START_LIMIT);
         assert_eq!(Until(Instant::now()).at_most(second), Duration::ZERO);
+        let until = Until::of_start();
+        assert_eq!(until.0 - until.less(second), second);
     }
 }

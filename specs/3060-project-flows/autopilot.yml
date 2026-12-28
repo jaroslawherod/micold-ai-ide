@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "Reviews A and B of M2a, round 1; then M2b (T046). No PR before M3c"
+next_step: "Reviews A and B of M2a, round 2, on the fix diff; then M2b (T046). No PR before M3c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -45,12 +45,12 @@ milestones:
     state: merged
     pr: 3077
   - id: M2a
-    tasks: "T036-T045, T039a"
+    tasks: "T036-T045, T039a, T049"
     tier: full
     deliverable: "a start with a mistake is refused with file and line"
     state: in-review
   - id: M2b
-    tasks: T046-T051
+    tasks: "T046-T048, T050, T051"
     tier: full
     deliverable: "the card shows every mistake in three browsers"
     state: queued
@@ -80,7 +80,7 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
-  - id: "T036-T045, T039a"
+  - id: "T036-T045, T039a, T049"
     unit: M2a
     model: opus
     effort: high
@@ -89,22 +89,34 @@ tasks:
     gates:
       - gate: "Verify: orchestrator flow_start"
         status: run
-        result: "13 passed"
+        result: "15 passed"
       - gate: suites of the touched crates
         status: run
-        result: "orchestrator suite 1297, lib 459, hold_and_first 9, bounce_limit 3; core task_flow, client_api, errors, mcp 168; e2e lib fake_github 10; protocol 498"
+        result: "after the fixes of round 1: orchestrator suite 1300, lib 460, hold_and_first 9, bounce_limit 3; core task_flow, client_api, errors, mcp 169; daemon github 25; e2e lib fake_github 10"
       - gate: PostgreSQL 16
         status: run
-        result: "store_migrations, board and the store tests of flow_start: 116 passed"
+        result: "before round 1: store_migrations, board and the store tests of flow_start: 116 passed; no store code changed since"
       - gate: clippy, fmt
         status: run
-        result: "micold-core, -daemon, -e2e, -orchestrator, all targets, -D warnings: clean"
+        result: "micold-core, -daemon, -e2e, -orchestrator, all targets, -D warnings: clean; cargo fmt --check clean"
+      - gate: generated client types
+        status: run
+        result: "api-types.sh: schema and types written, vectors unchanged; tsc --noEmit of packages/protocol and apps/client clean"
       - gate: suites of the changed declarations
         status: run
         result: "e2e-inventory, ci-plan, e2e-kind, check-ci-paths, documentation-set, check-doc-set-complete green"
       - gate: kind suites
         status: excluded
-        reason: "no cluster here; access::refusal changed and is first proven in CI"
+        reason: "no cluster here; access::refusal changed (a silent GitHub refuses a start) and is first proven in CI on PR 2, whose shard scripts/ci/ci-kind-checks.txt names"
+      - gate: build of the web client
+        status: excluded
+        reason: "the generated types only grew and tsc passed; no client code changed; CI builds it"
+      - gate: tests of the whole workspace
+        status: excluded
+        reason: "rules/gate.md: a unit runs the touched crates, CI runs all"
+      - gate: Windows and macOS
+        status: excluded
+        reason: "no such machine here; the arms for not(unix) in flow_program.rs are built in CI"
       - gate: client-e2e
         status: excluded
         reason: "nothing visible changes before M2b"
@@ -524,6 +536,30 @@ decisions:
     answer: "At its identity, not at the harness's URL. A fault from before, corrected in repository_url_of"
     by: agent-resolved
     evidence: "tests/orchestrator/flow_start.rs, US7"
+  - id: D52
+    phase: milestones
+    question: "Does a refusal keep every mistake (FR-022), however many there are?"
+    answer: "The first 100, up to 32 KiB, a text of one up to 1 KiB, and how many more there are. A flow.toml of 208 KB made 2 MB of them on the card and in the answer; check prints all"
+    by: agent-resolved
+    evidence: "review A of M2a, F6; FlowRefusal::of_mistakes"
+  - id: D53
+    phase: milestones
+    question: "How is a pod's start of 8 s shared between GitHub, the check and its place?"
+    answer: "GitHub has 5 s, then the check at least 1 s and at most 3 s, then the place 2 s. A slow GitHub is told as flow_unreadable, never as no_capacity. Refines D48"
+    by: agent-resolved
+    evidence: "review A of M2a, F3; START_LIMIT, SC-008"
+  - id: D54
+    phase: milestones
+    question: "Does a read follow a renamed or transferred repository?"
+    answer: "Yes, GET alone, at most 3 times and only below the same API address, so that no other host sees the token"
+    by: agent-resolved
+    evidence: "review A of M2a, F1; HttpGh"
+  - id: D55
+    phase: milestones
+    question: "May M2a send flow_refusal to the client (T049, M2b)?"
+    answer: "Kept and recorded: T040 regenerates the client types, which have FlowRefusal only through a message. T049 is ticked; T048 sees its tests red with the field set to None for one run"
+    by: agent-resolved
+    evidence: "review B of M2a, F1; drift-M2a.md"
 reviews:
   - review: Spec 3060
     round: 1
@@ -754,6 +790,6 @@ reviews:
     head: f99119c790b4f31afa3c4d043641d674393a8f27
     verdict: "pending: reviewer not dispatched yet"
 declined: []
-handover: "M2a is on the branch, no PR; its reviews A and B are due. For M2b: TaskRow.flow_refusal exists and queue.rs fills it already, so most of T049 is done. For M3a and M3b: T061 names the full path of bin/micold-flow and D35. SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M2a is on the branch, no PR; the findings of its reviews A and B, round 1, are all fixed (none declined) and round 2 on the fix diff is due. For M2b: T049 is done and ticked; T048 sees its tests red with flow_refusal of task_row in queue.rs set to None for one run; the card also shows more, the number of mistakes beyond those listed (D52). For M3a and M3b: T061 names the full path of bin/micold-flow and D35. SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []

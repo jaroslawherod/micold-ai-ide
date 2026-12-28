@@ -14,7 +14,7 @@ Both are added to the catalog, to `tools.rs` of the daemon, and to the worker's 
 
 | Code | From | Text |
 |---|---|---|
-| `flow_mistakes` | `start_task` | Every mistake as `<file>:<line>: <reason>`, a line each, and the commit |
+| `flow_mistakes` | `start_task` | Every mistake as `<file>:<line>: <reason>`, a line each, and the commit; past 100 mistakes or 32 KiB how many more there are |
 | `flow_unreadable` | `start_task` | What could not be read (files, labels, a default branch), and that a later start tries again |
 | `task_finished` (FR-034) | `send_session_input`, `answer_question` and any other path that stores a message for a worker | The task is Done and its hand-off is over; make a new task for more work |
 

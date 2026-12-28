@@ -12,8 +12,11 @@ pub enum FlowRefusal {
     Mistakes {
         /// The commit of the default branch they were read from.
         commit: String,
-        /// All of them, never empty.
+        /// They, never empty: all of them, or as many as [`FlowRefusal::of_mistakes`] keeps.
         mistakes: Vec<FlowMistake>,
+        /// How many there are beside them.
+        #[serde(default, skip_serializing_if = "none")]
+        more: u32,
     },
     /// What a start needs could not be read or checked: no mistake of the project's is known.
     Unreadable {
@@ -27,6 +30,18 @@ pub enum FlowRefusal {
         /// What is missing.
         missing: Vec<String>,
     },
+}
+
+/// The most mistakes that a refusal keeps, and the most bytes of their texts. A file of a few kilobytes
+/// has room for thousands, which nobody reads and each look at the board would carry.
+const MOST_MISTAKES: usize = 100;
+const MOST_TEXT: usize = 32 * 1024;
+/// The most bytes of one text of a mistake, which may quote a file.
+const MOST_OF_ONE: usize = 1024;
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // What serde calls.
+fn none(more: &u32) -> bool {
+    *more == 0
 }
 
 /// One mistake in a project's flow files.
@@ -71,7 +86,43 @@ impl FlowMistake {
     }
 }
 
+fn shortened(mut text: String) -> String {
+    if text.len() > MOST_OF_ONE {
+        let end = (0..=MOST_OF_ONE)
+            .rev()
+            .find(|&at| text.is_char_boundary(at));
+        text.truncate(end.unwrap_or_default());
+        text.push('\u{2026}');
+    }
+    text
+}
+
 impl FlowRefusal {
+    /// The refusal for `all` the mistakes in the files of `commit`: the first of them, up to 100 and
+    /// 32 KiB, and how many more there are.
+    #[must_use]
+    pub fn of_mistakes(commit: String, all: Vec<FlowMistake>) -> Self {
+        let (found, mut left) = (all.len(), MOST_TEXT);
+        let short = all.into_iter().map(|one| FlowMistake {
+            file: shortened(one.file),
+            place: one.place.map(shortened),
+            reason: shortened(one.reason),
+            ..one
+        });
+        let room = |one: &FlowMistake| {
+            let size = one.text().len() + one.place.as_ref().map_or(0, String::len);
+            let fits = size <= left;
+            left = left.saturating_sub(size);
+            fits
+        };
+        let mistakes: Vec<FlowMistake> = short.take(MOST_MISTAKES).take_while(room).collect();
+        Self::Mistakes {
+            commit,
+            more: u32::try_from(found - mistakes.len()).unwrap_or(u32::MAX),
+            mistakes,
+        }
+    }
+
     /// The code of this refusal in [`crate::platform::mcp::errors::REFUSALS`].
     #[must_use]
     pub fn code(&self) -> &'static str {
@@ -82,12 +133,20 @@ impl FlowRefusal {
         }
     }
 
-    /// What the coordinator reads: every mistake on a line of its own, or what could not be read.
+    /// What the coordinator reads: each mistake on a line of its own and how many more there are, or what
+    /// could not be read.
     #[must_use]
     pub fn message(&self) -> String {
         match self {
-            Self::Mistakes { commit, mistakes } => {
-                let lines: Vec<String> = mistakes.iter().map(FlowMistake::text).collect();
+            Self::Mistakes {
+                commit,
+                mistakes,
+                more,
+            } => {
+                let mut lines: Vec<String> = mistakes.iter().map(FlowMistake::text).collect();
+                if *more > 0 {
+                    lines.push(format!("and {more} more: `micold-flow check` prints all of them"));
+                }
                 format!(
                     "the project's flow files have mistakes, so the task stays in TODO. Correct them \
                      on the default branch of its harness repository (read at commit {commit}) and \
