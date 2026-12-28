@@ -519,6 +519,18 @@ impl UnitSupervisor {
                     "unit supervision: a crashing session is no live unit's"
                 );
             }
+            // Its daemon tells each start of a session, which no look at the sessions need see.
+            let failed = |u: &&StoredUnit| {
+                u.record.state == UnitState::Failed
+                    && u.daemon == daemon
+                    && u.session_id.as_deref() == Some(&*session)
+            };
+            if summary.lifecycle != WireLifecycle::Running {
+                let unseen = units.iter().filter(failed).find(|u| !u.parking.seen_down);
+                if let Some(unit) = unseen {
+                    (telling.seen_down)(&unit.record.id);
+                }
+            }
             return UnitAction::None;
         };
         let key = unit.record.id.to_string();

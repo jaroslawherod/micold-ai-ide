@@ -805,9 +805,12 @@ pub(super) fn tell_unblocked(
     let Some(task) = board.task(&mark.task) else {
         return Ok(None);
     };
+    let left = task.blocks();
+    let still_blocked: Vec<&str> = left.iter().map(|cause| cause.as_str()).collect();
     let body = json!({
         "task": task_value(task, board),
         "cause": mark.cause.as_str(),
+        "still_blocked": still_blocked,
         "next": "its worker runs again: there is nothing to do, and do not close its unit",
     });
     store_event(

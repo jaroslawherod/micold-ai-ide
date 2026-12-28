@@ -158,7 +158,12 @@ impl StoredTask {
         matches!(&self.place, ItemState::Open(o) if o.on_hold())
     }
 
-    /// Since when it waits for room after a hold, Unix seconds.
+    /// Whether it gave its slot up because its worker is dead (#2904).
+    pub fn released(&self) -> bool {
+        matches!(&self.place, ItemState::Open(o) if o.slot == Slot::Released)
+    }
+
+    /// Since when it waits for room after a hold, or after its worker was dead, Unix seconds.
     pub fn waits_since(&self) -> Option<i64> {
         match &self.place {
             ItemState::Open(o) => match o.slot {

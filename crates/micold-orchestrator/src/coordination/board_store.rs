@@ -736,6 +736,27 @@ fn goes_on(t: &StoredTask, old: &StoredTask) -> bool {
     old.on_hold() && !t.on_hold() && t.is_open()
 }
 
+/// Whether the worker of `t` is to be told to go on, when this change says so (#2904): it runs again
+/// after its item gave its slot up. A move tells the worker itself.
+fn go_on_note(t: &StoredTask, old: &StoredTask) -> Option<bool> {
+    if t.phase_text() != old.phase_text() {
+        return Some(false);
+    }
+    let back = old.released() && !t.released() && !t.on_hold() && t.is_open();
+    back.then_some(true)
+}
+
+/// The machine of `unit`, which has no pod of its own.
+fn machine_of(unit: &StoredUnit, daemons: Option<&DaemonLooks>) -> Machine {
+    match daemons {
+        Some(looks) if looks.away.contains(&unit.daemon) => Machine::Away {
+            parked: unit.is_parked(),
+        },
+        Some(looks) if looks.online.contains(&unit.daemon) => Machine::Answers,
+        _ => Machine::Unknown,
+    }
+}
+
 impl SqlQueueStore {
     /// The defaults of the install (`[kanban]`), for every project without its own.
     pub fn set_kanban(&self, defaults: KanbanDefaults) {
@@ -992,6 +1013,19 @@ impl SqlQueueStore {
     /// it failed or was stopped before (#2956 research R6): the look at the sessions brings it back as any other.
     /// One that was lost with its pod, or whose provisioned daemon is gone, has nothing to go on in and stays stopped
     /// (#2915 FR-024), and so does one whose worktree was deleted, in a pod kept for its work (FR-033).
+    async fn note_go_on(
+        &self,
+        conn: &mut AnyConnection,
+        unit: &str,
+        due: bool,
+    ) -> Result<(), sqlx::Error> {
+        let sql =
+            "UPDATE units SET go_on_due = $3 WHERE tenant_id = $1 AND id = $2 AND go_on_due <> $3";
+        let query = sqlx::query(sql).bind(self.tenant()).bind(unit.to_owned());
+        query.bind(i64::from(due)).execute(conn).await?;
+        Ok(())
+    }
+
     async fn revive(
         &self,
         conn: &mut AnyConnection,
@@ -1219,12 +1253,8 @@ impl SqlQueueStore {
                     .get(unit)
                     .map(|p| p.values().cloned().collect())
                     .unwrap_or_default();
-                f.worker = match reads
-                    .units
-                    .iter()
-                    .find(|u| u.record.id.as_str() == unit)
-                    .map(|u| u.record.state)
-                {
+                let stored = reads.units.iter().find(|u| u.record.id.as_str() == unit);
+                f.worker = match stored.map(|u| u.record.state) {
                     None | Some(UnitState::Running) => Worker::Running,
                     Some(UnitState::Done) => Worker::Closed,
                     Some(UnitState::Stopped) => Worker::Stopped,
@@ -1234,11 +1264,18 @@ impl SqlQueueStore {
                 f.waits_for_room = pod
                     .filter(|row| row.waits_for_room())
                     .map(|row| row.cause_detail.clone().unwrap_or_default());
-                if f.waits_for_room.is_none()
-                    && pod.is_some_and(|row| row.state == WorkerState::Unreachable)
-                {
-                    f.machine = Machine::Unreachable;
-                }
+                f.machine = match pod {
+                    Some(row) if row.state == WorkerState::Unreachable => {
+                        if f.waits_for_room.is_none() {
+                            Machine::Unreachable
+                        } else {
+                            Machine::Answers
+                        }
+                    }
+                    Some(_) => Machine::Answers,
+                    None => stored.map_or(Machine::Unknown, |u| machine_of(u, reads.daemons)),
+                };
+                f.back = reads.back.is_some_and(|back| back.contains(unit));
                 let lost = pod.is_some_and(|row| row.is_lost());
                 let lost = lost
                     || reads.lost.map_or_else(
@@ -1383,6 +1420,9 @@ impl SqlQueueStore {
                 if let Some(unit) = t.unit.as_deref().filter(|_| goes_on(t, old)) {
                     self.revive(&mut tx, unit, reads.now).await?;
                 }
+                if let (Some(unit), Some(due)) = (old.unit.as_deref(), go_on_note(t, old)) {
+                    self.note_go_on(&mut tx, unit, due).await?;
+                }
                 for cause in t.blocks().difference(&old.blocks()) {
                     let mark = (t.task.id.clone(), *cause);
                     loaded.block_since.insert(mark, reads.now);
@@ -1399,6 +1439,7 @@ impl SqlQueueStore {
                     }
                 }
                 freed |= t.on_hold() && old.is_open() && !old.on_hold() && !t.place_in(Phase::Todo);
+                freed |= t.released() && old.holds_slot();
                 let limited = |t: &StoredTask| t.blocks().contains(&BlockCause::BounceLimit);
                 if limited(old) && !limited(t) {
                     let closed = self
@@ -1714,9 +1755,7 @@ impl SqlQueueStore {
         )?)
         .bind((t.auto_fix != AutoFix::Default).then(|| t.auto_fix.as_str()))
         .bind(t.dead_since)
-        .bind(i64::from(
-            matches!(&t.place, ItemState::Open(o) if o.slot == Slot::Released),
-        ))
+        .bind(i64::from(t.released()))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

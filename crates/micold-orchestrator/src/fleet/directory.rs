@@ -70,10 +70,14 @@ const UNIT_WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The daemons that run a live, unparked unit: the ones whose sessions the unit ladder must read.
 fn watched_daemons(units: &[micold_core::coordination::unit::StoredUnit]) -> BTreeSet<String> {
+    use micold_core::coordination::unit::UnitState;
     units
         .iter()
-        .filter(|u| {
-            u.record.state == micold_core::coordination::unit::UnitState::Running && !u.is_parked()
+        .filter(|u| match u.record.state {
+            UnitState::Running => !u.is_parked(),
+            // A start of its session, which takes it back, is seen by its daemon's word (#2904).
+            UnitState::Failed => true,
+            UnitState::Done | UnitState::Stopped => false,
         })
         .map(|u| u.daemon.clone())
         .collect()

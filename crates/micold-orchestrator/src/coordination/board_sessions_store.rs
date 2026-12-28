@@ -116,7 +116,7 @@ impl SqlQueueStore {
         self.on_unit(
             unit,
             "UPDATE units SET parked_at = NULL, resume_started_at = NULL, resume_failures = 0, \
-             brief_due = 0, replace_known = NULL, stop_due = 0 \
+             brief_due = 0, replace_known = NULL, stop_due = 0, go_on_due = 0 \
              WHERE tenant_id = $1 AND id = $2 AND parked_at IS NOT NULL",
             None,
         )
@@ -145,7 +145,13 @@ impl SqlQueueStore {
 
     /// Notes that `daemon` is back as another process, with which every session it had went: each of its
     /// failed units that is live again was started again (#2904).
-    pub fn note_daemon_restarted(&self, _daemon: &str) -> Result<(), StoreError> {
+    pub fn note_daemon_restarted(&self, daemon: &str) -> Result<(), StoreError> {
+        let sql = "UPDATE units SET seen_down = 1 WHERE tenant_id = $1 AND daemon_id = $2 \
+                   AND state = 'failed' AND seen_down = 0";
+        self.db.run(async {
+            let query = sqlx::query(sql).bind(self.tenant()).bind(daemon.to_owned());
+            query.execute(self.db.pool()).await
+        })?;
         Ok(())
     }
 
