@@ -3,7 +3,7 @@
 
 use micold_core::coordination::worker_tuning::EvidenceKind;
 use micold_core::fleet::daemon_instance::worker_settings::pod_values;
-use micold_core::fleet::provisioning::worker_file::WorkerFile;
+use micold_core::fleet::worker_file::WorkerFile;
 use micold_core::platform::memory::CgroupSource;
 use micold_core::sessions::session::SessionLocation;
 use micold_daemon::platform::memory::Sampler;

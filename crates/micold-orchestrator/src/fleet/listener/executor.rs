@@ -21,8 +21,8 @@ use micold_core::fleet::daemon_instance::{
     DaemonInstanceStatus, Phase, Reason, TemplateEnv, Termination, WorkerSettingsSpec,
 };
 use micold_core::fleet::provisioning::pod::{self, EnrollInputs, PodInputs};
-use micold_core::fleet::provisioning::worker_file::WorkerFile;
 use micold_core::fleet::provisioning::{FailureCause, KubernetesSettings};
+use micold_core::fleet::worker_file::WorkerFile;
 use serde_json::{json, Value};
 
 use super::store::{InstanceObject, InstanceStore, TemplateObject};

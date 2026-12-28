@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use super::settings::{AllowedSecret, KubernetesSettings};
-use super::worker_file::{WorkerFile, WORKER_FILE};
+use crate::fleet::worker_file::{WorkerFile, WORKER_FILE};
 
 /// The label every object carries, so the orchestrator finds what it created.
 pub const MANAGED_BY_LABEL: &str = "app.kubernetes.io/managed-by";

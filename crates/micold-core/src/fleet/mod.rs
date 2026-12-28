@@ -26,4 +26,5 @@ pub mod route;
 pub mod spawn;
 pub mod startup_result;
 pub mod store;
+pub mod worker_file;
 pub mod worker_report;

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use micold_core::access::redact::{scrub, LineScrub, ScrubbedLine, REDACTED};
-use micold_core::fleet::provisioning::worker_file::{WorkerFile, WORKER_FILE};
+use micold_core::fleet::worker_file::{WorkerFile, WORKER_FILE};
 use micold_core::fleet::worker_report::{
     head_of, tail_of, NotInEffect, ScriptReport, ScriptResult, WorkerReport,
 };

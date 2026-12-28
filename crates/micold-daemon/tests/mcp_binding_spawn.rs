@@ -1059,7 +1059,7 @@ async fn a_session_with_no_role_gets_no_role_prompt() {
 /// role; the worktree has no file of them, and what the repository has by the name is reported.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_launch_gets_the_additions_and_the_worktree_stays_clean() {
-    use micold_core::fleet::provisioning::worker_file::WorkerFile;
+    use micold_core::fleet::worker_file::WorkerFile;
     use micold_core::sessions::additions::Additions;
     let _guard = ENV.lock().await;
     let sandbox = Sandbox::new();

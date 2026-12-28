@@ -294,7 +294,7 @@ async fn a_session_starts_once_the_start_up_script_has_ended() {
         go.display(),
         ran.display()
     );
-    let file = micold_core::fleet::provisioning::worker_file::WorkerFile {
+    let file = micold_core::fleet::worker_file::WorkerFile {
         startup_script: Some(script),
         ..Default::default()
     };

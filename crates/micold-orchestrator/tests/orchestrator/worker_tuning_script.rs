@@ -3,7 +3,7 @@
 //! the script; the pod test shows how it gets it.
 
 use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
-use micold_core::fleet::provisioning::worker_file::WorkerFile;
+use micold_core::fleet::worker_file::WorkerFile;
 use micold_core::fleet::worker_report::{NotInEffect, NotInEffectCause};
 use micold_core::sessions::session::AiCli;
 use micold_daemon::sessions::startup_script::begin;

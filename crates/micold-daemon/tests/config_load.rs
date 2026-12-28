@@ -597,7 +597,7 @@ fn without_a_file_the_old_inference_still_decides() {
 /// reads at each start; what cannot be read is no script and no variable, and stops nothing.
 #[test]
 fn a_workers_daemon_reads_the_values_of_its_pod_beside_its_own_file() {
-    use micold_core::fleet::provisioning::worker_file::WorkerFile;
+    use micold_core::fleet::worker_file::WorkerFile;
     let dir = tempfile::tempdir().unwrap();
     let config = put(dir.path(), "daemon.toml", &config_text("w", "", ""));
     assert_eq!(worker_file(&config), WorkerFile::default(), "no worker");

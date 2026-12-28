@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::spec::{memory_bytes, parse_cpu_milli, DaemonTemplateSpec};
 use crate::coordination::coordinator::{NamedPicks, OfProject, SessionPicks, WorkerSession};
 use crate::coordination::worker_settings_view::CLI_DEFAULT;
-use crate::fleet::provisioning::worker_file::WorkerFile;
+use crate::fleet::worker_file::WorkerFile;
 use crate::platform::protocol::hashing::sha256_hex;
 use crate::sessions::additions::Kind;
 

@@ -9,8 +9,8 @@ use super::room::quota_refusal;
 use super::spec::{memory_bytes, parse_cpu_milli};
 use super::spec::{AppliedSettings, TemplateEnv};
 use super::worker_settings::{short_hash, PodValues};
-use crate::fleet::provisioning::worker_file::WorkerFile;
 use crate::fleet::provisioning::KubernetesSettings;
+use crate::fleet::worker_file::WorkerFile;
 
 /// The pod template annotation holding [`template_hash`] (#2794 M2).
 pub const TEMPLATE_HASH: &str = "micold.dev/template-hash";

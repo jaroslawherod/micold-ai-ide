@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use micold_core::access::scoped_credential::SecretToken;
-use micold_core::fleet::provisioning::worker_file::WorkerFile;
+use micold_core::fleet::worker_file::WorkerFile;
 use micold_core::fleet::worker_report::{ScriptReport, ScriptResult, WorkerReport, TAIL_BYTES};
 use micold_core::platform::process::pid_is_running;
 use micold_core::platform::protocol::hashing::sha256_hex;

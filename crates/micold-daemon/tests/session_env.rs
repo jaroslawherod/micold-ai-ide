@@ -94,7 +94,7 @@ fn the_daemons_variables_reach_a_setup_run_only_when_allowlisted() {
 fn a_confirmed_variable_reaches_a_session_and_is_reported_where_the_repository_sets_it() {
     let dir = tempfile::tempdir().unwrap();
     let state = DaemonState::new(Catalog::ephemeral());
-    let mut file = micold_core::fleet::provisioning::worker_file::WorkerFile::default();
+    let mut file = micold_core::fleet::worker_file::WorkerFile::default();
     let confirmed = [
         ("CONFIRMED_2996", "a b"),
         ("OTHER_2996", "1"),
@@ -150,7 +150,7 @@ fn a_repositorys_settings_are_reported_for_claude_code_only() {
     let settings = r#"{"env": {"CONFIRMED_2996": "own"}}"#;
     std::fs::write(dir.path().join(".claude/settings.json"), settings).unwrap();
     let state = DaemonState::new(Catalog::ephemeral());
-    let mut file = micold_core::fleet::provisioning::worker_file::WorkerFile::default();
+    let mut file = micold_core::fleet::worker_file::WorkerFile::default();
     file.env.insert("CONFIRMED_2996".into(), "1".into());
     state.worker_start().given(&file);
     state

@@ -16,7 +16,7 @@ use micold_core::fleet::daemon_instance::{
     ParentRef, Phase, Reason, Retention, Role, TemplateEnv, TemplateRef, WorkerSettingsRef,
     WorkerSettingsSpec,
 };
-use micold_core::fleet::provisioning::worker_file::WorkerFile;
+use micold_core::fleet::worker_file::WorkerFile;
 use micold_orchestrator::fleet::listener::executor::Executor;
 use micold_orchestrator::fleet::listener::lease::{
     try_lead, LeaseApi, LeaseRecord, MemoryLease, DURATION_SECS,

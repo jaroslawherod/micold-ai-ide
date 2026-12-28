@@ -9,7 +9,6 @@ pub mod pod;
 pub mod rules;
 pub mod settings;
 pub mod state;
-pub mod worker_file;
 
 pub use failure::{
     EventSink, FailureCause, LinkRefusedReason, ProvisionEvent, ProvisionFailure, Room, RoomWait,
