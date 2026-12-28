@@ -18,6 +18,7 @@ pub(super) fn sized(memory: &str) -> Option<AppliedSettings> {
     Some(AppliedSettings {
         settings_hash: memory.into(),
         memory: memory.into(),
+        memory_request: None,
         cpu: "1".into(),
     })
 }
@@ -44,6 +45,8 @@ pub(super) fn after(
             exit_code: Some(code),
             finished_at: rfc3339_utc(at),
             memory_limit: "4Gi".into(),
+            memory_request: None,
+            for_memory: false,
             pod_name: FIRST.into(),
             restart_count: restarts,
         }),

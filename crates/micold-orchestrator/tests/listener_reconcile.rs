@@ -1550,6 +1550,42 @@ async fn a_change_of_the_values_waits_for_the_next_pod() {
     assert_eq!(w.count("create persistentvolumeclaims"), 1);
 }
 
+/// #3110 FR-001, FR-003, FR-008: the template's two numbers are in the worker's pod; a project's
+/// request reaches the next one and leaves the running one alone.
+#[tokio::test]
+async fn both_memory_values_reach_the_next_pod() {
+    let w = world(Retention::Delete);
+    let mut t = template(Retention::Delete);
+    t.roles.worker.memory.limits = Some("6Gi".into());
+    w.store.put_template("default", 2, t);
+    let (name, pod) = w.runs("w1").await;
+    let memory = |body: &Value| {
+        let resources = &body["spec"]["containers"][0]["resources"];
+        ["requests", "limits"].map(|what| {
+            let bytes: u64 = resources[what]["memory"].as_str().unwrap().parse().unwrap();
+            bytes >> 20
+        })
+    };
+    assert_eq!(memory(&w.live(&name).await.1), [128, 6144]);
+    let said = |applied: Option<AppliedSettings>| {
+        let applied = applied.unwrap();
+        (applied.memory, applied.memory_request)
+    };
+    let mib = |n: u64| (n << 20).to_string();
+    let applied = status_of(&w, &name).applied;
+    assert_eq!(said(applied), (mib(6144), Some(mib(128))));
+
+    let request = json!({"memoryRequest": {"value": "2Gi"}});
+    w.store.put_settings(VALUES, values(request));
+    w.passes(3).await;
+    assert_eq!(w.live(&name).await.0, pod, "the running one stays");
+    w.kill(&pod).await;
+    w.passes(3).await;
+    assert_eq!(memory(&w.live(&name).await.1), [2048, 6144]);
+    let applied = status_of(&w, &name).applied;
+    assert_eq!(said(applied), (mib(6144), Some(mib(2048))));
+}
+
 /// T055, FR-027, US4.1: a confirmed processor value is what the next pod asks for and may use, and
 /// the running one keeps its own.
 #[tokio::test]

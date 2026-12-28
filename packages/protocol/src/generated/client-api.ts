@@ -3647,7 +3647,7 @@ export type ProposalOutcome =
 /**
  * How the project's value stands to what is allowed.
  */
-export type Mark = "cut_to_limit" | "above_limit" | "not_in_effect";
+export type Mark = "cut_to_limit" | "above_limit" | "cut_to_memory_limit" | "not_in_effect";
 /**
  * How a start-up script ended.
  */

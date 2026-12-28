@@ -11,15 +11,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-5r8ud6
 started: 2026-12-28
-phase: tasks
-next_step: "Tasks review round 2 (sonnet, fresh context) with /tmp/scratch-3110/tasks-review-r2-prompt.txt. Then milestone M1 unit; no design PR (D14)"
+phase: milestones
+next_step: "M1 part B (T013-T025) in a fresh unit, then part C; one pull request after C"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T032
     tier: full
     deliverable: "a template can set a limit above its request, and a user sees both values of a project and changes each through its coordinator; the worker's pod has both."
-    state: queued
+    state: running
 tasks:
   - id: S
     unit: Spec unit
@@ -46,11 +46,53 @@ tasks:
     model: sonnet
     effort: medium
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
         reason: "specs only, no code changed"
+  - id: T001-T012
+    unit: M1 part A
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt, clippy (core, orchestrator), cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: micold-core --lib and --test main
+        status: run
+        result: "pass, but for two tests of an unreadable settings file (settings_refuses_save_over_failed_read, settings_write_is_logged), which this diff does not touch: they rest on file permissions and the session runs as root"
+      - gate: listener_reconcile and orchestrator worker_*
+        status: run
+        result: pass
+      - gate: chart-listener.test.sh
+        status: excluded
+        reason: "no helm here and its host is not allowed; the chart jobs of CI run it"
+      - gate: kind suites
+        status: excluded
+        reason: "CI, on the pull request (run-e2e)"
+  - id: T013-T025
+    unit: M1 part B
+    model: opus
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "not started; the part's unit writes its list"
+  - id: T026-T032
+    unit: M1 part C
+    model: opus
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "not started; the part's unit writes its list"
 decisions:
   - id: D1
     phase: spec
@@ -173,8 +215,14 @@ reviews:
     snapshot: "1c906344ddd3a6d6cb5ab083355a40fadf0443e0:56c115a4d818f9c735cd76f0e46c2698bf2e2f12"
     head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
     verdict: pending
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "1c906344ddd3a6d6cb5ab083355a40fadf0443e0:56c115a4d818f9c735cd76f0e46c2698bf2e2f12"
+    head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
+    verdict: "CLEAN: 1 MINOR (T017, a parenthesis without its pair), fixed, prose only"
 declined: []
-handover: None.
+handover: "Part A of M1 (T001-T012) is done, tested and pushed; no pull request yet. Next: part B, T013. What part A leaves to B: (1) change_of in proposal.rs answers a proposal of memory_request with 'busy', since its match on the sizes names only Memory and Cpu: T014 adds it with its rules, and speaks(), supports() and the evidence text in judge() have no arm for it. (2) Cluster::size in worker_diagnostics.rs takes every size but Memory for the processor (T021). (3) SizesSeen.counts_limit is there and larger() uses it; Confirmed.request, larger_as_confirmed() and resize_memory still go by the limit (T021). (4) EffectiveSize.of (Project, Template, MemoryLimit) replaced from_project; the view maps MemoryLimit to Source::Template until Source gets memory_limit (T021, T023). (5) Termination.for_memory and memory_request are written by the listener and read by nobody yet (T017). For C: the wire Mark has cut_to_memory_limit, so MARKS in WorkerSettingsGroup.tsx lacks a key and the client's typecheck fails until T028. pnpm is installed for packages/protocol only. The new chart case has not run (no helm here). tdd/test-list.md and tdd/cycle-log.md carry the state of each behavior."
 escalation: None.
 followups: []
 phase_times:
@@ -188,3 +236,8 @@ phase_times:
     started_at: "2026-12-28T08:13:55Z"
     ended_at: "2026-12-28T08:23:37Z"
     wall_seconds: 582
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-28T08:23:37Z"
+    ended_at: "2026-12-28T08:59:46Z"
+    wall_seconds: 2169

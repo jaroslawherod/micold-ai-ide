@@ -172,6 +172,8 @@ pub enum Mark {
     CutToLimit,
     /// Above the largest limit, as the user confirmed it.
     AboveLimit,
+    /// A memory request above the memory limit, which is used instead.
+    CutToMemoryLimit,
     /// Not used, because of something that is said beside it.
     NotInEffect,
 }

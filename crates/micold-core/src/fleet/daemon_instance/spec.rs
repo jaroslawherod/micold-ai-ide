@@ -31,7 +31,8 @@ pub enum Role {
 }
 
 /// One resource as Kubernetes writes it: `requests` and, optionally, `limits`, both quantities
-/// (`500m`, `8Gi`). The pod takes the request; a limit, when given, must equal it.
+/// (`500m`, `8Gi`). A processor limit, when given, must equal the request; a memory limit may be
+/// above it (#3110).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ResourceQuantities {
     /// The request, a Kubernetes quantity.
@@ -85,6 +86,11 @@ impl Resources {
     /// The memory request in bytes; `None` when it is not a quantity.
     pub fn memory_bytes(&self) -> Option<u64> {
         memory_bytes(&self.memory.requests)
+    }
+
+    /// The memory limit in bytes, the request without one; `None` when it is not a quantity.
+    pub fn memory_limit_bytes(&self) -> Option<u64> {
+        memory_bytes(self.memory.limits.as_ref().unwrap_or(&self.memory.requests))
     }
 }
 
@@ -245,13 +251,10 @@ fn resources_refusal(role: &str, r: &Resources) -> Option<String> {
         .is_some_and(|l| parse_cpu_milli(l) != Some(cpu))
     {
         Some(format!("roles.{role}.cpu.limits must equal requests"))
-    } else if r
-        .memory
-        .limits
-        .as_deref()
-        .is_some_and(|l| memory_bytes(l) != Some(memory))
-    {
-        Some(format!("roles.{role}.memory.limits must equal requests"))
+    } else if r.memory_limit_bytes().is_none_or(|limit| limit < memory) {
+        Some(format!(
+            "roles.{role}.memory.limits must be a quantity not below requests"
+        ))
     } else {
         None
     }
@@ -327,19 +330,27 @@ impl DaemonTemplateSpec {
     }
 }
 
+/// `size` where it is another one than `other`: the second memory number of a pod is only there then,
+/// so that every pod with two equal ones stays as it is (#3110 FR-007).
+pub(super) fn apart(size: Option<u64>, other: u64) -> Option<u64> {
+    size.filter(|size| *size != other)
+}
+
 /// The settings the pod of a `role` instance is built from (FR-007).
 pub fn settings_for(template: &DaemonTemplateSpec, role: Role) -> KubernetesSettings {
     let resources = match role {
         Role::Coordinator => &template.roles.coordinator,
         Role::Worker => &template.roles.worker,
     };
+    // `refusal` has checked the sizes; a template that fails it makes no pod.
+    let memory_bytes = resources.memory_bytes().unwrap_or(0);
     KubernetesSettings {
         image: template.image.clone(),
         storage_size: template.storage.size.clone(),
         storage_class: template.storage.class_name.clone(),
-        // `refusal` has checked both; a template that fails it makes no pod.
         cpu_milli: resources.cpu_milli().unwrap_or(0),
-        memory_bytes: resources.memory_bytes().unwrap_or(0),
+        memory_bytes,
+        memory_limit_bytes: apart(resources.memory_limit_bytes(), memory_bytes),
         allowed_secrets: template
             .allowed_secrets
             .iter()
@@ -587,8 +598,11 @@ impl Reason {
 pub struct AppliedSettings {
     /// The hash of the values, as the pod carries it.
     pub settings_hash: String,
-    /// The pod's memory, a quantity.
+    /// The pod's memory limit, a quantity.
     pub memory: String,
+    /// Its memory request, when that is another one than the limit (#3110).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_request: Option<String>,
     /// The pod's processor, a quantity.
     pub cpu: String,
 }
@@ -722,8 +736,11 @@ mod tests {
         t.roles.coordinator.cpu = ResourceQuantities::both("10m");
         assert!(t.refusal().unwrap().contains("cpu.requests"));
         let mut t = template();
-        t.roles.coordinator.memory.limits = Some("2Gi".into());
-        assert!(t.refusal().unwrap().contains("memory.limits must equal"));
+        t.roles.coordinator.cpu.limits = Some("2".into());
+        assert_eq!(
+            t.refusal().as_deref(),
+            Some("roles.coordinator.cpu.limits must equal requests")
+        );
         let mut t = template();
         t.roles.worker.memory = ResourceQuantities::both("1");
         assert!(t.refusal().unwrap().contains("memory.requests"));
@@ -738,6 +755,64 @@ mod tests {
         let mut t = template();
         t.image = " ".into();
         assert!(t.refusal().is_some());
+    }
+
+    /// `template()` whose `role` has `memory`.
+    fn with_memory(role: Role, memory: serde_json::Value) -> DaemonTemplateSpec {
+        let mut t = template();
+        let of_role = match role {
+            Role::Coordinator => &mut t.roles.coordinator,
+            Role::Worker => &mut t.roles.worker,
+        };
+        of_role.memory = serde_json::from_value(memory).unwrap();
+        t
+    }
+
+    /// #3110 FR-001, FR-007: the second number is there only where it is another one.
+    #[test]
+    fn a_memory_limit_above_the_request_reaches_the_settings_of_its_role() {
+        for role in [Role::Coordinator, Role::Worker] {
+            for (memory, request, limit) in [
+                (json!({"requests": "2Gi"}), 2 << 30, None),
+                (json!({"requests": "2Gi", "limits": "2Gi"}), 2 << 30, None),
+                (
+                    json!({"requests": "2Gi", "limits": "2048Mi"}),
+                    2 << 30,
+                    None,
+                ),
+                (
+                    json!({"requests": "2Gi", "limits": "6Gi"}),
+                    2 << 30,
+                    Some(6 << 30),
+                ),
+            ] {
+                let t = with_memory(role, memory.clone());
+                assert_eq!(t.refusal(), None, "{memory}");
+                let made = settings_for(&t, role);
+                assert_eq!(
+                    (made.memory_bytes, made.memory_limit_bytes),
+                    (request, limit),
+                    "{role:?} {memory}"
+                );
+            }
+        }
+    }
+
+    /// #3110 FR-002.
+    #[test]
+    fn a_memory_limit_below_the_request_is_refused_for_its_role() {
+        for (role, name) in [(Role::Coordinator, "coordinator"), (Role::Worker, "worker")] {
+            for limit in ["1Gi", "2047Mi", "lots", ""] {
+                let t = with_memory(role, json!({"requests": "2Gi", "limits": limit}));
+                assert_eq!(
+                    t.refusal(),
+                    Some(format!(
+                        "roles.{name}.memory.limits must be a quantity not below requests"
+                    )),
+                    "{limit}"
+                );
+            }
+        }
     }
 
     #[test]

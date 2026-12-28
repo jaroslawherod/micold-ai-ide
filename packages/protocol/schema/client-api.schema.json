@@ -7786,6 +7786,11 @@
           "type": "string"
         },
         {
+          "const": "cut_to_memory_limit",
+          "description": "A memory request above the memory limit, which is used instead.",
+          "type": "string"
+        },
+        {
           "const": "not_in_effect",
           "description": "Not used, because of something that is said beside it.",
           "type": "string"

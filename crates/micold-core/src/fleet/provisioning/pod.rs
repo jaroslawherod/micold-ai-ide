@@ -327,6 +327,7 @@ fn main_container(inputs: &PodInputs<'_>) -> Value {
     let settings = inputs.settings;
     let cpu = format!("{}m", settings.cpu_milli);
     let memory = settings.memory_bytes.to_string();
+    let memory_limit = settings.memory_limit_bytes.unwrap_or(settings.memory_bytes);
     let mut mounts = vec![
         mount("daemon", DATA_DIR, false),
         mount("tmp", "/tmp", false),
@@ -348,7 +349,7 @@ fn main_container(inputs: &PodInputs<'_>) -> Value {
         "env": [{"name": "MICOLD_LOG_STDERR", "value": "1"}, {"name": "HOME", "value": format!("{DATA_DIR}/home")},
             {"name": "LANG", "value": "C.UTF-8"}],
         "securityContext": container_security(),
-        "resources": {"requests": {"cpu": cpu, "memory": memory}, "limits": {"memory": memory}},
+        "resources": {"requests": {"cpu": cpu, "memory": memory}, "limits": {"memory": memory_limit.to_string()}},
         "volumeMounts": mounts,
     })
 }
@@ -432,6 +433,7 @@ mod tests {
             storage_class: Some("fast".into()),
             cpu_milli: 500,
             memory_bytes: 1_073_741_824,
+            memory_limit_bytes: None,
             allowed_secrets: vec![],
             project_repo: None,
         }
@@ -775,6 +777,24 @@ mod tests {
         assert!(manifest(&s, true).pvc["spec"]
             .get("storageClassName")
             .is_none());
+    }
+
+    /// #3110 FR-001: the request and the limit of the daemon's container.
+    #[test]
+    fn the_pod_has_both_memory_values() {
+        let memory = |limit| {
+            let settings = KubernetesSettings {
+                memory_limit_bytes: limit,
+                ..settings()
+            };
+            let pod = manifest(&settings, true).pod;
+            let r = &pod["spec"]["containers"][0]["resources"];
+            [&r["requests"]["memory"], &r["limits"]["memory"]]
+                .map(|v| v.as_str().unwrap().to_owned())
+        };
+        let (one, three): (String, String) = ("1073741824".into(), "3221225472".into());
+        assert_eq!(memory(None), [one.clone(), one.clone()]);
+        assert_eq!(memory(Some(3 << 30)), [one, three]);
     }
 
     #[test]

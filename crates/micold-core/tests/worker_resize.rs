@@ -18,8 +18,14 @@ const SMALL: Size = size(4096, 2000);
 const LARGE: Size = size(8192, 2000);
 
 const fn size(memory_mib: u64, cpu_milli: u64) -> Size {
+    with_request(memory_mib, memory_mib, cpu_milli)
+}
+
+/// A pod whose memory request is another one than its limit (#3110).
+const fn with_request(memory_mib: u64, request_mib: u64, cpu_milli: u64) -> Size {
     Size {
         memory_mib,
+        request_mib,
         cpu_milli,
     }
 }
@@ -648,6 +654,7 @@ fn the_sizes_are_read_from_the_status() {
         Some(AppliedSettings {
             settings_hash: "h".into(),
             memory: memory.into(),
+            memory_request: None,
             cpu: "2".into(),
         })
     };
@@ -659,6 +666,8 @@ fn the_sizes_are_read_from_the_status() {
             exit_code: Some(137),
             finished_at: "x".into(),
             memory_limit: "4Gi".into(),
+            memory_request: None,
+            for_memory: false,
             pod_name: "a".into(),
             restart_count: 3,
         }),
@@ -717,5 +726,84 @@ fn a_step_is_stored_as_its_word() {
         Resize::WaitingForRoom,
     ] {
         assert_eq!(Resize::parse(step.as_str()), Some(step));
+    }
+}
+
+/// #3110 FR-009, research R6: a node has to have room for the request; the limit counts only for a
+/// quota that names it.
+#[test]
+fn a_pod_asks_for_more_by_its_request_and_its_processor() {
+    let had = with_request(8192, 4096, 2000);
+    for (next, node, quota_of_limits) in [
+        (had, false, false),
+        (with_request(8192, 6144, 2000), true, true),
+        (with_request(8192, 4096, 3000), true, true),
+        (with_request(10240, 4096, 2000), false, true),
+        (with_request(10240, 2048, 1000), false, true),
+        (with_request(6144, 2048, 2000), false, false),
+    ] {
+        assert_eq!(next.asks_more_than(had, false), node, "{next:?}");
+        assert_eq!(next.asks_more_than(had, true), quota_of_limits, "{next:?}");
+    }
+}
+
+/// #3110: the status says the request where it is another one, and which quota refused the pod.
+#[test]
+fn the_request_and_the_quota_are_read_from_the_status() {
+    let applied = |request: Option<&str>| AppliedSettings {
+        settings_hash: "h".into(),
+        memory: "8Gi".into(),
+        memory_request: request.map(str::to_owned),
+        cpu: "2".into(),
+    };
+    assert_eq!(Size::of(&applied(None)), Some(LARGE));
+    let lower = Size::of(&applied(Some("2147483648")));
+    assert_eq!(lower, Some(with_request(8192, 2048, 2000)));
+    assert_eq!(Size::of(&applied(Some("some"))), None);
+
+    let counts = |reason, message: &str| {
+        let status = DaemonInstanceStatus {
+            message: Some(message.into()),
+            ..DaemonInstanceStatus::new(Phase::Starting).with_reason(reason)
+        };
+        SizesSeen::of(Some(LARGE), false, Some(&status)).counts_limit
+    };
+    let of_limits = "pods \"a\" is forbidden: exceeded quota: q, requested: limits.memory=8Gi, \
+                     used: limits.memory=8Gi, limited: limits.memory=12Gi";
+    assert!(counts(Reason::QuotaExceeded, of_limits));
+    assert!(!counts(Reason::Unschedulable, of_limits));
+    let of_requests = of_limits.replace("limits.memory", "requests.memory");
+    assert!(!counts(Reason::QuotaExceeded, &of_requests));
+}
+
+/// #3110 FR-008: a start after a kill goes by the limits alone, whatever the requests are.
+#[test]
+fn a_restart_goes_by_the_limit_alone() {
+    const KILLED: EndSeen = EndSeen {
+        out_of_memory: true,
+        restarts: 1,
+    };
+    let of = |in_force, pod| {
+        with(killed(T0 + 1), |s| {
+            (s.in_force, s.applied, s.end) = (Some(in_force), Some(pod), Some(KILLED));
+        })
+    };
+    let held = HeldSeen { starts: Some(2) };
+    let pod = with_request(4096, 2048, 2000);
+    for (in_force, restarts) in [
+        (with_request(4096, 4096, 2000), false),
+        (with_request(4096, 1024, 2000), false),
+        (with_request(8192, 2048, 2000), true),
+        (with_request(8192, 1024, 2000), true),
+    ] {
+        let seen = of(in_force, pod);
+        let holds = run(&worker(), &seen).record.resize != Resize::None;
+        assert_eq!(holds, restarts, "{in_force:?}");
+        let want = if restarts {
+            Answer::Restart
+        } else {
+            Answer::Go
+        };
+        assert_eq!(answer(held, seen.sizes.as_ref()), want, "{in_force:?}");
     }
 }

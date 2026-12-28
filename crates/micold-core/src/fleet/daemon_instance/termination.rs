@@ -6,6 +6,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::spec::memory_bytes;
+
 /// Why a container ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum EndReason {
@@ -32,6 +34,12 @@ pub struct Termination {
     pub finished_at: String,
     /// The memory limit it ran with, a quantity.
     pub memory_limit: String,
+    /// The memory request it ran with, when that is another one than the limit (#3110).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_request: Option<String>,
+    /// Its pod was evicted because the node ran out of memory (#3110).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub for_memory: bool,
     /// Its pod.
     pub pod_name: String,
     /// The restarts of the container in that pod by then: the start this end explains.
@@ -87,8 +95,11 @@ impl Termination {
             None | Some(0) => EndReason::Other,
             Some(_) => EndReason::Error,
         };
-        let limit = daemon_in(&spec["containers"])
-            .and_then(|c| c["resources"]["limits"]["memory"].as_str());
+        let resources = daemon_in(&spec["containers"]).map(|c| &c["resources"]);
+        let memory = |what: &str| resources.and_then(|r| r[what]["memory"].as_str());
+        let limit = memory("limits");
+        let request =
+            memory("requests").filter(|r| memory_bytes(r) != limit.and_then(memory_bytes));
         let finished = end.and_then(|end| end["finishedAt"].as_str());
         let finished = if evicted {
             finished.max(ended_by(status))
@@ -100,6 +111,8 @@ impl Termination {
             exit_code,
             finished_at: finished?.to_owned(),
             memory_limit: limit.unwrap_or_default().to_owned(),
+            memory_request: request.map(str::to_owned),
+            for_memory: evicted && lacked_memory(status),
             pod_name: name.to_owned(),
             restart_count: container_restarts(status),
         })
@@ -118,6 +131,13 @@ impl Termination {
         let newer = !same && at(seen) > at(known);
         Some(if newer { seen } else { known }.clone())
     }
+}
+
+/// Whether the kubelet says of an evicted pod that its node lacked memory. The names of what a node
+/// can lack stand in the first sentence; what the pod used comes after it.
+fn lacked_memory(status: &Value) -> bool {
+    let message = status["message"].as_str().unwrap_or_default();
+    message.starts_with("The node was low on resource: memory.")
 }
 
 /// When a pod that is over had ended by, where its container does not say so.
@@ -263,6 +283,67 @@ mod tests {
         assert_eq!(at(&status), (EndReason::Evicted, Some(137), later, 1));
     }
 
+    /// #3110 FR-018, research R5: the kubelet says in the status of the pod what the node lacked.
+    #[test]
+    fn only_an_eviction_for_want_of_memory_is_told_as_one() {
+        let for_memory = |reason: &str, message: &str| {
+            let status = json!({"phase": "Failed", "reason": reason, "message": message,
+                "startTime": TEN, "containerStatuses": [{"name": "daemon", "restartCount": 0,
+                    "state": {"terminated": {"reason": "Error", "exitCode": 137,
+                        "finishedAt": TEN}}}]});
+            let end = Termination::of_pod("w1-a", &spec(), &status, false).unwrap();
+            (end.for_memory, json!(end).get("forMemory").cloned())
+        };
+        let memory = "The node was low on resource: memory. Threshold quantity: 100Mi, available: \
+                      88764Ki. Container daemon was using 3456788Ki, request is 2Gi, has larger \
+                      consumption of memory. ";
+        assert_eq!(for_memory("Evicted", memory), (true, Some(json!(true))));
+        for (reason, message) in [
+            (
+                "Evicted",
+                "The node was low on resource: ephemeral-storage. Threshold quantity: 10Gi, \
+                 available: 9Gi. Container daemon was using 12Gi, request is 0, has larger \
+                 consumption of ephemeral-storage. ",
+            ),
+            (
+                "Evicted",
+                "Usage of EmptyDir volume \"tmp\" exceeds the limit \"1Gi\". ",
+            ),
+            ("Evicted", "The node had condition: [MemoryPressure]. "),
+            ("Evicted", ""),
+            // The word of another end.
+            ("NodeLost", memory),
+        ] {
+            assert_eq!(for_memory(reason, message), (false, None), "{message}");
+        }
+    }
+
+    #[test]
+    fn the_request_of_the_pod_that_ended_is_kept_when_it_is_not_the_limit() {
+        let status = container(terminated("OOMKilled", 137, TEN), json!({}), 1);
+        let of = |resources: Value| {
+            let spec = json!({"containers": [{"name": "daemon", "resources": resources}]});
+            let end = Termination::of_pod("w1-a", &spec, &status, false).unwrap();
+            (
+                end.memory_limit.clone(),
+                end.memory_request.clone(),
+                json!(end),
+            )
+        };
+        let (limit, request, said) =
+            of(json!({"requests": {"memory": "2Gi"}, "limits": {"memory": "4Gi"}}));
+        assert_eq!((limit.as_str(), request.as_deref()), ("4Gi", Some("2Gi")));
+        assert_eq!(said["memoryRequest"], "2Gi");
+        for equal in [
+            json!({"requests": {"memory": "4096Mi"}, "limits": {"memory": "4Gi"}}),
+            json!({"limits": {"memory": "4Gi"}}),
+        ] {
+            let (_, request, said) = of(equal);
+            assert_eq!(request, None);
+            assert!(said.get("memoryRequest").is_none(), "{said}");
+        }
+    }
+
     /// A pod in a crash loop is evicted: the eviction is a later end than the crash.
     #[test]
     fn an_eviction_after_a_crash_is_the_newer_end() {
@@ -297,6 +378,8 @@ mod tests {
                 exit_code: None,
                 finished_at: at.to_owned(),
                 memory_limit: "4Gi".into(),
+                memory_request: None,
+                for_memory: false,
                 pod_name: pod.into(),
                 restart_count: restarts,
             })

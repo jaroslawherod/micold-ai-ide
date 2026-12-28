@@ -21,6 +21,8 @@ fn ended(phase: Phase, reason: EndReason, code: i32, at: i64) -> DaemonInstanceS
             exit_code: Some(code),
             finished_at: rfc3339_utc(at),
             memory_limit: "4294967296".into(),
+            memory_request: None,
+            for_memory: false,
             pod_name: "micold-prov-1-abc".into(),
             restart_count: 1,
         }),

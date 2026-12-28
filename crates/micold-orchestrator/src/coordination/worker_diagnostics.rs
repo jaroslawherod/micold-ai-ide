@@ -822,6 +822,7 @@ mod tests {
             applied: Some(AppliedSettings {
                 settings_hash: "h".into(),
                 memory: "much".into(),
+                memory_request: None,
                 cpu: "2".into(),
             }),
             ..DaemonInstanceStatus::new(Phase::Ready)

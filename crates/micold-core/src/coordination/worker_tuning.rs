@@ -791,6 +791,8 @@ mod tests {
                 exit_code: Some(exit_code),
                 finished_at: "x".into(),
                 memory_limit: "4294967296".into(),
+                memory_request: None,
+                for_memory: false,
                 pod_name: "micold-prov-1-a".into(),
                 restart_count: 1,
             }),
@@ -1117,6 +1119,7 @@ mod tests {
             wanted: Some(AppliedSettings {
                 settings_hash: "h".into(),
                 memory: "8Gi".into(),
+                memory_request: None,
                 cpu: "1".into(),
             }),
             ..DaemonInstanceStatus::new(Phase::Starting).with_reason(reason)

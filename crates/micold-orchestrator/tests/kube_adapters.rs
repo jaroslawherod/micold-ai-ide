@@ -421,6 +421,7 @@ fn row(id: &str) -> ProvisionedRow {
             storage_class: None,
             cpu_milli: 250,
             memory_bytes: 1 << 28,
+            memory_limit_bytes: None,
             allowed_secrets: Vec::new(),
             project_repo: None,
         }),

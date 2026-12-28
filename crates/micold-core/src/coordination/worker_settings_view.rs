@@ -8,7 +8,7 @@ pub use crate::platform::client_api::worker_tuning::{Mark, SettingView, Source};
 
 use super::worker_tuning::{cpu_of, cpu_value, memory_of, memory_value};
 use crate::access::credential_shape::{holds_credential, of_variable, Shape};
-use crate::fleet::daemon_instance::worker_settings::{EffectiveSize, LimitMark};
+use crate::fleet::daemon_instance::worker_settings::{EffectiveSize, LimitMark, SizeOf};
 use crate::fleet::daemon_instance::{SizeRange, WorkerSettingsSpec};
 use crate::fleet::worker_report::NotInEffectCause;
 use crate::sessions::additions::{is_name, misfit, Kind, Misfit, INSTRUCTIONS};
@@ -34,8 +34,10 @@ const ENV: &str = "env:";
 /// A setting of a project's workers that this release can change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Setting {
-    /// Memory of the pod.
+    /// Memory limit of the pod.
     Memory,
+    /// Memory request of the pod (#3110).
+    MemoryRequest,
     /// Processor of the pod.
     Cpu,
     /// Model of the session.
@@ -104,6 +106,7 @@ impl Setting {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Memory => "memory",
+            Self::MemoryRequest => "memory_request",
             Self::Cpu => "cpu",
             Self::Model => "model",
             Self::Effort => "effort",
@@ -119,6 +122,7 @@ impl Setting {
     pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
             "memory" => Self::Memory,
+            "memory_request" => Self::MemoryRequest,
             "cpu" => Self::Cpu,
             "model" => Self::Model,
             "effort" => Self::Effort,
@@ -154,13 +158,14 @@ impl Setting {
     /// Whether it is a size of the pod.
     #[must_use]
     pub fn is_size(&self) -> bool {
-        matches!(self, Self::Memory | Self::Cpu)
+        matches!(self, Self::Memory | Self::MemoryRequest | Self::Cpu)
     }
 
     /// What `spec` holds for it, with the limit it was confirmed above.
     pub fn written<'a>(&self, spec: &'a WorkerSettingsSpec) -> Option<(&'a str, Option<&'a str>)> {
         let size = match self {
             Self::Memory => &spec.memory,
+            Self::MemoryRequest => &spec.memory_request,
             Self::Cpu => &spec.cpu,
             Self::Model => return spec.model.as_ref().map(|name| (name.value.as_str(), None)),
             Self::Effort => return spec.effort.as_ref().map(|name| (name.value.as_str(), None)),
@@ -190,7 +195,7 @@ impl Setting {
     /// `size` in bytes or millicpus as evidence names it.
     pub(super) fn named(&self, size: u64) -> String {
         match self {
-            Self::Memory => memory_value(size >> 20),
+            Self::Memory | Self::MemoryRequest => memory_value(size >> 20),
             _ => cpu_value(size),
         }
     }
@@ -198,7 +203,7 @@ impl Setting {
     /// A size as it was `written`, named the same way.
     pub(super) fn renamed(&self, written: &str) -> Option<String> {
         match self {
-            Self::Memory => memory_of(written),
+            Self::Memory | Self::MemoryRequest => memory_of(written),
             _ => cpu_of(written),
         }
     }
@@ -442,12 +447,13 @@ pub fn size(
         source: Some(if now.ignored.is_some() {
             Source::Template
         } else {
-            project.source(setting, now.from_project, Source::Template)
+            project.source(setting, now.of == SizeOf::Project, Source::Template)
         }),
         waiting_value: None,
         mark: now.mark.map(|mark| match mark {
             LimitMark::CutToLimit => Mark::CutToLimit,
             LimitMark::AboveLimit => Mark::AboveLimit,
+            LimitMark::CutToMemoryLimit => Mark::CutToMemoryLimit,
         }),
         because: now.ignored.map(str::to_owned),
         allowed: Some(allowed),
@@ -597,7 +603,11 @@ mod tests {
     fn now(gib: u64, from_project: bool) -> EffectiveSize {
         EffectiveSize {
             size: gib * GIB,
-            from_project,
+            of: if from_project {
+                SizeOf::Project
+            } else {
+                SizeOf::Template
+            },
             mark: None,
             ignored: None,
         }
@@ -740,6 +750,8 @@ mod tests {
         assert_eq!(mark(cut, None), (Some(Mark::CutToLimit), None));
         let above = Some(LimitMark::AboveLimit);
         assert_eq!(mark(above, None), (Some(Mark::AboveLimit), None));
+        let to_limit = Some(LimitMark::CutToMemoryLimit);
+        assert_eq!(mark(to_limit, None), (Some(Mark::CutToMemoryLimit), None));
         let ignored = (Some(Mark::NotInEffect), some("no quantity"));
         assert_eq!(mark(None, Some("no quantity")), ignored);
     }

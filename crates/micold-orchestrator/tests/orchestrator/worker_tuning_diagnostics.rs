@@ -19,6 +19,7 @@ fn runs_with(memory: &str, cpu: &str, ended: Option<i64>) -> DaemonInstanceStatu
         applied: Some(AppliedSettings {
             settings_hash: "abc".into(),
             memory: memory.into(),
+            memory_request: None,
             cpu: cpu.into(),
         }),
         restarts: Some(2),
@@ -28,6 +29,8 @@ fn runs_with(memory: &str, cpu: &str, ended: Option<i64>) -> DaemonInstanceStatu
             exit_code: Some(137),
             finished_at: rfc3339_utc(at),
             memory_limit: "128Mi".into(),
+            memory_request: None,
+            for_memory: false,
             pod_name: "micold-prov-1-abc".into(),
             restart_count: 2,
         }),

@@ -75,6 +75,15 @@ if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
     same "orchestrator has no right on $k" "$(verbs micold-orchestrator-instances "$k")" ''
   done
   same "orchestrator only reads templates" "$(verbs micold-orchestrator-instances daemontemplates)" '["get", "list"]'
+  # #3110: a role's memory limit may be above its request.
+  memory() { awk '/^  roles:$/ { on = 1 } /^  storage:$/ { on = 0 } on && /memory:/ { m = 1; next } on && m && /limits:|requests:/ { printf "%s ", $0 } on && !/limits:|requests:/ { m = 0 }' "$1" | tr -d '"' | tr -s ' '; }
+  if render memory "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd \
+    --set daemonTemplates.default.roles.coordinator.memory.requests=1Gi --set daemonTemplates.default.roles.coordinator.memory.limits=3Gi \
+    --set daemonTemplates.default.roles.worker.memory.requests=2Gi --set daemonTemplates.default.roles.worker.memory.limits=8Gi; then
+    same "a memory limit above the request, for both roles" "$(memory "$work/memory.yaml")" ' limits: 3Gi requests: 1Gi limits: 8Gi requests: 2Gi '
+  else
+    fail "a memory limit above the request renders ($(cat "$work/memory.err"))"
+  fi
   limits() { grep -A6 '^  workerLimits:$' "$1" | tail -n +2 | tr -d ' "' | tr '\n' ' '; }
   same "the default worker limits" "$(limits "$c")" 'memory: min:1Gi max:12Gi cpu: min:500m max:8 '
   if render limits "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set workerLimits.memory.max=16Gi --set workerLimits.cpu.max=4; then

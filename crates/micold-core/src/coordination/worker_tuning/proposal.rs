@@ -13,8 +13,8 @@ use crate::access::credential_shape::holds_credential;
 use crate::coordination::worker_settings_view::{Setting, Unfit};
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::worker_settings::{
-    effective_cpu, effective_memory, Addition, EnvSetting, NameSetting, SettingChange, SizeSetting,
-    TextSetting,
+    effective_cpu, effective_memory, effective_request, Addition, EnvSetting, NameSetting,
+    SettingChange, SizeSetting, TextSetting,
 };
 use crate::fleet::daemon_instance::{DaemonTemplateSpec, SizeRange, WorkerSettingsSpec};
 use crate::fleet::kube_settings::Quantity;
@@ -212,6 +212,7 @@ pub fn applied(
     let size = |value| SizeSetting { value, above_limit };
     match setting {
         Setting::Memory => spec.memory = value.map(size),
+        Setting::MemoryRequest => spec.memory_request = value.map(size),
         Setting::Cpu => spec.cpu = value.map(size),
         Setting::Model => spec.model = value.map(|value| NameSetting { value }),
         Setting::Effort => spec.effort = value.map(|value| NameSetting { value }),
@@ -258,7 +259,9 @@ fn read(setting: &Setting, value: &str) -> Result<String, Refused> {
     }
     let value = value.trim();
     let (read, form) = match setting {
-        Setting::Memory => (setting.renamed(value), "a quantity of memory like 8Gi"),
+        Setting::Memory | Setting::MemoryRequest => {
+            (setting.renamed(value), "a quantity of memory like 8Gi")
+        }
         Setting::Cpu => (
             setting.renamed(value),
             "a quantity of processors like 2 or 500m",
@@ -307,7 +310,7 @@ struct Sizes {
 /// A size as [`Setting::named`] writes it, in bytes or millicpus.
 fn size_of(setting: &Setting, value: &str) -> Option<u64> {
     match setting {
-        Setting::Memory => Quantity::parse_k8s(value).map(|q| q.0),
+        Setting::Memory | Setting::MemoryRequest => Quantity::parse_k8s(value).map(|q| q.0),
         _ => parse_cpu_milli(value).map(u64::from),
     }
 }
@@ -320,6 +323,7 @@ fn in_force(
 ) -> Option<String> {
     let size = match setting {
         Setting::Memory => effective_memory(spec, template)?,
+        Setting::MemoryRequest => effective_request(spec, template)?,
         Setting::Cpu => effective_cpu(spec, template)?,
         _ => return None,
     };
@@ -445,7 +449,9 @@ fn old_value(
     template: &DaemonTemplateSpec,
 ) -> Option<String> {
     match setting {
-        Setting::Memory | Setting::Cpu => in_force(setting, spec, template),
+        Setting::Memory | Setting::MemoryRequest | Setting::Cpu => {
+            in_force(setting, spec, template)
+        }
         // One that no CLI or worker can have is not in force.
         _ => {
             let (value, _) = setting.written(spec?)?;
@@ -684,8 +690,11 @@ pub fn patch_of(setting: &Setting, spec: &WorkerSettingsSpec) -> Value {
     // A list is replaced as a whole.
     let (field, written) = match setting {
         // A merge would keep the mark of the value before.
-        Setting::Memory | Setting::Cpu => (
-            setting.as_str(),
+        Setting::Memory | Setting::MemoryRequest | Setting::Cpu => (
+            match setting {
+                Setting::MemoryRequest => "memoryRequest",
+                named => named.as_str(),
+            },
             json!(written.map(|(value, above)| json!({"value": value, "aboveLimit": above}))),
         ),
         Setting::Env(_) => ("env", json!(spec.env)),
@@ -848,7 +857,7 @@ mod tests {
         }
     }
 
-    use Setting::{Cpu, Effort, Memory, Model, StartupScript};
+    use Setting::{Cpu, Effort, Memory, MemoryRequest, Model, StartupScript};
 
     #[test]
     fn only_a_setting_of_the_workers_can_be_changed() {
@@ -1402,6 +1411,23 @@ mod tests {
         assert_eq!(
             patch_of(&Memory, &none),
             json!({"memory": null, "changes": changes})
+        );
+        // #3110 FR-010: one memory value leaves the other.
+        let request = applied(Some(&old), &MemoryRequest, Some("4Gi"), None, "b");
+        assert_eq!(request.memory, old.memory);
+        let changes = json!([{"setting": "cpu", "id": "a"},
+            {"setting": "memory_request", "id": "b"}]);
+        assert_eq!(
+            patch_of(&MemoryRequest, &request),
+            json!({"memoryRequest": {"value": "4Gi", "aboveLimit": null}, "changes": changes})
+        );
+        let limit = applied(Some(&request), &Memory, Some("8Gi"), None, "c");
+        assert_eq!(limit.memory_request, request.memory_request);
+        assert!(patch_of(&Memory, &limit).get("memoryRequest").is_none());
+        let none = applied(Some(&request), &MemoryRequest, None, None, "b");
+        assert_eq!(
+            (none.memory, none.memory_request),
+            (old.memory.clone(), None)
         );
         let model = applied(Some(&old), &Model, Some("opus"), None, "b");
         assert_eq!(patch_of(&Model, &model)["model"], json!({"value": "opus"}));

@@ -9,6 +9,7 @@ use super::worker_pod::{
     WorkerCause, WorkerRecord, WorkerState,
 };
 use super::worker_tuning::{cpu_value, memory_mib_of, memory_value};
+use crate::fleet::daemon_instance::room::quota_counts_limit;
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
 use crate::fleet::daemon_instance::{
     AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason,
@@ -45,8 +46,10 @@ text_enum!(Resize {
 /// The size of a worker's pod.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
-    /// Its memory: whole MiB, which is all that a daemon can tell of its limit.
+    /// Its memory limit: whole MiB, which is all that a daemon can tell of it.
     pub memory_mib: u64,
+    /// Its memory request, which is what a node or a quota has to have room for (#3110).
+    pub request_mib: u64,
     /// Its processor, in thousandths of a core.
     pub cpu_milli: u64,
 }
@@ -55,16 +58,21 @@ impl Size {
     /// The size that the listener wrote.
     #[must_use]
     pub fn of(applied: &AppliedSettings) -> Option<Self> {
+        let request = applied.memory_request.as_ref().unwrap_or(&applied.memory);
         Some(Self {
             memory_mib: memory_mib_of(&applied.memory)?,
+            request_mib: memory_mib_of(request)?,
             cpu_milli: parse_cpu_milli(applied.cpu.trim())?.into(),
         })
     }
 
-    /// Whether it asks for more memory or more processor than `other`.
+    /// Whether it asks for more memory or more processor than `other`; of its memory the request,
+    /// and the limit only where the quota that refused it `counts_limit` (#3110).
     #[must_use]
-    pub fn asks_more_than(self, other: Self) -> bool {
-        self.memory_mib > other.memory_mib || self.cpu_milli > other.cpu_milli
+    pub fn asks_more_than(self, other: Self, counts_limit: bool) -> bool {
+        self.request_mib > other.request_mib
+            || self.cpu_milli > other.cpu_milli
+            || (counts_limit && self.memory_mib > other.memory_mib)
     }
 
     /// Its memory as a quantity.
@@ -115,6 +123,8 @@ pub struct SizesSeen {
     pub bound: bool,
     /// The next one finds no node, or the quota refused it.
     pub no_room: bool,
+    /// The quota that refused it counts memory limits (#3110).
+    pub counts_limit: bool,
     /// The next one is kept away by something that room does not change.
     pub fails: bool,
     /// The instance is to have no pod.
@@ -158,6 +168,8 @@ impl SizesSeen {
                 Some(Reason::QuotaExceeded) => pod.is_none(),
                 _ => false,
             },
+            counts_limit: reason == Some(Reason::QuotaExceeded)
+                && status.message.as_deref().is_some_and(quota_counts_limit),
             // The last two are said beside a pod that comes.
             fails: reason.is_some_and(|reason| {
                 !reason.is_room()
@@ -271,7 +283,9 @@ impl SizesSeen {
     /// The size of a next pod that asks for more than the last one.
     fn larger(&self) -> Option<Size> {
         let wanted = self.wanted?;
-        wanted.asks_more_than(self.applied?).then_some(wanted)
+        wanted
+            .asks_more_than(self.applied?, self.counts_limit)
+            .then_some(wanted)
     }
 
     /// [`Self::larger`], when it is larger by a value that the project confirmed.
