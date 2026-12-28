@@ -1,6 +1,6 @@
 //! Tool outputs, savings and measurements of one context's requests (contracts/analysis.md §4).
 
-use super::context::{Context, Fitted};
+use super::context::{Context, Fitted, ToolResult};
 use super::transcript::{Call, Request};
 use super::{
     Entry, EntryKind, Extra, Opener, Owner, PartKind, Rule, Saving, Source, Thing, ToolUse,
@@ -16,28 +16,477 @@ pub struct Figured {
     pub used: Vec<Owner>,
 }
 
+/// An output over this many tokens is oversized; a return over [`RETURN_OVER`] is large.
+const OUTPUT_OVER: u64 = 8_000;
+const RETURN_OVER: u64 = 4_000;
+/// What an output or a return could have been.
+const KEPT: u64 = 2_000;
+const REBUILD_FROM: u64 = 30_000;
+const PAUSE_MS: i64 = 5 * 60_000;
+const PAUSE_1H_MS: i64 = 60 * 60_000;
+
+/// One tool output, as long as requests send it.
+#[derive(Debug, Clone)]
+struct Item {
+    tool: String,
+    owner: Owner,
+    failed: bool,
+    /// The rule it breaks by its own size, with that rule's key.
+    large: Option<(Rule, String)>,
+    /// The key of the read it repeats.
+    repeats: Option<String>,
+    entry: Entry,
+}
+
+/// The identical reads of one file since the last compaction.
+#[derive(Debug, Clone)]
+struct Reads {
+    hash: [u8; 32],
+    reads: u64,
+    /// What the repeats would save, until the third read reports them.
+    waiting: (u64, u64),
+    entry: Entry,
+}
+
+#[derive(Debug, Clone)]
+struct Last {
+    at: i64,
+    model: String,
+    effort: Option<String>,
+    wrote_1h: bool,
+    total: u64,
+}
+
+/// What one request does to one output.
+struct Sending {
+    call: String,
+    tokens: u64,
+    added: bool,
+}
+
 /// One context's outputs, rebuilds and compactions.
 #[derive(Debug, Clone, Default)]
-pub struct Outputs;
+pub struct Outputs {
+    context: u32,
+    items: HashMap<String, Item>,
+    reads: HashMap<String, Reads>,
+    last: Option<Last>,
+    /// The trigger of a compaction since the last request.
+    compacted: Option<String>,
+    changed: BTreeMap<(u8, String), (EntryKind, Entry)>,
+}
+
+type Savings = BTreeMap<(Rule, String, String), Saving>;
+
+#[allow(clippy::too_many_arguments)]
+fn save(
+    savings: &mut Savings,
+    rule: Rule,
+    key: &str,
+    owner: &Owner,
+    case: (&str, i64),
+    cases: u32,
+    tokens: u64,
+    weighted: u64,
+) {
+    let (id, began_at) = case;
+    let saving = savings
+        .entry((rule, key.to_owned(), id.to_owned()))
+        .or_insert_with(|| Saving {
+            rule,
+            key: key.to_owned(),
+            owner: owner.clone(),
+            id: id.to_owned(),
+            began_at,
+            cases: 0,
+            tokens: 0,
+            weighted: 0,
+        });
+    saving.cases += cases;
+    saving.tokens += tokens;
+    saving.weighted += weighted;
+}
+
+fn agent_type(input: &Value) -> &str {
+    input["subagent_type"].as_str().unwrap_or("general-purpose")
+}
+
+/// What a call was made on.
+fn label(context: &Context, tool: &str, input: &Value) -> String {
+    let labels = context.labels();
+    let text = |key: &str| input[key].as_str().unwrap_or_default();
+    match tool {
+        "Bash" => labels.command(text("command")),
+        "Read" => labels.path(text("file_path")),
+        "WebFetch" => labels.web(text("url")),
+        "Agent" => labels.name(agent_type(input)),
+        _ => labels.name(tool),
+    }
+}
+
+fn used(context: &Context, calls: &[Call]) -> Vec<Owner> {
+    let mut used = BTreeSet::new();
+    for call in calls {
+        used.insert(context.tool_owner(&call.name));
+        if call.name == "Skill" {
+            if let Some(skill) = call.input["skill"].as_str() {
+                used.insert(context.named(Thing::Skill, skill));
+            }
+        }
+        if call.name == "Agent" {
+            used.insert(context.named(Thing::Agent, agent_type(&call.input)));
+        }
+    }
+    let invoked = context.blocks().iter();
+    for block in invoked.filter(|b| b.added && !b.startup && b.owner.thing == Thing::Skill) {
+        used.insert(block.owner.clone());
+    }
+    used.into_iter().collect()
+}
 
 impl Outputs {
-    pub fn new(_context: u32) -> Self {
-        todo!()
+    pub fn new(context: u32) -> Self {
+        Self {
+            context,
+            ..Self::default()
+        }
     }
-    pub fn compaction(&mut self, _trigger: &str) {
-        todo!()
+
+    /// The history was compacted: a read after it is no repeat.
+    pub fn compaction(&mut self, trigger: &str) {
+        self.compacted = Some(trigger.to_owned());
+        self.reads.clear();
     }
+
+    /// The size at which the output of this call came in; 0 when there is none.
+    pub fn size_of(&self, call: &str) -> u64 {
+        self.items.get(call).map_or(0, |item| item.entry.tokens)
+    }
+
+    /// The entries that changed since this was last asked.
+    pub fn take_entries(&mut self) -> Vec<(EntryKind, Entry)> {
+        std::mem::take(&mut self.changed).into_values().collect()
+    }
+
+    fn note(&mut self, kind: EntryKind, entry: Entry) {
+        self.changed
+            .insert((kind as u8, entry.id.clone()), (kind, entry));
+    }
+
+    /// Takes a request that `context` has just fitted.
     pub fn request(
         &mut self,
-        _context: &Context,
-        _request: &Request,
-        _fitted: &Fitted,
-        _opener: Opener,
+        context: &Context,
+        request: &Request,
+        fitted: &Fitted,
+        opener: Opener,
     ) -> Figured {
-        todo!()
+        let usage = request.usage;
+        let write = usage.write_5m + usage.write_1h;
+        let write_weight = if usage.write_1h > 0 { 2_000 } else { 1_250 };
+        let total = fitted.context;
+        let compacted = self.compacted.take();
+        let mut savings = Savings::new();
+        let mut rebuild = false;
+        if let Some(last) = &self.last {
+            if total >= REBUILD_FROM && write > total / 2 {
+                rebuild = true;
+                let pause = if last.wrote_1h { PAUSE_1H_MS } else { PAUSE_MS };
+                let cause = if compacted.is_some() {
+                    "compaction"
+                } else if last.model != request.model || last.effort != request.effort {
+                    "changed"
+                } else if request.at - last.at > pause {
+                    "pause"
+                } else {
+                    "unknown"
+                };
+                let micold =
+                    cause == "pause" && matches!(opener, Opener::Pointer | Opener::Runtime);
+                let (owner, name) = if micold {
+                    (
+                        Owner::new(Source::Micold, PartKind::RuntimeMessages, Thing::Other, ""),
+                        "micold",
+                    )
+                } else {
+                    (
+                        Owner::new(Source::Harness, PartKind::Instructions, Thing::Other, ""),
+                        "harness",
+                    )
+                };
+                let room = if compacted.is_some() {
+                    0
+                } else {
+                    fitted.room().max(0) as u64
+                };
+                let again = write.saturating_sub(room);
+                let weighted = again * (write_weight - 100);
+                let case = (request.id.as_str(), request.at);
+                save(
+                    &mut savings,
+                    Rule::CacheRebuilt,
+                    cause,
+                    &owner,
+                    case,
+                    1,
+                    0,
+                    weighted,
+                );
+                let extra = Extra::Rebuild {
+                    cause: cause.to_owned(),
+                    owner: name.to_owned(),
+                };
+                let entry = self.of_request(request, again, weighted, extra);
+                self.note(EntryKind::Rebuild, entry);
+            }
+        }
+        if let (Some(trigger), Some(before)) = (compacted, self.last.as_ref().map(|l| l.total)) {
+            let extra = Extra::Compaction {
+                before,
+                after: total,
+                trigger,
+            };
+            let entry = self.of_request(request, total, 0, extra);
+            self.note(EntryKind::Compaction, entry);
+        }
+        self.last = Some(Last {
+            at: request.at,
+            model: request.model.clone(),
+            effort: request.effort.clone(),
+            wrote_1h: usage.write_1h > 0,
+            total,
+        });
+        let carry_weight = if rebuild { write_weight } else { 100 };
+
+        let mut tools: BTreeMap<String, ToolUse> = BTreeMap::new();
+        let failed: BTreeSet<&str> = context
+            .pending()
+            .iter()
+            .filter_map(|b| b.output.as_ref())
+            .filter(|o| o.failed)
+            .map(|o| o.call.as_str())
+            .collect();
+        for call in &request.calls {
+            let tool = tools.entry(context.labels().name(&call.name)).or_default();
+            tool.calls += 1;
+            tool.failed += u64::from(failed.contains(call.id.as_str()));
+        }
+
+        // One output may be several blocks.
+        let mut sendings: Vec<Sending> = Vec::new();
+        let mut at: HashMap<&str, usize> = HashMap::new();
+        for block in context.blocks() {
+            let Some(output) = &block.output else {
+                continue;
+            };
+            let index = *at.entry(output.call.as_str()).or_insert_with(|| {
+                sendings.push(Sending {
+                    call: output.call.clone(),
+                    tokens: 0,
+                    added: block.added,
+                });
+                sendings.len() - 1
+            });
+            sendings[index].tokens += block.tokens;
+            if block.added && !self.items.contains_key(&output.call) {
+                let entry = Entry {
+                    id: output.call.clone(),
+                    request_id: request.id.clone(),
+                    began_at: request.at,
+                    label: label(context, &output.tool, &output.input),
+                    context: self.context,
+                    tokens: 0,
+                    requests: 0,
+                    carried: 0,
+                    weighted: 0,
+                    extra: Extra::None,
+                };
+                self.items.insert(
+                    output.call.clone(),
+                    Item {
+                        tool: context.labels().name(&output.tool),
+                        owner: block.owner.clone(),
+                        failed: output.failed,
+                        large: None,
+                        repeats: None,
+                        entry,
+                    },
+                );
+            }
+        }
+        for sending in &sendings {
+            let output = context
+                .blocks()
+                .iter()
+                .filter_map(|b| b.output.as_ref())
+                .find(|o| o.call == sending.call);
+            if let (true, Some(output)) = (sending.added, output) {
+                self.came_in(context, output, sending.tokens);
+            }
+            self.sent(
+                sending,
+                write_weight,
+                carry_weight,
+                &mut tools,
+                &mut savings,
+            );
+        }
+        Figured {
+            tools: tools.into_iter().collect(),
+            savings: savings.into_values().collect(),
+            used: used(context, &request.calls),
+        }
     }
-    pub fn take_entries(&mut self) -> Vec<(EntryKind, Entry)> {
-        todo!()
+
+    /// An entry of the request itself: a rebuild, a compaction.
+    fn of_request(&self, request: &Request, tokens: u64, weighted: u64, extra: Extra) -> Entry {
+        Entry {
+            id: request.id.clone(),
+            request_id: request.id.clone(),
+            began_at: request.at,
+            label: String::new(),
+            context: self.context,
+            tokens,
+            requests: 1,
+            carried: 0,
+            weighted,
+            extra,
+        }
+    }
+
+    /// What a new output is: a repeat, an oversized output, a large return, or none of them.
+    fn came_in(&mut self, context: &Context, output: &ToolResult, tokens: u64) {
+        let Some(item) = self.items.get_mut(&output.call) else {
+            return;
+        };
+        if output.is_return {
+            if tokens > RETURN_OVER {
+                let key = context.labels().name(agent_type(&output.input));
+                item.large = Some((Rule::SubagentReturn, key));
+            }
+            return;
+        }
+        if output.tool == "Read" && !output.failed {
+            let key = format!(
+                "{} {} {}",
+                output.input["file_path"], output.input["offset"], output.input["limit"]
+            );
+            match self.reads.get_mut(&key) {
+                Some(reads) if reads.hash == output.hash => {
+                    reads.reads += 1;
+                    item.repeats = Some(key);
+                    return;
+                }
+                _ => {
+                    let reads = Reads {
+                        hash: output.hash,
+                        reads: 1,
+                        waiting: (0, 0),
+                        entry: item.entry.clone(),
+                    };
+                    self.reads.insert(key, reads);
+                }
+            }
+        }
+        if tokens > OUTPUT_OVER {
+            let key = if output.tool == "Bash" {
+                item.entry.label.clone()
+            } else {
+                item.tool.clone()
+            };
+            item.large = Some((Rule::OversizedOutput, key));
+        }
+    }
+
+    /// Counts one request's sending of an output.
+    fn sent(
+        &mut self,
+        sending: &Sending,
+        write_weight: u64,
+        carry_weight: u64,
+        tools: &mut BTreeMap<String, ToolUse>,
+        savings: &mut Savings,
+    ) {
+        let Some(item) = self.items.get_mut(&sending.call) else {
+            return;
+        };
+        let size = sending.tokens;
+        let weighted = size
+            * if sending.added {
+                write_weight
+            } else {
+                carry_weight
+            };
+        let tool = tools.entry(item.tool.clone()).or_default();
+        if sending.added {
+            tool.added += size;
+            tool.added_weighted += weighted;
+            item.entry.tokens = size;
+        } else {
+            tool.carried += size;
+            tool.carried_weighted += weighted;
+            item.entry.requests += 1;
+            item.entry.carried += size;
+        }
+        if item.failed {
+            tool.failed_tokens += size;
+        }
+        item.entry.weighted += weighted;
+        let case = (item.entry.id.as_str(), item.entry.began_at);
+        let begins = u32::from(sending.added);
+        if let Some((rule, key)) = &item.large {
+            let over = size.saturating_sub(KEPT);
+            let over_weighted = over
+                * if sending.added {
+                    write_weight
+                } else {
+                    carry_weight
+                };
+            save(
+                savings,
+                *rule,
+                key,
+                &item.owner,
+                case,
+                begins,
+                over,
+                over_weighted,
+            );
+        }
+        let entry = item.entry.clone();
+        if let Some(reads) = item.repeats.as_ref().and_then(|k| self.reads.get_mut(k)) {
+            let first = &mut reads.entry;
+            if sending.added {
+                first.tokens += size;
+            } else {
+                first.carried += size;
+                first.requests += 1;
+            }
+            first.weighted += weighted;
+            first.extra = Extra::Read { reads: reads.reads };
+            let case = (first.id.as_str(), first.began_at);
+            if reads.reads < 3 {
+                reads.waiting.0 += size;
+                reads.waiting.1 += weighted;
+            } else {
+                let (tokens, waited) = std::mem::take(&mut reads.waiting);
+                let cases = u32::from(sending.added && reads.reads == 3);
+                save(
+                    savings,
+                    Rule::ReadAgain,
+                    &first.label,
+                    &item.owner,
+                    case,
+                    cases,
+                    tokens + size,
+                    waited + weighted,
+                );
+            }
+            let mut listed = first.clone();
+            listed.requests += reads.reads;
+            self.note(EntryKind::Read, listed);
+        }
+        self.note(EntryKind::Output, entry);
     }
 }
 
