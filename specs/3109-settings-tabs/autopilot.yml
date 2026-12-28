@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-g5953f
 started: 2026-12-28
-phase: clarify
-next_step: "Run the spec review round 2 (sonnet) on the fix diff, act on it, then the plan unit. Clarify is done (one agent-resolved question)"
+phase: plan
+next_step: "Run the plan review round 1 (opus) with /tmp/scratch-settings/plan-review-prompt.txt, act on it, then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -25,7 +25,17 @@ tasks:
     gates:
       - gate: spec-checklist
         status: run
-        result: "self-checked by the author, every item ticked; the spec review is pending (see reviews)"
+        result: "self-checked by the author, every item ticked; two spec review rounds (see reviews)"
+  - id: plan
+    unit: Plan 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: ui-design
+        status: run
+        result: "analysis run inline by the plan unit; rule ids quoted in plan.md; no deviation"
 decisions: []
 reviews:
   - review: Spec review
@@ -39,6 +49,12 @@ reviews:
     scope: design
     snapshot: "683848ea8c84495b26c5edd32e61d1b860e313dc:ce6d1f5b89676a1e339a8fde1efc7206b9688169"
     head: ce6d1f5b89676a1e339a8fde1efc7206b9688169
+    verdict: "CHANGES: 1 MAJOR (F1 viewer versus Users), 1 MINOR (F2 failed connection while the role is unknown) (sonnet); both fixed in 1a0cef5; the orchestrator requires no round 3"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "377b162402874b09e3832c8967d7a99327e1dec0:defd61f9cca50430f075dd5615a55ad4daddf734"
+    head: defd61f9cca50430f075dd5615a55ad4daddf734
     verdict: "pending: the orchestrator runs the reviewer"
 declined: []
 handover: None.
@@ -50,3 +66,8 @@ phase_times:
     started_at: "2026-12-28T07:53:14Z"
     ended_at: "2026-12-28T07:58:45Z"
     wall_seconds: 331
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T07:58:45Z"
+    ended_at: "2026-12-28T08:04:17Z"
+    wall_seconds: 332
