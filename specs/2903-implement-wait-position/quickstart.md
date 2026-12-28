@@ -6,8 +6,9 @@ Prerequisites: a trusted `mise.toml`; for part B the kind stack with one project
 
 ```sh
 mise run test-core
+mise run client-test
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator board
-scripts/dev/build-lock.sh cargo test -p micold-orchestrator --lib go_on
+scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator go_on
 scripts/dev/build-lock.sh cargo test -p micold-daemon whoami
 mise run api-types -- --check
 ```

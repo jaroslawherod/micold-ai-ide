@@ -8,4 +8,4 @@
 
 - Older client: ignores the field and shows today's text.
 - Older orchestrator: sends no field; the client shows today's text.
-- The generated types, the schema and the vectors come from `mise run api-types`.
+- The generated types and the schema come from `mise run api-types`; the board vectors and the mock are changed by hand.

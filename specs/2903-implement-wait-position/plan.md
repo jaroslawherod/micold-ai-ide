@@ -71,7 +71,8 @@ Re-checked after the design: unchanged. No entry in Complexity Tracking.
 
 ### Board (FR-004, FR-005)
 
-- `mise run api-types` regenerates `packages/protocol/src/generated/client-api.ts`, the schema and the vectors.
+- `mise run api-types` regenerates `packages/protocol/src/generated/client-api.ts` and the schema. The board vectors
+  (`packages/protocol/tests/vectors/board-scenarios.json`) and the mock are changed by hand.
 - `apps/client/src/features/coordination/useItemText.ts` picks `board.wait.phasePosition` when `waiting.position` is there, else
   `board.wait.phase`. New key in `i18n/en.json` and `i18n/pl.json`: "Paused: waits for a free place in {phase}, position
   {position}". A position of an older orchestrator is absent, and the text is today's.
@@ -132,6 +133,7 @@ use the existing `blocked_next`.
 | FR-006 | `plan_next` | orchestrator integration: full, question, cancelled dependency, hold, room |
 | FR-007, FR-008 | `task_state`, daemon merge | orchestrator integration for the answer; daemon MCP test with a fake gateway: task, null, error, silence (paused clock), no gateway |
 | FR-009, FR-010, FR-011, FR-012, SC-001, SC-004 | `go_on.rs` | orchestrator integration with a fake directory and clock: unreachable for over 10 minutes; earlier message outstanding; restart; one more line and no third; read; left, held, over; at once; a place that frees in the second of the plan with an earlier line outstanding; parked worker with an earlier line outstanding: one line at the resume, at most one more |
+| FR-004, FR-009 (end to end) | the whole path | real orchestrator and daemons over sockets (`go_on_e2e.rs`): position in the answer, `whoami` and the pushed board; line typed and worker in a turn once a place frees |
 | FR-013 | user guide | docs build in CI |
 
 First tests, all expected to fail on `main`: a line parked for over 600 seconds is typed once the session is back; a go-on event
