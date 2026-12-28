@@ -750,6 +750,17 @@ This is best effort. It does not cover:
 If a token was exposed, replace it in *Settings*: running workers get the new one, and revoke the old
 one on GitHub.
 
+## What a coordinator sees of its workers
+
+`list_sessions` gives a coordinator its running workers. Each row carries `last_text`, the last
+thing the worker said, on one line of at most 200 characters (empty when it said nothing or cannot
+be read now), and `question_open`, which is true while the worker has an unanswered question to the
+coordinator or its session waits for an answer.
+
+`read_session_output` returns the newest entries of a worker's transcript: `lines` lines of text
+(200 unless it asks for another number, at most 2,000) and at most 16 KiB. `truncated` says whether
+older text was left out, on the result and on an entry that lost its start.
+
 ## Reading and writing GitHub issues
 
 A coordinator reads and writes the issues of its selected projects with four tools. It has no token
