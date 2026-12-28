@@ -1,7 +1,7 @@
 // The transcript view and composer (#2061 T052): history and live entries with rich text, tool calls
 // and results collapsed, status lines; the composer sends on Enter (Alt/Shift+Enter add a line) and not while disconnected.
 import React from "react";
-import { StyleSheet } from "react-native";
+import { AccessibilityInfo, Animated, StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type PermissionChoice, type PermissionPrompt, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
@@ -84,6 +84,20 @@ describe("TranscriptView", () => {
     await view;
     await send({ type: "opened", entries: [e(1, "text", "restored history")] });
     expect(within(screen.getByTestId("status-pill")).getByText(word)).toBeTruthy();
+  });
+
+  // #3104: an endless animation in the bar makes WebKit without a GPU repaint the window on every frame.
+  it("says Running with a still dot", async () => {
+    jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
+    // Only the pulse is a sequence; the loading spinner loops too.
+    const pulse = jest.spyOn(Animated, "sequence");
+    const { mock, send } = scripted();
+    const { view } = renderWithApi(<WithBar><TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} sessionState="working" /></WithBar>, mock);
+    await view;
+    await send({ type: "opened", entries: [] });
+    expect(within(screen.getByTestId("status-pill")).getByText("Running")).toBeTruthy();
+    expect(pulse).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
   });
 
   it("shows the history, then a live entry without a reload", async () => {

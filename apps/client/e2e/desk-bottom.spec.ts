@@ -683,6 +683,16 @@ for (const size of [WIDE, { width: 1280, height: 800 }, PHONE, { width: 320, hei
     expect(await fits(page)).toBe(true);
   });
 
+// #3104: an endless animation in the bar makes WebKit without a GPU repaint the whole window on every frame.
+test("#3104: nothing in the top bar animates while the desk's turn runs", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await desk(page);
+  await input(page, "none");
+  await expect(page.getByTestId("status-pill")).toHaveText(/Running/);
+  const animated = () => page.evaluate(() => document.getAnimations().filter((a) => (a.effect as KeyframeEffect).target?.closest('[data-testid="top-app-bar"]')).length);
+  expect(await animated()).toBe(0);
+});
+
 // A machine's font, a language or a model's name makes the row's words wider: no width of them lets a turn add a line.
 // #3102: a test for each name, as one sweep of all three is over a minute and a half in WebKit on a CI runner.
 for (const size of [WIDE, { width: 1280, height: 800 }, { width: 1024, height: 768 }, PHONE])
