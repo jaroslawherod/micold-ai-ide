@@ -2496,6 +2496,7 @@ fn session_summary(
         last_activity_at: None,
         compactions: 0,
         reported_model: None,
+        closing_question: None,
         env_received: Vec::new(),
         binding_notice: None,
         // Until whoever keeps the flows says that it is here.

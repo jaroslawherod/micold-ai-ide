@@ -128,6 +128,11 @@ unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the c
 
 ### Shell chrome
 
+The regions, in Tab order (`AppShell`): the 48 px top bar, then the side column, then the content pane. From 600 px
+the side column is `NavigationDrawer` (240 to 480 px, resized with `ResizeHandle`, collapsed to the 80 px
+`NavigationRail`, a `navigation` landmark); below 600 px it is `ModalDrawer`, opened by the navigation icon. A
+session's changes open in their own panel on the right where there is room (see *Changes view*).
+
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon and home link; `ContextBar` fills the rest
 from the slot in `barSlot.tsx`, where screens publish their identity, state, views, details and menu with
 `useBarPart`; `barFit.ts` says what is given up when room runs out), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;

@@ -14,12 +14,16 @@
 //!
 //! [`UnitSupervisor::observe`] also tells of a worker that a restart cut off in its turn, that ended
 //! its turn with its item unfinished, or that stands at a prompt (#2995 FR-037, FR-038), each once it
-//! lasted [`SETTLE_SECS`]. The pointer of what it tells is parked in the outbox, which types it.
+//! lasted [`SETTLE_SECS`]. A turn that ended with a question in its text is told of at once, and in
+//! place of the idle notice (#2901). The pointer of what it tells is parked in the outbox, which types it.
 
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::Mutex;
 
-use micold_core::coordination::message::{MessageKind, NewMessage, RUNTIME_SENDER};
+use micold_core::coordination::message::{
+    MessageKind, MessageState, NewMessage, StoredMessage, RUNTIME_SENDER,
+};
 use micold_core::coordination::turn_lookup::{self, Effect, Observation, TurnLookup};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_tuning::{WorkerFailure, CUT_OFF_SECS};
@@ -28,7 +32,9 @@ use micold_core::platform::protocol::messages::{
 };
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::messages::{asks, event, pointer_again, store_event_for, store_quiet, MessageEnv};
+use super::messages::{
+    asks, event, pointer_again, store_event_for, store_quiet, turn_end_unseen, MessageEnv,
+};
 use super::outbox::Outbox;
 use super::worker_evidence::name_failure;
 use micold_core::coordination::unit_ladder::{
@@ -46,6 +52,8 @@ pub const INTERRUPTED_EVENT: &str = "worker_interrupted";
 pub const IDLE_EVENT: &str = "worker_idle";
 /// The event type of a worker that stands at a prompt for the user (#2995 FR-038).
 pub const WAITING_EVENT: &str = "worker_waiting";
+/// A worker ended its turn with a question in its text (#2901).
+pub const QUESTION_EVENT: &str = "worker_question";
 
 /// How long a worker stays cut off, idle or at a prompt, with nothing sent to it, before its
 /// coordinator is told, in seconds.
@@ -118,7 +126,41 @@ fn next_of(event_type: &str) -> &'static str {
         WAITING_EVENT => {
             "read what it asks in its session and tell the user, who answers it there"
         }
+        QUESTION_EVENT => {
+            "answer it with send_session_input: there is no open question for answer_question; when \
+             the decision is the user's, ask the user first"
+        }
         _ => "nothing",
+    }
+}
+
+/// The question with which a unit's last turn ended (#2901).
+struct Asked {
+    /// The key of that turn end, under which it is told.
+    key: String,
+    /// When it was seen first: the clock of a daemon may be ahead.
+    seen_at: i64,
+    /// `None` until the messages and the board could be read.
+    result: Option<AskedResult>,
+}
+
+#[derive(Clone, Copy)]
+enum AskedResult {
+    Told,
+    /// Seen to in another way: the idle notice comes as for any turn end.
+    PassedOver,
+}
+
+/// The event of the question under `key`. The question itself is not in it: an action is logged.
+fn question_event(key: String) -> UnitEvent {
+    UnitEvent {
+        event_type: QUESTION_EVENT,
+        request_id: key,
+        subject: "a worker ended its turn with a question".to_owned(),
+        body:
+            "the worker asked in its text and not with ask_coordinator, and does nothing until it \
+               is answered; question is what it wrote"
+                .to_owned(),
     }
 }
 
@@ -261,6 +303,8 @@ struct Row {
     spell_told: Option<String>,
     /// The lookup of an unreported pull request that was last started (#2900).
     lookup: Option<TurnLookup>,
+    /// The question with which its last turn ended.
+    asked: Option<Asked>,
 }
 
 /// The ladder rows of the units this orchestrator supervises.
@@ -532,7 +576,7 @@ impl UnitSupervisor {
                 reference: format!("{} / {}", unit.record.project, unit.record.worktree),
                 ..About::default()
             });
-            let _ = tell(env, telling.outbox, unit, e, &about);
+            let _ = tell(env, telling.outbox, unit, e, &about, None);
             return action;
         }
         if action == UnitAction::None && summary.lifecycle == WireLifecycle::Running {
@@ -554,14 +598,17 @@ impl UnitSupervisor {
         summary: &SessionSummary,
     ) -> Option<UnitEvent> {
         let key = unit.record.id.as_str();
-        let spell = Spell::of(summary);
+        if runs_an_agent(summary) {
+            let mut rows = self.rows();
+            rows.entry(key.to_owned()).or_default().agent_ran_at = Some(env.now);
+        }
+        if let ControlFlow::Break(told) = self.question(env, telling, unit, summary) {
+            return told;
+        }
+        let spell = Spell::of(summary)?;
         let (event, began) = {
             let mut rows = self.rows();
             let row = rows.entry(key.to_owned()).or_default();
-            if runs_an_agent(summary) {
-                row.agent_ran_at = Some(env.now);
-            }
-            let spell = spell?;
             let event = spell.event(key);
             let seen = match &row.spell_seen {
                 Some((id, at)) if *id == event.request_id => *at,
@@ -580,14 +627,7 @@ impl UnitSupervisor {
         };
         let idle = event.event_type == IDLE_EVENT;
         let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
-        // One told by an earlier process, with other words perhaps, or whose pointer could not be made.
-        let earlier = all
-            .iter()
-            .find(|(m, _)| is_event(&m.message, &event.request_id));
-        if let Some(earlier) = earlier {
-            telling
-                .outbox
-                .park(env.now, pointer_again(env, earlier).ok()?);
+        if told_before(env, telling.outbox, &all, &event)? {
             self.spell_told(key, &event);
             return Some(event);
         }
@@ -620,9 +660,95 @@ impl UnitSupervisor {
                 _ => {}
             }
         }
-        tell(env, telling.outbox, unit, &event, &about).ok()?;
+        tell(env, telling.outbox, unit, &event, &about, None).ok()?;
         self.spell_told(key, &event);
         Some(event)
+    }
+
+    /// Tells of the question with which the last turn of the running `unit` ended (#2901), on the first
+    /// look at which the messages and the board can be read. `Break` stands in for the idle notice of
+    /// that turn end and its lookup, with the event when this look told it.
+    fn question(
+        &self,
+        env: &MessageEnv<'_>,
+        telling: &Telling<'_>,
+        unit: &StoredUnit,
+        summary: &SessionSummary,
+    ) -> ControlFlow<Option<UnitEvent>> {
+        let at_rest = !summary.paused_on_user
+            && summary.interrupted_at.is_none()
+            && summary.activity == ActivitySignal::AwaitingInput;
+        let Some(question) = summary.closing_question.as_ref().filter(|_| at_rest) else {
+            return ControlFlow::Continue(());
+        };
+        let id = unit.record.id.as_str();
+        let key = format!("{id}:question:{}", question.ended_at);
+        let (seen_at, unparked_at) = {
+            let mut rows = self.rows();
+            let row = rows.entry(id.to_owned()).or_default();
+            match &row.asked {
+                Some(asked) if asked.key == key => match asked.result {
+                    Some(AskedResult::Told) => return ControlFlow::Break(None),
+                    Some(AskedResult::PassedOver) => return ControlFlow::Continue(()),
+                    None => {}
+                },
+                _ => {
+                    row.asked = Some(Asked {
+                        key: key.clone(),
+                        seen_at: env.now,
+                        result: None,
+                    });
+                    // A lookup for the turn end before counts no more.
+                    row.spell_seen = None;
+                }
+            }
+            (
+                row.asked.as_ref().map_or(env.now, |a| a.seen_at),
+                row.unparked_at,
+            )
+        };
+        let event = question_event(key);
+        // The daemon's clock may be ahead of this one.
+        let end = question.ended_at.min(seen_at);
+        let unparked = unparked_at.is_some_and(|at| at > end);
+        let told = self.tell_question(env, telling, unit, &event, &question.text, (end, unparked));
+        let Some(result) = told else {
+            return ControlFlow::Break(None);
+        };
+        self.asked_result(id, result);
+        match result {
+            AskedResult::Told => ControlFlow::Break(Some(event)),
+            AskedResult::PassedOver => ControlFlow::Continue(()),
+        }
+    }
+
+    /// Stores the event of a question and parks its pointer; `None` when it has to be tried again.
+    fn tell_question(
+        &self,
+        env: &MessageEnv<'_>,
+        telling: &Telling<'_>,
+        unit: &StoredUnit,
+        event: &UnitEvent,
+        text: &str,
+        (end, unparked): (i64, bool),
+    ) -> Option<AskedResult> {
+        let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
+        if told_before(env, telling.outbox, &all, event)? {
+            return Some(AskedResult::Told);
+        }
+        let session = unit.session_id.as_deref();
+        if unparked || !turn_end_unseen(&all, unit.record.id.as_str(), session, end) {
+            return Some(AskedResult::PassedOver);
+        }
+        let about = (telling.about)(unit)?;
+        tell(env, telling.outbox, unit, event, &about, Some(text)).ok()?;
+        Some(AskedResult::Told)
+    }
+
+    fn asked_result(&self, unit: &str, result: AskedResult) {
+        if let Some(asked) = self.rows().get_mut(unit).and_then(|r| r.asked.as_mut()) {
+            asked.result = Some(result);
+        }
     }
 
     /// Whether the end of `unit`'s pod now cuts off a turn, or cut off one that is still to be told.
@@ -700,13 +826,31 @@ impl UnitSupervisor {
     }
 }
 
-/// Stores `e` about `unit` and parks its pointer, but for one that asks for no reaction.
+/// Whether `all` holds `event` already: told by an earlier process, with other words perhaps, or one
+/// whose pointer could not be made. Its pointer is parked; `None` when that cannot be done now.
+fn told_before(
+    env: &MessageEnv<'_>,
+    outbox: &Outbox,
+    all: &[(StoredMessage, MessageState)],
+    event: &UnitEvent,
+) -> Option<bool> {
+    let mut all = all.iter();
+    let Some(earlier) = all.find(|(m, _)| is_event(&m.message, &event.request_id)) else {
+        return Some(false);
+    };
+    outbox.park(env.now, pointer_again(env, earlier).ok()?);
+    Some(true)
+}
+
+/// Stores `e` about `unit` and parks its pointer, but for one that asks for no reaction. `question`
+/// is what the worker asked in its text.
 fn tell(
     env: &MessageEnv<'_>,
     outbox: &Outbox,
     unit: &StoredUnit,
     e: &UnitEvent,
     about: &About,
+    question: Option<&str>,
 ) -> Result<(), CoordinatorCallError> {
     let (coordinator, id) = (unit.record.coordinator.as_str(), unit.record.id.as_str());
     let mut body = json!({
@@ -715,6 +859,9 @@ fn tell(
         "cause": e.body,
         "next": next_of(e.event_type),
     });
+    if let Some(question) = question {
+        body["question"] = json!(question);
+    }
     let failure = about.failure.as_ref();
     if let Some(failure) = failure.filter(|_| e.event_type == INTERRUPTED_EVENT) {
         name_failure(&mut body, failure);
@@ -1219,8 +1366,11 @@ mod tests {
         use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitError, UnitId};
         use micold_core::coordination::worker_tuning::EvidenceKind;
         use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
+        use micold_core::platform::protocol::messages::ClosingQuestion;
         use micold_core::sessions::agent_run::AgentRun;
+        use micold_core::sessions::closing_question::QUESTION_LIMIT;
         use micold_core::sessions::session::AiCli;
+        use micold_core::sessions::session::SessionId;
 
         /// A rig whose unit has an item in IMPLEMENT.
         fn at_work() -> Rig {
@@ -1600,6 +1750,8 @@ mod tests {
             messages: &'a MemoryMessageStore,
             units: &'a MemoryUnitStore,
             down: bool,
+            /// Whether its messages cannot be read.
+            unread: bool,
         }
 
         impl Flaky<'_> {
@@ -1621,6 +1773,12 @@ mod tests {
                 self.messages.insert(message, now)
             }
             fn list(&self, c: &str) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
+                if self.unread {
+                    return Err(StoreError::Unavailable {
+                        target: "test".into(),
+                        reason: "unread".into(),
+                    });
+                }
                 self.messages.list(c)
             }
             fn list_all(&self) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
@@ -1670,6 +1828,7 @@ mod tests {
                 messages: &MemoryMessageStore::default(),
                 units: &r.units,
                 down: true,
+                unread: false,
             };
             let env = MessageEnv {
                 messages: &r.messages,
@@ -1695,6 +1854,7 @@ mod tests {
                     messages: &r.messages,
                     units: &r.units,
                     down,
+                    unread: false,
                 };
                 let env = MessageEnv {
                     messages: &messages,
@@ -1722,6 +1882,307 @@ mod tests {
                 1,
                 "the compaction silences nothing"
             );
+        }
+
+        /// #2901: a turn that ended with a question in its text.
+        const ASKED: &str = "Should I push?";
+
+        fn asked(at: i64) -> impl Fn(&mut SessionSummary) {
+            move |s| {
+                idle(at)(s);
+                s.closing_question = Some(ClosingQuestion {
+                    text: ASKED.into(),
+                    ended_at: at,
+                });
+            }
+        }
+
+        fn body_of(r: &Rig, n: usize) -> serde_json::Value {
+            let body = r.messages.list_all().unwrap()[n].0.message.body.clone();
+            serde_json::from_str(&body).unwrap()
+        }
+
+        #[test]
+        fn a_session_at_a_prompt_cut_off_or_in_a_turn_has_no_question_to_tell() {
+            type Of = fn(&mut SessionSummary);
+            let not_ended: [Of; 3] = [
+                |s| s.paused_on_user = true,
+                |s| s.interrupted_at = Some(100),
+                |s| s.activity = ActivitySignal::Working,
+            ];
+            for of in not_ended {
+                let r = at_work();
+                r.seen(100, |s| {
+                    asked(100)(s);
+                    of(s);
+                });
+                assert!(r.told().is_empty(), "{:?}", r.told());
+            }
+        }
+
+        #[test]
+        fn a_turn_end_that_was_seen_to_is_not_told_as_a_question() {
+            type Before = fn(&Rig, &str);
+            let seen_to: [(&str, Before); 6] = [
+                ("a question whose asker went after the end", |r, _| {
+                    let id = message(r, MessageKind::Question, None, 90);
+                    let patch = StatePatch {
+                        asker_gone_at: Some(101),
+                        ..StatePatch::default()
+                    };
+                    r.messages.patch(&id, &patch).unwrap();
+                }),
+                ("parked at the look", |r, _| {
+                    let unit = r.unit().record.id.to_string();
+                    r.sup.set_parked(&unit, true, 101);
+                }),
+                ("an open question", |r, _| {
+                    message(r, MessageKind::Question, None, 90);
+                }),
+                ("a message sent after the end", |r, session| {
+                    message(r, MessageKind::Event, Some(session.to_owned()), 101);
+                }),
+                ("a question dismissed after the end", |r, _| {
+                    let id = message(r, MessageKind::Question, None, 90);
+                    let patch = StatePatch {
+                        dismissed_at: Some(101),
+                        ..StatePatch::default()
+                    };
+                    r.messages.patch(&id, &patch).unwrap();
+                }),
+                ("unparked after the end", |r, _| {
+                    let unit = r.unit().record.id.to_string();
+                    r.sup.set_parked(&unit, true, 101);
+                    r.sup.set_parked(&unit, false, 102);
+                }),
+            ];
+            for (what, before) in seen_to {
+                let r = at_work();
+                let session = r.unit().session_id.unwrap();
+                before(&r, &session);
+                let stored = r.told().len();
+                r.seen(105, asked(100));
+                assert_eq!(r.told().len(), stored, "{what}");
+            }
+        }
+
+        #[test]
+        fn a_message_sent_before_the_turn_ended_does_not_hide_its_question() {
+            let r = at_work();
+            let session = r.unit().session_id;
+            message(&r, MessageKind::Event, session, 99);
+            r.seen(100, asked(100));
+            assert_eq!(r.told().last().map(String::as_str), Some(QUESTION_EVENT));
+        }
+
+        #[test]
+        fn a_message_after_the_first_look_counts_though_the_daemon_clock_is_ahead() {
+            let mut r = at_work();
+            let about = r.about.take();
+            r.seen(100, asked(1000));
+            let session = r.unit().session_id;
+            message(&r, MessageKind::Event, session, 101);
+            r.about = about;
+            r.seen(105, asked(1000));
+            assert_eq!(r.told().len(), 1, "{:?}", r.told());
+        }
+
+        #[test]
+        fn a_passed_over_turn_end_is_idle_and_so_is_a_later_one_without_a_question() {
+            let r = at_work();
+            let session = r.unit().session_id;
+            message(&r, MessageKind::Event, session, 101);
+            r.seen(105, asked(100));
+            r.seen(135, asked(100));
+            r.seen(200, idle(200));
+            r.seen(230, idle(200));
+            assert_eq!(r.told()[1..], [IDLE_EVENT, IDLE_EVENT]);
+        }
+
+        #[test]
+        fn a_question_is_told_on_the_first_look_with_its_text() {
+            let r = at_work();
+            let UnitAction::Emit(told) = r.seen(100, asked(100)) else {
+                panic!("the question is not told");
+            };
+            assert_eq!(told.event_type, QUESTION_EVENT);
+            assert!(!format!("{told:?}").contains(ASKED), "an action is logged");
+            let unit = r.unit();
+            let parked = r.outbox.parked();
+            assert!(
+                matches!(&parked[..], [Pointer { coordinator, session: None, .. }] if *coordinator == unit.record.coordinator.to_string()),
+                "{parked:?}"
+            );
+            let message = r.messages.list_all().unwrap()[0].0.message.clone();
+            assert_eq!(message.event_type.as_deref(), Some("worker_question"));
+            assert_eq!(message.unit.as_deref(), Some(unit.record.id.as_str()));
+            assert_eq!(message.subject, "a worker ended its turn with a question");
+            assert_eq!(
+                body_of(&r, 0),
+                json!({
+                    "task": "t", "ref": "p / w",
+                    "cause": "the worker asked in its text and not with ask_coordinator, and does \
+                              nothing until it is answered; question is what it wrote",
+                    "question": ASKED,
+                    "next": "answer it with send_session_input: there is no open question for \
+                             answer_question; when the decision is the user's, ask the user first",
+                })
+            );
+        }
+
+        #[test]
+        fn a_question_is_told_in_every_phase_without_a_task_and_with_an_agent_running() {
+            let mut r = at_work();
+            r.about.as_mut().unwrap().needs_worker = false;
+            r.seen(100, asked(100));
+            r.about.as_mut().unwrap().task = None;
+            r.seen(200, asked(200));
+            r.about.as_mut().unwrap().needs_worker = true;
+            r.seen(300, |s| {
+                asked(300)(s);
+                s.agents = vec![run()];
+            });
+            assert_eq!(r.told(), [QUESTION_EVENT; 3]);
+            assert_eq!(body_of(&r, 1)["task"], serde_json::Value::Null);
+        }
+
+        #[test]
+        fn a_question_waits_for_messages_and_a_board_that_can_be_read() {
+            let mut r = at_work();
+            let messages = Flaky {
+                messages: &r.messages,
+                units: &r.units,
+                down: false,
+                unread: true,
+            };
+            let env = MessageEnv {
+                messages: &messages,
+                units: &r.units,
+                now: 100,
+            };
+            r.seen_in(&env, asked(100));
+            assert!(r.told().is_empty());
+            let about = r.about.take();
+            r.seen(150, asked(100));
+            assert!(r.told().is_empty());
+            r.about = about;
+            r.seen(155, asked(100));
+            assert_eq!(r.told(), [QUESTION_EVENT]);
+        }
+
+        #[test]
+        fn a_question_comes_after_a_context_that_is_full() {
+            let r = at_work();
+            for now in [100, 105] {
+                r.seen(now, |s| {
+                    asked(100)(s);
+                    s.context_tokens = Some(190_000);
+                });
+            }
+            assert_eq!(r.told(), ["context_full", QUESTION_EVENT]);
+        }
+
+        #[test]
+        fn a_question_is_told_once_and_in_place_of_the_idle_notice_and_its_lookup() {
+            let mut r = at_work();
+            r.about.as_mut().unwrap().awaits_report = true;
+            for now in [100, 105, 130, 135, 200] {
+                r.seen(now, asked(100));
+            }
+            r.sup = UnitSupervisor::new(BREAKER, 60);
+            r.about.as_mut().unwrap().reference = "q / w".into();
+            for now in [210, 240, 300] {
+                r.seen(now, asked(100));
+            }
+            assert_eq!(r.told(), [QUESTION_EVENT]);
+            assert!(r.looked.borrow().is_empty());
+            // The next turn end is another one.
+            r.seen(400, asked(400));
+            assert_eq!(r.told(), [QUESTION_EVENT; 2]);
+        }
+
+        #[test]
+        fn a_question_whose_pointer_could_not_be_stored_gets_it_on_the_next_look() {
+            let r = at_work();
+            for (now, down) in [(100, true), (105, false), (110, false)] {
+                let messages = Flaky {
+                    messages: &r.messages,
+                    units: &r.units,
+                    down,
+                    unread: false,
+                };
+                let env = MessageEnv {
+                    messages: &messages,
+                    units: &r.units,
+                    now,
+                };
+                r.seen_in(&env, asked(100));
+                assert_eq!(r.told(), [QUESTION_EVENT]);
+                assert_eq!(r.outbox.parked().len(), usize::from(!down), "at {now}");
+            }
+        }
+
+        #[test]
+        fn a_question_drops_the_lookup_of_the_turn_end_before() {
+            for readable in [true, false] {
+                let mut r = at_work();
+                r.about.as_mut().unwrap().awaits_report = true;
+                r.seen(100, idle(100));
+                r.seen(130, idle(100));
+                let key = r.looked.borrow()[0].clone();
+                if !readable {
+                    r.about = None;
+                }
+                r.seen(135, asked(135));
+                let unit = r.unit().record.id.to_string();
+                assert!(!r.sup.lookup_found(&unit, &key, 136), "{readable}");
+            }
+        }
+
+        #[test]
+        fn each_worker_that_asks_is_told_to_its_own_coordinator() {
+            let r = at_work();
+            let other = |worktree: &str, coordinator: Option<&str>| {
+                let id = SessionId(uuid::Uuid::new_v4());
+                let mut new = NewUnit::new("p", worktree, "d1")
+                    .unwrap()
+                    .with_session(id.0.to_string());
+                if let Some(coordinator) = coordinator {
+                    new = new.for_coordinator(CoordinatorId::new(coordinator));
+                }
+                let unit = r.units.start_unit(new).unwrap();
+                (id, unit.record.id.to_string())
+            };
+            let (second, second_unit) = other("w2", None);
+            let (third, third_unit) = other("w3", Some("c-other"));
+            r.seen(100, asked(100));
+            for id in [second, third] {
+                r.seen(100, |s| {
+                    asked(100)(s);
+                    s.id = id;
+                });
+            }
+            let units = |coordinator: &str| -> Vec<String> {
+                let all = r.messages.list(coordinator).unwrap().into_iter();
+                all.map(|(m, _)| m.message.unit.unwrap()).collect()
+            };
+            let own = r.unit().record;
+            assert_eq!(
+                units(own.coordinator.as_str()),
+                [own.id.to_string(), second_unit]
+            );
+            assert_eq!(units("c-other"), [third_unit]);
+        }
+
+        #[test]
+        fn a_question_that_json_escapes_stays_readable() {
+            let r = at_work();
+            let text = "\u{1}".repeat(QUESTION_LIMIT - 1) + "?";
+            r.seen(100, |s| {
+                asked(100)(s);
+                s.closing_question.as_mut().unwrap().text = text.clone();
+            });
+            assert_eq!(body_of(&r, 0)["question"], json!(text));
         }
     }
 

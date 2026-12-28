@@ -2,8 +2,9 @@
 // feature's layout (#2383, Constitution VIII). Plain React Native, one code path.
 import React from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { spacing } from "../../theme/tokens.generated";
+import { AppText } from "../../ui/AppText";
 
 export function NoticeBanner({ testID, text }: { testID: string; text: string }) {
   const theme = useTheme();
@@ -15,9 +16,9 @@ export function NoticeBanner({ testID, text }: { testID: string; text: string })
       accessibilityLiveRegion="polite"
       style={{ padding: spacing.sm, backgroundColor: theme.colors.errorContainer }}
     >
-      <Text variant="bodySmall" style={{ color: theme.colors.onErrorContainer }}>
+      <AppText role="caption" tone="onError">
         {text}
-      </Text>
+      </AppText>
     </View>
   );
 }

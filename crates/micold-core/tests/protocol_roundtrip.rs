@@ -20,7 +20,7 @@ use micold_core::platform::protocol::messages::{
     ErrorKind, OperationResult, ProjectSnapshot, RefusalReason, SessionProcess, SessionSummary,
     ShellOpenFailure, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
-use micold_core::platform::protocol::messages::{AdoptParent, SessionDefinition};
+use micold_core::platform::protocol::messages::{AdoptParent, ClosingQuestion, SessionDefinition};
 use micold_core::platform::protocol::messages::{
     ChangeBase, ChangeBaseUnknown, ChangeFileDiff, ChangeHunk, ChangeLine, ChangeLineKind,
     ChangeStatus, ChangedFile, PrSend,
@@ -562,6 +562,11 @@ fn sample_summary() -> SessionSummary {
         last_activity_at: None,
         compactions: 0,
         reported_model: None,
+        // Present on purpose, as `origin` below (#2901).
+        closing_question: Some(ClosingQuestion {
+            text: "Should I also migrate the old records?".into(),
+            ended_at: 1_788_000_000,
+        }),
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
             reason: "crash loop".into(),
@@ -1447,7 +1452,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        138
+        139
     );
 }
 
@@ -2405,6 +2410,30 @@ fn a_session_summary_without_an_origin_decodes_to_none() {
 }
 
 #[test]
+fn a_session_summary_carries_its_closing_question_and_reads_an_older_frame_as_none() {
+    // #2901.
+    let summary = sample_summary();
+    let mut value = serde_json::to_value(&summary).expect("encode");
+    let back: SessionSummary = serde_json::from_value(value.clone()).expect("decodes");
+    assert!(back.closing_question.is_some());
+    assert_eq!(back.closing_question, summary.closing_question);
+    postcard_roundtrip(&summary);
+
+    let fields = value.as_object_mut().expect("object");
+    fields.remove("closing_question");
+    let older: SessionSummary = serde_json::from_value(value).expect("decodes without the field");
+    assert_eq!(older.closing_question, None);
+}
+
+#[test]
+fn a_printed_closing_question_hides_its_text() {
+    // FR-013 of #2901: a summary that is printed for a log shows no words of the worker.
+    let printed = format!("{:?}", sample_summary());
+    assert!(printed.contains("ClosingQuestion"), "{printed}");
+    assert!(!printed.contains("migrate"), "{printed}");
+}
+
+#[test]
 fn an_origin_survives_a_session_changed_and_a_snapshot() {
     let summary = sample_summary();
     json_roundtrip(&DaemonMsg::SessionChanged {
@@ -2460,6 +2489,7 @@ fn the_main_marker_round_trips() {
         last_activity_at: None,
         compactions: 0,
         reported_model: None,
+        closing_question: None,
         input_serial: 0,
         live_shells: Vec::new(),
         attention_seq: 0,

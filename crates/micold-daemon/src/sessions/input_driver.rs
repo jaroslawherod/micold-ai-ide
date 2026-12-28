@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use micold_core::sessions::closing_question::closing_question;
 use tokio::sync::mpsc;
 
 use crate::platform::state::{DaemonState, PendingInterrupt};
@@ -16,9 +17,16 @@ use crate::sessions::structured::TurnClosed;
 /// Handle every report on `feed`, one at a time and in order, until the service stops. Each step
 /// may write to a CLI's stdin, so it runs on a blocking thread.
 pub async fn drive(state: Arc<DaemonState>, mut feed: mpsc::UnboundedReceiver<TurnClosed>) {
-    while let Some(closed) = feed.recv().await {
+    while let Some(mut closed) = feed.recv().await {
         let state = Arc::clone(&state);
-        let _ = tokio::task::spawn_blocking(move || state.turn_closed(closed)).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            // Masked before it is cut, so that no part of a secret is left (#2901).
+            let text = closed.closing_text.take();
+            let text = text.map(|text| state.secret_mask().apply(&text).into_owned());
+            let question = text.and_then(|text| closing_question(&text));
+            state.turn_closed(closed, question);
+        })
+        .await;
     }
 }
 

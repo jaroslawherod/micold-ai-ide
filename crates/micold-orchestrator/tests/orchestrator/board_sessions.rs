@@ -1078,6 +1078,7 @@ fn summary(
         context_tokens: None,
         compactions: 0,
         reported_model: None,
+        closing_question: None,
         last_activity_at: Some(at),
         input_serial: 0,
         live_shells: Vec::new(),

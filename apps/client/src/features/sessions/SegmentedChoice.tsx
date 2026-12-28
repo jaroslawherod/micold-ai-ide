@@ -3,10 +3,11 @@
 // the next enabled segment (mirrored under a right-to-left locale), Home and End to the ends.
 import React, { useRef } from "react";
 import { Pressable, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { useFocusRing } from "../../platform/focusRing";
 import { useIsRtl } from "../../platform/direction";
 import { spacing } from "../../theme/tokens.generated";
+import { AppText } from "../../ui/AppText";
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -76,10 +77,10 @@ function Segment({ label, checked, tabbable, disabled, first, last, onPress, onK
         ring.style,
       ]}
     >
-      <Text variant="labelLarge" numberOfLines={1} style={{ color: checked ? theme.colors.onSecondaryContainer : theme.colors.onSurface }}>
+      <AppText role="label" tone={checked ? "onSecondary" : "default"} numberOfLines={1}>
         {checked ? "✓ " : ""}
         {label}
-      </Text>
+      </AppText>
     </Pressable>
   );
 }

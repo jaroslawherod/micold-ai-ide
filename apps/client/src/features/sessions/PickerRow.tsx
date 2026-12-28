@@ -3,10 +3,11 @@
 // is dimmed and cannot be pressed. A radio, so the group reads as one choice; `label` is its full text.
 import React, { useEffect, useRef } from "react";
 import { Pressable, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { useFocusRing } from "../../platform/focusRing";
 import { reveal, type Measurable } from "../../platform/reveal";
 import { shape, spacing } from "../../theme/tokens.generated";
+import { AppText } from "../../ui/AppText";
 
 export interface PickerRowProps {
   title: string;
@@ -36,7 +37,8 @@ export function PickerRow({ title, branch, project, count, status, problem, sele
   useEffect(() => {
     if (selected) reveal(ref.current);
   }, [selected]);
-  const ink = selected ? theme.colors.onPrimaryContainer : theme.colors.onSurface;
+  const ink = selected ? "onSelected" : "default";
+  const quiet = selected ? "onSelected" : "muted";
   return (
     <Pressable
       ref={ref as React.Ref<never>}
@@ -66,27 +68,27 @@ export function PickerRow({ title, branch, project, count, status, problem, sele
         ring.style,
       ]}
     >
-      <Text style={{ color: theme.colors.primary }}>{selected ? "◉" : "○"}</Text>
+      <AppText tone="accent">{selected ? "◉" : "○"}</AppText>
       <View style={{ flex: 1 }}>
-        <Text variant="bodyLarge" numberOfLines={1} style={{ color: ink }}>
+        <AppText role="bodyLarge" tone={ink} numberOfLines={1}>
           {title}
-        </Text>
+        </AppText>
         {branch !== undefined ? (
-          <Text variant="bodySmall" numberOfLines={1} style={{ color: selected ? ink : theme.colors.onSurfaceVariant }}>
+          <AppText role="caption" tone={quiet} numberOfLines={1}>
             {project !== undefined ? `${project} · ${branch}` : branch}
-          </Text>
+          </AppText>
         ) : null}
       </View>
       <View style={{ alignItems: "flex-end" }}>
         {count !== undefined ? (
-          <Text variant="labelMedium" style={{ color: selected ? ink : theme.colors.onSurfaceVariant }}>
+          <AppText role="labelMedium" tone={quiet}>
             {count}
-          </Text>
+          </AppText>
         ) : null}
         {status !== undefined ? (
-          <Text variant="labelSmall" style={{ color: problem ? theme.colors.error : theme.colors.onSurfaceVariant }}>
+          <AppText role="labelSmall" tone={problem ? "danger" : "muted"}>
             {status}
-          </Text>
+          </AppText>
         ) : null}
       </View>
     </Pressable>

@@ -300,6 +300,19 @@ fn the_coordinator_prompt_says_where_the_user_answers_a_user_only_question() {
     }
 }
 
+/// #2901 FR-014: what a coordinator does about a question a worker wrote instead of asking it.
+#[test]
+fn the_coordinator_prompt_says_how_to_answer_a_worker_question() {
+    let text = include_str!("../prompts/coordinator.md");
+    let said = text
+        .lines()
+        .find(|line| line.contains("`worker_question`"))
+        .expect("the prompt names worker_question");
+    for part in ["send_session_input", "answer_question", "ask the user"] {
+        assert!(said.contains(part), "{said}");
+    }
+}
+
 /// #2996 FR-036: what a coordinator can propose, and what tells it that a script failed.
 #[test]
 fn the_coordinator_prompt_names_every_setting_it_can_propose() {

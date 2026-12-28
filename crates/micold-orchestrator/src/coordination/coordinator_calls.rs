@@ -9,6 +9,7 @@ use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::unit::{CoordinatorId, StoredUnit};
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::mcp::peer::split_project_ref;
+use micold_core::platform::mcp::tools::LineCount;
 use micold_core::platform::mcp::tools::ISSUE_TOOLS;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -983,14 +984,20 @@ pub fn serve_tool(
             neighbourhood::run(&record.ok_or(CallRefusal::NotFound)?, env.projects)
         }
         "list_sessions" => {
-            json!({ "sessions": list_sessions::run(workers, &snapshot(), id)? })
+            let (messages, snapshot) = (env.messages, snapshot());
+            let rows = list_sessions::run(host, handle, workers, messages, &snapshot, id)?;
+            json!({ "sessions": rows })
         }
         "get_session" => get_session::run(workers, &snapshot(), id, target()?)?,
         "read_session_output" => {
-            let lines = args.get("lines").and_then(Value::as_u64).unwrap_or(50);
-            let lines = usize::try_from(lines.clamp(1, 500)).unwrap_or(50);
-            let output = read_session_output::run(host, handle, workers, id, target()?, lines)?;
-            json!({ "output": output })
+            // The default and the most are the tool schema's.
+            let lines = args.get("lines").and_then(Value::as_u64);
+            let lines = lines.map_or(LineCount::DEFAULT, |n| {
+                LineCount::new(n.max(1)).unwrap_or(LineCount::DEFAULT)
+            });
+            let lines = usize::from(lines.get());
+            let read = read_session_output::run(host, handle, workers, id, target()?, lines)?;
+            json!(read)
         }
         "start_session" => {
             json!({ "lifecycle": start_session::run(host, handle, workers, id, target()?)? })

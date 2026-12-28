@@ -2604,6 +2604,30 @@ pub struct SessionSummary {
     /// orchestrator handed it again. Absent on an older frame means that nothing is missing.
     #[serde(default)]
     pub flow_missing: Option<Box<TaskFlowRef>>,
+    /// The question with which the session's last turn ended (#2901): live only; `None` when it
+    /// ended with none, and once the session works again. Absent on an older frame means `None`.
+    #[serde(default)]
+    pub closing_question: Option<ClosingQuestion>,
+}
+
+/// The question with which a turn's text ended, for whoever drives the session (#2901).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClosingQuestion {
+    /// The question text, masked, in at most
+    /// [`QUESTION_LIMIT`](crate::sessions::closing_question::QUESTION_LIMIT) characters. Never
+    /// logged.
+    pub text: String,
+    /// When the turn ended, in Unix seconds of the daemon.
+    pub ended_at: i64,
+}
+
+/// Without the text, so that no printed summary shows it.
+impl std::fmt::Debug for ClosingQuestion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClosingQuestion")
+            .field("ended_at", &self.ended_at)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
@@ -3707,6 +3731,7 @@ mod attention_wire_tests {
             last_activity_at: None,
             compactions: 0,
             reported_model: None,
+            closing_question: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: COUNTED,
@@ -3750,6 +3775,7 @@ mod attention_wire_tests {
             last_activity_at: None,
             compactions: 0,
             reported_model: None,
+            closing_question: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 1,

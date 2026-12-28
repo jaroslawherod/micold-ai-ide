@@ -1,4 +1,4 @@
-//! #2900: a worker ends its turn with a pull request it did not report, over the real sockets: an
+//! #2900, #2901: a worker ends its turn with a pull request it did not report, or with a question, over the real sockets: an
 //! orchestrator, a daemon linked to it that starts a real process per worker, and a scripted GitHub.
 //! Its own target: the stand-in CLI and the variables below hold for the whole process. Each test
 //! waits out the real 30 s of the idle notice, so they run at the same time.
@@ -38,7 +38,7 @@ use micold_orchestrator::platform::store::StoreHandle;
 use serde_json::{json, Value};
 
 use linked_daemon::Daemon;
-use structured::{fake_stream_cli, fixture};
+use structured::fake_stream_cli;
 use ws_support::{fast, http_post, Api};
 
 const PROJECT: &str = "remote:github.com/octo/repo";
@@ -71,7 +71,8 @@ struct Rig {
 }
 
 impl Rig {
-    async fn start() -> Self {
+    /// `answer` is the text with which each turn of the worker ends.
+    async fn start(answer: &str) -> Self {
         fake_stream_cli();
         github();
         let home = tempfile::tempdir().unwrap();
@@ -79,7 +80,12 @@ impl Rig {
         std::fs::create_dir(&repo).unwrap();
         mcp::init_repo(&repo);
         // No turn ends before the test makes `go`; then each message is one turn that ends at once.
-        let turn = fixture("text-turn.jsonl");
+        let mut lines = structured::fixture_lines("text-turn.jsonl");
+        let mut end: Value = serde_json::from_str(&lines.pop().unwrap()).unwrap();
+        end["result"] = json!(answer);
+        lines.push(end.to_string());
+        let turn = home.path().join("turn.jsonl");
+        std::fs::write(&turn, lines.join("\n") + "\n").unwrap();
         let script = format!("initialize\nawait-file go\non-message {}\n", turn.display());
         structured::stream_script(&repo, &script);
         mcp::git(&repo, &["add", "-f", ".fake-stream"]);
@@ -283,7 +289,7 @@ async fn until(what: &str, secs: u64, mut done: impl AsyncFnMut() -> bool) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_ready_pull_request_is_monitored_and_only_a_report_moves_the_task() {
-    let rig = Rig::start().await;
+    let rig = Rig::start("A clear daytime sky is blue.").await;
     rig.pull_request(41, false).await;
     rig.end_turns();
     until("the worker is told to report", 120, async || {
@@ -311,7 +317,7 @@ async fn a_ready_pull_request_is_monitored_and_only_a_report_moves_the_task() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_draft_is_monitored_without_a_word_to_the_worker() {
-    let rig = Rig::start().await;
+    let rig = Rig::start("A clear daytime sky is blue.").await;
     rig.pull_request(42, true).await;
     rig.end_turns();
     until("the coordinator is told", 120, async || {
@@ -321,4 +327,40 @@ async fn a_draft_is_monitored_without_a_word_to_the_worker() {
     assert!(rig.monitored(42).await);
     assert!(rig.events(&rig.worker, "unreported_pr").await.is_empty());
     assert_eq!(rig.item().await.phase_text(), "implement");
+}
+
+/// #2901: the question is told at once, and neither the idle notice nor the pull request after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_reaches_the_coordinator_at_once_and_alone() {
+    let log = mcp::log();
+    let question = "Should I also migrate the old records?";
+    let rig = Rig::start(&format!("It is built.\n\n{question}")).await;
+    rig.pull_request(43, false).await;
+    rig.end_turns();
+    // Reading takes nothing from the inbox: an event stays until it is acknowledged.
+    until("the question is told", 10, async || {
+        !rig.events(SESSION, "worker_question").await.is_empty()
+    })
+    .await;
+    let told = rig.events(SESSION, "worker_question").await;
+    let body: Value = serde_json::from_str(&told[0]).unwrap();
+    assert_eq!(body["question"], json!(question));
+    assert_eq!(body["task"], json!(rig.task));
+
+    tokio::time::sleep(Duration::from_secs(40)).await;
+    assert_eq!(rig.events(SESSION, "worker_question").await.len(), 1);
+    assert!(rig.events(SESSION, "worker_idle").await.is_empty());
+    assert!(rig.events(&rig.worker, "unreported_pr").await.is_empty());
+
+    let answer = json!({"session": rig.worker, "text": "Yes, migrate them."});
+    rig.call(SESSION, "send_session_input", answer)
+        .await
+        .unwrap();
+    until("the next question is told", 10, async || {
+        rig.events(SESSION, "worker_question").await.len() == 2
+    })
+    .await;
+    let log = String::from_utf8_lossy(&log.lock().unwrap()).into_owned();
+    assert!(!log.is_empty());
+    assert!(!log.contains(question), "the question is in the log");
 }

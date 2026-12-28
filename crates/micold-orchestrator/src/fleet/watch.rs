@@ -864,6 +864,7 @@ pub(crate) mod tests {
             last_activity_at: None,
             compactions: 0,
             reported_model: None,
+            closing_question: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,
