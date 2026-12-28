@@ -134,6 +134,18 @@ fn ended(view: &ObjectView) -> bool {
     matches!(view.status["phase"].as_str(), Some("Succeeded" | "Failed"))
 }
 
+/// Whether Kubernetes has not acted yet on the replicas that `deployment` asks for: a pod may come
+/// that is not listed (#2968). One whose status names no generation yet was not looked at.
+fn still_scaled(deployment: Option<&ObjectView>) -> bool {
+    deployment.is_some_and(|view| {
+        let seen = view.status["observedGeneration"].as_i64();
+        let behind = view
+            .generation
+            .is_some_and(|is| seen.is_none_or(|seen| seen < is));
+        behind || view.status["replicas"].as_i64().unwrap_or(0) > 0
+    })
+}
+
 /// The state and view of the instance's current pod among the `pods` that are not being deleted:
 /// the newest one (#2996 R2). Their times have whole seconds: of two in one, the one that lives.
 fn current_pod<'a>(
@@ -359,6 +371,7 @@ impl Executor {
                 .filter(|pod| on_node(pod))
                 .and_then(|pod| workload::settings_in(&json!(pod.annotations), &pod.spec)),
             others_run,
+            pod_left: pods.iter().any(|p| !ended(p)) || still_scaled(deployment.as_ref()),
             claim,
             pod,
             pod_detail: pod_detail.as_deref(),
@@ -713,6 +726,23 @@ fn rolling(status: &DaemonInstanceStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2968: "no pod is left" is said only of a Deployment that Kubernetes has looked at.
+    #[test]
+    fn a_deployment_that_was_not_looked_at_may_still_make_a_pod() {
+        let of = |status: Value| {
+            still_scaled(Some(&ObjectView {
+                generation: Some(2),
+                status,
+                ..ObjectView::default()
+            }))
+        };
+        assert!(!still_scaled(None));
+        assert!(of(Value::Null), "nothing was observed yet");
+        assert!(of(json!({"observedGeneration": 1})));
+        assert!(of(json!({"observedGeneration": 2, "replicas": 1})));
+        assert!(!of(json!({"observedGeneration": 2})));
+    }
 
     #[test]
     fn a_templates_lang_replaces_the_pods() {

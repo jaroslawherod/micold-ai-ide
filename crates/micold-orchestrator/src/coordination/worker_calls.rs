@@ -14,11 +14,14 @@ use micold_core::coordination::coordinator_pod::TemplateSeen;
 use micold_core::coordination::placement::Candidate;
 use micold_core::coordination::places::{Asks, Book, Refused};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     Accepted, Ended, WorkerCause, WorkerRecord, WorkerState,
 };
 use micold_core::fleet::store::UnitStore as _;
-use micold_core::platform::client_api::messages::{ChildRow, WorkerPodState, WorkerPodView};
+use micold_core::platform::client_api::messages::{
+    ChildRow, ComingBack, WithoutPod, WorkerPodState, WorkerPodView,
+};
 use micold_core::platform::mcp::peer::split_project_ref;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::workspaces::project_identity::ProjectIdentity;
@@ -383,7 +386,8 @@ impl Room {
                     return Err(super::queue::kept_refusal(title, false));
                 }
                 let book = self.book.as_ref().ok_or_else(unreadable)?;
-                book.judge(Asks::Worker).map_err(|why| no_place(why, false))
+                book.judge(Asks::Worker { first: false })
+                    .map_err(|why| no_place(why, false))
             });
         (access, judged)
     }
@@ -398,6 +402,7 @@ fn no_place(why: Refused, of_task: bool) -> CoordinatorCallError {
             format!("all {limit} places for daemons are taken (maxInstances of the DaemonTemplate)")
         }
         Refused::Hold => HOLD.to_owned(),
+        Refused::ComesBack => "the free places are kept for workers that come back".to_owned(),
     };
     let next = if of_task {
         "you are told when to try again"
@@ -741,8 +746,10 @@ pub(super) fn pod_view(row: &WorkerRecord) -> WorkerPodView {
     // Of a unit that is over too: its row says that the work is gone (FR-024).
     let lost = row.cause.as_deref() == Some(WorkerCause::Lost.key());
     let not_resumed = row.cause.as_deref() == Some(WorkerCause::NotResumed.key());
-    let says = starting || unreachable || lost || not_resumed;
-    let unsaved = row.unsaved.as_deref().filter(|_| kept);
+    let without_pod = without_pod(row);
+    let away = without_pod.is_some();
+    let says = starting || unreachable || lost || not_resumed || away;
+    let unsaved = row.unsaved.as_deref().filter(|_| kept || away);
     WorkerPodView {
         state,
         attempt: (starting && row.attempts > 0).then_some(row.attempts + 1),
@@ -750,7 +757,32 @@ pub(super) fn pod_view(row: &WorkerRecord) -> WorkerPodView {
         cause_detail: row.cause_detail.clone().filter(|_| says),
         unsaved: unsaved.and_then(|text| serde_json::from_str(text).ok()),
         can_discard: kept || unreachable,
+        without_pod,
     }
+}
+
+/// What is shown of a worker whose pod is given back or comes back; one that is on its way out, or
+/// may be thrown away with its files, has none of it.
+pub(super) fn without_pod(row: &WorkerRecord) -> Option<WithoutPod> {
+    if !row.is_without_pod() || row.state == WorkerState::Releasing {
+        return None;
+    }
+    let waits_for_room = || {
+        let cause = row.cause.as_deref().and_then(WorkerCause::parse);
+        row.pod != PodAt::Resuming || cause.is_some_and(WorkerCause::is_wait)
+    };
+    Some(WithoutPod {
+        since: row.away_since.unwrap_or(row.updated_at),
+        last_active: row.active_at.or(row.over_at),
+        checked_at: row.checked_at,
+        coming_back: row.wanted_since.map(|_| {
+            if waits_for_room() {
+                ComingBack::WaitingForRoom
+            } else {
+                ComingBack::Starting
+            }
+        }),
+    })
 }
 
 /// The child that will be the worker of `row`, whose start is under way.

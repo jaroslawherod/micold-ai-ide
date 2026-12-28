@@ -2,19 +2,22 @@
 // ageing while shown, focusable, with the full date and time in a tooltip on hover and focus.
 import React from "react";
 import { Pressable } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { useTranslator } from "../i18n/IntlProvider";
 import { useFocusRing } from "../platform/focusRing";
 import { useNow } from "../platform/useNow";
+import { AppText, type TextTone } from "./AppText";
 import { Tooltip } from "./Tooltip";
 
 export interface RelativeTimeProps {
   /** Epoch milliseconds. */
   at: number;
+  /** `muted` beside text that is quieter than its row (R-PRIN-3). */
+  tone?: TextTone;
   testID?: string;
 }
 
-export function RelativeTime({ at, testID }: RelativeTimeProps) {
+export function RelativeTime({ at, tone, testID }: RelativeTimeProps) {
   const { formatSince, formatDateTime } = useTranslator();
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
@@ -33,7 +36,9 @@ export function RelativeTime({ at, testID }: RelativeTimeProps) {
         onBlur={ring.onBlur}
         style={[{ alignSelf: "flex-start" }, ring.style]}
       >
-        <Text variant="bodySmall">{relative}</Text>
+        <AppText role="caption" tone={tone}>
+          {relative}
+        </AppText>
       </Pressable>
     </Tooltip>
   );

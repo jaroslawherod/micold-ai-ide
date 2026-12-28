@@ -104,7 +104,7 @@ pub(in super::super) fn check_settled(board: &Board) {
     for keeper in &keepers {
         let need = &keeper.need;
         for kind in need.kinds.iter().filter(|k| !k.unknown()) {
-            if r.free(kind, need.returning) > 0 {
+            if r.free(kind, need) > 0 {
                 continue;
             }
             let holders = r.holders(kind);

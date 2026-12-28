@@ -17,6 +17,7 @@ pub mod turn_lookup;
 pub mod unit;
 pub mod unit_ladder;
 pub mod work_order;
+pub mod worker_place;
 pub mod worker_pod;
 pub mod worker_resize;
 pub mod worker_settings_view;

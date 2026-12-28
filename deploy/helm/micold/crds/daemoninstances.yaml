@@ -298,6 +298,11 @@
                     ],
                     "type": "string"
                   },
+                  "podLeft": {
+                    "description": "Worker only: whether a pod of the instance may still run, one that terminates included\n(#2968). Absent, from an older listener: it may.",
+                    "nullable": true,
+                    "type": "boolean"
+                  },
                   "podName": {
                     "description": "The instance's current pod, when there is one.",
                     "nullable": true,
