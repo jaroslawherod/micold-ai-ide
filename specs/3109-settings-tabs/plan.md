@@ -116,7 +116,7 @@ Labels never wrap. Both schemes come from the same roles (R-THEME-1). Before/aft
 - `reload()` asks again and keeps the value on screen while it does.
 - `useRead(read)` is that with `ensure()` called on mount and each time `useShown()` turns true: FR-007's three cases.
 - `AppLoading({ label, testID })`: the indicator with `role="progressbar"` and its name, in a polite live region.
-- `ReadNote({ read, name, testID })`: `AppLoading` while loading without a value, else the reason, else nothing.
+- `ReadNote({ read, name, testID })`: `AppLoading` before the first answer and while a failed first read is asked again, else the reason, else nothing.
   Two new texts: `settings.loading` "Loading {name}…" and `settings.partFailed` "{name} unavailable: {reason}".
 
 | Read | Today | Change |
@@ -195,7 +195,7 @@ Existing end-to-end tests that change:
 apps/client/src/ui/            AppTabs.tsx AppLoading.tsx ReadNote.tsx (new), SettingsCard.tsx, index.ts
 apps/client/src/platform/      shown.ts, api/useRead.ts (new), reveal.ts
 apps/client/src/features/platform/settings/   SettingsPage.tsx; SectionIndex.tsx removed
-apps/client/src/features/platform/sidebar/    store.ts (`failure?: MessageId` beside `failed`, from `errorKeyOf`)
+apps/client/src/features/platform/sidebar/    store.ts (`failure` beside `failed`, from `errorKeyOf`), SnapshotNote.tsx (new)
 apps/client/src/features/fleet/               noDaemon.ts (the offer read's `failure`, `useNoDaemonRead`)
 apps/client/src/features/      access/{Users,useUsers,OrchestratorUpstreams}, coordination/DefaultModelsSettings,
                                fleet/{DaemonSettingsSection,InterruptedTasks}, trackers/{OrchestratorGithubTokens,
