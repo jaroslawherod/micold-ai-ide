@@ -170,6 +170,18 @@ decisions:
     answer: "By time, a turn's result with the time it arrived: what a later look finds behind it is not counted as covered by it"
     by: agent-resolved
     evidence: "tasks review round 1 F2, F5; contracts/analysis.md head and 5"
+  - id: D41
+    phase: implement
+    question: "The pure analysis cannot read the flow's step files, which Files (analysis.md §2) compares against; where do they come from?"
+    answer: "A Setup given with the note, in memory only: home, secret mask, step texts (contract updated)"
+    by: agent-resolved
+    evidence: "analysis.md head: no file access; LaunchNote holds no text"
+  - id: D42
+    phase: implement
+    question: "RUNTIME_TEXTS was to hold the fixed sentences of a returned task; are there any?"
+    answer: "No: a returned task is an inbox event read through read_inbox, so only briefing.rs sentences and pointer_text"
+    by: agent-resolved
+    evidence: "micold-orchestrator/src/coordination/board.rs tell_returned stores an event with a JSON body"
 reviews:
   - review: spec
     round: 1
@@ -221,13 +233,23 @@ reviews:
     verdict: "CLEAN (same review, bound to the PR)"
 declined: []
 handover: |
-  M1 core analysis: T001-T006 done and committed (TU = micold-core/src/sessions/token_use). Next: T007
-  (transcript.rs), then up to T022. Core tests green (21), clippy clean. Not yet ticked: nothing else.
-  Interfaces: mod.rs has Input, Output, LaunchNote{pieces: Piece, tools: ToolSize}, Excess{start,
-  restart, read_to, given: Given{turn = first request id}}, Step/StepBlock/StepKind; owner.rs Opener
-  (no Inherited); record.rs Saving{.., id, cases: 0|1}, Entry, Extra, ToolUse; estimate::{is_code,
-  tokens_of, estimate, median_difference}; split::split (all weights 0 = equal);
-  labels::Labels{mask, root, home}.{name, command, web, path}.
+  M1 core analysis: T001-T012 done, committed, not pushed; core token_use tests green, clippy clean.
+  Next: T013/T014 (turns.rs), then up to T022.
+  Built: transcript::{Reader::new(copied).read(line)->Vec<Event{Begun(i),Grown(i),Record(v),Boundary{preserved,
+  trigger},CostState(usage),AgentEnded(call),Unreadable}>, end(), requests()->Request{id,at,last_at,model,effort,usage,
+  uuids,calls,copied,complete}, reading_usage, time_ms, notified_call}. context::{Setup{home,flow_steps,mask},
+  Context::new(index,agent_type,setup): launch(note), record(v), calls(calls) on Begun/Grown, begin(), is_open(),
+  fit(&Request)->Fitted{context,sources,startup,step}, compact(preserved), blocks() (Block{owner,tokens,added,
+  output:ToolResult{call,tool,input,hash,failed,is_return}}), is_runtime_text}. Driver (T018): on Begun(i) fit the
+  previous then begin; on Boundary fit first, then compact.
+  Design for turns.rs (thought through, not written): opener from text (pointer; is_runtime_text whole;
+  task-notification -> turn of the call); echo of a local command = text starting `<local-command-` or
+  `<command-name>`. API: user_turn, request(id,at,model,kinds,main,calls), complete, reading(at,usage), idle, gone,
+  launch -> Vec<Sent>. A Given is pushed by the reading and applied when its turn is sent (split again over its
+  requests: same records on replay); an own record at once if the turn was sent. Data-model additions needed:
+  Start.given (index in `given` from which sums count) and Excess.killed (request ids at which Killed was judged, so
+  a replay does not judge again). Writes without the 1h split: a model whose reported write_1h is 0 compares writes
+  as one sum, the excess is write_5m.
   Fixtures: every message id has a_/c_/t_ prefix; api-request* lines dropped; script /tmp/s/mkfix.py.
   The MIT notice names "the context-scope authors": its LICENSE could not be fetched from this session.
 escalation: None.

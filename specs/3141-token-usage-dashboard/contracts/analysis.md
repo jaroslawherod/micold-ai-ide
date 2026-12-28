@@ -4,7 +4,7 @@ Pure code in `crates/micold-core/src/sessions/token_use/`: `analyze(state, input
 
 A *context* is one file: the conversation, or one subagent. Contexts are independent of each other but for the turn a subagent belongs to.
 
-**State and inputs.** `State` is that of one conversation with its subagents. It is made from the conversation's note of its excess (none, or an empty one, §5) and the request ids of the older conversations of this daemon (*copied*, §1); `/clear` is `Idle` for the old conversation and a new `State` for the new one.
+**State and inputs.** `State` is that of one conversation with its subagents. Beside the note it is given a `Setup`, held in memory only: the home, the secret mask and the text of each `.micold/flow/**/instructions.md` of the repository (the analysis reads no file). It is made from the conversation's note of its excess (none, or an empty one, §5) and the request ids of the older conversations of this daemon (*copied*, §1); `/clear` is `Idle` for the old conversation and a new `State` for the new one.
 
 ```rust
 pub enum Input<'a> {
@@ -54,7 +54,7 @@ one place and are set by the recorded sizes test (SC-004).
 | `hook_*` attachments with a text | `Hook/<hookName>`, owner by the launch note, else `Harness` |
 | tool result of a file or program of the flow, or of a harness file | see *Files* |
 | any other tool result | `Conversation/ToolOutputs/<tool>` |
-| user text | each occurrence of a runtime text (`RUNTIME_TEXTS`: `pointer_text`, the fixed sentences of `briefing.rs` and of a returned task) is `Micold/RuntimeMessages`, the rest `Conversation/Messages` |
+| user text | each occurrence of a runtime text (`pointer_text` and `RUNTIME_TEXTS`, the fixed sentences of `briefing.rs`; a returned task reaches its worker through `read_inbox`, so it is a tool output) is `Micold/RuntimeMessages`, the rest `Conversation/Messages` |
 | the answer of the request before | `Conversation/Answers`, estimate = its `output_tokens` |
 | anything else with a text | `ClaudeCode/OwnInstructions` |
 
