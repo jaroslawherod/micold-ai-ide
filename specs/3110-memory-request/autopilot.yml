@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5r8ud6
 started: 2026-12-28
 phase: tasks
-next_step: "Review tasks.md (opus, fresh context) with /tmp/scratch-3110/tasks-review-prompt.txt. Then milestone M1 unit; no design PR (D14)"
+next_step: "Tasks review round 2 (sonnet, fresh context) with /tmp/scratch-3110/tasks-review-r2-prompt.txt. Then milestone M1 unit; no design PR (D14)"
 prs: []
 milestones:
   - id: M1
@@ -165,6 +165,12 @@ reviews:
     round: 1
     scope: design
     snapshot: "8e0e87e79a630130ebef40ffd4e0eabc6e815c78:67db6aa8ceb7a8f12778d2ee3431449ccdb47998"
+    head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
+    verdict: "CHANGES: 3 MAJOR 3 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "1c906344ddd3a6d6cb5ab083355a40fadf0443e0:56c115a4d818f9c735cd76f0e46c2698bf2e2f12"
     head: null
     verdict: pending
 declined: []
