@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
 phase: milestones
-next_step: "finish M2 (T010, T013, T015, T016) from the handover: the Rust code is written, regenerate the API types, then run the Verify commands. Commit on this branch only; one PR at the end of the feature, no design PR, no merge by the run"
+next_step: "M3 (T017-T024): see the handover. One draft PR #3097 for the whole feature, no merge by the run"
 prs: []
 milestones:
   - id: M1
@@ -26,12 +26,12 @@ milestones:
     tasks: T010-T016
     tier: full
     deliverable: "Both values are set, read and persist"
-    state: queued
+    state: done
   - id: M3
     tasks: T017-T024
     tier: full
     deliverable: "With OFF trouble asks and Go on returns"
-    state: queued
+    state: running
   - id: M4
     tasks: T025-T029
     tier: full
@@ -173,18 +173,10 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M2 (T010-T016): the code of all of it is written, committed and pushed; what is left is generated files and test runs. Ticked: T011, T012, T014. To tick once their runs below are green: T013, T015, T016, T010.
-  Built: core `AutoFix` (board/trouble.rs), `TaskAutoFix`, both requests and the row fields (client_api messages.rs, classify.rs); store columns, `Loaded.auto_fix`, `store_auto_fix` (board_store.rs); setters and readers in orch coordination/auto_fix.rs; ws.rs; `Loaded::audit` in holds.rs, taken out of `tell_order`. TypeScript: api.ts, real, mock/index.ts, api.test.ts, real/coordinators.test.ts, mockBoardContract.test.ts.
-  Green: `--test orchestrator auto_fix` (13 tests, SQLite). NOT run yet: everything else. The tests of M2 were not seen red, by the orchestrator's order.
-  Next, in this order:
-  (1) `mise run api-types` (regenerates the schema, packages/protocol/src/generated/client-api.ts and the vectors; it builds core and its test target `main`, so expect a rerun after a timeout). Commit.
-  (2) `AutoFix` is used but NOT imported yet in packages/protocol/src/api.ts (add it to the import at line 5 and the export near line 464), src/real/RealOrchestratorApi.ts (import list at line 17); tests/mockBoardContract.test.ts imports it from generated. Check that the generated file names the type so. Then pnpm --filter @micold/protocol typecheck and test, pnpm --filter @micold/client typecheck.
-  (3) There is no mock test yet that a coordinator's change moves `in_force` of the tasks that follow it: add one next to the `setCoordinatorProjects` test of the mock in tests/real/coordinators.test.ts (about line 258).
-  (4) Rust: `-p micold-core coordination::board`, `-p micold-core client_api` and `coordination::coordinator` (a frame test got `auto_fix`), `--test orchestrator ws_board_contract`, `--test orchestrator ws_coordinators`, `--test hold_and_first auto_fix` (T010), and the lib tests of the orchestrator for coordinators_store, coordinators, holds.
-  (5) fmt, clippy of core and orchestrator (one crate at a time), tick the rest, M2 done in `milestones`.
-  Known: the feed follows an answer with a small delay, so a test over the socket waits for the value (`shows` in auto_fix.rs), T010 reads through the tool and does not need it. The audit entry's actor is the user's id (`decider()`), `test-user` in those tests.
-  Not done for M1 and M2: review A (code-review high) and review B (conformance), as the unit runs without subagents; the PostgreSQL half of the store tests, as MICOLD_TEST_POSTGRES_URL is not set here.
-  Running cargo: CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, one target at a time, `timeout 235` in a call of 245 s. A core change rebuilds the orchestrator tests in about 7 minutes (one or two timeouts, then run it again); a change of the tests alone takes under a minute.
+  M1 and M2 done, CI on draft PR #3097 (label full-ci) verifies them. M3 (T017-T024) started; the commits on the branch say how far it is.
+  Not done for M1 to M3: review A (code-review high) and review B (conformance), as the unit runs without subagents.
+  Cargo: CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, `timeout 235 scripts/dev/build-lock.sh cargo ...`, one target at a time; rerun after a timeout.
+  A test over the socket waits for a value with `shows` in auto_fix.rs, as the feed follows an answer with a small delay.
 escalation: None.
 followups: []
 tokens:

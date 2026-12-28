@@ -34,13 +34,13 @@ Paths: `core` = `crates/micold-core/src`, `orch` = `crates/micold-orchestrator/s
 
 **Goal**: both values exist, are set only by the user and persist. **Independent test**: spec.md US3 scenarios 1, 4, 5, 6.
 
-- [ ] T010 [US3] T6 e2e in `crates/micold-orchestrator/tests/hold_and_first/auto_fix_e2e.rs`: a user sets both values over the socket, a coordinator reads them, both survive a restart of orchestrator and daemon. Written first in this phase and seen red; green at the checkpoint
+- [x] T010 [US3] T6 e2e in `crates/micold-orchestrator/tests/hold_and_first/auto_fix_e2e.rs`: a user sets both values over the socket, a coordinator reads them, both survive a restart of orchestrator and daemon. Written first in this phase and seen red; green at the checkpoint
 - [x] T011 [US3] T3 tests in `crates/micold-orchestrator/tests/orchestrator/auto_fix.rs` and `tests/orchestrator/ws_board_contract.rs`: migration default ON, owner and operator set, viewer `forbidden`, `not_found`/`reserved_name`/`task_finished`, unchanged value or refusal writes no audit entry, `coordinator.auto_fix_set` and `task.auto_fix_set` with before and after, both survive a restart, rejection to TODO keeps the override
 - [x] T012 [US3] T4 tests in the same `auto_fix.rs`: no coordinator or worker tool schema has an argument for either value; `list_queue` and every answer with a task show `auto_fix {in_force, override}`
-- [ ] T013 [US3] `AutoFix` (`Default | On | Off`) with `in_force(coordinator)` and its unit test first, in `core/coordination/board/trouble.rs`
+- [x] T013 [US3] `AutoFix` (`Default | On | Off`) with `in_force(coordinator)` and its unit test first, in `core/coordination/board/trouble.rs`
 - [x] T014 [US3] Add `coordinators.auto_fix BIGINT NOT NULL DEFAULT 1` and `queue_tasks.auto_fix TEXT` to migration `0042_auto_fix.sql`, both dialects (T011 covers the default)
-- [ ] T015 [US3] `set_coordinator_auto_fix`, `set_task_auto_fix`, `auto_fix` on `CoordinatorRow`/`CoordinatorView`/`TaskRow` and roles in `core/platform/client_api/{messages,classify}.rs`; `mise run api-types`; the two methods and row fields in `packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts,mock/fixture.ts}` with their tests in `packages/protocol/tests`
-- [ ] T016 [US3] New `orch/coordination/auto_fix.rs`: both setters (compare, store, audit, run the board, wake the feed); `coordinators_store.rs` and `queue_store.rs` carry the columns; `list_queue` and task answers carry `auto_fix {in_force, override}`; wire in `orch/platform/ws.rs`
+- [x] T015 [US3] `set_coordinator_auto_fix`, `set_task_auto_fix`, `auto_fix` on `CoordinatorRow`/`CoordinatorView`/`TaskRow` and roles in `core/platform/client_api/{messages,classify}.rs`; `mise run api-types`; the two methods and row fields in `packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts,mock/fixture.ts}` with their tests in `packages/protocol/tests`
+- [x] T016 [US3] New `orch/coordination/auto_fix.rs`: both setters (compare, store, audit, run the board, wake the feed); `coordinators_store.rs` and `queue_store.rs` carry the columns; `list_queue` and task answers carry `auto_fix {in_force, override}`; wire in `orch/platform/ws.rs`
 
 **Checkpoint**: the values work without the client.
 
