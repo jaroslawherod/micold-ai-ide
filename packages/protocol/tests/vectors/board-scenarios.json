@@ -2686,6 +2686,15 @@
         "auto_fix": {
          "value": "default",
          "in_force": true
+        },
+        "blocks": [
+         {
+          "cause": "go_ahead"
+         }
+        ],
+        "go_ahead": {
+         "since": 7,
+         "left_by": "ann"
         }
        }
       },
