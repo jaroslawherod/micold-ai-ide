@@ -1,6 +1,6 @@
 # Data Model: a worker's closing question
 
-## Live: `ClosingQuestion` (`micold-core`, `sessions/closing_question.rs`)
+## Live: `ClosingQuestion` (`micold-core`, `platform/protocol/messages.rs`)
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -15,7 +15,7 @@
 | any other `result`, or one after which a queued message went out | `None` |
 | the session is no longer awaiting input | `None` |
 | a new process after a cut-off turn, or a new live session | `None` |
-| input, output, an agent that ends, a respawn between turns | unchanged |
+| input, output, an agent that ends, a respawn between turns | unchanged; so also a turn that the CLI began itself, until it uses a tool or ends (accepted in the spec's edge cases) |
 
 ## In memory: the question of a unit (the supervisor's row)
 

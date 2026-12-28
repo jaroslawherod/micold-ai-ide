@@ -3,7 +3,7 @@
 ## R1. Where the question is found
 
 **Decision**: in the daemon, at the CLI's `result`, by a pure function in `micold-core`.
-**Why**: the `result` line carries the closing text and says whether the turn failed; the daemon knows whether it was interrupted and holds the secrets to mask. Only the question crosses the link.
+**Why**: the `result` line carries the closing text and says whether the turn failed; the daemon knows whether it was interrupted and holds the secrets to mask. Only the question crosses the link. The daemon's `sessions` runs it, in the input driver, as `platform` may not import a domain anew (constitution, IX).
 **Rejected**: the orchestrator reads the worker's output at each turn end (one more request per turn end, and it cannot tell an interrupted or failed turn); a `Stop` hook with `last_assistant_message` (structured sessions ignore the stop hook, and it names no interrupt).
 
 ## R2. How it reaches the orchestrator
@@ -55,3 +55,9 @@
 **Decision**: a field `question` of the body, beside `cause` and `next`, which are the runtime's.
 **Why**: the coordinator can tell what the worker wrote from what the runtime says (FR-003).
 **Rejected**: the question in the subject: it is limited to 200 bytes and reads as the runtime's words.
+
+## R10. A turn that the CLI began itself
+
+**Decision**: the question of the turn before stays until that turn uses a tool or ends.
+**Why**: the daemon learns of such a turn only by a tool's hook or its `result`. The event can then come during it only when no look succeeded since the question, as in an outage of the store, and the question is still unanswered.
+**Rejected**: clearing the question at the first output outside a known turn: each event of the CLI would have to reach the state lock, and what is no turn (a notice, a late line) would drop a question for good.
