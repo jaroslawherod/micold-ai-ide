@@ -193,6 +193,11 @@
           "const": "waiting_for_room",
           "description": "The next pod of its worker, which asks for more than the last one, finds no room (#2996\nFR-030); the size is the detail of the mark.",
           "type": "string"
+        },
+        {
+          "const": "go_ahead",
+          "description": "Its checks failed or it conflicts, and the user decides before its worker fixes it (#3072).",
+          "type": "string"
         }
       ]
     },
@@ -7274,6 +7279,82 @@
       ],
       "type": "object"
     },
+    "GoAheadPr": {
+      "description": "A pull request with a failed check or a conflict (#3072).",
+      "properties": {
+        "base": {
+          "description": "Its base branch, when it is known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checks": {
+          "default": [],
+          "description": "The failed checks GitHub named.",
+          "items": {
+            "$ref": "#/definitions/PrCheck"
+          },
+          "type": "array"
+        },
+        "conflict": {
+          "description": "It conflicts with its base.",
+          "type": "boolean"
+        },
+        "failed": {
+          "description": "A check failed, named or not.",
+          "type": "boolean"
+        },
+        "head": {
+          "description": "The commit.",
+          "type": "string"
+        },
+        "pr": {
+          "description": "The repository's label and the number, `web#12`.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its page, when it is known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "pr",
+        "head",
+        "failed",
+        "conflict"
+      ],
+      "type": "object"
+    },
+    "GoAheadQuestion": {
+      "description": "What a question for the user's go-ahead is about (#3072).",
+      "properties": {
+        "prs": {
+          "description": "Its pull requests that have a failed check or a conflict.",
+          "items": {
+            "$ref": "#/definitions/GoAheadPr"
+          },
+          "type": "array"
+        },
+        "task": {
+          "description": "The task's id.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "title",
+        "prs"
+      ],
+      "type": "object"
+    },
     "HeldToken": {
       "description": "One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a\nvalue.",
       "properties": {
@@ -8611,6 +8692,26 @@
       ],
       "type": "object"
     },
+    "PrCheck": {
+      "description": "A failing check and its page.",
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "PrHead": {
       "description": "A pull request as `pr_file_diff` read it (#2061 M5e6b).",
       "properties": {
@@ -9812,6 +9913,17 @@
         "escalated": {
           "description": "The coordinator escalated it to the user.",
           "type": "boolean"
+        },
+        "go_ahead": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GoAheadQuestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The failed checks and conflicts it is about, while it asks whether the worker fixes them\n(#3072): `options` are its only answers."
         },
         "options": {
           "description": "The answers to pick from; empty: free text. A `user_only` question takes free text beside them.",
@@ -14540,6 +14652,27 @@
       ],
       "type": "object"
     },
+    "TaskGoAhead": {
+      "description": "See [`TaskRow::go_ahead`].",
+      "properties": {
+        "left_by": {
+          "description": "Who picked **Leave it**; none while the question is open or not asked yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "description": "Since when, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "since"
+      ],
+      "type": "object"
+    },
     "TaskHold": {
       "description": "The hold of a [`TaskRow`] (#2956 FR-006).",
       "properties": {
@@ -14763,6 +14896,17 @@
             }
           ],
           "description": "It runs before the tasks without this mark (#2956)."
+        },
+        "go_ahead": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskGoAhead"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It waits for the user's go-ahead to fix failed checks or a conflict (#3072)."
         },
         "hold": {
           "anyOf": [

@@ -1572,6 +1572,8 @@ impl crate::coordination::service::CoordinationService {
         }
         let mut rows = question_rows(&self.message_env(0), &ids, status)?;
         self.with_proposals(&mut rows)?;
+        let tasks = self.queue.list(coordinator).map_err(internal)?;
+        super::auto_fix::with_go_ahead(&mut rows, &tasks);
         Ok(rows)
     }
 
