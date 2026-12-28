@@ -1,4 +1,4 @@
--- Schema version 45 seed (#2968): version 44's rows, the worker's pod given back and wanted again.
+-- Schema version 46 seed (#2968): version 45's rows, the worker's pod given back and wanted again.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -65,8 +65,9 @@ UPDATE coordinators SET model = 'opus', effort = 'high', worker_model = 'sonnet'
 INSERT INTO default_models VALUES ('default', 'coordinator', 'opus'), ('default', 'worker', NULL);
 UPDATE worker_pods SET resize = 'holding', resize_memory = '8Gi', failure = '{"kind":"out_of_memory"}', memory_peak = 4000, memory_peak_at = 136, model_of_project = 1;
 UPDATE coordinators SET last_user_prompt_at = 137;
-INSERT INTO worker_evidence VALUES ('default','e1','remote:github.com/acme-org/tool','c1','unit-pod','task-pod','out_of_memory','killed at 4Gi','4Gi',137,2,136,138,'end:2026-12-25T10:00:00Z');
-INSERT INTO worker_proposals VALUES ('default','q1','remote:github.com/acme-org/tool','memory',NULL,'8Gi','its build was killed','[]',0,NULL,NULL,'c1',NULL,'applying',NULL,NULL,NULL,139);
+INSERT INTO worker_evidence VALUES ('default','e1','remote:github.com/acme-org/tool','c1','unit-pod','task-pod','out_of_memory','killed at 4Gi','4Gi',137,2,136,138,'end:2026-12-25T10:00:00Z','2Gi');
+INSERT INTO worker_proposals VALUES ('default','q1','remote:github.com/acme-org/tool','memory',NULL,'8Gi','its build was killed','[]',0,NULL,NULL,'c1',NULL,'applying',NULL,NULL,NULL,139,NULL);
+INSERT INTO worker_proposals VALUES ('default','q2','remote:github.com/acme-org/tool','memory_request','4Gi','2Gi','it uses less','[]',0,NULL,NULL,'c1',NULL,'open',NULL,NULL,NULL,144,'the memory limit');
 INSERT INTO worker_changes VALUES ('default','h1','remote:github.com/acme-org/tool','cpu',NULL,NULL,'2',NULL,NULL,NULL,'c1','u1','slow builds',140);
 INSERT INTO worker_settings_writes VALUES ('default','remote:github.com/acme-org/tool','memory','h2','q1',NULL,'u1',141,'jo',NULL,NULL,'8Gi',NULL);
 UPDATE worker_pods SET script_result = '{"hash":"h","result":"failed","exit_code":3,"duration_ms":5,"tail":"no jq"}', not_in_effect = '{"settings_source":"s","not_in_effect":[]}';
