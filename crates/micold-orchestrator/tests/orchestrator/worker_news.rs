@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use micold_core::sessions::session::SessionId;
 use micold_daemon::platform::state::DaemonState;
+use micold_e2e::trackers::fake_github;
+use micold_orchestrator::platform::ws::ApiOptions;
 use serde_json::{json, Value};
 
 use crate::history::catalog;
@@ -78,7 +80,14 @@ impl Crew {
         let origin = "https://github.com/acme/a.git";
         mcp::git(&repo, &["remote", "add", "origin", origin]);
 
-        let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+        // A start of a task reads the project's flow there.
+        let remotes = dir.path().join("remotes");
+        fake_github::seed_repo(&remotes, "acme/a");
+        let options = ApiOptions {
+            github_api: fake_github::start(&remotes, false).base,
+            ..fast()
+        };
+        let api = Api::start_with_tokens(options, |_, _| {}).await;
         // The orchestrator's clock is a test's; the workers' is the daemon's, which is the machine's.
         let wall = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
         let clock = &api.orchestrator.clock;
@@ -96,7 +105,7 @@ impl Crew {
         let mut ws = api.client().await;
         let tokens = ws
             .ask(
-                json!({"id": 10, "type": "add_github_token", "name": "acme", "value": "ghp_x",
+                json!({"id": 10, "type": "add_github_token", "name": "acme", "value": "fake-good-x",
                 "owner": "acme"}),
             )
             .await;

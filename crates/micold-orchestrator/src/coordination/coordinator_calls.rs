@@ -974,6 +974,7 @@ pub fn serve_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coordination::task_flows_store::FixedFlow;
 
     #[test]
     fn a_call_names_a_project_by_identity_name_or_the_label_the_client_shows() {
@@ -1114,7 +1115,15 @@ mod tests {
         .unwrap();
         let task = made["id"].as_str().unwrap().to_owned();
         let selection = ["p".to_owned(), "q".to_owned()];
-        start_task::claim(&env, id.as_str(), &selection, &task, false).unwrap();
+        start_task::claim(
+            &env,
+            id.as_str(),
+            &selection,
+            &task,
+            false,
+            FixedFlow::of_a_test(),
+        )
+        .unwrap();
         let unit = NewUnit::new("p", queue::task_branch(&task), "d1")
             .unwrap()
             .for_coordinator(CoordinatorId::new(id.as_str()))

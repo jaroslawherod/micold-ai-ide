@@ -3692,6 +3692,9 @@ pub struct TaskRow {
     /// once it starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_refusal: Option<crate::access::worker_access::AccessRefusal>,
+    /// Why the flow of its project kept it from starting (#3060); it goes once the task starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_refusal: Option<Box<super::flow_refusal::FlowRefusal>>,
     /// The decision about it that holds, or the last one that was carried out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<TaskDecisionRow>,

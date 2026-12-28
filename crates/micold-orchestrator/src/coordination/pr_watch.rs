@@ -630,6 +630,7 @@ pub fn read_batch(runner: &dyn GhRunner, targets: &[PrTarget]) -> Result<Vec<PrR
 }
 
 /// The GitHub repository and token to read monitor `m` with: `None` token is `no_token`.
+#[derive(Default)]
 pub struct Source {
     /// The repository on GitHub.
     pub repo: Option<GithubRepo>,
@@ -837,8 +838,14 @@ pub fn repository_url_of(
         row.repositories
             .iter()
             .find(|r| r.label == label)
-            .and_then(|r| r.url.clone())
-            .or_else(|| row.repository_url.clone())
+            .map_or_else(
+                || row.repository_url.clone(),
+                |r| {
+                    // The row's own URL is that of the harness repository.
+                    let of_row = row.repository_url.clone().filter(|_| r.harness);
+                    r.url.clone().or(of_row)
+                },
+            )
     })
     .filter(|url| !url.trim().is_empty())
     .or_else(|| {

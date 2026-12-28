@@ -48,6 +48,30 @@ pub async fn within<F: std::future::Future>(what: &str, fut: F) -> F::Output {
     }
 }
 
+/// [`start_task::claim`] with a flow that a test has no interest in.
+///
+/// [`start_task::claim`]: micold_orchestrator::coordination::operations::start_task::claim
+pub fn claim(
+    env: &micold_orchestrator::coordination::queue::QueueEnv<'_>,
+    coordinator: &str,
+    selection: &[String],
+    task: &str,
+    fast_path: bool,
+) -> Result<
+    micold_orchestrator::coordination::queue_store::StoredTask,
+    micold_core::platform::protocol::messages::CoordinatorCallError,
+> {
+    let flow = micold_orchestrator::coordination::task_flows_store::FixedFlow::of_a_test();
+    micold_orchestrator::coordination::operations::start_task::claim(
+        env,
+        coordinator,
+        selection,
+        task,
+        fast_path,
+        flow,
+    )
+}
+
 /// A clock the test moves by hand.
 pub struct TestClock {
     base: Instant,

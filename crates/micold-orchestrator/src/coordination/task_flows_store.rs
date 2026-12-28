@@ -1,0 +1,162 @@
+//! The flow each task got at its start (#3060, FR-015, migration 0043): one row for a task, written with
+//! the claim that starts it and by nothing else.
+
+use std::sync::Arc;
+
+use micold_core::coordination::task_flow::{digest, TaskContext};
+use micold_core::fleet::record::TenantId;
+use micold_core::fleet::store::StoreError;
+use sqlx::{AnyConnection, Row};
+
+use crate::platform::store::StoreHandle;
+
+/// What the judge of a start fixed for the task: its flow, and the facts that go with it. Which start it
+/// is stands in neither: the claim counts them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixedFlow {
+    /// The label of the harness repository.
+    pub harness: String,
+    /// The commit the files were read from.
+    pub commit: String,
+    /// The major version of the flow framework.
+    pub framework: u32,
+    /// The release that had it.
+    pub release: String,
+    /// The combined flow, as the framework wrote it.
+    pub bundle: String,
+    /// The facts of the task.
+    pub context: TaskContext,
+}
+
+#[cfg(any(test, feature = "test-env"))]
+impl FixedFlow {
+    /// A flow for a test of the board, which reads nothing of it.
+    #[must_use]
+    pub fn of_a_test() -> Self {
+        Self {
+            harness: "app".to_owned(),
+            commit: "c0".to_owned(),
+            framework: 1,
+            release: "0.0.0".to_owned(),
+            bundle: "{}".to_owned(),
+            context: TaskContext {
+                format: 1,
+                task: "t".to_owned(),
+                start: 0,
+                issue: None,
+                labels: Vec::new(),
+                fast_path: false,
+                repositories: Vec::new(),
+            },
+        }
+    }
+}
+
+/// A stored flow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredFlow {
+    /// Which start of the task it is for, from 1.
+    pub start: i64,
+    /// The label of the harness repository at that start.
+    pub harness: String,
+    /// The commit the files were read from.
+    pub commit: String,
+    /// The major version of the flow framework.
+    pub framework: i64,
+    /// The release that had it.
+    pub release: String,
+    /// What names the flow with its facts.
+    pub digest: String,
+    /// The combined flow.
+    pub bundle: String,
+    /// The facts of the task, JSON.
+    pub context: String,
+    /// Unix seconds.
+    pub created_at: i64,
+}
+
+/// The stored flows of one tenant.
+pub struct SqlTaskFlowsStore {
+    db: Arc<StoreHandle>,
+    tenant: TenantId,
+}
+
+impl SqlTaskFlowsStore {
+    /// The flows of `tenant` in `db`.
+    pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
+        Self { db, tenant }
+    }
+
+    /// The flow of `task`; `None` for one that never started, or that started before there were flows.
+    pub fn get(&self, task: &str) -> Result<Option<StoredFlow>, StoreError> {
+        self.db.run(async {
+            let row = sqlx::query(
+                "SELECT start_no, harness, commit_sha, framework, release, digest, bundle, context, \
+                 created_at FROM task_flows WHERE tenant_id = $1 AND task_id = $2",
+            )
+            .bind(self.tenant.as_str().to_owned())
+            .bind(task.to_owned())
+            .fetch_optional(self.db.pool())
+            .await?;
+            let Some(row) = row else {
+                return Ok(None);
+            };
+            Ok(Some(StoredFlow {
+                start: row.try_get("start_no")?,
+                harness: row.try_get("harness")?,
+                commit: row.try_get("commit_sha")?,
+                framework: row.try_get("framework")?,
+                release: row.try_get("release")?,
+                digest: row.try_get("digest")?,
+                bundle: row.try_get("bundle")?,
+                context: row.try_get("context")?,
+                created_at: row.try_get("created_at")?,
+            }))
+        })
+    }
+}
+
+/// Stores `flow` as that of the next start of `task`, in the caller's transaction.
+pub(super) async fn write_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    task: &str,
+    flow: FixedFlow,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let last: Option<i64> =
+        sqlx::query_scalar("SELECT start_no FROM task_flows WHERE tenant_id = $1 AND task_id = $2")
+            .bind(tenant.to_owned())
+            .bind(task.to_owned())
+            .fetch_optional(&mut *conn)
+            .await?;
+    let context = TaskContext {
+        start: last.unwrap_or(0) + 1,
+        ..flow.context
+    };
+    let start = context.start;
+    let context = serde_json::to_string(&context).map_err(|e| sqlx::Error::Encode(e.into()))?;
+    sqlx::query(
+        "INSERT INTO task_flows (tenant_id, task_id, start_no, harness, commit_sha, framework, \
+         release, digest, bundle, context, created_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+         ON CONFLICT (tenant_id, task_id) DO UPDATE SET start_no = excluded.start_no, \
+         harness = excluded.harness, commit_sha = excluded.commit_sha, \
+         framework = excluded.framework, release = excluded.release, digest = excluded.digest, \
+         bundle = excluded.bundle, context = excluded.context, created_at = excluded.created_at",
+    )
+    .bind(tenant.to_owned())
+    .bind(task.to_owned())
+    .bind(start)
+    .bind(flow.harness)
+    .bind(flow.commit)
+    .bind(i64::from(flow.framework))
+    .bind(flow.release)
+    .bind(digest(&flow.bundle, &context))
+    .bind(flow.bundle)
+    .bind(context)
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}

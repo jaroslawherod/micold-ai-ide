@@ -54,11 +54,16 @@
 //! (#2816), and `POST /repos/{repo}/issues` files one. Such an issue, while open, is in the
 //! repository's issue list and is found by a search for a text in its title or body. `GET /__issues`
 //! returns them all: `[{"repo":"octo/repo","number":100,"title":"...","body":"...","state":"open"}]`.
+//!
+//! A repository's branch heads, trees and blobs are read over REST from the bare repository itself
+//! (#3060): `GET /repos/{repo}/git/ref/heads/{branch}`, `/git/trees/{sha}[?recursive=1]` and
+//! `/git/blobs/{sha}`. `POST /__fail` with `{"path":"/repos/octo/repo/issues/7","status":502}` makes every
+//! REST request whose path starts with `path` answer `status`, until it is sent with status 200.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
@@ -224,6 +229,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
         script_pr(&request.body)
     } else if request.path() == "/__issue" && request.method == "POST" {
         script_issue(&request.body)
+    } else if request.path() == "/__fail" && request.method == "POST" {
+        script_failure(repos, &request.body)
     } else if request.path() == "/__issues" {
         Reply::json(200, &Value::Array(lock(&ISSUES).clone()))
     } else if request.path() == "/__bind" && request.method == "POST" {
@@ -463,6 +470,9 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
             return Reply::json(404, &json!({"message": "Not Found"}));
         }
     }
+    if let Some(status) = failure_of(repos, path) {
+        return Reply::json(status, &json!({"message": "Scripted failure"}));
+    }
     if request.method == "POST" && path == "/graphql" {
         return graphql(&request.body);
     }
@@ -475,7 +485,9 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     if request.method != "GET" {
         return Reply::json(404, &json!({"message": "Not Found"}));
     }
-    if let Some(reply) = repository(path, token, repos) {
+    if let Some(reply) =
+        repository(path, token, repos).or_else(|| git_object(path, request.query(), repos))
+    {
         return reply;
     }
     match path {
@@ -523,13 +535,88 @@ fn repository(path: &str, token: &str, repos: &Path) -> Option<Reply> {
         return None;
     }
     let push = !token.starts_with(READ_ONLY);
+    let head = git_read(&bare, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default();
+    let branch = String::from_utf8_lossy(&head).trim().to_owned();
     Some(Reply::json(
         200,
         &json!({"name": name, "full_name": format!("{owner}/{name}"),
-            "private": bare.join(PRIVATE_MARKER).exists(), "default_branch": "main",
+            "private": bare.join(PRIVATE_MARKER).exists(), "default_branch": branch,
             "allow_squash_merge": true, "allow_merge_commit": true, "allow_rebase_merge": false,
             "permissions": {"admin": false, "push": push, "pull": true}}),
     ))
+}
+
+/// What `git args` prints in the bare repository `bare`; `None` when it fails.
+fn git_read(bare: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut git = Command::new("git");
+    let ran = git.arg("--git-dir").arg(bare).args(args).output().ok()?;
+    ran.status.success().then_some(ran.stdout)
+}
+
+/// `GET /repos/{owner}/{name}/git/...` (#3060): the head of a branch, a tree or a blob of the bare
+/// repository, as GitHub answers it; `None` for any other path or an object that does not exist.
+fn git_object(path: &str, query: &str, repos: &Path) -> Option<Reply> {
+    let (repo, asked) = path.strip_prefix("/repos/")?.split_once("/git/")?;
+    let bare = repos.join(format!("{repo}.git"));
+    if repo.contains("..") || !bare.is_dir() {
+        return None;
+    }
+    let text = |out: Vec<u8>| String::from_utf8_lossy(&out).trim().to_owned();
+    if let Some(branch) = asked.strip_prefix("ref/heads/") {
+        let name = format!("refs/heads/{branch}");
+        let sha = text(git_read(&bare, &["rev-parse", "--verify", "-q", &name])?);
+        return Some(Reply::json(
+            200,
+            &json!({"ref": name, "object": {"type": "commit", "sha": sha}}),
+        ));
+    }
+    let (kind, sha) = asked.split_once('/')?;
+    if sha.is_empty() || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    match kind {
+        "trees" => {
+            let mut args = vec!["ls-tree", "-z", "-l"];
+            if query.contains("recursive=") {
+                args.extend(["-r", "-t"]);
+            }
+            args.push(sha);
+            let listed = git_read(&bare, &args)?;
+            let entry = |line: &[u8]| {
+                let line = String::from_utf8_lossy(line);
+                let (facts, path) = line.split_once('\t')?;
+                let facts: Vec<&str> = facts.split_whitespace().collect();
+                let &[mode, kind, sha, size] = &facts[..] else {
+                    return None;
+                };
+                let mut entry = json!({"path": path, "mode": mode, "type": kind, "sha": sha});
+                if let Ok(size) = size.parse::<u64>() {
+                    entry["size"] = json!(size);
+                }
+                Some(entry)
+            };
+            let tree: Vec<Value> = listed.split(|b| *b == 0).filter_map(entry).collect();
+            let answer = json!({"sha": sha, "tree": tree, "truncated": false});
+            Some(Reply::json(200, &answer))
+        }
+        "blobs" => {
+            use base64::Engine as _;
+            let content = git_read(&bare, &["cat-file", "blob", sha])?;
+            let size = content.len();
+            let mut encoded = base64::engine::general_purpose::STANDARD.encode(content);
+            // GitHub breaks the lines.
+            let mut at = 60;
+            while at < encoded.len() {
+                encoded.insert(at, '\n');
+                at += 61;
+            }
+            Some(Reply::json(
+                200,
+                &json!({"sha": sha, "size": size, "encoding": "base64", "content": encoded}),
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// Whether the fake leaves `request` without an answer ([`SILENT`]).
@@ -783,6 +870,37 @@ fn script_issue(body: &[u8]) -> Reply {
             "state": script["state"].as_str().unwrap_or("open")}));
     }
     Reply::json(200, &json!({"ok": true}))
+}
+
+/// The statuses that requests of a path answer instead of their own; see `POST /__fail`. Each fake has
+/// its own, by the folder of its repositories.
+static FAILURES: Mutex<BTreeMap<(PathBuf, String), u16>> = Mutex::new(BTreeMap::new());
+
+fn script_failure(repos: &Path, body: &[u8]) -> Reply {
+    let asked: Value = serde_json::from_slice(body).unwrap_or_default();
+    let status = asked["status"].as_u64().and_then(|s| u16::try_from(s).ok());
+    let (Some(path), Some(status)) = (asked["path"].as_str(), status) else {
+        return Reply::json(400, &json!({"message": "path and status are required"}));
+    };
+    fail(repos, path, status);
+    Reply::json(200, &json!({"ok": true}))
+}
+
+fn fail(repos: &Path, path: &str, status: u16) {
+    let mut failures = lock(&FAILURES);
+    let key = (repos.to_path_buf(), path.to_owned());
+    if status == 200 {
+        failures.remove(&key);
+    } else {
+        failures.insert(key, status);
+    }
+}
+
+fn failure_of(repos: &Path, path: &str) -> Option<u16> {
+    let failures = lock(&FAILURES);
+    let hits = |of: &Path, prefix: &str| of == repos && path.starts_with(prefix);
+    let mut of_path = failures.iter().filter(|((of, p), _)| hits(of, p));
+    of_path.next().map(|(_, status)| *status)
 }
 
 /// `POST /repos/{repo}/issues` (#2816); `None` for any other request.
@@ -1193,6 +1311,7 @@ pub struct Running {
     /// `http://127.0.0.1:<port>`, the base a daemon clones from.
     pub base: String,
     log: Arc<Mutex<Vec<Seen>>>,
+    repos: PathBuf,
 }
 
 impl Running {
@@ -1215,6 +1334,17 @@ impl Running {
             .clone()
     }
 
+    /// Every REST request whose path starts with `path` answers `status` from now on; 200 ends that.
+    pub fn fail(&self, path: &str, status: u16) {
+        fail(&self.repos, path, status);
+    }
+
+    /// The issue `number` of `repo` has these labels. Every fake of the process shows them.
+    pub fn label(&self, repo: &str, number: u64, labels: &[&str]) {
+        let labels = labels.iter().map(|&l| l.to_owned()).collect();
+        lock(&LABELS).insert((repo.to_owned(), number), labels);
+    }
+
     /// Every request so far, oldest first.
     pub fn requests(&self) -> Vec<Seen> {
         self.log
@@ -1230,9 +1360,10 @@ pub fn start(repos: &Path, private_git: bool) -> Running {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
     let base = format!("http://{}", listener.local_addr().expect("a local address"));
     let log = Arc::new(Mutex::new(Vec::<Seen>::new()));
-    let (served, repos) = (Arc::clone(&log), repos.to_path_buf());
-    std::thread::spawn(move || accept_loop(&listener, &repos, &served, private_git));
-    Running { base, log }
+    let repos = repos.to_path_buf();
+    let (served, of) = (Arc::clone(&log), repos.clone());
+    std::thread::spawn(move || accept_loop(&listener, &of, &served, private_git));
+    Running { base, log, repos }
 }
 
 /// Accept connections on `listener` forever, one thread each.
@@ -1322,6 +1453,50 @@ mod tests {
             .0,
             404
         );
+    }
+
+    /// #3060: the files of a branch are read from the bare repository, all of one commit, and a scripted
+    /// failure answers until it is taken away.
+    #[test]
+    fn a_branch_a_tree_and_a_file_are_read_from_the_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let repos = dir.path().join("repos");
+        seed_repo(&repos, "octo/files");
+        let ask = |method: &str, target: &str| {
+            let request = Request {
+                method: method.into(),
+                target: format!("/repos/octo/files{target}"),
+                headers: Vec::new(),
+                body: Vec::new(),
+            };
+            let reply = route(&request, "Bearer fake-good", &repos, false);
+            let body: Value = serde_json::from_slice(&reply.body).unwrap();
+            (reply.status, body)
+        };
+        assert_eq!(ask("GET", "").1["default_branch"], "main");
+        let (status, head) = ask("GET", "/git/ref/heads/main");
+        assert_eq!((status, &head["object"]["type"]), (200, &json!("commit")));
+        let sha = head["object"]["sha"].as_str().unwrap();
+        let (_, tree) = ask("GET", &format!("/git/trees/{sha}?recursive=1"));
+        let file = &tree["tree"][0];
+        assert_eq!(
+            (&file["path"], &file["mode"], &file["type"]),
+            (&json!("README.md"), &json!("100644"), &json!("blob"))
+        );
+        let blob = format!("/git/blobs/{}", file["sha"].as_str().unwrap());
+        let content = ask("GET", &blob).1["content"].as_str().unwrap().to_owned();
+        assert_eq!(base64_decode(&content), b"# hello from the fake GitHub\n");
+        assert_eq!(ask("GET", "/git/ref/heads/gone").0, 404);
+
+        let fail = |status: u16| {
+            let script = json!({"path": "/repos/octo/files/git/ref", "status": status});
+            script_failure(&repos, script.to_string().as_bytes());
+        };
+        fail(502);
+        assert_eq!(ask("GET", "/git/ref/heads/main").0, 502);
+        assert_eq!(ask("GET", &blob).0, 200, "of its path alone");
+        fail(200);
+        assert_eq!(ask("GET", "/git/ref/heads/main").0, 200);
     }
 
     fn run_git(dir: &Path, args: &[&str]) -> std::process::Output {

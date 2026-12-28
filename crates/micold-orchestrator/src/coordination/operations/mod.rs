@@ -126,6 +126,7 @@ pub(crate) mod fixtures {
     use crate::coordination::messages::Pointer;
     use crate::coordination::pr_watch::ProjectRepos;
     use crate::coordination::service::{alone, CoordinationService};
+    use crate::coordination::task_flows_store::FixedFlow;
 
     /// A user and the coordinator `c1`, as they give orders.
     pub(crate) fn askers() -> [OrderedBy; 2] {
@@ -268,7 +269,15 @@ pub(crate) mod fixtures {
         pub(crate) fn worker(&self, title: &str, session: &str) -> (String, String) {
             let task = self.task("c1", title);
             let env = self.coordination.queue_env();
-            super::start_task::claim(&env, "c1", &["p".to_owned()], &task, false).unwrap();
+            super::start_task::claim(
+                &env,
+                "c1",
+                &["p".to_owned()],
+                &task,
+                false,
+                FixedFlow::of_a_test(),
+            )
+            .unwrap();
             let new = NewUnit::new("p", title, "d1")
                 .unwrap()
                 .for_coordinator(CoordinatorId::new("c1"))

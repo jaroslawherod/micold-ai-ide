@@ -14,15 +14,19 @@ use micold_core::coordination::message::{pointer_text, MessageStore};
 use micold_core::coordination::queue::{
     capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
 };
+use micold_core::coordination::task_flow::ContextIssue;
 use micold_core::coordination::unit::UnitState;
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
+use micold_core::platform::client_api::flow_refusal::FlowUnread;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
 
 use super::beside_store::LastStart;
 use super::board::{advance, advance_seen, change, judged, Projects};
+use super::flow_source::{Repository, Unread};
 use super::holds::OrderedBy;
 use super::messages::{store_event, MessageEnv, Pointer};
 use super::operations::enqueue_task::{self, NewTask};
@@ -880,32 +884,85 @@ pub(crate) fn post_plans(coordination: &crate::coordination::service::Coordinati
     }
 }
 
-/// Whether the issue of `task` has the label that skips PLAN (#2814 FR-024). A task without an
-/// issue, and one whose labels cannot be read, starts in PLAN. **Blocking.**
+/// What a start read of the issue of its task (#3060).
+pub(crate) struct IssueRead {
+    /// The issue has the label that skips PLAN (#2814 FR-024).
+    pub fast_path: bool,
+    /// The issue, by the repository's name on GitHub.
+    pub issue: Option<ContextIssue>,
+    /// Its labels; none for a task without an issue.
+    pub labels: Result<Vec<String>, Unread>,
+}
+
+/// The one read of the labels of the issue of `task`: the same answer decides whether it skips PLAN and
+/// goes with its flow. A start whose labels cannot be read is refused by its judge, after the board had
+/// its say. **Blocking**, not past `until`.
 pub(crate) fn reads_fast_path(
     coordination: &crate::coordination::service::CoordinationService,
     task: &str,
-) -> bool {
-    let read = || -> Option<bool> {
-        let loaded = coordination.queue.board(&[]).ok()?;
-        let t = loaded.task(task).filter(|t| t.place_in(Phase::Todo))?;
-        let (repository, number) = t.issue.as_ref()?;
-        let label = &loaded.board.limits.get(&t.task.project)?.fast_path_label;
-        let rows = coordination.projects().rows.list().ok()?;
-        let source = super::pr_watch::source_in(coordination, &rows, &t.task.project, repository);
-        let gh = micold_daemon::trackers::github_http::HttpGh::new(
-            &micold_daemon::trackers::github_http::base_url(),
-            source.token?,
-        );
-        match crate::trackers::github_writes::labels(&gh, &source.repo?, *number) {
-            Ok(labels) => Some(labels.iter().any(|l| l.eq_ignore_ascii_case(label))),
-            Err(reason) => {
-                tracing::info!(task, reason = reason.as_str(), "labels not read: PLAN");
-                None
-            }
-        }
+    until: std::time::Instant,
+) -> IssueRead {
+    let mut read = IssueRead {
+        fast_path: false,
+        issue: None,
+        labels: Ok(Vec::new()),
     };
-    read().unwrap_or(false)
+    let unread = |detail: String| {
+        Err(Unread {
+            reason: FlowUnread::LabelsUnread,
+            detail,
+        })
+    };
+    let Ok(loaded) = coordination.queue.board(&[]) else {
+        read.labels = unread("the board could not be read".to_owned());
+        return read;
+    };
+    // The board refuses a task that is not there.
+    let Some(t) = loaded.task(task) else {
+        return read;
+    };
+    let Some((repository, number)) = t.issue.as_ref() else {
+        return read;
+    };
+    let of = format!("the labels of issue #{number} of {repository}");
+    // It is refused for that, and asks GitHub nothing; it may be back in TODO a moment later.
+    if !t.place_in(Phase::Todo) {
+        read.labels = unread(format!("{of}: the task was not in TODO"));
+        return read;
+    }
+    let source = match coordination.projects().rows.list() {
+        Ok(rows) => super::pr_watch::source_in(coordination, &rows, &t.task.project, repository),
+        Err(_) => super::pr_watch::Source::default(),
+    };
+    let (Some(repo), Some(token)) = (source.repo, source.token) else {
+        let why = "the repository is not on github.com, or no saved token reads it";
+        read.labels = unread(format!("{of}: {why}"));
+        return read;
+    };
+    let gh = HttpGh::new(&coordination.github_api(), token).until(until);
+    let github = Repository {
+        repo: &repo,
+        gh: &gh,
+    };
+    read.labels = github.labels(*number).map_err(|why| Unread {
+        reason: FlowUnread::LabelsUnread,
+        ..why
+    });
+    if let Err(why) = &read.labels {
+        tracing::info!(task, why = %why.detail, "labels not read");
+    }
+    let label = loaded.board.limits.get(&t.task.project);
+    let label = label.map(|limits| &limits.fast_path_label);
+    read.fast_path = read
+        .labels
+        .iter()
+        .flatten()
+        .any(|l| label.is_some_and(|label| l.eq_ignore_ascii_case(label)));
+    read.issue = Some(ContextIssue {
+        repository: format!("{}/{}", repo.owner(), repo.name()),
+        number: *number,
+    });
+    read
 }
 
 /// The session of each unit, and whether it is parked.
@@ -999,6 +1056,7 @@ pub fn task_row(
         review_overdue: t.is_open() && t.review_reminded_at.is_some(),
         merged_without_approval: t.merged_without_approval,
         start_refusal: t.start_refusal.clone(),
+        flow_refusal: t.flow_refusal.clone().map(Box::new),
         pod: None,
         start_cause: t
             .last_start
@@ -1303,6 +1361,7 @@ mod tests {
     use crate::coordination::operations::start_task::claim;
     use crate::coordination::service::alone;
     use crate::coordination::service::CoordinationService;
+    use crate::coordination::task_flows_store::FixedFlow;
     use crate::fleet::directory::{ApiError, CreateOptions};
 
     fn enqueue(coordination: &CoordinationService, title: &str) -> String {
@@ -1458,6 +1517,7 @@ mod tests {
                 &projects,
                 &task,
                 false,
+                FixedFlow::of_a_test(),
             )
             .unwrap();
             let new = NewUnit::new("p", task_branch(&task), "d1")

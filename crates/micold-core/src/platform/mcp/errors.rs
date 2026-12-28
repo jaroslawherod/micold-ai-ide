@@ -144,6 +144,18 @@ pub const REFUSALS: &[Refusal] = &[
         "ask the user to set what the message names, then call again; start_capacity with the project answers the same without starting anything",
     ),
     row(
+        "flow_mistakes",
+        ErrorCategory::RefusedByPolicy,
+        "the flow files on the default branch of the project's harness repository have mistakes (#3060); the message has every one with its file and line, nothing was created and the task stays queued",
+        "have the files corrected on the default branch (micold-flow check finds the same mistakes in a checkout), then call again",
+    ),
+    row(
+        "flow_unreadable",
+        ErrorCategory::Conflict,
+        "the project's flow files, the labels of the task's issue or a default branch could not be read, or the check did not come to an answer (#3060); nothing was created and the task stays queued",
+        "call again later; when the message names a setting or an address, ask the user to correct it first",
+    ),
+    row(
         "several_repositories",
         ErrorCategory::RefusedByPolicy,
         "a worker in a pod of its own cannot work over several repositories, or over one that is another project's, yet (#2915); nothing was created and the task stays queued",
@@ -813,6 +825,8 @@ mod tests {
             "no_repository_url",
             "no_template",
             "retention_keep",
+            "flow_mistakes",
+            "flow_unreadable",
             "removed",
             "starting",
             "on_hold",

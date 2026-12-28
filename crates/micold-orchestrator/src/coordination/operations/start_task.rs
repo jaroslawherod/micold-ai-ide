@@ -1,16 +1,25 @@
 //! Start a task of a queue (`start_task`, FR-062), for a coordinator that asks and for auto-start:
-//! judge the task and what its project gives a worker (#2816), take its place on the board, start its
-//! worker, then link the unit and type the brief; a start that is refused puts the task back into TODO.
+//! judge the task, what its project gives a worker (#2816) and the project's flow (#3060), take its place
+//! on the board and fix the flow with it, start its worker, then link the unit and type the brief; a
+//! start that is refused puts the task back into TODO.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use micold_core::coordination::board::{start_check, MoveCause, Phase};
 use micold_core::coordination::coordinator::NamedPicks;
 use micold_core::coordination::queue::{start_phase, StartRefusal};
+use micold_core::coordination::task_flow::{ContextRepository, TaskContext, FORMAT};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::daemon_instance::worker_settings::choice;
+use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
 use micold_core::fleet::store::UnitStore as _;
+use micold_core::fleet::worker_file::WorkerFile;
+use micold_core::platform::client_api::flow_refusal::{FlowRefusal, FlowUnread};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::sessions::session_env::BASICS;
+use micold_core::trackers::github::GithubRepo;
+use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
 
@@ -21,16 +30,34 @@ use crate::access::project_access;
 use crate::coordination::board::{change, Projects};
 use crate::coordination::coordinator_calls::{display_name, selection_of, CallRefusal, CallerRole};
 use crate::coordination::daemons::SendPrompt;
+use crate::coordination::flow_program::{Checked, FlowProgram};
+use crate::coordination::flow_source::{at_once, Repository, Unread};
 use crate::coordination::placing::{candidates_for, placed_of, row_of};
+use crate::coordination::pr_watch::source_in;
 use crate::coordination::queue::{
-    attempt_branch, internal, loaded, reads_fast_path, refused_start, start_refusal, QueueEnv,
+    attempt_branch, internal, loaded, reads_fast_path, refused_start, start_refusal, IssueRead,
+    QueueEnv,
 };
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
+use crate::coordination::task_flows_store::FixedFlow;
 use crate::coordination::worker_calls::{accept, judge, untold, Start, Until};
 use crate::coordination::{coordinator_calls, worker_diagnostics, worker_settings};
 use crate::platform::runtime::Shared;
 use crate::workspaces::projects_store::ProjectRow;
+
+/// How long GitHub may take for the issue's labels and the project's flow together (#3060, R4).
+const FLOW_LIMIT: Duration = Duration::from_secs(10);
+/// The variables that a step's command gets from the flow itself (contracts/flow-files.md).
+const OF_THE_FLOW: &[&str] = &[
+    "MICOLD_FLOW_TASK",
+    "MICOLD_FLOW_ISSUE",
+    "MICOLD_FLOW_COLUMN",
+    "MICOLD_FLOW_BASE",
+    "MICOLD_FLOW_HEAD",
+    "MICOLD_FLOW_STEP",
+    "MICOLD_FLOW_REPOS",
+];
 
 /// Start `task` of the queue of coordinator `id` over `rows`, the registry's projects: the task, and
 /// its unit by the ref a coordinator reads. A worker with a pod of its own is answered while it
@@ -60,7 +87,7 @@ pub(crate) async fn run(
             let row = project.and_then(|project| row_of(&rows, &project));
             let identity = row.map(|row| &*row.identity);
             let (template, confirmed) = tokio::join!(
-                pods.template(),
+                pods.template_and_variables(),
                 worker_settings::for_start(&coordination, identity)
             );
             (Some(template), confirmed)
@@ -68,6 +95,10 @@ pub(crate) async fn run(
         None => (None, Ok(None)),
     };
     let unread = confirmed.as_ref().err().cloned();
+    let settings = confirmed.as_ref().ok().cloned().flatten();
+    // A pod's start is answered within its own bound (#2915); on a machine only GitHub's counts.
+    let limit = template.as_ref().map(|_| until.at_most(FLOW_LIMIT));
+    let github = Instant::now() + limit.unwrap_or(FLOW_LIMIT);
     let caller = CallerRole::Coordinator(id.clone());
     let (store, judging) = (Arc::clone(&coordination), Arc::clone(shared));
     let named = rows.clone();
@@ -79,26 +110,41 @@ pub(crate) async fn run(
         };
         let coordinator = id.as_str();
         // Read before the claim: it decides the phase whose place is taken (FR-024).
-        let fast_path = reads_fast_path(&store, &task);
+        let issue = reads_fast_path(&store, &task, github);
         let mut checked = Vec::new();
         let mut judge_project = |project: &str| {
-            let row = row_of(&named, project).ok_or(CallRefusal::NotFound)?;
-            if let Some(template) = template {
+            let row = row_of(&named, project).ok_or(CallRefusal::NotFound);
+            let row = row.map_err(CoordinatorCallError::from)?;
+            // What a worker on a machine has is known there alone: the daemon's own allowlist counts.
+            let mut variables = None;
+            if let Some((template, of_template)) = &template {
                 unread.clone().map_or(Ok(()), Err)?;
-                return judge(&judging, &store, &named, row, coordinator, template, until);
+                judge(&judging, &store, &named, row, coordinator, *template, until)?;
+                variables = Some(variables_of(row, of_template, settings.as_ref()));
+            } else {
+                let base = store.github_api();
+                checked = project_access::repositories(&base, store.tokens(), &named, row)?;
+                let candidates = candidates_for(&judging, &named, project);
+                let placed = placed_of(row);
+                let access = project_access::project(row, checked.clone(), &candidates, &placed);
+                project_access::admit(&access)?;
             }
-            checked = project_access::repositories(store.tokens(), &named, row)?;
-            let candidates = candidates_for(&judging, &named, project);
-            let placed = placed_of(row);
-            let access = project_access::project(row, checked.clone(), &candidates, &placed);
-            project_access::admit(&access)
+            let of = (&named[..], row);
+            Ok(fixed_flow(
+                &store,
+                of,
+                &task,
+                &issue,
+                variables.as_deref(),
+                github,
+            )?)
         };
         let claimed = admit(
             &env,
             coordinator,
             &selection,
             &task,
-            fast_path,
+            issue.fast_path,
             &mut judge_project,
         );
         if template.is_some() && claimed.as_ref().is_err_and(for_want_of_room) {
@@ -208,18 +254,177 @@ fn for_want_of_room(refused: &CoordinatorCallError) -> bool {
     matches!(&*refused.code, "no_capacity" | "kept_for_first")
 }
 
+/// The names of the variables that a worker of `row` in a pod has (#3060, FR-021), values never:
+/// the basics, what the template sets and the project lets through, what a user confirmed for the
+/// project's workers, and those of the flow.
+fn variables_of(
+    row: &ProjectRow,
+    of_template: &[String],
+    settings: Option<&WorkerSettingsSpec>,
+) -> Vec<String> {
+    let let_through = of_template
+        .iter()
+        .filter(|name| row.env_allowlist.contains(name));
+    let own = BASICS.iter().chain(OF_THE_FLOW).map(|&n| n.to_owned());
+    own.chain(let_through.cloned())
+        .chain(WorkerFile::of(settings).env.into_keys())
+        .collect()
+}
+
+/// The flow that `task` of the project `row`, one of `rows`, gets if it starts now, and the facts that go
+/// with it (#3060, FR-014, FR-015): the files of the harness repository's default branch, checked.
+/// `variables`: the names a worker has, when they are known. **Blocking**; GitHub answers before `until`.
+fn fixed_flow(
+    coordination: &CoordinationService,
+    (rows, row): (&[ProjectRow], &ProjectRow),
+    task: &str,
+    issue: &IssueRead,
+    variables: Option<&[String]>,
+    until: Instant,
+) -> Result<FixedFlow, FlowRefusal> {
+    let unreadable = |why: Unread| FlowRefusal::Unreadable {
+        reason: why.reason,
+        detail: why.detail,
+    };
+    let labels = issue.labels.clone().map_err(unreadable)?;
+    let base = coordination.github_api();
+    let of_github = |label: &str| -> Result<(GithubRepo, HttpGh), Unread> {
+        let source = source_in(coordination, rows, &row.identity, label);
+        let repo = source.repo.ok_or_else(|| Unread {
+            reason: FlowUnread::NotOnGithub,
+            detail: format!(
+                "repository {label} is not on github.com, and only there Micold reads a project's \
+                 flow files and default branches"
+            ),
+        })?;
+        let token = source.token.ok_or_else(|| Unread {
+            reason: FlowUnread::Refused,
+            detail: format!("no saved token reads repository {label}"),
+        })?;
+        Ok((repo, HttpGh::new(&base, token).until(until)))
+    };
+    let known = |branch: Option<&String>| branch.filter(|b| !b.trim().is_empty()).cloned();
+    let repositories = at_once(&row.repositories, |one| {
+        // The row's own branch is the harness repository's.
+        let of_row = row.default_branch.as_ref().filter(|_| one.harness);
+        let base = match known(one.default_branch.as_ref()).or_else(|| known(of_row)) {
+            Some(base) => base,
+            None => {
+                let (repo, gh) = of_github(&one.label)?;
+                let github = Repository {
+                    repo: &repo,
+                    gh: &gh,
+                };
+                github.default_branch()?
+            }
+        };
+        Ok(ContextRepository {
+            label: one.label.clone(),
+            base,
+            harness: one.harness,
+        })
+    })
+    .map_err(unreadable)?;
+    let project = display_name(&row.identity, &row.name);
+    let harness = repositories.iter().find(|one| one.harness).ok_or_else(|| {
+        unreadable(Unread {
+            reason: FlowUnread::NotFound,
+            detail: format!("project {project} has no harness repository"),
+        })
+    })?;
+    let (repo, gh) = of_github(&harness.label).map_err(unreadable)?;
+    let github = Repository {
+        repo: &repo,
+        gh: &gh,
+    };
+    let files = github.files(&harness.base).map_err(unreadable)?;
+    let checked = FlowProgram::installed().combine(&files, variables, &project);
+    let (bundle, flow) = match checked {
+        Ok(Checked::Flow(bundle, flow)) => (bundle, flow),
+        Ok(Checked::Mistakes(mistakes)) => {
+            return Err(FlowRefusal::Mistakes {
+                commit: files.commit,
+                mistakes,
+            })
+        }
+        Err(detail) => {
+            return Err(unreadable(Unread {
+                reason: FlowUnread::CheckFailed,
+                detail,
+            }))
+        }
+    };
+    Ok(FixedFlow {
+        harness: harness.label.clone(),
+        commit: files.commit,
+        framework: flow.framework,
+        release: flow.release,
+        bundle,
+        context: TaskContext {
+            format: FORMAT,
+            task: task.to_owned(),
+            // The claim counts it.
+            start: 0,
+            issue: issue.issue.clone(),
+            labels,
+            fast_path: issue.fast_path,
+            repositories,
+        },
+    })
+}
+
+/// Why a judge refuses a start: what the coordinator reads, and what of the project's flow the card keeps.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refused {
+    /// The answer.
+    pub error: CoordinatorCallError,
+    /// What is wrong with the flow, when that is why.
+    pub flow: Option<Box<FlowRefusal>>,
+}
+
+impl From<CoordinatorCallError> for Refused {
+    fn from(error: CoordinatorCallError) -> Self {
+        Self { error, flow: None }
+    }
+}
+
+impl From<FlowRefusal> for Refused {
+    fn from(refused: FlowRefusal) -> Self {
+        Self {
+            error: CoordinatorCallError::new(refused.code(), refused.message()),
+            flow: Some(Box::new(refused)),
+        }
+    }
+}
+
 /// `start_task`'s first half (FR-062, #2814 FR-004): the rules and the free place are judged and
-/// the place is taken in one transaction, into PLAN, or into IMPLEMENT for a `fast_path` task. A
-/// task whose project left the selection is BLOCKED for it. Whether it skips PLAN is kept when it is
-/// refused: `capacity_free` then names the phase it waits for (FR-016). What other items' moves are
-/// to tell is parked.
+/// the place is taken in one transaction, into PLAN, or into IMPLEMENT for a `fast_path` task, and
+/// `flow` is stored as the task's own with it (#3060, FR-015). A task whose project left the selection
+/// is BLOCKED for it. Whether it skips PLAN is kept when it is refused: `capacity_free` then names the
+/// phase it waits for (FR-016). What other items' moves are to tell is parked.
 pub fn claim(
     env: &QueueEnv<'_>,
     coordinator: &str,
     selection: &[String],
     task: &str,
     fast_path: bool,
+    flow: FixedFlow,
 ) -> Result<StoredTask, CoordinatorCallError> {
+    take(env, coordinator, selection, task, fast_path, Some(flow))?
+        .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))
+}
+
+/// [`claim`], or without a `flow` only its refusal: `None` when the rules would let the task start, which
+/// is then as it was, since nobody judged its project yet.
+fn take(
+    env: &QueueEnv<'_>,
+    coordinator: &str,
+    selection: &[String],
+    task: &str,
+    fast_path: bool,
+    flow: Option<FixedFlow>,
+) -> Result<Option<StoredTask>, CoordinatorCallError> {
+    let judged = flow.is_some();
     let projects = Projects::of(coordinator, selection);
     let (claimed, pointers, done) = change(env, &projects, None, |board| {
         let target = start_phase(fast_path);
@@ -231,12 +436,16 @@ pub fn claim(
             board.set_fast_path(task, fast_path);
         }
         start_check(&board.board, coordinator, task, selection, target)?;
+        let Some(flow) = flow else {
+            return Ok(());
+        };
         let cause = if fast_path {
             MoveCause::FastPath
         } else {
             MoveCause::Started
         };
         board.enter(task, target, cause, env.now);
+        board.fix_flow(task, flow);
         Ok(())
     })?;
     env.outbox.park(env.now, pointers);
@@ -247,69 +456,72 @@ pub fn claim(
             .queue
             .mark_capacity_refused(coordinator, env.now)
             .map_err(internal)?,
-        Ok(()) => env
+        Ok(()) if judged => env
             .queue
             .clear_capacity_refused(coordinator)
             .map_err(internal)?,
-        Err(_) => {}
+        _ => {}
     }
     claimed.map_err(|refused| refused_start(refused, &done.after))?;
-    done.after
-        .task(task)
-        .cloned()
-        .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))
+    Ok(done.after.task(task).filter(|_| judged).cloned())
 }
 
 /// `start_task`'s way in (#2816, FR-008, FR-010): the queue's rules, then `judge` on the task's
-/// project, then [`claim`]. `judge` may take as long as GitHub does, so no place is held meanwhile
-/// and `claim` judges the rules again. What the project misses is kept on the task until its next
-/// start; only a refusal for a full board comes after it.
+/// project, then [`claim`] with the flow it fixed. `judge` may take as long as GitHub does, so no place
+/// is held meanwhile and `claim` judges the rules again. What the project misses, and what is wrong with
+/// its flow, is kept on the task until a later start; only a refusal for a full board comes after it.
 pub fn admit(
     env: &QueueEnv<'_>,
     coordinator: &str,
     selection: &[String],
     task: &str,
     fast_path: bool,
-    judge: &mut dyn FnMut(&str) -> Result<(), CoordinatorCallError>,
+    judge: &mut dyn FnMut(&str) -> Result<FixedFlow, Refused>,
 ) -> Result<StoredTask, CoordinatorCallError> {
     let mut board = loaded(env)?;
     board.reselected(task, selection);
     let target = start_phase(fast_path);
-    let project = match start_check(&board.board, coordinator, task, selection, target) {
-        Ok(_) | Err(StartRefusal::NoCapacity { .. } | StartRefusal::KeptForFirst { .. }) => {
-            board.task(task).map(|t| t.task.project.clone())
-        }
-        Err(_) => None,
+    let refused = match start_check(&board.board, coordinator, task, selection, target) {
+        Ok(_) | Err(StartRefusal::NoCapacity { .. } | StartRefusal::KeptForFirst { .. }) => false,
+        Err(_) => true,
     };
-    let mine = |t: &StoredTask| t.task.coordinator == coordinator;
-    // The coordinator acts on its task: auto-start may try it again (#2910).
-    if board.task(task).is_some_and(mine) {
+    let mine = |t: &&StoredTask| t.task.coordinator == coordinator;
+    let project = board.task(task).filter(mine).map(|t| &t.task.project);
+    let access = |refused: Option<&CoordinatorCallError>| {
+        let access = refused.and_then(|r| r.access.as_ref());
+        env.queue.set_start_refusal(task, access).map_err(internal)
+    };
+    if project.is_some() {
+        // The coordinator acts on its task: auto-start may try it again (#2910).
         env.queue.set_held(task, false).map_err(internal)?;
-    }
-    let record = |refused: Option<&CoordinatorCallError>| {
-        if board.task(task).is_some_and(mine) {
-            let access = refused.and_then(|r| r.access.as_ref());
-            env.queue.set_start_refusal(task, access).map_err(internal)
-        } else {
-            Ok(())
+        if refused {
+            access(None)?;
         }
-    };
-    if let Some(project) = &project {
-        let judged = judge(project);
-        record(judged.as_ref().err())?;
-        judged?;
-        return claim(env, coordinator, selection, task, fast_path);
     }
-    // The rules refuse it as the board stands: `claim` says why, and blocks what is to be blocked.
-    record(None)?;
-    let claimed = claim(env, coordinator, selection, task, fast_path)?;
-    // The board moved in between. It is judged now, and put back when its project misses something.
-    if let Err(refused) = judge(&claimed.task.project) {
-        unclaim(env, task)?;
-        record(Some(&refused))?;
-        return Err(refused);
+    if refused {
+        // The rules refuse it as the board stands: `take` says why, and blocks what is to be blocked.
+        // When it does not, the board moved in between, and the task is judged as any other (#3060, R5).
+        take(env, coordinator, selection, task, fast_path, None)?;
     }
-    Ok(claimed)
+    let project = project.ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))?;
+    match judge(project) {
+        Ok(flow) => {
+            access(None)?;
+            env.queue.set_flow_refusal(task, None).map_err(internal)?;
+            claim(env, coordinator, selection, task, fast_path, flow)
+        }
+        Err(Refused { error, flow }) => {
+            access(Some(&error))?;
+            if let Some(flow) = flow {
+                // Its files do not change by trying again: auto-start and a mark that it runs first
+                // leave it until its coordinator acts (FR-013's rule, FR-022).
+                let kept = env.queue.set_flow_refusal(task, Some(&flow));
+                kept.map_err(internal)?;
+                env.queue.set_held(task, true).map_err(internal)?;
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Puts a started task without a unit back into TODO: its start failed.
@@ -396,14 +608,9 @@ mod tests {
         let task = board.task("c1", "one");
         let env = board.coordination.queue_env();
         let start = |coordinator| {
-            let started = admit(
-                &env,
-                coordinator,
-                &selected(),
-                &task,
-                false,
-                &mut |_| Ok(()),
-            );
+            let started = admit(&env, coordinator, &selected(), &task, false, &mut |_| {
+                Ok(FixedFlow::of_a_test())
+            });
             started.map(drop).map_err(|refused| refused.code)
         };
         assert_eq!(start("c2"), Err("unknown_task".to_owned()));
@@ -418,14 +625,64 @@ mod tests {
         let task = board.task("c1", "one");
         let env = board.coordination.queue_env();
         let missing = || refusal("project_access", "no token");
-        let mut judge = |_: &str| Err(missing());
+        let mut judge = |_: &str| Err(missing().into());
         let refused = admit(&env, "c1", &selected(), &task, false, &mut judge);
         assert_eq!(refused.map(drop), Err(missing()));
         assert_eq!(board.shown(&task)["phase"], "todo");
-        claim(&env, "c1", &selected(), &task, false).unwrap();
+        claim(
+            &env,
+            "c1",
+            &selected(),
+            &task,
+            false,
+            FixedFlow::of_a_test(),
+        )
+        .unwrap();
         let failed = link_start(&env, &task, Err(refusal("start_failed", "no")));
         assert_eq!(failed.unwrap_err().code, "start_failed");
         assert_eq!(board.shown(&task)["phase"], "todo");
+    }
+
+    /// Research R5: a start that the queue's rules let through although they refused it a moment ago was
+    /// judged by nobody, so it takes no place and gets no flow; the caller judges it then.
+    #[test]
+    fn a_task_that_nobody_judged_is_not_started() {
+        let board = Board::new();
+        let task = board.task("c1", "one");
+        let env = board.coordination.queue_env();
+        let taken = |flow| take(&env, "c1", &selected(), &task, false, flow);
+        assert_eq!(taken(None).unwrap().map(|t| t.task.id), None);
+        assert_eq!(board.shown(&task)["phase"], "todo");
+        assert!(taken(Some(FixedFlow::of_a_test())).unwrap().is_some());
+        assert_eq!(taken(None).unwrap_err().code, "task_running");
+    }
+
+    /// FR-020, FR-022: what is wrong with the flow stays on the task, which nobody starts by himself then,
+    /// until a judge lets it pass.
+    #[test]
+    fn a_flow_that_refuses_a_start_is_kept_until_one_is_let_through() {
+        let board = Board::new();
+        let task = board.task("c1", "one");
+        let env = board.coordination.queue_env();
+        let unread = FlowRefusal::Unreadable {
+            reason: FlowUnread::NoAnswer,
+            detail: "the branch main of github.com/o/r: no answer".to_owned(),
+        };
+        let start = |judge: &mut dyn FnMut(&str) -> Result<FixedFlow, Refused>| {
+            admit(&env, "c1", &selected(), &task, false, judge)
+        };
+        let kept = || {
+            let stored = env.queue.get(&task).unwrap().unwrap();
+            (stored.flow_refusal, stored.held)
+        };
+        let refused = start(&mut |_| Err(unread.clone().into())).unwrap_err();
+        assert_eq!(refused.code, "flow_unreadable");
+        assert_eq!(kept(), (Some(unread.clone()), true));
+        // One that never came to the flow says nothing about it.
+        start(&mut |_| Err(refusal("project_access", "no token").into())).unwrap_err();
+        assert_eq!(kept(), (Some(unread), false));
+        start(&mut |_| Ok(FixedFlow::of_a_test())).unwrap();
+        assert_eq!(kept(), (None, false));
     }
 
     #[test]

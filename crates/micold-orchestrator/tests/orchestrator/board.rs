@@ -23,6 +23,7 @@ use micold_core::coordination::worker_pod::{Accepted, WorkerRecord, WorkerState}
 use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
+use micold_core::platform::client_api::flow_refusal::FlowUnread;
 use micold_core::platform::client_api::messages::{FirstRoom, RoomKind};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::trackers::github::GithubRepo;
@@ -35,6 +36,7 @@ use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
+use micold_orchestrator::coordination::flow_source::Repository;
 use micold_orchestrator::coordination::holds::{self, OrderedBy};
 use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{serve as serve_message, Caller, MessageEnv};
@@ -42,7 +44,7 @@ use micold_orchestrator::coordination::messages_store::SqlMessageStore;
 use micold_orchestrator::coordination::operations::auto_start::{
     auto_start_next, first_start_next, tell_auto_start,
 };
-use micold_orchestrator::coordination::operations::start_task::{admit, claim, link_start};
+use micold_orchestrator::coordination::operations::start_task::{admit, link_start};
 use micold_orchestrator::coordination::operations::{
     answer_question, cancel_task, clear_task_first, hold_task, remove_dependency, resume_task,
     run_task_first, watch_pr, Asker,
@@ -56,16 +58,17 @@ use micold_orchestrator::coordination::queue::{
     QueueEnv,
 };
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
+use micold_orchestrator::coordination::task_flows_store::FixedFlow;
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
 use micold_orchestrator::platform::store::StoreHandle;
-use micold_orchestrator::trackers::github_writes::labels;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
 use super::store_support::{dialect_handles, text_rows};
+use super::support::claim;
 
 pub(super) struct World {
-    db: Arc<StoreHandle>,
+    pub(super) db: Arc<StoreHandle>,
     pub(super) queue: SqlQueueStore,
     pub(super) messages: SqlMessageStore,
     pub(super) prs: SqlPrStore,
@@ -382,7 +385,7 @@ fn a_failed_auto_start_tells_once_holds_the_task_and_start_or_reorder_release_it
         assert_eq!(next(&w).as_deref(), Some(task.as_str()));
         tell_auto_start(&w.env(), &stored, Err(&refused)).unwrap();
         let sel = ["a".to_owned()];
-        let mut judge = |_: &str| Ok(());
+        let mut judge = |_: &str| Ok(FixedFlow::of_a_test());
         admit(&w.env(), "c1", &sel, &task, false, &mut judge).unwrap();
         assert!(
             !w.queue.get(&task).unwrap().unwrap().held,
@@ -943,9 +946,18 @@ fn the_labels_of_an_issue_are_read_and_a_refusal_names_its_class() {
         Ok((403, json!({"message": "API rate limit exceeded"}))),
     ));
     drop(answers);
-    assert_eq!(labels(&*issue, &repo, 7).unwrap(), ["fast-path", "bug"]);
-    assert_eq!(labels(&*issue, &repo, 7), Err(CiReason::TokenRefused));
-    assert_eq!(labels(&*issue, &repo, 7), Err(CiReason::RateLimited));
+    let github = Repository {
+        repo: &repo,
+        gh: &*issue,
+    };
+    assert_eq!(github.labels(7).unwrap(), ["fast-path", "bug"]);
+    assert_eq!(github.labels(7).unwrap_err().reason, FlowUnread::Refused);
+    let limited = github.labels(7).unwrap_err();
+    assert_eq!(limited.reason, FlowUnread::Refused);
+    assert_eq!(
+        limited.detail,
+        "the labels of issue #7 of github.com/octo/repo: GitHub answered 403: API rate limit exceeded"
+    );
     assert_eq!(
         issue.sent.lock().unwrap()[0],
         "GET repos/octo/repo/issues/7"

@@ -260,16 +260,30 @@ pub trait TemplateApi: Send + Sync {
 /// retention `keep` (FR-007), `Missing` for none or one that cannot make pods, `NotRead` when the
 /// API failed (the start waits rather than spend an attempt).
 pub async fn read_template(api: &dyn TemplateApi, name: &str) -> TemplateSeen {
-    match api.get(name).await {
+    read_template_and_variables(api, name).await.0
+}
+
+/// [`read_template`], and the names of the variables that the pods of the template have beside those of
+/// their image (#3060, FR-021).
+pub async fn read_template_and_variables(
+    api: &dyn TemplateApi,
+    name: &str,
+) -> (TemplateSeen, Vec<String>) {
+    let spec = match api.get(name).await {
         Err(error) => {
             tracing::warn!(%error, template = name, "coordinator pod: the template was not read");
-            TemplateSeen::NotRead
+            return (TemplateSeen::NotRead, Vec::new());
         }
-        Ok(None) => TemplateSeen::Missing,
-        Ok(Some(spec)) if spec.refusal().is_some() => TemplateSeen::Missing,
-        Ok(Some(spec)) if spec.storage.retention == Retention::Keep => TemplateSeen::Keep,
-        Ok(Some(_)) => TemplateSeen::Ready,
-    }
+        Ok(spec) => spec,
+    };
+    let Some(spec) = spec.filter(|spec| spec.refusal().is_none()) else {
+        return (TemplateSeen::Missing, Vec::new());
+    };
+    let seen = match spec.storage.retention {
+        Retention::Keep => TemplateSeen::Keep,
+        _ => TemplateSeen::Ready,
+    };
+    (seen, spec.env.into_iter().map(|one| one.name).collect())
 }
 
 /// [`TemplateApi`] over `kube`.

@@ -25,6 +25,7 @@ use super::beside_store::{Beside, LastStart, Wrote};
 use super::decisions_store::StoredDecision;
 use super::messages::BOUNCE_QUESTION;
 use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::task_flows_store::FixedFlow;
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
 
@@ -132,6 +133,8 @@ pub struct Loaded {
     pub(crate) decisions: Vec<StoredDecision>,
     moves: Vec<Change>,
     plan_write: Option<(String, String)>,
+    /// The flow of the task that is claimed (#3060).
+    flow_write: Option<(String, FixedFlow)>,
     /// How the last report of each item stands.
     judged: BTreeMap<String, Judged>,
     /// The latest pull requests of each item.
@@ -286,6 +289,11 @@ impl Loaded {
             return Err(failing.map(|r| r.failure.clone()).collect());
         }
         Ok(())
+    }
+
+    /// Keeps `flow` as that of the start of `id`, stored with the claim or not at all (#3060, FR-015).
+    pub fn fix_flow(&mut self, id: &str, flow: FixedFlow) {
+        self.flow_write = Some((id.to_owned(), flow));
     }
 
     fn set_reported(&mut self, id: &str, at: Option<i64>) {
@@ -1330,6 +1338,9 @@ impl SqlQueueStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            if let Some((task, flow)) = loaded.flow_write.take() {
+                super::task_flows_store::write_in(&mut tx, &tenant, &task, flow, reads.now).await?;
+            }
             done.moves = self.store_moves(&mut tx, changes, reads.now).await?;
             // A place in a phase opened, or a dependency got far enough (FR-016). A start that
             // failed gives back a place another coordinator may have been refused meanwhile; one
@@ -1484,7 +1495,8 @@ impl SqlQueueStore {
              told_at = CASE WHEN $31 = 1 THEN NULL ELSE told_at END, \
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
-             auto_start_held = CASE WHEN $41 = 1 THEN 0 ELSE auto_start_held END \
+             auto_start_held = CASE WHEN $41 = 1 THEN 0 ELSE auto_start_held END, \
+             flow_refusal = CASE WHEN $30 = 1 THEN flow_refusal ELSE NULL END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())

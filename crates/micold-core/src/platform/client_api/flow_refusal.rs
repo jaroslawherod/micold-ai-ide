@@ -1,0 +1,107 @@
+//! Why the flow of a project kept a task from starting (#3060, FR-013, FR-020, FR-023): what the card
+//! shows and, as text, what the coordinator reads.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// The last start of a task was refused for its project's flow, or its worker gave it back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FlowRefusal {
+    /// The project's files have mistakes.
+    Mistakes {
+        /// The commit of the default branch they were read from.
+        commit: String,
+        /// All of them, never empty.
+        mistakes: Vec<FlowMistake>,
+    },
+    /// What a start needs could not be read or checked: no mistake of the project's is known.
+    Unreadable {
+        /// What stood in the way.
+        reason: FlowUnread,
+        /// What could not be read, and the answer to it.
+        detail: String,
+    },
+    /// The worker found that the issue says too little to begin.
+    NotReady {
+        /// What is missing.
+        missing: Vec<String>,
+    },
+}
+
+/// One mistake in a project's flow files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FlowMistake {
+    /// The file, from the root of the harness repository.
+    pub file: String,
+    /// The line, when the mistake is in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    /// The action or the step it belongs to.
+    #[serde(default, rename = "where", skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    /// What is wrong, in the words of `micold-flow check`.
+    pub reason: String,
+}
+
+/// Why a project's flow could not be read or checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowUnread {
+    /// The harness repository, or one whose default branch is needed, is not on GitHub.
+    NotOnGithub,
+    /// GitHub gave no answer in time, or one that is none.
+    NoAnswer,
+    /// GitHub refused to answer: the token, or too many requests.
+    Refused,
+    /// The repository or its default branch is not there, or the token does not see it.
+    NotFound,
+    /// The labels of the task's issue.
+    LabelsUnread,
+    /// The files were read, and the check of them did not come to an answer.
+    CheckFailed,
+}
+
+impl FlowMistake {
+    /// `file:line: reason`, as `micold-flow check` prints it.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let line = self.line.map(|line| format!(":{line}")).unwrap_or_default();
+        format!("{}{line}: {}", self.file, self.reason)
+    }
+}
+
+impl FlowRefusal {
+    /// The code of this refusal in [`crate::platform::mcp::errors::REFUSALS`].
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Mistakes { .. } => "flow_mistakes",
+            Self::Unreadable { .. } => "flow_unreadable",
+            Self::NotReady { .. } => "not_ready",
+        }
+    }
+
+    /// What the coordinator reads: every mistake on a line of its own, or what could not be read.
+    #[must_use]
+    pub fn message(&self) -> String {
+        match self {
+            Self::Mistakes { commit, mistakes } => {
+                let lines: Vec<String> = mistakes.iter().map(FlowMistake::text).collect();
+                format!(
+                    "the project's flow files have mistakes, so the task stays in TODO. Correct them \
+                     on the default branch of its harness repository (read at commit {commit}) and \
+                     start the task again:\n{}",
+                    lines.join("\n")
+                )
+            }
+            Self::Unreadable { detail, .. } => format!(
+                "the project's flow could not be read, so the task stays in TODO: {detail}. A later \
+                 start tries again"
+            ),
+            Self::NotReady { missing } => {
+                format!("the issue is not ready: {}", missing.join("; "))
+            }
+        }
+    }
+}

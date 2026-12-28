@@ -322,7 +322,10 @@ pub(crate) async fn on_a_daemon(
             let row = row_of(&rows, project).ok_or(CallRefusal::NotFound)?;
             let checked = match &claimed {
                 Some((_, checked)) => checked.clone(),
-                None => project_access::repositories(coordination.tokens(), &rows, row)?,
+                None => {
+                    let base = coordination.github_api();
+                    project_access::repositories(&base, coordination.tokens(), &rows, row)?
+                }
             };
             let placed = placed_of(row);
             Ok(project_access::project(row, checked, &candidates, &placed))

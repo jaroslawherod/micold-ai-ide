@@ -41,7 +41,6 @@ use micold_orchestrator::coordination::messages::{
 };
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
 use micold_orchestrator::coordination::operations::answer_question;
-use micold_orchestrator::coordination::operations::start_task::claim;
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::placing::apply_room;
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
@@ -60,6 +59,7 @@ use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
 use super::store_support::{dialect_handles, text_rows};
+use super::support::claim;
 
 /// The coordinator whose row starting a unit makes.
 const C: &str = micold_core::coordination::unit::IMPLICIT_COORDINATOR;

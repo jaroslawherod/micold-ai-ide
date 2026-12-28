@@ -1865,6 +1865,9 @@ async fn serve_all(
     if let Some(services) = &services {
         shared.keep_env_notices_in(Arc::clone(services));
         let coordination = &services.coordination;
+        if let Some(api) = &api {
+            coordination.read_github_at(api.options.github_api.clone());
+        }
         // A worker whose process exits by itself settles its unit and questions (#2778 FR-036).
         // The queue's boot (#2778 M5): a task left `running` without a unit is linked or requeued;
         // nothing starts.

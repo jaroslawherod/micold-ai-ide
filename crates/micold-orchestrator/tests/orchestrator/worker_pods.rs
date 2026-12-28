@@ -27,6 +27,7 @@ use micold_core::workspaces::store::JsonFileStore;
 use micold_daemon::fleet::orchestrator_link::{announcement, spawn_with};
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
+use micold_e2e::trackers::fake_github;
 use micold_orchestrator::access::audit_store::SqlAuditStore;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
@@ -59,6 +60,8 @@ use crate::ws_support::{fast, Api};
 
 mod away;
 mod done;
+#[path = "flow_start.rs"]
+mod flow_start;
 mod hold;
 mod merged;
 mod resize;
@@ -126,6 +129,10 @@ struct PlayedListener {
     socket: PathBuf,
     /// The bare repositories, and the base their URLs start with.
     remotes: tempfile::TempDir,
+    /// GitHub, and the repositories that a start of a task reads there (#3060): its own, since a test may
+    /// break the remotes.
+    github: fake_github::Running,
+    hub: tempfile::TempDir,
     base: Mutex<String>,
     plays: Mutex<(Play, BTreeMap<String, Play>)>,
     /// Its daemons are of a release that cannot be asked for unsaved work.
@@ -149,11 +156,15 @@ impl PlayedListener {
             .unwrap();
         let remotes = tempfile::tempdir().unwrap();
         let base = github_bare(remotes.path(), "acme", "a");
+        let hub = tempfile::tempdir().unwrap();
+        fake_github::seed_repo(hub.path(), "acme/a");
         let listener = Arc::new(Self {
             instances: Arc::new(FakeInstances::new()),
             settings: Arc::new(FakeWorkerSettings::new()),
             lease,
             socket,
+            github: fake_github::start(hub.path(), false),
+            hub,
             remotes,
             base: Mutex::new(base),
             plays: Mutex::default(),
@@ -399,6 +410,7 @@ impl Stand {
             pod_poll: LOOK,
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
+            github_api: listener.github.base.clone(),
             ..fast()
         };
         let api = Api::start_provisioning_in(dir, options, move |handle| {
@@ -576,7 +588,7 @@ impl Stand {
 
     /// The stand with an [`Office`].
     async fn furnished(self) -> (Self, Office) {
-        self.furnished_over(&[(A, "ghp_x")]).await
+        self.furnished_over(&[(A, "fake-good-x")]).await
     }
 
     /// The stand with a coordinator over `projects`, each with the token of its owner.
@@ -886,6 +898,7 @@ async fn a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_a
     let stand = Stand::start().await;
     let remotes = stand.listener.remotes.path().to_path_buf();
     github_bare(&remotes, "other", "b");
+    fake_github::seed_repo(stand.listener.hub.path(), "other/b");
     let turn = crate::structured::fixture("text-turn.jsonl");
     let script = format!(
         "run echo done > work.txt && git add work.txt && git commit -qm work && \
@@ -896,7 +909,7 @@ async fn a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_a
         stand.listener.seed(name, &script);
     }
     // From here on every repository is private, and served over HTTP.
-    let forge = micold_e2e::trackers::fake_github::start(&remotes, true);
+    let forge = fake_github::start(&remotes, true);
     *stand.listener.base.lock().unwrap() = forge.base.clone();
     let projects = [(A, TOKEN_A), (B, TOKEN_B)];
     let (stand, office) = stand.furnished_over(&projects).await;

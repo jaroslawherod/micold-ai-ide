@@ -52,7 +52,7 @@ use crate::coordination::service::CoordinationService;
 use crate::fleet::directory::InProcess;
 use crate::fleet::link_start::{project_holding, LinkStartOps};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
-use crate::fleet::provisioning::crd::read_template;
+use crate::fleet::provisioning::crd::read_template_and_variables;
 use crate::fleet::provisioning::worker_settings::{refer_to_settings, SettingsError};
 use crate::fleet::provisioning::{ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::runtime::Shared;
@@ -360,9 +360,15 @@ impl WorkerPods {
 
     /// The template as a start reads it, in time for its answer.
     pub(super) async fn template(&self) -> TemplateSeen {
-        let read = read_template(&*self.hands.template.api, &self.hands.template.name);
+        self.template_and_variables().await.0
+    }
+
+    /// [`Self::template`], and the names of the variables it gives a pod (#3060).
+    pub(super) async fn template_and_variables(&self) -> (TemplateSeen, Vec<String>) {
+        let template = &self.hands.template;
+        let read = read_template_and_variables(&*template.api, &template.name);
         let read = tokio::time::timeout(READ_LIMIT, read).await;
-        read.unwrap_or(TemplateSeen::NotRead)
+        read.unwrap_or((TemplateSeen::NotRead, Vec::new()))
     }
 
     /// The places of the template and its instances in the cluster now, read in time for an answer;

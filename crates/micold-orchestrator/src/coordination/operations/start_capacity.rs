@@ -46,7 +46,8 @@ pub(crate) fn run(
     let key = key_or_named(row, &named);
     authorize_create(&*coordination.coordinators, caller, &key)?;
     let row = row.ok_or(CallRefusal::NotFound)?;
-    let repositories = project_access::repositories(coordination.tokens(), rows, row)?;
+    let repositories =
+        project_access::repositories(&coordination.github_api(), coordination.tokens(), rows, row)?;
     let Some((shared, room)) = own else {
         return Ok(on_daemons(coordination, row, repositories, candidates, facts)?.to_string());
     };

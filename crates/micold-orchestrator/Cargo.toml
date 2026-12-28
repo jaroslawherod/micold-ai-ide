@@ -38,6 +38,8 @@ bytes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml_edit = { workspace = true }
+# #3060: the files of a project that its flow is checked from, for the time of the check.
+tempfile = { workspace = true }
 ureq = { workspace = true }
 futures-util = { workspace = true }
 uuid = { workspace = true }
@@ -67,7 +69,6 @@ micold-orchestrator = { path = ".", features = ["test-env"] }
 micold-core = { workspace = true, features = ["test-support"] }
 # `orchestrator/ws_clone_token.rs` serves a private repository from the e2e suite's fake GitHub (#2126 M5b).
 micold-e2e = { path = "../micold-e2e" }
-tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 rcgen = { workspace = true }
 time = { workspace = true }

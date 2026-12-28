@@ -13,6 +13,7 @@ pub mod places;
 pub mod pr_monitor;
 pub mod queue;
 pub mod role_prompt;
+pub mod task_flow;
 pub mod unit;
 pub mod unit_ladder;
 pub mod work_order;

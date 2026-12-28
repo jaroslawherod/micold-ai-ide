@@ -170,14 +170,19 @@ async fn default_models_a_failing_store_answers_internal_and_the_feed_keeps_the_
 pub(crate) mod starts {
     use std::path::{Path, PathBuf};
 
+    use micold_core::platform::protocol::messages::CoordinatorCallError;
+    use micold_e2e::trackers::fake_github;
+    use micold_orchestrator::platform::ws::ApiOptions;
+
     use super::*;
-    use crate::access_start::{PROJECT, URL};
     use crate::linked_daemon::Daemon;
     use crate::structured::{fake_stream_cli, record, starts};
     use crate::ws_clone_token::{add_org_token, daemon_with_room, stand, Stand, ORG_TOKEN};
     use crate::ws_coordinator_runtime::{area_of, start};
     use crate::ws_session_token::{project_of, with_origin};
     use crate::ws_support::fast;
+
+    pub(crate) const PROJECT: &str = "remote:github.com/max-speed/app";
 
     /// What a start gave the CLI: `--model` and `--effort`.
     pub(crate) type RunsOn = (Option<String>, Option<String>);
@@ -187,27 +192,38 @@ pub(crate) mod starts {
     }
 
     /// One project, one daemon with room, and the user.
-    struct Rig {
-        api: Api,
+    pub(crate) struct Rig {
+        pub(crate) api: Api,
         d: Daemon,
-        s: Stand,
+        pub(crate) s: Stand,
         ws: Ws,
         id: u64,
     }
 
     /// A running coordinator: its id, its session and the folder it runs in.
-    struct Coordinator {
+    pub(crate) struct Coordinator {
         id: String,
         session: String,
         dir: PathBuf,
     }
 
     impl Rig {
-        async fn start() -> Self {
+        pub(crate) async fn start() -> Self {
+            Self::start_on(PROJECT, "https://github.com/max-speed/app.git").await
+        }
+
+        /// The one project is `project`, a clone of `url`.
+        pub(crate) async fn start_on(project: &str, url: &str) -> Self {
             fake_stream_cli();
             let s = stand();
-            with_origin(s.home.path(), URL);
-            let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+            with_origin(s.home.path(), url);
+            // A start of a task reads the project's flow there.
+            fake_github::seed_repo(&s._dir.path().join("repos"), "max-speed/app");
+            let options = ApiOptions {
+                github_api: s.forge.base.clone(),
+                ..fast()
+            };
+            let api = Api::start_with_tokens(options, |_, _| {}).await;
             let d = daemon_with_room(&api, &s).await;
             d.state.set_pasted_data_dir(s.root.path().to_path_buf());
             let mut ws = api.client().await;
@@ -221,14 +237,14 @@ pub(crate) mod starts {
                 id: 100,
             };
             rig.ask(
-                json!({"type":"update_project","project":PROJECT,"patch":{"token":token,
+                json!({"type":"update_project","project":project,"patch":{"token":token,
                 "git_identity":{"name":"Ada","email":"ada@example.com"}}}),
             )
             .await;
             rig
         }
 
-        async fn ask(&mut self, mut request: Value) -> Value {
+        pub(crate) async fn ask(&mut self, mut request: Value) -> Value {
             self.id += 1;
             request["id"] = json!(self.id);
             let answer = self.ws.ask(request).await;
@@ -245,8 +261,17 @@ pub(crate) mod starts {
         }
 
         /// The user makes and starts a coordinator with `choices`.
-        async fn coordinator(&mut self, name: &str, choices: Value) -> Coordinator {
-            let make = json!({"type":"create_coordinator","name":name,"projects":[PROJECT],
+        pub(crate) async fn coordinator(&mut self, name: &str, choices: Value) -> Coordinator {
+            self.coordinator_over(PROJECT, name, choices).await
+        }
+
+        pub(crate) async fn coordinator_over(
+            &mut self,
+            project: &str,
+            name: &str,
+            choices: Value,
+        ) -> Coordinator {
+            let make = json!({"type":"create_coordinator","name":name,"projects":[project],
                 "choices":choices});
             let made = self.ask(make).await;
             let id = made["coordinator"]["id"].as_str().unwrap().to_owned();
@@ -262,15 +287,26 @@ pub(crate) mod starts {
             session.unwrap_or_else(|| panic!("{started}")).to_owned()
         }
 
-        /// `c` calls `tool`, again while the daemon's first facts, which give it room, are not in.
-        async fn call(&self, c: &Coordinator, tool: &str, args: Value) -> Value {
+        /// `c` calls `tool` once.
+        pub(crate) async fn once(
+            &self,
+            c: &Coordinator,
+            tool: &str,
+            args: Value,
+        ) -> Result<Value, CoordinatorCallError> {
             let gateway = self.d.state.peer_gateway().expect("a linked daemon");
+            let asked =
+                gateway.coordinator_call(c.session.clone(), tool.to_owned(), args.to_string());
+            let answer = asked.await?;
+            Ok(serde_json::from_str(&answer).unwrap())
+        }
+
+        /// `c` calls `tool`, again while the daemon's first facts, which give it room, are not in.
+        pub(crate) async fn call(&self, c: &Coordinator, tool: &str, args: Value) -> Value {
             let mut last = String::new();
             for _ in 0..200 {
-                let call =
-                    gateway.coordinator_call(c.session.clone(), tool.to_owned(), args.to_string());
-                match call.await {
-                    Ok(answer) => return serde_json::from_str(&answer).unwrap(),
+                match self.once(c, tool, args.clone()).await {
+                    Ok(answer) => return answer,
                     Err(refused) => last = format!("{}: {}", refused.code, refused.message),
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;

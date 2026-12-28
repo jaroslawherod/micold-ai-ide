@@ -3,7 +3,7 @@
 //! `gh` would.
 
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use micold_core::access::scoped_credential::pat::ApiBase;
 use micold_core::access::scoped_credential::SecretToken;
@@ -49,6 +49,8 @@ pub struct HttpGh {
     base: String,
     token: SecretToken,
     last_status: Mutex<Option<u16>>,
+    /// When every request is over, whatever [`TIMEOUT`] leaves it.
+    until: Option<Instant>,
 }
 
 impl std::fmt::Debug for HttpGh {
@@ -132,6 +134,16 @@ impl HttpGh {
             base: ApiBase::new(base).as_str().to_owned(),
             token,
             last_status: Mutex::new(None),
+            until: None,
+        }
+    }
+
+    /// These requests with one end for all of them: none waits for an answer past `until`.
+    #[must_use]
+    pub fn until(self, until: Instant) -> Self {
+        Self {
+            until: Some(until),
+            ..self
         }
     }
 
@@ -201,8 +213,14 @@ impl GhRest for HttpGh {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<(u16, serde_json::Value), NoAnswer> {
+        let left = self.until.map_or(TIMEOUT, |until| {
+            TIMEOUT.min(until.saturating_duration_since(Instant::now()))
+        });
+        if left.is_zero() {
+            return Err(NoAnswer);
+        }
         let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(TIMEOUT))
+            .timeout_global(Some(left))
             .max_redirects(0)
             .http_status_as_error(false)
             .build()
