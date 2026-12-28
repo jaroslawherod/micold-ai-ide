@@ -9,7 +9,8 @@ A *context* is one file: the conversation, or one subagent. Contexts are indepen
 ```rust
 pub enum Input<'a> {
   Launch(&'a LaunchNote),                               // has its `at`
-  Subagent { agent: &'a str, meta: SubagentMeta },      // its .meta.json when first seen or changed: agent_type, tool_use, finished
+  Subagent { agent: &'a str, meta: SubagentMeta },      // its .meta.json when first seen: agent_type, tool_use
+  SubagentEnd { agent: &'a str },                       // its .meta.json says `finished: true`, or its process is gone
   Lines { context: Context<'a>, lines: &'a [&'a str] }, // Main | Subagent(agent); whole lines, in the file's order
   Reading { at: i64, usage: BTreeMap<String, Kinds> },  // modelUsage of a `result`; at: when its line arrived, Unix ms
   Idle { at: i64 },                                     // terminal session: the turn ended
@@ -22,7 +23,7 @@ pub struct Output { pub requests: Vec<UseRecord>, pub entries: Vec<(EntryKind, E
 A `cost-state` is no input of its own: it is a line, and `analyze` takes a reading from it (§5).
 
 *Order.* One look of the daemon gives what is new in this order, made by the pure `in_order`: the files are merged by time, each file staying in its own order. A line without a time has that of the line before it, a `cost-state` that of the next line with a time; without one it stands behind all lines. `Launch`, `Reading`, `Idle` and `ProcessGone` stand before the
-first line that is later than their `at`, but the first `Launch` of a conversation before all its lines (those of a fork are older than its launch). A `Subagent` stands before the first line of its file, and one with `finished: true` behind the last. So what began after a `result`, but is in the files already when they are read, comes behind its `Reading`.
+first line that is later than their `at`, but the first `Launch` of a conversation before all its lines (those of a fork are older than its launch). `ProcessGone` and `Launch` never stand between a `cost-state` and the Main line right before it when that line is not later than their `at`: they come behind the `cost-state`, which the ending process wrote, so an end and a resume found in one look note no `restart`. A `Subagent` always stands before the first line of its file, also when it is already finished; its `SubagentEnd` stands behind the last. So what began after a `result`, but is in the files already when they are read, comes behind its `Reading`.
 
 ## 1. Requests
 
@@ -184,7 +185,7 @@ it must match `[A-Za-z0-9._+-]{1,40}`, else `other command`. The subcommand only
 
 ## 7. Fixtures
 
-From the probe, with its order of lines: `tools-subagent-resume`, the conversation with a tool call, a background subagent and a resume (first `tools` after request 1, behind a tool result); `compact`, the one with `/compact` (all startup texts again before the next request, `tools` after it; one preserved message); `fork`, made from `compact` (it begins with two of its requests: the CLI wrote the figures of the first as 0, so it is skipped, and the second is *copied* when `compact` is read first; then it has one of its own; its first reading is the start); `tool-reference`, which loads a tool of a foreign server (its result is a `tool_reference`: 400 for the server, and its use); the subagent's file (short system prompt, `tools` and `agent_listing_delta` after request 1).
+From the probe, with its order of lines: `tools-subagent-resume`, the conversation with a tool call, a background subagent and a resume (first `tools` after request 1, behind a tool result); `compact`, the one with `/compact` (all startup texts again before the next request, `tools` after it; one preserved message); `fork`, made from `compact` (it begins with two of its requests: the CLI wrote the figures of the first as 0, so it is skipped, and the second is *copied* when `compact` is read first; then it has one of its own; its first reading is the start); `tool-reference`, which loads a deferred tool of Micold's own server (its result is a `tool_reference`: 400 under `Micold` `Tool/tool_3`, and its use); the subagent's file (short system prompt, `tools` and `agent_listing_delta` after request 1).
 Asserted for each: no startup text is counted twice, the tools are in the first request and in *startup*, the tool result of request 2 has the growth. By hand: an answer whose record with the larger `output_tokens` stands behind a tool result, a failed call of a subagent, each row of the `at_least` table; a turn that is killed, resumed and ends with a `result`, and one more with an excess (that one is given in full, the total has nothing twice); a `result` while a request of a background subagent is open (its tokens count once); a first turn that ends before the first look (its excess is given); the *late look* of §5, for a first reading that is the start and for one that is not (the request is in neither known, and its tokens count once).
 
 ## 8. Steps, and the check of the estimates (SC-004)
