@@ -27,7 +27,9 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 - [ ] T003 Migration `0047_main_ci.sql` (next free number at the merge) in
   `crates/micold-orchestrator/migrations/{sqlite,postgres}/`: table `main_ci` with `tenant_id TEXT NOT NULL`,
   `repository TEXT NOT NULL` (`owner/name`, lower case), `state TEXT`, `requests TEXT NOT NULL`, primary key
-  (`tenant_id`, `repository`)
+  (`tenant_id`, `repository`); its upgrade fixtures
+  `crates/micold-orchestrator/tests/fixtures/orchestrator/{sqlite,postgres}/v0047.sql` with a row in `main_ci`
+  (same number as the migration), so that `store_migrations::every_shipped_version_upgrades_to_the_newest_with_its_data_intact` passes
 - [ ] T004 `SqlMainCiStore` in `orch/main_ci_store.rs` (`load`, `save_requests` before a request is sent,
   `save` with `messages_store::insert_in`, rolled back whole when it answers `None`), a field of
   `CoordinationService` in `orch/service.rs`
@@ -51,25 +53,30 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   re-runs and attempt 1 unread while attempt 2 runs; looks at old runs; settled; a changed default branch; no
   event for passed, waiting, running or cancelled runs or a pull request's run; two workflows give two events;
   the body of `main_ci_failed` with 20 jobs, `more_failed_jobs`, long and multi-byte names
-  within `MAX_BODY_BYTES`, and `meaning`; every event here is for a coordinator not yet told
+  within `MAX_BODY_BYTES`, and `meaning`; every event here is for a coordinator not yet told; failed runs' jobs are
+  requested first, newest first, and a passed run's jobs are urgent only for a broken or told job (R5)
 - [ ] T008 [US1] `next`, `take`, `tell` in `core/main_ci.rs` as `research.md` R2 to R5, R7 and R8 and `data-model.md`
   give them, only as far as T007 tests: `tell` answers `main_ci_failed` for the broken jobs, all new; comparing
-  them with what was told is T017, `main_ci_recovered` is T020
+  them with what was told is T017, `main_ci_recovered` is T020; `messages::clipped` moves to
+  `core/` (the orchestrator uses it from there, no copy)
 - [ ] T009 [US1] Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` with a scripted `GhRunner`: one
   cycle raises one event and its pointer (FR-011), to the coordinator only; two coordinators with the project
   and a third without it; a stopped one, told when it runs again; a project no longer selected; two projects
   with one repository; two tokens of which one is refused; a repository not on GitHub and one without a token;
-  each `CiReason` stores no event, keeps the state and logs the reason once, without the token (FR-009)
+  each `CiReason` stores no event, keeps the state and logs the reason once, without the token (FR-009); each one-event assertion
+  covers a single `cycle_once`
 - [ ] T010 [US1] Orchestrator tests for the request budget in `orch-tests/orchestrator/main_ci.rs` (FR-013):
   requests counted over a simulated hour with many ended runs stay at most 300, also with a restart after the
-  other requests are used; the distances hold over a restart; a time is saved before its request is sent
+  other requests are used; the distances hold over a restart; a time is saved before its request is sent; passed-run jobs that are not urgent
+  stop at 35 of the 55 requests, urgent ones go on
 - [ ] T011 [US1] `Budget` (`cycle` 40 s, `branch` 5 min, `look` every second cycle, `other` at most 55 in 60
   minutes, passed-run jobs only under 35), `watched`, `cycle_once` and `watch` (one scoped thread for each
   repository; `MICOLD_PR_POLL_SECS` shortens the cycle) in `orch/main_ci_watch.rs`; events through
   `messages::pointers_of` and `coordinator_calls::deliver_or_park`
 - [ ] T012 [US1] End-to-end test in `orch-tests/main_ci.rs` (new `[[test]] main_ci` in
-  `crates/micold-orchestrator/Cargo.toml`, the rig of `unreported_pr.rs`): a failed run gives one
-  `main_ci_failed` in `read_inbox` with run, commit and jobs
+  `crates/micold-orchestrator/Cargo.toml`, the rig of `unreported_pr.rs`): wait for the first
+  `main_ci_failed` that a failed run puts into `read_inbox` and assert its run, commit and jobs; that there is no
+  further one is T016
 - [ ] T013 [US1] Start `main_ci_watch::watch` beside `pr_watch::watch` in
   `crates/micold-orchestrator/src/platform/runtime.rs`; T012 passes
 
@@ -88,7 +95,8 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   gives no further event, on both databases; two failure events about one run are both stored; a stop between
   the transaction and the pointer: `pointer_again` in the first cycle, no second message; an outage and then the
   same failure gives none
-- [ ] T016 [US2] Extend `orch-tests/main_ci.rs`: read again, re-run and fail again: no further event
+- [ ] T016 [US2] Extend `orch-tests/main_ci.rs`: exactly one event after further cycles; read again,
+  re-run and fail again: no further one
 - [ ] T017 [US2] Make T014, T015 and T016 pass in `core/main_ci.rs` and `orch/main_ci_watch.rs`
 
 ## Phase 5: User Story 3 - The coordinator learns that main is well again (P2)

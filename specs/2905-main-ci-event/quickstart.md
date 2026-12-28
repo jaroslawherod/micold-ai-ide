@@ -6,9 +6,13 @@
 scripts/dev/build-lock.sh cargo test -p micold-core coordination::main_ci
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator main_ci::
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test main_ci
+scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator pr_monitors::
+scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator merge_gate::
+scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator store_migrations::
+scripts/dev/build-lock.sh cargo test -p micold-e2e fake_github
 ```
 
-The last one is the end-to-end check: orchestrator, linked daemon and fake GitHub over real sockets.
+The third is the end-to-end check: orchestrator, linked daemon and fake GitHub over real sockets.
 
 ## B. By hand, on an install with a GitHub project
 

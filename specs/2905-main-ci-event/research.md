@@ -102,7 +102,7 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
 ## R8: Size of an event
 
 - **Decision**: 20 jobs, the new ones first; each name and the workflow's name cut to 200 bytes with
-  `messages::clipped`, which cuts between characters. The body stays under `MAX_BODY_BYTES` (16 KiB) as valid JSON.
+  `clipped` (moved from the orchestrator's `messages` into the core), which cuts between characters. The body stays under `MAX_BODY_BYTES` (16 KiB) as valid JSON.
 
 ## R9: The request budget over a restart
 
