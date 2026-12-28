@@ -33,7 +33,7 @@ request > limit → request = limit, mark `cut_to_memory_limit`
 
 | Table | Change |
 |---|---|
-| `worker_evidence` | `request_in_force TEXT NOT NULL DEFAULT ''`: the request that the worker had; empty: the same as `value_in_force`. `worker_evidence_once` is made again over `(tenant_id, unit, kind, value_in_force, request_in_force)`. New kind `evicted_for_memory` |
+| `worker_evidence` | `request_in_force TEXT NOT NULL DEFAULT ''`: the request that the worker had; empty: the same as `value_in_force`; `unknown`: not known when the record was made (R5), which equals no request in force and so supports no raise of the request. `worker_evidence_once` is made again over `(tenant_id, unit, kind, value_in_force, request_in_force)`. New kind `evicted_for_memory` |
 | `worker_proposals` | `old_basis TEXT`: of a `memory_request`, what its old value comes from (R4); null for every other setting |
 
 `worker_changes`, `worker_settings_writes` and `worker_pods` do not change: a change of the request is a row with `setting = 'memory_request'`, and `measurements` is JSON, which gets `memory_request_mib?`. `worker_pods.resize_memory` is the limit of the pod under way, and for a worker that waits for room the size of R6.
@@ -49,7 +49,7 @@ The order is that of #2996; the rule "each other" comes before the allowed range
 | more than double | refused, also a removal | refused; not for a removal |
 | each other | refused with `below_memory_request` when the project's own request, held to the range, would be above the new limit; for a removal, above the template's | refused with `above_memory_limit` when it is above the limit in force |
 | a raise needs | `out_of_memory` or `memory_use` under the limit in force, or the user's word | `out_of_memory` or `evicted_for_memory` under the request in force, or the user's word. A removal is a raise when what holds without it is larger |
-| outdated | also when it would now leave the project's request above it | when `old_basis` is another one, and by the rows above. Not because the limit it follows changed |
+| outdated | also when it would now leave the project's request above it | when `old_basis` is another one, and by the rows above. Not because the limit it follows changed. `recheck` skips "a raise needs" for a removal (R4) |
 
 ## States
 

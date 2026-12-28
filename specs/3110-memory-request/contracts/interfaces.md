@@ -12,7 +12,7 @@ Extends [#2996's contracts](../../2996-coordinator-worker-tuning/contracts/). Al
   - New `mark`: `cut_to_memory_limit`.
   - A request that a running pod has and the next one does not: `source` is `memory_limit` when it equals the pod's own limit and no confirmed change wrote it; else it is found as for the limit.
 - `get_worker_diagnostics`: `memory` gets `request`. `waiting_for_room.memory` is the request, or the limit when a quota refused that.
-- `evidence[]`: `request_in_force` for the kinds that name memory (`out_of_memory`, `evicted`, `evicted_for_memory`, `memory_use`); a record from before has the value of `value_in_force`. New kind `evicted_for_memory`. `last_failure.reason` and the `reason` of `worker_failed` and `worker_interrupted` stay `evicted`; their `cause` says "for want of memory".
+- `evidence[]`: `request_in_force` for the kinds that name memory (`out_of_memory`, `evicted`, `evicted_for_memory`, `memory_use`); a record from before has the value of `value_in_force`; `"unknown"` when it was not known, which the card shows as "request not known". New kind `evicted_for_memory`. `last_failure.reason` and the `reason` of `worker_failed` and `worker_interrupted` stay `evicted`; their `cause` says "for want of memory".
 - The tool descriptions (`platform/mcp/tools.rs`) and `prompts/coordinator.md` say: `memory` is the most a worker may use, and a worker above it is killed; `memory_request` is what the node reserves, and it is the limit while nobody set one. Lower the request when workers find no room and use less most of the time;
   raise it after an eviction or a kill; raise the limit after a kill or a peak near it.
 

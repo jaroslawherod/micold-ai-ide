@@ -123,7 +123,7 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
 - **The project raises only the limit over any other template**: the request follows, as today.
 - **A request outside the allowed range**: held to it as the limit is, and after that never above the memory limit.
 - **Proposals for both values are open, and the limit is confirmed**: the one for the request stays open, also when the request follows the limit and so has another value now; its card then shows the value of now. It becomes
-  outdated only when the value it asks for is above the new limit, or is what is in force already. One that asks for the removal stays open for as long as the project has a request of its own.
+  outdated only when the value it asks for is above the new limit, or is what is in force already. One that asks for the removal stays open for as long as the project has that request of its own, also when the request that follows is now a larger one; the card shows that value before the user confirms.
 - **A request that only the proposed larger limit would allow**: refused while the smaller limit is in force. The coordinator proposes it again after the limit is confirmed.
 - **Proposals for both values are open, and the request is confirmed**: the one for the limit stays open, unless its limit is below the new request. Then it becomes outdated and its coordinator is told why.
 - **Two people answer at once, the cluster cannot be written, or the orchestrator stops during a confirmation**: as for every worker setting (#2996, *Edge Cases*). Each of the two values is confirmed on its own, so one can be in force without the other.
@@ -179,7 +179,7 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
   request above the limit in force beside a larger limit, is refused (FR-017), and can be proposed once the other is confirmed. A change of the limit MUST NOT by itself make an open proposal for the request outdated: in the check of
   #2996 FR-016, its old value is the project's own request, else the one that the template sets apart, else "follows the limit", before the cut of FR-004. It MUST become outdated when that
   changed, when the request it asks for is above the limit in force, or when that is the request in force already. The last two are about a proposed value: the removal of the request is a change for as long as the project has a request of its own,
-  also when the value in force stays the same. An open proposal for the limit MUST become outdated when it would leave the project's own request above it. Every other check of
+  also when the value in force stays the same, and also when it raises the request only because the limit or the template rose since it was proposed: it is not asked for evidence again. An open proposal for the limit MUST become outdated when it would leave the project's own request above it. Every other check of
   #2996 FR-016 holds for both. The card MUST show the values of now.
 - **FR-014**: Each confirmed change MUST be one entry in the list of changes and in the audit log under the name of its setting, and MUST be possible to revert, as #2996 FR-031 to FR-033 say.
   A revert MUST NOT be refused because the project's request is then above the limit: FR-004 applies.
@@ -195,9 +195,9 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
   - The removal of the project's request MUST NOT be refused for more than doubling the request (#2996 FR-018), since the limit bounds what follows. When it raises the request it needs the evidence of a raise, or the user's word (#2996 FR-014),
     and a refusal MUST name what is missing.
 
-  A proposal of the limit, or of its removal, that would leave the project's own request above the limit MUST be refused, saying that the request comes first. The confirmation checks all of this again (FR-013).
+  A proposal of the limit, or of its removal, that would leave the project's own request above the limit MUST be refused, saying that the request comes first. The confirmation checks all of this again, but the evidence for a removal of the request (FR-013).
 - **FR-018**: The evidence records of evictions, kills and peaks (#2996 FR-040) MUST say the request as well as the limit that the worker had, and that of an eviction whether it was for want of memory. A record from before this
-  feature counts its one memory value as both, and one of an eviction from then does not count as one for want of memory. Evidence for the limit stays as it is: a kill, or a peak above 90% of the limit.
+  feature counts its one memory value as both, and one of an eviction from then does not count as one for want of memory. A request that was not known when a record was made MUST be shown as unknown, and the record MUST NOT count for a higher request. Evidence for the limit stays as it is: a kill, or a peak above 90% of the limit.
 - **FR-019**: The diagnostics of a worker and the worker settings that a coordinator reads MUST hold both values with source, mark and allowed range, and whether a newer one waits for the next pod.
   The instructions that a coordinator gets MUST say what each value does and when to propose which.
 

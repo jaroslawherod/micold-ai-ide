@@ -82,12 +82,12 @@ docs/user-guide/{daemon-templates,kubernetes-install,projects,coordinators,agent
 
 ### 3. Rules of a proposal (FR-013, FR-017)
 
-In `change_of`, `within`, `supports`, `judge` and `recheck`, as the table in the data model. `in_force` of a removal is computed from the project's values without the setting (R4). `Draft.old_basis` is set by `change_of` and stored.
+In `change_of`, `within`, `supports`, `judge` and `recheck`, as the table in the data model; `recheck` asks a removal of the request for no evidence (R4). `in_force` of a removal is computed from the project's values without the setting (R4). `Draft.old_basis` is set by `change_of` and stored.
 Both rules between the two values sit in `change_of`, so a proposal, its confirmation and the look every 30 seconds apply the same ones. Two proposals that are each allowed now can be confirmed in either order; a request above the limit in force is refused although a larger limit is proposed.
 
 ### 4. Evidence and room (FR-008, FR-009, FR-018)
 
-- `Termination::of_pod` reads the request and whether an eviction was for memory (R5). `look` puts the request on every sighting of memory. `name_failure`, `tell`, `is_told_as_cut_off` and `last_failure` use `EvidenceKind::reason()`.
+- `Termination::of_pod` reads the request and whether an eviction was for memory (R5). `look` puts the request on every sighting of memory, or `unknown`. `name_failure`, `tell`, `is_told_as_cut_off` and `last_failure` use `EvidenceKind::reason()`.
 - `see_in` and `COLUMNS` in `worker_evidence_store.rs` take the new column into the search for a record.
 - `Size`, `SizesSeen` and `Confirmed` get the request (R6). `Confirmed.request`: the project's own, or its limit when the request follows it or is cut to it. The start after a kill goes by the limit alone, with both values in force in the new pod.
 
@@ -117,18 +117,18 @@ No deviation. The text mockup is in the contract; screenshots of both before and
 |---|---|---|
 | FR-001, FR-002 | Design 1 | core: `spec.rs` (refusals, both roles), `pod.rs`; `chart-listener.test.sh` (a limit above the request is rendered for both roles); kind T7 |
 | FR-003, FR-004, FR-005 | Design 1, data model | core: one table over all combinations, `reconcile.rs`; kind T7 |
-| FR-006 | R1, Design 2 | core: an object without `memoryRequest`; `patch_of` of one leaves the other; orchestrator write tests |
+| FR-006 | R1, R8, Design 2 | core: an object without `memoryRequest`; `patch_of` of one leaves the other; orchestrator write tests; `kube_adapters.rs`: the merge patch carries `fieldValidation=Strict`, and a first write whose dry run drops the field is refused |
 | FR-007 | R2 | core: both hashes as literal values of main; `listener_reconcile`: a listener upgrade makes no action |
 | FR-008 | Design 1, 4 | `reconcile.rs`, `worker_resize` in core, `worker_pods/resize.rs`; kind T7 step 4, T8 |
-| FR-009 | R6 | core: `room.rs` with quota messages, `worker_resize`; kind T8 |
+| FR-009 | R6 | core: `room.rs` with quota messages, `worker_resize`; `worker_pods/resize.rs`: "waiting for room" names the request, or the limit under a quota that counts it; kind T8 |
 | FR-010, FR-011 | Design 2, 5 | core view tests; `worker_tuning_changes.rs`; vitest; Playwright with a viewer |
 | FR-012 | R7, Design 5 | `worker_tuning_proposals.rs`; vitest, Playwright |
-| FR-013 | R4, Design 3 | core `recheck`; `worker_tuning_write.rs`: both orders, removal, each way to be outdated |
+| FR-013 | R4, Design 3 | core `recheck` and `worker_tuning_write.rs`: a value and a removal, each in both orders with a larger limit (request 4Gi and limit 4Gi, removal without evidence, limit 8Gi: the next pod gets 8Gi twice either way); a template that rose; each way to be outdated |
 | FR-014 | Design 2 | `worker_tuning_write.rs`: revert to a value, to none, and of the limit below the request; audit |
 | FR-015 | Design 2 | `worker_tuning_changes.rs`, second window |
 | FR-016 | R1, Design 2 | core: every setting by its name; a stored proposal, change and record from before |
 | FR-017 | Design 3 | core: one test per row of the table; `worker_tuning_proposals.rs` for the refusals |
-| FR-018 | R5, Design 4 | core: `termination.rs` with recorded statuses of evictions for memory and disk, `look`; store tests on both databases, with a record from before |
+| FR-018 | R5, Design 4 | core: `termination.rs` with recorded statuses of evictions for memory and disk, `look`, also with a kill before the first status, which supports no raise of the request; store tests on both databases, with a record from before |
 | FR-019 | Design 5 | `worker_tuning_diagnostics.rs`; `role_prompt_contract.rs`, `mcp_tools_catalog.rs` |
 | FR-020 | Design 5 | catalogue and lint tests, Playwright by keyboard, `ui-review` |
 | FR-021 | R9 | kind T7; `a_user_confirms_and_reverts_in_the_browser` |
@@ -147,7 +147,7 @@ Every acceptance item of the issue has an end-to-end test that fails without the
 | A request above the limit is refused, or cut and marked | kind T7 step 3 (refused); `worker_tuning_e2e.rs`, real orchestrator and daemon: a revert of the limit cuts the request, marks it, and the change can be taken back |
 | The app shows both, and the user changes each through the coordinator | `a_user_confirms_and_reverts_in_the_browser`, extended by both proposals |
 | Both values read from the worker's pod on kind | kind T7 step 5 |
-| Waiting for room (story 2, scenario 6; SC-008) | kind T8 |
+| Waiting for room (story 2, scenario 6; SC-008) | kind T8: the quota refuses the pod, and a smaller request starts it. The state "waiting for room" comes only after `relinkSeconds`, 900 in this suite, so `worker_pods/resize.rs` proves it: a confirmed and a reverted request each end the wait |
 
 The kind tests run in CI (`run-e2e` on the pull request), not in the cloud container that writes them. SC-002 follows from the request alone: 24 / 2 against 24 / 6; T8 shows that the cluster counts it so.
 
@@ -173,7 +173,7 @@ The kind tests run in CI (`run-e2e` on the pull request), not in the cloud conta
 | Helm leaves the CRDs of the older version | R8: the confirmation is refused with the reason. Older `DaemonInstance` CRDs drop the request from the status: evidence then names the limit as the request, so it supports no raise until they are applied. The install page says to apply them first |
 | The kubelet words an eviction another way in a later version | the eviction is reported as today and does not count as evidence; the user can still ask for the change |
 | A node overcommitted by low requests evicts workers | documented; that eviction is the evidence for a higher request; the user confirms each value |
-| T8 leaves its quota and `LimitRange` behind | removed in a `Drop`, as `Tuned` does with the template |
+| T7 or T8 leaves its template, quota or `LimitRange` behind | put back or removed in a `Drop`. `Tuned` restores only `workerLimits` today; it gets the template's `roles` as read before the test |
 | #3109 moves the group | the change is inside `WorkerSettingsGroup.tsx`; whoever merges second resolves nothing but imports |
 
 ## Complexity Tracking

@@ -32,13 +32,16 @@ The listener, the diagnostics, the checks of a proposal and the card all call th
 **Decision**: A proposal keeps `old_basis` beside `old_value`: the project's own request, else the one that the template sets apart, else the words `the memory limit`. `recheck` compares the basis for this setting, and `old_value` for all others. `old_value` stays the request in force when the proposal was made, as for every size.
 **Why**: With the request in force as the old value, each change of the limit would end the open proposal for a request that follows it (FR-013). With only the basis, a closed card and the direction of a declined change would have no number.
 **Rejected**: to compare nothing for the request: a second coordinator's confirmed request would be overwritten silently.
+**A removal** is outdated only when the basis changed: `recheck` asks it for no evidence of a raise. Example: request 4Gi of the project, limit 4Gi, a removal is proposed without evidence, since it raises nothing; the limit is confirmed at 8Gi. The removal now means 8Gi. It stays open, the card says "the same as the limit, 8 GiB" (R7), and the user confirms that. `judge` still asks for evidence or the user's word when the removal is a raise at the time it is proposed.
+**Why**: The larger value comes from a limit that a user confirmed, or from the administrator's template, and bounds it. Which of the two directions held at the proposal is not stored, and the coordinator could give no evidence under a request that no worker had.
+**Rejected**: to end the proposal: the two confirmations would work in one order only (FR-013, SC-005).
 **Follow-up of it**: a removal has as its target what holds without the project's own value, computed from the project's other values, not from the template alone (`declined_at`, `change_of`). For the other settings that is what is computed today.
 
 ## R5. Evidence for a higher request
 
 **Decision**: A new `EvidenceKind::EvictedForMemory` (`evicted_for_memory`). The listener tells it from the pod's own status: the reason `Evicted` and the kubelet's message `The node was low on resource: memory.` It is stored as `Termination.for_memory`. Messages and diagnostics keep the reason `evicted` (`EvidenceKind::reason`), with the cause in words.
 A record has `request_in_force`, and the unique index of `worker_evidence` includes it. `out_of_memory` and `evicted_for_memory` speak for the request when that is the request in force. `memory_use` never does.
-The daemon does not know its request. For what it measures, the request is that of `status.applied`, when the limit there is the one that the daemon reads; the last one is kept in `Measurements` for the looks that do not read the status.
+The daemon does not know its request. For what it measures, the request is that of `status.applied`, when the limit there is the one that the daemon reads; the last one is kept in `Measurements`, with the limit it was read beside, for the looks that do not read the status. While neither is there, or the limits differ, `request_in_force` is `unknown`, not absent: absent means the same as the limit. Unknown equals no request, so the record supports no raise of it; for the limit it counts as before. It is shown as unknown.
 **Why**: A record is counted per kind, so an eviction for a full disk and one for memory do not mix. A record from before has the kind `evicted`, which does not count (FR-018), with no conversion.
 **Rejected**: a flag on the record: two causes would share one record, and the last would win. To tell the daemon its request through `worker.toml` or an environment variable: an older image would not report it, and a variable changes every pod. To infer the cause from the node's conditions: the listener has no right on nodes.
 
@@ -58,7 +61,7 @@ A waiting pod that is remade when a value changes needs nothing new: `plan()` re
 
 ## R8. A cluster whose CRDs are older than the orchestrator
 
-**Decision**: The patch of `WorkerSettings` asks for strict field validation (`PatchParams::strict`), and the first write of a `memoryRequest` into a new object is tried with `dryRun` before, and refused when the field is not in the answer. The user sees "the cluster refused it", and the proposal stays open.
+**Decision**: The patch of `WorkerSettings` asks for strict field validation (`PatchParams::validation_strict()` of kube-core 5.3, which sends `fieldValidation=Strict` with a merge patch too), and the first write of a `memoryRequest` into a new object is tried with `dryRun` before, and refused when the field is not in the answer. The user sees "the cluster refused it", and the proposal stays open.
 **Why**: Helm does not upgrade `crds/`. The API server drops an unknown field silently, so the proposal would be confirmed and nothing would change. `PostParams` of kube 5.3 has no field validation; its `dry_run` answers with the object as it would be stored.
 **Rejected**: to rely on the install page alone, which already says to apply the CRDs first: a silent loss of a confirmed value.
 
