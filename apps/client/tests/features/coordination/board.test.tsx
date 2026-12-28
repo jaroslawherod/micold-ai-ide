@@ -750,7 +750,7 @@ describe("a dead worker (#2904)", () => {
     expect(screen.getByTestId("task-restart-a")).toBeDisabled();
     await press("task-restart-b");
     expect(start.mock.calls).toEqual([["u1"], ["u2"]]);
-    await act(async () => answers[0].resolve());
+    await act(async () => answers[0]!.resolve());
     expect(screen.queryByTestId("task-restarting-a")).toBeNull();
     expect(screen.getByTestId("task-restarting-b")).toBeTruthy();
   });
@@ -758,7 +758,7 @@ describe("a dead worker (#2904)", () => {
   it("shows a refusal until the next try, or until the mark is gone", async () => {
     const { mock, task, push, press } = await mounted();
     const { answers } = answered(mock);
-    const refuse = (at: number) => act(async () => answers[at].reject(new ApiError("refused", "waits_for_room")));
+    const refuse = (at: number) => act(async () => answers[at]!.reject(new ApiError("refused", "waits_for_room")));
     await push(task("a", "implement", 0, dead()));
     await press("task-restart-a");
     await refuse(0);
@@ -783,7 +783,7 @@ describe("a dead worker (#2904)", () => {
     await press("task-restart-a");
     await act(async () => mock.control.setRole("viewer"));
     expect(screen.queryByTestId("task-restarting-a")).toBeNull();
-    await act(async () => answers[0].reject(new ApiError("refused", "on_hold")));
+    await act(async () => answers[0]!.reject(new ApiError("refused", "on_hold")));
     await act(async () => mock.control.setRole("owner"));
     expect(screen.queryByTestId("task-restart-failure-a")).toBeNull();
   });

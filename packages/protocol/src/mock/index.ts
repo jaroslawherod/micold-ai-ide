@@ -1872,7 +1872,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async startWorkerSession(unit) {
         if (!isOwner) throw new ApiError("forbidden");
         awake((t) => t.unit === unit);
-        const child = keptChild(unit);
+        const child = (snap.children ?? []).find((c) => c.unit === unit);
+        if (!child) throw new ApiError("not_found");
+        // As the orchestrator: one on a shared daemon has no pod and is started too (#2904).
+        if (child.pod && child.pod.state !== "running") keptChild(unit);
         // One without a pod gets it back first (#2968).
         const without = child.pod?.without_pod;
         if (without) pushBatch([{ kind: "upsert", entity: { type: "child", value: { ...child, pod: { ...child.pod!, cause: null, without_pod: { ...without, coming_back: "starting" } } } } }]);
