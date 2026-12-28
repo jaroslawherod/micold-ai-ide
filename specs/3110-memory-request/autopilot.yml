@@ -19,7 +19,7 @@ milestones:
     tasks: T001-T032
     tier: full
     deliverable: "a template can set a limit above its request, and a user sees both values of a project and changes each through its coordinator; the worker's pod has both."
-    state: pending
+    state: queued
 tasks:
   - id: S
     unit: Spec unit
@@ -171,7 +171,7 @@ reviews:
     round: 2
     scope: design
     snapshot: "1c906344ddd3a6d6cb5ab083355a40fadf0443e0:56c115a4d818f9c735cd76f0e46c2698bf2e2f12"
-    head: null
+    head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
     verdict: pending
 declined: []
 handover: None.
