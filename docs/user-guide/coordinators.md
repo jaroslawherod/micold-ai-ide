@@ -487,9 +487,13 @@ how often it was restarted and why it failed last. So it can tell you that a bui
 numbers, and nobody has to look into the cluster.
 
 It cannot change how workers run. It **proposes** a change to you: the memory, the processor limit, the model or the
-effort of a project's workers. A proposal is a card in **Needs you**, above the chat on a phone, and shows:
+effort of a project's workers, a [start-up script or a variable](#a-start-up-script-and-variables), or
+[something added to their harness](#additions-to-the-harness). A proposal is a card in **Needs you**, above the chat on a phone, and shows:
 
 - the project, the setting, and the value now and the proposed one,
+- for a script, instructions, a skill, a hook or an MCP server the whole new text and its difference from the one of now;
+  a long one is folded, and its line says how long it is. A long value of a variable is shown the same way, the one of now
+  too. A character that you could not see, or that turns the direction of the text, is shown as its code, such as `[U+202E]`,
 - the reason in the coordinator's words, and the evidence: what failed, how often, when last, and under which limit,
 - how many workers it reaches, and whether one is started again for it,
 - a warning when the value is above the administrator's limit. You can confirm it all the same,
@@ -506,6 +510,41 @@ changed meanwhile. When the value cannot be stored in the cluster, the card says
 
 After a decline the coordinator cannot repeat the proposal until there is new evidence, or you ask it for the change. Every confirmed change is in
 the [worker settings of the project](projects.md#how-a-projects-workers-run), where you can take it back.
+
+#### A start-up script and variables
+
+A **start-up script** prepares a worker: it can fetch a tool that the project needs, or fill a cache. It runs in the home
+of the worker's daemon each time the worker's pod starts, also when only its container starts again, before the session
+starts or goes on, so it must bear to run more than once. A first line such as `#!/bin/bash` chooses the shell, else it
+is `sh`. It has the rights of the worker and no more: it is not root and installs no system packages.
+
+It has 10 minutes. When it fails or takes longer, the worker's session starts all the same, and the coordinator is told
+once until the script changes. How it ended, how long it took and the end of its output are in the project's worker settings.
+Secrets that Micold knows, and what looks like one, are taken out of the output.
+
+A **variable** is given to the script and to the worker's session. When the project's repository sets the same variable in
+`.claude/settings.json`, the session has the repository's value, and the settings show yours as *Not in effect*.
+
+A running worker gets a new script or variable with its next pod.
+
+#### Additions to the harness
+
+When workers repeat a mistake, a coordinator can propose to add to what the project's repository gives them:
+
+| Addition | Is |
+|---|---|
+| extra instructions | one text that each worker gets after its role; every other instruction goes before it |
+| a skill | the text of a `SKILL.md` |
+| a hook | commands that run at events of the session |
+| an MCP server | an entry as in `.mcp.json` |
+
+They are added and replace nothing. When the repository has a skill, hook or server of the same name, its own is used, and the
+settings show the added one as *Not in effect*. No file of them is written into a worktree. Workers of an AI CLI other
+than Claude Code get none.
+
+No addition gives a worker a permission: one that names permission rules is refused, and an added hook can block a tool call
+but never allow one. Each text has at most 64 KiB. A text or a variable that looks like it holds a credential is refused before it is stored or shown, and so is a
+variable that Micold sets itself, or that changes sign-in, permissions or where the worker sends its requests.
 
 ### Needs you
 

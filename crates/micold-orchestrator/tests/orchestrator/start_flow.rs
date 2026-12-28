@@ -818,6 +818,7 @@ mod calls {
             cores: 4,
             git_author: false,
             measured: Default::default(),
+            worker: Default::default(),
         };
         let by_daemon = [("d1".to_owned(), facts(2)), ("d2".to_owned(), facts(0))].into();
         let repo = [PlacedRepository {

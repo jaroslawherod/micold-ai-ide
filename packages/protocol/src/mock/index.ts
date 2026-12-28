@@ -306,12 +306,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const markWorkers = (project: string) => pushBatch([{ kind: "upsert", entity: { type: "worker-settings", value: { project, revision: `r${++workerChanges}` } } }]);
   const changeWorkers = (project: string, change: Pick<WorkerChangeRow, "setting" | "new_value" | "reason" | "coordinator" | "reverts">) => {
     const { settings, changes } = workersOf(project);
-    const base = MOCK_WORKER_SETTINGS.find((s) => s.setting === change.setting)!;
-    const now = settings.find((s) => s.setting === change.setting)!;
-    const row: WorkerChangeRow = { ...change, id: `change-${++workerChanges}`, old_value: now.source === "project" ? now.value : null, by: "you", at: Math.floor(Date.now() / 1000), in_force: true };
-    const value = change.new_value ? { value: change.new_value, source: "project" as const } : { value: base.value, source: base.source };
+    // A text or a variable has no value of its own: the project has it or not.
+    const base = MOCK_WORKER_SETTINGS.find((s) => s.setting === change.setting);
+    const now = settings.find((s) => s.setting === change.setting);
+    const row: WorkerChangeRow = { ...change, id: `change-${++workerChanges}`, old_value: now?.source === "project" ? now.value : null, by: "you", at: Math.floor(Date.now() / 1000), in_force: true };
+    const next: WorkerSettingRow | undefined = change.new_value ? { setting: change.setting, ...base, value: change.new_value, source: "project" } : base && { ...base };
     workerTuning.set(project, {
-      settings: settings.map((s) => (s.setting === change.setting ? { ...base, ...value } : s)),
+      settings: now ? settings.flatMap((s) => (s.setting !== change.setting ? [s] : next ? [next] : [])) : [...settings, ...(next ? [next] : [])],
       changes: [row, ...changes.map((c) => (c.setting === change.setting ? { ...c, in_force: false } : c))],
     });
     markWorkers(project);

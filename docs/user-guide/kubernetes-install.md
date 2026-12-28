@@ -138,6 +138,13 @@ A user can confirm a value above the largest one, after a warning; when you lowe
 changed limit restarts no pod. Count the larger size in the table above, and in the `ResourceQuota`. A worker whose
 larger pod finds no room waits for it and is shown as such; its files stay on its volume.
 
+**What else a project can have.** A user can also confirm a start-up script, variables and
+[additions to the harness](coordinators.md#additions-to-the-harness) for the workers of a project. They need nothing in `values.yaml`.
+They are in the project's `WorkerSettings` object beside its sizes, and each worker's pod gets them in its configuration Secret. The
+script runs with the rights and the network of the worker's pod: what it fetches must be reachable from there
+([Limit coordinator and worker pods](#limit-coordinator-and-worker-pods)), and it has the pod's memory and volume. Its time, up to 10 minutes,
+comes before the session; the worker is online meanwhile. No credential can be in them: give those to the template.
+
 **While the listener is down** a worker's new pod is not scheduled: it stays `Pending` at its gate, since nobody can say
 that it has the project's values. Workers that run go on. The pods start by themselves when a listener is back;
 `listener.replicas: 2` keeps one there during a node's restart.

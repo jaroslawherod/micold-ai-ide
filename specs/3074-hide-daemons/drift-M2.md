@@ -15,6 +15,7 @@ Changed, and no task names it:
 | `apps/client/tests/features/fleet/noDaemonPlaces.test.tsx` | the test of T026: what each place shows, also while only a coordinator's daemon is online |
 | `apps/client/app/(app)/settings.tsx` | Alt+N there counts the same daemons as the other places (review A of M2) |
 | `docs/user-guide/agent-tools.md` | sent a reader to the default prompt "from Settings" (review B of M2) |
+| `apps/client/src/features/workspaces/WorkerSettingsGroup.tsx` | #3103 used a text of the removed section: it has its own id now, `workerSettings.script.output` |
 | `docs/development/ui-design-rules.md` | named the removed Add daemon dialog |
 | `crates/micold-core/src/fleet/daemons.rs`, `crates/micold-core/src/platform/daemon_config/mod.rs` | one comment each named the section |
 

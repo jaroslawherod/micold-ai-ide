@@ -80,6 +80,8 @@ mod worker_tuning_evidence;
 mod worker_tuning_proposals;
 #[path = "worker_tuning_resume.rs"]
 mod worker_tuning_resume;
+#[path = "worker_tuning_script.rs"]
+mod worker_tuning_script;
 #[path = "worker_tuning_secrecy.rs"]
 mod worker_tuning_secrecy;
 #[path = "worker_tuning_write.rs"]

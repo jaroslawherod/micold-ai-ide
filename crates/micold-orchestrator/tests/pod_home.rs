@@ -27,7 +27,7 @@ fn pod_home() -> PathBuf {
         enroll_url: "https://enroll:8444/v1/enroll",
         helper_image: "helper:1",
         enrollment: None,
-        worker: false,
+        worker: None,
     });
     let container = &manifest.pod["spec"]["containers"][0];
     container["env"]

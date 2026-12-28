@@ -1,11 +1,11 @@
-//! The input that waits: what was typed while a session starts or while the sessions are held, and
-//! each structured session's queue with the writer that saves it.
+//! The input that waits: what was typed while a session starts or while the sessions are held, the
+//! starts that wait for a worker's start-up script, and each structured session's queue with the writer that saves it.
 //!
 //! The part has its own lock, above the core and the live sessions and below the leaves: a section
 //! that must agree with the catalog or with what is running takes it under those, and nothing
 //! takes those while it is held. A queue's file is written by the writer's own thread.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::mpsc;
 use std::sync::Arc;
 
@@ -18,6 +18,26 @@ use crate::platform::ranked_lock::{ranks, RankedGuard, RankedMutex};
 
 /// One input batch held back: serial, bytes and the targeted process.
 pub type HeldInput = (u64, Vec<u8>, Option<SessionProcess>);
+
+/// What keeps the sessions from working (#2996, D94): each ends by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// The orchestrator's.
+    Turns,
+    /// That of a worker's start-up script, while it runs.
+    Script,
+}
+
+/// What became of the wish to end a [`Hold`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Release {
+    /// It is not there, or a release runs already.
+    NotNow,
+    /// It is over, and the other hold goes on keeping the sessions.
+    OtherHolds,
+    /// What was typed is to be written now, with [`Queues::take_typed_or_end_hold`].
+    Begun,
+}
 
 /// A structured session's queue as it was at one change, on its way to the queue writer (#941
 /// research R9). Its pictures are never logged.
@@ -87,12 +107,21 @@ pub struct Queues {
     /// Sessions whose start is in flight, each holding the input typed while it runs, in arrival
     /// order (BUG-009, T125). Present only for the duration of a start.
     starting: HashMap<SessionId, Vec<HeldInput>>,
-    /// No session may start or begin a turn (#2996).
-    held: bool,
+    /// The orchestrator's hold: no session may start or begin a turn (#2996).
+    turns_held: bool,
+    /// A worker's start-up script runs: the same, until it ended (#2996).
+    script_runs: bool,
     /// The hold ends: what was typed meanwhile is being written.
     releasing: bool,
     /// What was typed for a terminal's AI process while they are held, in the order it came.
     typed_while_held: Vec<(SessionId, HeldInput)>,
+    /// The starts that wait for the script, by their number (#2996). One that is not here any more
+    /// was called off.
+    queued_starts: BTreeMap<u64, SessionId>,
+    /// The number of the next of them.
+    next_queued_start: u64,
+    /// The sessions that resume once the script ended and nothing holds them (#2996).
+    resume_after_script: BTreeSet<SessionId>,
 }
 
 /// See the module documentation.
@@ -112,9 +141,13 @@ impl Default for InputQueues {
                     generation: 0,
                     saved: HashMap::new(),
                     starting: HashMap::new(),
-                    held: false,
+                    turns_held: false,
+                    script_runs: false,
                     releasing: false,
                     typed_while_held: Vec::new(),
+                    queued_starts: BTreeMap::new(),
+                    next_queued_start: 0,
+                    resume_after_script: BTreeSet::new(),
                 },
             ),
         }
@@ -216,6 +249,20 @@ impl Queues {
         self.starting.keys().copied().collect()
     }
 
+    /// [`Self::is_starting`], or it waits for the start-up script to resume.
+    pub fn is_starting_or_waiting(&self, session: SessionId) -> bool {
+        self.is_starting(session) || self.held() && self.resume_after_script.contains(&session)
+    }
+
+    /// The sessions with a start in flight, also one that waits for the start-up script.
+    pub fn starting_or_waiting(&self) -> HashSet<SessionId> {
+        let mut all = self.starting_sessions();
+        if self.held() {
+            all.extend(&self.resume_after_script);
+        }
+        all
+    }
+
     /// Hold `input` when `session` is starting; says whether it was held.
     pub fn hold_for_start(
         &mut self,
@@ -241,22 +288,86 @@ impl Queues {
         Some(std::mem::take(held))
     }
 
-    /// Whether the sessions are kept from working.
+    /// Whether the sessions are kept from working, by the orchestrator or by the start-up script.
     pub fn held(&self) -> bool {
-        self.held
+        self.turns_held || self.script_runs
+    }
+
+    pub fn held_by(&self, hold: Hold) -> bool {
+        match hold {
+            Hold::Turns => self.turns_held,
+            Hold::Script => self.script_runs,
+        }
     }
 
     pub fn releasing(&self) -> bool {
         self.releasing
     }
 
-    pub fn hold(&mut self) {
-        self.held = true;
+    pub fn hold(&mut self, hold: Hold) {
+        self.set(hold, true);
     }
 
-    /// Begin to release the hold; `false` when there is none or another release runs.
-    pub fn start_release(&mut self) -> bool {
-        self.held && !std::mem::replace(&mut self.releasing, true)
+    fn set(&mut self, hold: Hold, on: bool) {
+        match hold {
+            Hold::Turns => self.turns_held = on,
+            Hold::Script => self.script_runs = on,
+        }
+        if !self.held() {
+            self.resume_after_script.clear();
+        }
+    }
+
+    /// Begin to release `own`, or end it at once when the other hold keeps the sessions.
+    pub fn start_release(&mut self, own: Hold) -> Release {
+        if !self.held_by(own) || self.releasing {
+            return Release::NotNow;
+        }
+        if self.turns_held && self.script_runs {
+            self.set(own, false);
+            return Release::OtherHolds;
+        }
+        self.releasing = true;
+        Release::Begun
+    }
+
+    /// Number a start of `session` that has to wait for the start-up script; `None` when it does
+    /// not wait. Not behind a hold of the orchestrator, which refuses a start.
+    pub fn queue_start(&mut self, session: SessionId) -> Option<u64> {
+        (self.script_runs && !self.turns_held).then(|| {
+            self.next_queued_start += 1;
+            self.queued_starts.insert(self.next_queued_start, session);
+            self.next_queued_start
+        })
+    }
+
+    pub fn is_queued(&self, number: u64) -> bool {
+        self.queued_starts.contains_key(&number)
+    }
+
+    pub fn start_is_queued(&self, session: SessionId) -> bool {
+        self.queued_starts.values().any(|queued| *queued == session)
+    }
+
+    pub fn any_start_queued(&self) -> bool {
+        !self.queued_starts.is_empty()
+    }
+
+    pub fn start_is_over(&mut self, number: u64) {
+        self.queued_starts.remove(&number);
+    }
+
+    /// Call off the starts of `session` that wait for the start-up script.
+    pub fn call_off_start(&mut self, session: SessionId) {
+        self.queued_starts.retain(|_, queued| *queued != session);
+        self.resume_after_script.remove(&session);
+    }
+
+    /// `sessions` resume once the start-up script ended, if one runs.
+    pub fn resume_after_script(&mut self, sessions: &[SessionId]) {
+        if self.script_runs {
+            self.resume_after_script.extend(sessions);
+        }
     }
 
     /// Keep what was typed for `session`'s AI process; says how much waits now.
@@ -265,11 +376,11 @@ impl Queues {
         self.typed_while_held.len()
     }
 
-    /// What was typed meanwhile, to be written off the lock. `None` ends the hold: nothing was
-    /// left, seen under the lock.
-    pub fn take_typed_or_end_hold(&mut self) -> Option<Vec<(SessionId, HeldInput)>> {
+    /// What was typed meanwhile, to be written off the lock. `None` ends `own` hold: nothing
+    /// was left, seen under the lock.
+    pub fn take_typed_or_end_hold(&mut self, own: Hold) -> Option<Vec<(SessionId, HeldInput)>> {
         if self.typed_while_held.is_empty() {
-            self.held = false;
+            self.set(own, false);
             self.releasing = false;
             return None;
         }
@@ -310,15 +421,37 @@ mod tests {
     fn a_hold_is_released_once_and_ends_when_nothing_is_left() {
         let queues = InputQueues::default();
         let mut queues = queues.lock();
-        assert!(!queues.start_release());
-        queues.hold();
+        assert_eq!(queues.start_release(Hold::Turns), Release::NotNow);
+        queues.hold(Hold::Turns);
         assert_eq!(queues.type_while_held(id(), input(1)), 1);
-        assert!(queues.start_release());
-        assert!(!queues.start_release());
-        assert_eq!(queues.take_typed_or_end_hold().unwrap().len(), 1);
+        assert_eq!(queues.start_release(Hold::Turns), Release::Begun);
+        assert_eq!(queues.start_release(Hold::Turns), Release::NotNow);
+        assert_eq!(queues.take_typed_or_end_hold(Hold::Turns).unwrap().len(), 1);
         assert!(queues.held());
-        assert_eq!(queues.take_typed_or_end_hold(), None);
+        assert_eq!(queues.take_typed_or_end_hold(Hold::Turns), None);
         assert!(!queues.held() && !queues.releasing());
+    }
+
+    #[test]
+    fn each_hold_ends_by_itself_and_a_start_waits_for_the_script_only() {
+        let queues = InputQueues::default();
+        let mut queues = queues.lock();
+        let (session, other) = (id(), id());
+        assert_eq!(queues.queue_start(session), None);
+        queues.hold(Hold::Script);
+        let number = queues.queue_start(session).expect("it waits");
+        queues.resume_after_script(&[session, other]);
+        assert!(queues.is_queued(number) && queues.is_starting_or_waiting(other));
+        queues.call_off_start(session);
+        assert!(!queues.any_start_queued() && !queues.is_starting_or_waiting(session));
+        queues.hold(Hold::Turns);
+        assert_eq!(queues.queue_start(session), None);
+        assert_eq!(queues.start_release(Hold::Script), Release::OtherHolds);
+        assert!(queues.held() && !queues.held_by(Hold::Script) && !queues.releasing());
+        assert!(queues.is_starting_or_waiting(other));
+        assert_eq!(queues.start_release(Hold::Turns), Release::Begun);
+        assert_eq!(queues.take_typed_or_end_hold(Hold::Turns), None);
+        assert!(!queues.held() && queues.starting_or_waiting().is_empty());
     }
 
     #[test]
