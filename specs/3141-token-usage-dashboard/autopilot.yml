@@ -163,3 +163,8 @@ phase_times:
     started_at: "2026-12-28T21:50:17Z"
     ended_at: "2026-12-28T22:02:20Z"
     wall_seconds: 723
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T22:02:20Z"
+    ended_at: "2026-12-28T22:24:18Z"
+    wall_seconds: 1318
