@@ -11,9 +11,10 @@ export function runStatus({ connected, connection, pendingPrompts, working }: { 
   return working ? "running" : "idle";
 }
 
-/** A run's status as the bar's state mark: a glyph and a tone, never colour alone. */
-export const RUN_MARK: Record<RunStatus, { glyph: string; tone: "muted" | "attention" | "success" | "error"; pulse?: boolean }> = {
-  running: { glyph: "●", tone: "success", pulse: true },
+/** A run's status as the bar's state mark: a glyph and a tone, never colour alone. None pulses (#3104):
+ * WebKit without a GPU repaints the whole window on every frame of an animation in the bar. */
+export const RUN_MARK: Record<RunStatus, { glyph: string; tone: "muted" | "attention" | "success" | "error" }> = {
+  running: { glyph: "●", tone: "success" },
   idle: { glyph: "○", tone: "muted" },
   needsAnswer: { glyph: "◆", tone: "attention" },
   ended: { glyph: "✓", tone: "muted" },

@@ -1,6 +1,7 @@
 // The content view: a structured session's live transcript (#2061 T053), a terminal session's
 // terminal, and the unreachable marker.
 import React from "react";
+import { AccessibilityInfo, Animated } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import type { BindingNotice } from "@micold/protocol";
@@ -95,6 +96,28 @@ describe("SessionContent", () => {
     expect(screen.getByTestId("terminal-view")).toBeTruthy();
     expect(read).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "More session actions" })).toBeTruthy();
+  });
+
+  // #3104: the bar's dot stays still; the sidebar's rows keep their pulse.
+  it("says a terminal session is Working with a still dot", async () => {
+    jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
+    const loop = jest.spyOn(Animated, "loop");
+    const mock = createMockApi();
+    const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "terminal")!;
+    mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...s, state: "working" } } });
+    const { view } = renderWithApi(
+      <SnapshotProvider>
+        <WithBar>
+          <SessionContent sessionId={s.id} />
+        </WithBar>
+      </SnapshotProvider>,
+      mock,
+    );
+    await view;
+    await act(async () => {});
+    expect(screen.getByText("Working")).toBeTruthy();
+    expect(loop).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
   });
 
   // #2630 US2 C1: the menu restarts the session so it re-reads its configuration.
