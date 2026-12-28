@@ -1,6 +1,9 @@
 //! #3072 end to end: failed checks and merge conflicts reach the worker by themselves, over the real
 //! sockets and a scripted GitHub.
 
+use micold_core::coordination::board::BlockCause;
+use micold_orchestrator::coordination::auto_fix::go_ahead_request;
+
 use super::*;
 
 const REQUEST: u64 = 3072;
@@ -30,6 +33,52 @@ impl Rig {
         let projects = vec![(home.path().join("p"), true, vec![])];
         let daemon = link(&api, mcp::state_over(projects, home.path())).await;
         Self { api, daemon, home }
+    }
+
+    /// The user sets the override of `task`.
+    async fn sets(&self, task: &str, value: &str) {
+        let set = json!({"id": 8, "type": "set_task_auto_fix", "task": task, "value": value});
+        let set = self.api.client().await.ask(set).await;
+        assert_eq!(set["task"]["auto_fix"]["value"], value, "{set}");
+    }
+
+    /// A task that is OFF, whose pull request has a failed check: it waits for the user, and its
+    /// worker was told nothing.
+    async fn waits_for_the_user(&self) -> String {
+        let task = self.enqueue("Fix the login").await;
+        self.sets(&task, "off").await;
+        let dir = self.start_worker(&task).await;
+        at_work(&dir).await;
+        self.to_ci(&task, REQUEST).await;
+        self.checks(REQUEST, "h1", Some("FAILURE"), Value::Null)
+            .await;
+        until("the task waits for the go-ahead", 30, async || {
+            let blocks = self.item(&task).await.blocks();
+            blocks.contains(&BlockCause::GoAhead)
+        })
+        .await;
+        assert_eq!(self.item(&task).await.phase_text(), "ci");
+        assert!(self.returned(&task).await.is_empty(), "nobody said go on");
+        task
+    }
+
+    /// The user picks **Go on** in the first question about `task`.
+    async fn goes_on(&self, task: &str) -> Value {
+        let answer = json!({"id": 9, "type": "answer_question",
+            "request_id": go_ahead_request(task, 1), "option": "Go on"});
+        self.api.client().await.ask(answer).await
+    }
+
+    /// The task is back with its worker within a minute, told once of the failed check.
+    async fn comes_back(&self, task: &str) {
+        until("the task is back with its worker", 60, async || {
+            !self.returned(task).await.is_empty()
+        })
+        .await;
+        let item = self.item(task).await;
+        assert_eq!(item.phase_text(), "implement");
+        assert!(!item.blocks().contains(&BlockCause::GoAhead));
+        assert_eq!(self.returned(task).await.len(), 1, "told once");
     }
 
     /// What the coordinator reads of `task` in its queue.
@@ -111,4 +160,53 @@ async fn a_conflict_goes_back_to_the_worker_until_it_is_resolved() {
     })
     .await;
     assert_eq!(rig.returned(&task).await.len(), 1, "told once");
+}
+
+/// US2: with OFF a failed check asks the user, and **Go on** returns the task to its worker.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_off_a_failed_check_asks_and_go_on_returns_the_task() {
+    let rig = Rig::start().await;
+    let task = rig.waits_for_the_user().await;
+    let answered = rig.goes_on(&task).await;
+    assert_ne!(answered["type"], "error", "{answered}");
+    rig.comes_back(&task).await;
+}
+
+/// US5, SC-005: ON lets a task that waits go on, and nobody can answer its question any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn on_returns_a_task_that_waits_and_closes_its_question() {
+    let rig = Rig::start().await;
+    let task = rig.waits_for_the_user().await;
+    rig.sets(&task, "on").await;
+    rig.comes_back(&task).await;
+    let late = rig.goes_on(&task).await;
+    assert_eq!(late["type"], "error", "{late}");
+}
+
+/// US4: a task that is OFF before its first start starts its worker with that rule, and one that is
+/// turned ON has the other in its instructions when its session starts again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_starts_with_the_rule_of_its_task() {
+    let rig = Rig::start().await;
+    let task = rig.enqueue("Fix the login").await;
+    rig.sets(&task, "off").await;
+    let dir = rig.start_worker(&task).await;
+    let pids = at_work(&dir).await;
+    let told = std::fs::read_to_string(dir.join("argv-record")).unwrap();
+    let waits = "do not fix failed checks or merge conflicts";
+    assert!(told.contains(waits), "{told}");
+
+    rig.sets(&task, "on").await;
+    rig.order("hold_task", &task).await;
+    until("the worker's process ends", 30, async || !pids.alive()).await;
+    rig.order("resume_task", &task).await;
+    until(
+        "the worker starts again with the new rule",
+        30,
+        async || {
+            let told = std::fs::read_to_string(dir.join("argv-record")).unwrap_or_default();
+            told.contains("fix failed checks and merge conflicts") && !told.contains(waits)
+        },
+    )
+    .await;
 }

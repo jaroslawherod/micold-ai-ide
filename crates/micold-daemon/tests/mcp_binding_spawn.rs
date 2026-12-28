@@ -9,6 +9,8 @@
 // unix-only: the stand-in CLIs are `#!/bin/sh` scripts (Windows port is a recorded follow-up).
 #![cfg(unix)]
 
+#[path = "support/conn.rs"]
+mod conn;
 #[path = "support/mcp.rs"]
 mod mcp_support;
 
@@ -1051,6 +1053,98 @@ async fn a_session_with_no_role_gets_no_role_prompt() {
 
     assert_eq!(role_prompt_of(&plain), None, "{plain:?}");
     assert_eq!(role_prompt_of(&copilot), None, "{copilot:?}");
+}
+
+// --- #3072: whether a worker fixes failed checks without asking ---
+
+/// The orchestrator hands the project's checkout an order with nothing but `auto_fix`; `None` is the
+/// order of an orchestrator that knows no such value.
+async fn order_with_rule(client: &mut conn::Client, repo: &Path, auto_fix: Option<bool>) {
+    use futures_util::{SinkExt, StreamExt};
+    use micold_core::coordination::work_order::{build_location_order, TaskId};
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{ProjectEntry, ProjectTokenChoice};
+
+    let entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
+    let task = TaskId::for_location("d1:p#");
+    let built = build_location_order(&entry, &ProjectTokenChoice::None, task, "").unwrap();
+    let mut order = built.order;
+    order.auto_fix = auto_fix;
+    let order = ClientMsg::WorkOrder {
+        req: 1,
+        project: repo.to_path_buf(),
+        order: Box::new(order),
+    };
+    client.send(Frame::Control(order)).await.unwrap();
+    let answered = async {
+        loop {
+            match client.next().await.expect("stream open").unwrap() {
+                Frame::Control(DaemonMsg::OperationOk { req: 1, .. }) => return,
+                Frame::Control(DaemonMsg::OperationError {
+                    req: 1, message, ..
+                }) => panic!("refused: {message}"),
+                _ => {}
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), answered)
+        .await
+        .expect("the order is answered");
+}
+
+/// US4, contracts/daemon-order.md: an order with only the rule is held, without a git environment of
+/// its own, and each launch has the rule of the latest order: a start, a respawn and a resume. An
+/// order without the value takes it back to ON.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_launch_of_a_worker_has_the_rule_of_the_latest_order() {
+    const FIXES: &str = "fix failed checks and merge conflicts of your pull request without asking";
+    const WAITS: &str = "do not fix failed checks or merge conflicts";
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0030_7201);
+    let origin = "https://github.com/acme/app.git";
+    git(sandbox.repo(), &["remote", "add", "origin", origin]);
+    write_role_file(sandbox.repo(), "worker.md", "RULE {{fix_rule}}");
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0030_7201, None),
+        worker_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+    let mut client = conn::connect(&state).await;
+    let says = async |n: usize, rule: &str, other: &str| {
+        let args = sandbox.launch(AiCli::ClaudeCode, n).await;
+        let role = role_prompt_of(&args).expect("a role prompt");
+        assert!(role.starts_with("RULE "), "launch {n}: {role}");
+        assert!(
+            role.contains(rule) && !role.contains(other),
+            "launch {n}: {role}"
+        );
+    };
+
+    order_with_rule(&mut client, sandbox.repo(), Some(false)).await;
+    let env = state.shell_env_for(sandbox.repo());
+    assert!(
+        !env.iter().any(|(name, _)| name.starts_with("GIT_CONFIG")),
+        "{env:?}"
+    );
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    says(0, WAITS, FIXES).await;
+
+    order_with_rule(&mut client, sandbox.repo(), Some(true)).await;
+    crash(&state, id).await;
+    says(1, FIXES, WAITS).await;
+
+    quit(&state, id).await;
+    order_with_rule(&mut client, sandbox.repo(), Some(false)).await;
+    state.start_session(id, LaunchMode::Resume).unwrap();
+    says(2, WAITS, FIXES).await;
+
+    order_with_rule(&mut client, sandbox.repo(), None).await;
+    crash(&state, id).await;
+    says(3, FIXES, WAITS).await;
+    kill(&state, id);
 }
 
 // --- #2996: the harness additions of a project's workers ---
