@@ -29,7 +29,7 @@ request > limit → request = limit, mark `cut_to_memory_limit`
 - A `memoryRequest` that is no quantity is ignored with "the memory request is not a quantity like 2Gi", and the next line of the table holds.
 - `PodValues` gets `memory_request_bytes`; `memory_bytes` is the limit. Every pod has `requests.memory ≤ limits.memory` (FR-004).
 
-## In the database (migration `0043_memory_request.sql`, or the next free number at merge; SQLite and PostgreSQL)
+## In the database (migration `0045_memory_request.sql`, or the next free number at merge; SQLite and PostgreSQL)
 
 | Table | Change |
 |---|---|

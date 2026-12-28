@@ -19,8 +19,6 @@ export interface AppCardProps {
   status?: "error" | "warning";
   /** Names the card as one group for assistive technology. */
   label?: string;
-  /** Takes the height its place has, as the cards of one row do. */
-  fill?: boolean;
   /** It gives way when its column is short: a part of it scrolls. */
   shrink?: boolean;
   children: ReactNode;
@@ -29,7 +27,7 @@ export interface AppCardProps {
 
 const ATTENTION_EDGE = 4;
 
-export function AppCard({ tone = "surface", padding = "md", gap, status, label, fill: tall = false, shrink = false, children, testID }: AppCardProps) {
+export function AppCard({ tone = "surface", padding = "md", gap, status, label, shrink = false, children, testID }: AppCardProps) {
   const theme = useTheme<AppTheme>();
   const fill = { surface: theme.extraColors.surfaceContainerLow, raised: theme.extraColors.surfaceContainer, outlined: theme.colors.surface }[tone];
   const edge = status === "error" ? theme.colors.error : status === "warning" ? theme.extraColors.warning : theme.colors.outlineVariant;
@@ -39,7 +37,6 @@ export function AppCard({ tone = "surface", padding = "md", gap, status, label, 
       {...(label === undefined ? {} : { role: "group" as const, accessibilityLabel: label })}
       style={[
         { backgroundColor: fill, borderColor: edge, borderWidth: 1, borderRadius: shape.medium, padding: padding === "none" ? 0 : spacing[padding] },
-        tall ? { flexGrow: 1 } : null,
         gap ? { gap: spacing[gap] } : null,
         shrink ? { flexShrink: 1, minHeight: 0 } : null,
         padding === "none" ? { overflow: "hidden" } : null,

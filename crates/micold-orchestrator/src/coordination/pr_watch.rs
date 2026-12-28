@@ -136,7 +136,7 @@ pub(crate) fn repository_of(
 }
 
 /// The repository labels a unit holds (its stored set, FR-016).
-fn unit_labels(unit: &StoredUnit) -> Vec<String> {
+pub(crate) fn unit_labels(unit: &StoredUnit) -> Vec<String> {
     match &unit.workspace {
         Some(w) => w.repositories.clone(),
         None => vec![micold_core::workspaces::repository::identity_label(
@@ -172,7 +172,7 @@ pub fn readiness(
     units: &[StoredUnit],
 ) -> BTreeMap<String, bool> {
     let mut linked: BTreeMap<&str, Vec<LinkedPr>> = BTreeMap::new();
-    for link in links {
+    for link in links.iter().filter(|l| !l.only_monitored) {
         if let Some(m) = monitors.iter().find(|m| m.id == link.monitor) {
             linked.entry(&link.unit).or_default().push(LinkedPr {
                 repository: m.repository.clone(),
@@ -467,7 +467,7 @@ pub(crate) fn apply_read_since(
         let on_hold = env.prs.held_item_units().map_err(internal)?;
         let mut of_items = links
             .iter()
-            .filter(|l| l.monitor == m.id && open.contains(&l.unit))
+            .filter(|l| l.monitor == m.id && !l.only_monitored && open.contains(&l.unit))
             .peekable();
         let quiet = of_items.peek().is_some() && of_items.all(|l| on_hold.contains(&l.unit));
         let told = |e: &&PrEvent| !quiet || **e == PrEvent::PrMerged;

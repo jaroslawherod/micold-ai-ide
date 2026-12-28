@@ -104,6 +104,11 @@ path = "tests/orchestrator_no_child.rs"
 name = "bounce_limit"
 path = "tests/bounce_limit.rs"
 
+# #2900: its stand-in CLI goes first on the `PATH` of the whole process.
+[[test]]
+name = "unreported_pr"
+path = "tests/unreported_pr.rs"
+
 # #2956: its stand-in CLI goes first on the `PATH` of the whole process.
 [[test]]
 name = "hold_and_first"

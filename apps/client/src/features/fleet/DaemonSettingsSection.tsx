@@ -1,18 +1,19 @@
 // Each daemon's settings that Integrations and Tokens show (#2061 M5d, 2174 R6): the switches read from the
 // daemon, each saved as it is flipped; a switch shows what the daemon answered, so a refused save
-// (`io_failed`) leaves it where it was. The settings are read once per daemon for the whole page
-// (DaemonSettingsProvider). A daemon's other settings are changed through the client API only (#3074).
+// (`io_failed`) leaves it where it was. The settings are read once per daemon, when Integrations is first shown
+// (DaemonSettingsProvider, #3109). A daemon's other settings are changed through the client API only (#3074).
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Switch } from "react-native-paper";
 import type { Daemon, DaemonId, DaemonSettings, Project, SettingsChange } from "@micold/protocol";
-import { AppText } from "../../ui";
+import { AppText, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SettingsBlock, SettingsCard, SettingsColumns } from "../../ui/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../../platform/api/errors";
+import { useShown } from "../../platform/shown";
 import { useRequest } from "../../platform/api/useRequest";
 import { DaemonGithubTokens } from "../trackers/HeldTokens";
 import { InterruptedTasks } from "./InterruptedTasks";
@@ -38,11 +39,12 @@ interface DaemonSettingsContext {
 
 const Context = createContext<DaemonSettingsContext | null>(null);
 
-/** Reads each listed daemon's settings once, for every section of the page below it; again after a
- * failed read, or when the daemon left the list and came back. */
+/** Reads each listed daemon's settings once, for what is below it; again when the daemon left the list and
+ * came back, and after a failed read when the list changes or its place is shown again. */
 export function DaemonSettingsProvider({ daemons, children }: { daemons: readonly DaemonId[]; children: ReactNode }) {
   const { orchestrator } = useApi();
   const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
+  const shown = useShown();
   const asked = useRef(new Map<string, object>());
   const mounted = useRef(true);
   useEffect(() => {
@@ -62,9 +64,14 @@ export function DaemonSettingsProvider({ daemons, children }: { daemons: readonl
     }
     for (const id of daemons) {
       if (asked.current.has(id)) continue;
+      // One that failed waits for its place to be shown; its reason then makes way for the new read.
+      if (loaded[id]?.loadFailure) {
+        if (!shown) continue;
+        setLoaded((all) => Object.fromEntries(Object.entries(all).filter(([other]) => other !== id)));
+      }
       const token = {};
       asked.current.set(id, token);
-      // Only the latest read of a daemon still listed lands; a failed one is asked again on the next change.
+      // Only the latest read of a daemon still listed lands; a failed one is asked again on the next change or return.
       const current = () => mounted.current && asked.current.get(id) === token;
       orchestrator.getSettings(id).then(
         (settings) => current() && setLoaded((all) => ({ ...all, [id]: { settings } })),
@@ -76,7 +83,7 @@ export function DaemonSettingsProvider({ daemons, children }: { daemons: readonl
       );
     }
     // `key` names the daemons; the array itself is new on every render.
-  }, [orchestrator, key]);
+  }, [orchestrator, key, shown]);
   const save = useCallback((daemon: DaemonId, settings: DaemonSettings) => setLoaded((all) => ({ ...all, [daemon]: { settings } })), []);
   const value = useMemo(() => ({ loaded, save }), [loaded, save]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
@@ -90,16 +97,11 @@ function useDaemonSettings(daemon: DaemonId): Loaded & { onSaved(settings: Daemo
   return { ...context.loaded[daemon], onSaved };
 }
 
-/** One daemon's part of a section: a card titled with the daemon's name, and why its settings are missing. */
-function DaemonCard({ daemon, section, loadFailure, testID, children }: { daemon: Daemon; section: MessageId; loadFailure?: MessageId; testID: string; children: ReactNode }) {
+/** One daemon's part of a section: a card titled with the daemon's name. */
+function DaemonCard({ daemon, section, testID, children }: { daemon: Daemon; section: MessageId; testID: string; children: ReactNode }) {
   const t = useT();
   return (
     <SettingsCard testID={testID} title={daemon.name} label={t("settings.card.inSection", { title: daemon.name, section: t(section) })}>
-      {loadFailure ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert">
-          {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </AppText>
-      ) : null}
       {children}
     </SettingsCard>
   );
@@ -139,9 +141,11 @@ function IntegrationSwitches({ daemon, settings, onSaved }: { daemon: DaemonId; 
 
 /** Settings › Integrations, one daemon: its integration switches, issue label mapping and Jira tokens. */
 export function IntegrationsSettings({ daemon, projects }: { daemon: Daemon; projects: Project[] }) {
+  const t = useT();
   const { settings, loadFailure, onSaved } = useDaemonSettings(daemon.id);
   return (
-    <DaemonCard testID={`settings-integrations-${daemon.id}`} section="settings.section.integrations" daemon={daemon} loadFailure={loadFailure}>
+    <DaemonCard testID={`settings-integrations-${daemon.id}`} section="settings.section.integrations" daemon={daemon}>
+      <ReadNote read={{ value: settings, failure: loadFailure ?? null, loading: false }} name={t("settings.section.integrations")} testID={`settings-daemon-${daemon.id}`} />
       <SettingsColumns>
         {settings ? (
           <SettingsBlock key="switches">

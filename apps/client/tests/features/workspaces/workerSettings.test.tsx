@@ -8,7 +8,8 @@ import { localeStore } from "../../../src/i18n/localeStore";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { ViewerProjectRepositories } from "../../../src/features/workspaces/OrchestratorProjects";
 import { renderWithApi } from "../../support/renderWithApi";
-import { openSettings } from "../../support/settings";
+import { holdFirst } from "../../support/reads";
+import { openPanels, openSettings } from "../../support/settings";
 import { PROJECT, proposalQuestion, proposalRow } from "../../support/workerTuning";
 
 jest.setTimeout(20_000);
@@ -237,4 +238,27 @@ it("says that a request was cut to the memory limit, and lists its changes under
   expect(within(request).getByText("Cut to the memory limit")).toBeTruthy();
   expect(group().getByText("Memory request: none of its own → 6 GiB")).toBeTruthy();
   expect(group().getByLabelText("Revert Memory request: from 6 GiB to none of its own")).toBeTruthy();
+});
+
+// #3109 (FR-007, FR-008).
+it("announces that it loads, sends one request however often it is left, and asks again after a failure when it is opened again", async () => {
+  const mock = createMockApi();
+  const read = holdFirst(mock, "workerSettings");
+  const { show } = await openPanels("projects", mock);
+  const asked = read.calls();
+  const reopen = async () => {
+    await show("account");
+    await show("projects");
+  };
+  expect(group().getByTestId("worker-settings-loading")).toBe(group().getByRole("progressbar", { name: en["workerSettings.loading"] }));
+  await reopen();
+  expect(read.calls()).toBe(asked);
+  await read.fail();
+  expect(group().getByTestId("worker-settings-failed")).toBeTruthy();
+  await reopen();
+  expect(read.calls()).toBe(asked + 1);
+  expect(group().queryByTestId("worker-settings-failed")).toBeNull();
+  expect(group().getByTestId("worker-setting-memory")).toBeTruthy();
+  await reopen();
+  expect(read.calls()).toBe(asked + 1);
 });

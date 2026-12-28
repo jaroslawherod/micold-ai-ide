@@ -29,7 +29,7 @@ test("the section stays inside the page at 300 px", async ({ page }) => {
   await page.setViewportSize({ width: 300, height: 800 });
   await signIn(page);
   await openSettings(page, "tokens");
-  const dialog = await page.getByTestId("settings-content").boundingBox();
+  const dialog = await page.getByTestId("settings-panel-tokens").boundingBox();
   const section = page.getByTestId("settings-orchestrator-tokens");
   await section.scrollIntoViewIfNeeded();
   const box = await section.boundingBox();
@@ -53,9 +53,11 @@ test("maps a project to a second token", async ({ page }) => {
     await section.getByRole("button", { name: "Add token" }).click();
     await expect(section.getByTestId(`orchestrator-token-${name}`)).toBeVisible();
   }
+  await page.getByTestId("settings-section-projects").click();
   const project = page.getByTestId("orchestrator-project-remote:github.com/acme-org/app");
   await project.scrollIntoViewIfNeeded();
   await project.getByRole("button", { name: "Use token second for app" }).click();
   await expect(project).toContainText("Token: second");
+  await page.getByTestId("settings-section-tokens").click();
   await expect(section.getByTestId("orchestrator-token-second")).toContainText("Used by: remote:github.com/acme-org/app");
 });

@@ -107,6 +107,77 @@ fn migration_0025_and_one_monitor_per_pr_on_each_dialect() {
     }
 }
 
+/// #2900 FR-002, FR-012 (data-model.md, *Stored*): what a lookup finds is linked with the mark, and a
+/// report takes the mark away and becomes the latest link; nothing else changes a link.
+#[test]
+fn a_found_pull_request_is_linked_with_a_mark_that_only_a_report_takes_away() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let s = SqlPrStore::new(handle.clone(), TenantId::default());
+        let links = |number: u64| -> Vec<(bool, i64)> {
+            let of = s.list(None).unwrap();
+            let id = &of.iter().find(|m| m.number == number).unwrap().id;
+            let all = s.links().unwrap().into_iter();
+            all.filter(|l| l.monitor == *id)
+                .map(|l| (l.only_monitored, l.seq))
+                .collect()
+        };
+        let found = |number: u64| s.monitor_only("c1", "p", "api", number, "u1", 10).unwrap();
+        let report = |number: u64| {
+            s.register("c1", "p", "api", number, Some("u1"), 11)
+                .unwrap()
+        };
+        // Found, found again, reported, reported again, found again.
+        monitor(found(12));
+        assert_eq!(links(12), [(true, 1)], "{dialect}");
+        monitor(found(12));
+        assert_eq!(links(12), [(true, 1)], "{dialect}: found again");
+        monitor(report(13));
+        assert_eq!(links(13), [(false, 2)], "{dialect}: a report links as ever");
+        monitor(report(12));
+        assert_eq!(links(12), [(false, 3)], "{dialect}: reported, the latest");
+        monitor(report(12));
+        monitor(found(12));
+        monitor(found(13));
+        assert_eq!(links(12), [(false, 3)], "{dialect}: a report stays one");
+        assert_eq!(links(13), [(false, 2)], "{dialect}");
+        // A watch without a unit gets the marked link.
+        monitor(s.register("c1", "p", "api", 14, None, 12).unwrap());
+        assert_eq!(links(14), [], "{dialect}");
+        monitor(found(14));
+        assert_eq!(links(14), [(true, 4)], "{dialect}");
+        s.register("c2", "p", "api", 40, None, 13).unwrap();
+        assert_eq!(found(40), Registered::Elsewhere, "{dialect}");
+        assert_eq!(links(40), [], "{dialect}: another coordinator's");
+    }
+}
+
+/// #2900 FR-002, FR-003: a pull request that is only monitored is read and shown, and is not counted
+/// for `ready_to_close`.
+#[test]
+fn a_marked_link_is_shown_and_not_counted_for_ready_to_close() {
+    let w = world();
+    let u = worker(&w, "b1");
+    let unit = u.record.id.as_str();
+    monitor(w.prs.monitor_only("c1", "p", "p", 12, unit, 10).unwrap());
+    let (monitors, links) = (w.prs.list(None).unwrap(), w.prs.links().unwrap());
+    let units = w.units.units().unwrap();
+    assert!(readiness(&monitors, &links, &units).is_empty());
+    let named = serde_json::json!({"project": "p", "repository": "p", "number": 12});
+    let shown = call(&w, &coordinator(), "get_pr", named).unwrap();
+    assert_eq!(shown["units"][0]["unit"], "p / b1");
+    assert_eq!(shown["units"][0]["ready_to_close"], false);
+    let listed = call(&w, &coordinator(), "list_prs", serde_json::json!({})).unwrap();
+    assert_eq!(listed["prs"][0]["units"][0]["unit"], "p / b1");
+    assert_eq!(pr_row(&monitors[0], &links).units, [unit]);
+    let all = w.messages.list("c1").unwrap();
+    let mut rows = vec![micold_orchestrator::coordination::messages::child_row(
+        &all, &units[0], None,
+    )];
+    mark_children(&mut rows, &monitors, &links, &units);
+    assert_eq!(rows[0].prs[0].number, 12);
+    assert!(!rows[0].ready_to_close);
+}
+
 struct World {
     prs: SqlPrStore,
     queue: SqlQueueStore,

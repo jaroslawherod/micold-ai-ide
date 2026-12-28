@@ -55,7 +55,7 @@ crates/micold-core/
 crates/micold-orchestrator/
 ├── src/coordination/worker_{diagnostics,evidence,evidence_store,proposals,proposals_store,resize,settings}.rs
 ├── src/fleet/provisioning/worker_settings.rs      # strict patch, dry run
-└── migrations/{sqlite,postgres}/0043_memory_request.sql   # NEW (next free number at merge)
+└── migrations/{sqlite,postgres}/0045_memory_request.sql   # NEW (next free number at merge)
 crates/micold-e2e/tests/workers/{tuning,proposals}.rs      # T7, T8, the request of a pod
 packages/protocol/                                 # generated types, mock
 apps/client/src/features/coordination/{workerTuning.ts,ProposalBody.tsx}, features/workspaces/WorkerSettingsGroup.tsx, i18n/{en,pl}.json

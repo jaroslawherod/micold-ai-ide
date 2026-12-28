@@ -7,9 +7,9 @@ use std::path::PathBuf;
 
 use micold_core::platform::process::RunOutcome;
 use micold_core::review::pull_request::{
-    list_args, list_in_chunks, list_query, read_list_outcome, BranchPrState, BranchPullRequest,
-    CheckStatus, FakePullRequestSource, PullRequestSource, ReadingFailure,
-    LIST_BRANCHES_PER_REQUEST,
+    list_args, list_in_chunks, list_query, newest_open, parse_list, read_list_outcome,
+    BranchPrState, BranchPullRequest, CheckStatus, FakePullRequestSource, PullRequestSource,
+    ReadingFailure, LIST_BRANCHES_PER_REQUEST,
 };
 use micold_core::trackers::github::GithubRepo;
 
@@ -345,4 +345,57 @@ fn every_state_carries_the_check_status_of_its_last_commit() {
         ],
         "merged and closed keep their check status too (FR-003)"
     );
+}
+
+/// #2900 FR-001, FR-008: an answer to `list_args` over `feat/x`, each node `(number, state, draft,
+/// fork, head)`, a later one made later.
+fn answer_of(default: &str, nodes: &[(u64, &str, bool, bool, &str)]) -> Vec<BranchPullRequest> {
+    let nodes: Vec<serde_json::Value> = nodes
+        .iter()
+        .map(|(number, state, draft, fork, head)| {
+            serde_json::json!({
+                "number": number, "title": "t", "url": "u", "state": state, "isDraft": draft,
+                "createdAt": format!("2026-12-{number:02}T00:00:00Z"), "isCrossRepository": fork,
+                "baseRefName": "main", "headRefName": head, "headRefOid": "0a",
+            })
+        })
+        .collect();
+    let body = serde_json::json!({ "data": { "repository": {
+        "defaultBranchRef": { "name": default }, "p0": { "nodes": nodes },
+    } } });
+    parse_list(body.to_string().as_bytes(), &branches(&["feat/x"])).expect("a readable answer")
+}
+
+#[test]
+fn the_newest_open_pull_request_of_a_branch_is_an_open_or_draft_one_of_that_head() {
+    let newest = |default: &str, nodes: &[(u64, &str, bool, bool, &str)]| {
+        newest_open(&answer_of(default, nodes), "feat/x").map(|p| (p.number, p.state))
+    };
+    let open = (3, "OPEN", false, false, "feat/x");
+    assert_eq!(newest("main", &[open]), Some((3, BranchPrState::Open)));
+    assert_eq!(
+        newest("main", &[open, (4, "OPEN", true, false, "feat/x")]),
+        Some((4, BranchPrState::Draft)),
+        "the newest counts, a draft too"
+    );
+    assert_eq!(
+        newest(
+            "main",
+            &[
+                open,
+                (5, "CLOSED", false, false, "feat/x"),
+                (6, "MERGED", false, false, "feat/x"),
+                (7, "OPEN", false, true, "feat/x"),
+                (8, "OPEN", false, false, "feat/y"),
+            ]
+        ),
+        Some((3, BranchPrState::Open)),
+        "a closed, a merged, a fork's and another head's are passed over"
+    );
+    assert_eq!(
+        newest("main", &[(5, "CLOSED", false, false, "feat/x")]),
+        None
+    );
+    assert_eq!(newest("main", &[(7, "OPEN", false, true, "feat/x")]), None);
+    assert_eq!(newest("feat/x", &[open]), None, "the default branch");
 }

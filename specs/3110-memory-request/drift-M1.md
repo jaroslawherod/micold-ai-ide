@@ -4,7 +4,7 @@ Changed, and `plan-drift.sh` finds no task that names it. The first rows are nam
 
 | Path | Why |
 |---|---|
-| `apps/client/{src,tests,e2e}` files, `packages/protocol/src/generated/client-api.ts`, `crates/micold-core/src/platform/client_api/{messages,worker_tuning}.rs`, `crates/micold-orchestrator/migrations/*/0043_memory_request.sql`, `crates/micold-orchestrator/tests/fixtures/orchestrator/*/v0043.sql`, `packages/protocol/src/mock/index.ts` | T015, T016, T023, T026 to T028 |
+| `apps/client/{src,tests,e2e}` files, `packages/protocol/src/generated/client-api.ts`, `crates/micold-core/src/platform/client_api/{messages,worker_tuning}.rs`, `crates/micold-orchestrator/migrations/*/0045_memory_request.sql`, `crates/micold-orchestrator/tests/fixtures/orchestrator/*/v0045.sql`, `packages/protocol/src/mock/index.ts` | T015, T016, T023, T026 to T028 |
 | `apps/client/tests/features/coordination/questionNotifier.test.tsx` | asserted the title of a proposal for memory, which is "memory limit" now (T028) |
 | `packages/protocol/schema/client-api.schema.json` | made by `scripts/dev/api-types.sh` (T023) |
 | `packages/protocol/tests/workerTuning.test.ts` | holds the mock of T028: the request follows, is cut and changes an open proposal |

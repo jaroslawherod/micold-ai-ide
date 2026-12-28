@@ -4,7 +4,6 @@
 // project: a coordinator proposes a value and the user confirms it in the chat. The feed says when to read again.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { ActivityIndicator } from "react-native-paper";
 import type { RevertOutcome, WorkerChangeRow, WorkerSettingRow, WorkerSettingsView } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { errorKeyOf } from "../../platform/api/errors";
@@ -12,8 +11,9 @@ import { useMayChange } from "../../platform/api/useMayChange";
 import { useRequest } from "../../platform/api/useRequest";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
+import { useShown } from "../../platform/shown";
 import { spacing } from "../../theme/tokens.generated";
-import { AppBanner, AppButton, AppPill, AppText, type PillTone } from "../../ui";
+import { AppBanner, AppButton, AppLoading, AppPill, AppText, type PillTone } from "../../ui";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Folded, PlainText } from "../coordination/SettingText";
 import { isLong, isText, reasonText, revertText, runText, settingName, valueText } from "../coordination/workerTuning";
@@ -34,7 +34,10 @@ const MARKS: Record<NonNullable<WorkerSettingRow["mark"]>, MessageId> = {
   not_in_effect: "workerSettings.mark.notInEffect",
 };
 
-/** What the server has of `project`, read again after each word of the feed; older pages stay loaded. */
+/**
+ * What the server has of `project`, read again after each word of the feed; older pages stay loaded. One that
+ * could not be read is asked for again when its place is shown again (#3109 FR-007).
+ */
 function useWorkerSettings(project: string) {
   const { orchestrator } = useApi();
   const revision = useSnapshot((s) => s.snapshot?.workerSettings?.find((m) => m.project === project)?.revision);
@@ -42,9 +45,12 @@ function useWorkerSettings(project: string) {
   const [failure, setFailure] = useState<MessageId | null>(null);
   const shown = useRef(0);
   const asked = useRef(0);
+  /** The last read failed, and none runs since. */
+  const failed = useRef(false);
   const read = useCallback(
     async (atLeast: number) => {
       const turn = ++asked.current;
+      failed.current = false;
       try {
         let next = await orchestrator.workerSettings(project);
         while (next.more_changes && next.changes.length < atLeast) {
@@ -56,7 +62,9 @@ function useWorkerSettings(project: string) {
         setView(next);
         setFailure(null);
       } catch (err) {
-        if (turn === asked.current) setFailure(errorKeyOf(err));
+        if (turn !== asked.current) return;
+        failed.current = true;
+        setFailure(errorKeyOf(err));
       }
     },
     [orchestrator, project],
@@ -67,6 +75,10 @@ function useWorkerSettings(project: string) {
       asked.current += 1;
     };
   }, [read, revision]);
+  const visible = useShown();
+  useEffect(() => {
+    if (visible && failed.current) void read(shown.current);
+  }, [visible, read]);
   return { view, revision, failure, reload: () => void read(shown.current), older: () => void read(shown.current + 1) };
 }
 
@@ -98,11 +110,7 @@ export function WorkerSettingsGroup({ project }: { project: string }) {
   return (
     <View style={{ gap: spacing.md }}>
       {failure ? <AppBanner tone="error" testID="worker-settings-failed" text={t("workerSettings.loadFailed", { reason: t(failure) })} action={{ label: t("workerSettings.retry"), onPress: reload, testID: "worker-settings-retry" }} /> : null}
-      {view === null && !failure ? (
-        <View testID="worker-settings-loading" accessible accessibilityLabel={t("workerSettings.loading")} style={{ alignItems: "flex-start" }}>
-          <ActivityIndicator />
-        </View>
-      ) : null}
+      {view === null && !failure ? <AppLoading testID="worker-settings-loading" label={t("workerSettings.loading")} /> : null}
       {view?.settings.map((s) => <Setting key={s.setting} row={s} />)}
       {open > 0 ? <AppText testID="worker-proposals-open">{t("workerSettings.open", { count: open })}</AppText> : null}
       {view ? (
