@@ -1152,6 +1152,51 @@ async fn a_listener_restart_or_an_edit_outside_the_inputs_rolls_nothing_out() {
     assert_eq!(status_of(&w, &name).template_generation, Some(2));
 }
 
+/// #3110 FR-007: the objects as a release from before the memory request made them, by their hashes,
+/// under a listener of this one: no action, also for a worker that waits for room.
+#[tokio::test]
+async fn a_listener_upgrade_over_unchanged_values_makes_no_action() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("8Gi"));
+    let coordinator = w.store.create(coordinator("d1"));
+    let (worker, _) = w.runs("w1").await;
+    let marks = |name: &str| {
+        let annotations = &pod_template(&w, name)["metadata"]["annotations"];
+        [
+            "template-hash",
+            "worker-settings-hash",
+            "worker-settings-source",
+        ]
+        .map(|mark| {
+            annotations[format!("micold.dev/{mark}")]
+                .as_str()
+                .map(str::to_owned)
+        })
+    };
+    let made = |hash: &str| Some(hash.to_owned());
+    assert_eq!(marks(&coordinator), [made("1f4a9f3c8446a169"), None, None]);
+    assert_eq!(
+        marks(&worker),
+        [
+            made("2dd9bc013ff33adf"),
+            made("2b8361bf308cc463"),
+            made("33da485dc7481f03")
+        ]
+    );
+    let before = w.writes();
+    let upgraded = executor(&w.store, &w.cluster, &w.tokens);
+    for _ in 0..3 {
+        upgraded.reconcile_all().await.unwrap();
+    }
+    assert_eq!(w.writes(), before);
+    let applied = status_of(&w, &worker).applied.unwrap();
+    assert_eq!(
+        serde_json::to_value(applied).unwrap(),
+        json!({"settingsHash": "2b8361bf308cc463", "memory": (8 * GIB).to_string(), "cpu": "100m"}),
+        "the status is as it was"
+    );
+}
+
 #[tokio::test]
 async fn rollout_concurrency_one_rolls_one_instance_at_a_time() {
     let w = world(Retention::Delete);

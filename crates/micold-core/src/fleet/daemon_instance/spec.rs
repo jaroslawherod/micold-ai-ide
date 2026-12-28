@@ -675,6 +675,8 @@ impl DaemonInstanceStatus {
 
 #[cfg(test)]
 mod tests {
+    use super::super::worker_settings::pod_values;
+    use super::super::workload::template_hash;
     use super::*;
     use serde_json::json;
 
@@ -792,6 +794,62 @@ mod tests {
         );
         let w = settings_for(&t, Role::Worker);
         assert_eq!((w.cpu_milli, w.memory_bytes), (100, 134217728));
+    }
+
+    /// The template of a real installation, whose limits equal its requests.
+    fn installed() -> DaemonTemplateSpec {
+        serde_json::from_value(json!({
+            "image": "registry.example/micold-daemon:1.2.3",
+            "roles": {
+                "coordinator": {"cpu": {"requests": "1", "limits": "1"},
+                    "memory": {"requests": "2Gi", "limits": "2Gi"}},
+                "worker": {"cpu": {"requests": "4", "limits": "4"},
+                    "memory": {"requests": "6Gi", "limits": "6Gi"}}
+            },
+            "storage": {"size": "20Gi", "className": "fast"},
+            "allowedSecrets": [{"signIn": "claude"}],
+            "env": [{"name": "A", "value": "1"}]
+        }))
+        .unwrap()
+    }
+
+    /// #3110 FR-007: the hash of today. Another one rolls out every daemon when the listener is
+    /// upgraded, so do not change these values without a new `POD_BUILDER_VERSION`.
+    #[test]
+    fn the_template_hash_of_equal_limits_is_that_of_an_earlier_release() {
+        let hash = |t: &DaemonTemplateSpec, role| template_hash(&settings_for(t, role), &t.env);
+        let (plain, installed) = (template(), installed());
+        assert_eq!(
+            [
+                hash(&plain, Role::Coordinator),
+                hash(&plain, Role::Worker),
+                hash(&installed, Role::Coordinator),
+                hash(&installed, Role::Worker),
+            ],
+            [
+                "f08122f31f53ae78",
+                "b318b490131b1876",
+                "8e257077219e76a9",
+                "aa045d7f087dd3fa"
+            ]
+        );
+    }
+
+    /// #3110 FR-007: another hash replaces the pod of every worker that waits for room.
+    #[test]
+    fn the_settings_hashes_without_a_request_are_those_of_an_earlier_release() {
+        let hashes = |values: serde_json::Value| {
+            let spec = serde_json::from_value(values).unwrap();
+            let made = pod_values(Some(&spec), &installed()).unwrap();
+            [made.settings_hash, made.source_hash]
+        };
+        assert_eq!(
+            hashes(json!({"project": "p"})),
+            ["bd9b47bd68c88b66", "726f850681f8f5d9"]
+        );
+        let some = json!({"project": "p", "memory": {"value": "16Gi", "aboveLimit": "12Gi"},
+            "cpu": {"value": "2"}, "env": [{"name": "A", "value": "1"}]});
+        assert_eq!(hashes(some), ["0ff9a095dcd6711f", "4dc593a8bb50456d"]);
     }
 
     #[test]
