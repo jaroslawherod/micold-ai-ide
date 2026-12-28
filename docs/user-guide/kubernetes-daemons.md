@@ -9,7 +9,7 @@ There are three ways a daemon comes to exist:
 
 | Daemon | Who makes the pod | Where to read on |
 |---|---|---|
-| One you add in **Settings > Daemons** | The orchestrator | [Provisioned daemons](provisioned-daemons.md), and [Daemon templates](daemon-templates.md) for its size, image and sign-ins |
+| The one [made by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself), and any that an owner adds with a request | The orchestrator | [Provisioned daemons](provisioned-daemons.md), and [Daemon templates](daemon-templates.md) for its size, image and sign-ins |
 | A coordinator's, and one for each of its workers | The orchestrator | [Coordinators](coordinators.md#a-daemon-of-its-own) |
 | One you run yourself | You, from the example StatefulSet | [Daemons you run yourself](kubernetes-install.md#daemons-you-run-yourself) |
 
@@ -42,8 +42,8 @@ The `[startup]` table of `daemon.toml` names a script the daemon runs before it 
 such table, and none can be set for it: install what its sessions need in
 [an image of your own](#building-your-own-daemon-image). For a daemon you run yourself, mount the script (a
 ConfigMap) and its `env_file` (a Secret), and add the table to the file the StatefulSet writes. The script
-runs as the pod's user, never root. The web client shows the script and how its last run went, and does
-not change it.
+runs as the pod's user, never root. The request `get_startup` of the client API answers
+with the script and how its last run went ([requests](enrolling-daemons.md#requests-to-the-client-api)).
 
 ## The image
 
@@ -158,14 +158,14 @@ beside the orchestrator. Those ways are gone, and a pod replaces each of them:
 
 | Removed | What an existing install sees | Use instead |
 |---|---|---|
-| A daemon started on your own computer | `micold-daemon` exits with status 2 and `unsupported runtime` when its `daemon.toml` has another `kind` than `kubernetes`, or when there is no file | The [local stack](web-client.md), then **Add provisioned daemon** |
+| A daemon started on your own computer | `micold-daemon` exits with status 2 and `unsupported runtime` when its `daemon.toml` has another `kind` than `kubernetes`, or when there is no file | The [local stack](web-client.md), whose daemon is [made by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself) |
 | The container sandbox (docker or podman) | The same refusal. A `settings.json` that still has its keys (`sandbox`, `container_name`, the image) is refused with `unsupported config` | The local stack or a chart install; the pod is the isolation |
 | A daemon on another machine over SSH, with `host:path` projects | Nothing connects over SSH any more. The subcommands `remote bridge`, `status`, `stop`, `prune`, `prepare-link` and `hold-link` are gone | A [daemon you run yourself](kubernetes-install.md#daemons-you-run-yourself), or a chart install in that machine's cluster |
 | Pods the desktop application made from your kubeconfig | Micold no longer manages them. They keep running until you delete them | A [provisioned daemon](provisioned-daemons.md) |
 | The chart's own daemons, `daemons.mode: sidecar` and `pod` | `helm upgrade` fails the values check while `daemons.mode`, `daemons.count` or another [removed value](kubernetes-install.md#daemons-in-pods-of-their-own) is set | Provisioned daemons |
 
-A daemon saved for a removed runtime stays in the daemon list as "runtime no longer supported". It is never
-started, and its entry is not changed; **Forget** takes it off the list.
+A daemon saved for a removed runtime is never started. Its entry leaves the list by itself when the orchestrator has not seen it
+for [30 days](enrolling-daemons.md#daemons-that-are-gone-for-30-days), or at once with the request `forget_daemon`.
 
 **Nothing is copied from an old daemon to a new pod.** Before you upgrade, push the commits you want to keep;
 the pod clones your projects from their remote.

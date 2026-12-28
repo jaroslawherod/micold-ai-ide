@@ -152,8 +152,8 @@ chart, in the orchestrator's cluster. Each replica enrolls once with a one-time 
 certificate on its own volume, dials the link Service over mTLS, and never mounts `ca.key`.
 
 1. Turn on `link.enabled` and `orchestrator.enroll.enabled`.
-2. Make one enrollment token per replica in Settings > Daemons and store them in a Secret, key
-   `token-<ordinal>`:
+2. Make one enrollment token per replica with the request `create_enrollment_token`
+   ([one complete example](enrolling-daemons.md#one-complete-example)) and store them in a Secret, key `token-<ordinal>`:
    `kubectl -n <namespace> create secret generic micold-daemon-tokens --from-file=token-0=./token-0 --from-file=token-1=./token-1`.
 3. Set `daemonExample.caSha256` in the example's ConfigMap to the SHA-256 of the orchestrator CA
    certificate. It is a fingerprint, not a secret. Compute it from the CA certificate you gave
@@ -164,7 +164,9 @@ certificate on its own volume, dials the link Service over mTLS, and never mount
 
 A release name other than `micold` changes the two Service names in the example
 (`<release>-orchestrator-enroll`, `<release>-orchestrator-link`). A pod that restarts keeps its
-certificate and does not enroll again, because its token is spent.
+certificate and does not enroll again, because its token is spent. One that was away longer than its certificate lasts
+(24 hours by default) is enrolled again with a new token, and is then a new daemon
+([Renewal](enrolling-daemons.md#renewal-and-identity-on-the-link)).
 
 ### Link certificate renewal restarts the pod
 
@@ -265,7 +267,7 @@ metadata address. The setting is off until you choose it, and while it is off an
 provisioner is on), the notes after an install or upgrade warn. It does
 not need `networkPolicy.enabled`, and turning it on or off, or changing its exceptions, restarts no pod.
 
-It covers every daemon pod the orchestrator makes: coordinators, workers and daemons you add in the web client. All follow
+It covers every daemon pod the orchestrator makes: coordinators, workers, the daemon made by itself and those an owner adds. All follow
 the same rules:
 
 | A daemon pod may connect to | On |

@@ -155,10 +155,16 @@ the session behind it (`?session=…&changes=…`, `features/platform/navigation
 `ChangesView` gets no `onFile`, so the list sits above the diff with no file level. A failed or stale read is an
 `AppBanner`; the one primary button is **Send to session**. `e2e/changes.spec.ts` covers the panel.
 
+### No daemon online
+
+`features/fleet/noDaemon.ts` says why no daemon is online: `waiting` (one is on its way, or the state is not known yet), `failed`
+(the start failed, with its reason; it is tried again) or `none` (none is connected and the orchestrator makes none). `NoDaemonNotice`
+draws it in place of the content (Overview, desk, **Add project**, **New session**, Settings › Integrations); a control or a tooltip
+with room for one line uses `useNoDaemonTitle()`. In a dialog pass `t` and `state` in, since a Paper `Portal` keeps only the theme.
+The mock shows each state with `?mock-daemons=waiting|failed|none`; `e2e/no-daemon.spec.ts` covers them.
+
 ### Setup and onboarding
 
 `app/sign-in.tsx` is one flat `AppCard`, centred, at most 400 px wide. With one configured provider its button is
 `primary`; with several they are all `tonal`, so that none is favoured. A failed load or sign-in is an error
-`AppBanner` holding the retry. The enrollment token section (`features/access/EnrollmentTokens.tsx`, inside
-Settings › Daemons) creates a token in an `AppDialog` whose values (`CopyField`, mono, wrapping) scroll in an
-`AppDialogScroll`. A build without a client shows an error `AppBanner` (`platform/api/ApiProvider.tsx`).
+`AppBanner` holding the retry. A build without a client shows an error `AppBanner` (`platform/api/ApiProvider.tsx`).

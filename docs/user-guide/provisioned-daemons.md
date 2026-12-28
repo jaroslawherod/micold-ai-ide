@@ -1,9 +1,9 @@
 # Provisioned daemons: the orchestrator creates the daemon for you
 
-A provisioned daemon is one the orchestrator creates, starts and links itself, instead of you
-installing a daemon by hand and enrolling it. The only kind is the **Kubernetes pod**: a pod, a
-volume and Secrets in the orchestrator's own cluster. You manage them in the web client under **Settings > Daemons > Provisioned daemons** (see below), or
-through the orchestrator's client API.
+A provisioned daemon is one the orchestrator creates, starts and links itself, instead of you installing a daemon by hand
+and enrolling it. The only kind is the **Kubernetes pod**: a pod, a volume and Secrets in the orchestrator's own cluster.
+The web client has no page for them: they are there by themselves, and what an owner changes by hand is a request to the
+orchestrator's client API ([one complete example](enrolling-daemons.md#one-complete-example)).
 
 The orchestrator makes the first one by itself: see [The daemon that is made by itself](#the-daemon-that-is-made-by-itself).
 
@@ -17,31 +17,9 @@ reply, and the refusal is written to the audit trail. A viewer or operator can s
 
 ## In the web client
 
-**Settings > Daemons** has a **Provisioned daemons** card below **Connections**. Each row shows the
-daemon's name and state (Stopped, Starting, Running, Failed, Version mismatch). Only an **owner**
-sees the controls; an operator reads the rows, and a viewer sees the read-only notice that replaces
-every Settings section. Daemons you installed yourself stay in **Connections** with Reconnect,
-Forget and Revoke, and get no Start or Stop.
-
-- **Add provisioned daemon** opens a dialog with the **Kind** (shown only when more than one kind is
-  offered), **Name**, **Image**, **CPU (millicores)**, **Memory (MiB)**, **Storage size**,
-  **Storage class**, an optional **Project repository** and the **Allowed secrets**, one per line
-  as `sign_in:CLI` or `registry_pull:NAME`. A bad field or a name already in use shows beside the
-  field; the dialog stays open. A saved daemon appears in the list **Stopped**.
-- **Start** shows the steps (create secrets, create volume, create pod, wait for the pod, wait for
-  the daemon to link, check the version) with the one in progress marked. The progress is read from
-  the orchestrator, so a reload, another tab or another person's browser shows the same steps.
-- A failed start shows the failed step and the cause under the row; **Start** tries again.
-- **Edit** (the pencil, on a Stopped or Failed daemon) opens the same form with the name locked. The
-  API does not return the saved settings, so the form starts empty and says so: enter every field
-  again. The new values apply at the next start.
-- **Stop** asks first when the daemon has sessions, naming them; confirming ends them and deletes
-  the pod, keeping the volume.
-- **Remove** (in the row's **More actions** menu) always asks, naming what it deletes (pod, volume,
-  Secrets). When something could not be cleaned up, the row says what is left.
-- **Replace** shows on a daemon in Version mismatch.
-- When the orchestrator does not offer provisioning (or the pod kind), the card says so and has no
-  Add button.
+The web client offers nothing to add, start, stop or change a daemon. While no daemon is online it says what is going on,
+where the projects and sessions would be: it waits for one, or the start failed, with the reason
+([web client](web-client.md#while-no-daemon-is-online)).
 
 ## The daemon that is made by itself
 
@@ -56,9 +34,9 @@ seconds. When no daemon exists for the users, it makes one and starts it, and pe
   cluster's default storage class. Its name is `daemon-` and four characters of its id. It takes one of the
   template's [places](daemon-templates.md#places).
 - **A failed start is tried again**, after 15 seconds, then after pauses that double up to 15 minutes, until a daemon is
-  online. Its row shows the cause meanwhile. Correct the image or the storage class in the install's configuration and a
-  later try takes it. This holds for a daemon that you added as well, with the settings you gave it: edit or remove it when they
-  cannot work. When several failed, one of them is tried.
+  online. The web client shows the cause meanwhile, and so does its row in `list_provisioned_daemons`. Correct the image
+  or the storage class in the install's configuration and a later try takes it. This holds for a daemon that you added as
+  well, with the settings you gave it: edit or remove it when they cannot work. When several failed, one of them is tried.
 - **To end the tries**, send `stop_provisioned_daemon` while one is under way (the row is `starting`). The row then shows
   the cause `cancelled` and stays so. Between two tries the row is `failed` and there is nothing to stop.
 - **A try never deletes what a daemon holds.** Once the daemon got its certificate, a failed or a cancelled try leaves its
@@ -66,7 +44,8 @@ seconds. When no daemon exists for the users, it makes one and starts it, and pe
 - **A stopped daemon stays stopped**, also over a restart of the orchestrator, and no other is made in its place. Start it
   with `start_provisioned_daemon`: its projects and conversations are there.
 - **A removed daemon is made again**: when you remove the only one, the orchestrator makes a new, empty one.
-- **To have none**, stop the one there is and leave it, or turn provisioning off (`provisioner.enabled: false`).
+- **To have none**, turn provisioning off (`provisioner.enabled: false`), or stop the one there is, while it runs or while a
+  try to start it is under way, and leave it. Between two tries there is nothing to stop.
 
 A daemon that ran and is not linked now, for instance because its node is down, is waited for. On the `crd` backend Kubernetes
 makes its pod again. On the pod backend nothing does: when the pod is gone for good, stop the daemon and start it, and
@@ -204,18 +183,16 @@ daemon of the users, the orchestrator [makes a new one](#the-daemon-that-is-made
 ## A coordinator's daemon
 
 A coordinator created on the `crd` backend gets a provisioned daemon of its own
-([Coordinators](coordinators.md#a-daemon-of-its-own)). Its row in `list_provisioned_daemons` carries
-`coordinator {id, name, state, cause}`, and the web client shows "Dedicated daemon of coordinator
-<name>" with the coordinator's state instead of the owner's actions. The coordinator manages that
-daemon: stop, remove, replace, edit and start of it are refused `coordinator_owned`, naming the
-coordinator, for every role. Once the coordinator is removed, the daemon is the owner's again: it keeps
-running until you stop or remove it.
+([Coordinators](coordinators.md#a-daemon-of-its-own)). Its row in `list_provisioned_daemons` carries `coordinator {id,
+name, state, cause}`. The coordinator manages that daemon: stop, remove, replace, edit and start of it are refused
+`coordinator_owned`, naming the coordinator, for every role. Once the coordinator is removed, the daemon is the owner's
+again: it keeps running until you stop or remove it.
 
 ## A worker's daemon
 
 A worker of such a coordinator has a daemon of its own as well
 ([A pod for each worker](coordinators.md#a-pod-for-each-worker)). Its row carries `role: worker` and names the
-coordinator; the web client shows "Daemon of a worker of coordinator <name>". It serves that one worker:
+coordinator. It serves that one worker:
 start, stop, edit, replace and remove of it are refused `worker_daemon` for every role, and so is every other
 request that would change it, such as a new session, a project or a setting. Closing the worker releases it.
 
