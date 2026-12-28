@@ -180,11 +180,17 @@ fn line_holds_credential(line: &str) -> bool {
             return true;
         }
         let after_bearer = before.eq_ignore_ascii_case("bearer");
-        if after_bearer && is_literal(word, None) && looks_made_up(word) {
-            // `<` ends a word, so it is looked for before this one.
+        if after_bearer {
+            // `<` ends a word, so a mark with it is looked at with what is written on after it.
             let at = word.as_ptr() as usize - line.as_ptr() as usize;
-            let from = at - usize::from(line[..at].ends_with('<'));
-            if !begins_with_placeholder(&line[from..]) {
+            let (given, rest) = if line[..at].ends_with('<') {
+                let rest = &line[at - 1..];
+                let ends = |c: char| is_edge(c) && !matches!(c, '<' | '>');
+                (rest.split(ends).next().unwrap_or_default(), rest)
+            } else {
+                (word, &line[at..])
+            };
+            if is_literal(given, None) && looks_made_up(given) && !begins_with_placeholder(rest) {
                 return true;
             }
         }
@@ -256,12 +262,18 @@ fn after_scheme(value: &str) -> Option<&str> {
 }
 
 /// Whether `text` begins with a mark for what is to be filled in: `<…>`, `{…}` or `{{…}}` with a
-/// name or a few words in it, and nothing written on right after it.
+/// name or a few words in it, and nothing written on right after it: what follows is the end, a
+/// space, a quote, or punctuation before one of these.
 fn begins_with_placeholder(text: &str) -> bool {
     let marks = [("<", ">"), ("{{", "}}"), ("{", "}")];
     let inside = marks.iter().find_map(|(open, close)| {
         let (inside, after) = text.strip_prefix(open)?.split_once(close)?;
-        (!after.starts_with(char::is_alphanumeric)).then_some(inside.trim())
+        let is_closing = |c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}');
+        let after = after.trim_start_matches(is_closing);
+        // A quote within a quoted text has a mark before it.
+        let after = after.trim_start_matches('\\');
+        let is_end = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`');
+        (after.is_empty() || after.starts_with(is_end)).then_some(inside.trim())
     });
     inside.is_some_and(|name| {
         let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ');
@@ -330,12 +342,15 @@ fn looks_made_up(value: &str) -> bool {
     value.contains(|c: char| c.is_ascii_digit()) || (value.len() >= 16 && capitals >= 3 && small)
 }
 
-/// The text that `inside`, what stands in a `${…}`, falls back to: `NAME:-text`, `NAME-text` and the
-/// same with `=`.
+/// The text that `inside`, what stands in a `${…}`, puts for a name: `NAME:-text`, `NAME-text` and
+/// the same with `=` or `+`. The name may have a `!` before it and a subscript after it.
 fn fallback(inside: &str) -> Option<&str> {
-    let rest = inside.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    let rest = inside.strip_prefix('!').unwrap_or(inside);
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    let subscript = rest.strip_prefix('[').and_then(|r| r.split_once(']'));
+    let rest = subscript.map_or(rest, |(_, rest)| rest);
     let rest = rest.strip_prefix(':').unwrap_or(rest);
-    rest.strip_prefix(['-', '='])
+    rest.strip_prefix(['-', '=', '+'])
 }
 
 /// `value` without what a shell puts something else for: `$NAME`, `${…}`, `$(…)` and `` `…` ``.
@@ -580,6 +595,20 @@ mod tests {
             "Authorization: Token {wJalrXUtnFEMIzK7MDENGzbPxRfiCYEXAMPLE12KEY}",
             "Authorization: Bearer <id>a1b2c3d4e5",
             "use Bearer {id}a1b2c3d4e5",
+            "use Bearer <id>a1b2c3d4e5",
+            "use Bearer {id}_a1b2c3d4e5f6",
+            "use Bearer <id>-a1b2c3d4e5f6",
+            "Authorization: Bearer {id}_a1b2c3d4e5f6",
+            "Authorization: Bearer <id>-a1b2c3d4e5f6",
+            "Authorization: Bearer {id}.wJalrXUtnFEMIzK7MDENG",
+            "Authorization: Basic {user}:hunter22pass",
+            "Authorization: Token {{id}}/a1b2c3d4e5f6",
+            "SIGNING_KEY=${KEYS[0]:-hunter22x}",
+            "SIGNING_KEY=${KEYS[$i]-hunter22x}",
+            "SIGNING_KEY=${!NAME:-hunter22x}",
+            "SIGNING_KEY=${NAME:+hunter22x}",
+            "SIGNING_KEY=$HOME/${!X:-hunter22}",
+            "SIGNING_KEY=$HOME/${X[1]:=hunter22}",
         ] {
             assert!(holds_credential(text), "{text}");
         }
@@ -614,6 +643,10 @@ mod tests {
             "Authorization: ApiKey {{ secrets.apiToken2 }}",
             "it sends Bearer <token-v2-é> or Bearer {apiToken2}",
             "Authorization: ApiKey authentication is not used",
+            "it sends Bearer {apiToken2}, or Bearer <apiToken2>. (Or Bearer {apiToken2}.)",
+            "{\"args\": [\"-H \\\"Authorization: Bearer {apiToken2}\\\"\"]}",
+            "`Authorization: Bearer {{apiToken2}}`: the header",
+            "A_KEY=${KEYS[0]}\nB_KEY=${!NAME}\nC_KEY=$HOME/${DIRS[1]}/id_ed25519",
             "SIGNING_KEY=$HOME/${PROFILE}/id_ed25519",
             "SIGNING_KEY=$dir/id_ed25519\nA_KEY=\"$(pwd)/keys/id_ed25519\"",
         ] {

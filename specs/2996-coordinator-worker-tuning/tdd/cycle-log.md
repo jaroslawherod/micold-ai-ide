@@ -618,3 +618,10 @@ These tests were written with or after their code, so what follows proves that e
 - `workers::additions::a1` is the whole of *Delivery 2* now, so it needs no second coordinator and no second rig. It skips without a cluster, so it has no red and no green run yet; the first run is that of the pull request, with `run-e2e`
 - seen by hand: the start-up script of the test writes `first` in a process namespace without a CLI and `late` in one with a process that has `--mcp-config`; the commit of what a repository has works in `sh`; the pinned CLI, signed out, names the repository's `own` and `shared` beside `project-additions:run-tests` in the answer to `initialize`
 - the repository's own things are a commit in the worker's worktree before its container starts again: a push to the stand's repository would be there for every later test
+
+### Cycle 78: review round 1 of M13, the Rust part (A1, A2, B1 to B3; tests first)
+
+- A1, A2 red, with the check only printed so that each text ran: 14 texts passed though they hold a credential, among them `Bearer {id}_a1b2c3d4e5f6`, `Basic {user}:hunter22pass`, `Bearer {id}.wJalr…`, `${KEYS[0]:-hunter22x}`, `${!NAME:-hunter22x}` and `$HOME/${!X:-hunter22}`; found beside them, of the same cause: `Bearer <id>a1b2c3d4e5` outside a header and `${NAME:+hunter22x}`. Green: `credential_shape` and `sessions::additions` 15
+- B2 red: `the_coordinator_prompt_tells_of_the_list_of_changes` (`newest first` is missing). Green: 7
+- B3 red: `a_session_that_waits_for_the_script_in_a_removed_worktree_counts_for_nothing` (`left: (2, 0)`, `right: (1, 0)`). Green: `live_session_counts` 3
+- B1: `workers::additions::a1` cannot run here. What it commits was made by its own command and given to the pinned CLI (2.1.358), signed out, in a worktree beside a plugin with a hook and a server: a fresh and a resumed session each leave `added-hook`, `added-server`, `own-hook`, `own-server` and `own-instructions` without a turn; the CLI tells an `InstructionsLoaded` hook that it read `CLAUDE.md`
