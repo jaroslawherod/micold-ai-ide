@@ -15,10 +15,11 @@ use super::{CreateOptions, InProcess, REQ, UNSAVED_DEADLINE};
 use crate::coordination::coordinator_hooks::AreaRestore;
 use crate::coordination::coordinator_runtime::AreaAsk;
 use crate::coordination::daemons::{
-    Answer, EndSession, LayOutWorkspace, ListDaemons, ListSessions, MakeWorktree, OpenSession,
-    PickModel, Provisioning, ReadSession, RemoveWorktree, RestartSession, SendPrompt, StartSession,
-    StateAreas, StopSession, WorkerDaemon,
+    Answer, EndSession, HandFlow, LayOutWorkspace, ListDaemons, ListSessions, MakeWorktree,
+    OpenSession, PickModel, Provisioning, ReadSession, RemoveWorktree, RestartSession, SendPrompt,
+    StartSession, StateAreas, StopSession, WorkerDaemon,
 };
+use crate::coordination::task_flows_store::HandedFlow;
 use crate::fleet::link_start::WorkspaceAsk;
 use crate::fleet::provisioning::ProvisioningService;
 use crate::sessions::{create_session, end_session, prompt_session, restart_session};
@@ -93,6 +94,12 @@ impl RestartSession for InProcess {
 impl EndSession for InProcess {
     fn end_session<'a>(&'a self, daemon: &'a str, session: &'a str) -> Answer<'a, ()> {
         end_session::run(self, daemon, session).boxed()
+    }
+}
+
+impl HandFlow for InProcess {
+    fn put_task_flow<'a>(&'a self, daemon: &'a str, flow: &'a HandedFlow) -> Answer<'a, ()> {
+        self.put_task_flow_on(daemon, flow).boxed()
     }
 }
 

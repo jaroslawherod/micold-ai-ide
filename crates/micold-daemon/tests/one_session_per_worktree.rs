@@ -91,6 +91,7 @@ fn create_with(req: u64, project: &Path, dir: &str, allow_additional_session: bo
         allow_additional_session,
         model: Default::default(),
         effort: Default::default(),
+        flow: None,
     }
 }
 
@@ -2415,6 +2416,7 @@ fn workspace_provision(req: u64, worktrees: Vec<(String, String)>, harness: &str
         access: None,
         model: Default::default(),
         effort: Default::default(),
+        flow: None,
     }
 }
 

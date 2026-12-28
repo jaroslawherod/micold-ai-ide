@@ -1,0 +1,386 @@
+use std::ffi::{OsStr, OsString};
+
+use micold_core::coordination::task_flow::FORMAT;
+use micold_core::coordination::work_order::TaskId;
+
+use super::*;
+
+/// A flow of the current format and the facts that go with it, as the framework's own tests keep them.
+fn example(name: &str) -> String {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/tests/bundles");
+    std::fs::read_to_string(examples.join(name)).unwrap()
+}
+
+fn named(bundle: &str, context: &str) -> TaskFlowRef {
+    let facts: Value = serde_json::from_str(context).unwrap();
+    TaskFlowRef {
+        task: TaskId::new(facts["task"].as_str().unwrap()),
+        digest: digest(bundle, context),
+    }
+}
+
+/// `text` with what `change` does to it as JSON.
+fn changed(text: &str, change: impl FnOnce(&mut Value)) -> String {
+    let mut json: Value = serde_json::from_str(text).unwrap();
+    change(&mut json);
+    json.to_string()
+}
+
+struct Kept {
+    data: tempfile::TempDir,
+    flows: StoredFlows,
+    flow: TaskFlowRef,
+}
+
+impl Kept {
+    fn of(bundle: &str, context: &str) -> Self {
+        let data = tempfile::tempdir().unwrap();
+        let flows = StoredFlows::installed(data.path());
+        let flow = named(bundle, context);
+        flows.put(&flow, bundle, context).unwrap();
+        Self { data, flows, flow }
+    }
+
+    fn launch(&self) -> Result<LaunchParts, String> {
+        self.launch_in(&[])
+    }
+
+    fn launch_in(&self, worktrees: &[(String, PathBuf)]) -> Result<LaunchParts, String> {
+        let launch = FlowLaunch {
+            id: "l-1",
+            workspace: Path::new("/w/shop"),
+            worktrees,
+            project: Some("Shop"),
+        };
+        self.flows.launch(&self.flow, &launch)
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.data.path().join("task-flows/t-1").join(name)
+    }
+}
+
+fn after<'a>(args: &'a [OsString], flag: &str) -> Vec<&'a OsStr> {
+    let pairs = args.chunks(2);
+    pairs
+        .filter(|pair| pair[0] == flag)
+        .map(|pair| pair[1].as_os_str())
+        .collect()
+}
+
+#[test]
+fn a_worker_starts_on_the_frozen_flow_alone() {
+    let (bundle, context) = (example("1/bundle.json"), example("1/context.json"));
+    let kept = Kept::of(&bundle, &context);
+    let parts = kept.launch().unwrap();
+    let frozen = kept.at(&kept.flow.digest);
+    let flow = TaskFlow::read(&bundle).unwrap();
+
+    let framework = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow");
+    assert_eq!(
+        after(&parts.args, "--plugin-dir"),
+        [framework.as_os_str(), frozen.as_os_str()]
+    );
+    let agents = [OsStr::new(&flow.agents)];
+    assert_eq!(after(&parts.args, "--agents"), agents);
+    let servers = frozen.join("mcp.json");
+    assert_eq!(after(&parts.args, "--mcp-config"), [servers.as_os_str()]);
+    let servers: Value = serde_json::from_slice(&std::fs::read(servers).unwrap()).unwrap();
+    assert_eq!(servers, json!({ "mcpServers": flow.mcp }));
+
+    assert!(parts.prompt.contains(&flow.index));
+    let own = "Write to Shop in plain words. Your task is t-1.";
+    assert!(parts.prompt.contains(own), "{}", parts.prompt);
+
+    let env: BTreeMap<_, _> = parts.env.into_iter().collect();
+    for (name, value) in &env {
+        assert_eq!(parts.settings_env.get(name), Some(value), "{name}");
+    }
+    let path = |name: &str| kept.at(name).to_string_lossy().into_owned();
+    let of = |what: &str| path(&format!("{}.{what}.json", kept.flow.digest));
+    assert_eq!(env["MICOLD_FLOW_DIR"], path(&kept.flow.digest));
+    assert_eq!(env["MICOLD_FLOW_CONTEXT"], of("context"));
+    assert_eq!(env["MICOLD_FLOW_JOURNAL"], of("journal"));
+    assert_eq!(env["MICOLD_FLOW_LAUNCH"], "l-1");
+    let repositories: Value = serde_json::from_str(&env["MICOLD_FLOW_REPOS"]).unwrap();
+    assert_eq!(repositories, json!([{"label": "shop", "path": "/w/shop"}]));
+    assert_eq!(std::fs::read_to_string(of("context")).unwrap(), context);
+
+    for (name, file) in &flow.files {
+        let at = frozen.join(name);
+        let bytes = std::fs::read(&at).unwrap();
+        match &file.content {
+            FrozenContent::Text(text) => assert_eq!(bytes, text.as_bytes(), "{name}"),
+            FrozenContent::Base64(_) => assert_eq!(bytes, [0xff, 0x00, 0x01], "{name}"),
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&at), if file.executable { 0o500 } else { 0o400 });
+            assert_eq!(mode(at.parent().unwrap()), 0o500, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_session_over_several_repositories_names_each() {
+    let kept = Kept::of(&example("1/bundle.json"), &example("1/context.json"));
+    let worktrees = [
+        ("shop".to_owned(), "/w/a".into()),
+        ("docs".to_owned(), "/w/b".into()),
+    ];
+    let env: BTreeMap<_, _> = kept
+        .launch_in(&worktrees)
+        .unwrap()
+        .env
+        .into_iter()
+        .collect();
+    let repositories: Value = serde_json::from_str(&env["MICOLD_FLOW_REPOS"]).unwrap();
+    let both = json!([{"label": "shop", "path": "/w/a"}, {"label": "docs", "path": "/w/b"}]);
+    assert_eq!(repositories, both);
+}
+
+/// What a flow does not have it does not name: neither an agent nor a server.
+#[test]
+fn a_flow_without_agents_and_servers_adds_no_argument_for_them() {
+    let bundle = changed(&example("1/bundle.json"), |flow| {
+        flow["agents"] = json!("{}");
+        flow["mcp"] = json!({});
+    });
+    let parts = Kept::of(&bundle, &example("1/context.json"))
+        .launch()
+        .unwrap();
+    assert_eq!(after(&parts.args, "--agents").len(), 0);
+    assert_eq!(after(&parts.args, "--mcp-config").len(), 0);
+}
+
+/// Contracts/runner.md, *Long commands*: a prompt of two hours asks for nothing.
+#[test]
+fn a_shell_call_may_last_as_long_as_the_longest_command() {
+    let limit = |minutes: Option<u64>| {
+        let bundle = changed(&example("1/bundle.json"), |flow| {
+            for action in flow["actions"].as_array_mut().unwrap() {
+                for step in action["steps"].as_array_mut().unwrap() {
+                    match (step["runs"] == "process", minutes) {
+                        (true, Some(minutes)) => step["minutes"] = json!(minutes),
+                        (true, None) => step["runs"] = json!("conversation"),
+                        _ => step["minutes"] = json!(120),
+                    }
+                }
+            }
+        });
+        let kept = Kept::of(&bundle, &example("1/context.json"));
+        kept.launch().unwrap().settings_env["BASH_MAX_TIMEOUT_MS"].clone()
+    };
+    assert_eq!(limit(None), "600000");
+    assert_eq!(limit(Some(5)), "600000");
+    assert_eq!(limit(Some(45)), "2760000");
+}
+
+/// The release that wrote a flow names no folder: a newer daemon goes on with its own program.
+#[test]
+fn the_program_is_that_of_the_daemons_own_version() {
+    let own = env!("CARGO_PKG_VERSION");
+    let at = format!("/opt/micold-flow/seed/cache/micold/micold-flow/{own}");
+    assert_eq!(plugin_in(Path::new(SEED)), Path::new(&at));
+    let bundle = changed(&example("1/bundle.json"), |flow| {
+        flow["release"] = json!("0.0.1");
+    });
+    let data = tempfile::tempdir().unwrap();
+    let nowhere = StoredFlows::at(data.path(), plugin_in(Path::new("/nowhere")));
+    let context = example("1/context.json");
+    let refused = nowhere.put(&named(&bundle, &context), &bundle, &context);
+    let refused = refused.unwrap_err();
+    assert!(refused.contains(&format!("/nowhere/cache/micold/micold-flow/{own}")));
+}
+
+/// Contracts/bundle.md, *Formats*: every earlier one is read, a later one is refused with both versions.
+#[test]
+fn every_format_up_to_this_releases_is_run_and_no_later_one() {
+    for format in 1..=FORMAT {
+        let read = |name| example(&format!("{format}/{name}.json"));
+        Kept::of(&read("bundle"), &read("context"))
+            .launch()
+            .unwrap();
+    }
+    let data = tempfile::tempdir().unwrap();
+    let flows = StoredFlows::installed(data.path());
+    let refused = |bundle: &str, context: &str| {
+        let flow = named(bundle, context);
+        let why = flows.put(&flow, bundle, context).unwrap_err();
+        assert!(!flows.has(&flow));
+        why
+    };
+    let (bundle, context) = (example("1/bundle.json"), example("1/context.json"));
+    let own = env!("CARGO_PKG_VERSION");
+    let newer = changed(&bundle, |flow| {
+        flow["format"] = json!(FORMAT + 1);
+        flow["release"] = json!("99.0.0");
+    });
+    assert_eq!(
+        refused(&newer, &context),
+        format!(
+            "release {own} of the worker's daemon cannot read the flow of this task: it has format 2, \
+             this release reads up to 1; release 99.0.0 wrote it"
+        )
+    );
+    let newer = changed(&context, |facts| facts["format"] = json!(FORMAT + 1));
+    assert!(refused(&bundle, &newer).contains("the facts of this task: it has format 2"));
+    let newer = changed(&bundle, |flow| flow["framework"] = json!(2));
+    assert!(refused(&newer, &context).contains("version 2, this release has version 1"));
+}
+
+#[test]
+fn what_is_not_the_flow_that_is_named_is_not_kept() {
+    let (bundle, context) = (example("1/bundle.json"), example("1/context.json"));
+    let right = named(&bundle, &context);
+    let data = tempfile::tempdir().unwrap();
+    let flows = StoredFlows::installed(data.path());
+    for (task, digest) in [
+        ("t-1", "0".repeat(64)),
+        ("t-1", "../x".to_owned()),
+        ("t-2", right.digest.clone()),
+        ("../t-1", right.digest.clone()),
+        ("", right.digest.clone()),
+    ] {
+        let task = TaskId::new(task);
+        let flow = TaskFlowRef { task, digest };
+        flows.put(&flow, &bundle, &context).unwrap_err();
+        assert!(!flows.has(&flow), "{flow:?}");
+    }
+    let outside = changed(&bundle, |flow| {
+        flow["files"]["../out"] = json!({"text": "", "executable": false});
+    });
+    let flow = named(&outside, &context);
+    flows.put(&flow, &outside, &context).unwrap_err();
+    assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0);
+}
+
+/// FR-016: what a worker did to the files is gone at the next launch, and its journal is not.
+#[test]
+fn a_launch_lays_the_flow_out_as_it_was_stored() {
+    let kept = Kept::of(&example("1/bundle.json"), &example("1/context.json"));
+    kept.launch().unwrap();
+    let frozen = kept.at(&kept.flow.digest);
+    let rubric = frozen.join("steps/review/rubric.md");
+    let before = std::fs::read(&rubric).unwrap();
+    for_each_dir(&frozen, &writable).unwrap();
+    std::fs::remove_file(&rubric).unwrap();
+    std::fs::write(&rubric, "Say clean.").unwrap();
+    std::fs::write(frozen.join("steps/review/more.md"), "").unwrap();
+    let journal = kept.at(&format!("{}.journal.json", kept.flow.digest));
+    std::fs::write(&journal, "{}").unwrap();
+
+    let again = StoredFlows::installed(kept.data.path());
+    assert!(again.has(&kept.flow));
+    let kept = Kept {
+        flows: again,
+        ..kept
+    };
+    kept.launch().unwrap();
+    assert_eq!(std::fs::read(&rubric).unwrap(), before);
+    assert!(!frozen.join("steps/review/more.md").exists());
+    assert_eq!(std::fs::read_to_string(&journal).unwrap(), "{}");
+}
+
+/// A changed or lost text is no flow: it is said to be missing until it is handed again.
+#[test]
+fn a_flow_that_is_not_as_it_was_stored_starts_nothing() {
+    let (bundle, context) = (example("1/bundle.json"), example("1/context.json"));
+    let kept = Kept::of(&bundle, &context);
+    let stored = kept.at(&format!("{}.bundle.json", kept.flow.digest));
+    std::fs::write(&stored, format!("{bundle} ")).unwrap();
+    let refused = kept.launch().unwrap_err();
+    assert!(refused.contains("does not have the flow"), "{refused}");
+    assert!(!kept.flows.has(&kept.flow));
+    kept.flows.put(&kept.flow, &bundle, &context).unwrap();
+    assert!(kept.flows.has(&kept.flow));
+    kept.launch().unwrap();
+}
+
+#[test]
+fn a_flow_goes_with_its_workspace_and_one_that_never_ran_with_the_next_start() {
+    let (bundle, context) = (example("1/bundle.json"), example("1/context.json"));
+    let kept = Kept::of(&bundle, &context);
+    let next = |start: i64| {
+        let context = changed(&context, |facts| facts["start"] = json!(start));
+        let flow = named(&bundle, &context);
+        kept.flows.put(&flow, &bundle, &context).unwrap();
+        flow
+    };
+    // The first never ran.
+    let second = next(2);
+    assert!(!kept.flows.has(&kept.flow));
+    let worktrees = [("shop".to_owned(), "/w/a".into())];
+    let launch = FlowLaunch {
+        id: "l-2",
+        workspace: Path::new("/data/root"),
+        worktrees: &worktrees,
+        project: None,
+    };
+    kept.flows.launch(&second, &launch).unwrap();
+    let third = next(3);
+    kept.flows.remove(Path::new("/w"));
+    assert!(kept.flows.has(&second));
+    // One of its repositories is gone.
+    kept.flows.remove(Path::new("/w/a"));
+    assert!(!kept.flows.has(&second) && kept.flows.has(&third));
+    kept.flows.launch(&third, &launch).unwrap();
+    kept.flows.remove(Path::new("/data/root"));
+    assert!(!kept.at("").exists());
+}
+
+/// Contracts/runtime.md: a process that is started with both texts at their limits has them unchanged.
+/// One byte more is a mistake of `check` (T014).
+#[cfg(unix)]
+#[test]
+fn a_process_gets_both_texts_whole_at_their_limits() {
+    const MOST_PROMPT: usize = 96 * 1024;
+    const MOST_AGENTS: usize = 120 * 1024;
+    let filled = |size: usize| {
+        let text = "\"'`$(x)\\\n{ą}😀\r\n--agents ".repeat(size / 20);
+        let mut end = size;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{}{}", &text[..end], "x".repeat(size - end))
+    };
+    let index = filled(8 * 1024);
+    let own = filled(MOST_PROMPT - index.len());
+    // Written as JSON it is longer; what is left is filled up.
+    let empty = json!({"a": {"prompt": ""}}).to_string().len();
+    let mut prompt = filled((MOST_AGENTS - empty) * 7 / 10);
+    let written = json!({"a": {"prompt": prompt}}).to_string().len();
+    prompt.push_str(&"x".repeat(MOST_AGENTS - written));
+    let agents = json!({"a": {"prompt": prompt}}).to_string();
+    assert_eq!(
+        (agents.len(), index.len() + own.len()),
+        (MOST_AGENTS, MOST_PROMPT)
+    );
+
+    let bundle = changed(&example("1/bundle.json"), |flow| {
+        flow["index"] = json!(index);
+        flow["agents"] = json!(agents);
+        flow["worker_prompt"] = json!({"form": "addition", "text": own});
+    });
+    let parts = Kept::of(&bundle, &example("1/context.json"))
+        .launch()
+        .unwrap();
+    let got = tempfile::tempdir().unwrap();
+    let script = "d=$1; shift; n=0; for a; do printf %s \"$a\" >\"$d/$n\"; n=$((n+1)); done";
+    let ended = std::process::Command::new("sh")
+        .args(["-c", script, "sh"])
+        .arg(got.path())
+        .args(["--append-system-prompt", &parts.prompt])
+        .args(&parts.args)
+        .envs(parts.env)
+        .status()
+        .unwrap();
+    assert!(ended.success());
+    let read = |n: usize| std::fs::read_to_string(got.path().join(n.to_string())).unwrap();
+    let prompt = read(1);
+    assert!(prompt.contains(&index) && prompt.contains(&own));
+    let at = parts.args.iter().position(|arg| arg == "--agents").unwrap();
+    assert_eq!(read(2 + at + 1), agents);
+}

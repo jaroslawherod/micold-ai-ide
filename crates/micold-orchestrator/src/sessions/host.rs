@@ -77,6 +77,7 @@ pub(crate) mod fixtures {
             interrupted_at: None,
             state_since: None,
             auto_unavailable: false,
+            flow_missing: None,
         }
     }
 

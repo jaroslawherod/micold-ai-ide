@@ -434,6 +434,10 @@ name = "structured_permission_mode"
 path = "tests/structured_permission_mode.rs"
 
 [[test]]
+name = "task_flows"
+path = "tests/task_flows.rs"
+
+[[test]]
 name = "structured_resume"
 path = "tests/structured_resume.rs"
 

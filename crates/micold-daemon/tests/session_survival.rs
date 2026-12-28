@@ -284,6 +284,7 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
             model: Default::default(),
             effort: Default::default(),
             cli_args: Vec::new(),
+            flow: None,
         })
     };
     assert_eq!(

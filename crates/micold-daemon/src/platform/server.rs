@@ -16,7 +16,7 @@ use micold_core::platform::protocol::codec::{DaemonCodec, Frame};
 use micold_core::platform::protocol::handshake;
 use micold_core::platform::protocol::messages::{
     ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, HeldToken, OperationResult, RefusedRequest,
-    SessionProcess, StructuredReadRefusal, TerminalLogCursor, TerminalRef, WindowView,
+    SessionProcess, StructuredReadRefusal, TaskFlowRef, TerminalLogCursor, TerminalRef, WindowView,
 };
 use micold_core::sessions::terminal::LaunchMode;
 use micold_core::workspaces::git::{Git, GitCli};
@@ -361,6 +361,7 @@ pub async fn run() -> io::Result<()> {
     // left behind goes now, before any session starts (FR-014).
     if let Some(dir) = micold_core::platform::paths::data_dir() {
         state.init_env_notice(&dir);
+        runtime::keep_task_flows(&state, &dir);
         state.set_pasted_data_dir(dir);
         // #2460 FR-019: each coordinator state area commits its changes again after a restart.
         let watching = Arc::clone(&state);
@@ -1717,12 +1718,17 @@ where
                 first_prompt,
                 model,
                 effort,
+                flow,
             } => {
                 let location =
                     crate::coordination::work_orders::location_cwd(&project, &worktree_dir);
                 if refuse_not_ready(state, id, req, &project) {
                     // A create turned away settles its `location` order's wait too (review A
                     // round 2 F2): the task must not outlive the orchestrator's `EndTask`.
+                    state.location_create_settled(id, &location);
+                    continue;
+                }
+                if refuse_flow(state, id, req, flow.as_ref()) {
                     state.location_create_settled(id, &location);
                     continue;
                 }
@@ -1739,6 +1745,11 @@ where
                     state.location_standing(&project, &worktree_dir),
                 ) {
                     Ok(session) => {
+                        if let Err(e) = state.keep_flow(session, flow) {
+                            state.location_create_settled(id, &location);
+                            send_io_error(state, id, req, "failed to create the session", &e);
+                            continue;
+                        }
                         // #1737 M2, #2811: before the launch, so the first prompt runs on them.
                         state.keep_picks(session, &model, &effort);
                         // A brand-new session starts fresh (`claude --session-id`), never `--resume`
@@ -2650,6 +2661,7 @@ where
             ClientMsg::CheckUnsavedWork { req, .. }
             | ClientMsg::WorkerResume { req, .. }
             | ClientMsg::WorkerHold { req }
+            | ClientMsg::PutTaskFlow { req, .. }
             | ClientMsg::WorkspaceProvision { req, .. }
             | ClientMsg::WorkspaceHold { req, .. }
             | ClientMsg::CoordinatorSessionStart { req, .. }
@@ -2697,6 +2709,41 @@ where
             ClientMsg::WorkerHold { req } => {
                 let result = OperationResult::WorkerHold(state.hold_turns());
                 state.send(id, DaemonMsg::OperationOk { req, result });
+            }
+            // #3060: the flow of a task, before its worker starts or because it was missing.
+            ClientMsg::PutTaskFlow {
+                req,
+                task,
+                digest,
+                bundle,
+                context,
+            } => {
+                let flow = TaskFlowRef { task, digest };
+                let (keeping, named) = (Arc::clone(state), flow.clone());
+                let kept = tokio::task::spawn_blocking(move || {
+                    keeping.put_task_flow(&named, &bundle, &context)
+                });
+                match kept.await.unwrap_or_else(|e| Err(e.to_string())) {
+                    Ok(waited) => {
+                        if !waited.is_empty() {
+                            state.sweeps().restored(waited);
+                            state.broadcast_catalog();
+                            tokio::spawn(runtime::resume_restored(Arc::clone(state)));
+                        }
+                        let TaskFlowRef { task, digest } = flow;
+                        let result = OperationResult::TaskFlowStored { task, digest };
+                        state.send(id, DaemonMsg::OperationOk { req, result });
+                    }
+                    Err(message) => state.send(
+                        id,
+                        DaemonMsg::OperationError {
+                            req,
+                            kind: ErrorKind::Refused,
+                            message,
+                            detail: None,
+                        },
+                    ),
+                }
             }
             // #2816: the access of a workspace session, again: held before the session resumes.
             ClientMsg::WorkspaceHold {
@@ -2746,14 +2793,20 @@ where
                 access,
                 model,
                 effort,
+                flow,
             } => {
+                if refuse_flow(state, id, req, flow.as_ref()) {
+                    continue;
+                }
                 let preparing = Arc::clone(state);
                 let started = tokio::task::spawn_blocking(move || {
                     let worktrees = located(worktrees);
                     let access = access.as_ref();
-                    preparing.start_workspace_session(
+                    let made = preparing.start_workspace_session(
                         &unit, &name, provider, &worktrees, &harness, access,
-                    )
+                    )?;
+                    preparing.keep_flow(made.0, flow)?;
+                    Ok(made)
                 })
                 .await;
                 match started {
@@ -3538,6 +3591,24 @@ fn send_setup_error(
 /// The reason a `CoordinatorSessionStart` or `CoordinatorLedgerWrite` names when the coordinator's
 /// state area is not on this daemon (contracts/link-protocol.md, research R9).
 pub const AREA_MISSING: &str = "area_missing";
+
+/// Refuse request `req` of a session that runs by a `flow` this daemon does not have (#3060). Whether
+/// it was.
+fn refuse_flow(state: &DaemonState, id: u64, req: u64, flow: Option<&TaskFlowRef>) -> bool {
+    let Some(message) = state.flow_refusal(flow) else {
+        return false;
+    };
+    state.send(
+        id,
+        DaemonMsg::OperationError {
+            req,
+            kind: ErrorKind::Refused,
+            message,
+            detail: None,
+        },
+    );
+    true
+}
 
 /// The answer to a refused `WorkspaceProvision` (contracts/link-protocol.md).
 fn workspace_start_refusal(

@@ -124,6 +124,7 @@ fn create(req: u64, project: &Path, kind: SessionKind, mode: PermissionMode) -> 
         first_prompt: None,
         model: Default::default(),
         effort: Default::default(),
+        flow: None,
     }
 }
 

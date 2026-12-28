@@ -328,6 +328,7 @@ async fn a_session_starts_once_the_start_up_script_has_ended() {
         first_prompt: None,
         model: Default::default(),
         effort: Default::default(),
+        flow: None,
     };
     let made = match ask(&mut link, 2, create).await {
         DaemonMsg::OperationOk {

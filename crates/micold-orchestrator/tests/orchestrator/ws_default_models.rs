@@ -171,6 +171,7 @@ pub(crate) mod starts {
     use std::path::{Path, PathBuf};
 
     use micold_core::platform::protocol::messages::CoordinatorCallError;
+    use micold_daemon::coordination::task_flows::StoredFlows;
     use micold_e2e::trackers::fake_github;
     use micold_orchestrator::platform::ws::ApiOptions;
 
@@ -225,6 +226,8 @@ pub(crate) mod starts {
             };
             let api = Api::start_with_tokens(options, |_, _| {}).await;
             let d = daemon_with_room(&api, &s).await;
+            let flows = StoredFlows::installed(s.root.path());
+            d.state.set_task_flows(Arc::new(flows));
             d.state.set_pasted_data_dir(s.root.path().to_path_buf());
             let mut ws = api.client().await;
             project_of(&mut ws, "max-speed/app").await;
@@ -250,6 +253,15 @@ pub(crate) mod starts {
             let answer = self.ws.ask(request).await;
             assert_ne!(answer["type"], "error", "{answer}");
             answer
+        }
+
+        /// The session of the worker over several repositories, and the workspace it runs in.
+        pub(crate) fn workspace_session(&self) -> (String, PathBuf) {
+            let units = self.s.root.path().join("workspaces");
+            let all = self.d.state.catalog_snapshot().projects.into_iter();
+            let mut its = all.filter(|p| p.path.starts_with(&units));
+            let of = its.next().expect("a workspace");
+            (of.sessions[0].id.to_string(), of.path)
         }
 
         /// The user picks `coordinator` and `worker` in Settings.

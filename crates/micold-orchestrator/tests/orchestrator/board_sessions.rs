@@ -14,6 +14,7 @@ use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::message::{MessageKind, MessageStore, NewMessage, StatePatch};
 use micold_core::coordination::pr_monitor::{Ci, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
+use micold_core::coordination::work_order::TaskId;
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord};
 use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
@@ -22,7 +23,7 @@ use micold_core::platform::client_api::messages::{
     ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind,
     ProcessState, Project, RequestBody, Session, SessionKind, SessionState, Snapshot,
 };
-use micold_core::platform::protocol::messages::{ActivitySignal, WireLifecycle};
+use micold_core::platform::protocol::messages::{ActivitySignal, TaskFlowRef, WireLifecycle};
 use micold_core::sessions::session::SessionId;
 use micold_orchestrator::coordination::board::{
     advance, record_plan, reported, tell_missed, wall_ms, Projects,
@@ -48,6 +49,7 @@ use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv};
 use micold_orchestrator::coordination::queue::{serve, task_branch, QueueEnv};
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 use micold_orchestrator::coordination::reservations_store::SqlReservationStore;
+use micold_orchestrator::coordination::task_flows_store::HandedFlow;
 use micold_orchestrator::coordination::unit_supervision::{
     About, Telling, UnitAction, UnitSupervisor,
 };
@@ -184,6 +186,17 @@ impl RestartSession for Fake {
     }
 }
 
+impl HandFlow for Fake {
+    fn put_task_flow<'a>(
+        &'a self,
+        _: &'a str,
+        flow: &'a HandedFlow,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.call(format!("flow {}", flow.flow.digest));
+        async { Ok(()) }.boxed()
+    }
+}
+
 impl OpenSession for Fake {
     fn create_session<'a>(
         &'a self,
@@ -194,7 +207,11 @@ impl OpenSession for Fake {
         options: CreateOptions<'a>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         assert!(options.prompt.is_none(), "the prompt follows the store");
-        self.call(format!("create {project} {location}"));
+        let by = options
+            .flow
+            .map(|flow| format!(" by {}", flow.digest))
+            .unwrap_or_default();
+        self.call(format!("create {project} {location}{by}"));
         let picks = options.picks.expect("what it runs on");
         self.on.lock().unwrap().push(picks.to_stored());
         let mut snapshot = self.snapshot.lock().unwrap();
@@ -234,6 +251,8 @@ struct World {
     fake: Fake,
     runtime: tokio::runtime::Runtime,
     room: bool,
+    /// The flow of its task.
+    flow: Option<HandedFlow>,
     /// The units whose session was seen live again.
     up: Mutex<Vec<String>>,
     now: i64,
@@ -270,6 +289,7 @@ fn each(case: impl Fn(World)) {
             fake,
             runtime: tokio::runtime::Runtime::new().unwrap(),
             room: true,
+            flow: None,
             up: Mutex::default(),
             now: 1_000,
         });
@@ -443,6 +463,7 @@ impl World {
             handle: self.runtime.handle(),
             looks: &self.looks,
             room: &|_| self.room,
+            flow_of: &|_| Ok(self.flow.clone()),
             worker_model: &|coordinator| {
                 assert_eq!(coordinator, C);
                 SessionPicks::stored(Some("haiku".to_owned()), None).model
@@ -963,6 +984,7 @@ fn summary(
         hook_activity: None,
         interrupted_at: None,
         state_since: None,
+        flow_missing: None,
     }
 }
 
@@ -1057,6 +1079,28 @@ fn a_return_without_room_on_the_machine_waits_and_says_so() {
         assert_eq!(w.waiting(&task), Value::Null);
         w.looks();
         assert!(!w.unit(&unit).is_parked());
+    });
+}
+
+/// #3060 (FR-015): the session that replaces one runs by the same flow, which its daemon has before.
+#[test]
+fn the_session_that_replaces_one_runs_by_the_flow_of_its_task() {
+    each(|mut w| {
+        let (task, _, _, monitor) = w.parked();
+        w.flow = Some(HandedFlow {
+            flow: TaskFlowRef {
+                task: TaskId::new(&*task),
+                digest: "d1ge57".to_owned(),
+            },
+            bundle: "{}".to_owned(),
+            context: "{}".to_owned(),
+        });
+        w.read(&monitor, "h1", Ci::Failing);
+        w.give_up();
+        w.fake.called();
+        w.look();
+        let made = format!("create d1:a d1:{} by d1ge57", task_branch(&task));
+        assert_eq!(w.fake.called(), ["flow d1ge57".to_owned(), made]);
     });
 }
 

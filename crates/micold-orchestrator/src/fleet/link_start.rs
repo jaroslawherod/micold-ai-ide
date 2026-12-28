@@ -11,14 +11,15 @@ use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::placement::PlacedRepository;
 use micold_core::coordination::work_order::WorkspaceAccess;
 use micold_core::platform::client_api::messages::{NewSessionKind, Project};
-use micold_core::platform::protocol::messages::{ClientMsg, OperationResult};
+use micold_core::platform::protocol::messages::{ClientMsg, OperationResult, TaskFlowRef};
 use micold_core::workspaces::multi_repository::WorkspacePlan;
 use micold_core::workspaces::project_identity::ProjectIdentity;
 use tokio::runtime::Handle;
 
-use super::directory::CreateOptions;
+use super::directory::{ApiError, CreateOptions};
 use crate::coordination::daemons::StartHost;
 use crate::coordination::start_flow::StartOps;
+use crate::coordination::task_flows_store::HandedFlow;
 
 /// The project of `repository` on `daemon`, from the directory's projects: the one whose identity
 /// is the repository URL's, so a repository with no URL is found by its id.
@@ -59,6 +60,8 @@ pub struct WorkspaceAsk {
     pub harness: String,
     /// What the session starts on (#2811).
     pub picks: SessionPicks,
+    /// The flow the session runs by (#3060).
+    pub flow: Option<TaskFlowRef>,
 }
 
 impl WorkspaceAsk {
@@ -75,6 +78,7 @@ impl WorkspaceAsk {
             access,
             model: self.picks.model,
             effort: self.picks.effort,
+            flow: self.flow,
         }
     }
 }
@@ -123,6 +127,8 @@ pub struct LinkStartOps {
     provider: String,
     prompt: Option<String>,
     session: Mutex<WorkerSession>,
+    /// The flow of its task.
+    flow: Option<HandedFlow>,
     /// Location id to its project id, for the locations this start made.
     made: Mutex<BTreeMap<String, String>>,
 }
@@ -143,6 +149,7 @@ impl LinkStartOps {
             provider: provider.into(),
             prompt,
             session: Mutex::default(),
+            flow: None,
             made: Mutex::new(BTreeMap::new()),
             workspace: Mutex::new(PendingWorkspace::default()),
         }
@@ -150,6 +157,18 @@ impl LinkStartOps {
 }
 
 impl LinkStartOps {
+    /// The start of a worker that runs by `flow` (#3060); `None` for one that has no task, or whose
+    /// task got no flow.
+    #[must_use]
+    pub fn with_flow(self, flow: Option<HandedFlow>) -> Self {
+        Self { flow, ..self }
+    }
+
+    /// What its session names its flow by.
+    fn flow(&self) -> Option<&TaskFlowRef> {
+        self.flow.as_ref().map(|handed| &handed.flow)
+    }
+
     /// How the session of this start starts.
     fn session(&self) -> WorkerSession {
         self.session
@@ -191,6 +210,7 @@ impl LinkStartOps {
             harness,
             // It is always structured; one that asked for another has no picks.
             picks: self.session().picks,
+            flow: self.flow().cloned(),
         };
         let answered = self
             .handle
@@ -205,6 +225,14 @@ impl LinkStartOps {
 }
 
 impl StartOps for LinkStartOps {
+    fn hand_flow(&self, daemon: &str) -> Result<(), ApiError> {
+        let Some(flow) = &self.flow else {
+            return Ok(());
+        };
+        self.handle
+            .block_on(self.directory.put_task_flow(daemon, flow))
+    }
+
     fn prepare_session(&self, session: &WorkerSession) {
         *self
             .session
@@ -293,6 +321,7 @@ impl StartOps for LinkStartOps {
             structured: session.terminal.then_some(false),
             picks: Some(&session.picks),
             prompt: self.prompt.as_deref(),
+            flow: self.flow(),
             ..CreateOptions::default()
         };
         self.handle

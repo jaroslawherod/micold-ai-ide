@@ -47,6 +47,8 @@ pub struct CoordinationService {
     github_api: std::sync::OnceLock<String>,
     /// The coordinators' task queues (#2778 M5, migration 0024).
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
+    /// The flow each task got at its start (#3060, migration 0043).
+    pub(crate) flows: crate::coordination::task_flows_store::SqlTaskFlowsStore,
     /// What a board change still has to tell (#2814).
     pub(crate) outbox: crate::coordination::outbox::Outbox,
     /// The sessions of `running` units found lost, as the exit watch last saw it (#2823).
@@ -138,6 +140,10 @@ impl CoordinationService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            flows: crate::coordination::task_flows_store::SqlTaskFlowsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             outbox: Default::default(),
             lost: Default::default(),
             posting: Default::default(),

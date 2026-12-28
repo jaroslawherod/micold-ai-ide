@@ -29,6 +29,12 @@ pub enum WorkspaceRefusal {
     Create(crate::platform::catalog::CreateSessionError),
 }
 
+impl From<io::Error> for WorkspaceRefusal {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
 /// Lay out a several-repository workspace at `root` (FR-090 to FR-096): `<root>/<label>` links to
 /// each worktree in `worktrees` (label, path), the harness (`harness` is a label among them) is
 /// copied to the root with its hooks wrapped, and the plan says which deny rules, skills and

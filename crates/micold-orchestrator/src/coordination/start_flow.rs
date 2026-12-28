@@ -12,9 +12,15 @@ use micold_core::coordination::placement::{
 use micold_core::fleet::store::StoreError;
 
 use crate::coordination::reservations_store::{Reserve, SqlReservationStore};
+use crate::fleet::directory::ApiError;
 
 /// What the flow asks a daemon to do.
 pub trait StartOps {
+    /// Give `daemon` the flow the session runs by (#3060), before anything is made there. Ops of a
+    /// worker with no task keep the default.
+    fn hand_flow(&self, _daemon: &str) -> Result<(), ApiError> {
+        Ok(())
+    }
     /// Create the worktree of `repository` on branch `branch` on `daemon`: its path.
     fn create_worktree(
         &self,
@@ -45,6 +51,9 @@ pub trait StartOps {
 /// The cause when every host that could take the work is full.
 pub const NO_HOST_ROOM: &str = "no host has room for another session";
 
+/// The code of a daemon that does not know what is asked of it.
+pub const DAEMON_TOO_OLD: &str = "daemon_too_old";
+
 /// What a caller reads of an internal failure; the detail goes to the log (FR-013).
 pub const INTERNAL_CAUSE: &str = "the orchestrator could not complete the call";
 
@@ -65,6 +74,9 @@ pub enum StartRefusal {
     NoCapacity {
         repository: Option<String>,
     },
+    /// `daemon_too_old`: no daemon that could take the work runs flows; the cause names the release
+    /// it needs (#3060).
+    TooOld(String),
     /// Another start for the same unit holds the reservation.
     InFlight,
     Store(String),
@@ -92,6 +104,7 @@ impl StartRefusal {
     pub fn code(&self) -> &'static str {
         match self {
             StartRefusal::NoCapacity { .. } | StartRefusal::InFlight => "no_capacity",
+            StartRefusal::TooOld(_) => DAEMON_TOO_OLD,
             StartRefusal::Store(_) => "internal",
         }
     }
@@ -103,6 +116,7 @@ impl StartRefusal {
                 repository: Some(r),
             } => format!("repository {r} cannot be reached by any host with room"),
             StartRefusal::NoCapacity { repository: None } => NO_HOST_ROOM.to_owned(),
+            StartRefusal::TooOld(cause) => cause.clone(),
             StartRefusal::InFlight => "a start of this unit is already in flight".to_owned(),
             // The detail is logged where the refusal is made; a store message may carry anything.
             StartRefusal::Store(_) => INTERNAL_CAUSE.to_owned(),
@@ -125,11 +139,23 @@ pub fn start_unit(
     let mut repositories: Vec<&PlacedRepository> = repositories.iter().collect();
     repositories.sort_by(|a, b| a.label.cmp(&b.label));
     let mut failed_repository = None;
+    let (mut too_old, mut runs_flows) = (None, false);
     for daemon in order {
         let reservation = match reservations.reserve(&daemon, unit_key, now)? {
             Reserve::Held(id) => id,
             Reserve::InFlight => return Err(StartRefusal::InFlight),
         };
+        if let Err(error) = ops.hand_flow(&daemon) {
+            tracing::info!(error = %error.message, "the flow was not taken; next candidate");
+            if error.reason.as_deref() == Some(DAEMON_TOO_OLD) {
+                too_old = Some(error.message);
+            } else {
+                runs_flows = true;
+            }
+            release(reservations, &reservation);
+            continue;
+        }
+        runs_flows = true;
         let mut made = Vec::new();
         let mut failed = false;
         for repository in &repositories {
@@ -166,8 +192,12 @@ pub fn start_unit(
         }
         release(reservations, &reservation);
     }
-    Err(StartRefusal::NoCapacity {
-        repository: failed_repository,
+    Err(match too_old {
+        // A newer daemon that could not take it now may the next time.
+        Some(cause) if !runs_flows => StartRefusal::TooOld(cause),
+        _ => StartRefusal::NoCapacity {
+            repository: failed_repository,
+        },
     })
 }
 

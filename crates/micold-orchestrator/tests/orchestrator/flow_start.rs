@@ -29,7 +29,7 @@ const REVIEW: &str =
 
 /// What `fill` puts into an empty folder becomes all that the default branch of `repo` has, in one
 /// commit; the commit.
-fn publish(repos: &Path, repo: &str, fill: impl FnOnce(&Path)) -> String {
+pub(super) fn publish(repos: &Path, repo: &str, fill: impl FnOnce(&Path)) -> String {
     let work = tempfile::tempdir().unwrap();
     let bare = repos.join(format!("{repo}.git"));
     git(
@@ -49,7 +49,7 @@ fn publish(repos: &Path, repo: &str, fill: impl FnOnce(&Path)) -> String {
     git(work.path(), &["rev-parse", "HEAD"])
 }
 
-fn write(root: &Path, files: &[(&str, &str)]) {
+pub(super) fn write(root: &Path, files: &[(&str, &str)]) {
     for (name, text) in files {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -70,7 +70,7 @@ async fn stored(dir: &Path, task: &str) -> StoredTask {
     .await
 }
 
-async fn flow_of(dir: &Path, task: &str) -> Option<StoredFlow> {
+pub(super) async fn flow_of(dir: &Path, task: &str) -> Option<StoredFlow> {
     let task = task.to_owned();
     read(dir, move |db| {
         SqlTaskFlowsStore::new(db, TenantId::default())

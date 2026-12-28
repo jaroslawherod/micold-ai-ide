@@ -56,6 +56,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
          cluster, not this repository's README.",
     ),
     (
+        "crates/micold-orchestrator/tests/orchestrator/flow_start.rs",
+        "README.md",
+        "A filename the test commits into the repository of the project it makes up, not this \
+         repository's README.",
+    ),
+    (
         "crates/micold-daemon/src/workspaces/workspace_root.rs",
         "CLAUDE.md",
         "The harness's instruction file, copied into a workspace root the daemon lays out (and \

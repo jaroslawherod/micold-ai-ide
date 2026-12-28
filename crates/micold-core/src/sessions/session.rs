@@ -600,6 +600,9 @@ pub struct Session {
     /// afterwards. `None` for a session written before the feature, until the daemon fills it from
     /// the session's location; set once by the creating path, never from a tool argument.
     pub standing: Option<crate::workspaces::depth::Standing>,
+    /// The flow this worker's session runs by (#3060). Persisted, so that no launch of it goes without:
+    /// set once by the creating path, before the first launch.
+    pub flow: Option<crate::platform::protocol::messages::TaskFlowRef>,
 }
 
 impl Session {
@@ -661,6 +664,7 @@ impl Session {
             interrupted_at: None,
             task_from: None,
             standing: None,
+            flow: None,
         }
     }
 
@@ -724,6 +728,7 @@ impl Session {
             interrupted_at: None,
             task_from: None,
             standing: None,
+            flow: None,
         }
     }
 

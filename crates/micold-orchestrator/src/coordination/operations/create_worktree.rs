@@ -280,7 +280,11 @@ pub(crate) async fn on_a_daemon(
             projects,
             crate::fleet::directory::provider_id(micold_core::sessions::session::AiCli::ClaudeCode),
             None,
-        );
+        )
+        .with_flow(match &claimed {
+            Some((task, _)) => coordination.flows.handed(task).map_err(internal)?,
+            None => None,
+        });
         let warnings = WorkspaceWarnings::new(
             Arc::clone(&coordination.reservations_db),
             Default::default(),

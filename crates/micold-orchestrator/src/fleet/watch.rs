@@ -875,6 +875,7 @@ pub(crate) mod tests {
             hook_activity: None,
             interrupted_at: None,
             state_since: None,
+            flow_missing: None,
         }
     }
 

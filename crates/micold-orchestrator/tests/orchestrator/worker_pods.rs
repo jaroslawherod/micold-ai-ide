@@ -24,6 +24,7 @@ use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::platform::settings::JsonFileSettingsStore;
 use micold_core::workspaces::store::JsonFileStore;
+use micold_daemon::coordination::task_flows::StoredFlows;
 use micold_daemon::fleet::orchestrator_link::{announcement, spawn_with};
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
@@ -64,6 +65,8 @@ mod done;
 mod flow_refusal_e2e;
 #[path = "flow_start.rs"]
 mod flow_start;
+#[path = "flow_worker.rs"]
+mod flow_worker;
 mod hold;
 mod merged;
 mod resize;
@@ -139,6 +142,8 @@ struct PlayedListener {
     plays: Mutex<(Play, BTreeMap<String, Play>)>,
     /// Its daemons are of a release that cannot be asked for unsaved work.
     old: std::sync::atomic::AtomicBool,
+    /// Its daemons are of a release that runs no flows (#3060).
+    no_flows: std::sync::atomic::AtomicBool,
     pods: Mutex<BTreeMap<String, Pod>>,
     /// How long the provisioner waits for a daemon, or for room for a worker's.
     enrol: Duration,
@@ -171,6 +176,7 @@ impl PlayedListener {
             base: Mutex::new(base),
             plays: Mutex::default(),
             old: Default::default(),
+            no_flows: Default::default(),
             pods: Mutex::default(),
             enrol,
         });
@@ -269,6 +275,7 @@ impl PlayedListener {
         );
         catalog.set_daemon_id(id.parse().unwrap());
         let state = Arc::new(DaemonState::new(catalog));
+        state.set_task_flows(Arc::new(StoredFlows::installed(&data)));
         state.set_pasted_data_dir(data);
         state.recover_clones(None, Some(&clones));
         state.with_clones(|clones, _| {
@@ -285,6 +292,10 @@ impl PlayedListener {
         let mut announced = announcement(&config);
         if self.old.load(std::sync::atomic::Ordering::SeqCst) {
             let new = micold_core::coordination::work_order::CAP_UNSAVED_WORK;
+            announced.capabilities.retain(|c| c != new);
+        }
+        if self.no_flows.load(std::sync::atomic::Ordering::SeqCst) {
+            let new = micold_core::coordination::work_order::CAP_TASK_FLOW;
             announced.capabilities.retain(|c| c != new);
         }
         let link =

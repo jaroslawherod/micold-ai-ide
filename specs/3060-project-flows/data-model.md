@@ -99,5 +99,6 @@ Done once.
 - `MoveCause` (existing enum in `coordination/board.rs`): `NotReady`.
 - Unit record: `person_since: Option<i64>` (R10), and a column on `units`.
 - `LaunchSpec` on the daemon: the digest of the task's flow, as text, when it has one.
-- Daemon files under `<data_dir>/task-flows/<task>/`: `<digest>/` (frozen, read-only), `<digest>.context.json` and
-  `<digest>.journal.json`; removed with the workspace.
+- Daemon files under `<data_dir>/task-flows/<task>/`: `<digest>.bundle.json` and `<digest>.context.json` (the two texts
+  as they were stored), `<digest>/` (frozen, read-only, written anew from them at each launch), `<digest>.journal.json` and
+  `<digest>.workspace` (the folders the worker runs in, one a line); removed with the workspace.

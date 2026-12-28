@@ -244,6 +244,7 @@ mod service {
 
     use micold_core::coordination::placement::{Candidate, PlacedRepository};
     use micold_orchestrator::coordination::start_flow::{start_unit, StartOps, StartRefusal};
+    use micold_orchestrator::fleet::directory::ApiError;
 
     use super::*;
 
@@ -252,12 +253,20 @@ mod service {
     struct Fake {
         fail_worktree: Vec<(&'static str, &'static str)>,
         fail_start: Vec<&'static str>,
+        /// The daemons that do not take a flow, and the code that each refuses it with.
+        no_flow: Vec<(&'static str, &'static str)>,
         /// Breaks the reservation store once the session has started.
         drop_reservations_on_start: Option<Arc<StoreHandle>>,
         calls: Mutex<Vec<String>>,
     }
 
     impl StartOps for Fake {
+        fn hand_flow(&self, daemon: &str) -> Result<(), ApiError> {
+            let refused = self.no_flow.iter().find(|(d, _)| *d == daemon);
+            refused.map_or(Ok(()), |(_, code)| {
+                Err(ApiError::refused(*code, "it needs micold 9.9.9 or later"))
+            })
+        }
         fn prepare_session(&self, _: &micold_core::coordination::coordinator::WorkerSession) {}
         fn create_worktree(
             &self,
@@ -445,6 +454,40 @@ mod service {
             .lock()
             .unwrap()
             .contains(&"remove d1 /d1/api/x".to_owned()));
+    }
+
+    /// #3060: a daemon that does not take the flow makes nothing, and the next one is tried. When none
+    /// runs flows, the refusal says the release that is needed; when one does and could not take it
+    /// now, a later start may.
+    #[test]
+    fn nothing_starts_on_a_daemon_that_does_not_take_the_flow() {
+        let started = |no_flow: &[(&'static str, &'static str)]| {
+            let (res, _dir) = store();
+            let fake = Fake {
+                no_flow: no_flow.to_vec(),
+                ..Fake::default()
+            };
+            let both = [daemon("d1", 0, &["api"]), daemon("d2", 1, &["api"])];
+            let started = start_unit(&res, &fake, &both, &repos(&["api"]), "k", "x", 1);
+            assert_eq!(res.held("d1", 1).unwrap() + res.held("d2", 1).unwrap(), 0);
+            (started, fake.calls.into_inner().unwrap())
+        };
+        let (on_the_next, calls) = started(&[("d1", "daemon_too_old")]);
+        assert_eq!(on_the_next.unwrap().daemon, "d2");
+        assert_eq!(calls, ["make d2 api", "start d2 1"]);
+        let (none, calls) = started(&[("d1", "daemon_too_old"), ("d2", "daemon_too_old")]);
+        let none = none.unwrap_err();
+        assert_eq!(none.code(), "daemon_too_old");
+        assert_eq!(none.cause(), "it needs micold 9.9.9 or later");
+        assert!(calls.is_empty(), "{calls:?}");
+        for lost in [
+            [("d1", "daemon_too_old"), ("d2", "timeout")],
+            [("d1", "timeout"), ("d2", "daemon_too_old")],
+        ] {
+            let (none, calls) = started(&lost);
+            assert_eq!(none.unwrap_err().code(), "no_capacity");
+            assert!(calls.is_empty(), "{calls:?}");
+        }
     }
 
     /// FR-012: no candidate is `no_capacity`; an unreachable repository is named, never a daemon.

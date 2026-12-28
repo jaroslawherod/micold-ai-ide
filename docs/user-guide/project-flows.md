@@ -123,7 +123,8 @@ line is `<!-- micold: replace -->`, it takes the place of every action but `hand
 project's **harness repository**, with the project's token. What stands in the other repositories of the project, on other branches or
 only on somebody's machine does not count. A repository without these files gives the preset.
 
-The task keeps the flow it got: a later commit, or the choice of another harness repository, is for the tasks that start after it.
+The task keeps the flow it got: a later commit, or the choice of another harness repository, is for the tasks that start after it. See
+[What a branch can change](#what-a-branch-can-change).
 
 A start is refused, and the task stays in **To do**, when
 
@@ -138,7 +139,10 @@ A start is refused, and the task stays in **To do**, when
   not know its default branch: Micold reads a flow and a default branch from GitHub only. Choose a repository on github.com as the
   [harness repository](projects.md#the-harness-repository). Remove each other one from the project, or
   [enter its default branch](#the-default-branch-of-a-repository-that-is-not-on-githubcom). A project without a repository on
-  github.com cannot start tasks.
+  github.com cannot start tasks;
+- **the host of the worker is too old** (`daemon_too_old`): it cannot run flows. The coordinator reads the release it needs; update
+  the host, and start the task again. Where each worker has a pod of its own, the coordinator reads this a little later, as a start
+  that failed.
 
 The card of the task in **To do** says the same, until a start succeeds:
 
@@ -213,9 +217,24 @@ again.
 | `MICOLD_FLOW_STEP` | the folder of the step, or empty for a `run` entry |
 | `MICOLD_FLOW_REPOS` | a JSON list with `label`, `path`, `base` and `head` of each repository of the task |
 
-**A command that calls the project's code follows the branch.** `run = "make test"` is fixed when the task starts, but the `Makefile` it reads is
-the one on the worker's branch, and the worker can change it. Put what must not change into a script in the step's folder and call it
-as `$MICOLD_FLOW_STEP/<file>`: the files of the step are fixed too.
+## What a branch can change
+
+A worker runs by a copy of the flow, made when its task starts and kept outside its worktree. It also has that copy after a
+restart, in a new pod and when its session is replaced. A worker that has lost it does not go on before it has the same copy again.
+
+| Changed on the worker's branch, or merged while it works | The worker that runs |
+|---|---|
+| `.micold/flow/`: the flow, a step, its rubric, instructions or script | keeps the copy |
+| `.micold/prompts/worker.md` | keeps the copy |
+| A skill in `.claude/skills/` or a server in `.mcp.json` that a step names | the step keeps the copy |
+| `CLAUDE.md`, `.claude/settings.json`, and the skills and servers of the worktree for the worker's own use | follows the branch, as in any session |
+| The project's code, its `Makefile`, its tests, and whatever else a command of a step calls | follows the branch |
+
+So `run = "make test"` is fixed when the task starts, but the `Makefile` it reads is the one on the worker's branch, and the worker can
+change it. Put what must not change into a script in the step's folder and call it as `$MICOLD_FLOW_STEP/<file>`. Whoever reviews the
+pull request sees the changes to everything else.
+
+To try another flow, merge it and start a new task.
 
 ## The commands
 

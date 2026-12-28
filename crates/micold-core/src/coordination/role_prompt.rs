@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use super::task_flow::{PromptForm, WorkerPrompt};
 use crate::workspaces::depth::Role;
 
 /// The coordinator template.
@@ -114,6 +115,29 @@ pub fn render(
     Ok(text)
 }
 
+/// The instructions of a worker whose task has a flow (#3060): the template and the `index` of the flow,
+/// then the project's text `own`; or that text alone when it replaces them. `index` is taken as it is:
+/// what looks like a placeholder there belongs to a command of the project.
+pub fn render_flow(
+    facts: &RoleFacts,
+    own: &WorkerPrompt,
+    index: &str,
+) -> Result<String, RenderError> {
+    let text = fill(&own.text, facts)?;
+    if own.form == PromptForm::Replacement {
+        return Ok(format!("{text}\n"));
+    }
+    let mut prompt = fill(template(Role::Worker), facts)?;
+    prompt.push('\n');
+    prompt.push_str(index);
+    if own.form == PromptForm::Addition {
+        prompt.push_str("\n## Project instructions\n\n");
+        prompt.push_str(&text);
+        prompt.push('\n');
+    }
+    Ok(prompt)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,6 +155,28 @@ mod tests {
         assert!(text.contains("micold"), "{text}");
         assert!(text.contains("task is t-1"), "{text}");
         assert!(!text.contains("{{"), "{text}");
+    }
+
+    /// #3060: the flow's table stands between the runtime's text and the project's, as it was made.
+    #[test]
+    fn a_worker_with_a_flow_reads_its_table_and_the_projects_text() {
+        let index = "## The flow\n\n| `check` | docker inspect -f '{{.Id}}' x |\n";
+        let own = |form, text: &str| WorkerPrompt {
+            form,
+            text: text.to_owned(),
+        };
+        let plain = render(Role::Worker, &facts(), None).unwrap();
+        let text = render_flow(&facts(), &own(PromptForm::None, ""), index).unwrap();
+        assert_eq!(text, format!("{plain}\n{index}"));
+        let added = own(PromptForm::Addition, "In {{project}}, task {{ task }}.");
+        let text = render_flow(&facts(), &added, index).unwrap();
+        let project = "\n## Project instructions\n\nIn micold, task t-1.\n";
+        assert_eq!(text, format!("{plain}\n{index}{project}"));
+        let alone = own(PromptForm::Replacement, "Only {{project}}.");
+        assert_eq!(
+            render_flow(&facts(), &alone, index).unwrap(),
+            "Only micold.\n"
+        );
     }
 
     #[test]

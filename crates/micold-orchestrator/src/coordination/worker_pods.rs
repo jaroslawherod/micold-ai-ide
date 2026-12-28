@@ -1006,6 +1006,7 @@ impl WorkerPods {
             format!("{} / {}", row.project, row.worktree),
         );
         let (asked, session) = (daemon.clone(), row.session.clone());
+        let task = row.task.clone();
         let made = self
             .db(move |coordination| {
                 let reservations = SqlReservationStore::new(
@@ -1020,7 +1021,11 @@ impl WorkerPods {
                         micold_core::sessions::session::AiCli::ClaudeCode,
                     ),
                     None,
-                );
+                )
+                .with_flow(match &task {
+                    Some(task) => coordination.flows.handed(task).map_err(text)?,
+                    None => None,
+                });
                 ops.prepare_session(&session);
                 let only = [alone(asked, &placed)];
                 Ok(start_unit(
@@ -1046,6 +1051,7 @@ impl WorkerPods {
             Ok(Err(StartRefusal::NoCapacity { .. })) => Some(StartSeen::Failed(
                 "its worktree or its session could not be made".to_owned(),
             )),
+            Ok(Err(StartRefusal::TooOld(cause))) => Some(StartSeen::Failed(cause)),
             Ok(Err(StartRefusal::Store(error))) | Err(error) => {
                 tracing::warn!(unit = row.unit, %error, "worker pod: its session was not started");
                 None

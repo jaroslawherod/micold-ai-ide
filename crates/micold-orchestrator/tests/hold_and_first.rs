@@ -26,6 +26,7 @@ use micold_core::coordination::board::ItemState;
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
+use micold_daemon::coordination::task_flows::StoredFlows;
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::trackers::github_http::API_URL_ENV;
 use micold_e2e::trackers::fake_github;
@@ -113,6 +114,8 @@ impl Rig {
 
         let api = Api::start_with_tokens(fast(), |_, _| {}).await;
         let state = mcp::state_over(vec![(repo, true, vec![])], home.path());
+        // Kept beside the store: a start of a task hands its flow to the daemon.
+        state.set_task_flows(Arc::new(StoredFlows::installed(home.path())));
         let daemon = link(&api, state).await;
         let mut ws = api.client().await;
         let tokens = ws

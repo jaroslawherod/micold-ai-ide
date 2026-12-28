@@ -4,8 +4,10 @@
 use std::sync::Arc;
 
 use micold_core::coordination::task_flow::{digest, TaskContext};
+use micold_core::coordination::work_order::TaskId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
+use micold_core::platform::protocol::messages::TaskFlowRef;
 use sqlx::{AnyConnection, Row};
 
 use crate::platform::store::StoreHandle;
@@ -75,6 +77,17 @@ pub struct StoredFlow {
     pub created_at: i64,
 }
 
+/// A stored flow as the daemon that runs the task gets it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandedFlow {
+    /// What a session names it by.
+    pub flow: TaskFlowRef,
+    /// The combined flow, as it was stored.
+    pub bundle: String,
+    /// The facts of the task, as they were stored.
+    pub context: String,
+}
+
 /// The stored flows of one tenant.
 pub struct SqlTaskFlowsStore {
     db: Arc<StoreHandle>,
@@ -85,6 +98,18 @@ impl SqlTaskFlowsStore {
     /// The flows of `tenant` in `db`.
     pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
         Self { db, tenant }
+    }
+
+    /// The flow of `task` for its daemon; `None` as [`Self::get`].
+    pub fn handed(&self, task: &str) -> Result<Option<HandedFlow>, StoreError> {
+        Ok(self.get(task)?.map(|stored| HandedFlow {
+            flow: TaskFlowRef {
+                task: TaskId::new(task),
+                digest: stored.digest,
+            },
+            bundle: stored.bundle,
+            context: stored.context,
+        }))
     }
 
     /// The flow of `task`; `None` for one that never started, or that started before there were flows.

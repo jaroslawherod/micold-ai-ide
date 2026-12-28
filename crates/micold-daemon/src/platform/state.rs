@@ -18,6 +18,7 @@ use micold_core::platform::mcp::binding::{
     self as mcp_binding, BindingNotice, ConfigLocations, SkipReason,
 };
 use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::TaskFlowRef;
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, DaemonMsg, DaemonSettings, EnvIncludeFailure, HoldAnswer,
     SessionProcess, SessionSummary, TerminalRef, TurnPhase, WindowView, WireLifecycle,
@@ -45,6 +46,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::platform::ranked_lock::{ranks, RankedGuard, RankedMutex};
+use crate::platform::task_flows::{FlowLaunch, LaunchParts, TaskFlows};
 use crate::sessions::activity::{turn_change, Activity, ActivityEvent, HookKind};
 
 use crate::access::task_credentials::{TaskCredentials, TaskOrder};
@@ -191,7 +193,7 @@ pub struct DaemonState {
     /// is never held across anything else.
     guards: Mutex<HashMap<SessionId, crate::sessions::hooks::GuardState>>,
     /// The sessions at a workspace root (#2778 M2): launched with the guard off.
-    workspace_sessions: Mutex<std::collections::HashMap<SessionId, Vec<PathBuf>>>,
+    workspace_sessions: Mutex<std::collections::HashMap<SessionId, Vec<(String, PathBuf)>>>,
     /// The tool server (feature 034), set once at startup by `server::run`. Absent for tests that do
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
@@ -323,6 +325,8 @@ struct Inner {
     /// Why each session's last start left out some or all of its MCP servers (#2630, FR-010):
     /// names and files only, runtime-only like `env_received`. No entry: fully bound.
     binding_notices: HashMap<SessionId, BindingNotice>,
+    /// Who keeps the flows of the tasks (#3060); `None` before startup handed it over.
+    task_flows: Option<Arc<dyn TaskFlows>>,
     /// The context a structured session's last turn read, in tokens (#2286 M9): input plus cache
     /// reads and writes of its newest `result`. Shared with the session's event callback.
     context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
@@ -1327,6 +1331,7 @@ impl DaemonState {
                     resume_waiting: HashMap::new(),
                     env_received: HashMap::new(),
                     binding_notices: HashMap::new(),
+                    task_flows: None,
                     context_tokens: Arc::default(),
                     compactions: Arc::default(),
                     reported_models: HashMap::new(),
@@ -1733,10 +1738,7 @@ impl DaemonState {
         self.workspace_sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(
-                session,
-                worktrees.iter().map(|(_, path)| path.clone()).collect(),
-            );
+            .insert(session, worktrees.to_vec());
     }
 
     /// Hold the access of unit `unit`'s workspace session again (`WorkspaceHold`, #2816, FR-013,
@@ -2622,13 +2624,25 @@ impl DaemonState {
         spec: &mut LaunchSpec,
         respawn: bool,
         kind: SessionKind,
+        flow: Option<LaunchParts>,
     ) -> Vec<OsString> {
+        let (prompt, of_flow) = match flow {
+            None => (None, Vec::new()),
+            Some(parts) => {
+                spec.env.extend(parts.env);
+                if let Some(hooks) = self.hooks.get() {
+                    hooks.set_session_env(id, parts.settings_env);
+                }
+                (Some(parts.prompt), parts.args)
+            }
+        };
         let mut extra = self.activity_launch_for(id, spec);
         extra.extend(self.workspace_launch_for(id, spec));
         // Before the binding, which must stay last so no positional argument can follow it.
         let (plugin, added) = self.additions_launch_for(id, spec);
         extra.extend(plugin);
-        extra.extend(self.role_prompt_launch_for(id, spec, added.as_deref()));
+        extra.extend(of_flow);
+        extra.extend(self.role_prompt_launch_for(id, spec, added.as_deref(), prompt));
         let binding = self.tool_server_launch_for(id, spec, respawn, kind);
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
@@ -2656,23 +2670,28 @@ impl DaemonState {
     /// repository and the variable that makes the CLI load those directories' `CLAUDE.md` (a
     /// nested one is not found through the root's links). Nothing for any other session.
     fn workspace_launch_for(&self, id: SessionId, spec: &mut LaunchSpec) -> Vec<OsString> {
-        let worktrees = self
-            .workspace_sessions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&id)
-            .cloned();
-        let Some(worktrees) = worktrees else {
+        let worktrees = self.worktrees_of(id);
+        if worktrees.is_empty() {
             return Vec::new();
-        };
+        }
         spec.env.push((
             ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR.to_owned(),
             "1".to_owned(),
         ));
         worktrees
             .into_iter()
-            .flat_map(|path| ["--add-dir".into(), path.into_os_string()])
+            .flat_map(|(_, path)| ["--add-dir".into(), path.into_os_string()])
             .collect()
+    }
+
+    /// The label and the worktree of each repository of a workspace session; none for any other.
+    fn worktrees_of(&self, id: SessionId) -> Vec<(String, PathBuf)> {
+        self.workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// The harness additions of a session of the project's workers (#2996, FR-023): the arguments
@@ -2683,13 +2702,11 @@ impl DaemonState {
         id: SessionId,
         spec: &LaunchSpec,
     ) -> (Vec<OsString>, Option<String>) {
-        let others = self
-            .workspace_sessions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&id)
-            .cloned()
-            .unwrap_or_default();
+        let others: Vec<PathBuf> = self
+            .worktrees_of(id)
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect();
         self.worker_start
             .launch_of(id, &spec.cwd, &others, spec.provider)
     }
@@ -2719,16 +2736,21 @@ impl DaemonState {
     /// workers (#2996): the arguments that give the session its role's
     /// instructions as its highest-priority ones, on **every** launch (a fresh start, a resume and
     /// a crash respawn), so it is in force again after each of them and after a compaction. None
-    /// for a session with neither, or for a CLI with no system-prompt flag. Reads the project's
-    /// extension file, so it runs off the state lock like [`Self::tool_server_launch_for`].
+    /// for a session with neither, or for a CLI with no system-prompt flag. `of_flow` is that of a
+    /// worker whose task has a flow (#3060), whole: then no file of the worktree is read. Without it
+    /// the project's extension file is, so it runs off the state lock like
+    /// [`Self::tool_server_launch_for`].
     fn role_prompt_launch_for(
         &self,
         id: SessionId,
         spec: &LaunchSpec,
         added: Option<&str>,
+        of_flow: Option<String>,
     ) -> Vec<OsString> {
-        let role = self.role_of_launch(id, &spec.cwd);
-        let role = role.map(|role| self.role_prompt_of(id, spec, role));
+        let role = of_flow.or_else(|| {
+            let role = self.role_of_launch(id, &spec.cwd)?;
+            Some(self.role_prompt_of(id, spec, role))
+        });
         spec.provider
             .provider()
             .system_prompt_args(role.as_deref(), added)
@@ -2738,6 +2760,96 @@ impl DaemonState {
             .collect()
     }
 
+    /// The name of the project of session `id`.
+    fn project_name_of(&self, id: SessionId) -> Option<String> {
+        self.lock()
+            .catalog
+            .workspace()
+            .find_session(id)
+            .and_then(|(project, _)| project.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+    }
+
+    /// Whoever keeps the flows of the tasks (#3060), handed over once at startup.
+    pub fn set_task_flows(&self, flows: Arc<dyn TaskFlows>) {
+        self.lock().task_flows = Some(flows);
+    }
+
+    fn task_flows(&self) -> Result<Arc<dyn TaskFlows>, String> {
+        let flows = self.lock().task_flows.clone();
+        flows.ok_or_else(|| "this daemon keeps no flows of tasks".to_owned())
+    }
+
+    /// Keep the flow of a task that the orchestrator handed (`PutTaskFlow`, #3060): the sessions that
+    /// ran by it and could not go on without it, whose resume the caller asks for. **Blocking**.
+    pub fn put_task_flow(
+        &self,
+        flow: &TaskFlowRef,
+        bundle: &str,
+        context: &str,
+    ) -> Result<Vec<SessionId>, String> {
+        let flows = self.task_flows()?;
+        let missed = !flows.has(flow);
+        flows.put(flow, bundle, context)?;
+        let waited = |s: &Session| s.flow.as_ref() == Some(flow) && s.was_running;
+        let all = self.sessions_for_resume().into_iter();
+        let waited: Vec<_> = all.filter(|s| missed && waited(s)).map(|s| s.id).collect();
+        for id in &waited {
+            self.reset_resume_attempts(*id);
+        }
+        Ok(waited)
+    }
+
+    /// Why this daemon starts no session on `flow`: it does not have it.
+    pub fn flow_refusal(&self, flow: Option<&TaskFlowRef>) -> Option<String> {
+        let flow = flow?;
+        let here = self.task_flows().is_ok_and(|flows| flows.has(flow));
+        (!here).then(|| "this daemon does not have the flow of the session's task".to_owned())
+    }
+
+    /// Bind the new session `id` to `flow` (#3060). When that cannot be stored the session is removed:
+    /// after a restart it would go on without its flow.
+    pub fn keep_flow(&self, id: SessionId, flow: Option<TaskFlowRef>) -> io::Result<()> {
+        let Some(flow) = flow else { return Ok(()) };
+        let kept = self.lock().catalog.set_flow(id, flow);
+        kept.inspect_err(|_| {
+            if let Err(error) = self.delete_session(id) {
+                tracing::warn!(session = %id.0, %error, "a session without its flow was not removed");
+            }
+        })
+    }
+
+    /// `workspace` is gone, and with it what its workers ran by (#3060). **Blocking**.
+    pub fn forget_flows_in(&self, workspace: &Path) {
+        if let Ok(flows) = self.task_flows() {
+            flows.remove(workspace);
+        }
+    }
+
+    /// What the flow of session `id` adds to its launch in `cwd`; `None` for one that has none. An error
+    /// refuses the launch: a worker never runs by other instructions than those of its task's start.
+    fn flow_launch(&self, id: SessionId, cwd: &Path) -> Result<Option<LaunchParts>, String> {
+        let Some(flow) = self.flow_of(id) else {
+            return Ok(None);
+        };
+        let launch = uuid::Uuid::new_v4().to_string();
+        let project = self.project_name_of(id);
+        let worktrees = self.worktrees_of(id);
+        let launch = FlowLaunch {
+            id: &launch,
+            workspace: cwd,
+            worktrees: &worktrees,
+            project: project.as_deref(),
+        };
+        self.task_flows()?.launch(&flow, &launch).map(Some)
+    }
+
+    fn flow_of(&self, id: SessionId) -> Option<TaskFlowRef> {
+        let inner = self.lock();
+        let (_, session) = inner.catalog.workspace().find_session(id)?;
+        session.flow.clone()
+    }
+
     fn role_prompt_of(
         &self,
         id: SessionId,
@@ -2745,15 +2857,8 @@ impl DaemonState {
         role: micold_core::workspaces::depth::Role,
     ) -> String {
         use micold_core::coordination::role_prompt::{self, RoleFacts};
-        let project = self
-            .lock()
-            .catalog
-            .workspace()
-            .find_session(id)
-            .and_then(|(project, _)| project.file_name())
-            .map(|name| name.to_string_lossy().into_owned());
         let facts = RoleFacts {
-            project,
+            project: self.project_name_of(id),
             task: self.task_at(&spec.cwd).map(|task| task.as_str().to_owned()),
         };
         let extension_path = spec
@@ -4311,6 +4416,10 @@ impl DaemonState {
     fn overlay_live_summaries(inner: &Inner, summaries: &mut [SessionSummary]) {
         for summary in summaries {
             summary.binding_notice = inner.binding_notices.get(&summary.id).cloned();
+            if let Some(flows) = &inner.task_flows {
+                // It reads the disk once for a flow that was here before this process.
+                summary.flow_missing.take_if(|flow| flows.has(flow));
+            }
             summary.context_tokens = inner
                 .context_tokens
                 .lock()
@@ -8568,6 +8677,16 @@ impl DaemonState {
             None
         };
 
+        let flow = match plan.mode {
+            TerminalMode::AiCli => self.flow_launch(id, &plan.cwd),
+            TerminalMode::Regular => Ok(None),
+        };
+        let flow = flow.map_err(|reason| {
+            tracing::warn!(session = %id.0, "{reason}; not starting");
+            self.refuse_and_forget_env(id, &plan.cwd, &reason);
+            io::Error::new(io::ErrorKind::NotFound, reason)
+        })?;
+
         let size = self.desired_size(id);
         let cwd = plan.cwd.clone();
         let mut seeded = None;
@@ -8597,11 +8716,12 @@ impl DaemonState {
                     effort: self.launch_effort(id, &effective_model, &plan.effort),
                     model: effective_model,
                     cli_args: self.ai_cli_args_for(plan.provider),
+                    flow: self.flow_of(id).map(|flow| flow.digest),
                 };
                 // The hook settings file follows the provider's `activity_source`, not the terminal
                 // mode: it is `claude`'s mechanism, and `copilot` has no `--settings` flag to hand
                 // it to (feature 026, T016a).
-                let extra = self.ai_cli_extra(id, &mut spec, false, plan.kind);
+                let extra = self.ai_cli_extra(id, &mut spec, false, plan.kind, flow);
                 // What a stop in the middle of a turn left there (#2816, FR-017).
                 self.mask_session_files(id);
                 match plan.kind {
@@ -10367,6 +10487,18 @@ impl DaemonState {
         self.restore_shared_task(id, true);
         // The allowlisted names the respawned session gets, as `start_session` records (FR-047).
         let received = self.env_received_for(&cwd);
+        let flow = match mode {
+            TerminalMode::AiCli => self.flow_launch(id, &cwd),
+            TerminalMode::Regular => Ok(None),
+        };
+        let flow = match flow {
+            Ok(flow) => flow,
+            Err(reason) => {
+                // As a respawn that fails below: the dead process stays, and the next tick counts it.
+                tracing::warn!(session = %id.0, "{reason}; not restarting");
+                return;
+            }
+        };
         let spawned = match mode {
             TerminalMode::AiCli => {
                 // The record as it is now: a model chosen since the last start is launched with.
@@ -10389,12 +10521,13 @@ impl DaemonState {
                     model: effective_model,
                     effort,
                     cli_args: self.ai_cli_args_for(provider),
+                    flow: self.flow_of(id).map(|flow| flow.digest),
                 };
                 let kind = match dead {
                     Proc::Pty { .. } => SessionKind::Terminal,
                     Proc::Structured(_) => SessionKind::Structured,
                 };
-                let extra = self.ai_cli_extra(id, &mut spec, true, kind);
+                let extra = self.ai_cli_extra(id, &mut spec, true, kind, flow);
                 self.mask_session_files(id);
                 match dead {
                     Proc::Pty { pty, .. } => {

@@ -156,6 +156,12 @@ pub const REFUSALS: &[Refusal] = &[
         "call again later; when the message names a setting or an address, ask the user to correct it first",
     ),
     row(
+        "daemon_too_old",
+        ErrorCategory::ServiceError,
+        "no host that could take the task runs the project's flow yet, as all are of an older release (#3060); nothing was created and the task stays queued",
+        "ask the user to update the hosts to the release that the message names, then call again",
+    ),
+    row(
         "several_repositories",
         ErrorCategory::RefusedByPolicy,
         "a worker in a pod of its own cannot work over several repositories, or over one that is another project's, yet (#2915); nothing was created and the task stays queued",
@@ -827,6 +833,7 @@ mod tests {
             "retention_keep",
             "flow_mistakes",
             "flow_unreadable",
+            "daemon_too_old",
             "removed",
             "starting",
             "on_hold",

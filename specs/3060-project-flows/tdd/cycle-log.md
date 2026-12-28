@@ -297,3 +297,31 @@ Seen red before the fix:
   `only_the_files_of_the_harness_repository_make_the_flow` already shows. A-F5 is a timeout, A-F6 the place of a comment: neither has a test of its own.
 - Green: jest `features/coordination` and `i18n` 664; orchestrator `flow_start` 19; core `flow` 17; `flow-refusal` in Chromium 4; clippy of core and the
   orchestrator; typecheck and lint. The case against a real orchestrator was not run again.
+
+## M3a: the worker's launch (US3)
+
+Each behaviour broken alone, by a variable in one build that is not in the commit; the same build without the variable is green. `lib` is
+`task_flows/tests.rs` of the daemon, `conn` its `tests/task_flows.rs`, the rest is `flow_worker.rs`.
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| the CLI gets the worktree in place of the frozen folder | `nothing_on_the_branch_or_merged_later_changes_the_flow_of_a_worker_that_runs`, `another_harness_repository_leaves_a_running_worker_its_flow`, `a_daemon_without_the_flow_gets_it_again_before_the_session_goes_on` | `left: …/.claude/worktrees/task-…`, `right: …/task-flows/<task>/<digest>` |
+| a missing flow is not given again | `a_daemon_without_the_flow_gets_it_again_before_the_session_goes_on` | `its session is resumed: nothing within 20s` |
+| a daemon without `task-flow/1` is asked all the same | `a_daemon_that_is_too_old_starts_no_worker_and_the_release_is_named` | `the start failed: nothing within 20s`: the worker started |
+| the flow's variables are not in the settings file | lib `a_worker_starts_on_the_frozen_flow_alone`; conn | `MICOLD_FLOW_CONTEXT`, `left: None` |
+| the digest is not compared | lib `what_is_not_the_flow_that_is_named_is_not_kept`; conn | `unwrap_err()` on `Ok` |
+| another version of the framework is taken | lib `every_format_up_to_this_releases_is_run_and_no_later_one` | `unwrap_err()` on `Ok` |
+| the daemon says that it has every flow | lib, 4 tests; conn | `!flows.has(&flow)`; the session was created |
+| the session does not keep the name of its flow | conn `a_session_starts_on_the_flow_it_names_or_not_at_all` | the CLI's arguments are those without a flow |
+| `--agents` for a flow without agents | lib `a_flow_without_agents_and_servers_adds_no_argument_for_them` | `left: 1, right: 0` |
+| the flow stays when its workspace goes | lib `a_flow_goes_with_its_workspace_and_one_that_never_ran_with_the_next_start` | `!kept.flows.has(&second)` |
+| the limit of a shell call is fixed | lib `a_shell_call_may_last_as_long_as_the_longest_command` | `left: "600000", right: "2760000"` |
+
+- Green: core 1805 of its suite `main`; daemon lib 556 and the 15 targets of sessions, holds and launches; orchestrator lib 460, `flow_worker` 5, and its
+  whole suite `orchestrator` once: 1309 passed, 5 failed. Four of them, in `worker_news.rs`, had a daemon in the test's process without a keeper of flows,
+  and pass since it has one. The fifth, `ws_turn_queue::a_take_back_whose_daemon_is_gone_says_that_no_answer_came`, failed once in that run, beside other
+  builds; it passed 6 times alone and 64 times with 16 at a time. Its cause is not known. The whole suite was not run again.
+- Four tests of core and one of the daemon take a right away from a file, which root does not notice; they fail here as root and pass as another user.
+- Not broken alone: that the flow is handed before a worktree is made (`start_flow.rs`), that a replaced session has the flow (`board_sessions.rs`), and
+  that both texts arrive whole at their limits. They have tests that are green.
+- Two `--mcp-config` add up: tried with Claude Code 2.1.358, both servers started. No test has the real CLI.

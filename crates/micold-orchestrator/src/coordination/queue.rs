@@ -754,6 +754,7 @@ fn sessions_looked_at(
         looks: &coordination.looks,
         room,
         worker_model: &|coordinator| coordination.worker_model(coordinator),
+        flow_of: &|task| coordination.flows.handed(task),
         came_up,
     };
     match super::board_sessions::run(&env) {
@@ -1366,12 +1367,12 @@ mod tests {
 
     use super::*;
     use crate::coordination::daemons::{
-        Answer, ListSessions, OpenSession, RestartSession, SendPrompt, StopSession,
+        Answer, HandFlow, ListSessions, OpenSession, RestartSession, SendPrompt, StopSession,
     };
     use crate::coordination::operations::start_task::claim;
     use crate::coordination::service::alone;
     use crate::coordination::service::CoordinationService;
-    use crate::coordination::task_flows_store::FixedFlow;
+    use crate::coordination::task_flows_store::{FixedFlow, HandedFlow};
     use crate::fleet::directory::{ApiError, CreateOptions};
 
     fn enqueue(coordination: &CoordinationService, title: &str) -> String {
@@ -1483,6 +1484,12 @@ mod tests {
     impl RestartSession for OneWorkspace {
         fn restart_session<'a>(&'a self, _: &'a str, _: &'a str) -> Answer<'a, ()> {
             unreachable!("there is no session")
+        }
+    }
+
+    impl HandFlow for OneWorkspace {
+        fn put_task_flow<'a>(&'a self, _: &'a str, _: &'a HandedFlow) -> Answer<'a, ()> {
+            async { Ok(()) }.boxed()
         }
     }
 

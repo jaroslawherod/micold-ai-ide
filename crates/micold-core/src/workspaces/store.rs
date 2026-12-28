@@ -366,6 +366,9 @@ pub struct StoredSession {
     /// written when absent: a record from before it reads as it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     task_from: Option<PathBuf>,
+    /// The flow of the session's task (#3060). Additive and defaulted, not written when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    flow: Option<crate::platform::protocol::messages::TaskFlowRef>,
 }
 
 fn is_zero(value: &u8) -> bool {
@@ -514,6 +517,7 @@ impl StoredSession {
             in_turn: session.in_turn,
             interrupted_at: session.interrupted_at,
             task_from: session.task_from.clone(),
+            flow: session.flow.clone(),
         }
     }
 
@@ -569,6 +573,7 @@ impl StoredSession {
         session.resume_attempts = self.resume_attempts;
         session.lost_to_oom = self.lost_to_oom;
         session.task_from = self.task_from;
+        session.flow = self.flow;
         session
     }
 }

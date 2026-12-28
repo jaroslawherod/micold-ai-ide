@@ -2823,6 +2823,7 @@ mod structured_args_tests {
             },
             effort: None,
             cli_args: Vec::new(),
+            flow: None,
         }
     }
 

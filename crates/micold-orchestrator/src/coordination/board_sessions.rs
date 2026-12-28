@@ -12,6 +12,7 @@ use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState
 use micold_core::coordination::coordinator::SessionPicks;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
+use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::messages::{
     DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
     SessionKind, SessionState, Snapshot,
@@ -27,6 +28,7 @@ use super::messages::{unread_pointer, Pointer};
 use super::queue::{internal, QueueEnv};
 use crate::coordination::board_store::Loaded;
 use crate::coordination::queue_store::StoredTask;
+use crate::coordination::task_flows_store::HandedFlow;
 use crate::fleet::directory::CreateOptions;
 
 /// How long a claimed resume may take, in seconds: then it counts as failed.
@@ -84,6 +86,8 @@ pub struct SessionsEnv<'a> {
     pub room: &'a dyn Fn(&str) -> bool,
     /// The model a new worker of a coordinator takes when nothing names one (#2992).
     pub worker_model: &'a dyn Fn(&str) -> ModelChoice,
+    /// The flow that a task's worker runs by (#3060); none for a task without one.
+    pub flow_of: &'a dyn Fn(&str) -> Result<Option<HandedFlow>, StoreError>,
     /// Told of a unit whose session was found live again: its restarts count anew.
     pub came_up: &'a dyn Fn(&str),
 }
@@ -810,6 +814,16 @@ fn replace(
     let new = match left {
         Some(session) => session,
         None => {
+            // The new session goes on by the flow of the one it replaces, which its daemon may have
+            // lost with it.
+            let flow = (env.flow_of)(task).map_err(internal)?;
+            if let Some(flow) = &flow {
+                let given = env.directory.put_task_flow(&h.unit.daemon, flow);
+                if let Err(error) = env.handle.block_on(given) {
+                    tracing::warn!(task, error = %error.message, "board: no new session: its flow was not taken");
+                    return Ok(());
+                }
+            }
             let there = snapshot.sessions.iter();
             let there: Vec<String> = there
                 .filter(|s| s.location_id == location.id)
@@ -839,6 +853,7 @@ fn replace(
                 &NewSessionKind::Provider(provider),
                 CreateOptions {
                     picks: Some(&picks),
+                    flow: flow.as_ref().map(|flow| &flow.flow),
                     ..CreateOptions::default()
                 },
             ));

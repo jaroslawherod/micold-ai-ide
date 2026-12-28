@@ -1248,6 +1248,7 @@ impl Connection {
                             permission_mode,
                             model: model.as_deref(),
                             picks: None,
+                            flow: None,
                         },
                     )
                     .await;

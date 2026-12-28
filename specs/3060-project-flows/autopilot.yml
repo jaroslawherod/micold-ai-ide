@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "M3a: T052 to T058. No PR before M3c"
+next_step: "M3a: review round 1 (A and B), then M3b, T059 to T065. No PR before M3c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -58,7 +58,7 @@ milestones:
     tasks: T052-T058
     tier: full
     deliverable: "an edit on the worker's branch changes nothing in its run"
-    state: running
+    state: in-review
   - id: M3b
     tasks: T059-T065
     tier: full
@@ -80,6 +80,46 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: T052-T058
+    unit: M3a
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify: orchestrator flow_worker"
+        status: run
+        result: "5 passed; its red by mutation is in tdd/cycle-log.md"
+      - gate: "orchestrator, suite orchestrator"
+        status: run
+        result: "whole once: 1309 passed, 5 failed; 4 in worker_news fixed and green, 1 (ws_turn_queue, a take back) failed once and passed 70 times since, cause not known; flow_start, flow_worker and worker_pods again at the end: 204 passed"
+      - gate: "orchestrator lib, hold_and_first"
+        status: run
+        result: "460 and 9 passed"
+      - gate: "daemon lib and the targets of sessions, holds, launches, hooks, connection"
+        status: run
+        result: "556 and 15 targets passed; one test of sessions fails as root alone, passed as another user"
+      - gate: "core, all targets"
+        status: run
+        result: "passed; four tests fail as root alone, passed as another user"
+      - gate: "clippy, fmt, check-platform-imports"
+        status: run
+        result: "core, daemon, orchestrator, e2e, all targets, -D warnings: clean; fmt clean; no new import"
+      - gate: "suites of the changed declarations"
+        status: run
+        result: "documentation-set, ci-plan, check-ci-paths, e2e-inventory green"
+      - gate: "tests of the whole workspace, the whole suite orchestrator again"
+        status: excluded
+        reason: "rules/gate.md: a unit runs the touched parts, CI runs all"
+      - gate: "kind suites"
+        status: excluded
+        reason: "no cluster here; M3c has the case on kind, and CI runs them on PR 2"
+      - gate: "Windows and macOS"
+        status: excluded
+        reason: "no such machine here; the arms for not(unix) in task_flows.rs are built in CI"
+      - gate: "client-e2e, ui-review"
+        status: excluded
+        reason: "nothing visible changes in M3a"
   - id: "T046-T048, T050, T051"
     unit: M2b
     model: opus
@@ -627,6 +667,48 @@ decisions:
     answer: "No: client-e2e-real, on demand, as for #2996. CI has the row over the socket (flow_start) and the card on the mock in three browsers"
     by: agent-resolved
     evidence: "tasks.md T047, as worker_tuning_e2e.rs does"
+  - id: D59
+    phase: milestones
+    question: "What names a flow in a start and on the daemon?"
+    answer: "The board's task ID and the digest of both texts. A daemon keeps a flow until its workspace goes; one that never ran goes with the next start of its task"
+    by: agent-resolved
+    evidence: "contracts/runtime.md; task_flows.rs"
+  - id: D60
+    phase: milestones
+    question: "When is the flow handed, and what does an old daemon do?"
+    answer: "Before a worktree is made. A daemon without task-flow/1 is passed over; only when no host runs flows the start is refused, daemon_too_old, with the orchestrator's own release as the one that is needed. A pod's start fails with that cause after its attempts"
+    by: agent-resolved
+    evidence: "FR-016; start_flow.rs, worker_pods.rs"
+  - id: D61
+    phase: milestones
+    question: "Who notices that a daemon lost a flow?"
+    answer: "The daemon: SessionSummary.flow_missing, also for texts that were changed. The orchestrator gives it again when the daemon links, before a resume and before a restart, and only the one of the same digest"
+    by: agent-resolved
+    evidence: "FR-015; directory.rs give_missing_flow"
+  - id: D62
+    phase: milestones
+    question: "Can a branch name another flow through .claude/settings.json?"
+    answer: "No: its env wins over variables of the process, so all five MICOLD_FLOW_* are also in the file of --settings, which wins over it"
+    by: agent-resolved
+    evidence: "US3.1; tests/task_flows.rs of the daemon"
+  - id: D63
+    phase: milestones
+    question: "Do the servers of a flow and Micold's own both start?"
+    answer: "Yes: two --mcp-config add up, tried with Claude Code 2.1.358. --agents and --mcp-config are given only when the flow has some"
+    by: agent-resolved
+    evidence: "tdd/cycle-log.md, M3a"
+  - id: D64
+    phase: milestones
+    question: "What if the session's flow cannot be stored with it, or the session is replaced?"
+    answer: "It is removed, as it would go on without its flow after a restart. The session that replaces one gets the same flow first"
+    by: agent-resolved
+    evidence: "state.rs keep_flow; board_sessions.rs"
+  - id: D65
+    phase: milestones
+    question: "What of {{task}} and the index in the worker's text?"
+    answer: "{{task}} is the board's task ID; the index goes in as it was written, nothing in it is replaced"
+    by: agent-resolved
+    evidence: "role_prompt.rs render_flow"
 reviews:
   - review: Spec 3060
     round: 1
@@ -953,6 +1035,6 @@ reviews:
     head: 38444b3309b7bb423194c304afe5b9f258cee663
     verdict: "CLEAN: 2 MINOR (the guide: a repository without a URL, and a tracker with a repository of its own), fixed, prose only"
 declined: []
-handover: "M2b is on the branch, no PR. Round 1: A CHANGES, B minor only, all fixed in 38444b33; round 2 of A is due on that commit alone; ui-review is CLEAN (since then two texts of the card and one more settings link changed, nothing of its layout). M2a is reviewed. The text of PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ has the built card ({en,pl}-{light,dark}-{1280,390}.png, taken after the fixes), and /mnt/project-files/3060-flows/m2b/annotated/ the pictures of T046 with the labels of design/card.md ({light,dark}-{1280,390}.png, drawn before the code: the words of b2 and a5 are older). For M3a and M3b: T061 names the full path of bin/micold-flow and D35; the card already shows not_ready, which M3b fills (FR-013); project-flows.md says what the card says and needs the row for an issue that is not ready then. A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name (Stand::browser, dialRealOrchestrator). SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M3a is on the branch, no PR; round 1 of its reviews is due (prompts in /tmp/scratch-3060/review-A-M3a.md and review-B-M3a.md). M2a and M2b are reviewed. For M3b: T061 names the full path of bin/micold-flow (the seed's plugin folder, StoredFlows::plugin) and D35; render_flow in role_prompt.rs has the worker's text, whose words M3b rewrites; the card already shows not_ready, which M3b fills (FR-013), and project-flows.md needs the row for an issue that is not ready. T060 and T066 extend flow_worker.rs: its helpers are by_flow, goes_on_in_a_new_pod and Launched. A daemon that runs in a test's process needs set_task_flows, else a start with a flow finds no host. The intro of project-flows.md says that workers do not follow a flow yet: change it when M3b and M3c are done. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. person_since and task_hand_offs have columns and no code yet (M4). Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []

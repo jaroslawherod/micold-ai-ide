@@ -32,13 +32,13 @@ use micold_core::workspaces::unsaved::{UnsavedWork, Why};
 use crate::workspaces::projects_store::{ProjectRow, Reconcile};
 use micold_core::coordination::work_order::{
     build_work_order, OrderRequest, TaskId, WorkOrder, WorkspaceAccess, CAP_PERMISSION_AUTO,
-    CAP_WORKSPACE_ACCESS, CAP_WORKSPACE_PROVISION, CAP_WORK_ORDER,
+    CAP_TASK_FLOW, CAP_WORKSPACE_ACCESS, CAP_WORKSPACE_PROVISION, CAP_WORK_ORDER,
 };
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, QueueEntryId, SessionProcess, SessionSummary,
-    StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, TurnId, WireLifecycle,
-    WorktreeSnapshot, WorktreeStatus,
+    StartupScriptForm, StructuredReadRefusal, TaskFlowRef, TerminalLogCursor, TurnId,
+    WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::platform::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::platform::protocol::version::QUEUE_EDIT_CHECK_PROTOCOL_VERSION;
@@ -59,6 +59,8 @@ use super::link_start::{root_name, unit_key};
 use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
 use crate::access::project_access::{foreign_repositories, project_of_location};
 use crate::coordination::coordinator_runtime::{blocking, internal};
+use crate::coordination::start_flow::DAEMON_TOO_OLD;
+use crate::coordination::task_flows_store::HandedFlow;
 use crate::trackers::github_api::Issues;
 use crate::trackers::host::{self as tracker_host, GithubReads, TokenHandover, TokenHolders};
 use crate::trackers::lagging::TrackerSupport;
@@ -169,6 +171,8 @@ pub struct CreateOptions<'a> {
     /// What a coordinator's worker starts on (#2811), in place of `model`. Unlike it, never a
     /// reason to refuse: dropped where the session or its daemon takes none (FR-003a, FR-004a).
     pub picks: Option<&'a SessionPicks>,
+    /// The flow a worker runs by (#3060), which its daemon was given before.
+    pub flow: Option<&'a TaskFlowRef>,
 }
 
 /// What the client API asks of the daemons.
@@ -757,6 +761,7 @@ impl RestartHost for InProcess {
         project: &ProjectSnapshot,
         summary: &SessionSummary,
     ) -> Result<bool, ApiError> {
+        self.give_missing_flow(daemon, summary).await?;
         self.hold_if_workspace(daemon, project, summary).await
     }
 
@@ -2026,6 +2031,7 @@ impl InProcess {
         if summary_is_hosted(&summary.lifecycle) {
             return Ok(());
         }
+        self.give_missing_flow(daemon, summary).await?;
         if self.hold_if_workspace(daemon, project, summary).await? {
             return Ok(());
         }
@@ -3205,6 +3211,81 @@ impl InProcess {
             },
         )
         .await
+    }
+
+    /// `HandFlow`: refused before any conversation when the daemon would not decode the flow. One
+    /// that runs flows of a later release reads this one's too, so the release it needs is this
+    /// orchestrator's.
+    async fn put_task_flow_on(&self, daemon: &str, handed: &HandedFlow) -> Result<(), ApiError> {
+        self.online(daemon)?;
+        if !self.announced(daemon, CAP_TASK_FLOW) {
+            return Err(ApiError::refused(
+                DAEMON_TOO_OLD,
+                format!(
+                    "the project's workers run by its flow, which the host is too old for: it needs \
+                     micold {} or later",
+                    micold_core::platform::protocol::version::PACKAGE_VERSION
+                ),
+            ));
+        }
+        let request = ClientMsg::PutTaskFlow {
+            req: REQ,
+            task: handed.flow.task.clone(),
+            digest: handed.flow.digest.clone(),
+            bundle: handed.bundle.clone(),
+            context: handed.context.clone(),
+        };
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        Self::operation(&mut conversation, &request, CREATE_DEADLINE).await?;
+        Ok(())
+    }
+
+    /// Give `daemon` again the flow that `summary`'s session runs by and that it
+    /// lost (#3060, FR-015). Another flow than the session has is none: a later start of its task
+    /// fixed it, and the daemon goes on refusing the session's start.
+    async fn give_missing_flow(
+        &self,
+        daemon: &str,
+        summary: &SessionSummary,
+    ) -> Result<(), ApiError> {
+        let (Some(missing), Some(services)) = (&summary.flow_missing, self.services.clone()) else {
+            return Ok(());
+        };
+        let task = missing.task.clone();
+        let read =
+            tokio::task::spawn_blocking(move || services.coordination.flows.handed(task.as_str()));
+        match read.await {
+            Ok(Ok(Some(handed))) if handed.flow == **missing => {
+                self.put_task_flow_on(daemon, &handed).await
+            }
+            Ok(Ok(_)) => {
+                tracing::warn!(session = %summary.id, "the flow a session runs by is not stored any more");
+                Ok(())
+            }
+            Ok(Err(error)) => {
+                tracing::warn!(session = %summary.id, %error, "the flow a session runs by was not read");
+                Ok(())
+            }
+            Err(_) => Ok(()),
+        }
+    }
+
+    /// Give `daemon`, which linked, every flow that its sessions run by and that it lost (#3060). Its
+    /// sessions that waited for one resume then.
+    pub(crate) async fn give_missing_flows(&self, daemon: &str) {
+        if self.services.is_none() || !self.announced(daemon, CAP_TASK_FLOW) {
+            return;
+        }
+        let given = past_a_cut_link(HOLD_TRIES, || async {
+            let (_, catalog) = self.welcome(daemon).await?;
+            for summary in catalog.projects.iter().flat_map(|p| &p.sessions) {
+                self.give_missing_flow(daemon, summary).await?;
+            }
+            Ok(())
+        });
+        if let Err(error) = given.await {
+            tracing::warn!(%daemon, error = %error.message, "a session was not given the flow it runs by");
+        }
     }
 
     /// The answer of `daemon` to one message about its hold; `None` when it knows none.
@@ -5008,6 +5089,7 @@ mod tests {
             interrupted_at: None,
             state_since: None,
             auto_unavailable: false,
+            flow_missing: None,
         };
         let reason = "Claude Code isn't in micold-daemon:dev.";
         let mut project = project_with(vec![]);

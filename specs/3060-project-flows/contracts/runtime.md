@@ -15,6 +15,7 @@ Both are added to the catalog, to `tools.rs` of the daemon, and to the worker's 
 | Code | From | Text |
 |---|---|---|
 | `flow_mistakes` | `start_task` | Every mistake as `<file>:<line>: <reason>`, a line each, and the commit; past 100 mistakes or 32 KiB how many more there are |
+| `daemon_too_old` | `start_task` | The release of Micold that the host needs, when no host that could take the task runs flows |
 | `flow_unreadable` | `start_task` | What could not be read (files, labels, a default branch), and that a later start tries again |
 | `task_finished` (FR-034) | `send_session_input`, `answer_question` and any other path that stores a message for a worker | The task is Done and its hand-off is over; make a new task for more work |
 
@@ -27,9 +28,13 @@ Events in the coordinator's inbox: `start_refused` as today for auto-start, once
   ([bundle.md](bundle.md)), answered with `TaskFlowStored { task, digest }` or an error. Sent before
   the session starts, and again when a daemon reports a task without that digest. At most 1 MiB, far below
   `MAX_FRAME_LENGTH` (16 MiB). The daemon computes the digest itself and refuses another one.
-- The session start names the digest. A daemon without it refuses the start; it never starts the worker with
-  other instructions.
-- A daemon that does not know the message (an older image) makes the start fail with the release it needs. A newer
+- The session start (`SessionCreate`, `WorkspaceProvision`) names the task and the digest. A daemon without them refuses the
+  start; it never starts the worker with other instructions. The daemon keeps both with the session's record.
+- The report is `SessionSummary.flow_missing { task, digest }`: a session whose flow this daemon does not have, or no longer as it
+  was stored. The orchestrator hands the flow again when the daemon links, before a prompt that resumes the session and before a
+  restart of it, when the stored flow of the task still has that digest. A session that waited for it resumes then.
+- A daemon announces `task-flow/1`. One that does not (an older image) makes the start fail with the release it needs: the
+  refusal `daemon_too_old` of `start_task`, or the cause of `worker_start_failed` for a worker with a pod of its own. A newer
   one reads every earlier format of the major (bundle.md, *Formats*), so a new pod goes on with a running task.
 - The message carries `TaskId`, which `protocol/messages.rs` already imports, and texts. `FlowRefusal` is defined in
   `platform/client_api/` and made by `coordination`. No line is added to `platform-imports.baseline`.
@@ -39,11 +44,15 @@ Events in the coordinator's inbox: `start_refused` as today for auto-start, once
 `--append-system-prompt <worker.md + index + addition>` · `--plugin-dir /opt/micold-flow/seed/cache/micold/micold-flow/<version>` ·
 `--plugin-dir <frozen folder>` · `--agents <agents>` · `--mcp-config <frozen folder>/mcp.json`
 
+The last two only when the flow has an agent or a server.
+
 `<version>` is the daemon's own version, never the bundle's `release`. For a bundle of an older format major it is
 the folder of that major's program (bundle.md, *Formats*).
 
 Environment: `MICOLD_FLOW_DIR`, `MICOLD_FLOW_CONTEXT`, `MICOLD_FLOW_JOURNAL`, `MICOLD_FLOW_REPOS`,
-`MICOLD_FLOW_LAUNCH`, and `BASH_MAX_TIMEOUT_MS` by the settings file ([runner.md](runner.md), *Long commands*).
+`MICOLD_FLOW_LAUNCH`, of the process and by `env` of the `--settings` file, and `BASH_MAX_TIMEOUT_MS` by that file alone
+([runner.md](runner.md), *Long commands*). A variable of the process loses to `.claude/settings.json` of the branch, which
+could name another flow; one of the settings file wins (research.md R13).
 
 With `form: replacement` the prompt is that text, filled, and the hand-off's index comes with the hand-off prompt.
 `check` and `combine` hold both long texts under the limit of one argument (flow-files.md, *Limits*). A launch test
@@ -52,9 +61,9 @@ finds the texts unchanged in it; one byte more is a mistake of `check`.
 
 ## Between the daemon's platform code and the flow
 
-`platform` imports no domain. `platform/task_flows.rs` (new) defines the trait `TaskFlows`: `put(task, digest,
-bundle, context)`, `launch(task, launch id, worktrees) -> Option<LaunchParts>` (arguments, environment, settings
-`env`) and `remove(task)`. `coordination/task_flows.rs` implements it, and `runtime.rs` hands it to the state when
+`platform` imports no domain. `platform/task_flows.rs` (new) defines the trait `TaskFlows`: `put(flow, bundle, context)`,
+`has(flow)`, `launch(flow, {launch id, workspace, worktrees, project}) -> LaunchParts` (instructions, arguments, environment,
+settings `env`) or why not, and `remove(workspace)`; `flow` is the task and the digest. `coordination/task_flows.rs` implements it, and `runtime.rs` hands it to the state when
 the daemon starts. `state.rs` and `server.rs` only call the trait. It has three callers and a stand-in in the
 tests of the state, so it is no interface for one caller (constitution, IX, rule 5).
 

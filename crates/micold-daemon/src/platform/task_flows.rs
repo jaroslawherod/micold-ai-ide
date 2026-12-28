@@ -1,0 +1,52 @@
+//! What the session service asks of whoever keeps the flows of the tasks (#3060,
+//! `specs/3060-project-flows/contracts/runtime.md`). `coordination/task_flows.rs` answers it, and
+//! [`super::runtime`] hands it over, so that no code here knows what a flow is.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use micold_core::platform::protocol::messages::TaskFlowRef;
+
+/// A launch of a worker's session.
+#[derive(Debug, Clone, Copy)]
+pub struct FlowLaunch<'a> {
+    /// Its id, another one for each launch.
+    pub id: &'a str,
+    /// The folder the session runs in.
+    pub workspace: &'a Path,
+    /// The label and the folder of each repository, when there are several; none when `workspace` is
+    /// the only one.
+    pub worktrees: &'a [(String, PathBuf)],
+    /// The project's name.
+    pub project: Option<&'a str>,
+}
+
+/// What a flow adds to a launch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LaunchParts {
+    /// The worker's instructions, whole.
+    pub prompt: String,
+    /// The arguments, without that of the instructions.
+    pub args: Vec<OsString>,
+    /// The variables of the process.
+    pub env: Vec<(String, String)>,
+    /// The variables of the settings file, which no file of the branch overrides.
+    pub settings_env: BTreeMap<String, String>,
+}
+
+/// The flows of the tasks this daemon has a worker of. Every call is **blocking**, and every error a
+/// sentence for a person.
+pub trait TaskFlows: Send + Sync {
+    /// Keep the flow that `flow` names; one that this daemon cannot run is an error.
+    fn put(&self, flow: &TaskFlowRef, bundle: &str, context: &str) -> Result<(), String>;
+
+    /// Whether the flow is here, as far as is known without reading it again.
+    fn has(&self, flow: &TaskFlowRef) -> bool;
+
+    /// Lay the flow out for a launch, as it was stored. An error when it is not here.
+    fn launch(&self, flow: &TaskFlowRef, launch: &FlowLaunch<'_>) -> Result<LaunchParts, String>;
+
+    /// `workspace` is gone: forget what ran in it.
+    fn remove(&self, workspace: &Path);
+}
