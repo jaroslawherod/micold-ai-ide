@@ -144,6 +144,12 @@ reviews:
     snapshot: "c16461d856628a6cdd666ec22d19c6345b66acc8:db2d3fac0527c1a5145ee0ccfd9e63049f5763bc"
     head: 6fa922e4f6615466e633ee14bf7efc5730cf8415
     verdict: "CHANGES 4 findings (2 major, 2 minor), all fixed as the reviewer wrote them"
+  - review: plan
+    round: 1
+    scope: design
+    snapshot: "c63edaa5930e6e23dbccbe1c42cdf863207ee736:9cf9eade7635787bcf7f2063329fe9a30e5e512b"
+    head: f683ad5f4b2bb3c16a60dddddafb218eaa71ca5b
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
