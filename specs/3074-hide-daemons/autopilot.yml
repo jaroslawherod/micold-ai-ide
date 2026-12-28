@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: milestones
-next_step: "Reviews A and B of M1 (prompts in /tmp/scratch-daemons/review-A-M1.md and review-B-M1.md), then the fixes, on this branch into PR #3085"
+next_step: "Review A of M1, round 2 (prompt /tmp/scratch-daemons/review-A-M1-r2.md, sonnet, on the fix diff), then its verdict; after that M2 on this branch into PR #3085"
 prs:
   - pr: 3085
     purpose: "Design, M1, M2 and close, one PR (D23)"
@@ -79,6 +79,9 @@ tasks:
       - gate: scoped-gate
         status: run
         result: "its steps by hand (no mise): fmt and clippy (core, orchestrator, all targets, -D warnings) clean; all tests of both crates green but 4 of micold-core that fail as root (files that must be unreadable), untouched here; upkeep, user_daemon and version_mismatch 120 times under load, all green; the suites of the changed scripts green"
+      - gate: review fixes
+        status: run
+        result: "each fix has a test that failed before it; clippy (core, orchestrator, -D warnings) clean; the orchestrator crate's tests green but the new upkeep test, whose rig was wrong and which passes since, and orchestrator_route link_drop once under load (AlreadyLinked on an immediate relink; 20 of 20 alone, code untouched)"
       - gate: chart tests
         status: excluded
         reason: "no helm in the cloud session; chart-provisioner.test.sh passed in CI on 2ba75255f"
@@ -294,10 +297,22 @@ reviews:
     snapshot: "756522f23d535f9b79f2c78c830c780e655f01ee:e644a368e044ddea93b5e008e262d5bdd1f4e710"
     head: 7873f363621bb3a825b0234cc91619961fef1118
     verdict: "MINOR-ONLY: 2 MINOR, declined as cosmetic"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "70ce908babbdf67d34cbf32d4a037931fada7121:f89ee1aef44e5735de0cf2045dded2c3896e7531"
+    head: c2c2c9fa2d2106405a64b7089b7dff773a8df075
+    verdict: "CHANGES: 3 MAJOR (F1 to F3), 3 MINOR (F4 to F6); all fixed in this head, round 2 due"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "70ce908babbdf67d34cbf32d4a037931fada7121:f89ee1aef44e5735de0cf2045dded2c3896e7531"
+    head: c2c2c9fa2d2106405a64b7089b7dff773a8df075
+    verdict: "MINOR-ONLY: 2 MINOR (B1, B2); both fixed in this head, wording only"
 declined: []
 handover: |
-  M1's code, tests and documentation are done and pushed (T001 to T021 ticked); main is merged in. No review has run yet: no Agent
-  tool in the session. Prompts: /tmp/scratch-daemons/review-A-M1.md (code-review high) and review-B-M1.md (conformance, sonnet).
+  M1 is done and pushed; review A round 1 (CHANGES, 6 findings) and review B round 1 (MINOR-ONLY, 2) are fixed and recorded. Next:
+  review A round 2 on the fix diff, prompt /tmp/scratch-daemons/review-A-M1-r2.md. CI was green on f89ee1aef; look at it for this head.
   For the owner to weigh: the daemon made by itself takes the template's coordinator entry, 8Gi on the local stack, so a machine with
   room for one coordinator there runs it only when that daemon is stopped (docs/user-guide/web-client.md says so).
 escalation: None.
