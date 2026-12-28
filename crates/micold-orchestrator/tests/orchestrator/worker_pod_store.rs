@@ -1519,8 +1519,11 @@ mod changes {
             rig.selects(&[]);
 
             rig.run(&format!(
-                "INSERT INTO worker_script_told VALUES ('default','{PROJECT}','c','h',1); \
-                 INSERT INTO worker_setting_reports (tenant_id, project, setting, unit, value_hash, \
+                "INSERT INTO worker_script_told VALUES ('default','{PROJECT}','c','h',1)"
+            ));
+            // One statement each: PostgreSQL prepares no more than one.
+            rig.run(&format!(
+                "INSERT INTO worker_setting_reports (tenant_id, project, setting, unit, value_hash, \
                  reported_at) VALUES ('default','{PROJECT}','env:A','u','v',1)"
             ));
             assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
