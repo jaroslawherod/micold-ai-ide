@@ -2136,7 +2136,7 @@ fn the_answer_to_a_report_names_what_blocks_the_item() {
 
 // Holds and first marks in the store (#2956 FR-007).
 
-fn jaro() -> OrderedBy {
+pub(super) fn jaro() -> OrderedBy {
     OrderedBy::User {
         user: "u1".into(),
         name: "jaro".into(),
@@ -2255,6 +2255,11 @@ impl World {
     pub(super) fn audited(&self) -> Vec<Vec<String>> {
         let sql = "SELECT actor, action, target FROM audit_log ORDER BY seq";
         text_rows(&self.db, sql)
+    }
+
+    /// The details of the audit log's entries.
+    pub(super) fn audit_details(&self) -> Vec<Vec<String>> {
+        text_rows(&self.db, "SELECT detail FROM audit_log ORDER BY seq")
     }
 }
 

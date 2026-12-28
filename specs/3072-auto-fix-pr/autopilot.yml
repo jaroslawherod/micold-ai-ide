@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: task-d96d1dbc
 started: 2026-12-27
 phase: milestones
-next_step: "T032 (M5), T028 (M4); then first CI results of T017, T025, T030, T031, T039; T037 and T042 need a browser. One draft PR #3097 for the whole feature, no merge by the run"
+next_step: "Push; first CI results of T017, T025, T028, T030, T031, T032, T039; T037 and T042 need a browser. One draft PR #3097 for the whole feature, no merge by the run"
 prs: []
 milestones:
   - id: M1
@@ -179,16 +179,14 @@ handover: |
   M5: T033 to T036 done (type-checked only). PROTOCOL_VERSION is 136 for the two order fields. `.claude/skills/coordinator/SKILL.md` of T033 is not in this repository, so only prompts/coordinator.md has the text.
   T035 as built: `InProcess::for_task(Option<String>)`, enum `Worker` (task or unit) in fleet/directory.rs, `unit_at_location` in access/project_access.rs replaces `project_of_location`, `CoordinationService::{fix_rule_of_task, fix_rule_of_unit, units_of_fix_rule}`, `FixRuleChange`, `LinkDirectory::fix_rule_changed`, spawned from ws.rs `hand_out_fix_rule`. No mutex: a re-send first takes and drops `token_changes.write()`, so an order built before the change has reached its daemon. A start of a pod's session now also has `working_for`. Known gap: a change between the first order and the recording of the unit reaches no order until the next one; the messages carry the rule meanwhile.
   Written but NEVER COMPILED OR RUN (test targets are outside the memory rule; left unticked until CI is green): T031 (role_prompt_contract.rs, mcp_binding_spawn.rs `each_launch_of_a_worker_has_the_rule_of_the_latest_order`), T030, T017 and T025 (tests/hold_and_first/auto_fix_e2e.rs), and the edit of `a_location_belongs_to...` in tests/orchestrator/workspace_access.rs. Fix what CI finds, then tick them.
-  M5 next: T032, nothing written. Pattern: tests/orchestrator/workspace_access.rs (`shop`, `started_in`) and access_start.rs for a daemon whose stand-in writes `argv-record` in its folder (all its arguments, so the worker prompt with the rule); worker_pods.rs for the pod path. Both start paths with the task OFF, the order seen before a unit exists; after a change the daemon's `state.held_fix_rules().of(&TaskId::for_location(..))` has the new value while the session runs on.
-  After that, of the earlier milestones:
-  (2) T028 in tests/orchestrator/auto_fix.rs with `w.waits`, `w.look`, `w.picks`, `w.go_aheads`, `w.bodies("go_ahead_ended", None)`, `w.stops_before_it_tells`. Clearing read: `w.store_read` with green, then `w.picks` gives `question_closed`, the question is dismissed and outcome is `cleared`. The audit detail: `audited` there has no detail column, read `audit_log.detail`.
+  T032 and T028 written (type-checked only, never run; unticked until CI is green). T032: `at_a_start` in tests/orchestrator/auto_fix.rs (coordinator start) and `a_worker_in_its_own_pod_starts_with_the_rule_of_its_task` in worker_pods.rs (pod start). T028: the tests from `a_new_trouble_replaces_the_question_before_anything_is_told` to `an_answer_against_a_read...` in auto_fix.rs. Both are in the commits after d1128655b; not pushed.
   Not done for M1 to M4: review A (code-review high) and review B (conformance), as the unit runs without subagents. No test of M3 or M4 was seen red. vitest is not installed here.
   A test over the socket waits for a value with `shows` in auto_fix.rs, as the feed follows an answer with a small delay.
   M6: T038, T040, T041 and T043 done. T038 is tests/features/coordination/desk/autoFix.test.tsx (jest 12 passed, `tsc` of apps/client clean).
   As built (client code is in apps/client/src/features/coordination/): `useSavedValue.ts`, `AutoFixSwitch.tsx`, `TaskAutoFix.tsx`, `GoAheadBody.tsx`, `ChoiceGroup` `disabled`. Main's restyle put a coordinator's settings into the top bar's details panel (`bar-details`), so the switch is there and takes two presses (plan.md Design 5 differs). A go-ahead question the user pressed on that closed by itself stays in Needs you with Hide question.
   T039 written, NEVER RUN (unticked until CI is green): e2e/coordinator-auto-fix.spec.ts (type-checked with tsc), `a_user_goes_on_in_the_browser` in tests/hold_and_first/auto_fix_e2e.rs (type-checked; run by `mise run client-e2e-real` only, not CI), `dialRealOrchestrator` in e2e/helpers.ts, `worker-tuning` argument in worker_tuning_e2e.rs. Watch the first "web client e2e" run, above all the keyboard press on the switch and the phone taps.
   T037 and T042 need a browser build (mockup, screenshots, geometry at 360 px, ui-review): not possible under the memory rule. The three-choice group stands on every unfinished card: check the card's height there. eslint was not run.
-  Next: T032 (M5, pattern above), T028 (M4, pattern above).
+  Next: push, then read the first CI run of T017, T025, T028, T030, T031, T032, T039 and fix what it finds.
 escalation: None.
 followups: []
 tokens:

@@ -16,7 +16,9 @@ use micold_orchestrator::coordination::board::{report_answer, reported, wall_ms}
 use micold_orchestrator::coordination::board_sessions::needed_units;
 use micold_orchestrator::coordination::board_store::Reads;
 use micold_orchestrator::coordination::messages::{serve, Caller, MessageEnv};
-use micold_orchestrator::coordination::operations::{answer_go_ahead, answer_question};
+use micold_orchestrator::coordination::operations::{
+    answer_go_ahead, answer_question, cancel_task, hold_task, resume_task, Asker,
+};
 use micold_orchestrator::coordination::pr_monitors_store::Registered;
 use micold_orchestrator::coordination::queue::boot;
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
@@ -24,7 +26,7 @@ use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::platform::ws::ApiOptions;
 use serde_json::{json, Value};
 
-use super::board::{each, World};
+use super::board::{each, jaro, report_ms, World};
 use super::ws_coordinators::{audited, register};
 use super::ws_support::{authed, Api, Ws};
 
@@ -796,6 +798,167 @@ fn requested_changes_return_a_held_task_without_its_trouble() {
         let do_not = "Do not fix the failed checks or the conflict of repo#12";
         assert!(next(&told[0]).contains(do_not), "{told:?}");
         assert!(!open(&w.go_aheads()[0].1));
+    });
+}
+
+impl World {
+    /// What the coordinator was told of each wait that ended.
+    fn ends(&self) -> Vec<Value> {
+        self.bodies("go_ahead_ended", None)
+    }
+
+    /// The user turns `task` ON.
+    fn turn_on(&self, task: &str) {
+        self.order(|b| {
+            let mut tasks = b.tasks.iter_mut();
+            tasks.find(|t| t.task.id == *task).unwrap().auto_fix = AutoFix::On;
+        });
+    }
+}
+
+/// The checks of the pull request pass.
+fn green(w: &World, monitor: &str, head: &str) {
+    w.store_read(monitor, PrDetails::default(), head, Ci::Passing);
+}
+
+/// FR-019: the question of the old trouble closes where the new one is stored.
+#[test]
+fn a_new_trouble_replaces_the_question_before_anything_is_told() {
+    each(|w| {
+        let (_, _, monitor) = w.waits("one");
+        w.store_read(&monitor, failed(conflict()), "h1", Ci::Failing);
+        w.stops_before_it_tells();
+        let asked = w.go_aheads();
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert_eq!((open(&asked[0].1), open(&asked[1].1)), (false, true));
+    });
+}
+
+type End = fn(&World, &str, &str);
+
+/// FR-021: once for each wait, with why, also when the process ends before anything is told.
+#[test]
+fn the_end_of_a_wait_is_told_once_with_why() {
+    let cases: [(&str, End); 5] = [
+        ("go_on", |w, _, _| {
+            w.picks(&w.go_ahead(), None, Some("Go on")).unwrap();
+        }),
+        ("cleared", |w, _, monitor| {
+            green(w, monitor, "h1");
+            w.stops_before_it_tells();
+        }),
+        ("new_commit", |w, _, monitor| {
+            w.store_read(monitor, PrDetails::default(), "h2", Ci::Pending);
+            w.stops_before_it_tells();
+        }),
+        ("setting_on", |w, task, _| w.turn_on(task)),
+        ("ended", |w, task, _| {
+            cancel_task::run(&w.env(), Asker::Coordinator("c1"), task).unwrap();
+        }),
+    ];
+    for (outcome, end) in cases {
+        each(|w| {
+            let (task, _, monitor) = w.waits("one");
+            assert!(w.ends().is_empty());
+            end(&w, &task, &monitor);
+            for _ in 0..2 {
+                boot(&w.env()).unwrap();
+            }
+            let told = w.ends();
+            assert_eq!(told.len(), 1, "{outcome}: {told:?}");
+            assert_eq!(told[0]["outcome"], outcome);
+            assert_eq!(told[0]["task"]["id"], json!(task), "{outcome}");
+            assert!(!open(&w.go_aheads()[0].1), "{outcome}");
+        });
+    }
+    each(|w| {
+        let (task, monitor) = w.in_review();
+        w.ask_first(&task);
+        w.look(&monitor, failed(PrDetails::default()), "h1", Ci::Failing);
+        w.asks(&task, DecisionKind::Changes, "h1").unwrap();
+        boot(&w.env()).unwrap();
+        let told = w.ends();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["outcome"], "changes_requested");
+    });
+}
+
+/// SC-005: the checks run again when the user turns the task ON; what it was held for returns it.
+#[test]
+fn on_while_the_checks_run_again_returns_the_task_with_the_check_it_waited_for() {
+    each(|w| {
+        let (task, _, monitor) = w.waits("one");
+        w.look(&monitor, PrDetails::default(), "h1", Ci::Pending);
+        w.turn_on(&task);
+        assert_eq!(w.phase(&task), "implement");
+        boot(&w.env()).unwrap();
+        let told = w.told(&task);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["prs"][0]["checks"][0]["name"], "build");
+        assert_eq!(told[0]["prs"][0]["cleared"], true);
+        assert_eq!(told[0]["rule"], FIX_RULE);
+    });
+}
+
+/// A wait that ended leaves no check behind: not for a resume, a later question or ON.
+#[test]
+fn a_check_of_a_wait_that_ended_is_not_named_again() {
+    each(|w| {
+        let (task, _, monitor) = w.waits("one");
+        w.look(&monitor, PrDetails::default(), "h2", Ci::Pending);
+        hold_task::run(&w.env(), &jaro(), &task).unwrap();
+        resume_task::run(&w.env(), &jaro(), &task).unwrap();
+        w.turn_on(&task);
+        w.advance();
+        assert!(w.told(&task).is_empty(), "{:?}", w.told(&task));
+        w.ask_first(&task);
+        w.look(&monitor, conflict(), "h2", Ci::Pending);
+        let asked = w.go_aheads();
+        let body = &asked.last().unwrap().0.message.body;
+        assert!(open(&asked.last().unwrap().1), "{asked:?}");
+        assert!(!body.contains("build"), "{body}");
+    });
+    each(|w| {
+        let (task, unit, monitor) = w.waits("one");
+        w.picks(&w.go_ahead(), None, Some("Go on")).unwrap();
+        w.store_read(&monitor, PrDetails::default(), "h2", Ci::Pending);
+        reported(&w.env(), &unit, report_ms()).unwrap();
+        w.store_read(&monitor, PrDetails::default(), "h2", Ci::Pending);
+        w.advance();
+        assert_eq!(w.phase(&task), "ci");
+        w.turn_on(&task);
+        w.advance();
+        assert_eq!(w.told(&task).len(), 1, "{:?}", w.told(&task));
+        assert_eq!(w.go_aheads().len(), 1);
+    });
+}
+
+/// FR-016, FR-032.
+#[test]
+fn an_answer_is_audited_with_what_it_was_about() {
+    each(|w| {
+        w.waits("one");
+        w.picks(&w.go_ahead(), None, Some("Leave it")).unwrap();
+        let details = w.audit_details();
+        let detail = &details.last().unwrap()[0];
+        assert_eq!(detail, "answer=leave_it prs=repo#12@h1");
+        assert!(w.ends().is_empty(), "Leave it ends no wait");
+    });
+}
+
+#[test]
+fn an_answer_against_a_read_that_cleared_the_trouble_is_refused() {
+    each(|w| {
+        let (task, _, monitor) = w.waits("one");
+        let request = w.go_ahead();
+        green(&w, &monitor, "h1");
+        let refused = w.picks(&request, None, Some("Go on")).unwrap_err();
+        assert_eq!(refused.code, "question_closed");
+        assert!(!open(&w.go_aheads()[0].1));
+        assert!(w.told(&task).is_empty());
+        let told = w.ends();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["outcome"], "cleared");
     });
 }
 
