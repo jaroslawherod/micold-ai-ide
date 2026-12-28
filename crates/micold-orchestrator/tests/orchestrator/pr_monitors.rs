@@ -43,6 +43,7 @@ fn migration_0025_and_one_monitor_per_pr_on_each_dialect() {
             ("pr_monitors", "ended_at"),
             ("pr_monitor_units", "linked_seq"),
             ("pr_monitors", "base"),
+            ("pr_monitors", "checks_unfinished"),
             ("queue_tasks", "trouble"),
         ] {
             assert!(
@@ -90,6 +91,12 @@ fn migration_0025_and_one_monitor_per_pr_on_each_dialect() {
         assert!(s.save(&a.id, 2, &failed, false, 23, None).unwrap());
         let based = s.get(&a.id).unwrap().unwrap().record.details.base;
         assert_eq!(based.as_deref(), Some("release/2"), "{dialect}");
+        // A check that still runs beside the failed one (#3072).
+        assert!(!a.record.details.checks_unfinished, "{dialect}");
+        failed.details.checks_unfinished = true;
+        assert!(s.save(&a.id, 2, &failed, false, 24, None).unwrap());
+        let read = s.get(&a.id).unwrap().unwrap().record;
+        assert_eq!(read.details, failed.details, "{dialect}");
         // An ended monitor frees the key: a reopened PR is a new registration.
         assert!(s.end(&a.id, 30).unwrap());
         let c = monitor(s.register("c2", "p", "api", 12, None, 31).unwrap());

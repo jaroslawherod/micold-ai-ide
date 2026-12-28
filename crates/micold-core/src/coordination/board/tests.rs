@@ -108,6 +108,7 @@ pub(super) fn pr(repository: &str, number: u64, state: PrState, ci: Ci) -> PrFac
         head: "h1".into(),
         checks_key: "t1".into(),
         checks: Vec::new(),
+        checks_unfinished: false,
         changes_review: None,
         conflict: false,
         conflict_unknown: false,

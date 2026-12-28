@@ -171,6 +171,11 @@ reviews:
     snapshot: "26f5749239a5f9299b10f7ec1ef1df80d3e7a247:8242291c2c32b5ea0d1870d232e3e29162f72218"
     head: 8242291c2c32b5ea0d1870d232e3e29162f72218
     verdict: CLEAN
+  - review: Implementation
+    round: 1
+    scope: code
+    head: b8b82c5fc
+    verdict: "CHANGES: 1 MAJOR (FR-017: a rerun whose checks fail one by one asked again after Leave it and replaced an open question; fixed with pr_monitors.checks_unfinished and Trouble::remember, core tests type-checked, not run)"
 declined: []
 handover: |
   M1, M2 done. M3: T017 and M4: T025 written, not run; T028 left (tests only, unless they show a fault).

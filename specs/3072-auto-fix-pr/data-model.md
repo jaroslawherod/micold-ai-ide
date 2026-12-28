@@ -8,6 +8,7 @@ Migration `0042_auto_fix.sql` in `crates/micold-orchestrator/migrations/{postgre
 | `queue_tasks.auto_fix` | `TEXT` | null = default, `on`, `off` (FR-002) |
 | `queue_tasks.trouble` | `TEXT` | JSON of the trouble record; null = nothing |
 | `pr_monitors.base` | `TEXT` | the pull request's base branch; null before a read |
+| `pr_monitors.checks_unfinished` | `BIGINT NOT NULL DEFAULT 0` | a check of the head has no result yet, also beside one that failed |
 
 `task_blocks` takes the new cause `go_ahead` as text. A rejection to TODO clears all of `trouble` but its counter, and keeps `auto_fix`.
 
@@ -36,14 +37,14 @@ The task is *held for the go-ahead* in the first three states: mark `BlockCause:
 - `Observation`: `record: TroubleRecord` (a question is to be asked when its `asked()` differs from the stored one), `given: Given`, `uncounted: bool`, `tell_conflict: Evidence`, `forget: Evidence` (conflicts that cleared).
 - `Item`: `uncounted: bool`; `enter` clears it.
 - `BlockCause::GoAhead`, text `go_ahead`.
-- `PrDetails.base`.
+- `PrDetails.base`, `PrDetails.checks_unfinished` (also in `PrFacts`).
 
 ## What is trouble now
 
 For each latest, open pull request of a task in CI or REVIEW/SHIP:
 
 1. Read since the report: a failed check that is not handed over (`!has_checks || reset_since_report`), and a conflict whose head is not in `evidence.conflicts` (under an approval: as today, `has_refused`).
-2. Plus what the hold remembers for the same head, while the read does not say it is gone: checks stay while they are pending, unreadable or not read since the report; a conflict stays while it is unknown.
+2. Plus what the hold remembers for the same head, while the read does not say it is gone: checks stay while any check of the head runs (also beside one that failed again: the failed checks of the read are added to them), while they are unreadable or not read since the report; a conflict stays while it is unknown.
 3. Another head, a closed or merged pull request, or a newer one of that repository: the remembered part is over.
 
 ## Transitions (task in CI or REVIEW/SHIP)

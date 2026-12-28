@@ -76,8 +76,9 @@ impl Trouble {
     }
 
     /// Adds what `held` remembers of the same commits, as far as the last read does not say that it is
-    /// gone: a failed check stays while its pull request's checks run again or cannot be read, a
-    /// conflict while GitHub computes it, and both until the first read since the report.
+    /// gone: a failed check stays while any check of its pull request runs, also beside one that failed
+    /// again, or cannot be read, a conflict while GitHub computes it, and both until the first read
+    /// since the report.
     fn remember(&mut self, held: &Self, facts: &Facts) {
         for pr in latest(&facts.prs) {
             let known = held.0.get(&pr.key()).filter(|known| known.head == pr.head);
@@ -86,7 +87,7 @@ impl Trouble {
             };
             let unread = !is_fresh(facts, pr);
             let failed = known.checks_key.is_some()
-                && (unread || matches!(pr.ci, Ci::Pending | Ci::Unknown));
+                && (unread || pr.checks_unfinished || matches!(pr.ci, Ci::Pending | Ci::Unknown));
             let conflict = known.conflict && (unread || pr.conflict_unknown);
             if !failed && !conflict {
                 continue;
@@ -96,9 +97,16 @@ impl Trouble {
                 base: pr.base.clone().or_else(|| known.base.clone()),
                 ..PrTrouble::default()
             });
-            if failed && now.checks_key.is_none() {
-                now.checks.clone_from(&known.checks);
-                now.checks_key.clone_from(&known.checks_key);
+            if failed {
+                // What failed again is named as it is now, in the place it had.
+                let again = std::mem::replace(&mut now.checks, known.checks.clone());
+                for check in again {
+                    match now.checks.iter_mut().find(|held| held.name == check.name) {
+                        Some(held) => *held = check,
+                        None => now.checks.push(check),
+                    }
+                }
+                now.checks_key = now.checks_key.take().max(known.checks_key.clone());
             }
             now.conflict |= conflict;
         }
@@ -1074,6 +1082,59 @@ mod tests {
         let (seen, end) = over(&facts);
         assert_eq!(end, HoldEnd::Cleared);
         assert_eq!(seen.want, Some((Phase::ReviewShip, MoveCause::Green)));
+    }
+
+    /// FR-017: a check that fails while another one still runs says nothing of that one.
+    #[test]
+    fn checks_that_fail_one_by_one_in_a_rerun_change_nothing() {
+        let named = |names: &[&str]| -> Vec<CheckLink> {
+            let link = |name: &&str| CheckLink {
+                name: (*name).into(),
+                url: None,
+            };
+            names.iter().map(link).collect()
+        };
+        for says in [None, Some(GoAhead::LeaveIt)] {
+            let mut facts = off(vec![PrFacts {
+                checks: named(&["a", "b"]),
+                ..failing()
+            }]);
+            hold(Phase::Ci, &mut facts);
+            if let Some(says) = says {
+                answer(&mut facts, says);
+            }
+            let held = facts.trouble.hold.clone().unwrap();
+            // Both run again, one of them fails first, then the other one too.
+            for (ci, checks, key, unfinished) in [
+                (Ci::Pending, vec![], "", true),
+                (Ci::Failing, named(&["b"]), "t2", true),
+                (Ci::Failing, named(&["a"]), "t2", true),
+                (Ci::Failing, named(&["a", "b"]), "t3", false),
+            ] {
+                let pr = &mut facts.prs[0];
+                (pr.ci, pr.checks, pr.checks_key) = (ci, checks, key.into());
+                pr.checks_unfinished = unfinished;
+                hold(Phase::Ci, &mut facts);
+                let now = facts.trouble.hold.as_ref().unwrap();
+                assert_eq!((&now.state, now.since), (&held.state, held.since), "{key}");
+                assert_eq!(now.trouble.0[WEB].checks, held.trouble.0[WEB].checks);
+                assert_eq!(facts.trouble.seq, 1, "{key}");
+            }
+            // Another check that fails meanwhile is new.
+            let mut other = facts.clone();
+            other.prs[0].checks = named(&["c"]);
+            other.prs[0].checks_unfinished = true;
+            hold(Phase::Ci, &mut other);
+            assert_eq!(other.trouble.asked(), Some(2));
+            let web = &other.trouble.hold.as_ref().unwrap().trouble.0[WEB];
+            assert_eq!(web.checks, named(&["a", "b", "c"]));
+            // All of them ended: what passed is gone, which asks nothing after **Leave it**.
+            facts.prs[0].checks = named(&["a"]);
+            hold(Phase::Ci, &mut facts);
+            assert_eq!(facts.trouble.asked(), says.is_none().then_some(2));
+            let web = &facts.trouble.hold.as_ref().unwrap().trouble.0[WEB];
+            assert_eq!(web.checks, named(&["a"]));
+        }
     }
 
     #[test]

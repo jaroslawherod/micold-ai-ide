@@ -142,6 +142,8 @@ pub struct PrDetails {
     /// The start of the newest failed check (RFC 3339 in UTC, so it sorts by time); empty when none
     /// failed. The newest of all checks when the failed one is not among those read.
     pub checks_key: String,
+    /// A check of the head has no result yet, also beside one that failed.
+    pub checks_unfinished: bool,
     /// The newest review that still asks for changes.
     pub changes_review: Option<ReviewLink>,
     /// Whether it conflicts with its base.
@@ -431,13 +433,28 @@ fn text_of(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
 }
 
-/// The CI, the failing checks and the newest start of these of a `statusCheckRollup`. With more checks than
-/// the page holds, GitHub's overall state speaks for the rest, so a failure among them is no green.
-fn checks_of(rollup: &Value) -> (Ci, Vec<CheckLink>, String) {
+/// What a `statusCheckRollup` says.
+struct ChecksRead {
+    ci: Ci,
+    failing: Vec<CheckLink>,
+    /// The newest start of these.
+    key: String,
+    /// Some check has no result yet.
+    unfinished: bool,
+}
+
+/// The checks of a `statusCheckRollup`. With more checks than the page holds, GitHub's overall state
+/// speaks for the rest, so a failure among them is no green.
+fn checks_of(rollup: &Value) -> ChecksRead {
     let nodes = rollup["contexts"]["nodes"].as_array();
     let nodes = nodes.map(Vec::as_slice).unwrap_or_default();
     if nodes.is_empty() {
-        return (Ci::None, vec![], String::new());
+        return ChecksRead {
+            ci: Ci::None,
+            failing: vec![],
+            key: String::new(),
+            unfinished: false,
+        };
     }
     let start = |n: &Value| text_of(&n["startedAt"]).or_else(|| text_of(&n["createdAt"]));
     let more = rollup["contexts"]["totalCount"]
@@ -473,9 +490,11 @@ fn checks_of(rollup: &Value) -> (Ci, Vec<CheckLink>, String) {
             failed_at = failed_at.max(start(node));
         }
     }
-    let ci = if !failing.is_empty() || matches!(rest, Some("FAILURE" | "ERROR")) {
+    let rest_failed = matches!(rest, Some("FAILURE" | "ERROR"));
+    unfinished |= !rest_failed && rest.is_some_and(|state| state != "SUCCESS");
+    let ci = if !failing.is_empty() || rest_failed {
         Ci::Failing
-    } else if unfinished || rest.is_some_and(|state| state != "SUCCESS") {
+    } else if unfinished {
         Ci::Pending
     } else {
         Ci::Passing
@@ -484,7 +503,12 @@ fn checks_of(rollup: &Value) -> (Ci, Vec<CheckLink>, String) {
         Ci::Failing => failed_at.or_else(|| nodes.iter().filter_map(start).max()),
         _ => None,
     };
-    (ci, failing, key.unwrap_or_default())
+    ChecksRead {
+        ci,
+        failing,
+        key: key.unwrap_or_default(),
+        unfinished,
+    }
 }
 
 /// The newest review that asks for changes, of the latest opinion of each reviewer.
@@ -514,8 +538,7 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
         (Some("CLOSED"), _) => PrState::Closed,
         _ => PrState::Open,
     };
-    let (ci, checks, checks_key) =
-        checks_of(&pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]);
+    let read = checks_of(&pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]);
     let review = match pr["reviewDecision"].as_str() {
         Some("APPROVED") => Review::Approved,
         Some("CHANGES_REQUESTED") => Review::ChangesRequested,
@@ -523,14 +546,15 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
     };
     PrRead::Read {
         state,
-        ci,
-        failing_checks: checks.iter().map(|c| c.name.clone()).collect(),
+        ci: read.ci,
+        failing_checks: read.failing.iter().map(|c| c.name.clone()).collect(),
         review,
         head: pr["headRefOid"].as_str().map(str::to_owned),
         url: pr["url"].as_str().map(str::to_owned),
         details: Box::new(PrDetails {
-            checks,
-            checks_key,
+            checks: read.failing,
+            checks_key: read.key,
+            checks_unfinished: read.unfinished,
             changes_review: changes_review(pr),
             mergeable: match pr["mergeable"].as_str() {
                 Some("MERGEABLE") => Mergeable::Mergeable,
@@ -886,6 +910,7 @@ mod tests {
             d.checks_key, "2026-12-01T10:03:00Z",
             "a job that starts later is no new failure"
         );
+        assert!(d.checks_unfinished, "`queued` has no result yet");
         assert_eq!((d.draft, d.merge_state.as_str()), (true, "blocked"));
     }
 
@@ -966,6 +991,17 @@ mod tests {
             ))
             .0
         };
+        let unfinished = |checks: Value| {
+            let count = checks.as_array().map_or(0, Vec::len);
+            let contexts = serde_json::json!({"totalCount": count, "nodes": checks});
+            let rollup = serde_json::json!({"state": "FAILURE", "contexts": contexts});
+            details_of(&answer(Value::Null, rollup)).1.checks_unfinished
+        };
+        let failed = serde_json::json!({"context": "a", "state": "FAILURE"});
+        assert!(!unfinished(serde_json::json!([failed])));
+        assert!(unfinished(
+            serde_json::json!([failed, {"context": "b", "state": "PENDING"}])
+        ));
         assert_eq!(of(101, "FAILURE"), Ci::Failing);
         assert_eq!(of(101, "ERROR"), Ci::Failing);
         assert_eq!(of(101, "PENDING"), Ci::Pending);

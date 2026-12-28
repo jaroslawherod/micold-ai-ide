@@ -18,7 +18,7 @@ use crate::platform::store::StoreHandle;
 const COLUMNS: &str = "id, coordinator_id, project, repository, number, state, ci, ci_reason, \
      failing_checks, review, head_sha, url, failed_head, version, ended_at, read_at, created_at, \
      check_details, checks_at, changes_review, mergeable, merge_state, draft, review_required, \
-     base";
+     base, checks_unfinished";
 
 /// The failing checks as stored: a JSON list, or NULL when there are none.
 fn failing_json(record: &PrRecord) -> Option<String> {
@@ -47,6 +47,7 @@ pub(crate) fn details_of(row: &AnyRow) -> Result<PrDetails, sqlx::Error> {
             .and_then(|c| serde_json::from_str(&c).ok())
             .unwrap_or_default(),
         checks_key: row.try_get("checks_at")?,
+        checks_unfinished: row.try_get::<i64, _>("checks_unfinished")? != 0,
         changes_review: review.and_then(|r| serde_json::from_str(&r).ok()),
         mergeable: Mergeable::parse(&row.try_get::<String, _>("mergeable")?).unwrap_or_default(),
         merge_state: row.try_get("merge_state")?,
@@ -315,9 +316,9 @@ impl SqlPrStore {
                          repository, number, state, ci, ci_reason, failing_checks, review, \
                          head_sha, url, failed_head, version, ended_at, read_at, created_at, \
                          check_details, checks_at, changes_review, mergeable, merge_state, draft, \
-                         review_required, base) \
+                         review_required, base, checks_unfinished) \
                          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, \
-                         $15, NULL, 0, $16, $17, $18, $19, $20, $21, $22, $23, $24)",
+                         $15, NULL, 0, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)",
                     )
                     .bind(self.tenant())
                     .bind(new_id.clone())
@@ -343,6 +344,7 @@ impl SqlPrStore {
                     .bind(i64::from(record.details.draft))
                     .bind(i64::from(record.details.review_required))
                     .bind(record.details.base.clone())
+                    .bind(i64::from(record.details.checks_unfinished))
                     .execute(&mut *tx)
                     .await?;
                     (new_id.clone(), coordinator.to_owned())
@@ -403,7 +405,8 @@ impl SqlPrStore {
                  review = $7, head_sha = $8, url = $9, version = version + $10, read_at = $11, \
                  failed_head = $13, facts_at = COALESCE($14, facts_at), \
                  check_details = $15, checks_at = $16, changes_review = $17, mergeable = $18, \
-                 merge_state = $19, draft = $20, review_required = $21, base = $22 \
+                 merge_state = $19, draft = $20, review_required = $21, base = $22, \
+                 checks_unfinished = $23 \
                  WHERE tenant_id = $1 AND id = $2 AND version = $12",
             )
             .bind(self.tenant())
@@ -428,6 +431,7 @@ impl SqlPrStore {
             .bind(i64::from(record.details.draft))
             .bind(i64::from(record.details.review_required))
             .bind(record.details.base.clone())
+            .bind(i64::from(record.details.checks_unfinished))
             .execute(self.db.pool())
             .await
             .map(|r| r.rows_affected())

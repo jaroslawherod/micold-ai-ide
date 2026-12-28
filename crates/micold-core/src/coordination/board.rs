@@ -867,6 +867,8 @@ pub struct PrFacts {
     pub checks_key: String,
     /// The failed checks GitHub named, with their pages.
     pub checks: Vec<CheckLink>,
+    /// A check of the head has no result yet, also beside one that failed.
+    pub checks_unfinished: bool,
     /// The latest review that asks for changes and still stands.
     pub changes_review: Option<String>,
     /// GitHub says that it conflicts with its base.
