@@ -1,12 +1,14 @@
-/* eslint-disable i18next/no-literal-string -- dev-only spike (R12): this module is in no production export */
 // The spike of #1735 (US7, FR-020): render a long transcript and a diff with Paper `Text` and
 // `FlatList` on the web and measure. The measured numbers are recorded in specs/1735-.../spike.md.
 // `__MICOLD_MOCK__` is the sentinel the bundle check looks for in a production export.
 import React, { useCallback, useRef, useState } from "react";
 import { FlatList, ScrollView, View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { DIFF_LINES, TRANSCRIPT_ENTRIES, makeDiff, makeTranscript, type DiffLine, type TranscriptEntry } from "./fixtures";
 import type { AppTheme } from "../../theme/buildTheme";
+import { spacing } from "../../theme/tokens.generated";
+import { AppButton } from "../../ui/AppButton";
+import { AppText } from "../../ui/AppText";
 
 export const SPIKE_SENTINEL = "__MICOLD_MOCK__";
 
@@ -43,20 +45,16 @@ export function SpikeScreen() {
 
   return (
     <View testID="spike-screen" style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <Text variant="titleMedium">{SPIKE_SENTINEL} spike</Text>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button mode="contained" testID="spike-run-transcript" onPress={() => run("transcript")}>
-          Render transcript
-        </Button>
-        <Button mode="contained" testID="spike-run-diff" onPress={() => run("diff")}>
-          Render diff
-        </Button>
+      <AppText role="heading">{`${SPIKE_SENTINEL} spike`}</AppText>
+      <View style={{ flexDirection: "row", gap: spacing.xs }}>
+        <AppButton emphasis="primary" testID="spike-run-transcript" label="Render transcript" onPress={() => run("transcript")} />
+        <AppButton emphasis="primary" testID="spike-run-diff" label="Render diff" onPress={() => run("diff")} />
       </View>
       {(["transcript", "diff"] as const).map((s) =>
         results[s] ? (
-          <Text key={s} testID={`spike-result-${s}`}>
+          <AppText key={s} testID={`spike-result-${s}`}>
             {results[s]}
-          </Text>
+          </AppText>
         ) : null,
       )}
       {shown === "transcript" && (
@@ -67,26 +65,21 @@ export function SpikeScreen() {
           onLayout={done("transcript")}
           initialNumToRender={30}
           renderItem={({ item }) => (
-            <Text selectable variant="bodyMedium">
-              {item.role}: {item.text}
-            </Text>
+            <AppText selectable>{`${item.role}: ${item.text}`}</AppText>
           )}
         />
       )}
       {shown === "diff" && (
         <ScrollView testID="spike-list-diff" onLayout={done("diff")}>
           {data.current.diff?.map((line) => (
-            <Text
+            <View
               key={line.id}
-              selectable
-              style={{
-                fontFamily: "FiraMono_400Regular",
-                backgroundColor:
-                  line.kind === "added" ? theme.extraColors.diffAdded : line.kind === "removed" ? theme.extraColors.diffRemoved : undefined,
-              }}
+              style={{ backgroundColor: line.kind === "added" ? theme.extraColors.diffAdded : line.kind === "removed" ? theme.extraColors.diffRemoved : undefined }}
             >
-              {line.text}
-            </Text>
+              <AppText role="code" selectable>
+                {line.text}
+              </AppText>
+            </View>
           ))}
         </ScrollView>
       )}

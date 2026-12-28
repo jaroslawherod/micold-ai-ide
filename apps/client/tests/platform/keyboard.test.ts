@@ -19,10 +19,9 @@ describe("keyboard platform", () => {
     Object.defineProperty(window.navigator, "userAgentData", { value: undefined, configurable: true });
   });
 
-  it("is macOS from userAgentData.platform, and labels the modifier Cmd", () => {
+  it("is macOS from userAgentData.platform", () => {
     const { mod } = load({ platform: "Win32", userAgentData: { platform: "macOS" } });
     expect(mod.isMac()).toBe(true);
-    expect(mod.modKeyLabel()).toBe("Cmd");
   });
 
   it("falls back to navigator.platform", () => {
@@ -30,17 +29,16 @@ describe("keyboard platform", () => {
     expect(load({ platform: "Linux x86_64" }).mod.isMac()).toBe(false);
   });
 
-  it("labels the modifier Ctrl elsewhere", () => {
+  it("is not macOS elsewhere", () => {
     const { mod } = load({ platform: "Win32", userAgentData: { platform: "Windows" } });
     expect(mod.isMac()).toBe(false);
-    expect(mod.modKeyLabel()).toBe("Ctrl");
   });
 
   it("reads the platform once", () => {
     const { mod, platform } = load({ platform: "MacIntel" });
     mod.isMac();
     mod.isMac();
-    mod.modKeyLabel();
+    mod.isMac();
     expect(platform.mock.calls.length).toBeLessThanOrEqual(1);
   });
 });

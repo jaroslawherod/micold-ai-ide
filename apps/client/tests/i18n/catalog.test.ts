@@ -148,18 +148,13 @@ describe("message catalogs", () => {
     "connection.retry",
     "sidebar.sessionUnreachable",
     "session.unreachable",
-    "session.refresh",
     "session.content.label",
-    "session.content.loading",
     "session.content.empty",
-    "session.content.failed",
     "session.content.truncated",
     "session.role.user",
     "session.role.assistant",
     "session.role.system",
-    "session.entry.toolCall",
     "session.entry.toolResult",
-    "session.entry.status",
   ];
 
   it("translate every string of the real connection and content views", () => {

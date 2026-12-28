@@ -18,8 +18,7 @@ import { WithBar } from "../../../support/bar";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/keyboard", () => {
-  const mac = jest.fn(() => false);
-  return { isMac: mac, modKeyLabel: () => (mac() ? "Cmd" : "Ctrl") };
+  return { isMac: jest.fn(() => false) };
 });
 jest.mock("../../../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
 

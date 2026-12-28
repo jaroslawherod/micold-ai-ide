@@ -260,7 +260,7 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 
 | Primitive | Use | Rules |
 |---|---|---|
-| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`, `onAccent` for text on an accent fill); `level` sets a heading's level | R-TYPE-1..4 |
+| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`, `labelSmall`) and `tone` (`default`, `muted`, `danger`, `accent`; `onAccent`, `onSelected`, `onSecondary`, `onError` for text on the accent, a selected row, a picked segment, an error strip); `level` sets a heading's level, `live` announces a change | R-TYPE-1..4 |
 | `AppSpan` | a run inside an `AppText`: `bold`, `italic`, `strike`, `code` or a `link`; keeps the size and colour around it | R-TYPE-3 |
 | `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
 | `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper`; `placeholder` (in place of the floating label), a `trailing` icon button and `dense` for the sidebar filter; `bare` (no outline, fill or label) inside a surface that draws the edge, such as the composer | R-INPUT-1 |
@@ -298,13 +298,10 @@ row or a confirmation; the primary action comes last in a row; cards do not nest
 The token layer (`src/theme/`), the kit (`src/ui/`, which wraps Paper and maps type roles) and
 `src/platform/fonts.ts` are exempt where they must name the value.
 
-**Baseline.** Violations that existed when the guards landed are recorded in
-`apps/client/eslint-suppressions.json` (ESLint bulk suppressions: a count per file and rule). They do not
-fail CI; a new violation, in any file, does, and so does a suppression that no longer matches (fix the
-code, then prune). The baseline only shrinks: `apps/client/tests/lint/designTokens.test.ts` fails when its
-total exceeds the total at M4. Each M5 area PR, after refactoring its files, runs
-`pnpm --filter @micold/client exec eslint . --prune-suppressions` and commits the smaller file; M6 deletes the
-file. Never run `--suppress-all` again to make a failure go away.
+**No baseline.** The guards are strict: there is no suppression file, and `apps/client/tests/lint/designTokens.test.ts`
+fails when `apps/client/eslint-suppressions.json` comes back. Never add one, with `--suppress-all` or by hand, to
+make a failure go away: fix the code. `apps/client/tests/lint/kitOnly.test.ts` also fails on an import of a
+banned Paper component outside `src/ui/`, so an `eslint-disable` comment does not get one through.
 
 **Screenshots are never committed.** `scripts/ci/no-new-images.sh` (run by CI on a pull request,
 `scripts/tests/no-new-images.test.sh`) fails a diff that adds an image under `apps/`, `specs/`, `docs/` or
