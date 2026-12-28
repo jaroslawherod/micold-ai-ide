@@ -1736,11 +1736,12 @@ async fn a_process_after_a_cut_off_turn_asks_nothing() {
     clear_records(dir);
     stream_script(dir, "await-stdin\n");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while structured::starts(dir) < 1 {
+    while structured::starts(dir) < 2 {
         state.supervise_exited_sessions();
         assert!(Instant::now() < deadline, "the crash was never restarted");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    window.sees(id, "idle after the restart", idle).await;
     assert_eq!(asked_of(&state, id), None);
     state.stop_session(id);
 }

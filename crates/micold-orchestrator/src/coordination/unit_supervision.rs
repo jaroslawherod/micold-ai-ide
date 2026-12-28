@@ -1923,7 +1923,19 @@ mod tests {
         #[test]
         fn a_turn_end_that_was_seen_to_is_not_told_as_a_question() {
             type Before = fn(&Rig, &str);
-            let seen_to: [(&str, Before); 4] = [
+            let seen_to: [(&str, Before); 6] = [
+                ("a question whose asker went after the end", |r, _| {
+                    let id = message(r, MessageKind::Question, None, 90);
+                    let patch = StatePatch {
+                        asker_gone_at: Some(101),
+                        ..StatePatch::default()
+                    };
+                    r.messages.patch(&id, &patch).unwrap();
+                }),
+                ("parked at the look", |r, _| {
+                    let unit = r.unit().record.id.to_string();
+                    r.sup.set_parked(&unit, true, 101);
+                }),
                 ("an open question", |r, _| {
                     message(r, MessageKind::Question, None, 90);
                 }),
