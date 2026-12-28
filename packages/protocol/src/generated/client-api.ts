@@ -1298,6 +1298,17 @@ export type ClientRequest1 =
        * The task's id.
        */
       task: string;
+      type: "set_task_auto_fix";
+      /**
+       * `default` follows the coordinator.
+       */
+      value: AutoFix;
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
       type: "resume_task";
     }
   | {
@@ -1501,6 +1512,17 @@ export type ClientRequest1 =
        */
       coordinator: string;
       type: "set_coordinator_choices";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * Whether they do.
+       */
+      on: boolean;
+      type: "set_coordinator_auto_fix";
     }
   | {
       /**
@@ -1891,6 +1913,11 @@ export type SecretText = string;
  * A question's status as the user sees it.
  */
 export type QuestionStatus = "pending" | "answered" | "asker_gone" | "dismissed";
+/**
+ * Whether the worker of an item fixes failed checks and conflicts without being asked: the user's
+ * override of its coordinator's value.
+ */
+export type AutoFix = "default" | "on" | "off";
 /**
  * What a user decides about an item in REVIEW/SHIP (#2814 FR-041).
  */
@@ -3109,6 +3136,7 @@ export type EvidenceKind =
   | "out_of_memory"
   | "error"
   | "evicted"
+  | "evicted_for_memory"
   | "no_room"
   | "script_failed"
   | "could_not_start"
@@ -3134,7 +3162,8 @@ export type BlockCause =
   | "workspace_lost"
   | "pr_closed"
   | "unreachable"
-  | "waiting_for_room";
+  | "waiting_for_room"
+  | "go_ahead";
 /**
  * What was decided about an item in REVIEW/SHIP.
  */
@@ -3647,7 +3676,7 @@ export type ProposalOutcome =
 /**
  * How the project's value stands to what is allowed.
  */
-export type Mark = "cut_to_limit" | "above_limit" | "not_in_effect";
+export type Mark = "cut_to_limit" | "above_limit" | "cut_to_memory_limit" | "not_in_effect";
 /**
  * How a start-up script ended.
  */
@@ -3655,7 +3684,7 @@ export type ScriptResult = "ok" | "failed" | "timed_out";
 /**
  * Where the value in force comes from.
  */
-export type Source = "template" | "default" | "chosen_at_start" | "project" | "cluster";
+export type Source = "template" | "default" | "chosen_at_start" | "project" | "memory_limit" | "cluster";
 /**
  * What came of a user's revert of a change (#2996 FR-032).
  */
@@ -5089,6 +5118,11 @@ export interface ChildPr {
  */
 export interface CoordinatorView {
   /**
+   * Whether its workers fix failed checks and conflicts without being asked, for the tasks that
+   * set nothing of their own (#3072). Absent: they do.
+   */
+  auto_fix?: boolean;
+  /**
    * What its session and its workers start on (#2811).
    */
   choices?: CoordinatorChoicesWire;
@@ -5455,6 +5489,11 @@ export interface QuestionRow {
    */
   escalated: boolean;
   /**
+   * The failed checks and conflicts it is about, while it asks whether the worker fixes them
+   * (#3072): `options` are its only answers.
+   */
+  go_ahead?: GoAheadQuestion | null;
+  /**
    * The answers to pick from; empty: free text. A `user_only` question takes free text beside them.
    */
   options: string[];
@@ -5494,6 +5533,69 @@ export interface Answerer {
   name?: string | null;
 }
 /**
+ * What a question for the user's go-ahead is about (#3072).
+ */
+export interface GoAheadQuestion {
+  /**
+   * Its pull requests that have a failed check or a conflict.
+   */
+  prs: GoAheadPr[];
+  /**
+   * The task's id.
+   */
+  task: string;
+  /**
+   * Its title.
+   */
+  title: string;
+}
+/**
+ * A pull request with a failed check or a conflict (#3072).
+ */
+export interface GoAheadPr {
+  /**
+   * Its base branch, when it is known.
+   */
+  base?: string | null;
+  /**
+   * The failed checks GitHub named.
+   */
+  checks?: PrCheck[];
+  /**
+   * It conflicts with its base.
+   */
+  conflict: boolean;
+  /**
+   * A check failed, named or not.
+   */
+  failed: boolean;
+  /**
+   * The commit.
+   */
+  head: string;
+  /**
+   * The repository's label and the number, `web#12`.
+   */
+  pr: string;
+  /**
+   * Its page, when it is known.
+   */
+  url?: string | null;
+}
+/**
+ * A failing check and its page.
+ */
+export interface PrCheck {
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * Its page.
+   */
+  url?: string | null;
+}
+/**
  * A coordinator's proposal to change one setting of a project's workers (#2996 FR-009).
  */
 export interface WorkerProposal {
@@ -5526,6 +5628,11 @@ export interface WorkerProposal {
    */
   id: string;
   /**
+   * The memory of the next pods without it and with it: of an open one for `memory` or
+   * `memory_request`, once the cluster was read.
+   */
+  memory?: PodMemoryChange | null;
+  /**
    * The new value; absent to go back to the default.
    */
   new_value?: string | null;
@@ -5554,8 +5661,8 @@ export interface WorkerProposal {
    */
   replaces_value?: string | null;
   /**
-   * `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
-   * `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
+   * `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,
+   * `env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
    */
   setting: string;
   /**
@@ -5671,6 +5778,11 @@ export interface Cited {
    */
   measured: string;
   /**
+   * The memory request that it had, of a kind that names memory; `unknown` when nobody could tell
+   * (#3110).
+   */
+  request_in_force?: string | null;
+  /**
    * The queue task of the worker, when there was one.
    */
   task?: string | null;
@@ -5678,6 +5790,36 @@ export interface Cited {
    * The limit that the worker had; empty when nobody said.
    */
   value_in_force: string;
+}
+/**
+ * What a proposal changes in the memory of the next pods, by what the cluster has now (#3110).
+ */
+export interface PodMemoryChange {
+  /**
+   * What one gets once the proposal is confirmed.
+   */
+  next: PodMemory;
+  /**
+   * What a pod made now gets.
+   */
+  now: PodMemory;
+}
+/**
+ * The two memory values of a worker's pod (#3110).
+ */
+export interface PodMemory {
+  /**
+   * Nobody set a request apart from the limit, so it follows that.
+   */
+  follows: boolean;
+  /**
+   * The most that the worker may use, a Kubernetes quantity.
+   */
+  limit: string;
+  /**
+   * What its node reserves for it, a Kubernetes quantity.
+   */
+  request: string;
 }
 /**
  * A coordinator's task as the client sees it (#2778 M5, FR-064; #2814): an item of its project's
@@ -5688,6 +5830,10 @@ export interface TaskRow {
    * The task it waits for.
    */
   after?: string | null;
+  /**
+   * Whether its worker fixes failed checks and conflicts without being asked (#3072).
+   */
+  auto_fix?: TaskAutoFix;
   /**
    * Why it is BLOCKED; empty when it is not.
    */
@@ -5712,6 +5858,10 @@ export interface TaskRow {
    * It runs before the tasks without this mark (#2956).
    */
   first?: TaskFirst | null;
+  /**
+   * It waits for the user's go-ahead to fix failed checks or a conflict (#3072).
+   */
+  go_ahead?: TaskGoAhead | null;
   /**
    * It is on hold until a user resumes it (#2956).
    */
@@ -5797,6 +5947,19 @@ export interface TaskRow {
    * It was resumed and waits for room since then, Unix seconds (#2956); `waiting` says for which.
    */
   waits_since?: number | null;
+}
+/**
+ * See [`TaskRow::auto_fix`]; the default is that of a task and a coordinator nobody set.
+ */
+export interface TaskAutoFix {
+  /**
+   * What holds for it: its own value, or the one of its coordinator.
+   */
+  in_force: boolean;
+  /**
+   * What the task itself says.
+   */
+  value: AutoFix;
 }
 /**
  * Why a task is BLOCKED (#2814 FR-036).
@@ -5926,6 +6089,19 @@ export interface Taker {
    * Its title.
    */
   title: string;
+}
+/**
+ * See [`TaskRow::go_ahead`].
+ */
+export interface TaskGoAhead {
+  /**
+   * Who picked **Leave it**; none while the question is open or not asked yet.
+   */
+  left_by?: string | null;
+  /**
+   * Since when, Unix seconds.
+   */
+  since: number;
 }
 /**
  * The hold of a [`TaskRow`] (#2956 FR-006).
@@ -6630,6 +6806,11 @@ export interface StartupRunReason {
  */
 export interface CoordinatorRow {
   /**
+   * Whether its workers fix failed checks and conflicts without being asked, for the tasks that
+   * set nothing of their own (#3072). Absent: they do.
+   */
+  auto_fix?: boolean;
+  /**
    * What its session and its workers start on (#2811).
    */
   choices?: CoordinatorChoicesWire;
@@ -6777,8 +6958,8 @@ export interface WorkerChangeRow {
    */
   reverts?: string | null;
   /**
-   * `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
-   * `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
+   * `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,
+   * `env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
    */
   setting: string;
 }
@@ -6803,8 +6984,8 @@ export interface WorkerSettingRow {
    */
   script?: ScriptRun | null;
   /**
-   * `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
-   * `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
+   * `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `instructions`,
+   * `env:<name>`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
    */
   setting: string;
   /**

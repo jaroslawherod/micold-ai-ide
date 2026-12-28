@@ -232,6 +232,7 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
         "waits_for_room": matches!(&t.place, ItemState::Open(o)
             if matches!(o.slot, Slot::AfterHold { .. })),
         "first": super::holds::first_value(t, loaded),
+        "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
     })
 }
 
@@ -327,6 +328,7 @@ pub(crate) fn about(
             &unit.record.worktree,
         ),
         needs_worker: task.is_some_and(|t| board.wants_session(&t.task.id)),
+        awaits_report: task.is_some_and(|t| board.awaits_report(&t.task.id)),
         task: task.map(|t| t.task.id.clone()),
         failure: health.as_ref().and_then(|h| h.of_cut_off().cloned()),
         started_again: health.is_some() && starts.is_some_and(|starts| starts > 1),
@@ -1102,6 +1104,8 @@ pub fn task_row(
         hold: t.hold.as_ref().map(|h| Box::new(h.row(unstopped))),
         waits_since: t.waits_since(),
         first: super::holds::first_row(t, loaded, sessions).map(Box::new),
+        auto_fix: loaded.auto_fix_of(t),
+        go_ahead: super::auto_fix::go_ahead_row(t).map(Box::new),
     }
 }
 

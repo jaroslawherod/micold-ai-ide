@@ -1,0 +1,311 @@
+flow: feature
+issue: 3110
+slug: memory-request
+input: "Issue #3110: Tune a pod's memory request separately from its limit. User: \"allow to tune memory that request memory will be different than limit\""
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:k8s"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-5r8ud6
+started: 2026-12-28
+phase: milestones
+next_step: "round 2 of review B on the fix diff; then the pull request of M1, with run-e2e"
+prs: []
+milestones:
+  - id: M1
+    tasks: T001-T032
+    tier: full
+    deliverable: "a template can set a limit above its request, and a user sees both values of a project and changes each through its coordinator; the worker's pod has both."
+    state: running
+tasks:
+  - id: S
+    unit: Spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec only, no code changed"
+  - id: P
+    unit: Plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "plan only, no code changed"
+  - id: T
+    unit: Tasks unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs only, no code changed"
+  - id: T001-T012
+    unit: M1 part A
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt, clippy (core, orchestrator), cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: micold-core --lib and --test main
+        status: run
+        result: "pass, but for two tests of an unreadable settings file (settings_refuses_save_over_failed_read, settings_write_is_logged), which this diff does not touch: they rest on file permissions and the session runs as root"
+      - gate: listener_reconcile and orchestrator worker_*
+        status: run
+        result: pass
+      - gate: chart-listener.test.sh
+        status: excluded
+        reason: "no helm here and its host is not allowed; the chart jobs of CI run it"
+      - gate: kind suites
+        status: excluded
+        reason: "CI, on the pull request (run-e2e)"
+  - id: T013-T025
+    unit: M1 part B
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt, clippy (core, orchestrator), cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: micold-core --lib and --test main
+        status: run
+        result: "pass, but for the two tests of an unreadable settings file that part A names: the session runs as root"
+      - gate: orchestrator --lib, --test main, listener_reconcile, and orchestrator worker_* ws_* store_migrations
+        status: run
+        result: "pass, on SQLite and on PostgreSQL 16"
+      - gate: the other orchestrator tests, vitest, client typecheck
+        status: excluded
+        reason: "CI runs the first; the client is part C's and does not typecheck before T028"
+      - gate: kind suites
+        status: excluded
+        reason: "CI, on the pull request (run-e2e)"
+  - id: T026-T032
+    unit: M1 part C
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: vitest (client and protocol), typecheck, lint
+        status: run
+        result: "pass, 3311 tests"
+      - gate: worker-tuning.spec.ts, Chromium, mock export
+        status: run
+        result: "pass, 19 tests; Firefox and WebKit are not installed here and run in CI"
+      - gate: a_user_confirms_and_reverts_in_the_browser, real orchestrator and daemon
+        status: run
+        result: pass
+      - gate: fmt, clippy (orchestrator, e2e)
+        status: run
+        result: pass
+      - gate: e2e-inventory, ci-plan, ci-plan-select, e2e-kind, e2e-kind-common, check-ci-paths, check-doc-set-complete
+        status: run
+        result: pass
+      - gate: cargo check --workspace
+        status: run
+        result: pass
+      - gate: scripts/checks/check-user-guide-updated.sh origin/main HEAD
+        status: run
+        result: "pass, with the title of the pull request and also with a title that begins with feat:; the guide has the change (T029)"
+      - gate: "after review round 1: fmt, clippy (core, orchestrator), core worker_resize, orchestrator kube_* and worker_*, e2e-inventory, e2e-kind, e2e-kind-common"
+        status: run
+        result: "pass, on SQLite"
+      - gate: "kind T7 and T8 (tests/workers/tuning.rs)"
+        status: excluded
+        reason: "no cluster here; CI, on the pull request (run-e2e). Their twins were each seen to fail on a seeded fault"
+decisions:
+  - id: D1
+    phase: spec
+    question: "What does a project's existing memory value become?"
+    answer: "The memory limit; the request follows it unless one is set"
+    by: agent-resolved
+    evidence: "spec.md#Assumptions; issue #3110 acceptance 2 (no request set: request equals limit)"
+  - id: D2
+    phase: spec
+    question: "Does a request that the template sets below its limit stay when a project changes only the limit?"
+    answer: "Yes; it is cut and marked when the project's limit is lower"
+    by: agent-resolved
+    evidence: "spec.md FR-003, FR-004"
+  - id: D3
+    phase: spec
+    question: "Is a request above the limit refused or cut?"
+    answer: "Refused when a coordinator proposes it; cut to the limit and marked when it comes about otherwise (revert, template, cluster)"
+    by: agent-resolved
+    evidence: "issue #3110 acceptance 3 allows both; spec.md FR-004, FR-017"
+  - id: D4
+    phase: spec
+    question: "Does the user edit the two values directly in the web app, although #2996 allowed only proposals?"
+    answer: "No. The user asks the coordinator, which proposes, and confirms; or the administrator changes the template. The app shows both values in force. Coordinator's call, not the user's own answer"
+    by: agent-resolved
+    evidence: "decision of the run's coordinator, 2026-12-28; #2996 Out of scope; issue #3110 acceptance 4 reworded to match; spec.md FR-011"
+  - id: D5
+    phase: spec
+    question: "Is there an allowed range of its own for the request?"
+    answer: "No; workerLimits.memory holds for both values"
+    by: agent-resolved
+    evidence: "spec.md#Assumptions, FR-005"
+  - id: D6
+    phase: spec
+    question: "Does the chart's default template get a request below its limit?"
+    answer: "No; the defaults stay equal, so an upgrade changes nothing by itself"
+    by: agent-resolved
+    evidence: "spec.md#Out of scope, FR-007"
+  - id: D7
+    phase: spec
+    question: "Which evidence does a coordinator need to raise the request?"
+    answer: "An eviction or a kill for want of memory under the request in force; use above the request does not count; none to lower it"
+    by: agent-resolved
+    evidence: "#2996 FR-013; spec.md FR-017, FR-018"
+  - id: D8
+    phase: spec
+    question: "Does an open proposal for the request become outdated when the limit it follows changes?"
+    answer: "No; it stays while what it asks for is still allowed and still a change, so both proposals can be confirmed in either order"
+    by: agent-resolved
+    evidence: "spec review round 1 F2; spec.md FR-013. Without it a project could not get both values from two open proposals"
+  - id: D9
+    phase: spec
+    question: "Is the removal of the project's request bound by the doubling and evidence rules?"
+    answer: "Not by doubling, since the limit bounds it; by evidence or the user's word when it raises the request"
+    by: agent-resolved
+    evidence: "spec review round 1 F3; crates/micold-core/src/coordination/worker_tuning/proposal.rs within(); spec.md FR-017"
+  - id: D10
+    phase: plan
+    question: "Does the end-to-end test on kind confirm the values in a browser?"
+    answer: "No. On kind the test sends the web app's requests; a browser confirms both against a real orchestrator and daemon. FR-021 and SC-001 reworded"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/ui/main.rs is a placeholder; constitution I: a cluster only for what a cluster can show; issue #3110 acceptance 4 and 5"
+  - id: D11
+    phase: plan
+    question: "How many milestones and pull requests?"
+    answer: "One milestone and one pull request, worked in three parts of one session each"
+    by: agent-resolved
+    evidence: "the user's preference for larger pull requests; constitution, task-size gate; plan.md Milestone"
+  - id: D12
+    phase: plan
+    question: "Does an open removal of the request end when a larger limit is confirmed first, so that it has become a raise?"
+    answer: "No. It ends only when the project's own request changed; it is not asked for evidence again, and the card shows the value of now"
+    by: agent-resolved
+    evidence: "plan review round 1 F1; spec.md FR-013, FR-017; research.md R4"
+  - id: D13
+    phase: plan
+    question: "Does the kind test T8 assert the worker's state waiting for room?"
+    answer: "No. It comes after relinkSeconds, 900 in that suite; T8 asserts the listener's refusal and the restart, worker_pods/resize.rs the state"
+    by: agent-resolved
+    evidence: "plan review round 1 F2; deploy/environments/e2e/workers.yaml; worker_resize.rs waiting_or_away"
+  - id: D14
+    phase: tasks
+    question: "Is there a design pull request before the code?"
+    answer: "No. Spec, plan, tasks and code merge in the one pull request of M1"
+    by: agent-resolved
+    evidence: "the user's preference for fewer CI round trips; plan.md Milestone; research.md R10"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "4468b0a4e272612d74caaa08a8aa47943aaaabca:33ca75960a4756e31d9f3f111899a104179873ef"
+    head: 411eea12de028e5eba37acfccfaaf852ddfb9eae
+    verdict: "CHANGES: 2 MAJOR 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "b67a3af054cfcf6605d5c9b7334abc42764cc4f0:411eea12de028e5eba37acfccfaaf852ddfb9eae"
+    head: 35c19aba0a98bbd9b41df19667a47fd59107bfc8
+    verdict: "CLEAN: 3 MINOR, fixed in the plan unit (FR-013, FR-018, edge cases)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "e05d9fc086306e46432f188cb57486ce66cd4bcf:949104a35bd3af2924ff114831f35b1ee485124b"
+    head: 525979326fc933ae474a0b4158b00abf18376d8e
+    verdict: "CHANGES: 3 MAJOR 2 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "b5915ddc4752ea6b2418e89470a16bdcc2be3bc8:525979326fc933ae474a0b4158b00abf18376d8e"
+    head: 525979326fc933ae474a0b4158b00abf18376d8e
+    verdict: "CLEAN: 1 MINOR (data-model.md, Measurements field for the limit read beside), fixed, prose only"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "8e0e87e79a630130ebef40ffd4e0eabc6e815c78:67db6aa8ceb7a8f12778d2ee3431449ccdb47998"
+    head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
+    verdict: "CHANGES: 3 MAJOR 3 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "1c906344ddd3a6d6cb5ab083355a40fadf0443e0:56c115a4d818f9c735cd76f0e46c2698bf2e2f12"
+    head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
+    verdict: pending
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "1c906344ddd3a6d6cb5ab083355a40fadf0443e0:56c115a4d818f9c735cd76f0e46c2698bf2e2f12"
+    head: 56c115a4d818f9c735cd76f0e46c2698bf2e2f12
+    verdict: "CLEAN: 1 MINOR (T017, a parenthesis without its pair), fixed, prose only"
+  - review: UI review M1
+    round: 1
+    scope: M1
+    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
+    head: 83f60e09998b326d001889c6ba2ba53c9b74e478
+    verdict: "CLEAN: 3 MINOR, 1 fixed (a Polish heading), 2 declined"
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
+    head: 55ce07cebdfab44a1ecec80c39c6d8b5566545ac
+    verdict: "CLEAN: 1 MINOR, fixed"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "c7264d2a516e6acc36b412df1950928174c9f69b:83f60e09998b326d001889c6ba2ba53c9b74e478"
+    head: 55ce07cebdfab44a1ecec80c39c6d8b5566545ac
+    verdict: "CHANGES: 2 MAJOR 3 MINOR, all fixed"
+  - review: Review B M1
+    round: 2
+    scope: M1
+    snapshot: "b2f461cfcfb30ea7e820b60c386e22ff15a85a82:55ce07cebdfab44a1ecec80c39c6d8b5566545ac"
+    head: 55ce07cebdfab44a1ecec80c39c6d8b5566545ac
+    verdict: CLEAN
+declined:
+  - milestone: M1
+    review: UI review
+    finding: "F2 (MINOR): the heading of the next worker's pod has the style of its labels"
+    why: "as the contract's mockup; a fourth text role would break R-TYPE-2"
+  - milestone: M1
+    review: UI review
+    finding: "F3 (MINOR): the sentence on what restarts also stands on a lower limit and without workers"
+    why: "FR-012: the card must say it"
+handover: "Reviews A and B are CLEAN. Two MINOR left as follow-ups (round 2 of B): a wait for a limit may name the request until the next refusal; a wait for a request that turns into a larger limit keeps naming the old size until the pod is bound. Next: the pull request, CI with run-e2e, merge only after the coordinator says PR 793 is merged."
+escalation: None.
+followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-28T07:55:46Z"
+    ended_at: "2026-12-28T08:13:55Z"
+    wall_seconds: 1089
+  - phase: plan
+    kind: work
+    started_at: "2026-12-28T08:13:55Z"
+    ended_at: "2026-12-28T08:23:37Z"
+    wall_seconds: 582
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-28T08:23:37Z"
+    ended_at: "2026-12-28T08:59:46Z"
+    wall_seconds: 2169

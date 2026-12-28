@@ -8,7 +8,7 @@
 import "@xterm/xterm/css/xterm.css";
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -21,6 +21,8 @@ import { openLink } from "../../../platform/openLink";
 import { spacing } from "../../../theme/tokens.generated";
 import { isSessionStepKey } from "../../../platform/shortcuts";
 import { refusalMessage } from "../../../platform/api/errors";
+import { terminalFontStack } from "../../../platform/fonts";
+import { AppText } from "../../../ui/AppText";
 import { registerPaste } from "./paste";
 import { noPending, onEvent, queueInput, reopen, settleInput, takeSerial, type PendingInput, type StreamAction, type StreamState } from "./stream";
 import { acquireTerminal, peekTerminal, type TerminalScreen } from "./terminalRegistry";
@@ -56,7 +58,7 @@ function makeXterm(theme: { background: string; foreground: string; cursor: stri
   const term = new Terminal({
     scrollback: SCROLLBACK_LINES,
     allowProposedApi: true,
-    fontFamily: "'Fira Mono', monospace",
+    fontFamily: terminalFontStack,
     theme,
   });
   const fit = new FitAddon();
@@ -336,29 +338,29 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
       style={active ? { flex: 1, gap: spacing.sm, minHeight: 320 } : { display: "none" }}
     >
       {note ? (
-        <Text testID="terminal-status" accessibilityRole="alert" variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
+        <AppText testID="terminal-status" accessibilityRole="alert" tone="muted">
           {note}
-        </Text>
+        </AppText>
       ) : null}
       {inputRefused && (status.kind === "reconnecting" || refusal) ? (
-        <Text testID="terminal-input-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+        <AppText testID="terminal-input-refused" accessibilityRole="alert" role="caption" tone="danger">
           {t("terminal.inputRefused")}
-        </Text>
+        </AppText>
       ) : null}
       {inputUnsent ? (
-        <Text testID="terminal-input-unsent" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+        <AppText testID="terminal-input-unsent" accessibilityRole="alert" role="caption" tone="danger">
           {t("terminal.inputUnsent")}
-        </Text>
+        </AppText>
       ) : null}
       {pasteRefused ? (
-        <Text testID="terminal-paste-refused" accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+        <AppText testID="terminal-paste-refused" accessibilityRole="alert" role="caption" tone="danger">
           {t("terminal.pasteRefused")}
-        </Text>
+        </AppText>
       ) : null}
       {refusal && screen === "output" ? (
-        <Text accessibilityRole="alert" variant="bodySmall" style={{ color: theme.colors.error }}>
+        <AppText accessibilityRole="alert" role="caption" tone="danger">
           {t(refusal)}
-        </Text>
+        </AppText>
       ) : null}
       <View
         testID="terminal-frame"
@@ -367,15 +369,15 @@ export function TerminalView({ daemon, sessionId, active = true, daemonStatus = 
         <View ref={(node) => void (container.current = node as unknown as HTMLElement | null)} testID="terminal-screen" style={{ flex: 1, minHeight: 300 }} />
         {screen === "output" ? null : (
           <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, start: 0, end: 0, alignItems: "center", justifyContent: "center", padding: spacing.md }}>
-            <Text
+            <AppText
               testID="terminal-placeholder"
               accessibilityRole={refusal ? "alert" : undefined}
-              accessibilityLiveRegion="polite"
-              variant="bodyMedium"
-              style={{ color: refusal ? theme.colors.error : theme.colors.onSurfaceVariant, textAlign: "center" }}
+              live
+              tone={refusal ? "danger" : "muted"}
+              align="center"
             >
               {refusal ? t(refusal) : t(screen === "connecting" ? "terminal.connecting" : "terminal.noOutput")}
-            </Text>
+            </AppText>
           </View>
         )}
       </View>

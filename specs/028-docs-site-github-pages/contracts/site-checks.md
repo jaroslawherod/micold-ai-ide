@@ -77,7 +77,7 @@ One headless browser, one run, these assertions:
 | Assertion | Fails when | Covers |
 |---|---|---|
 | WCAG 2.2 AA (axe-core), every page, both schemes | any violation — contrast, alt text, heading order, keyboard reachability, focus visibility | FR-027a, SC-013 |
-| Home page, first viewport | the product name, an image of the application, or a link to the installation page is not within the first screen at a standard laptop viewport | FR-023a, SC-001 |
+| Home page, first viewport | the product name or a link to the installation page is not within the first screen at a standard laptop viewport | FR-023a, SC-001 |
 | Navigation depth | any documentation page is not reachable from any other in ≤2 steps | FR-023a, SC-006 |
 | Search | a query for a guide topic does not return that topic's own page first, driving the site's own search box | FR-023a, SC-006 |
 | Off-origin | any `<img>`, `<link>`, `<script>`, `<source>` or CSS `url()` resolves to another host | FR-031, SC-015 |

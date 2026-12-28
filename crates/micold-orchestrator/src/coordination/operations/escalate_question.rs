@@ -4,13 +4,20 @@ use micold_core::coordination::message::{check_answer, StatePatch};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use crate::coordination::messages::{
-    answer_refusal, answer_text, find_question, internal, user_only, MessageEnv,
+    answer_refusal, answer_text, find_question, internal, is_go_ahead, refusal, user_only,
+    MessageEnv, USER_ANSWERS_AT,
 };
 
 /// Escalate question `request_id` of coordinator `id`; one that is closed is refused. Whether only
 /// the user may answer it at all.
 pub fn run(env: &MessageEnv<'_>, id: &str, request_id: &str) -> Result<bool, CoordinatorCallError> {
     let (question, state) = find_question(env, id, request_id)?;
+    if is_go_ahead(&question.message) {
+        return Err(refusal(
+            "user_only",
+            format!("it is before the user already: {USER_ANSWERS_AT}"),
+        ));
+    }
     if let Err(refused) = check_answer(&state) {
         let all = env.messages.list(id).map_err(internal)?;
         let answer = answer_text(&all, &question.id);

@@ -2,6 +2,8 @@
 // cleared, never shown), a refusal that keeps what was typed, replace, mapping a project, removal.
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { localeStore } from "../../../src/i18n/localeStore";
+import { createMockApi } from "@micold/protocol/mock";
+import { checkRead } from "../../support/reads";
 import { openSettings } from "../../support/settings";
 
 jest.setTimeout(20_000);
@@ -60,5 +62,20 @@ describe("orchestrator upstream credentials (#2175)", () => {
     await press(screen.getByRole("button", { name: "Remove upstream metrics" }));
     expect(screen.queryByTestId("orchestrator-upstream-metrics")).toBeNull();
     expect(screen.getByText("No upstream credentials yet.")).toBeTruthy();
+  });
+});
+
+// #3109 (FR-007, FR-008).
+describe("the wait for the upstream credentials and its failure", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("show in place of the list", async () => {
+    await checkRead({ section: "tokens", method: "listUpstreamCredentials", note: "settings-orchestrator-upstreams", name: "Upstream credentials for MCP tools", ready: () => screen.queryByText("No upstream credentials yet.") });
+  });
+
+  it("show in place of the projects they are for", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.addUpstreamCredential({ name: "metrics", url: "https://mcp.example.com/mcp", auth: { header: "Authorization", scheme: "Bearer" }, value: "v" });
+    await checkRead({ mock, section: "tokens", method: "listProjectRegistry", note: "settings-orchestrator-upstream-projects", name: "Upstreams of each project", ready: () => screen.queryByRole("button", { name: "Use upstream metrics for app" }) });
   });
 });

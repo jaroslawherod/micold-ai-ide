@@ -2,10 +2,10 @@
 // The web build resolves `TerminalView.web.tsx` instead.
 import React from "react";
 import { View } from "react-native";
-import { Text } from "react-native-paper";
 import type { DaemonId, DaemonStatus, SessionId } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
+import { AppText } from "../../../ui/AppText";
 
 export interface TerminalViewProps {
   daemon: DaemonId;
@@ -29,7 +29,7 @@ export function TerminalView(_props: TerminalViewProps) {
   const t = useT();
   return (
     <View testID="terminal-view" style={{ padding: spacing.md }}>
-      <Text variant="bodyMedium">{t("terminal.webOnly")}</Text>
+      <AppText>{t("terminal.webOnly")}</AppText>
     </View>
   );
 }

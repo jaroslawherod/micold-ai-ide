@@ -37,7 +37,7 @@ buttons are compact (32 px).
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
-| `mise run client-e2e-real` | the real export, then one Playwright case in Chromium against a real orchestrator and daemon with a played cluster (#2996); on demand, not in CI |
+| `mise run client-e2e-real` | the real export, then two Playwright cases in Chromium, each against a real orchestrator and daemon: a worker setting confirmed and reverted with a played cluster (#2996), and **Go on** for a worker's fix with a scripted GitHub (#3072); on demand, not in CI |
 | `mise run client-visual` | the mock export, then the Chromium pixel diff of the key screens against baselines you captured from the merge base ([UI design rules](ui-design-rules.md#guards-ci)) |
 
 `mise run client-e2e` installs the browsers without their system libraries. On a fresh Linux
@@ -106,13 +106,32 @@ removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a valu
 
 ### Settings
 
-`features/platform/settings/SettingsPage.tsx` draws the section index as tabs (`SectionIndex`) over one scrolling grid.
-A section is a card (`SettingsCard level="section"`); a group is a block under a divider, never a second card. The
-sections in `SHORT` share a row two at a time (`rowsOf`), and `topsOf` / `currentSection` follow rows, not cards.
+`features/platform/settings/SettingsPage.tsx` draws the sections as `AppTabs` over an `AppTabPanel` each. The address is
+the only selection: a pick calls `router.setParams`, never `replace`, which would build the page anew. A section is built
+when its tab is first opened and then stays mounted and hidden, so its unsaved text and its saves stay; a part that works
+on a timer reads `useShown()` (`src/platform/shown.ts`). To add a section, add its id, its title and its body there; its
+own reads start on its first opening. A read goes through `useRead` (`src/platform/api/useRead.ts`): it asks when its
+panel is first shown, keeps its value while it is read again (`reload()`), takes a save's answer (`set()`) and asks
+again on a return only after a failure. What two sections share is a `useLazyRead` above the panels, which each of them
+asks for with `useEnsured` (the token list). Every part that waits says so: put a `ReadNote` with the read and the part's
+title where its data will be (the indicator, then the reason when it failed), an `AppLoading` where there is no `useRead`
+behind it, and a `SnapshotNote` (`platform/sidebar/`) for what comes with the first snapshot. Give the `ReadNote`
+`onRetry` only outside the tabs, as on a viewer's page: under a tab, opening it again asks again. A `SnapshotNote` has
+a retry too, except once the app has stopped trying to connect: the connection banner's Retry is the one to press then.
+`control.requestLog()` of the mock names the requests sent, so a test sees that a section asks for nothing early;
+`control.holdRequests(names)` holds their answers back until `releaseRequests()`. A test of a section renders it with
+`openSections` (`tests/support/settings.tsx`), a test of what hiding and showing it does with `openPanels`, and
+`checkRead` (`tests/support/reads.ts`) walks a read through its wait, its failure and its return.
+A section is a card (`SettingsCard level="section"`); a group is a block under a divider, never a second card.
 A full-width card puts its groups in `SettingsColumns` (CSS columns: the groups stay siblings, so a resize keeps
-unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the grid.
+unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the columns, `e2e/settings-tabs.spec.ts` the tabs.
 
 ### Shell chrome
+
+The regions, in Tab order (`AppShell`): the 48 px top bar, then the side column, then the content pane. From 600 px
+the side column is `NavigationDrawer` (240 to 480 px, resized with `ResizeHandle`, collapsed to the 80 px
+`NavigationRail`, a `navigation` landmark); below 600 px it is `ModalDrawer`, opened by the navigation icon. A
+session's changes open in their own panel on the right where there is room (see *Changes view*).
 
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon and home link; `ContextBar` fills the rest
 from the slot in `barSlot.tsx`, where screens publish their identity, state, views, details and menu with

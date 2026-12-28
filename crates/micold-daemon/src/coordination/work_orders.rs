@@ -144,7 +144,7 @@ pub async fn accept(
                 return None;
             }
             end = TaskEnd::of(state, &order.task_id);
-            hold_tracker(state, project, &order);
+            hold_with_task(state, project, &order);
         }
     }
     // A refusal here drops `end`, which ends the task just held.
@@ -155,11 +155,13 @@ pub async fn accept(
     Some((create, end))
 }
 
-/// Hold the order's tracker with its task, in memory (#2341): `end_task` drops it.
-fn hold_tracker(state: &Arc<DaemonState>, project: &Path, order: &WorkOrder) {
+/// Hold the order's tracker (#2341) and its worker's rule (#3072) with its task, in memory:
+/// `end_task` drops them.
+fn hold_with_task(state: &Arc<DaemonState>, project: &Path, order: &WorkOrder) {
     if let Some(tracker) = order.tracker.clone() {
         state.held_trackers().hold(&order.task_id, project, tracker);
     }
+    state.held_fix_rules().hold(&order.task_id, order.auto_fix);
 }
 
 /// Hold a location order's token for the sessions there (#2126 M6, FR-008, FR-011): their AI CLI
@@ -201,7 +203,8 @@ async fn hold_location(
     let nothing = order.token.is_none()
         && order.upstreams.is_empty()
         && order.git_identity.is_none()
-        && order.tracker.is_none();
+        && order.tracker.is_none()
+        && order.auto_fix.is_none();
     if !git || (nothing && !state.has_task_in(&cwd)) {
         return match apply_jira(state, project, order, listed).await {
             Ok(()) => ack(state, id, req),
@@ -235,7 +238,7 @@ async fn hold_location(
             format!("could not hold the task's token: {e}"),
         );
     }
-    hold_tracker(state, project, order);
+    hold_with_task(state, project, order);
     match apply_jira(state, project, order, listed).await {
         Ok(()) => ack(state, id, req),
         Err(message) => {

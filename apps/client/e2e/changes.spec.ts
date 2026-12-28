@@ -226,3 +226,68 @@ test("closing the drawer beside the Overview leaves it scrolled where it was", a
   await expect(page.getByTestId("changes-panel")).toHaveCount(0);
   await expect.poll(() => scroller.evaluate((n) => n.scrollTop)).toBe(600);
 });
+
+/** The first transcript entry in view: its text and where it stands from the view's top. */
+const firstInView = (page: Page) =>
+  page.getByTestId("transcript-scroll").evaluate((scroller) => {
+    const top = scroller.getBoundingClientRect().top;
+    const entry = Array.from(scroller.querySelectorAll('[data-testid="transcript-entry"]')).find((e) => e.getBoundingClientRect().bottom > top);
+    return entry ? { text: entry.textContent, offset: Math.round(entry.getBoundingClientRect().top - top) } : null;
+  });
+const fromBottom = (page: Page) => page.getByTestId("transcript-scroll").evaluate((n) => Math.round(n.scrollHeight - n.scrollTop - n.clientHeight));
+const seedLong = (page: Page) => page.evaluate(() => (globalThis as unknown as { __micoldMock: { seedLongTranscript(session: string): void } }).__micoldMock.seedLongTranscript("d1-p1-l1-s1"));
+
+/** A session with a long history, open and at its newest message. */
+async function openLongSession(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 800 });
+  await signIn(page);
+  await seedLong(page);
+  await page.getByTestId("session-row").first().click();
+  await expect(page.getByTestId("transcript-scroll")).toContainText("Echo: long history");
+  await expect.poll(() => fromBottom(page)).toBeLessThanOrEqual(1);
+}
+
+for (const [name, width] of [["beside the session", 1280], ["filling the pane", 700]] as const) {
+  test(`Changes ${name} keeps the transcript where the reader left it (#3046)`, async ({ page }) => {
+    await openLongSession(page, width);
+    await page.getByTestId("transcript-scroll").evaluate((n) => void (n.scrollTop = n.scrollHeight / 2));
+    await expect(page.getByTestId("transcript-jump")).toBeVisible();
+    await page.waitForTimeout(500); // the parts near the view are mounted in full
+    const read = (await firstInView(page))!;
+    const kept = async () => {
+      await expect.poll(async () => (await firstInView(page))?.text).toBe(read.text);
+      await page.waitForTimeout(500); // nothing moves it afterwards
+      const now = (await firstInView(page))!;
+      expect(now.text).toBe(read.text);
+      expect(Math.abs(now.offset - read.offset)).toBeLessThanOrEqual(2);
+    };
+    const open = async () => {
+      await page.getByTestId("breadcrumb-worktree").click();
+      await expect(page.getByTestId("changes-view")).toBeVisible();
+    };
+
+    await open();
+    if (width === 1280) await kept();
+    await page.getByTestId("changes-close").click();
+    await expect(page.getByTestId("changes-view")).toHaveCount(0);
+    await kept();
+
+    await open();
+    await page.goBack();
+    await expect(page.getByTestId("changes-view")).toHaveCount(0);
+    await kept();
+  });
+}
+
+test("Changes leaves a reader at the bottom following new messages (#3046)", async ({ page }) => {
+  await openLongSession(page, 1280);
+  await page.getByTestId("breadcrumb-worktree").click();
+  await expect(page.getByTestId("changes-view")).toBeVisible();
+  await expect.poll(() => fromBottom(page)).toBeLessThanOrEqual(1);
+  await page.getByTestId("changes-close").click();
+  await expect(page.getByTestId("changes-view")).toHaveCount(0);
+  await seedLong(page);
+  await page.waitForTimeout(500);
+  await expect.poll(() => fromBottom(page)).toBeLessThanOrEqual(1);
+  await expect(page.getByTestId("transcript-jump")).toHaveCount(0);
+});

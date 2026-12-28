@@ -34,6 +34,9 @@ grep -q 'visual-update' $a/pr.md || bad "tasks/pr.md lacks the screenshots and v
 grep -q 'ui-design' CLAUDE.md && grep -q 'ui-review' CLAUDE.md || bad "CLAUDE.md pin list lacks ui-design / ui-review"
 grep -q 'ui-design-rules' CLAUDE.md || bad "CLAUDE.md does not link the rules doc"
 
+# The capture draws the screens of the visual specs, so there is one screen list.
+grep -q 'playwright.visual.config.ts' scripts/autopilot/ui-capture.sh || bad "ui-capture.sh does not use the visual specs' screen list"
+
 # visual-change.sh on sample diffs.
 vc() { VISUAL_CHANGE_FILES="$1" scripts/autopilot/visual-change.sh >/dev/null 2>&1 && echo yes || echo no; }
 [ "$(vc $'apps/client/src/components/X.tsx')" = yes ] || bad "visual-change: apps/client/src is visual"

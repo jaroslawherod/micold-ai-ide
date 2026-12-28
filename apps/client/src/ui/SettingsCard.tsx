@@ -4,7 +4,7 @@
 // its title is a heading. A collapsible one has a toggle in its header that hides and shows the
 // content; the title stays. `SettingsColumns` lays the groups of a full-width card in columns.
 import React, { Children, isValidElement, useState, type ReactNode } from "react";
-import { Platform, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
+import { Platform, View, type ViewStyle } from "react-native";
 import { useTheme } from "react-native-paper";
 import { useT } from "../i18n/IntlProvider";
 import { useLayout } from "../theme/layout";
@@ -24,8 +24,6 @@ export interface SettingsCardProps {
   initiallyCollapsed?: boolean;
   /** A section is a card; a group inside it is a block under a divider (the default). */
   level?: "section" | "group";
-  /** A short section, which shares its row with the next one; any other fills the row. */
-  half?: boolean;
   /** How tall a group is beside the others of its `SettingsColumns`, about: 1 by default. It balances the columns. */
   weight?: number;
   /** The region's accessible name when the title alone repeats on the page (a daemon's or a project's group); the title by default. */
@@ -34,10 +32,9 @@ export interface SettingsCardProps {
   headingLevel?: number;
   /** Text under the title, beside it (an identity, a status). */
   subtitle?: string;
-  onLayout?: (event: LayoutChangeEvent) => void;
 }
 
-export function SettingsCard({ title, description, children, testID, collapsible = false, initiallyCollapsed = false, level = "group", half = false, label = title, headingLevel, subtitle, onLayout }: SettingsCardProps) {
+export function SettingsCard({ title, description, children, testID, collapsible = false, initiallyCollapsed = false, level = "group", label = title, headingLevel, subtitle }: SettingsCardProps) {
   const t = useT();
   const [collapsed, setCollapsed] = useState(collapsible && initiallyCollapsed);
   const section = level === "section";
@@ -73,18 +70,8 @@ export function SettingsCard({ title, description, children, testID, collapsible
       <View style={{ gap: spacing.md, display: collapsed ? "none" : "flex" }}>{children}</View>
     </View>
   );
-  if (!section) return <SettingsBlock testID={testID}>{region}</SettingsBlock>;
-  return (
-    <View onLayout={onLayout} style={{ flexGrow: 1, flexShrink: 1, flexBasis: half ? HALF_BASIS : "100%", minWidth: 0 }}>
-      <AppCard testID={testID} fill>
-        {region}
-      </AppCard>
-    </View>
-  );
+  return section ? <AppCard testID={testID}>{region}</AppCard> : <SettingsBlock testID={testID}>{region}</SettingsBlock>;
 }
-
-/** Two short sections fit a row at any width and a third does not; one alone in its row grows to fill it. */
-const HALF_BASIS = "40%";
 
 /** A part of a card under its own divider: a group, or a piece of one that has its own heading. */
 export function SettingsBlock({ children, testID }: { children: ReactNode; testID?: string }) {

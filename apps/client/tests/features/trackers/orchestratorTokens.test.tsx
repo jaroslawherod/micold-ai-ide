@@ -3,7 +3,9 @@
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ApiError } from "@micold/protocol";
 import { localeStore } from "../../../src/i18n/localeStore";
-import { openSettings } from "../../support/settings";
+import { createMockApi } from "@micold/protocol/mock";
+import { checkRead, expectFailed, expectLoading, holdFirst } from "../../support/reads";
+import { openPanels, openSettings } from "../../support/settings";
 
 jest.setTimeout(20_000);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
@@ -82,5 +84,72 @@ describe("orchestrator GitHub tokens (#2126)", () => {
     await openSettings();
     expect(screen.getByText("Tokeny GitHub orkiestratora")).toBeTruthy();
     expect(screen.getByLabelText("Wartość tokenu")).toBeTruthy();
+  });
+});
+
+// #3109 (FR-006, FR-007): Tokens and Projects share the list; whichever opens first asks for it.
+describe("the token list is asked for by the section that needs it", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+  const spied = () => {
+    const mock = createMockApi();
+    return { mock, list: jest.spyOn(mock.api.orchestrator, "listGithubTokens") };
+  };
+
+  it.each([
+    ["tokens", "projects"],
+    ["projects", "tokens"],
+  ] as const)("is asked once, by %s, and not again by %s or on a return", async (first, second) => {
+    const { mock, list } = spied();
+    const { show } = await openPanels("account", mock);
+    expect(list).not.toHaveBeenCalled();
+    await show(first);
+    expect(list).toHaveBeenCalledTimes(1);
+    await show(second);
+    await show("account");
+    await show(first);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["tokens", "projects"],
+    ["projects", "tokens"],
+  ] as const)("failed in %s, is asked again when %s opens, and what was typed stays", async (first, second) => {
+    const { mock, list } = spied();
+    await mock.api.orchestrator.addGithubToken("acme", "github_pat_a", null);
+    list.mockRejectedValueOnce(new ApiError("timeout"));
+    const { show } = await openPanels(first, mock);
+    const field = first === "tokens" ? "Token name" : "Project identity";
+    await type(field, "unsaved");
+    await show("account");
+    expect(list).toHaveBeenCalledTimes(1);
+    await show(second);
+    expect(list).toHaveBeenCalledTimes(2);
+    await show("tokens");
+    expect(screen.getByTestId("orchestrator-token-acme")).toBeTruthy();
+    expect(screen.queryByText(/^Settings unavailable/)).toBeNull();
+    await show(first);
+    expect(screen.getByLabelText(field).props.value).toBe("unsaved");
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+});
+
+// #3109 (FR-007, FR-008).
+describe("the wait for the token list and its failure", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+  const NAME = "Orchestrator GitHub tokens";
+
+  it("show in Tokens, in place of the list", async () => {
+    await checkRead({ section: "tokens", method: "listGithubTokens", note: "settings-orchestrator-tokens", name: NAME, ready: () => screen.queryByText("No tokens yet.") });
+  });
+
+  it("show in Projects, which shows its projects once the list was answered or refused", async () => {
+    const mock = createMockApi();
+    const read = holdFirst(mock, "listGithubTokens");
+    await openPanels("projects", mock);
+    expectLoading("settings-projects-tokens", NAME);
+    expect(screen.queryByTestId("settings-orchestrator-projects")).toBeNull();
+    await read.fail();
+    expectFailed("settings-projects-tokens", NAME);
+    expect(screen.getByTestId("orchestrator-project-remote:github.com/acme-org/app")).toBeTruthy();
   });
 });

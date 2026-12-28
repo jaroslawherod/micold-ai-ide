@@ -113,7 +113,10 @@ test("the keyboard reaches sign-in, the locale control in Settings and the sideb
   await focusTo(/^Settings$/);
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("settings-page")).toBeVisible();
-  await focusTo(/^Appearance$/);
+  // The tabs are one stop: an arrow key moves along them and Enter opens (#3109).
+  await focusTo(/^Account$/);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("settings-section-appearance")).toBeFocused();
   await page.keyboard.press("Enter");
   await focusTo(/^Polski$/);
   await page.keyboard.press("Enter");

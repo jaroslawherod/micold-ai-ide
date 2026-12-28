@@ -41,6 +41,8 @@ pub enum EvidenceKind {
     Error,
     /// The cluster evicted it.
     Evicted,
+    /// The cluster evicted it because its node ran low on memory (#3110).
+    EvictedForMemory,
     /// The cluster has no room for it.
     NoRoom,
     /// The project's start-up script failed.
@@ -59,6 +61,7 @@ text_enum!(EvidenceKind {
     OutOfMemory => "out_of_memory",
     Error => "error",
     Evicted => "evicted",
+    EvictedForMemory => "evicted_for_memory",
     NoRoom => "no_room",
     ScriptFailed => "script_failed",
     CouldNotStart => "could_not_start",
@@ -74,6 +77,25 @@ impl EvidenceKind {
         !matches!(self, Self::MemoryUse | Self::CpuUse)
     }
 
+    /// The kind as messages and diagnostics give the reason of a failure: of an eviction its words
+    /// say what it was for.
+    #[must_use]
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::EvictedForMemory => Self::Evicted.as_str(),
+            other => other.as_str(),
+        }
+    }
+
+    /// Whether its record names the memory request that the worker had, too (#3110).
+    #[must_use]
+    pub fn names_request(self) -> bool {
+        matches!(
+            self,
+            Self::OutOfMemory | Self::Evicted | Self::EvictedForMemory | Self::MemoryUse
+        )
+    }
+
     /// What happened to the worker, in plain words after "it" or "its workspace".
     #[must_use]
     pub fn words(self) -> &'static str {
@@ -81,6 +103,7 @@ impl EvidenceKind {
             Self::OutOfMemory => "ran out of memory",
             Self::Error => "ended with an error",
             Self::Evicted => "was evicted by the cluster",
+            Self::EvictedForMemory => "was evicted by the cluster for want of memory",
             Self::NoRoom => "finds no room in the cluster",
             Self::ScriptFailed => "had a start-up script that failed",
             Self::CouldNotStart => "could not start",
@@ -133,6 +156,10 @@ pub struct Cited {
     pub measured: String,
     /// The limit that the worker had; empty when nobody said.
     pub value_in_force: String,
+    /// The memory request that it had, of a kind that names memory; `unknown` when nobody could tell
+    /// (#3110).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_in_force: Option<String>,
     /// The exit code, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
@@ -145,6 +172,26 @@ pub struct Cited {
     pub first_at: i64,
     /// When it was seen last, in Unix seconds.
     pub last_at: i64,
+}
+
+/// The two memory values of a worker's pod (#3110).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PodMemory {
+    /// The most that the worker may use, a Kubernetes quantity.
+    pub limit: String,
+    /// What its node reserves for it, a Kubernetes quantity.
+    pub request: String,
+    /// Nobody set a request apart from the limit, so it follows that.
+    pub follows: bool,
+}
+
+/// What a proposal changes in the memory of the next pods, by what the cluster has now (#3110).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PodMemoryChange {
+    /// What a pod made now gets.
+    pub now: PodMemory,
+    /// What one gets once the proposal is confirmed.
+    pub next: PodMemory,
 }
 
 /// Where the value in force comes from.
@@ -160,6 +207,8 @@ pub enum Source {
     ChosenAtStart,
     /// Confirmed by a user for the project.
     Project,
+    /// The memory limit in force, which a memory request follows that nobody set apart.
+    MemoryLimit,
     /// Written, changed or removed in the cluster, past the runtime.
     Cluster,
 }
@@ -172,6 +221,8 @@ pub enum Mark {
     CutToLimit,
     /// Above the largest limit, as the user confirmed it.
     AboveLimit,
+    /// A memory request above the memory limit, which is used instead.
+    CutToMemoryLimit,
     /// Not used, because of something that is said beside it.
     NotInEffect,
 }

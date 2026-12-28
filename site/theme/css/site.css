@@ -327,14 +327,14 @@ body {
 
 /* A label-sized line of text is about twenty pixels tall, which is under the twenty-four a target
  * has to be for someone aiming with a finger or a shaky hand to hit it reliably (WCAG 2.2 AA,
- * 2.5.8 Target Size (Minimum)). The spacing scale's `lg` step *is* twenty-four, so the fix is the
- * application's own dimension rather than a number invented here: each entry becomes a row that
- * tall, with the text centred in it, and the rows stay flush so the whole strip is hittable. */
+ * 2.5.8 Target Size (Minimum)). The spacing scale has no twenty-four step, so each entry becomes a
+ * row of the next one up, `xl`, with the text centred in it, and the rows stay flush so the whole
+ * strip is hittable. */
 #mdbook-sidebar .chapter li a,
 #mdbook-sidebar a.header-in-summary {
     display: flex;
     align-items: center;
-    min-height: var(--micold-spacing-lg);
+    min-height: var(--micold-spacing-xl);
 }
 
 #mdbook-sidebar .chapter li .part-title {
@@ -379,6 +379,14 @@ body {
 
 .content code {
     font-family: var(--mono-font);
+}
+
+/* The dark code theme's red (keys, variables, tags) is 4.45:1 on its own background, under the
+ * 4.5:1 that body-size text needs (WCAG 1.4.3). Those classes take the scheme's tertiary role. */
+[data-scheme="dark"] .content .hljs :is(.hljs-attr, .hljs-attribute, .hljs-variable,
+    .hljs-template-variable, .hljs-tag, .hljs-name, .hljs-selector-id, .hljs-selector-class,
+    .hljs-regexp, .hljs-deletion) {
+    color: var(--micold-tertiary);
 }
 
 .content :not(pre) > code {

@@ -319,6 +319,13 @@ pub const REFUSALS: &[Refusal] = &[
         "push a fix or run the checks again, then report the pull request again",
     ),
     row(
+        "conflict_not_resolved",
+        ErrorCategory::Conflict,
+        "the pull request still conflicts with its base and nothing new was pushed",
+        "merge the base branch into yours (no rebase, no force push), resolve the conflict and push, \
+         then report the pull request again",
+    ),
+    row(
         "user_only",
         ErrorCategory::RefusedByPolicy,
         "only the user answers this question",
@@ -367,6 +374,18 @@ pub const REFUSALS: &[Refusal] = &[
         ErrorCategory::Conflict,
         "a user declined this change",
         "leave it, until newer evidence or a user asks for it",
+    ),
+    row(
+        "above_memory_limit",
+        ErrorCategory::InvalidInput,
+        "the memory request can be at most the memory limit in force",
+        "propose a smaller request, or propose the larger limit first",
+    ),
+    row(
+        "below_memory_request",
+        ErrorCategory::InvalidInput,
+        "the memory limit would be below the project's own memory request",
+        "propose the smaller request first",
     ),
     row(
         "unknown_value",
@@ -827,6 +846,8 @@ mod tests {
             "no_change",
             "no_worker_pods",
             "busy",
+            "above_memory_limit",
+            "below_memory_request",
         ] {
             assert!(refusal(code).is_some(), "{code}");
         }

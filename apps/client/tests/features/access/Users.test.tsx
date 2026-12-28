@@ -6,10 +6,12 @@ import { StyleSheet } from "react-native";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import { ApiError } from "@micold/protocol";
-import { SettingsPage, SettingsSections } from "../../../src/features/platform/settings/SettingsPage";
+import { SettingsPage } from "../../../src/features/platform/settings/SettingsPage";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+import { checkRead, expectFailed, holdFirst } from "../../support/reads";
+import { openPanels, openSections } from "../../support/settings";
 
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
@@ -21,16 +23,14 @@ const settle = () => act(async () => {});
 
 async function openUsers(mock = createMockApi(), width = 900) {
   dims.mockReturnValue({ width, height: 900, scale: 1, fontScale: 1 });
-  const { view } = renderWithApi(
-    <SnapshotProvider>
-      <SettingsSections sections={["users"]} />
-    </SnapshotProvider>,
-    mock,
-  );
-  await view;
-  await settle();
-  return mock;
+  return openSections(["users"], mock);
 }
+
+const page = (section?: "users") => (
+  <SnapshotProvider>
+    <SettingsPage section={section} onSection={jest.fn()} onBack={jest.fn()} />
+  </SnapshotProvider>
+);
 
 describe("Users section (#1953 US1)", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
@@ -111,12 +111,54 @@ describe("Users section (#1953 US1)", () => {
     expect(StyleSheet.flatten(screen.getByTestId("user-row-u2-layout").props.style).flexDirection).toBe("row");
   });
 
-  it("offers the Users entry to an owner and hides it from anyone else, whose deep link says it is not allowed", async () => {
-    const page = (section?: "users") => (
-      <SnapshotProvider>
-        <SettingsPage section={section} onSection={jest.fn()} onBack={jest.fn()} />
-      </SnapshotProvider>
-    );
+  // #3109 (FR-007).
+  it("asks for the list once, however often it is opened", async () => {
+    const mock = createMockApi();
+    const list = jest.spyOn(mock.api.orchestrator, "listUsers");
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+    const { show } = await openPanels("users", mock);
+    await show("account");
+    await show("users");
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+  });
+
+  it("asks again when it is opened after a failure, and says why until then", async () => {
+    const mock = createMockApi();
+    const list = jest.spyOn(mock.api.orchestrator, "listUsers").mockRejectedValueOnce(new ApiError("timeout"));
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+    const { show } = await openPanels("users", mock);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    await show("account");
+    expect(list).toHaveBeenCalledTimes(1);
+    await show("users");
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+  });
+
+  it("keeps the list while it is read again, also when that fails, which it says", async () => {
+    const mock = await openUsers();
+    let fail!: () => void;
+    jest.spyOn(mock.api.orchestrator, "listUsers").mockReturnValueOnce(new Promise((_, reject) => (fail = () => reject(new ApiError("timeout")))));
+    await press(within(screen.getByTestId("user-row-u2")).getByRole("radio", { name: "Operator" }));
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+    await act(async () => fail());
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
+
+  it("offers the Users tab to an owner without asking for the list, which its panel does (#3109 FR-002)", async () => {
+    const mock = createMockApi();
+    const list = jest.spyOn(mock.api.orchestrator, "listUsers");
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+    await renderWithApi(page(), mock).view;
+    await settle();
+    expect(screen.getByTestId("settings-section-users")).toBeTruthy();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("opens Users for an owner at its address", async () => {
     dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
     const owner = renderWithApi(page("users"));
     await owner.view;
@@ -129,20 +171,76 @@ describe("Users section (#1953 US1)", () => {
 describe("Users section for a user who is not an owner (#1953 FR-011)", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
 
-  it("has no entry, and a deep link shows the not-allowed state", async () => {
+  it("tells an operator at its address that it is not allowed, with no tab, none selected and no request (#3109 FR-001)", async () => {
+    const mock = createMockApi();
+    mock.control.setRole("operator");
+    const list = jest.spyOn(mock.api.orchestrator, "listUsers");
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+    await renderWithApi(page("users"), mock).view;
+    await settle();
+    expect(screen.queryByTestId("settings-section-users")).toBeNull();
+    expect(screen.getAllByRole("tab").length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("tab", { selected: true })).toEqual([]);
+    expect(screen.getByTestId("settings-users-forbidden")).toHaveTextContent("Only an owner can manage users.");
+    expect(screen.getByTestId("settings-panel-users").props["aria-label"]).toBe("Users");
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("takes the tab and the list away from an owner made an operator, and the tabs from one made a viewer", async () => {
+    const mock = createMockApi();
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+    await renderWithApi(page("users"), mock).view;
+    await settle();
+    expect(screen.getByTestId("settings-users")).toBeTruthy();
+    await act(async () => mock.control.setRole("operator"));
+    expect(screen.queryByTestId("settings-section-users")).toBeNull();
+    expect(screen.queryByTestId("settings-users", { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByTestId("settings-users-forbidden")).toBeTruthy();
+    await act(async () => mock.control.setRole("viewer"));
+    expect(screen.queryByTestId("settings-index")).toBeNull();
+    expect(screen.queryByTestId("settings-panel-users", { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByTestId("read-only-notice")).toBeTruthy();
+  });
+
+  it("shows the orchestrator's own refusal of the list", async () => {
     const mock = createMockApi();
     mock.control.setOwner(false);
     dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
-    const { view } = renderWithApi(
-      <SnapshotProvider>
-        <SettingsPage section="users" onSection={jest.fn()} onBack={jest.fn()} />
-      </SnapshotProvider>,
-      mock,
-    );
-    await view;
+    await renderWithApi(page("users"), mock).view;
     await settle();
-    expect(screen.queryByTestId("settings-section-users")).toBeNull();
     expect(screen.getByTestId("settings-users-forbidden")).toHaveTextContent("Only an owner can manage users.");
     expect(screen.queryByTestId("settings-users")).toBeNull();
+  });
+});
+
+// #3109 (FR-007, FR-008).
+describe("the wait for the users and its failure", () => {
+  beforeEach(() => {
+    localeStore.getState().setLocale("en");
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+  });
+
+  it("show in place of the list", async () => {
+    await checkRead({ section: "users", method: "listUsers", note: "settings-users", name: "Users", ready: () => screen.queryByTestId("user-row-u2") });
+  });
+
+  it("leave a list that could not be read again on screen, and it is asked for when Users is opened again", async () => {
+    const mock = createMockApi();
+    const { show } = await openPanels("users", mock);
+    const read = holdFirst(mock, "listUsers");
+    await press(within(screen.getByTestId("user-row-u2")).getByRole("radio", { name: "Operator" }));
+    expect(screen.queryByTestId("settings-users-loading")).toBeNull();
+    await read.fail();
+    expectFailed("settings-users", "Users");
+    await show("account");
+    const again = holdFirst(mock, "listUsers");
+    const asked = again.calls();
+    await show("users");
+    expect(again.calls()).toBe(asked + 1);
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+    expect(screen.queryByTestId("settings-users-loading")).toBeNull();
+    await again.answer();
+    expect(screen.queryByTestId("settings-users-failed")).toBeNull();
+    expect(within(screen.getByTestId("user-row-u2")).getByRole("radio", { name: "Operator" })).toBeChecked();
   });
 });

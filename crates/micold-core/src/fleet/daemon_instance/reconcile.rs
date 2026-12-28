@@ -9,8 +9,8 @@
 use std::time::Duration;
 
 use super::spec::{
-    settings_for, AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
-    Phase, Reason, Retention, Role,
+    apart, settings_for, AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus,
+    DaemonTemplateSpec, Phase, Reason, Retention, Role,
 };
 use super::termination::{count, CountedPod, Termination};
 use super::worker_settings::{pod_values, source_hash, PodValues, WorkerSettingsSpec};
@@ -226,7 +226,9 @@ impl<'a> Made<'a> {
             _ => None,
         };
         if let Some(values) = &values {
-            settings.memory_bytes = values.memory_bytes;
+            settings.memory_bytes = values.memory_request_bytes;
+            settings.memory_limit_bytes =
+                apart(Some(values.memory_bytes), values.memory_request_bytes);
             settings.cpu_milli = values.cpu_milli;
         }
         Self {
@@ -1813,6 +1815,66 @@ mod tests {
         assert_eq!((&runs.applied, &runs.wanted), (&gets, &None));
     }
 
+    /// The project's memory limit and request for its workers.
+    fn both(limit: &str, request: &str) -> WorkerSettingsSpec {
+        serde_json::from_value(json!({"project": "p", "memory": {"value": limit},
+            "memoryRequest": {"value": request}}))
+        .unwrap()
+    }
+
+    /// #3110 FR-001, FR-003: the pod is made with both numbers, a coordinator's with its template's.
+    #[test]
+    fn a_workload_is_made_with_both_memory_values() {
+        let mut t = template();
+        t.roles.coordinator.memory.limits = Some("1Gi".into());
+        t.roles.worker.memory.limits = Some("4Gi".into());
+        let made = |spec: &DaemonInstanceSpec, settings: Option<&WorkerSettingsSpec>| {
+            let mut o = observed(&t);
+            o.settings = ProjectValues::Known(settings);
+            let memory = plan(spec, None, &o).iter().find_map(|a| match a {
+                Action::ApplyWorkload { settings, .. } => {
+                    Some((settings.memory_bytes, settings.memory_limit_bytes))
+                }
+                _ => None,
+            });
+            memory.expect("a workload")
+        };
+        assert_eq!(made(&spec(), None), (256 << 20, Some(GIB)));
+        assert_eq!(made(&worker(), None), (128 << 20, Some(4 * GIB)));
+        let project = both("8Gi", "2Gi");
+        assert_eq!(made(&worker(), Some(&project)), (2 * GIB, Some(8 * GIB)));
+        let equal = both("8Gi", "8Gi");
+        assert_eq!(made(&worker(), Some(&equal)), (8 * GIB, None));
+    }
+
+    /// #3110 FR-008: only the request changes, up or down. A pod on a node stays; one that is not
+    /// is made again at once.
+    #[test]
+    fn a_changed_memory_request_reaches_only_a_pod_that_is_not_placed() {
+        let t = template();
+        for (before, after) in [("4Gi", "2Gi"), ("2Gi", "4Gi")] {
+            let (had, now) = (both("8Gi", before), both("8Gi", after));
+            let marks = Marks::of(&t, Some(&had));
+            let o = marks.seen(&t, Some(&now), Place::Bound);
+            let ready = told(&o, Phase::Ready);
+            assert!(plan(&worker(), Some(&ready), &o).is_empty());
+            for place in [Place::Gated, Place::Nowhere] {
+                let o = marks.seen(&t, Some(&now), place);
+                let a = plan(&worker(), Some(&told(&o, Phase::Starting)), &o);
+                let (settings, values, _) = replaced(&a).expect("at once");
+                let want = Marks::of(&t, Some(&now)).values;
+                assert_eq!(*values, want);
+                assert_eq!(settings.memory_bytes, want.memory_request_bytes);
+                assert_eq!(settings.memory_limit_bytes, Some(8 * GIB));
+                let said = written(&a).unwrap().wanted.as_ref().unwrap();
+                let request = want.memory_request_bytes.to_string();
+                assert_eq!(said.memory_request.as_deref(), Some(request.as_str()));
+            }
+        }
+        let equal = AppliedSettings::from(&Marks::of(&t, Some(&memory("8Gi"))).values);
+        assert_eq!(equal.memory_request, None);
+    }
+
     /// #2996 FR-002: how the last container ended and how often it started again outlive the pod,
     /// a suspension and a start that fails.
     #[test]
@@ -1826,6 +1888,8 @@ mod tests {
             exit_code: Some(137),
             finished_at: "2026-12-25T10:00:00Z".into(),
             memory_limit: "4Gi".into(),
+            memory_request: None,
+            for_memory: false,
             pod_name: "a".into(),
             restart_count: 1,
         };

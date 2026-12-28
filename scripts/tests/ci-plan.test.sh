@@ -244,6 +244,10 @@ for f in scripts/ci/ci-plan.sh scripts/ci/ci-plan-select.sh scripts/ci/ci-main-b
 done
 ENVV="EVENT=push" plan "push of an unknown path is full" '.full' mystery/new.bin
 ENVV="EVENT=push FORCE_FULL_CI=true" plan "push forced by ci:full is full" '.full' crates/tool/src/lib.rs
+# #3131: a merge group (the merge queue) is planned by path like a pull request: not everything, not nothing.
+ENVV="EVENT=merge_group" plan "merge_group plans a leaf crate" '(.full | not) and .rust.crates == ["tool"] and .client.jest == [] and (.e2e.full | not)' crates/tool/src/lib.rs
+ENVV="EVENT=merge_group" plan "merge_group plans docs only" '.docs_only and (.full | not)' docs/a.md
+ENVV="EVENT=merge_group" plan "merge_group of a workflow is full" '.full' .github/workflows/ci.yml
 for e in workflow_dispatch release; do
   ENVV="EVENT=$e" plan "$e runs everything" '.full and .client.jest == ["*"] and .rust.crates == ["core","daemon","e2e","tool"]' crates/tool/src/lib.rs
 done

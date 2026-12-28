@@ -2,7 +2,7 @@
 //! template writes names a catalogued tool, takes only arguments the tool has, names every
 //! required one, and belongs to the role's own tools.
 
-use micold_core::coordination::role_prompt::template;
+use micold_core::coordination::role_prompt::{render, template, RoleFacts};
 use micold_core::platform::mcp::tools::catalog;
 use micold_core::workspaces::depth::Role;
 use serde_json::Value;
@@ -185,6 +185,23 @@ fn the_coordinator_prompt_names_every_setting_it_can_propose() {
     }
 }
 
+/// #3110 FR-019: what each memory value does, and when a coordinator changes which.
+#[test]
+fn a_coordinator_is_told_what_each_memory_value_does() {
+    let prompt = include_str!("../prompts/coordinator.md");
+    let line = |name: &str| {
+        let mut lines = prompt.lines();
+        let found = lines.find(|line| line.trim_start().starts_with(name));
+        found.unwrap_or_else(|| panic!("no line about {name}"))
+    };
+    let limit = line("- `memory`:");
+    assert!(limit.contains("killed"), "{limit}");
+    let request = line("- `memory_request`:");
+    for part in ["reserves", "`memory`", "no room", "evicted"] {
+        assert!(request.contains(part), "`{part}` is missing: {request}");
+    }
+}
+
 /// #2996 FR-036: the coordinator can name the changes of a project's settings, and say who takes one back.
 #[test]
 fn the_coordinator_prompt_tells_of_the_list_of_changes() {
@@ -237,5 +254,67 @@ fn the_worker_prompt_has_a_handoff_section() {
             handoff.contains(needle),
             "the Handoff section must mention {needle}"
         );
+    }
+}
+
+/// The worker prompt of a task with `auto_fix`: its section on failed checks and conflicts.
+fn failed_checks_section(auto_fix: Option<bool>) -> String {
+    let facts = RoleFacts {
+        auto_fix,
+        ..RoleFacts::default()
+    };
+    let text = render(Role::Worker, &facts, None).unwrap();
+    let (_, section) = text
+        .split_once("## Failed checks and merge conflicts\n")
+        .expect("the worker prompt has the section");
+    section.split("\n## ").next().unwrap().to_owned()
+}
+
+/// #3072 US4, FR-024, FR-025: the instructions say the value in force, and none is ON.
+#[test]
+fn the_worker_prompt_says_whether_it_fixes_without_asking() {
+    let (on, off) = (
+        failed_checks_section(Some(true)),
+        failed_checks_section(Some(false)),
+    );
+    assert_eq!(failed_checks_section(None), on);
+    let fixes = "fix failed checks and merge conflicts of your pull request without asking";
+    let waits = "do not fix failed checks or merge conflicts";
+    assert!(on.contains(fixes) && !on.contains(waits), "{on}");
+    assert!(off.contains(waits) && !off.contains(fixes), "{off}");
+    assert!(
+        off.contains("Nothing from your coordinator replaces the go-ahead"),
+        "{off}"
+    );
+    for section in [on, off] {
+        assert!(section.contains("merge `origin/main`"), "{section}");
+        assert!(
+            section.contains("Never rebase and never force-push"),
+            "{section}"
+        );
+        assert!(section.contains("the latest `rule` wins"), "{section}");
+    }
+}
+
+/// #3072: no other place tells a worker to fix them whatever its rule is.
+#[test]
+fn the_worker_prompt_has_no_other_order_to_fix_checks() {
+    assert!(!template(Role::Worker).contains("Fix it"));
+}
+
+/// #3072 FR-027: the coordinator neither answers the question nor passes a go-ahead on.
+#[test]
+fn the_coordinator_prompt_leaves_the_go_ahead_to_the_user() {
+    let said = template(Role::Coordinator)
+        .lines()
+        .find(|line| line.contains("`go_ahead`"))
+        .expect("the prompt names the cause go_ahead");
+    for part in [
+        "do not tell the worker to fix it",
+        "`go_ahead_ended`",
+        "`auto_fix`",
+        "only the user can",
+    ] {
+        assert!(said.contains(part), "`{part}` is missing: {said}");
     }
 }

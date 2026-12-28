@@ -15,6 +15,7 @@ fn pod_home() -> PathBuf {
         storage_class: None,
         cpu_milli: 100,
         memory_bytes: 1 << 28,
+        memory_limit_bytes: None,
         allowed_secrets: vec![],
         project_repo: None,
     };

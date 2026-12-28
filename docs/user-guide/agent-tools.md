@@ -45,7 +45,7 @@ These tools make changes, exactly as the sidebar does:
 | `report_review_comment` | Reports the outcome of one comment of a review you sent the session: applied, or answered with a reply saying why not. See [Reporting on review comments](#reporting-on-review-comments) |
 | `send_parent_input` | Types text into the calling session's parent, without a session id, as `send_session_input` does. See [Messaging the parent](#messaging-the-parent) |
 
-#### Called by a coordinator
+### Called by a coordinator
 
 A coordinator's `create_worktree` and `create_session` name the project (`project / worktree`
 refs) and go through the orchestrator, which places the worker; see
@@ -59,7 +59,7 @@ for the worker: it answers within 10 seconds with the `ref` and the `state` `sta
 session runs. Until then a tool that needs the session, such as `send_session_input`, is refused `starting`. `delete_worktree` on a unit that is starting cancels the start; on
 one that runs it ends the session, and the answer says `released`, `kept` (with the unsaved work) or `checking`.
 
-#### Starting the worktree's session with it
+### Starting the worktree's session with it
 
 A worktree's session is defined when the worktree starts. Give `create_worktree` an `ai_cli` (one
 of the AI CLIs `create_session` accepts), a `prompt`, or both, with either form of the call, and the
@@ -80,7 +80,7 @@ the error names the worktree, which then has no session; `create_session` starts
 `create_session` adds its one session. A worktree holds at most one session, so a `create_session`
 for it after this one is refused with a conflict that names the existing session.
 
-#### Creating a worktree from a type, ticket and name
+### Creating a worktree from a type, ticket and name
 
 `create_worktree` takes either a literal `branch` (with `mode`, `remote` and an optional directory
 `name`) or the inputs of the new-worktree form, never both:
@@ -120,7 +120,7 @@ closed, is a pull request or does not exist, the project has no GitHub remote, `
 installed or not signed in, the sign-in cannot see the repository, GitHub cannot be reached or its
 rate limit is reached, or GitHub does not answer within 10 seconds.
 
-#### What a `github_issue` call reports
+### What a `github_issue` call reports
 
 When a `github_issue` call creates the worktree, its result also carries an `issue` object, so the
 agent knows what it is starting on. It holds the issue's `number` and, for each kind the issue has,
@@ -166,7 +166,7 @@ the app, as any worktree deletion does, and is refused while the worktree has ru
 unless the assistant asks to stop them. It can still list everything and create, start, stop and
 delete sessions.
 
-#### Which worktree created this one (`parent`)
+### Which worktree created this one (`parent`)
 
 Each worktree an assistant creates records the worktree whose session created it, its parent: a
 session in worktree `W` makes `W` the parent, and a session in the project folder makes `default`
@@ -196,7 +196,7 @@ same name; that is a new worktree with no children. One residual case: a worktre
 re-added under the same name outside the app (with `git`) between two refreshes of the list looks
 like the same worktree, so its children keep it as their parent.
 
-#### Giving a worktree a parent (`adopt_worktree`)
+### Giving a worktree a parent (`adopt_worktree`)
 
 An assistant that runs other worktrees acts only on those that name its own worktree as `parent`. A
 worktree with no parent, or whose parent was removed, is therefore not messaged, resumed or cleaned
@@ -475,7 +475,8 @@ how far it got, and sends it the next instruction.
 `read_session_output` returns the last lines of the other session's AI CLI terminal, oldest first,
 as the text you would read there: no colours and no control codes. It reads the AI CLI's terminal
 even while you have one of the session's shell terminals open instead. The result says whether
-older lines exist beyond the ones returned.
+older lines exist beyond the ones returned. One result holds at most 16 KiB of text: the newest is
+kept, and a single line longer than that keeps its end.
 
 `send_session_input` types the text into the other session's AI CLI and submits it once. Text of
 several lines arrives as one message. The text cannot be empty or only line breaks, and it cannot
@@ -564,12 +565,22 @@ records its plan before it changes code. The task then goes to IMPLEMENT when th
 when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
 green checks move it to REVIEW/SHIP. While a task is in CI or REVIEW/SHIP its worker's session is
 stopped, so end the turn after `report_pr`. Ask your questions before it: an answer reaches a stopped
-worker only when its task comes back. When checks fail, changes are requested or the pull
-request conflicts, the task goes back to IMPLEMENT, the session resumes, and one `returned` event
+worker only when its task comes back. `list_queue` gives each task's `auto_fix`: the value `in_force` (`on` or `off`) and the user's
+`override` (`default`, `on` or `off`). No tool sets either. While it is off, failed checks and conflicts
+do not return the task: its `blocks` hold `go_ahead`, the user is asked, and the worker waits. The
+answer of `report_pr` and each `returned` and `resumed` event have the `rule` in force, one sentence;
+the latest one wins. When changes are requested, and when checks fail or the pull
+request conflicts while the value is on or the user picked **Go on**, the task goes back to IMPLEMENT, the session resumes, and one `returned` event
 gives the cause, each pull request with its failing checks and their links or the review, and the
-count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull
+count of failed attempts; fix it, push, and call `report_pr` again. After the user's **Go on** the
+event has `go_ahead: {"by": "user"}`, and a `prs` entry with `cleared: false` was not handed over, so
+leave it. The runtime reads the pull
 request anew for that report: with the same failed checks and nothing new it is refused
-`checks_still_failed`, naming them. After the third failure the user is asked and the task is blocked
+`checks_still_failed`, naming them, and with the same conflict `conflict_not_resolved`. For a conflict
+the event names the base branch of the pull request in `prs[].base`: merge it into your branch, without a
+rebase or a force push, and resolve the conflict. Failed checks and a conflict found together come in one
+event with both steps. A conflict that appears while the worker is at work comes in the same event, and
+the task stays in IMPLEMENT. After the third failure the user is asked and the task is blocked
 `bounce_limit` until the user answers, or until a new report's checks have passed: then the question
 closes, a `bounce_question_closed` event tells the coordinator, and the task goes to CI. A pull
 request without any check does not count here, also in a project that counts it as green. Only the
@@ -593,7 +604,7 @@ A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and 
 tasks that could start and the phase each would enter. Only a coordinator refused for capacity
 is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
-`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable` or `waiting_for_room`. A worker
+`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost`, `pr_closed`, `unreachable`, `waiting_for_room` or `go_ahead`. A worker
 counts as stopped when two looks about 10 seconds apart find its session stopped. When a worker that
 was blocked as `worker_failed` or `worker_stopped` runs again, the block goes and one `item_unblocked`
 event says so. When a pull request still has no check
@@ -611,6 +622,8 @@ task that runs first; wait, as after `no_capacity`.
 | `task_on_hold`, `task_resumed` | the coordinator | a user gave that order. A held task is not dead: it is not restarted, replaced or closed |
 | `task_first`, `task_first_removed` | the coordinator | a user marked a task to run first, with the tasks `held` for it, or took the mark away |
 | `still_on_hold` | the coordinator | the first task is over or lost its mark, and these tasks are still on hold for it: ask the user whether they go on |
+| `item_blocked` with `go_ahead` | the coordinator | a task waits for the user's go-ahead: tell the user that the question is under **Needs you**; only the user answers it. Told once while the task waits |
+| `go_ahead_ended` | the coordinator | that wait is over, with its `outcome`: `go_on`, `cleared`, `new_commit`, `setting_on`, `changes_requested` or `ended`. Nothing waits for the user there. **Leave it** does not end the wait and is not told |
 
 A worker with a pod of its own starts in the background: `start_task` answers `starting` at once, and exactly one of these
 messages follows in `read_inbox`. Do not start the task again before it.
@@ -682,9 +695,9 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 
 | Tool | Does |
 |---|---|
-| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, how the start-up script ended with the last 4 KiB of its output, and each setting with its source. A variable that the project's repository sets in `.claude/settings.json` is marked `not_in_effect`. `unknown` was never measured, `unavailable` cannot be told here |
+| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak, limit and request), processor use, free disk, how the start-up script ended with the last 4 KiB of its output, and each setting with its source. A variable that the project's repository sets in `.claude/settings.json` is marked `not_in_effect`. `unknown` was never measured, `unavailable` cannot be told here |
 | `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, how the start-up script ran last (`script`), which variables the project's repository sets itself and which additions it has by the same name (`not_in_effect`), the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
-| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model`, `effort`, `startup_script`, `env:<name>`, `instructions`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>` before the user and returns at once. The last four are added to what the repository has: instructions and a skill are the whole text (of a `SKILL.md`), a hook is `{"hooks": {<event>: [...]}}` with commands for a POSIX `sh`, a server is its entry of `.mcp.json`. A text or a variable that holds a credential, a variable that the product sets, and an addition that names permission rules are refused. Each text or value has at most 64 KiB, and what the user reads is the whole of it and its difference from the one of now. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
+| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `env:<name>`, `instructions`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>` before the user and returns at once. The last four are added to what the repository has: instructions and a skill are the whole text (of a `SKILL.md`), a hook is `{"hooks": {<event>: [...]}}` with commands for a POSIX `sh`, a server is its entry of `.mcp.json`. A text or a variable that holds a credential, a variable that the product sets, and an addition that names permission rules are refused. Each text or value has at most 64 KiB, and what the user reads is the whole of it and its difference from the one of now. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
 | `withdraw_worker_proposal {proposal}` | takes back its own open proposal |
 
 | Event | Means |
@@ -693,6 +706,14 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 | `worker_script_failed` | the project's start-up script failed or ran out of time in a worker's pod; `result` and `exit_code` say how. The worker's session starts all the same. Told once until the script changes, whichever worker it was |
 | `worker_proposal_answered` | what became of a proposal: `confirmed`, `declined` with the user's `note`, `outdated` with why, or `replaced` by another coordinator's |
 
+`memory` is the memory limit and `memory_request` what a node keeps free for the worker, at most `memory` (#3110). While nobody set a
+request it is the limit, and its `source` is `memory_limit`. A request above the limit in force is refused `above_memory_limit`, and a
+limit below the project's own request `below_memory_request`: propose the other one first. A request that came to be above the limit
+is cut to it, with the `mark` `cut_to_memory_limit`. A larger `memory_request` needs evidence of the kind `out_of_memory` or
+`evicted_for_memory` under the request in force; `memory_use` counts for the limit only. Each piece of evidence that names memory says
+the request that the worker had, `request_in_force`, which is `unknown` when nobody could tell. An eviction for want of memory
+has the `reason` `evicted` in the events, and its `cause` says so.
+
 No tool confirms, declines or reverts. When a project has a confirmed model or effort, `create_worktree` and
 `create_session` that ask for another one are refused `project_value`: leave the field out, or propose the change.
 
@@ -700,6 +721,16 @@ No tool confirms, declines or reverts. When a project has a confirmed model or e
 
 The runtime watches each pull request once, for every party that cares, and tells them when it
 changes; no agent reads GitHub for it.
+
+When a worker ends its turn with its task in IMPLEMENT and no open pull request reported, the runtime
+looks for an open pull request on the task's branch and monitors it, so `get_pr` answers. That is all
+it does: the task keeps its phase and nothing is made ready or merged until `report_pr`. For one that
+is ready for review the worker gets one `unreported_pr` event that tells it to report it, once for
+each pull request; a draft sends it nothing. A worker that does not react is told of to the
+coordinator as `worker_idle`. Left as they are: a pull request from a fork, on another branch or on
+the default branch, one that another coordinator watches, a task that has a reported open pull request (also one that came back from CI: report again), a task
+on hold, paused for a dependency or with an open question,
+and a worker that stands at a prompt, was cut off in its turn or runs a background agent.
 
 | Tool | Who calls it | What it does |
 |---|---|---|
@@ -760,7 +791,8 @@ message stays stored and the next `read_inbox` returns it.
 
 You can answer a question from the web client too (the *Needs you* inbox). The first answer, yours
 or the coordinator's, is the one stored; a later answer is refused `already_answered`, naming who
-answered and what. An answer that arrives after the worker reported done goes to the coordinator as
+answered and what. The question for a worker's go-ahead is yours alone, and takes **Go on** or
+**Leave it** only. An answer that arrives after the worker reported done goes to the coordinator as
 a *notice* rather than to the worker.
 
 When a worker's session ends, or its coordinator is removed, its open questions close as *asker
@@ -814,7 +846,8 @@ refused `worker_queue`.
 | `kept_for_first` | the free room is kept for a task that runs first |
 | `held_dependency` | a task in `hold` is one that the first task comes after |
 | `checks_still_failed` | the reported pull request still has the failed checks it came back for; push a fix first |
-| `user_only` | only the user answers whether a worker goes on after its checks failed too often, on the coordinator's page under **Chat** or **Needs you** |
+| `conflict_not_resolved` | the reported pull request still conflicts with its base, and nothing new was pushed; merge the base branch into yours (no rebase, no force push), resolve the conflict and push first |
+| `user_only` | only the user answers whether a worker goes on after its checks failed too often, or may fix failed checks or a conflict, on the coordinator's page under **Chat** or **Needs you** |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |

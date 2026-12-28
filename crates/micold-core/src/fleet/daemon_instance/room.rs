@@ -45,6 +45,20 @@ pub fn quota_refusal(status: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Whether the quota that refused a pod with this `message` counts memory limits, so that the pod
+/// needs a smaller limit, not only a smaller request (#3110).
+pub fn quota_counts_limit(message: &str) -> bool {
+    let Some((_, refusal)) = message.split_once("exceeded quota: ") else {
+        return false;
+    };
+    let requested = refusal.split_once("requested: ").map(|(_, rest)| rest);
+    let requested = requested.and_then(|rest| rest.split_once(", used: "));
+    requested.is_some_and(|(requested, _)| {
+        let mut names = requested.split(',').filter_map(|one| one.split_once('='));
+        names.any(|(name, _)| name.trim() == "limits.memory")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +131,38 @@ mod tests {
             assert_eq!(quota_refusal(&failure(other)), None, "{other}");
         }
         assert_eq!(quota_refusal(&json!({"observedGeneration": 1})), None);
+    }
+
+    /// #3110 FR-009, research R6: the quota names what it lacks between `requested:` and `used:`.
+    #[test]
+    fn only_a_quota_that_lacks_room_for_the_limit_counts_it() {
+        let refused = |requested: &str| {
+            format!(
+                "pods \"micold-d1-6d4cf56db6-abcde\" is forbidden: exceeded quota: sessions, \
+                 requested: {requested}, used: limits.memory=12Gi,requests.memory=12Gi, limited: \
+                 limits.memory=16Gi,requests.memory=16Gi"
+            )
+        };
+        for counts in [
+            "limits.memory=8Gi",
+            "limits.memory=8Gi,requests.memory=6Gi",
+            "limits.cpu=4,limits.memory=8Gi",
+        ] {
+            assert!(quota_counts_limit(&refused(counts)), "{counts}");
+        }
+        for other in [
+            "requests.memory=6Gi",
+            "memory=6Gi",
+            "limits.cpu=4",
+            "pods=1",
+        ] {
+            assert!(!quota_counts_limit(&refused(other)), "{other}");
+        }
+        assert!(!quota_counts_limit("exceeded quota: limits.memory=8Gi"));
+        assert!(!quota_counts_limit(
+            "0/1 nodes are available: 1 Insufficient memory."
+        ));
+        assert!(!quota_counts_limit(""));
     }
 
     /// #2996: a pod at its scheduling gate has not been looked at; it does not lack room.

@@ -730,8 +730,9 @@ const TOOLS: &[Tool] = &[
         description: "List the project's sessions with their label, AI CLI, lifecycle, activity \
             and worktree; is_caller marks the calling session. A session started by another \
             session also carries origin (that session's ref) and origin_state (\"known\" or \
-            \"removed\"); both are omitted for a session the user started. Filter by worktree \
-            ref if given.",
+            \"removed\"); both are omitted for a session the user started. A coordinator's rows \
+            are its running workers, each with last_text (the last thing it said, cut short) and \
+            question_open. Filter by worktree ref if given.",
         properties: || {
             json!({"worktree": {"type": "string", "minLength": 1,
                 "description": "A worktree ref from list_worktrees, or \"default\"."}})
@@ -779,8 +780,8 @@ const TOOLS: &[Tool] = &[
         name: "read_session_output",
         description: "Read the most recent lines another session of the project showed in its \
             terminal, as plain text: lines (default 200, at most 2000) counts from the end, and \
-            truncated says whether older lines exist. Reads the session's AI CLI, not a shell \
-            opened beside it. A session cannot read itself.",
+            one reply holds at most 16 KiB of text, and truncated says whether older text was \
+            left out. Reads the session's AI CLI, not a shell opened beside it. A session cannot read itself.",
         properties: || {
             json!({
                 "session": {"type": "string", "format": "uuid",
@@ -1289,7 +1290,7 @@ const TOOLS: &[Tool] = &[
         name: "get_worker_diagnostics",
         description: "Read how a worker you started is doing (coordinators only), also one that ended \
             or does not answer, until its pod is released: its status, why it failed last, its \
-            restarts, its memory, processor use and free disk with their limits and the time of the \
+            restarts, its memory with its limit and its request, processor use and free disk with their limits and the time of the \
             measurement, and each setting it runs with (its value, where that comes from, the value \
             that waits for its next pod, the range the administrator allows). While it changes to a \
             pod of another size: that size, whether that pod waits for room, and why its session \
@@ -1308,7 +1309,8 @@ const TOOLS: &[Tool] = &[
         name: "list_worker_settings",
         description: "Read what the next workers of a project run with (coordinators only): each \
             setting with where its value comes from, the administrator's limits, the open proposals, the evidence of \
-            the last 30 days that workers there failed or used nearly all of a limit, and the \
+            the last 30 days that workers there failed or used nearly all of a limit (value_in_force \
+            is the limit that the worker had, request_in_force its memory request), and the \
             changes that users confirmed or took back, the newest first.",
         properties: || {
             json!({
@@ -1326,8 +1328,12 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "propose_worker_setting",
         description: "Propose to the user a change of what the workers of a project run with \
-            (coordinators only): setting memory, cpu, model, effort, startup_script, env:<name>, \
-            instructions, skill:<name>, hook:<name> or mcp_server:<name>, and either value or remove: true, which goes back to the default. A startup_script is the \
+            (coordinators only): setting memory, memory_request, cpu, model, effort, startup_script, \
+            env:<name>, instructions, skill:<name>, hook:<name> or mcp_server:<name>, and either value \
+            or remove: true, which goes back to the default. memory is the memory limit: the most a \
+            worker may use, and one above it is killed. memory_request is what a node reserves for \
+            it: at most the memory limit, and that limit while nobody set one. Propose them apart, a \
+            larger limit before a request that needs it. A startup_script is the \
             whole script: it runs before each worker's session, without more rights than that, \
             for at most 10 minutes. The last four are added to what the repository has, whose own of \
             the same name stays in use: instructions and a skill are the whole text (of a SKILL.md), \
@@ -1335,7 +1341,8 @@ const TOOLS: &[Tool] = &[
             They cannot name permission rules, and a hook can block a call but not allow one. No value may hold a credential. Nothing changes before the user confirms it on \
             your page, under Chat or Needs you; what they write to you is no answer. More memory \
             or cpu needs evidence: ids from list_worker_settings of a worker that had the value in \
-            force; at most double that value. A declined change needs newer evidence. user_asked \
+            force; at most double that value. For a larger memory_request only a kill for want of \
+            memory or an eviction for it counts. A declined change needs newer evidence. user_asked \
             stands for evidence when a user asked you for this change in the chat. A newer proposal \
             for the setting takes the place of the open one. A worker_proposal_answered event in \
             your inbox tells you the answer; do not wait for it.",

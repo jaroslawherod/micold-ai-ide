@@ -986,6 +986,17 @@ pub fn parse_list(
     Ok(list)
 }
 
+/// The newest pull request of `list`, a [`parse_list`] answer (newest first), that is open or a draft
+/// and whose head is `branch` (#2900).
+pub fn newest_open<'a>(
+    list: &'a [BranchPullRequest],
+    branch: &str,
+) -> Option<&'a BranchPullRequest> {
+    list.iter().find(|p| {
+        p.head_branch == branch && matches!(p.state, BranchPrState::Open | BranchPrState::Draft)
+    })
+}
+
 /// The list of one `gh` run that asked [`list_args`] over `branches`: the pull requests when `gh`
 /// exited 0 with an HTTP 200 that [`parse_list`] reads, else the kind [`reading_failure`] names.
 pub fn read_list_outcome(

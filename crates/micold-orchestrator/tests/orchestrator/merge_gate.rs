@@ -44,7 +44,7 @@ fn by(kind: DecisionKind, user: &str, head: &str) -> NewDecision {
 
 impl World {
     /// A task in REVIEW/SHIP with pull request 12 at `h1`, and its monitor.
-    fn in_review(&self) -> (String, String) {
+    pub(super) fn in_review(&self) -> (String, String) {
         let task = self.add("a", "one", None);
         self.planned(&task);
         let monitor = self.report(&task, 12);
@@ -75,7 +75,7 @@ impl World {
         self.change(|b| b.decide(task, new, self.now)).0
     }
 
-    fn decisions(&self, task: &str) -> Vec<StoredDecision> {
+    pub(super) fn decisions(&self, task: &str) -> Vec<StoredDecision> {
         let board = self.queue.board(&[]).unwrap();
         board.decisions(task).cloned().collect()
     }
@@ -521,7 +521,12 @@ impl World {
 
 impl World {
     /// What user `ann` decides about `task`, with its audit entry.
-    fn asks(&self, task: &str, kind: DecisionKind, head: &str) -> Result<String, String> {
+    pub(super) fn asks(
+        &self,
+        task: &str,
+        kind: DecisionKind,
+        head: &str,
+    ) -> Result<String, String> {
         let entry = Mutex::new(String::new());
         let audit = |actor: &str, action: &str, _: &str, detail: &str| {
             *entry.lock().unwrap() = format!("{actor} {action} {detail}");
@@ -1507,5 +1512,42 @@ fn a_merge_of_another_commit_under_the_claim_is_not_the_approved_one() {
         let t = w.queue.get(&task).unwrap().unwrap();
         assert!(t.merged_without_approval);
         assert_eq!(w.events("merged_without_approval").len(), 1);
+    });
+}
+
+/// #2900 FR-003: a pull request that a lookup found moves, marks and merges nothing, before a report
+/// and after one, also in a project without approval; its report is what counts.
+#[test]
+fn a_pull_request_that_is_only_monitored_moves_and_merges_nothing() {
+    each(|w| {
+        w.require(false);
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let hub = Hub::with(&[("repo", 12), ("repo", 13)]);
+        let stands = |number: u64, why: &str| {
+            let before = w.queue.get(&task).unwrap().unwrap();
+            let found = w.prs.monitor_only("c1", "a", "repo", number, &unit, w.now);
+            let Registered::Monitor(m) = found.unwrap() else {
+                panic!("watched elsewhere");
+            };
+            for (head, ci) in [("h1", Ci::Failing), ("h2", Ci::Passing)] {
+                w.read_at(&m.id, head, "", PrState::Open, ci);
+                assert_eq!(w.gate(&hub), [""; 0], "{why}");
+                let after = w.queue.get(&task).unwrap().unwrap();
+                assert_eq!(after.phase_text(), before.phase_text(), "{why}");
+                assert_eq!(after.blocks(), before.blocks(), "{why}");
+                assert_eq!(after.reported_at, before.reported_at, "{why}");
+            }
+            assert_eq!(hub.writes(), [""; 0], "{why}");
+        };
+        assert_eq!(w.phase(&task), "implement");
+        stands(12, "never reported");
+        let reported = w.report(&task, 11);
+        w.read_at(&reported, "h1", "", PrState::Closed, Ci::Passing);
+        assert_ne!(w.phase(&task), "review_ship");
+        stands(13, "one was reported before");
+        let m = w.report(&task, 13);
+        w.read_at(&m, "h3", "", PrState::Open, Ci::Passing);
+        assert_eq!(w.phase(&task), "review_ship", "its report counts");
     });
 }

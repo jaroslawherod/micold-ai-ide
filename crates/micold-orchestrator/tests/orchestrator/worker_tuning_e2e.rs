@@ -1,13 +1,14 @@
-//! #2996 end to end (T028, T034, T043, T048, T057, T064, T073): a real orchestrator, and the worker's real daemon whose
+//! #2996 end to end (T028, T034, T043, T048, T057, T064, T073) and #3110: a real orchestrator, and the worker's real daemon whose
 //! sampler reads a cgroup, over their real link.
 
 use micold_core::coordination::worker_tuning::EvidenceKind;
-use micold_core::fleet::daemon_instance::worker_settings::pod_values;
+use micold_core::fleet::daemon_instance::worker_settings::{pod_values, SizeSetting};
 use micold_core::fleet::worker_file::WorkerFile;
 use micold_core::platform::memory::CgroupSource;
 use micold_core::sessions::session::SessionLocation;
 use micold_daemon::platform::memory::Sampler;
 
+use super::worker_tuning_write::{answer, listed_changes, revert};
 use super::*;
 
 /// SC: a process in the worker's pod is killed for want of memory. Its coordinator gets one
@@ -302,6 +303,72 @@ async fn a_proposal_that_the_user_confirms_is_in_the_projects_resource() {
     assert_eq!(format!("{of_coordinator:?}"), untouched);
 }
 
+/// #3110 T024, SC-005: a larger limit and a request below it are proposed over the coordinator's own
+/// daemon and confirmed over the client's socket; the limit taken back cuts the request to what is
+/// left, and that is taken back too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_and_a_larger_limit_are_confirmed_and_the_limit_is_taken_back() {
+    let (stand, office, _cgroup) = Stand::with_a_kill().await;
+    let mut ws = stand.api.client().await;
+    let more = stand.more_is_proposed(&office).await;
+    let lower = json!({"project": A, "setting": "memory_request", "value": "3Gi",
+        "reason": "it uses less most of the time"});
+    let lower = stand.proposed(&office, lower).await;
+    for id in [more.as_str().unwrap(), &lower] {
+        let done = answer(&mut ws, id, "confirm").await;
+        assert_eq!(done["outcome"], json!({"outcome": "confirmed"}), "{done}");
+    }
+    let values = stand.values().unwrap();
+    let of = |size: Option<SizeSetting>| size.unwrap().value;
+    assert_eq!(
+        (of(values.memory), of(values.memory_request)),
+        ("8Gi".into(), "3Gi".into())
+    );
+
+    // Without its own request the next pod would have 8Gi, for which nothing speaks.
+    let raised = json!({"project": A, "setting": "memory_request", "remove": true,
+        "reason": "all of it"});
+    let refused = stand.call(&office, "propose_worker_setting", raised).await;
+    assert_eq!(refused.unwrap_err().code, "needs_evidence");
+    let mut all = listed_changes(&mut ws).await;
+    assert_eq!(all.len(), 2, "{all:?}");
+    let of_limit = all.remove(1);
+    assert_eq!(
+        (&of_limit["setting"], &of_limit["in_force"]),
+        (&json!("memory"), &json!(true))
+    );
+    // The administrator's limit fell below the request meanwhile: the revert is not refused.
+    let mut template = template(4);
+    template.roles.worker.memory = serde_json::from_value(json!({"requests": "2Gi"})).unwrap();
+    stand.templates.put(TEMPLATE, template);
+    let rows = async || {
+        let all = stand.project_settings(&office).await["settings"].clone();
+        [all[0].clone(), all[1].clone()]
+    };
+    for (change, limit, request, mark) in [
+        (
+            of_limit["id"].clone(),
+            "2Gi",
+            "2Gi",
+            json!("cut_to_memory_limit"),
+        ),
+        (Value::Null, "8Gi", "3Gi", Value::Null),
+    ] {
+        // The second one takes the revert back.
+        let change = match change {
+            Value::Null => listed_changes(&mut ws).await[0]["id"].clone(),
+            id => id,
+        };
+        let done = revert(&mut ws, change.as_str().unwrap()).await;
+        assert_eq!(done["outcome"], json!({"outcome": "reverted"}), "{done}");
+        let [of_limit, of_request] = rows().await;
+        assert_eq!(of_limit["value"], limit, "{of_limit}");
+        assert_eq!(of_request["value"], request, "{of_request}");
+        assert_eq!(of_request["mark"], mark, "{of_request}");
+        assert_eq!(of_request["source"], "project", "{of_request}");
+    }
+}
+
 /// T057, US3.5, US4.2, SC-005: the user takes a confirmed change back over the client's socket: the
 /// project's resource has the value before it, which was none. And once a model is confirmed, a start
 /// on another one makes no worker, while one that names none runs on it.
@@ -536,7 +603,8 @@ async fn a_confirmed_script_and_variable_reach_the_worker_and_its_session() {
     assert_eq!(told.count(), 1);
 }
 
-/// T073, SC-004: the user confirms and reverts in the web client, in a browser. Needs Node, Chromium and the export
+/// T073, SC-004, #3110 FR-021: the user confirms a memory limit and a request below it in the web client,
+/// in a browser, and reverts both. Needs Node, Chromium and the export
 /// `apps/client/dist-e2e`, so `mise run client-e2e-real` runs it and not the gate.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a browser and the web export: mise run client-e2e-real"]
@@ -544,10 +612,14 @@ async fn a_user_confirms_and_reverts_in_the_browser() {
     let (stand, office, _cgroup) = Stand::with_a_kill().await;
     let before = stand.project_settings(&office).await["settings"].clone();
     stand.more_is_proposed(&office).await;
+    let lower = json!({"project": A, "setting": "memory_request", "value": "2Gi",
+        "reason": "it uses less most of the time"});
+    stand.proposed(&office, lower).await;
     let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
     let mut browser = tokio::process::Command::new("npx");
     browser
         .args(["playwright", "test", "-c", "playwright.real.config.ts"])
+        .arg("worker-tuning")
         .current_dir(client)
         .env("MICOLD_REAL_ORCHESTRATOR", stand.api.addr.to_string())
         .env(
@@ -561,8 +633,19 @@ async fn a_user_confirms_and_reverts_in_the_browser() {
     let ask = json!({"id": 1, "type": "worker_settings", "project": A});
     let shown = ws.ask(ask).await;
     let changes = shown["settings"]["changes"].as_array().unwrap();
-    assert_eq!(changes.len(), 2, "{shown}");
-    assert_eq!(changes[1]["new_value"], "8Gi", "{shown}");
-    assert_eq!(changes[0]["reverts"], changes[1]["id"], "{shown}");
+    let of = |change: &Value| json!([change["setting"], change["old_value"], change["new_value"]]);
+    assert_eq!(
+        changes.iter().map(of).collect::<Vec<_>>(),
+        [
+            json!(["memory_request", "2Gi", null]),
+            json!(["memory", "8Gi", null]),
+            json!(["memory_request", null, "2Gi"]),
+            json!(["memory", null, "8Gi"]),
+        ],
+        "{shown}"
+    );
+    for (revert, reverted) in [(0, 2), (1, 3)] {
+        assert_eq!(changes[revert]["reverts"], changes[reverted]["id"]);
+    }
     assert_eq!(stand.project_settings(&office).await["settings"], before);
 }

@@ -24,8 +24,8 @@ use serde_json::{json, Value};
 
 use super::operations::auto_start::start_tick;
 use super::operations::{
-    answer_question, ask_coordinator, close_unit, dismiss_question, escalate_question, read_inbox,
-    record_parent_input, report_done,
+    answer_go_ahead, answer_question, ask_coordinator, close_unit, dismiss_question,
+    escalate_question, read_inbox, record_parent_input, report_done,
 };
 use super::queue::QueueEnv;
 
@@ -43,6 +43,11 @@ pub const MESSAGE_TOOLS: &[&str] = &[
 /// (#2814 FR-035): only the user answers it.
 pub const BOUNCE_QUESTION: &str = "bounce_limit";
 
+/// The `event_type` of the runtime's own question to the user whether the worker of a held item fixes
+/// its failed checks and conflicts (#3072 FR-013): only the user answers it, and only the board closes
+/// it.
+pub const GO_AHEAD_QUESTION: &str = "go_ahead";
+
 /// The `event_type` of a coordinator's proposal to change how the workers of a project run (#2996
 /// FR-008): only the user answers it, and only by `answer_worker_proposal`.
 pub const WORKER_SETTING: &str = "worker_setting";
@@ -59,7 +64,14 @@ pub const USER_ANSWERS_AT: &str =
 
 /// Whether only the user answers `question`.
 pub(super) fn user_only(question: &NewMessage) -> bool {
-    question.event_type.as_deref() == Some(BOUNCE_QUESTION) || is_proposal(question)
+    question.event_type.as_deref() == Some(BOUNCE_QUESTION)
+        || is_go_ahead(question)
+        || is_proposal(question)
+}
+
+/// Whether `question` asks for the user's go-ahead.
+pub(super) fn is_go_ahead(question: &NewMessage) -> bool {
+    question.event_type.as_deref() == Some(GO_AHEAD_QUESTION)
 }
 
 /// Whether `question` is a proposal to change a worker setting.
@@ -1139,13 +1151,15 @@ fn workers_away(
     }
 }
 
-/// Close every open question of `unit`, whose worker is gone.
+/// Close every open question of `unit`, whose worker is gone. One about the go-ahead waits for the user
+/// all the same.
 pub(super) fn close_questions_of(
     env: &MessageEnv<'_>,
     coordinator: &str,
     unit: &str,
 ) -> Result<(), CoordinatorCallError> {
-    let mine = |m: &StoredMessage| m.message.unit.as_deref() == Some(unit);
+    let mine =
+        |m: &StoredMessage| m.message.unit.as_deref() == Some(unit) && !is_go_ahead(&m.message);
     close_questions(env, coordinator, mine)
 }
 
@@ -1366,6 +1380,8 @@ pub fn question_row(
         answer: answer_text(all, &question.id),
         // `with_proposals` adds it.
         proposal: None,
+        // `with_go_ahead` adds it.
+        go_ahead: None,
     }
 }
 
@@ -1604,6 +1620,8 @@ impl crate::coordination::service::CoordinationService {
         }
         let mut rows = question_rows(&self.message_env(0), &ids, status)?;
         self.with_proposals(&mut rows)?;
+        let tasks = self.queue.list(coordinator).map_err(internal)?;
+        super::auto_fix::with_go_ahead(&mut rows, &tasks);
         Ok(rows)
     }
 
@@ -1662,15 +1680,29 @@ impl crate::coordination::service::CoordinationService {
     /// The user's answer (`answer_question`, FR-033); wakes the feed. **Blocking.**
     pub fn answer_as_user(
         &self,
-        user: &str,
+        (id, name): (&str, &str),
         request_id: &str,
         text: Option<&str>,
         option: Option<&str>,
         now: i64,
     ) -> Result<(QuestionRow, Option<Pointer>), CoordinatorCallError> {
         let ids = self.coordinator_ids()?;
-        let done =
-            answer_question::by_user(&self.message_env(now), &ids, request_id, user, text, option);
+        let env = self.message_env(now);
+        let coordinator = answer_question::locate_question(&env, &ids, request_id)?;
+        let (question, _) = find_question(&env, &coordinator, request_id)?;
+        let done = if is_go_ahead(&question.message) {
+            let env = self.queue_env();
+            let user = (id, name);
+            answer_go_ahead::by_user(&env, &coordinator, request_id, user, text, option).map(
+                |(row, mut pointers)| {
+                    let first = pointers.pop();
+                    self.outbox.park(self.now(), pointers);
+                    (row, first)
+                },
+            )
+        } else {
+            answer_question::by_user(&env, &ids, request_id, name, text, option)
+        };
         self.messages_changed();
         done
     }

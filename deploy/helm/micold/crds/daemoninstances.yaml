@@ -156,7 +156,12 @@
                         "type": "string"
                       },
                       "memory": {
-                        "description": "The pod's memory, a quantity.",
+                        "description": "The pod's memory limit, a quantity.",
+                        "type": "string"
+                      },
+                      "memoryRequest": {
+                        "description": "Its memory request, when that is another one than the limit (#3110).",
+                        "nullable": true,
                         "type": "string"
                       },
                       "settingsHash": {
@@ -220,8 +225,17 @@
                         "description": "When, RFC 3339.",
                         "type": "string"
                       },
+                      "forMemory": {
+                        "description": "Its pod was evicted because the node ran out of memory (#3110).",
+                        "type": "boolean"
+                      },
                       "memoryLimit": {
                         "description": "The memory limit it ran with, a quantity.",
+                        "type": "string"
+                      },
+                      "memoryRequest": {
+                        "description": "The memory request it ran with, when that is another one than the limit (#3110).",
+                        "nullable": true,
                         "type": "string"
                       },
                       "podName": {
@@ -338,7 +352,12 @@
                         "type": "string"
                       },
                       "memory": {
-                        "description": "The pod's memory, a quantity.",
+                        "description": "The pod's memory limit, a quantity.",
+                        "type": "string"
+                      },
+                      "memoryRequest": {
+                        "description": "Its memory request, when that is another one than the limit (#3110).",
+                        "nullable": true,
                         "type": "string"
                       },
                       "settingsHash": {

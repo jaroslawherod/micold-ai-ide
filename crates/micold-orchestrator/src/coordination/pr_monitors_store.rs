@@ -17,7 +17,8 @@ use crate::platform::store::StoreHandle;
 
 const COLUMNS: &str = "id, coordinator_id, project, repository, number, state, ci, ci_reason, \
      failing_checks, review, head_sha, url, failed_head, version, ended_at, read_at, created_at, \
-     check_details, checks_at, changes_review, mergeable, merge_state, draft, review_required";
+     check_details, checks_at, changes_review, mergeable, merge_state, draft, review_required, \
+     base, checks_unfinished";
 
 /// The failing checks as stored: a JSON list, or NULL when there are none.
 fn failing_json(record: &PrRecord) -> Option<String> {
@@ -46,11 +47,13 @@ pub(crate) fn details_of(row: &AnyRow) -> Result<PrDetails, sqlx::Error> {
             .and_then(|c| serde_json::from_str(&c).ok())
             .unwrap_or_default(),
         checks_key: row.try_get("checks_at")?,
+        checks_unfinished: row.try_get::<i64, _>("checks_unfinished")? != 0,
         changes_review: review.and_then(|r| serde_json::from_str(&r).ok()),
         mergeable: Mergeable::parse(&row.try_get::<String, _>("mergeable")?).unwrap_or_default(),
         merge_state: row.try_get("merge_state")?,
         draft: row.try_get::<i64, _>("draft")? != 0,
         review_required: row.try_get::<i64, _>("review_required")? != 0,
+        base: row.try_get("base")?,
     })
 }
 
@@ -93,6 +96,8 @@ pub struct Link {
     pub unit: String,
     /// Link order: larger is later.
     pub seq: i64,
+    /// A lookup found it and it was not reported since: the board does not read it (#2900).
+    pub only_monitored: bool,
 }
 
 /// What a registration found.
@@ -237,7 +242,7 @@ impl SqlPrStore {
     pub fn links(&self) -> Result<Vec<Link>, StoreError> {
         let rows = self.db.run(async {
             sqlx::query(
-                "SELECT monitor_id, unit_id, linked_seq FROM pr_monitor_units \
+                "SELECT monitor_id, unit_id, linked_seq, only_monitored FROM pr_monitor_units \
                  WHERE tenant_id = $1 ORDER BY linked_seq",
             )
             .bind(self.tenant())
@@ -250,6 +255,7 @@ impl SqlPrStore {
                     monitor: r.try_get("monitor_id")?,
                     unit: r.try_get("unit_id")?,
                     seq: r.try_get("linked_seq")?,
+                    only_monitored: r.try_get::<i64, _>("only_monitored")? != 0,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()
@@ -269,6 +275,20 @@ impl SqlPrStore {
         number: u64,
         unit: Option<&str>,
         now: i64,
+    ) -> Result<Registered, StoreError> {
+        self.link(coordinator, project, repository, number, unit, now, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn link(
+        &self,
+        coordinator: &str,
+        project: &str,
+        repository: &str,
+        number: u64,
+        unit: Option<&str>,
+        now: i64,
+        only_monitored: bool,
     ) -> Result<Registered, StoreError> {
         let number = i64::try_from(number).unwrap_or(i64::MAX);
         let new_id = uuid::Uuid::new_v4().to_string();
@@ -313,9 +333,9 @@ impl SqlPrStore {
                          repository, number, state, ci, ci_reason, failing_checks, review, \
                          head_sha, url, failed_head, version, ended_at, read_at, created_at, \
                          check_details, checks_at, changes_review, mergeable, merge_state, draft, \
-                         review_required) \
+                         review_required, base, checks_unfinished) \
                          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, \
-                         $15, NULL, 0, $16, $17, $18, $19, $20, $21, $22, $23)",
+                         $15, NULL, 0, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)",
                     )
                     .bind(self.tenant())
                     .bind(new_id.clone())
@@ -340,6 +360,8 @@ impl SqlPrStore {
                     .bind(record.details.merge_state.clone())
                     .bind(i64::from(record.details.draft))
                     .bind(i64::from(record.details.review_required))
+                    .bind(record.details.base.clone())
+                    .bind(i64::from(record.details.checks_unfinished))
                     .execute(&mut *tx)
                     .await?;
                     (new_id.clone(), coordinator.to_owned())
@@ -357,16 +379,25 @@ impl SqlPrStore {
                 .fetch_one(&mut *tx)
                 .await?
                 .try_get("s")?;
-                sqlx::query(
+                // A report clears the mark of a lookup and takes its place in the link order; a
+                // lookup changes no link that is there (#2900 FR-012).
+                let insert = if only_monitored {
+                    "INSERT INTO pr_monitor_units \
+                     (tenant_id, monitor_id, unit_id, linked_seq, only_monitored) \
+                     VALUES ($1, $2, $3, $4, 1) ON CONFLICT DO NOTHING"
+                } else {
                     "INSERT INTO pr_monitor_units (tenant_id, monitor_id, unit_id, linked_seq) \
-                     VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
-                )
-                .bind(self.tenant())
-                .bind(id.clone())
-                .bind(unit.to_owned())
-                .bind(seq + 1)
-                .execute(&mut *tx)
-                .await?;
+                     VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, monitor_id, unit_id) \
+                     DO UPDATE SET only_monitored = 0, linked_seq = excluded.linked_seq \
+                     WHERE pr_monitor_units.only_monitored = 1"
+                };
+                sqlx::query(insert)
+                    .bind(self.tenant())
+                    .bind(id.clone())
+                    .bind(unit.to_owned())
+                    .bind(seq + 1)
+                    .execute(&mut *tx)
+                    .await?;
             }
             tx.commit().await?;
             Ok(Some(id))
@@ -378,6 +409,27 @@ impl SqlPrStore {
                 .map(|m| Registered::Monitor(Box::new(m)))
                 .ok_or_else(|| self.db.corrupt("a registered PR monitor is gone")),
         }
+    }
+
+    /// [`Self::register`] for a pull request of `unit` that a lookup found (#2900 FR-002).
+    pub fn monitor_only(
+        &self,
+        coordinator: &str,
+        project: &str,
+        repository: &str,
+        number: u64,
+        unit: &str,
+        now: i64,
+    ) -> Result<Registered, StoreError> {
+        self.link(
+            coordinator,
+            project,
+            repository,
+            number,
+            Some(unit),
+            now,
+            true,
+        )
     }
 
     /// Save `record` read at `now` over the monitor still at `version`; `bump` adds 1 to the
@@ -400,7 +452,9 @@ impl SqlPrStore {
                  review = $7, head_sha = $8, url = $9, version = version + $10, read_at = $11, \
                  failed_head = $13, facts_at = COALESCE($14, facts_at), \
                  check_details = $15, checks_at = $16, changes_review = $17, mergeable = $18, \
-                 merge_state = $19, draft = $20, review_required = $21 WHERE tenant_id = $1 AND id = $2 AND version = $12",
+                 merge_state = $19, draft = $20, review_required = $21, base = $22, \
+                 checks_unfinished = $23 \
+                 WHERE tenant_id = $1 AND id = $2 AND version = $12",
             )
             .bind(self.tenant())
             .bind(id.to_owned())
@@ -423,6 +477,8 @@ impl SqlPrStore {
             .bind(record.details.merge_state.clone())
             .bind(i64::from(record.details.draft))
             .bind(i64::from(record.details.review_required))
+            .bind(record.details.base.clone())
+            .bind(i64::from(record.details.checks_unfinished))
             .execute(self.db.pool())
             .await
             .map(|r| r.rows_affected())

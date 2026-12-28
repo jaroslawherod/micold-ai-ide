@@ -150,6 +150,7 @@ const REASONS = [
   "already_decided",
   "note_required",
   "not_approved",
+  "waits_for_go_ahead",
 ];
 
 describe("refusal reasons", () => {

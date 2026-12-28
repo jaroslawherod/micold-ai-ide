@@ -28,9 +28,13 @@ function to(href: string | { pathname?: string; params?: Params }, how: "push" |
   emit();
 }
 
-export const routerCalls: { push: jest.Mock; replace: jest.Mock; back: jest.Mock; canGoBack: jest.Mock } = {
+export const routerCalls: { push: jest.Mock; replace: jest.Mock; setParams: jest.Mock; back: jest.Mock; canGoBack: jest.Mock } = {
   push: jest.fn((href) => to(href, "push")),
   replace: jest.fn((href) => to(href, "replace")),
+  setParams: jest.fn((params: Params) => {
+    entries[at] = { ...entries[at], ...params };
+    emit();
+  }),
   back: jest.fn(() => back()),
   canGoBack: jest.fn(() => at > 0),
 };
@@ -42,6 +46,7 @@ export function loadPage(params: Params = {}, path = "/") {
   at = 0;
   routerCalls.push.mockClear();
   routerCalls.replace.mockClear();
+  routerCalls.setParams.mockClear();
   routerCalls.back.mockClear();
   emit();
 }

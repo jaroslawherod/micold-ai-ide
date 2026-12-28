@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use super::worker_pod::{WorkerRecord, WorkerState};
 use super::worker_resize::Resize;
 use crate::fleet::daemon_instance::spec::parse_cpu_milli;
-use crate::fleet::daemon_instance::{DaemonInstanceStatus, EndReason, Phase, Reason};
+use crate::fleet::daemon_instance::{
+    AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason,
+};
 use crate::fleet::facts::DaemonFacts;
 use crate::fleet::kube_settings::Quantity;
 use crate::fleet::worker_report::{ScriptResult, WorkerReport};
@@ -32,6 +34,9 @@ pub const STUCK_SECS: i64 = 30;
 /// 30 seconds after the session is back (#2995): short enough for the minute of FR-005.
 pub const CUT_OFF_SECS: i64 = 50;
 
+/// The request of a worker of which nobody could tell it: it is no request in force.
+pub const REQUEST_UNKNOWN: &str = "unknown";
+
 /// What the source of the end of a container begins with.
 const ENDED: &str = "end:";
 
@@ -45,6 +50,9 @@ pub struct Sighting {
     /// The limit that the worker had, a quantity as [`memory_value`] and [`cpu_value`] write it;
     /// empty when nobody said.
     pub value_in_force: String,
+    /// The memory request that it had, of a kind that names memory: `None` when it was the limit,
+    /// [`REQUEST_UNKNOWN`] when nobody could tell (#3110).
+    pub request_in_force: Option<String>,
     /// The exit code, when there is one.
     pub exit_code: Option<i32>,
     /// When, in Unix seconds.
@@ -196,6 +204,13 @@ pub struct Measurements {
     /// The memory limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_limit_mib: Option<u64>,
+    /// The memory request that the listener named last (#3110).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_request_mib: Option<u64>,
+    /// The memory limit of that pod: its daemon tells the limit alone, so the request is that of
+    /// another pod when this is not the limit it reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_request_limit_mib: Option<u64>,
     /// The other values.
     #[serde(flatten)]
     pub measured: Measured,
@@ -281,6 +296,33 @@ impl Measurements {
         self.memory_mib = memory.map(|m| m.limit_mib.saturating_sub(m.available_mib));
         self.memory_limit_mib = memory.map(|m| m.limit_mib);
         self.measured = facts.measured;
+    }
+
+    /// Keep the memory that the listener wrote of the pod: its request is known by nobody else.
+    fn take_applied(&mut self, applied: &AppliedSettings) {
+        let request = applied.memory_request.as_ref().unwrap_or(&applied.memory);
+        let (limit, request) = (memory_mib_of(&applied.memory), memory_mib_of(request));
+        if let (Some(_), Some(_)) = (limit, request) {
+            self.memory_request_limit_mib = limit;
+            self.memory_request_mib = request;
+        }
+    }
+
+    /// The memory request of the pod whose daemon reads the limit `limit_mib`; `None` while the
+    /// listener told none of a pod with this limit.
+    #[must_use]
+    pub fn request_beside(&self, limit_mib: Option<u64>) -> Option<u64> {
+        let known = limit_mib.is_some() && self.memory_request_limit_mib == limit_mib;
+        self.memory_request_mib.filter(|_| known)
+    }
+}
+
+/// A memory request as evidence keeps it beside the memory limit: `None` when it is that one.
+fn beside_limit(limit: Option<u64>, request: Option<u64>) -> Option<String> {
+    match (limit, request) {
+        (Some(_), Some(_)) if limit == request => None,
+        (_, Some(request)) => Some(memory_value(request)),
+        (_, None) => Some(REQUEST_UNKNOWN.to_owned()),
     }
 }
 
@@ -372,6 +414,9 @@ pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
     }
     let mut health = known.clone();
     let mut sightings = Vec::new();
+    if let Some(applied) = sources.status.and_then(|status| status.applied.as_ref()) {
+        health.measurements.take_applied(applied);
+    }
     if let Some((facts, at)) = sources.facts {
         sightings.extend(measured(&mut health, facts, at));
         sightings.extend(script(&mut health, facts, at));
@@ -483,12 +528,14 @@ fn measured(health: &mut Health, facts: &DaemonFacts, at: i64) -> Vec<Sighting> 
     let same = new.process_started_at == had.process_started_at;
     let limit = facts.memory.map(|memory| memory.limit_mib);
     let value = limit.map(memory_value).unwrap_or_default();
+    let request = beside_limit(limit, health.measurements.request_beside(limit));
     let mut seen = Vec::new();
     let mut see = |kind, measured, value_in_force, at, source| {
         seen.push(Sighting {
             kind,
             measured,
             value_in_force,
+            request_in_force: request.clone().filter(|_| kind.names_request()),
             exit_code: None,
             at,
             source,
@@ -556,6 +603,7 @@ fn script(health: &mut Health, facts: &DaemonFacts, at: i64) -> Option<Sighting>
         kind: EvidenceKind::ScriptFailed,
         measured: report.words(),
         value_in_force: format!("script {}", report.hash.get(..12).unwrap_or(&report.hash)),
+        request_in_force: None,
         exit_code: report.exit_code,
         at,
         source,
@@ -578,13 +626,20 @@ fn ended(
         (EndReason::OutOfMemory, _) => (EvidenceKind::OutOfMemory, "all of it killed".to_owned()),
         (EndReason::Error, Some(code)) => (EvidenceKind::Error, format!("exit code {code}")),
         (EndReason::Error, None) => (EvidenceKind::Error, "an error".to_owned()),
+        (EndReason::Evicted, _) if end.for_memory => {
+            let measured = "evicted for want of memory".to_owned();
+            (EvidenceKind::EvictedForMemory, measured)
+        }
         (EndReason::Evicted, _) => (EvidenceKind::Evicted, "evicted".to_owned()),
         (EndReason::Other, _) => return None,
     };
+    let request = end.memory_request.as_ref().unwrap_or(&end.memory_limit);
+    let request = beside_limit(memory_mib_of(&end.memory_limit), memory_mib_of(request));
     Some(Sighting {
         kind,
         measured,
         value_in_force: memory_of(&end.memory_limit).unwrap_or_default(),
+        request_in_force: request.filter(|_| kind.names_request()),
         exit_code: end.exit_code,
         at,
         source: format!("{ENDED}{at}"),
@@ -664,6 +719,7 @@ fn stuck(
         value_in_force: size
             .and_then(|size| memory_of(&size.memory))
             .unwrap_or_default(),
+        request_in_force: None,
         exit_code: None,
         at: sources.now,
         source: format!("stuck:{since}"),
@@ -791,6 +847,8 @@ mod tests {
                 exit_code: Some(exit_code),
                 finished_at: "x".into(),
                 memory_limit: "4294967296".into(),
+                memory_request: None,
+                for_memory: false,
                 pod_name: "micold-prov-1-a".into(),
                 restart_count: 1,
             }),
@@ -807,6 +865,7 @@ mod tests {
             OutOfMemory,
             Error,
             Evicted,
+            EvidenceKind::EvictedForMemory,
             NoRoom,
             EvidenceKind::ScriptFailed,
             CouldNotStart,
@@ -870,6 +929,7 @@ mod tests {
             kind: OutOfMemory,
             measured: "1".into(),
             value_in_force: "4Gi".into(),
+            request_in_force: None,
             exit_code: Some(137),
             at,
             source: source.into(),
@@ -1117,6 +1177,7 @@ mod tests {
             wanted: Some(AppliedSettings {
                 settings_hash: "h".into(),
                 memory: "8Gi".into(),
+                memory_request: None,
                 cpu: "1".into(),
             }),
             ..DaemonInstanceStatus::new(Phase::Starting).with_reason(reason)
@@ -1406,5 +1467,113 @@ mod tests {
         let mut w = Watched::new();
         w.row.state = WorkerState::Releasing;
         assert_eq!(w.measure(&kill), NOTHING);
+    }
+
+    /// The status of a pod with this limit and this request (#3110).
+    fn pod_with(limit: &str, request: Option<&str>) -> DaemonInstanceStatus {
+        DaemonInstanceStatus {
+            applied: Some(crate::fleet::daemon_instance::AppliedSettings {
+                settings_hash: "h".into(),
+                memory: limit.into(),
+                memory_request: request.map(str::to_owned),
+                cpu: "2".into(),
+            }),
+            ..DaemonInstanceStatus::new(Phase::Ready)
+        }
+    }
+
+    impl Watched {
+        /// The request that the one sighting of the look names.
+        fn request(
+            &mut self,
+            facts: Option<&DaemonFacts>,
+            status: Option<&DaemonInstanceStatus>,
+        ) -> Option<String> {
+            let ended_at = Some(self.now - 5);
+            let sources = Sources {
+                row: &self.row,
+                facts: facts.map(|facts| (facts, self.now)),
+                status,
+                ended_at,
+                now: self.now,
+                linked: true,
+                told_away: None,
+                in_turn: false,
+            };
+            let found = look(&self.health, &sources).unwrap();
+            self.health = found.health;
+            assert_eq!(found.sightings.len(), 1);
+            found.sightings[0].request_in_force.clone()
+        }
+    }
+
+    /// FR-018: the daemon tells the limit alone; the request beside it is the listener's.
+    #[test]
+    fn what_the_daemon_measures_is_kept_with_the_request_of_its_pod() {
+        let killed = |n| facts(|m| m.oom_kills = Some(n));
+        let unknown = Some(REQUEST_UNKNOWN.to_owned());
+        let mut w = Watched::new();
+        assert_eq!(w.request(Some(&killed(1)), None), unknown, "no status yet");
+        w.now += 10;
+        let of_pod = pod_with("4Gi", Some("2Gi"));
+        let two = Some("2Gi".to_owned());
+        assert_eq!(w.request(Some(&killed(2)), Some(&of_pod)), two);
+        w.now += 10;
+        assert_eq!(
+            w.request(Some(&killed(3)), None),
+            two,
+            "from the look before"
+        );
+        let high = facts(|m| {
+            m.oom_kills = Some(3);
+            m.memory_peak_mib = Some(4000);
+            m.memory_peak_at = Some(NOW as u64);
+        });
+        w.now += 10;
+        assert_eq!(w.request(Some(&high), None), two, "a peak");
+        // The next pod has another limit, which the listener did not say yet.
+        let mut other = killed(4);
+        other.memory.as_mut().unwrap().limit_mib = 8192;
+        w.now += 10;
+        assert_eq!(w.request(Some(&other), None), unknown);
+        // A request that is the limit is not named.
+        let mut w = Watched::new();
+        assert_eq!(
+            w.request(Some(&killed(1)), Some(&pod_with("4Gi", None))),
+            None
+        );
+        w.now += 10;
+        assert_eq!(w.request(Some(&killed(2)), None), None);
+        // Nor is there one of the processor.
+        let busy = facts(|m| {
+            m.oom_kills = Some(2);
+            m.cpu_use_milli = Some(2000);
+            m.cpu_high_since = Some((NOW - 100) as u64);
+        });
+        w.now += 10;
+        assert_eq!(w.request(Some(&busy), Some(&of_pod)), None);
+    }
+
+    /// FR-018: an eviction for want of memory is a kind of its own, with one reason in messages.
+    #[test]
+    fn an_end_names_the_request_and_what_it_was_evicted_for() {
+        let evicted = |for_memory, request: Option<&str>| {
+            let mut status = end_of(EndReason::Evicted, 137);
+            let end = status.last_termination.as_mut().unwrap();
+            end.for_memory = for_memory;
+            end.memory_request = request.map(str::to_owned);
+            status
+        };
+        let mut w = Watched::new();
+        let status = evicted(true, Some("2147483648"));
+        assert_eq!(w.request(None, Some(&status)).as_deref(), Some("2Gi"));
+        let failure = w.health.failure.clone().unwrap();
+        assert_eq!(failure.kind, EvidenceKind::EvictedForMemory);
+        assert_eq!(failure.kind.reason(), "evicted");
+        assert!(failure.words().contains("for want of memory"));
+        let mut w = Watched::new();
+        assert_eq!(w.request(None, Some(&evicted(false, None))), None);
+        assert_eq!(w.health.failure.unwrap().kind, Evicted);
+        assert_eq!(OutOfMemory.reason(), "out_of_memory");
     }
 }

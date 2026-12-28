@@ -373,11 +373,11 @@ async fn worker_tuning_diagnostics_without_worker_pods_say_what_is_known() {
     assert_eq!(read["disk_free"], "unavailable");
     let value = |setting: usize| read["settings"][setting]["value"].clone();
     assert_eq!(
-        (value(0), value(1)),
-        (json!("unavailable"), json!("unavailable"))
+        [value(0), value(1), value(2)],
+        [0; 3].map(|_| json!("unavailable"))
     );
-    assert_eq!(read["settings"][2]["setting"], "model");
-    assert_ne!(value(2), "unavailable");
+    assert_eq!(read["settings"][3]["setting"], "model");
+    assert_ne!(value(3), "unavailable");
 
     let tasks = crew.call("list_queue", json!({})).await.unwrap();
     let project = tasks["tasks"][0]["project"].clone();

@@ -24,6 +24,7 @@ mod access_gate;
 mod access_github;
 mod access_placement;
 mod access_start;
+mod auto_fix;
 mod board;
 mod board_sessions;
 mod claude_state_relay;

@@ -4,10 +4,11 @@
 // and the expand control. The destinations scroll when they do not fit; the rest stays (#2989).
 import React, { type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Badge, Icon, Text, useTheme } from "react-native-paper";
+import { Badge, Icon, useTheme } from "react-native-paper";
 import { useFocusRing } from "../../../platform/focusRing";
 import type { AppTheme } from "../../../theme/buildTheme";
 import { spacing } from "../../../theme/tokens.generated";
+import { AppText } from "../../../ui/AppText";
 import { Tooltip } from "../../../ui/Tooltip";
 import { IconAction } from "../../../ui/IconAction";
 import { useIsRtl } from "../../../platform/direction";
@@ -95,9 +96,9 @@ function Destination({ destination: d }: { destination: RailDestination }) {
             </Badge>
           ) : null}
         </View>
-        <Text variant="labelMedium" numberOfLines={1} style={{ color: d.selected ? theme.colors.onSurface : theme.colors.onSurfaceVariant }}>
+        <AppText role="labelMedium" tone={d.selected ? "default" : "muted"} numberOfLines={1}>
           {d.label}
-        </Text>
+        </AppText>
       </Pressable>
     </Tooltip>
   );

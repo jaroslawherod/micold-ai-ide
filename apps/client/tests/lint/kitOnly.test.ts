@@ -1,8 +1,8 @@
 /**
  * @jest-environment node
  */
-// 2381 T067 (SC-004): Paper's Dialog, Menu, Button, TextInput and Searchbar are the kit's to wrap. The
-// lint's baseline (eslint-suppressions.json) hides an existing import; this list does not.
+// 2381 T067, T072 (SC-004): the Paper components the kit wraps are imported by the kit alone. The lint
+// says so line by line; this also catches an `eslint-disable` comment.
 import fs from "fs";
 import path from "path";
 
@@ -23,7 +23,7 @@ describe("Paper outside the kit", () => {
   it("finds an import that is there", () => {
     expect(importers("useTheme").length).toBeGreaterThan(0);
   });
-  it.each(["Dialog", "Menu", "Searchbar"])("has no %s", (name) => {
+  it.each(["Button", "TextInput", "Dialog", "Menu", "Searchbar", "Text", "Surface", "Card"])("has no %s", (name) => {
     expect(importers(name)).toEqual([]);
   });
 });

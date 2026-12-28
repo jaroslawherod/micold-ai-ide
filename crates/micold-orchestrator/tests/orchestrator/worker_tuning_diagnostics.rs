@@ -19,6 +19,7 @@ fn runs_with(memory: &str, cpu: &str, ended: Option<i64>) -> DaemonInstanceStatu
         applied: Some(AppliedSettings {
             settings_hash: "abc".into(),
             memory: memory.into(),
+            memory_request: None,
             cpu: cpu.into(),
         }),
         restarts: Some(2),
@@ -28,6 +29,8 @@ fn runs_with(memory: &str, cpu: &str, ended: Option<i64>) -> DaemonInstanceStatu
             exit_code: Some(137),
             finished_at: rfc3339_utc(at),
             memory_limit: "128Mi".into(),
+            memory_request: None,
+            for_memory: false,
             pod_name: "micold-prov-1-abc".into(),
             restart_count: 2,
         }),
@@ -76,6 +79,24 @@ impl Stand {
     }
 }
 
+impl Stand {
+    /// The project's object has the memory request `value` too, by the change `change`.
+    pub(super) fn project_requests(&self, value: &str, change: &str) {
+        let name = settings_name(TenantId::default().as_str(), A);
+        let mut spec = self.listener.settings.spec(&name).unwrap_or_default();
+        spec.project = A.into();
+        spec.memory_request = Some(SizeSetting {
+            value: value.into(),
+            above_limit: None,
+        });
+        spec.changes.push(SettingChange {
+            setting: "memory_request".into(),
+            id: change.into(),
+        });
+        self.listener.settings.put(&name, spec);
+    }
+}
+
 /// The setting `name` of an answer.
 fn setting(answer: &Value, name: &str) -> Value {
     let mut all = answer["settings"].as_array().unwrap().iter();
@@ -94,7 +115,12 @@ async fn a_coordinator_reads_the_diagnostics_of_its_worker() {
     assert_eq!(healthy["status"]["interrupted"], false);
     assert_eq!(healthy.get("last_failure"), None, "{healthy}");
     assert_eq!(healthy["restarts"], "unknown", "the listener said none");
-    for (group, field) in [("memory", "now"), ("memory", "limit"), ("cpu", "use")] {
+    for (group, field) in [
+        ("memory", "now"),
+        ("memory", "limit"),
+        ("memory", "request"),
+        ("cpu", "use"),
+    ] {
         assert_eq!(healthy[group][field], "unknown", "{healthy}");
     }
     assert_eq!(healthy["disk_free"], "unknown", "{healthy}");
@@ -130,7 +156,8 @@ async fn a_coordinator_reads_the_diagnostics_of_its_worker() {
         assert_eq!(sick["restarts"], 2);
         assert_eq!(
             sick["memory"],
-            json!({"now": "90Mi", "peak": "120Mi", "peak_at": 7, "limit": "128Mi", "at": 99_999_999_999_i64})
+            json!({"now": "90Mi", "peak": "120Mi", "peak_at": 7, "limit": "128Mi",
+                "request": "128Mi", "at": 99_999_999_999_i64})
         );
         assert_eq!(
             sick["cpu"],
@@ -140,6 +167,11 @@ async fn a_coordinator_reads_the_diagnostics_of_its_worker() {
         assert_eq!(
             setting(&sick, "memory"),
             json!({"setting": "memory", "value": "128Mi", "source": "template",
+                "allowed": {"min": "1Gi", "max": "12Gi"}})
+        );
+        assert_eq!(
+            setting(&sick, "memory_request"),
+            json!({"setting": "memory_request", "value": "128Mi", "source": "memory_limit",
                 "allowed": {"min": "1Gi", "max": "12Gi"}})
         );
         assert_eq!(setting(&sick, "cpu")["allowed"]["max"], "8");
@@ -211,6 +243,34 @@ async fn a_newer_value_of_the_project_waits_beside_the_one_in_force() {
     assert_eq!(unread["value"], "8Gi", "of its pod: {unread}");
     assert_eq!(unread.get("source"), None, "{unread}");
     assert_eq!(setting(&listed().await, "memory")["value"], "unknown");
+}
+
+/// #3110 FR-019: both memory values of a worker, each with its source and what waits for the next pod.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_shows_its_memory_request_beside_its_limit() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    let mut status = runs_with("8Gi", "100m", None);
+    status.applied.as_mut().unwrap().memory_request = Some("4Gi".into());
+    stand.says(&row, status);
+    stand.project_has("8Gi", Some("c1"));
+    stand.project_requests("2Gi", "c2");
+    stand
+        .sql(
+            "INSERT INTO worker_changes (tenant_id, id, project, setting, new_value, by_user, reason, at)
+             SELECT tenant_id, 'c0', project, 'memory_request', '4Gi', 'ada', 'less', 1 FROM worker_pods
+             UNION ALL
+             SELECT tenant_id, 'c2', project, 'memory_request', '2Gi', 'ada', 'less', 2 FROM worker_pods",
+        )
+        .await;
+    let shown = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(shown["memory"]["request"], "4Gi", "{shown}");
+    assert_eq!(
+        setting(&shown, "memory_request"),
+        json!({"setting": "memory_request", "value": "4Gi", "source": "project",
+            "waiting_value": "2Gi", "allowed": {"min": "1Gi", "max": "12Gi"}})
+    );
+    assert_eq!(setting(&shown, "memory")["value"], "8Gi", "{shown}");
 }
 
 /// FR-002: the model that a start named is that of its worker, and no source of the project.
@@ -505,14 +565,17 @@ async fn the_settings_of_a_project_come_with_its_limits_and_evidence() {
         .iter()
         .map(|s| &s["setting"])
         .collect();
-    assert_eq!(names, ["memory", "cpu", "model", "effort"]);
+    assert_eq!(
+        names,
+        ["memory", "memory_request", "cpu", "model", "effort"]
+    );
     let mut own = listed["evidence"][0].clone();
     assert!(own["id"].is_string(), "{own}");
     own.as_object_mut().unwrap().remove("id");
     assert_eq!(
         own,
         json!({"kind": "out_of_memory", "measured": "all of it killed", "value_in_force": "128Mi",
-            "exit_code": 137, "task": task, "unit": row.unit, "count": 1, "first_at": at, "last_at": at})
+            "request_in_force": "128Mi", "exit_code": 137, "task": task, "unit": row.unit, "count": 1, "first_at": at, "last_at": at})
     );
     stand
         .sql("UPDATE worker_evidence SET coordinator = 'other'")

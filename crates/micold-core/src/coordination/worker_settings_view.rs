@@ -8,7 +8,7 @@ pub use crate::platform::client_api::worker_tuning::{Mark, SettingView, Source};
 
 use super::worker_tuning::{cpu_of, cpu_value, memory_of, memory_value};
 use crate::access::credential_shape::{holds_credential, of_variable, Shape};
-use crate::fleet::daemon_instance::worker_settings::{EffectiveSize, LimitMark};
+use crate::fleet::daemon_instance::worker_settings::{EffectiveSize, LimitMark, SizeOf};
 use crate::fleet::daemon_instance::{SizeRange, WorkerSettingsSpec};
 use crate::fleet::worker_report::NotInEffectCause;
 use crate::sessions::additions::{is_name, misfit, Kind, Misfit, INSTRUCTIONS};
@@ -34,8 +34,10 @@ const ENV: &str = "env:";
 /// A setting of a project's workers that this release can change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Setting {
-    /// Memory of the pod.
+    /// Memory limit of the pod.
     Memory,
+    /// Memory request of the pod (#3110).
+    MemoryRequest,
     /// Processor of the pod.
     Cpu,
     /// Model of the session.
@@ -104,6 +106,7 @@ impl Setting {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Memory => "memory",
+            Self::MemoryRequest => "memory_request",
             Self::Cpu => "cpu",
             Self::Model => "model",
             Self::Effort => "effort",
@@ -119,6 +122,7 @@ impl Setting {
     pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
             "memory" => Self::Memory,
+            "memory_request" => Self::MemoryRequest,
             "cpu" => Self::Cpu,
             "model" => Self::Model,
             "effort" => Self::Effort,
@@ -154,13 +158,14 @@ impl Setting {
     /// Whether it is a size of the pod.
     #[must_use]
     pub fn is_size(&self) -> bool {
-        matches!(self, Self::Memory | Self::Cpu)
+        matches!(self, Self::Memory | Self::MemoryRequest | Self::Cpu)
     }
 
     /// What `spec` holds for it, with the limit it was confirmed above.
     pub fn written<'a>(&self, spec: &'a WorkerSettingsSpec) -> Option<(&'a str, Option<&'a str>)> {
         let size = match self {
             Self::Memory => &spec.memory,
+            Self::MemoryRequest => &spec.memory_request,
             Self::Cpu => &spec.cpu,
             Self::Model => return spec.model.as_ref().map(|name| (name.value.as_str(), None)),
             Self::Effort => return spec.effort.as_ref().map(|name| (name.value.as_str(), None)),
@@ -190,7 +195,7 @@ impl Setting {
     /// `size` in bytes or millicpus as evidence names it.
     pub(super) fn named(&self, size: u64) -> String {
         match self {
-            Self::Memory => memory_value(size >> 20),
+            Self::Memory | Self::MemoryRequest => memory_value(size >> 20),
             _ => cpu_value(size),
         }
     }
@@ -198,7 +203,7 @@ impl Setting {
     /// A size as it was `written`, named the same way.
     pub(super) fn renamed(&self, written: &str) -> Option<String> {
         match self {
-            Self::Memory => memory_of(written),
+            Self::Memory | Self::MemoryRequest => memory_of(written),
             _ => cpu_of(written),
         }
     }
@@ -386,13 +391,23 @@ impl Project<'_> {
     }
 
     /// Where the size `running` of a pod comes from that was made from something else than what
-    /// holds now; `template` is the template's size now. `None` when nothing tells: it is of an
-    /// older template or of an edit in the cluster, or both the template and a user have it.
-    fn source_of_running(&self, setting: &Setting, running: &str, template: u64) -> Option<Source> {
+    /// holds now; `template` is the template's size now, and a request `follows` when it is the
+    /// pod's own limit. `None` when nothing tells: it is of an older template or of an edit in the
+    /// cluster, or both the template and a user have it.
+    fn source_of_running(
+        &self,
+        setting: &Setting,
+        running: &str,
+        template: u64,
+        follows: bool,
+    ) -> Option<Source> {
         let had = self.written(setting).is_some() || self.last.is_some();
         let wrote = self.last.map_or(&[][..], |last| &last.wrote);
         let mut wrote = wrote.iter().filter_map(|value| setting.renamed(value));
         let of_project = wrote.any(|value| value == running);
+        if follows && !of_project {
+            return Some(Source::MemoryLimit);
+        }
         let of_template = !had || running == setting.named(template);
         match (of_project, of_template) {
             (true, false) => Some(Source::Project),
@@ -419,7 +434,8 @@ pub fn stands(
 
 /// A size of the next pod of a worker of the project: `now` by its template and values. With
 /// `running`, the one its pod has, which is in force until then; [`UNKNOWN`] when nobody can tell
-/// it, and so not whether the pod has what the next one gets.
+/// it, and so not whether the pod has what the next one gets. A `running` memory request `follows` when
+/// it is the pod's own limit (#3110).
 #[must_use]
 pub fn size(
     setting: &Setting,
@@ -428,6 +444,7 @@ pub fn size(
     template: u64,
     project: Project<'_>,
     allowed: SizeRange,
+    follows: bool,
 ) -> SettingView {
     if running == Some(UNKNOWN) {
         return SettingView {
@@ -436,18 +453,24 @@ pub fn size(
         };
     }
     let next = setting.named(now.size);
+    // What decides it without a value of the project.
+    let else_ = match now.of {
+        SizeOf::MemoryLimit => Source::MemoryLimit,
+        SizeOf::Project | SizeOf::Template => Source::Template,
+    };
     let mut view = SettingView {
         setting: setting.as_str().to_owned(),
         value: next.clone(),
         source: Some(if now.ignored.is_some() {
-            Source::Template
+            else_
         } else {
-            project.source(setting, now.from_project, Source::Template)
+            project.source(setting, now.of == SizeOf::Project, else_)
         }),
         waiting_value: None,
         mark: now.mark.map(|mark| match mark {
             LimitMark::CutToLimit => Mark::CutToLimit,
             LimitMark::AboveLimit => Mark::AboveLimit,
+            LimitMark::CutToMemoryLimit => Mark::CutToMemoryLimit,
         }),
         because: now.ignored.map(str::to_owned),
         allowed: Some(allowed),
@@ -458,7 +481,7 @@ pub fn size(
     }
     if let Some(running) = running.filter(|running| *running != next) {
         // What the pod was made from is over.
-        view.source = project.source_of_running(setting, running, template);
+        view.source = project.source_of_running(setting, running, template, follows);
         view.waiting_value = Some(next);
         view.value = running.to_owned();
     }
@@ -597,7 +620,11 @@ mod tests {
     fn now(gib: u64, from_project: bool) -> EffectiveSize {
         EffectiveSize {
             size: gib * GIB,
-            from_project,
+            of: if from_project {
+                SizeOf::Project
+            } else {
+                SizeOf::Template
+            },
             mark: None,
             ignored: None,
         }
@@ -611,7 +638,90 @@ mod tests {
         last: Option<&LastChange>,
     ) -> SettingView {
         let project = Project { spec, last };
-        size(&Setting::Memory, running, now, 4 * GIB, project, limits())
+        size(
+            &Setting::Memory,
+            running,
+            now,
+            4 * GIB,
+            project,
+            limits(),
+            false,
+        )
+    }
+
+    /// #3110 FR-010: where a memory request comes from, of the next pod and of the one that runs.
+    #[test]
+    fn a_memory_request_says_what_it_follows() {
+        fn request(
+            running: Option<&str>,
+            now: &EffectiveSize,
+            spec: Option<&WorkerSettingsSpec>,
+            last: Option<&LastChange>,
+            follows: bool,
+        ) -> SettingView {
+            let project = Project { spec, last };
+            let which = &Setting::MemoryRequest;
+            size(which, running, now, 4 * GIB, project, limits(), follows)
+        }
+        let follows = EffectiveSize {
+            of: SizeOf::MemoryLimit,
+            ..now(8, false)
+        };
+        let of = |view: SettingView| (view.source, view.waiting_value);
+        let limit = Some(Source::MemoryLimit);
+        assert_eq!(
+            of(request(None, &follows, None, None, false)),
+            (limit, None)
+        );
+        let ignored = EffectiveSize {
+            ignored: Some("no quantity"),
+            ..follows.clone()
+        };
+        let view = request(None, &ignored, None, None, false);
+        assert_eq!((view.source, view.mark), (limit, Some(Mark::NotInEffect)));
+        assert_eq!(
+            of(request(None, &now(4, false), None, None, false)),
+            (Some(Source::Template), None)
+        );
+        // The pod has 4Gi for both; the project's request is 2Gi now.
+        let own = WorkerSettingsSpec {
+            memory_request: Some(SizeSetting {
+                value: "2Gi".into(),
+                above_limit: None,
+            }),
+            changes: vec![SettingChange {
+                setting: "memory_request".into(),
+                id: "c1".into(),
+            }],
+            ..WorkerSettingsSpec::default()
+        };
+        let wrote = |value: &str| LastChange {
+            wrote: vec!["2Gi".into(), value.into()],
+            ..wrote("c1", Some("2Gi"))
+        };
+        let next = now(2, true);
+        let waits = Some("2Gi".to_owned());
+        let of_pod = |follows, value: &str| {
+            let last = wrote(value);
+            of(request(
+                Some("4Gi"),
+                &next,
+                Some(&own),
+                Some(&last),
+                follows,
+            ))
+        };
+        assert_eq!(of_pod(true, "2Gi"), (limit, waits.clone()));
+        let project = Some(Source::Project);
+        assert_eq!(of_pod(true, "4Gi").0, None, "a user confirmed it, too");
+        assert_eq!(of_pod(false, "2Gi").0, Some(Source::Template));
+        let last = wrote("3Gi");
+        let view = request(Some("3Gi"), &next, Some(&own), Some(&last), true);
+        assert_eq!(of(view), (project, waits));
+        assert_eq!(
+            request(None, &next, Some(&own), Some(&last), false).source,
+            project
+        );
     }
 
     #[test]
@@ -740,6 +850,8 @@ mod tests {
         assert_eq!(mark(cut, None), (Some(Mark::CutToLimit), None));
         let above = Some(LimitMark::AboveLimit);
         assert_eq!(mark(above, None), (Some(Mark::AboveLimit), None));
+        let to_limit = Some(LimitMark::CutToMemoryLimit);
+        assert_eq!(mark(to_limit, None), (Some(Mark::CutToMemoryLimit), None));
         let ignored = (Some(Mark::NotInEffect), some("no quantity"));
         assert_eq!(mark(None, Some("no quantity")), ignored);
     }
