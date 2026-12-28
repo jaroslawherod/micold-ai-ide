@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-b25c31ed
 started: 2026-12-28
 phase: plan
-next_step: "plan: review the committed plan (see handover), then tasks unit. The whole feature ships as one pull request from this branch, opened only after implementation; no design PR; never merge it or ask the user"
+next_step: "tasks unit. The whole feature ships as one pull request from this branch, opened only after implementation; no design PR; never merge it or ask the user"
 prs: []
 milestones: []
 tasks:
@@ -41,7 +41,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -83,6 +83,12 @@ decisions:
     answer: "Yes, on one line or several, and the event carries the whole paragraph. Wider than the recorded plan, which needs a line that ends with a question mark. Accepted cost: a question the worker answers itself in its last paragraph raises it too."
     by: agent-resolved
     evidence: "issue #2901, Goal (a question that waits unseen) and recorded plan; .claude/skills/speckit-autopilot/tasks/ask.md puts the recommendation after the question"
+  - id: D7
+    phase: plan
+    question: "Must a turn that the CLI began by itself, with text only, withdraw a question event that could not be raised before it?"
+    answer: "No, an accepted limit in the spec (FR-006, Edge Cases): the daemon learns of such a turn only by a tool or its end, and the question is still unanswered."
+    by: agent-resolved
+    evidence: "plan review round 1, F2; research.md R10"
 reviews:
   - review: Spec 2901
     round: 1
@@ -96,8 +102,20 @@ reviews:
     snapshot: "d21f6fa7375b0ac05bda532ead0e89260aadf9a9:5025bb1af4f9887eb063b25f1c5987d097aef617"
     head: 5025bb1af4f9887eb063b25f1c5987d097aef617
     verdict: CLEAN
+  - review: Plan 2901
+    round: 1
+    scope: design
+    snapshot: "781c1a2b7b521070112be4632c5bdffe7c7f985e:c72b12c970d71458aec21ddf9dc689bb9a95a7ad"
+    head: 8e6d6e6f7980c61c725bd085b7d16f89c38e223c
+    verdict: "CHANGES: F1 MAJOR, F2 to F4 MINOR; F1, F3 and F4 fixed, F2 recorded as an accepted limit in the spec"
+  - review: Plan 2901
+    round: 2
+    scope: design
+    snapshot: "23ce742d85ccab7e8cc073d68cfd43edca36b228:8e6d6e6f7980c61c725bd085b7d16f89c38e223c"
+    head: c5024aa43da2490bacb94e3d6c755b24e1750bdd
+    verdict: "MINOR-ONLY: F1 MINOR fixed"
 declined: []
-handover: "Plan 2901: plan.md, research.md, data-model.md, contracts/agent-tools.md and quickstart.md are written and committed, not reviewed. Next: review-snapshot.sh, then round 1 of the plan review (autopilot-reviewer, model opus, rubrics/plan.md); tell the reviewer to check spec FR-002 to FR-004 too, as commit 1d880a4f3 changed them after the last spec review. Fix, record the verdict, set task PLAN to done, next_step to tasks unit and this field to None. No open findings, no PR."
+handover: None.
 escalation: None.
 followups: []
 phase_times:
