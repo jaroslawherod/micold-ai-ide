@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-b25c31ed
 started: 2026-12-28
-phase: clarify
-next_step: "clarify: one open marker in spec.md (Edge Cases). The whole feature ships as one pull request from this branch, opened only after implementation; no design PR; never merge it or ask the user"
+phase: plan
+next_step: "plan: spec.md is clarified, no marker open. The whole feature ships as one pull request from this branch, opened only after implementation; no design PR; never merge it or ask the user"
 prs: []
 milestones: []
 tasks:
@@ -20,6 +20,16 @@ tasks:
     unit: Spec 2901
     model: opus
     effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2901
+    model: opus
+    effort: medium
     executes: unit
     state: done
     gates:
@@ -57,6 +67,12 @@ decisions:
     answer: "Yes, one entry for the event. #2894 is closed, and what workers are told about asking stays."
     by: agent-resolved
     evidence: "crates/micold-core/prompts/coordinator.md, Your inbox"
+  - id: D6
+    phase: clarify
+    question: "Does a question followed by a statement in the last paragraph (Should I merge? I recommend yes.) raise the event?"
+    answer: "Yes, on one line or several, and the event carries the whole paragraph. Wider than the recorded plan, which needs a line that ends with a question mark. Accepted cost: a question the worker answers itself in its last paragraph raises it too."
+    by: agent-resolved
+    evidence: "issue #2901, Goal (a question that waits unseen) and recorded plan; .claude/skills/speckit-autopilot/tasks/ask.md puts the recommendation after the question"
 reviews:
   - review: Spec 2901
     round: 1
@@ -74,3 +90,130 @@ declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T17:54:54Z"
+    ended_at: "2026-12-28T18:02:13Z"
+    wall_seconds: 439
+tokens:
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 40
+    cache_read: 1013921
+    cache_write: 68274
+    output: 11130
+    cost_eq: 293630
+    wall_s: 357
+    tool_calls: 28
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review Spec 2901 round 2 [a4af6b]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 42349
+    cache_write: 30138
+    output: 2084
+    cost_eq: 52333
+    wall_s: 309
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 2901 [a6e555]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 219981
+    cache_write: 50446
+    output: 7671
+    cost_eq: 123429
+    wall_s: 404
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review Spec 2901 [ad8a1a]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 87937
+    cache_write: 55437
+    output: 6606
+    cost_eq: 111128
+    wall_s: 261
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 2901 [ae9620]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 708046
+    cache_write: 104084
+    output: 19838
+    cost_eq: 300128
+    wall_s: 324
+    tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 100
+    cache_read: 2072234
+    cache_write: 308379
+    output: 47329
+    cost_eq: 880648
+    wall_s: 1655
+    tool_calls: 74
+    rebuilds: 0
+    review_rounds: "2"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 54
+    cache_read: 1015964
+    cache_write: 209967
+    output: 34115
+    cost_eq: 534685
+    wall_s: 989
+    tool_calls: 43
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 46
+    cache_read: 1056270
+    cache_write: 98412
+    output: 13214
+    cost_eq: 345963
+    wall_s: 666
+    tool_calls: 31
+    rebuilds: 0
+    review_rounds: -

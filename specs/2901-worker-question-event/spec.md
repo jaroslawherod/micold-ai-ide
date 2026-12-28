@@ -13,10 +13,16 @@
 - **Worker**: a session that the runtime started for a coordinator and that is still running for it.
 - **Turn end**: the moment at which a worker finished its turn by itself and stands ready for input. A turn that was interrupted, failed or was cut off by a restart has no turn end in this sense.
 - **Closing text**: the last text the worker wrote in the turn, as its CLI reports it at the turn end.
-- **Closing question**: the question with which the closing text ends (FR-002).
+- **Closing question**: the question with which the closing text ends as FR-002 says; a statement may follow it in the same paragraph.
 - **Open question**: a question the worker asked with `ask_coordinator` that has no answer yet, whether the coordinator or the user is to answer it.
 - **Question event**: the new event of this feature, `worker_question`.
 - **Idle notice**: the existing event `worker_idle`. It says that a worker ended its turn with its task in PLAN or IMPLEMENT unfinished and no open question. It comes after 30 seconds of quiet, carries nothing the worker wrote, and can wait longer while the runtime looks for an unreported pull request (#2900).
+
+## Clarifications
+
+### Session 2026-12-28
+
+- Q: Does a question count as ending the turn when a statement such as a recommendation follows it in the last paragraph ("Should I merge? I recommend yes.")? → A: Yes, on one line or on several; the event carries the whole paragraph. A missed question waits unseen, which is the problem of the issue, while a needless event costs one message. The plan recorded on the issue counts any line of the last paragraph that ends with a question mark; where the worker breaks its lines must not decide it. _(agent-resolved: issue #2901, Goal and recorded plan; .claude/skills/speckit-autopilot/tasks/ask.md, whose question format puts the recommendation after the question)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -35,6 +41,7 @@ A worker writes "Should I also migrate the old records?" at the end of its turn 
 3. **Given** scenario 1 happened, **When** the coordinator sends the worker an answer with `send_session_input`, as the event tells it to, **Then** the worker starts a turn, and a closing question at the end of that turn raises a new event.
 4. **Given** a worker whose task is in any phase, or that has no task in a queue, and that is not parked, **When** its turn ends with a closing question and no open question, **Then** scenario 1 holds.
 5. **Given** a closing text whose question is followed by a list of choices, **When** the turn ends, **Then** the event carries the question and the choices.
+6. **Given** a closing text whose last paragraph is "Should I merge? I recommend yes.", **When** the turn ends, **Then** scenario 1 holds and the event carries both sentences.
 
 ---
 
@@ -44,7 +51,7 @@ A worker ends its turn with a statement, or has asked properly with `ask_coordin
 
 **Why this priority**: most turn ends are of this kind. An event for each would wake the coordinator for nothing and hide the real questions.
 
-**Independent Test**: end turns with a statement, with a question only in an earlier part of the text, with no text, and with an open question. Compare the coordinator's inbox with that of today.
+**Independent Test**: end turns with a statement, with a question only in an earlier paragraph, with no text, and with an open question. Compare the coordinator's inbox with that of today.
 
 **Acceptance Scenarios**:
 
@@ -72,11 +79,11 @@ The coordinator can tell by the event itself that the worker asks something and 
 ### Edge Cases
 
 - **No closing text**: a turn that ended with a tool call and no text has no closing question.
-- **A statement after the question in the same paragraph** ("Should I merge? I recommend yes.", on one line or on two): [NEEDS CLARIFICATION: does it count as ending with a question? Recommended, and what FR-002 says now: no, so that "Why did it fail? The cache was stale." raises nothing; the cost is that such a question comes as the idle notice. The plan recorded on the issue is looser: any line of the last paragraph that ends with a question mark counts.]
+- **A statement after the question in the same paragraph** ("Should I merge? I recommend yes.", on one line or on two): the question counts, and the event carries the whole paragraph, so also the recommendation. An accepted cost: a question the worker answers itself ("Why did it fail? The cache was stale.") or quotes in its last paragraph raises the event too.
 - **A question followed by another paragraph** that is no list of choices ("Let me know."): no closing question. The idle notice comes as today.
-- **A question mark in code**: one inside a code block does not count.
+- **A question mark in code or inside a word**: one in a code block or in inline code (`foo()?`), or one with more of the same word after it (`/list?page=2`), does not count.
 - **A code block after the question** ("Shall I run this?", then the command): it is treated as a list of choices is. The question counts and the event carries the block.
-- **A list with one question among statements**: it counts only when the last item ends with a question mark, or the paragraph before the list does.
+- **A list with one question among statements**: it counts only when the last item holds a question, or the paragraph before the list does.
 - **Emphasis, quotes and brackets** after the question mark ("**Proceed?**") do not hide it.
 - **Other scripts**: the question marks `？` and `؟` count as `?` does.
 - **Several questions at the end**, as a list or as lines of the last paragraph: one event that carries all of them.
@@ -99,9 +106,9 @@ The coordinator can tell by the event itself that the worker asks something and 
 ### Functional Requirements
 
 - **FR-001**: When a worker's turn ended with a closing question, the worker has no open question and is not parked, the runtime MUST store one `worker_question` event for the worker's coordinator, in any phase of its task and also without a task, within 10 seconds of the turn end. When the storage or the task board cannot be read, the 10 seconds count from when it can be read again; after a restart of the orchestrator, from when it watches the worker again. A restart of the worker's daemon before the event was raised ends this duty.
-- **FR-002**: The closing text MUST count as ending with a question exactly when its last line ends with a question mark, or when it ends with a list or a code block and the last line of the paragraph directly before that ends with a question mark. The last line of a list is a last line too; a line inside a code block never counts. Empty lines, and marks of emphasis, closing quotes and closing brackets after the question mark, are ignored.
-- **FR-003**: The event MUST name the worker, and its task when it has one, and carry the question text, marked as the worker's words: the paragraph or list that ends with the question, and the list or code block after it.
-- **FR-004**: The question text in the event MUST have at most 2,000 characters, the mark of a cut included. A longer one MUST be shortened with a mark at each cut, and MUST keep the end of the question up to its question mark, also when that line alone is longer than the limit.
+- **FR-002**: The closing text MUST count as ending with a question exactly when its closing part holds a question. The closing part is the last paragraph. When the text ends with a list, it is the last item of the list and the paragraph directly before the list; when it ends with a code block, it is the paragraph or the last list item directly before the block. A part holds a question when a sentence in it ends with a question mark, whether or not other sentences follow: after the mark comes a space, a line end or the end of the text, and marks of emphasis, closing quotes and closing brackets between them are ignored. The mark `？` needs no space after it. A question mark in a code block or in inline code never counts.
+- **FR-003**: The event MUST name the worker, and its task when it has one, and carry the question text, marked as the worker's words: the whole paragraph or list that holds the question, with what the worker wrote in it after the question, and the list or code block after it.
+- **FR-004**: The question text in the event MUST have at most 2,000 characters, the mark of a cut included. A longer one MUST be shortened with a mark at each cut, and MUST keep the end of the last question up to its question mark, also when that question alone is longer than the limit.
 - **FR-005**: The event's `next` hint MUST say that the answer goes to the worker with `send_session_input`, and that a decision of the user is to be asked of the user.
 - **FR-006**: The runtime MUST NOT raise the event for a turn end at which the worker had an open question, after which something was sent to the worker, or after which the worker is in a turn again.
 - **FR-007**: The runtime MUST NOT raise the event for a turn that was interrupted, failed or was cut off, for a worker at a permission prompt or a question form, for a parked or ended worker, or for a session that is no worker.
