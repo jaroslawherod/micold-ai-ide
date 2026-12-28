@@ -186,6 +186,12 @@ reviews:
     snapshot: "348c3653f60a20669d363a994081d51c8ba70ccf:7e9c1f0814df89e177dd0d37c2b06460a0475c00"
     head: 83ab1ef27f860e2bafc2cb61f524dd1db670a4e6
     verdict: "CHANGES 4 findings (2 major, 2 minor), all fixed; re-checked by the tasks review"
+  - review: tasks
+    round: 1
+    scope: design
+    snapshot: "a35da29928506dadfe7a352d8dea1c015802d0f2:c8512709f3dbfb952a1ac0351f06bcd8b621acec"
+    head: c8512709f3dbfb952a1ac0351f06bcd8b621acec
+    verdict: "pending (covers the whole design PR)"
 declined: []
 handover: None.
 escalation: None.
