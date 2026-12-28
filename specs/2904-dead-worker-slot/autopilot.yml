@@ -11,7 +11,7 @@ model: opus
 supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
-phase: spec
+phase: clarify
 next_step: "clarify unit: resolve the two open markers, FR-008 and FR-012. Delivery is one PR for design and code; no merge without the user's explicit approval"
 prs: []
 milestones: []
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -52,6 +52,18 @@ reviews:
     snapshot: "b7cb33a7bb602c6abffa7074b6dfe7946799dcc0:54e15172983018dac76970eef2e87414859543a8"
     head: 6a179d5ac1c87e0d4a8ae4b77f54eeda64a64f38
     verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "f71bbd7a16e411f371d15395b5bfa9e855c52c8c:6a179d5ac1c87e0d4a8ae4b77f54eeda64a64f38"
+    head: 7eb3e36a2ca4c1c7c6eb97e7508d7b5f0e0e17e6
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR, both fixed"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "5224623611a2b1ecb1e526d7b6be34fce4325d8e:7eb3e36a2ca4c1c7c6eb97e7508d7b5f0e0e17e6"
+    head: c777e3cd722bba042d1133a979e948dfefc7834a
+    verdict: "CLEAN: 1 MINOR, fixed"
 declined: []
 handover: None.
 escalation: None.
