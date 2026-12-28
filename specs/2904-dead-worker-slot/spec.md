@@ -41,8 +41,7 @@ restart, clearing stale blocks when the session runs again."
   FR-035. _(agent-resolved: specs/2956-hold-and-run-first/spec.md#FR-011)_
 - Q: How and when is a worker on an offline shared daemon marked? → A: With the existing cause *its worker cannot be reached*, once
   the daemon is offline for longer than 180 seconds, the moment at which its coordinator is told already. A daemon that waits for
-  an update is not offline. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-038;
-  crates/micold-orchestrator/src/coordination/messages.rs `UNREACHABLE_SECS`, `LostWatch`)_
+  an update is not offline. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-038)_
 - Q: Is a worker that runs again without a slot cut off in its turn? → A: No, it is parked once its turn ends, as every worker whose
   item needs none. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-030)_
 - Q: Does the mark *its worker cannot be reached* go when the item needs its parked worker no more only because its slot was taken
