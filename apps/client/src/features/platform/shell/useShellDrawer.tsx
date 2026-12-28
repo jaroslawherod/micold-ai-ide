@@ -25,8 +25,8 @@ export interface ShellDrawerInput {
   open: SessionId | undefined;
   /** What the content pane shows (`ShellDrawer.view`). */
   view: string;
-  /** A daemon is online: New session is available. */
-  online: boolean;
+  /** Why New session cannot be used now; undefined while a daemon is online. */
+  noDaemon: string | undefined;
   onNewSession(): void;
   onOverview(): void;
   onOpenSession(id: SessionId): void;
@@ -57,7 +57,7 @@ export function useShellDrawer(input: ShellDrawerInput): ShellDrawer {
         variant={variant}
         label={t("session.new.action")}
         onPress={input.onNewSession}
-        {...(input.online ? {} : { disabledReason: t("session.new.noDaemon") })}
+        {...(input.noDaemon === undefined ? {} : { disabledReason: input.noDaemon })}
       />
     </WhenMayChange>
   );

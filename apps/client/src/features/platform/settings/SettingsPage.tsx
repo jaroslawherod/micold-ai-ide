@@ -27,6 +27,8 @@ import { useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { useSignOut } from "../../access/signOut";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { useNoDaemon } from "../../fleet/noDaemon";
+import { NoDaemonNotice } from "../../fleet/NoDaemonNotice";
 import { DaemonConnections } from "../../fleet/DaemonConnections";
 import { ProvisionedDaemons } from "../../fleet/ProvisionedDaemons";
 import { DaemonSettingsProvider, DaemonTokens, DaemonsSettings, IntegrationsSettings } from "../../fleet/DaemonSettingsSection";
@@ -243,7 +245,8 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
   const snapshot = useSnapshot((s) => s.snapshot);
   const known = snapshot?.daemons ?? [];
   const online = known.filter((d) => d.status === "online");
-  const noDaemon = online.length === 0 ? <AppText>{t("settings.noDaemon")}</AppText> : null;
+  const state = useNoDaemon();
+  const noDaemon = state ? <NoDaemonNotice t={t} state={state} /> : null;
   switch (id) {
     case "account":
       return <AccountSection />;

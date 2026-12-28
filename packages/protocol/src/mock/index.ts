@@ -254,19 +254,31 @@ const WORKER_CHANGES_PAGE = 50;
 /** How many entries `seedLongTranscript` adds. */
 export const LONG_TRANSCRIPT_ENTRIES = 1500;
 
+/** The id of the daemon of a mock that starts as a fresh install (`?mock-daemons=waiting`). */
+export const MOCK_MADE_DAEMON = "prov-mock1";
+
+/** That daemon's row: starting, failed to start, or stopped by a person. */
+function madeDaemon(mode: "waiting" | "failed" | "none"): ProvisionedSummary {
+  const row = { id: MOCK_MADE_DAEMON, name: "daemon-mock", kind: "kubernetes" as const };
+  if (mode === "none") return { ...row, desired: "stopped", state: "stopped" };
+  if (mode === "waiting") return { ...row, desired: "running", state: "starting", step: "create_pod" };
+  return { ...row, desired: "running", state: "failed", failure: { step: "await_pod", cause: "image_pull", reason: "the image registry.example/daemon:1 cannot be pulled", elapsed_ms: 1000 } };
+}
+
 export function createMockApi(): { api: Api; control: MockControl } {
   let largeDiffLines = 0;
   // Used at runtime, so no minifier can drop the string the bundle check looks for.
   (globalThis as Record<string, unknown>)[MOCK_SENTINEL] = true;
   let snap: Snapshot = { ...buildFixture(), defaultModels: { coordinator: null, worker: null } };
   // `?mock-daemons=offline`: every daemon starts offline, so a flow with no daemon online can be driven (#2198 FR-009).
-  if (typeof globalThis.location !== "undefined" && new URLSearchParams(globalThis.location.search).get("mock-daemons") === "offline") {
-    snap = { ...snap, daemons: snap.daemons.map((d) => ({ ...d, status: "offline" as const })) };
-  }
+  // `waiting`, `failed` and `none`: a fresh install whose one daemon (`MOCK_MADE_DAEMON`) starts, failed to start or was stopped (#3074).
+  const mode = typeof globalThis.location === "undefined" ? null : new URLSearchParams(globalThis.location.search).get("mock-daemons");
+  if (mode === "offline") snap = { ...snap, daemons: snap.daemons.map((d) => ({ ...d, status: "offline" as const })) };
+  else if (mode === "waiting" || mode === "failed" || mode === "none") snap = { ...snap, daemons: [], projects: [], locations: [], sessions: [], provisioned: [madeDaemon(mode)] };
   // `?mock-coordinators=<name>,<name>`: running coordinators (`coord-1`, ...) that a reload finds again (#2989).
   const seeded = (typeof globalThis.location === "undefined" ? "" : (new URLSearchParams(globalThis.location.search).get("mock-coordinators") ?? "")).split(",").filter(Boolean);
   if (seeded.length > 0) {
-    const coordinators = seeded.map((name, i) => ({ id: `coord-${i + 1}`, name, projects: ["remote:github.com/acme-org/app"], runtime: { attempts: 0, state: "running", session: snap.sessions[i]!.id } }));
+    const coordinators = seeded.map((name, i) => ({ id: `coord-${i + 1}`, name, projects: ["remote:github.com/acme-org/app"], runtime: { attempts: 0, state: "running", session: snap.sessions[i]?.id ?? null } }));
     snap = { ...snap, coordinators };
   }
   const log: Change[] = [];

@@ -18,6 +18,7 @@ import { useT, useTranslator } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
 import { useNow } from "../../../platform/useNow";
 import { statusLabel } from "../../fleet/daemonStatus";
+import { NO_DAEMON_TITLE, useNoDaemon } from "../../fleet/noDaemon";
 import { MemoryBanner } from "../../fleet/MemoryBanner";
 import { useDaemonMemory } from "../../fleet/useDaemonMemory";
 import { NewSessionDialog, type FirstPromptSource } from "../../sessions/NewSessionDialog";
@@ -394,10 +395,11 @@ export function Sidebar({
       ...(liveOf(row.key) && review?.kind === "failed" ? [t("review.failed", { reason: t(review.reason) })] : []),
     ].join(", ");
   };
+  const noDaemon = useNoDaemon();
   let body: React.ReactNode;
   if (failed) body = <Notice id="sidebar.loadFailed" alert />;
   else if (!snapshot) body = <Notice id="sidebar.loading" />;
-  else if (snapshot.daemons.length === 0) body = <Notice id="sidebar.empty" />;
+  else if (snapshot.daemons.length === 0) body = null;
   else if (items.length === 0) body = <Notice id="sidebar.noMatches" />;
   else
     body = (
@@ -467,6 +469,12 @@ export function Sidebar({
         ) : null}
         {dialog?.kind === "setup" ? <ProjectSetupDialog project={dialog.project.project} locations={dialog.project.locations.map((l) => l.location)} onDismiss={close} /> : null}
       </WhenMayChange>
+      {/* The state's title alone: the page beside it has the whole message (#3074). */}
+      {noDaemon ? (
+        <AppText testID="sidebar-no-daemon" tone="muted">
+          {t(NO_DAEMON_TITLE[noDaemon.state])}
+        </AppText>
+      ) : null}
       {body}
       {/* Every worktree's setup runs are followed, also a closed or filtered-out one's (#2061 M6a2b). */}
       <SetupNotifier onOpen={(project) => setDialog({ kind: "setup", project })} />

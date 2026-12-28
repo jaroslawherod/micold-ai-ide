@@ -1,7 +1,7 @@
 // Adding a project (#2061 US2 scenario 1, #2081 FR-001): a daemon that is online and a GitHub URL
 // the daemon clones (the default), or a repository path on it. The orchestrator checks the URL or
-// the path; a refusal is shown translated and the form stays open. The project reaches the sidebar
-// through the feed.
+// the path; a refusal is shown translated and the form stays open. With no daemon online it says why in the
+// place of the form (#3074). The project reaches the sidebar through the feed.
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { AppButton } from "../../ui/AppButton";
@@ -11,6 +11,8 @@ import { AppTextField } from "../../ui/AppTextField";
 import { useApi } from "../../platform/api/ApiProvider";
 import { Choice } from "../../ui/Choice";
 import { useT } from "../../i18n/IntlProvider";
+import { useNoDaemon } from "../fleet/noDaemon";
+import { NoDaemonNotice } from "../fleet/NoDaemonNotice";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { isStale } from "../platform/sidebar/store";
 import { useRequest } from "../../platform/api/useRequest";
@@ -21,6 +23,7 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
   const snapshot = useSnapshot((s) => s.snapshot);
   const connection = useSnapshot((s) => s.connection);
   const daemons = useMemo(() => snapshot?.daemons.filter((d) => d.status === "online" && !isStale(d.status, connection)) ?? [], [snapshot, connection]);
+  const noDaemon = useNoDaemon();
   const [picked, setPicked] = useState<string | undefined>(undefined);
   // The first daemon is checked by default and pinned like a pick: a daemon that went offline is not
   // swapped for another, since the path belongs to its machine.
@@ -55,35 +58,40 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
         </>
       }
     >
-      {daemons.length === 0 ? <AppText>{t("project.add.noDaemon")}</AppText> : null}
-      {daemons.length > 0 && !daemon ? <AppText>{t("project.add.daemonGone")}</AppText> : null}
-      {daemons.length > 1 || (daemons.length > 0 && !daemon) ? (
+      {noDaemon ? (
+        <NoDaemonNotice t={t} state={noDaemon} />
+      ) : (
         <>
-          <AppText role="label">{t("project.add.daemon")}</AppText>
+          {daemons.length > 0 && !daemon ? <AppText>{t("project.add.daemonGone")}</AppText> : null}
+          {daemons.length > 1 || (daemons.length > 0 && !daemon) ? (
+            <>
+              <AppText role="label">{t("project.add.daemon")}</AppText>
+              <View accessibilityRole="radiogroup">
+                {daemons.map((d) => (
+                  <Choice key={d.id} checked={d.id === daemon?.id} onPress={() => setPicked(d.id)} label={d.name} />
+                ))}
+              </View>
+            </>
+          ) : null}
           <View accessibilityRole="radiogroup">
-            {daemons.map((d) => (
-              <Choice key={d.id} checked={d.id === daemon?.id} onPress={() => setPicked(d.id)} label={d.name} />
-            ))}
+            <Choice checked={by === "url"} onPress={() => setBy("url")} label={t("project.add.byUrl")} disabled={busy} />
+            <Choice checked={by === "path"} onPress={() => setBy("path")} label={t("project.add.byPath")} disabled={busy} />
           </View>
+          <AppTextField
+            key={by}
+            testID={`add-project-${by}`}
+            label={t(by === "url" ? "project.add.url" : "project.add.path")}
+            helper={t(by === "url" ? "project.add.urlHint" : "project.add.hint")}
+            value={values[by]}
+            onChangeText={(text) => setValues((v) => ({ ...v, [by]: text }))}
+            onSubmitEditing={add}
+            disabled={busy || !daemon}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoFocus
+          />
         </>
-      ) : null}
-      <View accessibilityRole="radiogroup">
-        <Choice checked={by === "url"} onPress={() => setBy("url")} label={t("project.add.byUrl")} disabled={busy} />
-        <Choice checked={by === "path"} onPress={() => setBy("path")} label={t("project.add.byPath")} disabled={busy} />
-      </View>
-      <AppTextField
-        key={by}
-        testID={`add-project-${by}`}
-        label={t(by === "url" ? "project.add.url" : "project.add.path")}
-        helper={t(by === "url" ? "project.add.urlHint" : "project.add.hint")}
-        value={values[by]}
-        onChangeText={(text) => setValues((v) => ({ ...v, [by]: text }))}
-        onSubmitEditing={add}
-        disabled={busy || !daemon}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoFocus
-      />
+      )}
       {failure ? (
         <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}

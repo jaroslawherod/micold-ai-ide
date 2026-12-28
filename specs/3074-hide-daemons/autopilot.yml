@@ -102,10 +102,13 @@ tasks:
     gates:
       - gate: "client: tsc, eslint, Jest, Playwright of the touched specs"
         status: run
+        result: pending
       - gate: ui-review
         status: run
+        result: pending
       - gate: doc-set-complete and the scripts' suites that change
         status: run
+        result: pending
       - gate: scoped-gate
         status: excluded
         reason: "no Rust code changes in M2"
