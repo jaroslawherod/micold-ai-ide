@@ -26,7 +26,7 @@ export function SwitchRow({ label, caption, value, onChange, disabled = false, m
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: TOUCH_TARGET }}>
       {/* The switch is low (R-DENS-1), so its words flip it too. Not for the keyboard or a screen reader, which have it. */}
-      <Pressable accessible={false} focusable={false} disabled={disabled} onPress={() => onChange(!value)} style={{ flex: 1, minHeight: TOUCH_TARGET, justifyContent: "center" }}>
+      <Pressable accessible={false} tabIndex={-1} disabled={disabled} onPress={() => onChange(!value)} style={{ flex: 1, minHeight: TOUCH_TARGET, justifyContent: "center" }}>
         <AppText {...(muted ? { role: "caption" as const } : {})}>{label}</AppText>
         <AppText role="caption" tone="muted">
           {caption}
