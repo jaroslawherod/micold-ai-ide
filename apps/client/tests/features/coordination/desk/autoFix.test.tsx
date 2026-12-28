@@ -167,7 +167,7 @@ describe("the question for the go-ahead", () => {
   it("says it closed by itself when the answer comes too late, until it is hidden", async () => {
     const { mock, question, card } = await asked();
     jest.spyOn(mock.api.orchestrator, "answerQuestion").mockImplementationOnce(async () => {
-      const { go_ahead: _, ...closed } = question;
+      const closed = { ...question, go_ahead: undefined };
       mock.control.pushBatch([{ kind: "upsert", entity: { type: "question", value: { ...closed, status: "dismissed" } } }]);
       throw new ApiError("refused", "question_closed");
     });
