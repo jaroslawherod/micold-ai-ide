@@ -118,6 +118,15 @@ test.describe("on a touch phone", () => {
     await expect(page.getByTestId("question-rq-go")).toHaveCount(0);
   });
 
+  test("the switch and what it says are inside the window", async ({ page }) => {
+    await desk(page, PHONE);
+    await withDetails(page, async () => {
+      // The panel grows from its anchor as it opens, so it is measured once that is over.
+      await page.waitForTimeout(800);
+      expect((await page.getByTestId("bar-details-panel").boundingBox())!.x).toBeGreaterThanOrEqual(0);
+    });
+  });
+
   // The Board is two presses from the chat (menu, Board). On a phone it shows one column, TODO first, so a
   // task in a later phase takes one press for its column before the value (SC-004's three holds in TODO).
   test("a task's own value is set on a phone", async ({ page }) => {
