@@ -32,7 +32,7 @@ type Focusable = { focus?: () => void };
 function FileRow({ file, selected, tabStop, onSelect, rowRef, reviewed }: { file: ChangedFile; selected: boolean; tabStop: boolean; onSelect: (file: ChangedFile) => void; rowRef: (el: Focusable | null) => void; reviewed?: boolean }) {
   const t = useT();
   const theme = useTheme();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   const status = t(STATUS[file.status]);
   const marks = [file.untracked ? t("changes.untracked") : null, file.binary ? t("changes.binary") : null, file.large ? t("changes.large") : null].filter((m): m is string => m !== null);
   const review = reviewed === undefined ? undefined : t(reviewed ? "review.marks.reviewed" : "review.marks.changedSince");
