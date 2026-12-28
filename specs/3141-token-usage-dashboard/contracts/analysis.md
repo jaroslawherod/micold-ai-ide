@@ -8,20 +8,22 @@ A *context* is one file: the conversation, or one subagent. Contexts are indepen
 
 - Records `type: "assistant"` are grouped by `message.id` (else `requestId`); the figures are those of the record with the most `output_tokens`. Skipped: `model: "<synthetic>"`, `isApiErrorMessage`, all figures 0.
 - `cache_creation.ephemeral_5m_input_tokens` and `…_1h_…` give the two write kinds; without them all of `cache_creation_input_tokens` is `write_5m`.
-- A request is *complete* when a record of its id has a `stop_reason`, or another record follows it.
+- A request is *complete* when the next request of its context began, or its context ended. Only then is it fitted (§3) and may it be sent (§5): its largest `output_tokens`, the tools it was sent with and the `is_error` of its calls come in records after its first one, also behind a tool result.
+- A context *ended*: the conversation's when its turn is closed (§5); a subagent's when its `.meta.json` has `finished: true`, when the parent has the result of its foreground `Agent` call or its `<task-notification>`, or when the session has no process. The daemon looks every 10 s, so FR-002's 30 s hold. A subagent that goes on after that adds new requests; those before stay as they are.
 - *Made at*: the time of the last `user` or `attachment` record before its first record; without one its own.
 - Copied: an id that an older conversation on this daemon has (a fork). It builds the context but gives no record and no entry. Conversations are read in the order in which their files were made.
 - A line that is not JSON, or an assistant record without usable figures, marks the session *incomplete* (`unreadable`); reading goes on. Unknown `type`s are skipped without a mark.
 
 ## 2. Texts and their owners
 
-Each record between two requests gives *blocks* `{owner, estimate}`. `estimate = ceil(bytes / 2.26)`, or `/ 2.12` when the text is code (starts with `{` or `[`, or over 3% of its first 4,000 characters are `{}();=<>[]/\|`), plus 30 for a message or tool result; an image is 1,500. The constants stand in
+Each record between two requests gives *blocks* `{owner, estimate}`; an owner is `source/part/name` and the *thing* it is (below). `estimate = ceil(bytes / 2.26)`, or `/ 2.12` when the text is code (starts with `{` or `[`, or over 3% of its first 4,000 characters are `{}();=<>[]/\|`), plus 30 for a message or tool result; an image is 1,500. The constants stand in
 one place and are set by the recorded sizes test (SC-004).
 
 | Record | Owner |
 |---|---|
-| launch note piece (system prompt) | as noted: `Micold/RolePrompt`, `Harness/PromptExtension`, `Harness/AddedInstructions` |
-| `prompt_snapshot.systemPrompt`, all its bytes less those of the pieces | `ClaudeCode/OwnInstructions` |
+| launch note piece (system prompt), **only in a main conversation** | as noted: `Micold/RolePrompt`, `Harness/PromptExtension`, `Harness/AddedInstructions` |
+| `prompt_snapshot.systemPrompt` of a main conversation, all its bytes less those of the pieces, at least 0 | `ClaudeCode/OwnInstructions` |
+| `prompt_snapshot.systemPrompt` of a subagent, all its bytes | the agent's owner when `agentType` is an agent of the launch note, else `ClaudeCode/OwnInstructions` |
 | `prompt_snapshot.tools[]`, each | `ClaudeCode/Tool/<name>` |
 | `instructions.files[]` | type `User` or outside the repository: `ClaudeCode/UserConfiguration/<name>`; else `Harness/Instructions/<path>` |
 | `skill_listing`, `agent_listing_delta`, each line | the skill's or agent's owner (below), `Skill` or `Agent` |
@@ -40,6 +42,16 @@ one place and are set by the recorded sizes test (SC-004).
 *Files*: a `Read` of a file that is an owner's (an instruction file, a skill, `.micold/`) has that owner. A shell call of `micold-flow`: for each file `.micold/flow/**/instructions.md` whose trimmed text the output contains, that many bytes are `Harness/FlowStep/<step>`, the rest `Micold/FlowStep`.
 In a coordinator's session `Harness` is its state area; the client names it so.
 
+*Thing*: `Tool`, `Server`, `Skill`, `Agent`, `Hook`, `File` (instruction files, files read), `Command` (keys of §4), `Step` or `Other`: what the name names, whatever the part. So a skill of Micold's flow is `Micold/FlowInstructions` and a `Skill`; the user's own server is `ClaudeCode/UserConfiguration` and a `Server`.
+Tool sizes and owners of the launch note apply to subagents too; its prompt pieces do not.
+
+**Startup texts have an identity.** These are the texts of the launch note pieces, `prompt_snapshot`, `instructions`, `skill_listing`, `agent_listing_delta`, `deferred_tools_delta`, `environment`, `model`, `session_context`, `date` and `remote_session_change`. Identity: the kind of record, with the name, path or line where it has several.
+The CLI writes them again, after the first answer and after each compaction. A known identity is therefore never new:
+
+- the same text (SHA-256; for the system prompt the same number of bytes left after the pieces): nothing happens, the block keeps its fitted size;
+- another text: the old block goes, the new one is among the *new* blocks;
+- `prompt_snapshot.tools` comes first in the snapshot *after* the first answer, though the first request sent them: they belong to the first request, which is not fitted yet. In a later snapshot a tool without a block is skipped: tools loaded later come in by `tool_reference`.
+
 A block that is a tool result is also a *tool output* of its tool, whatever its owner (FR-012, FR-014). The return of an `Agent` call and a `<task-notification>` with its `<result>` are the subagent's *return*.
 
 ## 3. Fitting to the reported figures
@@ -47,9 +59,9 @@ A block that is a tool result is also a *tool output* of its tool, whatever its 
 `T(i) = input + write + read` of request *i*. The context is a list of blocks in the order sent: tools, system prompt, startup texts, messages. Invariant after every step: **the sizes of the blocks sum to T(i)**.
 
 ```text
-new = blocks since the last request
-boundary = first request | compaction or clear since | a new launch note with other pieces
-if boundary: drop all blocks that are not startup blocks (first request: all); replace those of the launch note
+new = new blocks since the last request (first request: also the tools of the next snapshot); replaced startup blocks are gone
+boundary = first request | compaction since          # /clear begins a new file, so a first request
+if compaction: drop all blocks but the startup blocks and the messages named in compactMetadata.preservedMessages.uuids
 room = T(i) - sum(kept blocks);  E = sum(estimates of new)
 if room <= 0:               give new their estimates, then take the surplus off:
                             first from NotExplained, then from messages, then from startup blocks,
@@ -63,8 +75,13 @@ else:                       each new its estimate; room - E is a new block Claud
 
 Kinds of a block: walk the list and fill `read`, then `write_1h`, then `write_5m`, then `input` with the blocks' tokens in order. A block on a border has two kinds. What the cache holds is a prefix, so old texts are read and new ones written, and after a rebuild all are written.
 
-**Example.** Role prompt 2,000, own instructions 9,000, tools 6,000, CLAUDE.md 1,500, prompt 500 (estimates), `T(1) = 20,000`, all `write_1h`. E = 19,000, boundary: 1,000 *not explained*. The answer has 300 output and calls `Bash`; its result is estimated at 2,400; `T(2) = 23,000`: `read` 20,000, `write_1h` 3,000.
+*Startup blocks* are the blocks with an identity, and the `NotExplained` of the first request.
+
+**Example.** Role prompt 2,000, own instructions 9,000, tools 6,000, CLAUDE.md 1,500, prompt 500 (estimates), `T(1) = 20,000`, all `write_1h`. The tools stand in the snapshot after the first answer; its system prompt is the same as before and adds nothing. E = 19,000, boundary: 1,000 *not explained*. The answer has 300 output and calls `Bash`; its result is estimated at 2,400; `T(2) = 23,000`: `read` 20,000, `write_1h` 3,000.
 room = 3,000, E = 2,700 ≤ room ≤ 5,400: answer 333, result 2,667. Over both requests `Micold/RolePrompt` has 2,000 written + 2,000 read = 4,000 tokens, weighted 2,000 × 2 + 2,000 × 0.1 = 4,200.
+Then a compaction that keeps no message; the listings, CLAUDE.md and the snapshots are written again, unchanged. Its summary is estimated at 2,300, the next prompt at 100; `T(3) = 22,000`. Kept: 2,000 + 9,000 + 6,000 + 1,500 + 1,000 = 19,500; room 2,500, E = 2,400: summary 2,300, prompt 100, 100 more *not explained*.
+
+**Example, subagent.** Its snapshot has a system prompt of 3,155 bytes; the launch note has a role prompt of 4,520. The subagent's `ClaudeCode/OwnInstructions` is estimated at ceil(3,155 / 2.26) = 1,397, `Micold/RolePrompt` has no block.
 
 ## 4. Tool outputs, savings and measurements
 
@@ -80,6 +97,7 @@ never added: only the call counts. `calls`, `failed` (`is_error`) count with the
 
 `NeverUsed` and `CiFixes` are derived in the orchestrator, as are the bounds on counts (2 rebuilds in a session, 5 sessions, 2 rounds, 1%).
 
+- *Command*: the key `program` or `program subcommand` is a `Command`, any other key of `OversizedOutput` a `Tool`.
 - *Identical read*: `Read` with the same path, offset and limit whose result has the same SHA-256 as the last such read in this context since the last compaction. Hashes stay in memory.
 - *Rebuild*: not the first of its context, `T ≥ 30,000`, `write > T / 2`. *Written again* = `write − max(room, 0)`; after a boundary `room` counts as 0. Cause, first that fits: `compaction` (one since the last request), `changed` (model or effort), `pause` (time since the last request over 60 minutes if that one wrote for 1 hour, else 5),
   `unknown`. Owner: Micold when the cause is `pause` and the turn was opened by a pointer or a runtime text, else the harness.
@@ -102,14 +120,36 @@ A turn starts at a `user` record that is no tool result, not `isMeta`, no compac
 | `User` | any other text of a structured session |
 | `Unknown` | any other of a terminal session |
 
-A turn is *closed* when its `result` came, or the session's activity became idle, or the next one starts, or the process is gone. Requests of the main conversation are sent when their turn is closed; those of a subagent as soon as they are complete, with the opener and turn of the turn that started it.
+A turn is *closed* when its `result` came, or the session's activity became idle, or the next one starts, or the process is gone. Requests of the main conversation are sent when their turn is closed; those of a subagent when they are complete (§1), with the opener and turn of the turn that started it.
 
-At the close, per model, the excess (research R3) is split among the turn's known main requests of that model, each kind by their size in that kind, `output` by the size of their answers, equally if all are 0. It is added to their figures: `output` to `Answers`, the rest to `NotExplained`. With no such request it becomes a record of its
-own at the turn's end, id `excess:<conversation>:<turn>:<model>`. In a fork the first reading of `modelUsage` gives the start value and no excess.
+A *reading* is the `modelUsage` of a `result` or of a `cost-state`. At each reading, per model, the excess (research R3) goes
 
-**Example.** Known: two requests with 100 and 300 output, reported 1,001 more than known in all: split(1,001; 100, 300) = 250, 751.
+- **to the last turn, when its main requests of that model are not sent yet**: split among them, each kind by their size in that kind, `output` by the size of their answers, equally if all are 0, and added to their figures;
+- **else into a record of its own** at the end of the last turn (`at` = that of its last request, with its opener and `turn_at`; `starts_turn` false; `excess = kinds`), id `excess:<conversation>:<model>:<sum of the reading's figures of that model>`. This is so when the last turn has no main request of that model, and when the reading comes after the turn was sent.
+
+In both, `output` goes to `Conversation/Answers`, the rest to `ClaudeCode/NotExplained`. An excess of 0 gives nothing. What was given is noted in the daemon's state before it is sent, so the same records come again after a restart.
+
+*No note*: a conversation without a note of its excess whose file already has a closed turn before this reading (from before the upgrade, a fork, or the state was lost) takes the first reading as its start: what that reading has over the known requests is noted as given (`start`), but not sent; only what later readings add is excess. An empty note is made when a conversation is first seen without a closed turn, never for one that has closed turns.
+
+`at_least` of a session holds when the last closed turn of one of its conversations has a request after the last reading, or one of them has a `start`:
+
+| Case | Requests | Excess | `at_least` |
+|---|---|---|---|
+| structured, `result` came | sent with the excess split in | – | no |
+| structured, process killed in a turn | sent as they are | with the next turn, once its `result` comes | until then |
+| terminal, turn ended (idle) | sent as they are | none yet | yes |
+| terminal, process ends with `cost-state` | those not sent yet, the excess split in | all others sent: a record of its own | no |
+| terminal, process killed | sent as they are | after the next `cost-state` | until then |
+| no note | sent as they are | only what comes after the first reading | yes, for good |
+
+**Example.** Known: two requests with 100 and 300 output, reported 1,001 more than known in all: split(1,001; 100, 300) = 250, 751. In a terminal session the same two were sent when the turn ended; at `cost-state` a record of its own with output 1,001 follows, and *at least* goes.
 
 ## 6. Labels
 
 Only these leave the analysis: tool, server, skill, agent, hook, model and effort names; a path, relative to the repository or state area, else with the home as `~`; for a web page its origin; for a shell call `program` or `program subcommand`. The program is the base name of the first word after variables, `cd … &&`, `sudo`, `env`, `time`;
-it must match `[A-Za-z0-9._+-]{1,40}`, else `other command`. The subcommand only for `git gh cargo npm pnpm yarn mise kubectl helm docker podman go make`, under the same pattern and not starting with `-`. Every label goes through `secret_mask` and is cut to 160 bytes in the middle; `*` becomes `_`.
+it must match `[A-Za-z0-9._+-]{1,40}`, else `other command`. The subcommand only for `git gh cargo npm pnpm yarn mise kubectl helm docker podman go make`, under the same pattern and not starting with `-`. Every label goes through `secret_mask`; `*`, `"`, `\` and control characters become `_`; a path is cut to 96 bytes, any other label to 64, in the middle and at a character's border.
+
+## 7. Fixtures
+
+From the probe, with its order of lines: the conversation with a tool call, a background subagent and a resume (first `tools` after request 1, behind a tool result); the one with `/compact` (all startup texts again before the next request, `tools` after it; one preserved message); the subagent's file (short system prompt, `tools` and `agent_listing_delta` after request 1).
+Asserted for each: no startup text is counted twice, the tools are in the first request and in *startup*, the tool result of request 2 has the growth. By hand: an answer whose record with the larger `output_tokens` stands behind a tool result, a failed call of a subagent, each row of the `at_least` table.

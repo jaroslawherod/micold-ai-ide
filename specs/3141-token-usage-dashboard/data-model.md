@@ -15,6 +15,7 @@ CREATE TABLE token_use_sessions (
   task_id TEXT, unit_id TEXT,
   terminal BIGINT NOT NULL DEFAULT 0,
   first_at BIGINT NOT NULL, last_at BIGINT NOT NULL,        -- Unix ms, of its requests
+  at_least BIGINT NOT NULL DEFAULT 0,                       -- the last batch's; analysis.md §5
   incomplete TEXT, incomplete_at BIGINT,                    -- reason; time of the last collected turn
   PRIMARY KEY (tenant_id, session_id));
 CREATE INDEX token_use_by_project ON token_use_sessions (tenant_id, project, last_at);
@@ -57,7 +58,9 @@ pub enum PartKind {
   OwnInstructions, UserConfiguration, NotExplained,
   // Conversation
   Messages, Answers, ToolOutputs }
-pub struct Owner { pub source: Source, pub part: PartKind, pub name: String }   // name: '' when there is one of it
+/// What a name names; *not used* and NeverUsed look at Tool, Server, Skill and Agent only.
+pub enum Thing { Tool, Server, Skill, Agent, Hook, File, Command, Step, Other }
+pub struct Owner { pub source: Source, pub part: PartKind, pub thing: Thing, pub name: String }   // name: '' when there is one of it
 
 pub enum Part { Plan, Implementation, Ci, CiFixes(u32 /* round, from 1 */), ReviewChanges, ConflictFixes, ReviewAndShip, Other,
                 User, WorkerQuestions, WorkerReports, ReturnedWork, OtherEvents, Start, Unknown, None }
@@ -66,31 +69,38 @@ pub enum Rule { OversizedOutput, ReadAgain, NeverUsed, CacheRebuilt, SubagentRet
 
 ### `DayUse`: the body of a `token_use_days` row
 
-Serialized with `serde_json`, `"v": 1`; short field names as given in brackets.
+Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, in `n`; everything else has its index there.
 
-| Field | Key | Value (added up) | Limit |
-|---|---|---|---|
-| `parts` (`p`) | `Part`, model, effort | `Kinds`, requests | 200 cells, then the smallest go to the model `*other*` of their part |
-| `turns` (`t`) | `Part` | turns that started this day | – |
-| `subagents_total` (`sa`) | – | `Kinds` | – |
-| `excess` (`x`) | – | `Kinds` that R3 shared out: said as *estimated split* | – |
-| `sources` (`s`) | `Owner` | `Kinds` | 100 names per `PartKind`, then *other names* |
-| `tools` (`o`) | tool | calls, failed, added, carried, their weighted sums | 100 names |
-| `failed_outputs` (`f`) | tool | added + carried of failed calls | with `tools` |
-| `used` (`u`) | `PartKind`, name | uses | 100 names per kind |
-| `startup` (`b`) | `Owner` | tokens in the first request of a context, contexts | with `sources` |
-| `savings` (`g`) | `Rule`, key, owner | cases, tokens, weighted, largest case (id, label) | 100 keys per rule |
-| `outputs` (`lo`) | tool call id | `Entry` | 40, then `cut` |
-| `reads` (`lr`) | context, file | `Entry` | 40 |
-| `rebuilds` (`lb`) | request id | `Entry` | 40 |
-| `compactions` (`lc`) | record id | `Entry` | 40 |
-| `agents` (`la`) | agent id | `Entry` | 60 |
-| `peak` (`k`) | – | the largest context, with its time (max, not a sum) | – |
+| Field | Row | Limit |
+|---|---|---|
+| `n` | thing (or model, effort), name | **100 names per `Thing`**, then `*other*`; not for `Step` and `Other` (Micold's own few) |
+| `p` parts | `Part`, round, model, effort, `Kinds`, requests | 100, then the smallest go to the model `*other*` of their part; a part is never folded |
+| `t` turns | `Part`, turns that started this day | – |
+| `sa`, `x` | `Kinds` of all subagents; `Kinds` that R3 gave as excess (said as *estimated split*) | – |
+| `s` sources | `Owner`, `Kinds`, startup tokens, contexts with it at the start, uses | by names |
+| `o` tools | tool, calls, failed, added, carried, their two weighted sums, added + carried of failed calls | by names |
+| `g` savings | `Rule`, key (a name), owner, cases, tokens, weighted, id of the largest case | by names |
+| `lo` outputs, `lr` reads, `lb` rebuilds, `lc` compactions, `la` agents | `Entry` | 20 each, the smallest go, and `cut` says so |
+| `k` peak | the largest context and its time (a maximum, not a sum) | – |
 
-A limit of names is applied after each merge: at more than 120 names of a kind the smallest go into the name `*other*` until 100 are left. `*other*` is a name no label can have (labels never hold `*`). A key of `savings` folds the same way. Lists drop their
-smallest. A test builds the worst body (all limits, labels of the longest allowed 160 bytes) and asserts ≤ 200 KB.
+*Folding*: after each merge, a `Thing` with more than 100 names gives its smallest to `*other*`, in all fields at once, rows of the same owner added up. Smallest: by all tokens of the name in `s`, `o` and `g`; names with uses go last, so that *not used* stays true. `*other*` is a name no label can have. The view shows the 20 largest outputs, so 20 of a day are enough.
 
-`Entry` = `{ id, request_id, began_at, label, context, tokens, requests, carried, weighted, extra }`; `extra` by kind: rebuild `{cause, owner}`, compaction `{before, after, trigger}`, agent `{agent_type, own: Kinds, returned, model}`, read `{reads}`.
+*The worst body*, compact JSON, tokens of 10 digits, weighted sums of 13, names of 64 bytes and paths of 96:
+
+| Field | Rows × bytes | Bytes |
+|---|---|---|
+| `n` | 6 × 101 × 70, 101 × 102, 50 models, efforts and steps × 54 | 56,200 |
+| `p` | 100 × 76 | 7,600 |
+| `s` | 749 × 78 (6 things × 101, the outputs of 101 tools, 42 others) | 58,400 |
+| `o` | 101 × 79 | 8,000 |
+| `g` | 412 × 84 (tools, commands, files, agents × 101, 8 causes) | 34,600 |
+| lists | 100 × 302 | 30,200 |
+| `t`, `sa`, `x`, `k`, keys | | 400 |
+| **sum** | | **195,400** of 200,000 |
+
+Commands stand in `n` and `g` only. A test builds this body and asserts the bound.
+
+`Entry` = `[id, request_id, began_at, label, context, tokens, requests, carried, weighted, extra]`; the label stands in it (it need not be in `n`), ids are at most 40 bytes; `extra` by kind: rebuild `cause, owner`, compaction `before, after, trigger`, agent `type, own total, returned, model`, read `reads`. Id: the tool call's (a read: that of its first), the request's, the record's or the agent's.
 An entry replaces the stored one of its id when its `requests` is not smaller; it is never added.
 
 ## What is derived, not stored
@@ -99,7 +109,7 @@ An entry replaces the stored one of its id when its `requests` is not smaller; i
 |---|---|
 | A task's use | all days of the sessions with its `task_id` |
 | CI fix rounds | cells `CiFixes(n)` |
-| *Never used* | `startup` and `used` over the period |
+| *Not used*, *Never used* | startup tokens and uses in `s`, by `Owner`, over the period |
 | Task ended, started | `queue_tasks.phase` in `done`, `failed`, `cancelled`; `started_at` |
 | Before and after | contracts/client-api.md §4 |
 
@@ -109,7 +119,7 @@ An entry replaces the stored one of its id when its `requests` is not smaller; i
 
 - `launches`: the launch notes, `{at, conversation, terminal, role, pieces: [{owner, bytes, code}], tools: [{name, bytes}], servers: {name: source}, skills: {name: source}, agents: {name: source}, hooks: {name: source}}`;
 - `conversations`: `[{id, cwd, config_dir}]`, also those that `/clear` left;
-- `excess`: what each turn was given, `[{turn, model, kinds}]`, written **before** the turn is sent;
+- `excess`: per conversation `{start: null or {model: kinds}, given: [{turn, model, kinds, own_id}]}`, written **before** the records are sent; made empty while the conversation has no closed turn; `own_id` when it became a record of its own;
 - `stored`: per context file, how many of its requests the orchestrator has confirmed.
 
-Lost `stored`: everything is sent again, nothing counts twice. Lost `launches`: Micold's prompt counts as Claude Code's own instructions for the days not sent yet.
+Lost `stored`: everything is sent again, nothing counts twice. Lost `excess`: the next reading is the start (analysis.md §5, *No note*): an excess not sent yet is missing and the session says *at least*, nothing counts twice. Lost `launches`: Micold's prompt counts as Claude Code's own instructions for the days not sent yet.

@@ -24,7 +24,7 @@ The issue's assessment said that system prompt, root CLAUDE.md and tool schemas 
 
 | `attachment.type` | Holds | Used for |
 |---|---|---|
-| `prompt_snapshot` | `systemPrompt`: list of texts, the last being what `--append-system-prompt` gave; from the second request also `tools` `[{name, description, schema}]` of the built-in tools | Claude Code's own instructions and tools |
+| `prompt_snapshot` | `systemPrompt`: list of texts, the last being what `--append-system-prompt` gave; written again right after the first answer, then also with `tools` `[{name, description, schema}]` of the built-in tools, which the first request already sent. A subagent's has a short prompt of its own, not the appended one | Claude Code's own instructions and tools |
 | `instructions` | `files: [{path, type: "Project" or "User" or "Local", content}]` | CLAUDE.md files by path |
 | `skill_listing`, `agent_listing_delta` | one line per skill or agent | what a skill or agent costs at the start |
 | `deferred_tools_delta` | names of tools whose definitions are not sent yet | names of MCP tools |
@@ -32,6 +32,8 @@ The issue's assessment said that system prompt, root CLAUDE.md and tool schemas 
 
 MCP tools are **deferred**: at the start only their names are sent. A definition comes in when the model loads it with `ToolSearch`, whose result is then `[{type: "tool_reference", tool_name}]`; the
 definition itself is in no record. So Micold's tools cost little at the start and their full size once loaded. The analysis needs their sizes from elsewhere: R4.
+
+After a compaction all of these are written again, unchanged. So a startup text counts by its identity, not by its appearance in the file (contracts/analysis.md §2).
 
 An unknown or missing record never stops the reading. What is not found is *not explained* (FR-009), so an older or newer CLI gives a coarser split, not a wrong total.
 
@@ -45,7 +47,8 @@ Probe and the recorded fixtures (`crates/micold-core/tests/fixtures/stream-json/
 
 **Decision**: the reported total of a conversation is `modelUsage`, the larger of the last `result` and the last `cost-state`. The excess at the end of a turn is, per model and kind,
 `max(0, reported − known − excess given out before)`, all three since the conversation began. Known requests are read after the `result`, so they can be more than it covers, never less. A counter that fell back (a process killed before
-`cost-state`) gives 0. Where the excess goes: contracts/analysis.md §5. Terminal sessions have no `result`; `cost-state` gives theirs when the process ends.
+`cost-state`) gives 0. Terminal sessions have no `result`; `cost-state` gives theirs when the process ends, after their requests were sent: the excess then becomes a record of its own. A conversation without a note of what was given (from before the upgrade, a fork, a lost state file) takes its first reading as the start: rather a little missing, said as
+*at least*, than counted twice. Where the excess goes: contracts/analysis.md §5.
 
 *Rejected*: `result.usage` (misses the compaction and side requests); the difference of two `modelUsage` figures (needs the figure before, which a killed process does not leave).
 

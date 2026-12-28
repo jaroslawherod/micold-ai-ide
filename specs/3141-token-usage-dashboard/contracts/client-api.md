@@ -11,14 +11,15 @@ pub struct TokenUseView {
   pub subject: Subject, pub name: Option<String>, pub removed: bool,
   pub nothing: Option<Nothing>,          // None | NotYet | BeforeRecording | OtherCli | OldDaemon | NoneInPeriod
   pub incomplete: Vec<IncompleteNote>,   // session, reason, last collected turn
-  pub at_least: bool,                    // the output is a lower bound (terminal, no cost-state)
+  pub at_least: bool,                    // one of its sessions has at_least (analysis.md §5)
   pub total: Figures,                    // input, written, read, output, total, weighted, split_estimated
+  pub subagents: Figures,                // the part of total that subagents used
   pub parts: Vec<PartRow>,               // part, round, turns, figures, models: [{model, effort, figures}]
-  pub sources: Vec<SourceRow>,           // source, figures, items: [{part, name, figures, estimated}]
+  pub sources: Vec<SourceRow>,           // source, figures, items: [{part, thing, name, figures, estimated}]
   pub micold_tool_outputs: u64,          // named beside Micold, not part of it
   pub tools: Vec<ToolRow>,               // tool, calls, failed, added, carried, sum
   pub outputs: Vec<EntryRow>, pub reads: Vec<EntryRow>,                      // the 20 largest; `more` when cut
-  pub measures: Measures,                // startup [{source, part, name, tokens, not_used}], peak, rebuilds, compactions, agents, failed, ci_rounds
+  pub measures: Measures,                // startup [{source, part, thing, name, tokens, not_used}], peak, rebuilds, compactions, agents, failed, ci_rounds
   pub suggestions: Vec<SuggestionRow>, pub done: Vec<DoneRow>, pub not_useful: Vec<SuggestionRow>,
   pub rows: Vec<UseRow>, pub rows_left: u32,   // tasks and sessions of a project; tasks of a coordinator; sessions of a task
   pub beside: Option<Figures>,           // project: its coordinators' (with links); coordinator: the tasks it handed out
@@ -38,8 +39,8 @@ Sent after each stored batch and each mark; in no snapshot. A client with a view
 
 ## 4. Suggestions, computed for each view
 
-From the merged days: sum `savings` by (rule, key). Then the bounds: `CacheRebuilt` only sessions with 2 or more of the key; `NeverUsed` (project, coordinator) per owner with part `Tool`, `McpServer`, `Skill`, `Agent` of Micold or the harness: average startup size ≥ 1,000, seen in ≥ 5 sessions (a coordinator: on ≥ 5 days), in `used` of none; saving = its cell in `sources`; `CiFixes`
-(task, project): tasks with ≥ 2 rounds, saving = their `CiFixes` cells. No `*other*`. A task or session has no `NeverUsed`. Then the owner (the larger saving when two), marks, and out goes what is under 1% of the view's weighted total. Order: weighted, then rule, then key.
+From the merged days: sum `savings` by (rule, key). Then the bounds: `CacheRebuilt` only sessions with 2 or more of the key; `NeverUsed` (project, coordinator) per `Owner` whose thing is `Tool`, `Server`, `Skill` or `Agent`, but not of the part `UserConfiguration`, nor of the source `Conversation`: average startup size ≥ 1,000, seen in ≥ 5 sessions (a coordinator: on ≥ 5 days), with no use in the period; key `<thing>:<name>`; saving = its tokens in `s`; owner *Micold* for the source Micold, else the project, also for Claude Code's built-in tools (FR-022); `CiFixes`
+(task, project): tasks with ≥ 2 rounds, saving = their `CiFixes` cells. No `*other*`. A task or session has no `NeverUsed`. `not_used` in `measures` is the same test without the bounds, for the view's sessions, and also for `UserConfiguration`. Then the owner (the larger saving when two), marks, and out goes what is under 1% of the view's weighted total. Order: weighted, then rule, then key.
 
 `DoneRow` adds `still_occurs` (a saving that began after the day) and `compare`: `{before: {n, saving, total, weighted}, after: {…}}` or `{missing_before, missing_after}`, and `left_out`.
 

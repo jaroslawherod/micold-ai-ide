@@ -13,6 +13,7 @@ pub struct UseBatch {
   pub session: String, pub terminal: bool,
   pub project: Option<String>,   // identity, as the daemon lists it
   pub requests: Vec<UseRecord>, pub entries: Vec<(EntryKind, Entry)>,
+  pub at_least: bool,                   // analysis.md §5; a batch may hold nothing but its change
   pub incomplete: Option<Incomplete>,   // Unreadable | OtherCli
 }
 pub struct UseRecord {
@@ -23,7 +24,7 @@ pub struct UseRecord {
   pub kinds: Kinds, pub excess: Kinds,       // excess is part of kinds
   pub context: u64,                          // T(i), for the peak
   pub sources: Vec<(Owner, Kinds)>,          // sum = kinds, exactly
-  pub startup: Vec<(Owner, u64)>, pub used: Vec<(PartKind, String)>,
+  pub startup: Vec<(Owner, u64)>, pub used: Vec<Owner>,
   pub tools: Vec<(String, ToolUse)>, pub savings: Vec<Saving>,   // a saving has began_at
 }
 ```
@@ -39,7 +40,7 @@ A session of another CLI sends one batch without requests, `incomplete: OtherCli
 3. `INSERT INTO token_use_requests … ON CONFLICT DO NOTHING`; only records whose row is new go on. If their sources do not sum to `kinds`, the difference goes to `NotExplained`, or the record's sources are scaled by `split`, and a warning is logged: the total holds.
 4. Each new record is added to the `DayUse` of its day: cell (part, model, effort), sources, tools, …; its `turns` on the day and in the part of `turn_at`; each saving on the day of its `began_at`.
 5. Entries go to the day of `began_at`, except those whose `request_id` is stored for another session.
-6. Limits, write, session row (`first_at`, `last_at`, `incomplete`), commit. Then the change `token_use` goes to the clients.
+6. Limits, write, session row (`first_at`, `last_at`, `at_least`, `incomplete`), commit. Then the change `token_use` goes to the clients.
 
 A failed transaction answers `stored: false`. PostgreSQL reads the day rows `FOR UPDATE`; SQLite has the one writer.
 

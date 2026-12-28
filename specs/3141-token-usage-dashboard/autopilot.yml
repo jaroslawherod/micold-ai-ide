@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: plan
-next_step: "Run plan review round 1 (/tmp/s/plan-review-prompt.txt, opus); act on it; then the tasks unit."
+next_step: "Run plan review round 2 (/tmp/s/plan-review-r2-prompt.txt, sonnet); act on it; then the tasks unit."
 prs: []
 milestones: []
 tasks:
@@ -122,6 +122,12 @@ decisions:
     answer: "Exact bytes noted at launch, estimated in tokens, then fitted to the reported growth from request to request"
     by: agent-resolved
     evidence: "research.md R4; contracts/analysis.md 3"
+  - id: D17
+    phase: plan
+    question: "What of an excess that is reported after a turn was recorded, or whose earlier shares are unknown?"
+    answer: "The first is a record of its own at the end of the last turn; for the second the first reading is the start and the session says at least"
+    by: agent-resolved
+    evidence: "plan review round 1 F4, F5; a stored request cannot be changed, and double counting is worse than a marked gap"
 reviews:
   - review: spec
     round: 1

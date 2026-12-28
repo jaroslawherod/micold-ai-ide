@@ -75,7 +75,7 @@ packages/protocol/src/{wire.ts,mock/}, scripts/checks/token-use-smoke.sh, docs/u
 
 ### 1. Reading and analyzing (FR-001, FR-004, FR-005, FR-009, FR-010, FR-012 to FR-016)
 
-[contracts/analysis.md](contracts/analysis.md). `ContextState` keeps the blocks of one context; feeding it lines gives `UseRecord`s and `Entry`s. A daemon that starts reads a file from its beginning: the state is a function of the file, the launch notes and the noted excess, so nothing else has to be saved.
+[contracts/analysis.md](contracts/analysis.md). `ContextState` keeps the blocks of one context; feeding it lines gives `UseRecord`s and `Entry`s. A daemon that starts reads a file from its beginning: the state is a function of the file, the launch notes and the noted excess, and startup texts count by identity, however often the CLI writes them, so nothing else has to be saved.
 
 **Micold's text** is sized at launch from the exact bytes passed (the launch note), then fitted to the growth that Claude Code reported. Reported: totals, kinds, parts, models. Estimated and marked: every source and part of a source, outputs, savings, and the split of an excess (R4).
 
@@ -114,13 +114,13 @@ Sizes and carries are summed when a record is made; bounds on counts, the 1%, ow
 
 | Requirement | Design | Tests |
 |---|---|---|
-| FR-001, FR-002 | §2, §3 | daemon: restart, late subagent, `/clear`, terminal; orchestrator: a batch twice, out of order, by two daemons; e2e: link cut in a turn |
+| FR-001, FR-002 | §2, §3 | daemon: restart, late subagent, `/clear`; terminal at idle, sent, process end; the state file deleted between two turns with an excess: the total has no excess twice and says *at least*; orchestrator: a batch twice, out of order, by two daemons; e2e: link cut in a turn |
 | FR-003 | §4 | driver tests with a daemon that answers, hangs, is away; e2e: release |
 | FR-004 | §2 | daemon: arguments of a launch are byte for byte those of before; a full channel does not hold a turn |
 | FR-005 | analysis §6 | core: labels; e2e: marker texts in prompt, file, output and command are not in the database (SC-007) |
-| FR-006 | data-model | core: the worst day ≤ 200 KB, sums exact after folding |
+| FR-006 | data-model | core: the worst body (data-model, its table) ≤ 200,000 bytes, sums exact after folding |
 | FR-007, FR-008 | link.md tables | core: every cause and opener, ties, clocks; property: parts sum to the total |
-| FR-009, FR-010 | analysis §2, §3, §5 | core: examples, property: sources sum to `kinds` for random transcripts; recorded transcripts; SC-004 |
+| FR-009, FR-010 | analysis §2, §3, §5 | core: examples, property: sources sum to `kinds` for random transcripts; recorded transcripts with the CLI's order of lines (analysis §7: late tools, compaction, subagent); SC-004 |
 | FR-011 | §3 | orchestrator: a second launch note leaves stored days as they are |
 | FR-012 to FR-016 | analysis §4 | core: examples of the spec (US3.4, US6), just under and over each bound |
 | FR-017, FR-019 | §5, ui.md | `ws_token_use.rs`: roles, removed project and coordinator, each `nothing`, the feed; Playwright: ways in, reload, live |
@@ -144,7 +144,7 @@ Each is one pull request, green by itself, with e2e tests that fail without it. 
 | 3 | launch note, collector, state file, `token-use-check` | daemon tests with files |
 | 4 | link messages, sender, migration, ingest, `at_ms`, facts of board and inbox | a batch twice changes nothing, on both databases |
 | 5 | drain at the three places; *incomplete* | driver tests |
-| 6 | `get_token_use` for a task and a session, feed, mock; page with total, parts, sources, tool outputs; ways in; `ShareBar`; docs | Jest, Playwright |
+| 6 | `get_token_use` for a task and a session, feed, mock; page with total, subagents, parts, sources, tool outputs; ways in; `ShareBar`; docs | Jest, Playwright |
 | 7 | the stand-in CLI writes transcripts; e2e; smoke script in the image job of `ci.yml` | below |
 
 E2e: (a) a task goes plan, implement, failed check, fix, merge; its worker is released, the orchestrator restarts: same figures, CI fixes apart, parts add up (US1.1, US1.2); (b) sources add up to the reported total, marked (US2.1), no marker text in the database; (c) the largest output and tool (US3.1, US3.2); (d) the link is cut in a turn: nothing
