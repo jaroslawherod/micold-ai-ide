@@ -1216,6 +1216,8 @@ pub struct Observation {
     pub tell_conflict: Evidence,
     /// The conflicts that are gone, for [`Evidence::forget`].
     pub forget: Evidence,
+    /// How its wait for the user's go-ahead ended with this look.
+    pub hold_ended: Option<HoldEnd>,
 }
 
 /// How a report of an item that returned stands (FR-018).
@@ -1343,11 +1345,15 @@ fn blocks(
 
 /// The latest pull requests of `facts` that are open and were read since the report.
 fn fresh(facts: &Facts) -> Vec<&PrFacts> {
-    let since = facts.reported_at.unwrap_or(0);
     latest(&facts.prs)
         .into_iter()
-        .filter(|pr| pr.state == PrState::Open && pr.facts_at >= since)
+        .filter(|pr| pr.state == PrState::Open && is_fresh(facts, pr))
         .collect()
+}
+
+/// Whether `pr` was read since the report.
+fn is_fresh(facts: &Facts, pr: &PrFacts) -> bool {
+    pr.facts_at >= facts.reported_at.unwrap_or(0)
 }
 
 /// Whether an open pull request of an item in REVIEW/SHIP has another commit than the one it came
@@ -1375,19 +1381,22 @@ fn returning(
     given: &Given,
     stopped: bool,
 ) -> Option<(Phase, MoveCause, Evidence)> {
-    let prs = fresh(facts);
+    // What the hold remembers counts before the first read since the report too.
+    let open = |pr: &&PrFacts| pr.state == PrState::Open;
+    let prs = latest(&facts.prs).into_iter().filter(open);
     let approval = facts.approval().filter(|_| phase == Phase::ReviewShip);
     let mut found = Evidence::default();
     let mut first: Option<MoveCause> = None;
     for pr in prs {
         let mut new = PrEvidence::default();
         let mut causes = Vec::new();
+        let read = is_fresh(facts, pr);
         let wrong = given.trouble.0.get(&pr.key()).filter(|_| given.cleared);
         if let Some(key) = wrong.and_then(|t| t.checks_key.clone()) {
             new.checks.insert(pr.head.clone(), key);
             causes.push(MoveCause::ChecksFailed);
         }
-        if let Some(review) = new_review(facts, pr) {
+        if let Some(review) = new_review(facts, pr).filter(|_| read) {
             new.reviews.insert(review.clone());
             causes.push(MoveCause::ChangesRequested);
         }
@@ -1400,7 +1409,7 @@ fn returning(
         let refused = if wrong.is_some_and(|t| t.conflict) {
             new.conflicts.insert(pr.head.clone());
             Some(MoveCause::Conflict)
-        } else if pr.behind && !pr.conflict && merges && !behind_known && !stopped {
+        } else if read && pr.behind && !pr.conflict && merges && !behind_known && !stopped {
             new.behind.insert(pr.head.clone());
             Some(MoveCause::Behind)
         } else {
@@ -1497,6 +1506,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
             record: facts.trouble.clone(),
             tell_conflict: Evidence::default(),
             forget: cleared(facts),
+            hold_ended: None,
         });
     }
     // A held item is only looked at: nobody asked for its end, and its approval stands until it is
@@ -1530,6 +1540,14 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         record.hold = None;
     }
     let stopped = record.stopped().is_some();
+    let waited = facts.trouble.stopped().filter(|_| !stopped);
+    let hold_ended = waited.map(|hold| {
+        if ending.is_some() || decided == Some(DecisionKind::RejectTodo) {
+            HoldEnd::Ended
+        } else {
+            HoldEnd::of(hold, facts, &given.trouble)
+        }
+    });
     let want = match open.phase {
         _ if changes => {
             if given.cleared {
@@ -1595,6 +1613,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         record,
         tell_conflict,
         forget: cleared(facts),
+        hold_ended,
     })
 }
 
@@ -1978,7 +1997,8 @@ mod trouble;
 pub use crate::platform::client_api::messages::AutoFix;
 use trouble::{cleared, trouble_now, untold_conflicts};
 pub use trouble::{
-    Given, GoAhead, HoldState, PrTrouble, ToldConflict, Trouble, TroubleHold, TroubleRecord,
+    Given, GoAhead, HoldEnd, HoldState, PrTrouble, ToldConflict, Trouble, TroubleHold,
+    TroubleRecord,
 };
 
 #[cfg(test)]

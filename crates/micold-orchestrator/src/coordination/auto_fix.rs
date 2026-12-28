@@ -2,7 +2,7 @@
 //! coordinator and the override of a task. Only a user sets them; agents read them with a task.
 
 use micold_core::access::audit::MAX_DETAIL_BYTES;
-use micold_core::coordination::board::{AutoFix, GoAhead, HoldState};
+use micold_core::coordination::board::{observe, AutoFix, GoAhead, HoldEnd, HoldState};
 use micold_core::coordination::coordinator::CoordinatorError;
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::CoordinatorStore as _;
@@ -15,8 +15,9 @@ use serde_json::{json, Value};
 use super::board_store::Loaded;
 use super::go_ahead_store::GivenAnswer;
 use super::holds::stored;
-use super::messages::{clipped, Pointer};
+use super::messages::{clipped, event, Pointer};
 use super::operations::Asker;
+use super::queue::task_value;
 use super::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
 use crate::trackers::tokens::TokenFailure;
@@ -25,6 +26,9 @@ use crate::trackers::tokens::TokenFailure;
 pub const COORDINATOR_AUTO_FIX_SET: &str = "coordinator.auto_fix_set";
 /// The audit action of a changed override of a task.
 pub const TASK_AUTO_FIX_SET: &str = "task.auto_fix_set";
+
+/// The event that tells a coordinator that a task no longer waits for the user's go-ahead, and why.
+pub const GO_AHEAD_ENDED_EVENT: &str = "go_ahead_ended";
 
 /// The audit action of an answer about the trouble of a task.
 pub const TASK_GO_AHEAD: &str = "task.go_ahead";
@@ -85,8 +89,8 @@ impl Loaded {
 }
 
 impl Loaded {
-    /// `user`, by id and name, answers the question `request`. Whether it was open; nothing changed when
-    /// not.
+    /// `user`, by id and name, answers the question `request`. Whether it was open and still
+    /// asks about the trouble of the last read; nothing changed when not.
     pub(super) fn answer_go_ahead(
         &mut self,
         request: &str,
@@ -94,11 +98,16 @@ impl Loaded {
         (id, name): (&str, &str),
         now: i64,
     ) -> bool {
-        let found = self.tasks.iter_mut().find_map(|t| {
-            let n = t.trouble.asked().filter(|_| t.is_open())?;
-            (go_ahead_request(&t.task.id, n) == request).then_some((t, n))
+        let found = self.tasks.iter().position(|t| {
+            let n = t.trouble.asked().filter(|_| t.is_open());
+            // The step after this edit closes or replaces a question that is over.
+            let n = n.filter(|n| self.asks_now(&t.task.id) == Some(*n));
+            n.is_some_and(|n| go_ahead_request(&t.task.id, n) == request)
         });
-        let Some((t, n)) = found else {
+        let Some(t) = found.map(|at| &mut self.tasks[at]) else {
+            return false;
+        };
+        let Some(n) = t.trouble.asked() else {
             return false;
         };
         let task = t.task.id.clone();
@@ -117,6 +126,55 @@ impl Loaded {
         });
         self.audit(id, TASK_GO_AHEAD, &task, detail, now);
         true
+    }
+
+    /// The number of the question that is open about `task` after a look at what was read last.
+    fn asks_now(&self, task: &str) -> Option<u32> {
+        let facts = self.facts.get(task)?;
+        let seen = observe(&self.board, self.board.item(task)?, facts)?;
+        seen.record.asked()
+    }
+
+    /// Keeps one message for the coordinator of each task that waited for the go-ahead in `before` and
+    /// does not wait any more (FR-021).
+    pub(super) fn tell_go_ahead_ended(&mut self, before: &[StoredTask]) {
+        let ended = |(t, old): (&StoredTask, &StoredTask)| {
+            let since = old.trouble.stopped()?.since;
+            let waits = t.trouble.stopped().filter(|_| t.is_open());
+            // One that began while the user had the task on hold was not told, so its end is not
+            // either.
+            let untold = old.hold.as_ref().is_some_and(|hold| since >= hold.at);
+            if waits.is_some_and(|hold| hold.since == since) || untold {
+                return None;
+            }
+            let id = &t.task.id;
+            let asked = old.trouble.asked().map(|n| go_ahead_request(id, n));
+            let went_on = self.answered.as_ref().is_some_and(|given| {
+                given.answer == GoAhead::GoOn && Some(&given.request) == asked.as_ref()
+            });
+            let outcome = if went_on {
+                HoldEnd::GoOn
+            } else {
+                // One that a person's order ended was not looked at.
+                self.hold_ends.get(id).copied().unwrap_or(HoldEnd::Ended)
+            };
+            let body = json!({
+                "task": task_value(t, self),
+                "outcome": outcome.as_str(),
+                "next": "nothing waits for the user there any more",
+            });
+            Some(event(
+                &t.task.coordinator,
+                None,
+                None,
+                &format!("{GO_AHEAD_ENDED_EVENT}:{id}:{since}"),
+                GO_AHEAD_ENDED_EVENT,
+                &format!("no longer waits for the go-ahead: {}", t.task.title),
+                &body.to_string(),
+            ))
+        };
+        let told: Vec<_> = self.tasks.iter().zip(before).filter_map(ended).collect();
+        self.told.extend(told);
     }
 }
 

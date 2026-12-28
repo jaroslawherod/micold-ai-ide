@@ -75,6 +75,35 @@ impl Trouble {
         part
     }
 
+    /// Adds what `held` remembers of the same commits, as far as the last read does not say that it is
+    /// gone: a failed check stays while its pull request's checks run again or cannot be read, a
+    /// conflict while GitHub computes it, and both until the first read since the report.
+    fn remember(&mut self, held: &Self, facts: &Facts) {
+        for pr in latest(&facts.prs) {
+            let known = held.0.get(&pr.key()).filter(|known| known.head == pr.head);
+            let Some(known) = known.filter(|_| pr.state == PrState::Open) else {
+                continue;
+            };
+            let unread = !is_fresh(facts, pr);
+            let failed = known.checks_key.is_some()
+                && (unread || matches!(pr.ci, Ci::Pending | Ci::Unknown));
+            let conflict = known.conflict && (unread || pr.conflict_unknown);
+            if !failed && !conflict {
+                continue;
+            }
+            let now = self.0.entry(pr.key()).or_insert_with(|| PrTrouble {
+                head: pr.head.clone(),
+                base: pr.base.clone().or_else(|| known.base.clone()),
+                ..PrTrouble::default()
+            });
+            if failed && now.checks_key.is_none() {
+                now.checks.clone_from(&known.checks);
+                now.checks_key.clone_from(&known.checks_key);
+            }
+            now.conflict |= conflict;
+        }
+    }
+
     /// Adds the conflicts of `new`. What is known of another commit of the same pull request is over.
     fn add_conflicts(&mut self, new: &Self) {
         for (pr, t) in &new.0 {
@@ -187,6 +216,56 @@ impl TroubleHold {
     }
 }
 
+/// How the wait of an item for the user's go-ahead ended (#3072 FR-021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoldEnd {
+    /// The user picked **Go on**.
+    GoOn,
+    /// Nothing is wrong any more.
+    Cleared,
+    /// A new commit replaced the one that was wrong.
+    NewCommit,
+    /// The auto-fix value in force became ON.
+    SettingOn,
+    /// Changes are requested, which return the item in any case.
+    ChangesRequested,
+    /// The item ended or was rejected.
+    Ended,
+}
+
+impl HoldEnd {
+    /// The text in the message to the coordinator.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::GoOn => "go_on",
+            Self::Cleared => "cleared",
+            Self::NewCommit => "new_commit",
+            Self::SettingOn => "setting_on",
+            Self::ChangesRequested => "changes_requested",
+            Self::Ended => "ended",
+        }
+    }
+
+    /// How `hold` ended without an answer in a look at `facts`, whose trouble of now is `trouble`.
+    pub(super) fn of(hold: &TroubleHold, facts: &Facts, trouble: &Trouble) -> Self {
+        if !trouble.is_empty() {
+            return if facts.ask_first {
+                Self::ChangesRequested
+            } else {
+                Self::SettingOn
+            };
+        }
+        let replaced = |pr: &PrFacts| {
+            let held = hold.trouble.0.get(&pr.key());
+            pr.state == PrState::Open && held.is_some_and(|held| held.head != pr.head)
+        };
+        if latest(&facts.prs).into_iter().any(replaced) {
+            return Self::NewCommit;
+        }
+        Self::Cleared
+    }
+}
+
 /// What the runtime remembers of the trouble of an item. A message told again after a crash is built
 /// from it, not from a newer read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -259,11 +338,14 @@ impl TroubleRecord {
     pub(super) fn judge(
         &mut self,
         facts: &Facts,
-        trouble: Trouble,
+        mut trouble: Trouble,
         on_hold: bool,
         changes: bool,
     ) -> Given {
         let held = self.hold.take();
+        if let Some(held) = &held {
+            trouble.remember(&held.trouble, facts);
+        }
         if trouble.is_empty() || !facts.ask_first {
             return Given {
                 trouble,
@@ -272,7 +354,7 @@ impl TroubleRecord {
             };
         }
         let mut before = held;
-        if let Some(hold) = &before {
+        if let Some(hold) = &mut before {
             if let HoldState::GoOn { by, heads, .. } = &hold.state {
                 let part = trouble.at(heads);
                 if !part.is_empty() {
@@ -281,6 +363,7 @@ impl TroubleRecord {
                         cleared: true,
                         by: Some(by.clone()),
                     };
+                    hold.trouble = trouble;
                     self.hold = before;
                     return given;
                 }
@@ -420,6 +503,7 @@ pub(super) fn cleared(facts: &Facts) -> Evidence {
 
 #[cfg(test)]
 mod tests {
+    use super::super::returns::seeds;
     use super::super::tests::{item, pr, reported, tight, With};
     use super::*;
 
@@ -948,5 +1032,231 @@ mod tests {
         let seen = see(&limited, &facts);
         assert_eq!(seen.blocks, [BlockCause::BounceLimit].into());
         assert_eq!(seen.record.hold, None);
+    }
+
+    // Changes while work runs (#3072 M4).
+
+    /// Looks at an item in CI that waited and does not any more; how that ended.
+    fn over(facts: &Facts) -> (Observation, HoldEnd) {
+        let seen = see(&item("t", Phase::Ci), facts);
+        assert_eq!((seen.record.stopped(), seen.blocks.len()), (None, 0));
+        let end = seen.hold_ended.unwrap();
+        (seen, end)
+    }
+
+    #[test]
+    fn a_hold_stays_while_a_read_does_not_say_that_its_trouble_is_gone() {
+        let mut facts = off(vec![PrFacts {
+            conflict: true,
+            ..failing()
+        }]);
+        hold(Phase::Ci, &mut facts);
+        let held = facts.trouble.clone();
+        for ci in [Ci::Pending, Ci::Unknown] {
+            let pr = &mut facts.prs[0];
+            (pr.ci, pr.checks) = (ci, vec![]);
+            (pr.conflict, pr.conflict_unknown) = (false, true);
+            hold(Phase::Ci, &mut facts);
+            assert_eq!(facts.trouble, held, "{ci:?}");
+        }
+        // Reported again and not read since.
+        facts.prs[0].ci = Ci::Passing;
+        facts.reported_at = Some(30);
+        hold(Phase::Ci, &mut facts);
+        assert_eq!(facts.trouble, held);
+        // Read: the check passed, the conflict is not known yet. That is another question.
+        facts.prs[0].facts_at = 40;
+        hold(Phase::Ci, &mut facts);
+        assert_eq!(facts.trouble.asked(), Some(2));
+        let web = facts.trouble.hold.as_ref().unwrap().trouble.0[WEB].clone();
+        assert_eq!((web.checks_key, web.conflict), (None, true));
+        facts.prs[0].conflict_unknown = false;
+        let (seen, end) = over(&facts);
+        assert_eq!(end, HoldEnd::Cleared);
+        assert_eq!(seen.want, Some((Phase::ReviewShip, MoveCause::Green)));
+    }
+
+    #[test]
+    fn what_cleared_is_new_when_it_comes_back() {
+        let mut facts = off(vec![PrFacts {
+            conflict: true,
+            ..failing()
+        }]);
+        hold(Phase::Ci, &mut facts);
+        answer(&mut facts, GoAhead::LeaveIt);
+        // Less than what was left does not ask.
+        facts.prs[0].conflict = false;
+        hold(Phase::Ci, &mut facts);
+        assert_eq!((facts.trouble.asked(), facts.trouble.seq), (None, 1));
+        facts.prs[0].conflict = true;
+        hold(Phase::Ci, &mut facts);
+        assert_eq!(facts.trouble.asked(), Some(2));
+        // All of it cleared and came back: another hold.
+        (facts.prs[0].ci, facts.prs[0].conflict) = (Ci::Passing, false);
+        let (seen, _) = over(&facts);
+        keep(&mut facts, &seen);
+        facts.now = 500;
+        facts.prs[0].ci = Ci::Failing;
+        hold(Phase::Ci, &mut facts);
+        let hold = facts.trouble.hold.as_ref().unwrap();
+        assert_eq!((hold.since, facts.trouble.asked()), (500, Some(3)));
+    }
+
+    #[test]
+    fn a_new_commit_ends_the_hold_and_its_trouble_asks_again() {
+        for phase in [Phase::Ci, Phase::ReviewShip] {
+            let mut facts = off(vec![failing()]);
+            let green = PrEvidence {
+                green: Some("h1".into()),
+                ..PrEvidence::default()
+            };
+            facts.evidence.0.insert(WEB.into(), green);
+            hold(phase, &mut facts);
+            (facts.prs[0].head, facts.prs[0].ci) = ("h2".into(), Ci::Pending);
+            let seen = see(&item("t", phase), &facts);
+            assert_eq!(seen.hold_ended, Some(HoldEnd::NewCommit), "{phase:?}");
+            assert_eq!(seen.record.hold, None);
+            let to_ci = (Phase::Ci, MoveCause::NewHead);
+            assert_eq!(seen.want, (phase == Phase::ReviewShip).then_some(to_ci));
+            keep(&mut facts, &seen);
+            facts.prs[0].ci = Ci::Failing;
+            hold(Phase::Ci, &mut facts);
+            assert_eq!(facts.trouble.asked(), Some(2));
+        }
+    }
+
+    #[test]
+    fn go_on_holds_for_the_commits_it_was_given_for() {
+        let api = PrFacts {
+            conflict: true,
+            ..pr("api", 2, PrState::Open, Ci::Passing)
+        };
+        let mut facts = off(vec![failing(), api]);
+        hold(Phase::Ci, &mut facts);
+        answer(&mut facts, GoAhead::GoOn);
+        // Its check runs again while the item waits for room.
+        facts.prs[0].ci = Ci::Pending;
+        let seen = see(&item("t", Phase::Ci), &facts);
+        assert_eq!((seen.given.trouble.0.len(), seen.hold_ended), (2, None));
+        assert_eq!(seen.evidence.0[WEB].checks["h1"], "t1");
+        keep(&mut facts, &seen);
+        // One new commit: only the other pull request goes back.
+        facts.prs[0] = PrFacts {
+            head: "h2".into(),
+            ..failing()
+        };
+        let seen = see(&item("t", Phase::Ci), &facts);
+        assert_eq!(seen.want, Some((Phase::Implement, MoveCause::Conflict)));
+        assert!(seen.uncounted && seen.given.cleared);
+        let given: Vec<_> = seen.given.trouble.0.keys().collect();
+        assert_eq!(given, ["api#2"]);
+        assert!(!seen.evidence.0.contains_key(WEB));
+        keep(&mut facts, &seen);
+        // Both new: the answer is over.
+        facts.prs[1].head = "h2".into();
+        hold(Phase::Ci, &mut facts);
+        assert_eq!(facts.trouble.asked(), Some(2));
+    }
+
+    #[test]
+    fn a_merge_under_way_leaves_the_hold_as_it_is() {
+        let mut facts = off(vec![failing()]);
+        hold(Phase::ReviewShip, &mut facts);
+        let held = facts.trouble.clone();
+        facts.decisions = vec![Decision {
+            id: "d1".into(),
+            kind: DecisionKind::Approve,
+            open: true,
+            merging: true,
+            heads: vec![],
+        }];
+        for ask_first in [true, false] {
+            facts.ask_first = ask_first;
+            facts.prs[0].ci = Ci::Passing;
+            let seen = see(&item("t", Phase::ReviewShip), &facts);
+            assert_eq!((&seen.record, seen.hold_ended), (&held, None));
+            assert_eq!((seen.want, seen.blocks), (None, HELD.into()));
+        }
+    }
+
+    /// US5.1, FR-028: at once, also while the check runs again and after **Leave it**.
+    #[test]
+    fn on_returns_a_held_item_with_what_it_waited_for() {
+        for left in [false, true] {
+            let mut facts = off(vec![failing()]);
+            hold(Phase::Ci, &mut facts);
+            if left {
+                answer(&mut facts, GoAhead::LeaveIt);
+            }
+            facts.prs[0].ci = Ci::Pending;
+            facts.ask_first = false;
+            let (seen, end) = over(&facts);
+            assert_eq!(end, HoldEnd::SettingOn);
+            assert_eq!(seen.want, Some((Phase::Implement, MoveCause::ChecksFailed)));
+            assert!(seen.given.cleared && !seen.uncounted);
+            go(&mut facts, seen);
+            let given = facts.trouble.returned.clone().unwrap();
+            assert_eq!(given.trouble.0[WEB].checks[0].name, "build");
+            // US5.2, FR-029: OFF again keeps that fix; the next failure asks.
+            facts.ask_first = true;
+            let work = see(&item("t", Phase::Implement), &facts);
+            assert_eq!((work.want, work.blocks.len()), (None, 0));
+            assert_eq!(work.record.returned, Some(given));
+            facts.reported_at = Some(10);
+            facts.prs[0] = PrFacts {
+                head: "h2".into(),
+                ..failing()
+            };
+            assert_eq!(
+                see(&item("t", Phase::Implement), &facts).judged,
+                Judged::Accepted
+            );
+            hold(Phase::Ci, &mut facts);
+        }
+    }
+
+    #[test]
+    fn requested_changes_and_an_ending_are_told_as_that() {
+        let mut facts = off(vec![failing()]);
+        hold(Phase::Ci, &mut facts);
+        let mut review = facts.clone();
+        review.prs[0].changes_review = Some("r1".into());
+        assert_eq!(over(&review).1, HoldEnd::ChangesRequested);
+        facts.prs[0].state = PrState::Merged;
+        let seen = see(&item("t", Phase::Ci), &facts);
+        assert!(seen.ending.is_some());
+        assert_eq!(seen.hold_ended, Some(HoldEnd::Ended));
+    }
+
+    /// SC-002: whatever is read, nothing returns without the user, and one question is open at most.
+    #[test]
+    fn with_off_nothing_returns_for_trouble_without_the_user() {
+        seeds(400, |rng| {
+            let mut facts = off(vec![failing(), pr("api", 2, PrState::Open, Ci::Pending)]);
+            let phase = [Phase::Ci, Phase::ReviewShip][rng.below(2)];
+            let mut last = 0;
+            for step in 0..30 {
+                facts.now += 1;
+                let pr = &mut facts.prs[rng.below(2)];
+                pr.ci = [Ci::Failing, Ci::Pending, Ci::Unknown, Ci::Passing][rng.below(4)];
+                pr.checks_key = format!("t{}", rng.below(3));
+                (pr.conflict, pr.conflict_unknown) =
+                    [(true, false), (false, true), (false, false)][rng.below(3)];
+                pr.facts_at = [5, 20][rng.below(2)];
+                let seen = see(&item("t", phase), &facts);
+                let returns = seen.want.is_some_and(|(to, _)| to == Phase::Implement);
+                assert!(!returns, "step {step}: {facts:?}");
+                assert_eq!(
+                    seen.record.stopped().is_some(),
+                    seen.blocks.contains(&BlockCause::GoAhead)
+                );
+                assert!(seen.record.seq <= last + 1, "one question a look");
+                last = seen.record.seq;
+                keep(&mut facts, &seen);
+                if facts.trouble.asked().is_some() && rng.below(3) == 0 {
+                    answer(&mut facts, GoAhead::LeaveIt);
+                }
+            }
+        });
     }
 }

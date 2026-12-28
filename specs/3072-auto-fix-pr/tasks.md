@@ -64,10 +64,10 @@ Paths: `core` = `crates/micold-core/src`, `orch` = `crates/micold-orchestrator/s
 **Goal**: a changed value, trouble that changes or clears, and user actions on a held task behave as spec.md says. **Independent test**: spec.md US5 scenarios 1, 2 and US2 scenarios 4-6.
 
 - [ ] T025 [US5] T6 e2e in `crates/micold-orchestrator/tests/hold_and_first/auto_fix_e2e.rs`: switching to ON returns a held task and closes its question. Written first in this phase and seen red; green at the checkpoint
-- [ ] T026 [US5] T1 tests in `core/coordination/board/trouble.rs`: every remaining row of *Transitions* (sticky on pending and unreadable, same or less, has more, one new commit after **Go on**, merging, cleared and back), ON while held returns (FR-028), OFF after a return keeps that fix (FR-029), a property test over random fact sequences: OFF, no **Go on**, no change request, no new commit, no return
-- [ ] T027 [US5] Implement those rows in `core/coordination/board/trouble.rs` and `board.rs`
+- [X] T026 [US5] T1 tests in `core/coordination/board/trouble.rs`: every remaining row of *Transitions* (sticky on pending and unreadable, same or less, has more, one new commit after **Go on**, merging, cleared and back), ON while held returns (FR-028), OFF after a return keeps that fix (FR-029), a property test over random fact sequences: OFF, no **Go on**, no change request, no new commit, no return
+- [X] T027 [US5] Implement those rows in `core/coordination/board/trouble.rs` and `board.rs`
 - [ ] T028 [US5] T2/T3 tests in `orch` `tests/orchestrator/auto_fix.rs`: question replaced and closed in the transaction, `go_ahead_ended` once with each `outcome` and complete after a boot, switch to ON while the check reruns names the check and takes effect at once (SC-005), return/fix/accepted report/hold/resume names no old check, `cleared` true with ON and after **Go on**, the audit detail of an answer, an answer against a clearing read
-- [ ] T029 [US5] Close and replace the question and collect `go_ahead_ended` (key `go_ahead_ended:<task>:<since>`, via `loaded.told`) in `orch/coordination/{board_store,messages}.rs`; fix `operations/answer_go_ahead.rs` if T028 is red there
+- [X] T029 [US5] Close and replace the question and collect `go_ahead_ended` (key `go_ahead_ended:<task>:<since>`, via `loaded.told`) in `orch/coordination/{board_store,messages}.rs`; fix `operations/answer_go_ahead.rs` if T028 is red there
 
 **Checkpoint**: all rule and store tests of the feature pass.
 

@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
     absorb, merged_without_approval, observe, settle, wants_session, AutoFix, BlockCause, Board,
-    Change, Checks, Ending, Evidence, Facts, FirstMark, Given, Item, ItemState, Judged, MoveCause,
-    Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want,
-    Worker,
+    Change, Checks, Ending, Evidence, Facts, FirstMark, Given, HoldEnd, Item, ItemState, Judged,
+    MoveCause, Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble,
+    TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
@@ -152,6 +152,8 @@ pub struct Loaded {
     pub(super) audited: Vec<NewAuditEntry>,
     /// The user's answer about the trouble of an item, stored with what it changes (#3072).
     pub(super) answered: Option<GivenAnswer>,
+    /// How the wait of an item for the user's go-ahead ended in this step, by task.
+    pub(super) hold_ends: BTreeMap<String, HoldEnd>,
     /// The worker pods that are starting, by task, and what a hold makes of them (#2956 FR-031).
     pub(super) starting: BTreeMap<String, WorkerRecord>,
     pub(super) pods: Vec<PodWrite>,
@@ -416,6 +418,9 @@ impl Loaded {
                 }
                 self.checks.insert(id.clone(), seen.checks);
                 self.judged.insert(id.clone(), seen.judged);
+                if let Some(end) = seen.hold_ended {
+                    self.hold_ends.insert(id.clone(), end);
+                }
                 if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == *id) {
                     t.evidence.forget(&seen.forget);
                     t.evidence.add(seen.tell_conflict.clone());
@@ -1455,6 +1460,7 @@ impl SqlQueueStore {
                 .await?;
             }
             loaded.tell_still_held(&before);
+            loaded.tell_go_ahead_ended(&before);
             let orders = Beside {
                 messages: std::mem::take(&mut loaded.told),
                 audits: std::mem::take(&mut loaded.audited),
