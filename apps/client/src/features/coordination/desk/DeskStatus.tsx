@@ -144,7 +144,7 @@ function StatusPanel({ panel }: { panel: StatusPanelView }) {
 export function DeskStatus({ status }: { status: DeskStatusView }) {
   const t = useT();
   const theme = useTheme();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   const [hover, setHover] = useState(false);
   const off = status.state === "disconnected";
   const label = `${t("status.label")}: ${[status.connection, status.daemons, status.plan?.text].filter((x) => x !== undefined).join(" · ")}`;

@@ -1194,6 +1194,7 @@ mod calls {
             messages: None,
             lost: Default::default(),
             queue: None,
+            outbox: None,
         };
         let mine = CallerRole::Coordinator(me.id.clone());
         let runtime = tokio::runtime::Runtime::new().unwrap();

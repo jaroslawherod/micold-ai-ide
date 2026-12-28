@@ -25,7 +25,8 @@ export interface DeskAddress {
   settle(id: string): void;
   /** The worker whose session is in the centre, by its unit. */
   worker: string | undefined;
-  openWorker(unit: string): void;
+  /** `coordinator` names the worker's own one where that is not the one shown: the desk goes to it. */
+  openWorker(unit: string, coordinator?: string): void;
   /** Back to where the worker was opened from. */
   closeWorker(): void;
   view: DeskViewId | undefined;
@@ -74,7 +75,13 @@ export function useDeskAddress(): DeskAddress {
       else if (v || w) leave(v ? "view" : "worker");
     }, [go, leave]),
     worker: one("worker"),
-    openWorker: useCallback((unit) => go(now.current.worker ? "replace" : "push", { ...now.current, worker: unit }), [go]),
+    openWorker: useCallback(
+      (unit, coordinator) => {
+        const other = coordinator !== undefined && coordinator !== now.current.id;
+        go(now.current.worker ? "replace" : "push", { ...(other ? at(coordinator) : now.current), worker: unit });
+      },
+      [go, at],
+    ),
     closeWorker: useCallback(() => leave("worker"), [leave]),
     drawer: one("drawer") === "1",
     pick: useCallback(

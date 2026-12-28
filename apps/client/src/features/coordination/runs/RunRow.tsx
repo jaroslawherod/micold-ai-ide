@@ -26,7 +26,7 @@ export interface RunRowProps {
 export function RunRow({ run, onOpen }: RunRowProps) {
   const t = useT();
   const theme = useTheme<AppTheme>();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   const { session, available } = run;
   const name = sessionLabel(session, t);
   const worker = useWorkerRow(session.id);

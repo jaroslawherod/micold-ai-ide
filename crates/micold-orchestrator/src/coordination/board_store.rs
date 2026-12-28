@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
-    absorb, merged_without_approval, observe, settle, wants_session, AutoFix, BlockCause, Board,
-    Change, Checks, Ending, Evidence, Facts, FirstMark, Given, HoldEnd, Item, ItemState, Judged,
-    MoveCause, Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble,
-    TroubleRecord, Want, Worker,
+    absorb, answer_resumes, merged_without_approval, observe, settle, wants_session, AutoFix,
+    BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark, Given, HoldEnd, Item,
+    ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState,
+    Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
@@ -176,6 +176,11 @@ impl Loaded {
         self.board
             .item(id)
             .is_some_and(|i| wants_session(i, self.judged(id)))
+    }
+
+    /// Whether an unread answer resumes the parked worker of the item `id` (#2899).
+    pub fn answer_resumes(&self, id: &str) -> bool {
+        self.board.item(id).is_some_and(answer_resumes)
     }
 
     /// Whether the item `id` is in IMPLEMENT, needs its worker and has no open pull request that was

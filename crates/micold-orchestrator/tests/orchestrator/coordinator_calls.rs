@@ -468,6 +468,7 @@ impl World {
             messages: None,
             lost: self.lost.lock().unwrap().clone(),
             queue: None,
+            outbox: None,
         };
         serve_tool(&env, &self.handle(), caller, tool, args)
     }
