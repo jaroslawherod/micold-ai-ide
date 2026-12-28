@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5r8ud6
 started: 2026-12-28
 phase: plan
-next_step: "Run plan review round 1 (opus, fresh context) with /tmp/scratch-3110/plan-review-prompt.txt. Clean: tasks unit"
+next_step: "Run plan review round 2 (sonnet, fresh context) with /tmp/scratch-3110/plan-review-r2-prompt.txt. Clean: tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -103,6 +103,18 @@ decisions:
     answer: "One milestone and one pull request, worked in three parts of one session each"
     by: agent-resolved
     evidence: "the user's preference for larger pull requests; constitution, task-size gate; plan.md Milestone"
+  - id: D12
+    phase: plan
+    question: "Does an open removal of the request end when a larger limit is confirmed first, so that it has become a raise?"
+    answer: "No. It ends only when the project's own request changed; it is not asked for evidence again, and the card shows the value of now"
+    by: agent-resolved
+    evidence: "plan review round 1 F1; spec.md FR-013, FR-017; research.md R4"
+  - id: D13
+    phase: plan
+    question: "Does the kind test T8 assert the worker's state waiting for room?"
+    answer: "No. It comes after relinkSeconds, 900 in that suite; T8 asserts the listener's refusal and the restart, worker_pods/resize.rs the state"
+    by: agent-resolved
+    evidence: "plan review round 1 F2; deploy/environments/e2e/workers.yaml; worker_resize.rs waiting_or_away"
 reviews:
   - review: Spec review
     round: 1
@@ -120,7 +132,13 @@ reviews:
     round: 1
     scope: design
     snapshot: "e05d9fc086306e46432f188cb57486ce66cd4bcf:949104a35bd3af2924ff114831f35b1ee485124b"
-    head: 949104a35bd3af2924ff114831f35b1ee485124b
+    head: 525979326fc933ae474a0b4158b00abf18376d8e
+    verdict: "CHANGES: 3 MAJOR 2 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "b5915ddc4752ea6b2418e89470a16bdcc2be3bc8:525979326fc933ae474a0b4158b00abf18376d8e"
+    head: 525979326fc933ae474a0b4158b00abf18376d8e
     verdict: pending
 declined: []
 handover: None.
