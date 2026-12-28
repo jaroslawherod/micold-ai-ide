@@ -21,6 +21,9 @@ export interface Scrollable {
 export function useFollowBottom<T extends Scrollable>(latest: string) {
   const ref = useRef<T>(null);
   const following = useRef(true);
+  // While a reader's place is being put back (#3046), the scrolling is not the reader's.
+  const holding = useRef(false);
+  const seen = useRef("");
   const last = useRef<{ y: number; height: number } | null>(null);
   // `away`: the user scrolled up (show a jump control); `unread`: output arrived meanwhile (#2251).
   const [away, setAway] = useState(false);
@@ -28,6 +31,7 @@ export function useFollowBottom<T extends Scrollable>(latest: string) {
   // How many times the newest output changed since the user left the bottom.
   const [unreadCount, setUnreadCount] = useState(0);
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (holding.current) return;
     const at = atBottom(e.nativeEvent);
     const seen = { y: e.nativeEvent.contentOffset.y, height: e.nativeEvent.layoutMeasurement.height };
     // A view that changes height (a banner above it) reports a position short of the bottom at the
@@ -46,6 +50,9 @@ export function useFollowBottom<T extends Scrollable>(latest: string) {
     if (following.current) ref.current?.scrollToEnd({ animated: false });
   }, []);
   useEffect(() => {
+    // Empty while the transcript opens, and unchanged when it has loaded again: nothing is new.
+    if (latest === "" || latest === seen.current) return;
+    seen.current = latest;
     if (!following.current) {
       setUnread(true);
       setUnreadCount((n) => n + 1);
@@ -58,5 +65,13 @@ export function useFollowBottom<T extends Scrollable>(latest: string) {
     setUnreadCount(0);
     ref.current?.scrollToEnd({ animated: false });
   }, []);
-  return { ref, onScroll, onContentSizeChange, follow, away, unread, unreadCount };
+  /** Stops following, as when the reader scrolled up at `last` with `count` outputs unread (#3046). */
+  const leave = useCallback((last: string, count: number) => {
+    following.current = false;
+    seen.current = last;
+    setAway(true);
+    setUnread(count > 0);
+    setUnreadCount(count);
+  }, []);
+  return { ref, onScroll, onContentSizeChange, follow, leave, following, holding, away, unread, unreadCount };
 }
