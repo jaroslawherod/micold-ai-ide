@@ -162,7 +162,7 @@ fn answer(
 }
 
 /// Which of `coordinators` holds question `request_id`.
-pub(super) fn locate_question(
+pub(in crate::coordination) fn locate_question(
     env: &MessageEnv<'_>,
     coordinators: &[String],
     request_id: &str,
