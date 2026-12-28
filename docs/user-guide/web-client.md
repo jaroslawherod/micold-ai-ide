@@ -240,9 +240,9 @@ already had keep the kind they were created with.
 - **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
   Your prompts sit in a bubble at the end of the line; the agent's replies start at the other end
   beside one Micold avatar for each run of replies, with no "You" or "Assistant" caption lines
-  (screen readers still hear whose message it is). In a wide window the conversation is one
-  centered column of a readable width; in a narrow one it uses the full width, as the prompt box always does. Status
-  lines are muted. A long entry may be shortened, and the client says so.
+  (screen readers still hear whose message it is). The conversation is as wide as its pane, as the
+  prompt box is: tables, code blocks and tool cards use all of it, while paragraphs and lists keep a
+  readable width at the start side. Status lines are muted. A long entry may be shortened, and the client says so.
 - **Formatting**: the agent's replies, your own prompts and the plan on a permission card render
   markdown: headings, bold, italic, strikethrough, inline code, code blocks, quotes, nested and
   numbered lists, task lists with their checked state, and tables. A wide table or a long code line
@@ -462,7 +462,8 @@ The Overview is the page of **All sessions**, one press from the [coordinator de
 on. The top bar has the filters **All**, **Needs you**, **Errors**, **Working** and **Idle**, each with
 its count; where there is too little room they are one control that names the chosen filter. **All**
 lists the groups in that order, each with the worktree cards whose most urgent session is in it; another
-filter lists only its group. Stopped sessions count as idle, and a group with no card is left out. When
+filter lists only its group. Each card is as tall as its sessions make it, and the next one stacks under the
+shortest column. Stopped sessions count as idle, and a group with no card is left out. When
 a session changes state the card moves to its new group and the counts change, without a reload.
 Sessions of an offline daemon stay on their (dimmed) cards but are not counted; a line says how many.
 
@@ -513,10 +514,12 @@ the daemon flagged it for your attention. Two kinds of session are held to less.
 not need you. A coordinator's worker needs you only while it waits for your own answer (a permission
 prompt or a question) or its pod is kept for your decision: a finished turn reads **Idle**, not
 **Waiting for you**. A worker whose pod is unreachable is not counted; the offline note and the
-coordinator desk show it. The status bar's **Need you: N** (on the pages of **All sessions**), the Overview's **Needs
-you** group and the **Needs attention** list above the sidebar all count the same sessions, and the
-session open in your pane is never one of them. On the coordinator desk **All sessions** says how many wait. Press **Need you: N** to open the first session of
-the **Needs you** group; it does nothing when no session needs you.
+coordinator desk show it. The **Needs you** filter and group of the
+Overview and the **Needs attention** list above the sidebar all count the same sessions, and the
+session open in your pane is never one of them. On the coordinator desk **All sessions** says how many wait.
+
+The **Needs attention** list says how many sessions there are and shows the first three, so that the
+tree below stays in view; **Show N more** lists them all, and **Show fewer** shortens the list again.
 
 Flagged sessions also carry a **Needs you** flag on their sidebar row and run row, by the same rule. Choose **Allow notifications**
 (there, or at the end of "Needs you" on the coordinator desk) once to get a browser notification when a
@@ -854,7 +857,7 @@ a slightly different tone from the page, with a thin line between them. On the c
 - **New session**, a floating action button with a plus icon. It opens the New session dialog on its
   list, with the worktree selected in the tree picked if there is one. While no daemon is online it is greyed out and
   its tooltip says why.
-- **Coordinators**, which leads back to the coordinator desk.
+- **Coordinators**, which leads back to the coordinator desk and counts what waits for you on the coordinators.
 - **Overview**, which shows the Overview; it is highlighted while the Overview is shown.
 - A **filter** box: type part of a project's name, a worktree's name or branch, or a session's name, and
   the tree shows only the rows that match, with the rows above them opened so you can see where they
@@ -1001,17 +1004,9 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
   highlighted in the sidebar.
 - **Where you are.** The top bar shows a session's project and worktree (and daemon, with more than
   one) before its name.
-- **Status bar.** On the pages of **All sessions**, the line at the foot of the page shows whether the client is connected and, while
-  it is, how many daemons are online, how many sessions there are, and how many need you. The coordinator desk has no
-  such line: its [list of coordinators](coordinators.md#connection-and-plan-usage) has one status line for it.
-- **Claude plan usage.** After the counts on **All sessions**, each online daemon shows its Claude plan usage (on the desk it
-  is in the [status](coordinators.md#connection-and-plan-usage)): the
-  fullest limit window (for example the 5-hour or the weekly one), its percentage and when it
-  resets, checked again every minute. With several daemons online each is named first. A window at
-  or over 80 percent turns the label bold and red and adds "near the limit". The usage is always
-  read, and nothing shows until a session has reported it. An older daemon may have another warning
-  percentage, or the reading off. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
-  its reset is left out.
+- **Status.** At the foot of the sidebar, one line shows whether the client is connected, how many daemons are online
+  and the plan usage; press it for every daemon and limit window. It is the same line as on the coordinator desk
+  ([connection and plan usage](coordinators.md#connection-and-plan-usage)). Nothing lies under the page.
 
 ## Coordinators
 

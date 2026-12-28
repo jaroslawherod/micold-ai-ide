@@ -11,7 +11,7 @@ import { useT } from "../../../../i18n/IntlProvider";
 import { spacing } from "../../../../theme/tokens.generated";
 import { AppText } from "../../../../ui";
 import { Deferred } from "../../../../ui/Deferred";
-import { renderBlock } from "./blocks";
+import { Prose, renderBlock } from "./blocks";
 import { blockKey, lexSafely, refsKey, trimStreamingTail } from "./lex";
 
 export interface MarkdownProps {
@@ -82,9 +82,11 @@ function runs(tokens: Token[]): Run[] {
 /** A run not yet near the screen: its source as written. */
 function Source({ tokens }: { tokens: Token[] }) {
   return (
-    <AppText testID="md-deferred" role="bodyLarge" selectable>
-      {tokens.map((token) => token.raw).join("\n\n").replace(/\n{3,}/g, "\n\n")}
-    </AppText>
+    <Prose>
+      <AppText testID="md-deferred" role="bodyLarge" selectable>
+        {tokens.map((token) => token.raw).join("\n\n").replace(/\n{3,}/g, "\n\n")}
+      </AppText>
+    </Prose>
   );
 }
 

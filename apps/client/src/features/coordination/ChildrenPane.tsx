@@ -1,14 +1,18 @@
-// A coordinator's children (#2778 M4, US3, FR-020..FR-024): one row each with its project chip and
-// repository count, state, last activity and pull requests; needing the user first, then by last
-// activity; finished rows greyed and collapsed. A row opens the child's transcript.
+// A coordinator's workers (#2778 M4, US3, FR-020..FR-024; 3069 FR-209): a table with a row each, named
+// by its task, or by its project without one, with its state, project chip and repository count, model
+// and effort, last activity and pull requests; needing the user first, then by last activity; finished
+// rows greyed and collapsed. A row's name opens the worker's transcript.
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
-import { Button, Chip, Text } from "react-native-paper";
 import type { ChildRow } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
+import { AppButton, AppTable, AppText, StateMark, useTableStacked, type AppTableColumn, type AppTableRow } from "../../ui";
+import { LIST_ROW_MIN_HEIGHT } from "../../ui/AppListRow";
+import { TOUCH_TARGET } from "../../ui/IconAction";
+import { PR_COLUMN_MIN_WIDTH, TIME_COLUMN_MIN_WIDTH, WORKERS_TABLE_MIN_WIDTH } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { childStateKey, isFinished, shownChoice, sortChildren } from "./child";
+import { childMark, childStateKey, isFinished, shownChoice, sortChildren } from "./child";
 import { effortLabel, modelLabel } from "../sessions/transcript/sessionChoices";
 import { projectLabel } from "./coordinatorCauseKey";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
@@ -21,163 +25,114 @@ export interface ChildrenPaneProps {
   onOpenQuestion(requestId: string): void;
 }
 
-export function ChildrenPane({
-  coordinator,
-  onOpenChild,
-  onOpenQuestion,
-}: ChildrenPaneProps) {
+export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: ChildrenPaneProps) {
   const t = useT();
-  const children = useSnapshot((s) => s.snapshot?.children);
+  const snapshot = useSnapshot((s) => s.snapshot);
   const [showFinished, setShowFinished] = useState(false);
-  const sorted = sortChildren(children ?? [], coordinator);
+  const sorted = sortChildren(snapshot?.children ?? [], coordinator);
   const live = sorted.filter((c) => !isFinished(c));
   const finished = sorted.filter(isFinished);
+  const columns: AppTableColumn[] = [
+    { id: "task", label: t("child.table.task"), flex: 3 },
+    { id: "state", label: t("child.table.state"), flex: 2 },
+    { id: "project", label: t("child.table.project"), flex: 2 },
+    { id: "choices", label: t("child.table.choices"), flex: 2 },
+    { id: "activity", label: t("child.table.activity"), flex: 1, min: TIME_COLUMN_MIN_WIDTH, named: true },
+    { id: "prs", label: t("child.table.prs"), flex: 2, min: PR_COLUMN_MIN_WIDTH },
+  ];
+  const row = (c: ChildRow): AppTableRow => {
+    const project = projectLabel(c.project, snapshot?.projects);
+    const name = snapshot?.tasks?.find((task) => task.unit === c.unit)?.title ?? project;
+    const session = snapshot?.sessions.find((x) => x.id === c.session);
+    const runsOn = session ? shownChoice(session) : null;
+    const state = t(childStateKey(c.state));
+    return {
+      key: c.unit,
+      testID: `child-line-${c.unit}`,
+      dimmed: isFinished(c),
+      cells: [
+        <React.Fragment key="task">
+          <Opener testID={`child-row-${c.unit}`} label={t("child.open", { name, state })} onPress={() => onOpenChild(c)}>
+            <AppText role="bodyStrong" tone="accent" testID={`child-name-${c.unit}`}>
+              {name}
+            </AppText>
+          </Opener>
+          <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
+          {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={project} /> : null}
+        </React.Fragment>,
+        // Its chip and button keep their own width.
+        <View key="state" style={{ alignItems: "flex-start", gap: spacing.xs }}>
+          <StateMark {...childMark(c.state)} label={state} textTestID={`child-state-${c.unit}`} />
+          {c.ready_to_close ? (
+            // Words, not a pill: they wrap in a narrow column.
+            <AppText role="caption" tone="accent" testID={`child-ready-${c.unit}`}>
+              {t("child.readyToClose")}
+            </AppText>
+          ) : null}
+          {c.state === "waiting_on_user" && c.question ? <AppButton compact testID={`child-question-${c.unit}`} label={t("child.toQuestion")} onPress={() => onOpenQuestion(c.question!)} /> : null}
+        </View>,
+        <AppText key="project" role="caption" testID={`child-project-${c.unit}`}>
+          {`${project} · ${t("child.repositories", { count: c.workspace.length })}`}
+        </AppText>,
+        runsOn ? (
+          <AppText key="choices" role="caption" testID={`child-choices-${c.unit}`}>
+            {t("child.choices", { model: modelLabel(t, runsOn.model), effort: effortLabel(t, runsOn.effort) })}
+          </AppText>
+        ) : null,
+        <AppText key="activity" role="caption">
+          {c.last_activity > 0 ? new Date(c.last_activity * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : t("child.noActivity")}
+        </AppText>,
+        c.prs.length > 0 ? (
+          <View key="prs" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+            {c.prs.map((pr) => (
+              <PrChip
+                key={`${pr.repository}#${pr.number}`}
+                testID={`child-pr-${c.unit}`}
+                short="state"
+                label={project}
+                repository={pr.repository}
+                number={pr.number}
+                pr={findPr(snapshot?.prs, c.project, pr.repository, pr.number)}
+              />
+            ))}
+          </View>
+        ) : null,
+      ],
+    };
+  };
   return (
-    <View
-      testID="coordinator-children"
-      role="region"
-      accessibilityLabel={t("coordinator.page.children")}
-      style={{ gap: spacing.xs }}
-    >
-      <Text variant="titleMedium" role="heading" aria-level={2}>
+    <View testID="coordinator-children" role="region" accessibilityLabel={t("coordinator.page.children")} style={{ gap: spacing.xs }}>
+      <AppText role="heading" heading level={2}>
         {t("coordinator.page.children")}
-      </Text>
+      </AppText>
       {sorted.length === 0 ? (
-        <Text variant="bodySmall" testID="children-empty">
+        <AppText role="caption" testID="children-empty">
           {t("child.childrenEmpty")}
-        </Text>
-      ) : null}
-      <View
-        testID="children-list"
-        style={{ gap: spacing.xs }}
-      >
-        {live.map((c) => (
-          <ChildLine
-            key={c.unit}
-            child={c}
-            onOpen={onOpenChild}
-            onOpenQuestion={onOpenQuestion}
-          />
-        ))}
-        {finished.length > 0 ? (
-          <Button
-            mode="text"
+        </AppText>
+      ) : (
+        <AppTable testID="children-list" stackBelow={WORKERS_TABLE_MIN_WIDTH} label={t("coordinator.page.children")} columns={columns} rows={[...live, ...(showFinished ? finished : [])].map(row)} />
+      )}
+      {finished.length > 0 ? (
+        <View style={{ alignSelf: "flex-start" }}>
+          <AppButton
             compact
             testID="children-finished-toggle"
+            label={`${t("child.finished", { count: finished.length })} · ${t(showFinished ? "child.hideFinished" : "child.showFinished")}`}
             onPress={() => setShowFinished((v) => !v)}
-            style={{ alignSelf: "flex-start" }}
-          >
-            {`${t("child.finished", { count: finished.length })} · ${t(showFinished ? "child.hideFinished" : "child.showFinished")}`}
-          </Button>
-        ) : null}
-        {showFinished
-          ? finished.map((c) => (
-              <ChildLine
-                key={c.unit}
-                child={c}
-                onOpen={onOpenChild}
-                onOpenQuestion={onOpenQuestion}
-              />
-            ))
-          : null}
-      </View>
+          />
+        </View>
+      ) : null}
       <PrsList coordinator={coordinator} />
     </View>
   );
 }
 
-function ChildLine({
-  child: c,
-  onOpen,
-  onOpenQuestion,
-}: {
-  child: ChildRow;
-  onOpen(c: ChildRow): void;
-  onOpenQuestion(id: string): void;
-}) {
-  const t = useT();
-  const projects = useSnapshot((s) => s.snapshot?.projects);
-  const prs = useSnapshot((s) => s.snapshot?.prs);
-  const session = useSnapshot((s) => s.snapshot?.sessions.find((x) => x.id === c.session));
-  const runsOn = session ? shownChoice(session) : null;
-  const label = projectLabel(c.project, projects);
-  const state = t(childStateKey(c.state));
-  const time =
-    c.last_activity > 0
-      ? t("child.lastActivity", {
-          time: new Date(c.last_activity * 1000).toLocaleTimeString(),
-        })
-      : t("child.noActivity");
+/** A row's way to its worker: the whole width of its cell, and as high as a finger needs in a stacked row. */
+function Opener({ testID, label, onPress, children }: { testID: string; label: string; onPress(): void; children: React.ReactNode }) {
+  const stacked = useTableStacked();
   return (
-    <View
-      testID={`child-row-${c.unit}`}
-      style={{
-        gap: spacing.xs,
-        paddingVertical: spacing.xs,
-        opacity: isFinished(c) ? 0.6 : 1,
-      }}
-    >
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={t("child.open", { project: label, state })}
-        onPress={() => onOpen(c)}
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: spacing.sm,
-        }}
-      >
-        <Chip
-          compact
-          style={{ maxWidth: "100%" }}
-          testID={`child-project-${c.unit}`}
-        >{`${label} · ${t("child.repositories", { count: c.workspace.length })}`}</Chip>
-        <Text variant="labelMedium" testID={`child-state-${c.unit}`}>
-          {state}
-        </Text>
-        <Text variant="bodySmall">{time}</Text>
-        {c.ready_to_close ? (
-          <Chip compact testID={`child-ready-${c.unit}`}>
-            {t("child.readyToClose")}
-          </Chip>
-        ) : null}
-      </Pressable>
-      {runsOn ? (
-        <Text variant="bodySmall" testID={`child-choices-${c.unit}`}>
-          {t("child.choices", { model: modelLabel(t, runsOn.model), effort: effortLabel(t, runsOn.effort) })}
-        </Text>
-      ) : null}
-      <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
-      {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={label} /> : null}
-      {c.prs.length > 0 ? (
-        <View
-          style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}
-        >
-          {c.prs.map((pr) => (
-            <PrChip
-              key={`${pr.repository}#${pr.number}`}
-              testID={`child-pr-${c.unit}`}
-              short="state"
-              label={label}
-              repository={pr.repository}
-              number={pr.number}
-              pr={findPr(prs, c.project, pr.repository, pr.number)}
-            />
-          ))}
-        </View>
-      ) : null}
-      {c.state === "waiting_on_user" && c.question ? (
-        <Button
-          mode="text"
-          compact
-          testID={`child-question-${c.unit}`}
-          onPress={() => onOpenQuestion(c.question!)}
-          style={{ alignSelf: "flex-start" }}
-        >
-          {t("child.toQuestion")}
-        </Button>
-      ) : null}
-    </View>
+    <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={label} onPress={onPress} style={{ alignSelf: "stretch", justifyContent: "center", minHeight: stacked ? TOUCH_TARGET : LIST_ROW_MIN_HEIGHT }}>
+      {children}
+    </Pressable>
   );
 }
