@@ -63,7 +63,7 @@ decisions:
     phase: plan
     question: "Category 5: may the spec go on with the fixes of review round 3 not re-reviewed?"
     answer: "Go on with the fixes as they are."
-    by: coordinator
+    by: supervisor
     evidence: "the coordinator's answer to the escalation of the spec phase; the plan review reads the spec again"
   - id: D4
     phase: plan
