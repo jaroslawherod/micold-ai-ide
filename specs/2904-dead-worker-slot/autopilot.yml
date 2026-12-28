@@ -1,0 +1,52 @@
+flow: feature
+issue: 2904
+slug: dead-worker-slot
+input: "Issue #2904: A dead worker session frees its slot after a timeout and can be restarted in one click"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: high
+model: opus
+supervised: false
+worktree_branch: task-8b961de9
+started: 2026-12-28
+phase: spec
+next_step: "clarify unit: resolve the two open markers, FR-008 and FR-012. Delivery is one PR for design and code; no merge without the user's explicit approval"
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: Spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec only, no code changed"
+decisions:
+  - id: D1
+    phase: spec
+    question: "How many PRs does the run make?"
+    answer: "One, for design and code, instead of the flow's design, milestone and close PRs; it is merged only with the user's explicit approval"
+    by: user
+    evidence: "issue #2904, plan comment, section Steps"
+  - id: D2
+    phase: spec
+    question: "Which workers are dead, and after what time is the slot given up?"
+    answer: "Those marked worker_stopped, worker_failed or unreachable, for a fixed 15 minutes that is no setting"
+    by: user
+    evidence: "issue #2904, plan comment, section Design 1"
+  - id: D3
+    phase: spec
+    question: "Is a restart offered for an unreachable machine?"
+    answer: "No, only for a stopped or failed worker: a request to a machine that does not answer cannot succeed"
+    by: agent-resolved
+    evidence: "issue #2904, plan comment, section Design 3; spec.md FR-013"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
