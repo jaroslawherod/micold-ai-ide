@@ -19,7 +19,7 @@ tail -6 "$log"
 ```
 
 A daemon restart kills this wait and wakes nobody: on any wake, `gh pr view <n> --json state` before waiting again (`resume.sh` prints `MERGED-WHILE-AWAY`). It keeps `.autopilot/watcher-<n>.json` (pid, beat) and logs under `.autopilot/logs/` ([formats](../schemas/formats.md)).
-It waits for `ci complete`, runs the verdict guard and squash-merges pinned to the head; never merge
+It waits for `ci complete`, runs the verdict guard and squash-merges pinned to the head (where `main` requires a merge queue it prints `QUEUED` and waits for the queue's merge); never merge
 by hand (`gate-hook.sh` denies it; the one exception is a cloud thread, [../rules/cloud.md](../rules/cloud.md), *Merge*), `--delete-branch` or `--admin`. Tooling-only diffs: [ci.md](ci.md). A docs-only chore (no tests, only the completeness check): [docs-only.md](docs-only.md). The e2e jobs run on a PR only on demand: [e2e.md](e2e.md), before merging a change they cover.
 
 ## A verdict belongs to one head
@@ -54,7 +54,7 @@ never do. The guard comments `verdict carried <H> -> <P>` once per pair and prin
 | `RED <n> <run> <log>` | In this flow's code: continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*) with the log path and `tasks/red-ci.md` to read, at most 3 attempts. Outside it: [ci.md](ci.md). |
 | `CHECKLESS <n> <reason>` | [ci.md](ci.md), *A PR with no checks*, then run the script again. |
 | `VERDICT-REFUSED <n> reviewed <H\|none> current <P> re-review: <why>` | Do not merge. The head moved after the check, or the check was skipped: continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*) with [premerge.md](premerge.md), then run the script again. |
-| `MERGE-FAILED <n> <message>` | [ci.md](ci.md), *Merge problems*, then run the script again. |
+| `MERGE-FAILED <n> <message>` | [ci.md](ci.md), *Merge problems*, then run the script again. `removed from the merge queue`: read the failed `merge_group` run and treat it as `RED`. |
 | `DRAFT <n> <message>` | `gh pr ready` refused: mark the PR ready another way (a GitHub tool, or the PR page), then run the script again; no way to: escalate *blocked*. A cloud thread does not rerun it: [../rules/cloud.md](../rules/cloud.md), *Merge*. |
 | `CLOSED <n>` | Someone closed the PR. Escalate (category 1); never reopen it unasked. |
 | `TIMEOUT <n> <what>` or no result line | Check `gh auth status` and the PR by hand, then run the script again. A timeout means 6 h passed: CI is stuck or queued, so say so in one line and re-arm once; do not re-arm a third time without asking. |

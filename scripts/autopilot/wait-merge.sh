@@ -28,7 +28,8 @@
 #   RED <pr> <run-id> <log-file>     1  failed checks listed above it; failing log tail in <log-file>
 #   CHECKLESS <pr> <reason>          3  no check at all after AUTOPILOT_CHECKLESS_AFTER seconds;
 #                                       reason: conflicting | action_required <run-ids> | no-run
-#   MERGE-FAILED <pr> <message>      4  green, but `gh pr merge` refused
+#   QUEUED <pr>                         the base branch requires a merge queue (#3131): printed once, then the wait goes on
+#   MERGE-FAILED <pr> <message>      4  green, but `gh pr merge` refused, or the merge queue dropped the PR
 #   CLOSED <pr>                      5  the PR was closed while waiting
 #   DRAFT <pr> <message>             8  the PR is a draft and `gh pr ready` refused: mark it ready, run this again
 #   VERDICT-REFUSED <pr> ...         7  green, but the review verdict does not cover the head (see verdict-guard.sh)
@@ -226,5 +227,23 @@ if ! err="$(gh pr merge "$pr" "$method" ${admin:+"$admin"} --match-head-commit "
   exit 4
 fi
 [ "$(view state .state)" = MERGED ] && { announce_skip; merged_line; exit 0; }
+# #3131: on a branch that requires a merge queue, `gh pr merge` only queues the PR: wait for the queue's merge.
+base="$(view baseRefName .baseRefName 2>/dev/null)"
+if gh api "repos/{owner}/{repo}/rules/branches/${base:-main}" -q '.[].type' 2>/dev/null | grep -qx merge_queue; then
+  echo "QUEUED $pr"
+  out=0
+  while :; do
+    tick "waiting in the merge queue"  # exits once merged or closed
+    # Queued, or waiting to be (auto-merge); a failed query is not "out of the queue".
+    queued="$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isInMergeQueue autoMergeRequest{enabledAt}}}}' \
+      -F o='{owner}' -F r='{repo}' -F n="$pr" -q '.data.repository.pullRequest | .isInMergeQueue or (.autoMergeRequest != null)' 2>/dev/null)"
+    # Twice in a row: the queue may merge between the state read and this query.
+    if [ "$queued" = false ]; then out=$((out + 1)); else out=0; fi
+    if [ "$out" -ge 2 ]; then
+      [ "$(view state .state)" = MERGED ] && { merged_line; exit 0; }
+      echo "MERGE-FAILED $pr removed from the merge queue (see its merge_group run)"; exit 4
+    fi
+  done
+fi
 echo "MERGE-FAILED $pr state is $(view state .state) after merge"
 exit 4

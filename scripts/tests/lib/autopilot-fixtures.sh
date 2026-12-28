@@ -12,6 +12,8 @@
 #   timeline-<n>.json    what `gh api .../issues/<n>/timeline` sees; none: no event
 #   timeline-<n>.fail    that call prints it on stdout and fails, as a real `gh api` does with an error body
 #   runs.json            what `gh run list` sees
+#   rules.json           what `gh api .../rules/branches/<base>` sees; none: no rule
+#   queued               `true` while the PR is in the merge queue (else false)
 
 ROOT="$(git rev-parse --show-toplevel)"
 S="$ROOT/scripts/autopilot"
@@ -52,13 +54,17 @@ case "$1 $2" in
   "run view") echo "error[E0308]: mismatched types" ;;
   "auth status") [ -f "$F/auth.fail" ] && exit 1; exit 0 ;;
   "api user") echo me ;;
-  "api graphql") echo "$*" >> "$F/gh.log"; [ -f "$F/graphql.fail" ] && { cat "$F/graphql.fail" >&2; exit 1; }
+  "api graphql") echo "$*" >> "$F/gh.log"
+    # The merge queue's probe: true while queued; `queue-lands.json` is the PR once the queue merged it.
+    case "$*" in *isInMergeQueue*) [ -f "$F/queue-lands.json" ] && cp "$F/queue-lands.json" "$F/pr-5.json"; cat "$F/queued" 2>/dev/null || echo false; exit 0 ;; esac
+    [ -f "$F/graphql.fail" ] && { cat "$F/graphql.fail" >&2; exit 1; }
     case "$*" in *"query=query"*) cat "$F/board.json" ;; *addProjectV2ItemById*) echo PVTI_1 ;; esac ;;
   "api -X") echo "$*" >> "$F/gh.log" ;;
   "api repos/"*"/timeline"*)
     n="${2##*/issues/}"; n="${n%%/*}"
     if [ -f "$F/timeline-$n.fail" ]; then cat "$F/timeline-$n.fail"; exit 1; fi
     [ ! -f "$F/timeline-$n.json" ] || jq -r "$(q "$@")" "$F/timeline-$n.json" ;;
+  "api repos/"*"/rules/branches/"*) [ ! -f "$F/rules.json" ] || jq -r "$(q "$@")" "$F/rules.json" ;;
   "api repos/"*) echo "$*" >> "$F/gh.log"; [ -f "$F/comments.json" ] && jq -r "$(q "$@")" "$F/comments.json" ;;
   "issue view") jq -r "$(q "$@")" "$F/issue-$3.json" ;;
   "issue create") echo "$*" >> "$F/gh.log"; echo "https://github.com/o/r/issues/42" ;;

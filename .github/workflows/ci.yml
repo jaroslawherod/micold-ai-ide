@@ -10,6 +10,10 @@ on:
     # push reclassifies anyway, and a full run someone asked for costs nothing to keep.
     # #2849: a draft runs the cheap checks only (`fast_lane` in `classify`), and `ready_for_review` starts the full run without a push.
     types: [opened, synchronize, reopened, ready_for_review, labeled]
+  # #3131: the merge queue. A group's run reports `ci complete` and is planned by the paths it changes against
+  # `merge_group.base_sha`, like a pull request. It carries no pull request: no labels, title or draft state.
+  merge_group:
+    types: [checks_requested]
   # Nightly (#952): the path-gated jobs run on main whatever the day's merges touched, so a break that no pull request's paths exposed is caught within a day.
   # A scheduled run has no base ref, so `classify` reports code-affecting and the whole pipeline
   # runs; `ci complete` goes red with it, which is the visible failure. Scheduled workflows run on
@@ -132,7 +136,10 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
           set -o pipefail
-          if [ -n "${{ github.base_ref }}" ]; then
+          if [ "${{ github.event_name }}" = merge_group ]; then
+            # #3131: a merge group has no base ref; `base_sha` is the commit it is built on, an ancestor of HEAD.
+            BASE="${{ github.event.merge_group.base_sha }}"
+          elif [ -n "${{ github.base_ref }}" ]; then
             # A pull request. `fetch-depth: 0` does NOT create `origin/<base>`, which is why the
             # `assertions` job below fetches explicitly despite using it too. Without this the
             # classifier reports `base ref unavailable`, every run falls back to the full pipeline,
@@ -185,12 +192,12 @@ jobs:
           # reading a dockerignored directory.
           cold=true
           case "${{ github.event_name }}" in
-            pull_request | push) git diff --quiet "$BASE...HEAD" -- packaging/orchestrator/Dockerfile packaging/orchestrator/mise.sha256 .dockerignore Cargo.lock ':(glob)**/Cargo.toml' ':(glob)**/build.rs' .cargo 2>/dev/null && cold=false ;;
+            pull_request | push | merge_group) git diff --quiet "$BASE...HEAD" -- packaging/orchestrator/Dockerfile packaging/orchestrator/mise.sha256 .dockerignore Cargo.lock ':(glob)**/Cargo.toml' ':(glob)**/build.rs' .cargo 2>/dev/null && cold=false ;;
           esac
           echo "image_cold=$cold" >> "$GITHUB_OUTPUT"
           flow=true
           case "${{ github.event_name }}" in
-            pull_request | push) git diff --quiet "$BASE...HEAD" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/bin/micold-fake-model.rs crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml 2>/dev/null && flow=false ;;
+            pull_request | push | merge_group) git diff --quiet "$BASE...HEAD" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/bin/micold-fake-model.rs crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml 2>/dev/null && flow=false ;;
           esac
           echo "flow_images=$flow" >> "$GITHUB_OUTPUT"
           if scripts/ci/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"
@@ -497,12 +504,12 @@ jobs:
   # #2382 M4b: fail fast. The cheap checks (`fmt + clippy`, and the web client's lint, typecheck and
   # Jest) no longer gate the slow jobs through `needs:`: everything starts at once, and a red cheap
   # check cancels the rest of the run instead. `ci complete` still runs (`if: always()`) and blocks on
-  # the red check by name. Pull requests only: main pushes and the nightly keep running, so a red
+  # the red check by name. Pull requests and merge groups only: main pushes and the nightly keep running, so a red
   # there shows every failure. A fork's token cannot cancel; the run then simply goes on.
   fail-fast:
     name: cancel the run on a red cheap check
     needs: [classify, lint, shell, client]
-    if: ${{ failure() && github.event_name == 'pull_request' }}
+    if: ${{ failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -873,7 +880,7 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.fast_lane != 'true'
       && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
+      && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') || needs.classify.outputs.kube_paths == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -1191,10 +1198,16 @@ jobs:
         env:
           # A pull request checks out a detached merge commit, so the branch name is not in the
           # repository to be read -- and it is one of the two signals scope is decided from.
-          FREEZE_BRANCH: ${{ github.head_ref || github.ref_name }}
+          # #3131: a merge group's ref name ends in a commit SHA, which could match a feature number by chance.
+          FREEZE_BRANCH: ${{ github.event_name == 'merge_group' && 'merge-group' || github.head_ref || github.ref_name }}
+          # #3131: and its base is a commit, the one the group is built on, so only the group's changes are judged.
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          BASE="origin/${{ github.base_ref || 'main' }}"
-          git fetch --quiet origin "${{ github.base_ref || 'main' }}"
+          BASE="$GROUP_BASE"
+          if [ -z "$BASE" ]; then
+            BASE="origin/${{ github.base_ref || 'main' }}"
+            git fetch --quiet origin "${{ github.base_ref || 'main' }}"
+          fi
           scripts/checks/check-assertions-frozen.sh "$BASE"
 
   # Deliberately unconditional (feature 023, FR-010): this is the one gate a documentation-only
