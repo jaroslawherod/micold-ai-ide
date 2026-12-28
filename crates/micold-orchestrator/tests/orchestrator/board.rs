@@ -53,7 +53,7 @@ use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStor
 use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv, ProjectRepos};
 use micold_orchestrator::coordination::queue::{
     boot, close_coordinator, emit_capacity_free, kept_host_room, serve, settle, task_branch,
-    QueueEnv,
+    task_row, QueueEnv,
 };
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
@@ -641,7 +641,7 @@ fn a_dependent_waits_without_a_place_until_its_dependency_is_in_review() {
         let listed = w.call("c1", "list_queue", json!({})).unwrap();
         assert_eq!(
             listed["boards"][0]["phases"]["ci"],
-            json!({"n": 1, "limit": 6, "on_hold": 0, "paused": 1})
+            json!({"n": 1, "limit": 6, "on_hold": 0, "paused": 1, "released": 0})
         );
         w.read(&one, PrState::Open, Ci::Passing);
         assert_eq!(
@@ -3324,5 +3324,42 @@ fn a_return_at_the_moment_of_the_timeout_puts_no_phase_over_its_limit() {
         assert_eq!(slot(&second), Slot::AfterHold { since: 1_900 });
         assert_eq!(second.dead_since, None);
         assert_eq!(taken(&w, "implement"), 2);
+    });
+}
+
+#[test]
+fn a_released_item_is_shown_as_one_without_a_place() {
+    each(|mut w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let shown = |w: &World| {
+            let units = w.units.units().unwrap();
+            let board = w.queue.board(&units).unwrap();
+            let row = task_row(board.task(&task).unwrap(), &board, &Default::default());
+            let row = serde_json::to_value(row).unwrap();
+            let listed = w.call("c1", "list_queue", json!({})).unwrap();
+            let phase = listed["boards"][0]["phases"]["implement"].clone();
+            (
+                row["holds_slot"].clone(),
+                row.get("slot_released").cloned(),
+                w.row(&task)["slot_released"].clone(),
+                (phase["n"].clone(), phase["released"].clone()),
+            )
+        };
+        let holds = (json!(true), None, json!(false), (json!(1), json!(0)));
+        assert_eq!(shown(&w), holds);
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        w.advance();
+        w.now = 1_900;
+        w.advance();
+        let released = (
+            json!(false),
+            Some(json!(true)),
+            json!(true),
+            (json!(0), json!(1)),
+        );
+        assert_eq!(shown(&w), released);
     });
 }

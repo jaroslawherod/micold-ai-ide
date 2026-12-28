@@ -158,6 +158,11 @@ impl StoredTask {
         matches!(&self.place, ItemState::Open(o) if o.on_hold())
     }
 
+    /// Whether it is counted in its phase (FR-010).
+    pub fn holds_slot(&self) -> bool {
+        matches!(&self.place, ItemState::Open(o) if o.holds_slot())
+    }
+
     /// Whether it gave its slot up because its worker is dead (#2904).
     pub fn released(&self) -> bool {
         matches!(&self.place, ItemState::Open(o) if o.slot == Slot::Released)

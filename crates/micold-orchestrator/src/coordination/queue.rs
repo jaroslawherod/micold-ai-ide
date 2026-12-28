@@ -211,7 +211,8 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
         "project": t.task.project,
         "phase": t.phase_text(),
         "phase_since": t.since,
-        "holds_slot": holds_slot(t),
+        "holds_slot": t.holds_slot(),
+        "slot_released": t.released(),
         "blocks": t.blocks().into_iter().map(|c| c.as_str()).collect::<Vec<_>>(),
         "waiting": waiting(t, loaded),
         "issue": t.issue.as_ref().map(|(repository, number)| json!({
@@ -238,16 +239,8 @@ fn returning(t: &StoredTask) -> bool {
     matches!(&t.place, ItemState::Open(o) if o.want.is_some_and(|w| w.cause.is_return()))
 }
 
-/// Whether the task is counted in its phase (FR-010).
-fn holds_slot(t: &StoredTask) -> bool {
-    match &t.place {
-        ItemState::Open(o) => o.holds_slot(),
-        ItemState::Ended(_) => false,
-    }
-}
-
-/// The board of `project` as `list_queue` returns it: the slots held, the limit and the paused
-/// items of every phase, of every coordinator's items; the rules and the global cap.
+/// The board of `project` as `list_queue` returns it: the slots held, the limit and the items
+/// without a slot of every phase, of every coordinator's items; the rules and the global cap.
 pub(super) fn board_value(project: &str, loaded: &Loaded) -> Value {
     let held = Occupancy::of(&loaded.board);
     let with = |phase: Phase, slot: Slot| {
@@ -270,6 +263,7 @@ pub(super) fn board_value(project: &str, loaded: &Loaded) -> Value {
                     "limit": loaded.board.limit(project, phase),
                     "paused": with(phase, Slot::Paused),
                     "on_hold": with(phase, Slot::OnHold),
+                    "released": with(phase, Slot::Released),
                 }),
             )
         })
@@ -963,7 +957,8 @@ pub fn task_row(
         project: t.task.project.clone(),
         phase,
         phase_since: t.since,
-        holds_slot: holds_slot(t),
+        holds_slot: t.holds_slot(),
+        slot_released: t.released(),
         blocks: t
             .blocks()
             .into_iter()

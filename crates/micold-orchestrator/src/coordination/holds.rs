@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use micold_core::coordination::board::{
     self, FirstMark, Gate, Item, Kind, Lacks, MoveCause, Obstacle, Phase, Pool, Slot, StartState,
-    WaitCause,
+    WaitCause, Worker,
 };
 use micold_core::coordination::briefing::{orders_paragraph, HeldTask};
 use micold_core::coordination::unit::StoredUnit;

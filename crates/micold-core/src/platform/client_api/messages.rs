@@ -3757,6 +3757,9 @@ pub struct TaskRow {
     pub phase_since: i64,
     /// Whether it is counted in its phase; false while it is paused for the task it comes after.
     pub holds_slot: bool,
+    /// It gave its place up because its worker is dead, and holds none until that runs again (#2904).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slot_released: bool,
     /// Why it is BLOCKED; empty when it is not.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<TaskBlock>,
