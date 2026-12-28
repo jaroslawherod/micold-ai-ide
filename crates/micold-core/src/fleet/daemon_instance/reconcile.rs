@@ -232,7 +232,8 @@ impl<'a> Made<'a> {
             settings.memory_bytes = values.memory_request_bytes;
             settings.memory_limit_bytes =
                 apart(Some(values.memory_bytes), values.memory_request_bytes);
-            settings.cpu_milli = values.cpu_milli;
+            settings.cpu_milli = values.cpu_request_milli;
+            settings.cpu_limit_milli = apart(Some(values.cpu_milli), values.cpu_request_milli);
         }
         Self {
             template,

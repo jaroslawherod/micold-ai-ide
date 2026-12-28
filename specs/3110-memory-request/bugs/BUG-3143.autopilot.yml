@@ -11,15 +11,15 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-539ck2
 started: 2026-12-28
-phase: bugfix
-next_step: "milestone unit: T033-T039; they ship in the pull request of #3139 (draft #3142)"
+phase: M2
+next_step: "review A, then push and update #3142"
 prs: []
 milestones:
   - id: M2
     tasks: T033-T039
     tier: full
     deliverable: "a template's CPU limit may be above its request, and pods get both as written"
-    state: queued
+    state: running
 tasks:
   - id: B
     unit: Bugfix unit
@@ -31,6 +31,22 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: "specs only, no code changed"
+  - id: T033-T039
+    unit: Milestone unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "fmt ok; clippy -D warnings ok (core, orchestrator, e2e); orchestrator tests ok; core tests ok but settings and worktree_leftovers cases that cannot pass as root"
+      - gate: e2e-inventory
+        status: run
+        result: ok
+      - gate: kind
+        status: excluded
+        reason: "CI, label run-e2e"
 decisions:
   - id: D1
     phase: bugfix

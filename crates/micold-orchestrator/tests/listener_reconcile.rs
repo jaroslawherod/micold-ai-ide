@@ -2114,10 +2114,35 @@ impl Log {
     }
 }
 
+/// #3143: a template's processor limit may be above its request; the pods of both roles get both as
+/// written, and a worker's pod is not held at its gate.
+#[tokio::test]
+async fn a_processor_limit_above_the_request_reaches_the_pods_of_both_roles() {
+    let w = world(Retention::Delete);
+    let mut apart = template(Retention::Delete);
+    for role in [&mut apart.roles.coordinator, &mut apart.roles.worker] {
+        role.cpu.requests = "1".into();
+        role.cpu.limits = Some("4".into());
+    }
+    w.store.put_template("default", 2, apart);
+    w.store.put_settings(VALUES, values(json!({})));
+    let coordinator = w.store.create(coordinator("d1"));
+    let worker = w.store.create(worker("w1"));
+    w.passes(3).await;
+    for name in [&coordinator, &worker] {
+        assert_eq!(w.phase(name), Some((Phase::Ready, None)), "{name}");
+        let pod = w.live(name).await.1;
+        assert!(!gated(&pod), "{pod}");
+        let resources = &pod["spec"]["containers"][0]["resources"];
+        let cpu = [&resources["requests"]["cpu"], &resources["limits"]["cpu"]];
+        assert_eq!(cpu, ["1000m", "4000m"], "{name}");
+    }
+}
+
 /// #3139: a daemon held back by an invalid template is told which rule it breaks.
 #[tokio::test]
 async fn an_invalid_template_names_the_broken_rule_in_the_status_and_the_log() {
-    const RULE: &str = "roles.worker.cpu.limits must equal requests";
+    const RULE: &str = "roles.worker.cpu.limits must be a quantity not below requests";
     let log = Log::default();
     let _guard = log.capture();
     let w = world(Retention::Delete);
@@ -2125,8 +2150,8 @@ async fn an_invalid_template_names_the_broken_rule_in_the_status_and_the_log() {
     w.passes(1).await;
     assert!(gated(&w.live(&waiting).await.1));
     let mut bad = template(Retention::Delete);
-    bad.roles.worker.cpu.requests = "1".into();
-    bad.roles.worker.cpu.limits = Some("4".into());
+    bad.roles.worker.cpu.requests = "4".into();
+    bad.roles.worker.cpu.limits = Some("1".into());
     w.store.put_template("default", 2, bad);
     w.store.put_settings(VALUES, memory("8Gi"));
     let new = w.store.create(coordinator("d2"));

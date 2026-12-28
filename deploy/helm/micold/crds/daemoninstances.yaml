@@ -152,7 +152,12 @@
                     "nullable": true,
                     "properties": {
                       "cpu": {
-                        "description": "The pod's processor, a quantity.",
+                        "description": "The pod's processor limit, a quantity.",
+                        "type": "string"
+                      },
+                      "cpuRequest": {
+                        "description": "Its processor request, when that is another one than the limit (#3143).",
+                        "nullable": true,
                         "type": "string"
                       },
                       "memory": {
@@ -353,7 +358,12 @@
                     "nullable": true,
                     "properties": {
                       "cpu": {
-                        "description": "The pod's processor, a quantity.",
+                        "description": "The pod's processor limit, a quantity.",
+                        "type": "string"
+                      },
+                      "cpuRequest": {
+                        "description": "Its processor request, when that is another one than the limit (#3143).",
+                        "nullable": true,
                         "type": "string"
                       },
                       "memory": {

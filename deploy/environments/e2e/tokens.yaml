@@ -51,7 +51,7 @@ daemons:
     - name: LANG
       value: C.UTF-8
 # The suites run many sessions on one daemon: more memory than deploy/environments/e2e/listener.yaml's, small enough for
-# three pods beside the release on one node. A template's processor limit must equal its request; its memory limit may be above it (#3110).
+# three pods beside the release on one node. A limit may be above its request (#3110, #3143), never below it.
 daemonTemplates:
   default:
     roles:

@@ -606,9 +606,12 @@ impl Executor {
             worker: worker.then_some(&file),
         });
         if worker {
-            // #2915 FR-003. A coordinator's pod still only requests its processor.
+            // #2915 FR-003: without a limit of its own, a worker's is its request. A coordinator's
+            // pod only requests its processor, unless its template sets a limit above (#3143).
             let resources = &mut manifest.pod["spec"]["containers"][0]["resources"];
-            resources["limits"]["cpu"] = resources["requests"]["cpu"].clone();
+            if resources["limits"]["cpu"].is_null() {
+                resources["limits"]["cpu"] = resources["requests"]["cpu"].clone();
+            }
         }
         add_template_env(&mut manifest.pod, made.env);
         let labelled = |mut body: Value| {
