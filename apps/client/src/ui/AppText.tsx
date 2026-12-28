@@ -5,8 +5,8 @@ import type { TextProps } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { monoFamily } from "../platform/fonts";
 
-export type TextRole = "title" | "heading" | "body" | "bodyStrong" | "label" | "caption" | "code" | "bodyLarge" | "labelMedium";
-export type TextTone = "default" | "muted" | "danger" | "accent" | "onAccent";
+export type TextRole = "title" | "heading" | "body" | "bodyStrong" | "label" | "caption" | "code" | "bodyLarge" | "labelMedium" | "labelSmall";
+export type TextTone = "default" | "muted" | "danger" | "accent" | "onAccent" | "onSelected" | "onSecondary" | "onError";
 
 const VARIANT = {
   title: "titleLarge",
@@ -19,6 +19,8 @@ const VARIANT = {
   // The transcript's message text and a chip's (rules doc, Type scale).
   bodyLarge: "bodyLarge",
   labelMedium: "labelMedium",
+  // A badge-sized note, such as a row's status.
+  labelSmall: "labelSmall",
 } as const;
 
 export interface AppTextProps extends Pick<TextProps, "accessibilityRole"> {
@@ -37,12 +39,24 @@ export interface AppTextProps extends Pick<TextProps, "accessibilityRole"> {
   heading?: boolean;
   /** What a screen reader says in place of the text, where the text alone is not enough. */
   accessibilityLabel?: string;
+  /** A change of the text is announced politely. */
+  live?: boolean;
   testID?: string;
 }
 
-export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, level, heading = false, testID, accessibilityRole, accessibilityLabel }: AppTextProps) {
+export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, level, heading = false, testID, accessibilityRole, accessibilityLabel, live = false }: AppTextProps) {
   const { colors } = useTheme();
-  const color = { default: colors.onSurface, muted: colors.onSurfaceVariant, danger: colors.error, accent: colors.primary, onAccent: colors.onPrimary }[tone];
+  const color = {
+    default: colors.onSurface,
+    muted: colors.onSurfaceVariant,
+    danger: colors.error,
+    accent: colors.primary,
+    onAccent: colors.onPrimary,
+    // Text on a filled surface: a selected row, a picked segment, an error strip.
+    onSelected: colors.onPrimaryContainer,
+    onSecondary: colors.onSecondaryContainer,
+    onError: colors.onErrorContainer,
+  }[tone];
   return (
     <Text
       variant={VARIANT[role]}
@@ -51,6 +65,7 @@ export function AppText({ role = "body", tone = "default", children, italic = fa
       selectable={selectable}
       testID={testID}
       accessibilityLabel={accessibilityLabel}
+      accessibilityLiveRegion={live ? "polite" : undefined}
       accessibilityRole={accessibilityRole ?? (role === "title" || role === "heading" ? "header" : undefined)}
       aria-level={level}
       {...(heading ? { role: "heading" as const } : {})}

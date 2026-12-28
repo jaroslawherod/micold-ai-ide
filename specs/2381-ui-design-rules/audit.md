@@ -1,7 +1,7 @@
 # UI audit (#2381, M0)
 
 Status: **counts and screenshots done.** Numbers are reproducible from the repo (`audit/count.sh`); the 96 screenshots
-are generated into `audit/*.png` by `audit/capture.mjs` (not committed, git-ignored); every visual judgment is left to the user.
+were generated into `audit/*.png` by `audit/capture.mjs` (not committed; the script was removed at M6, `apps/client/e2e/visual/screens.ts` replaces it); every visual judgment is left to the user.
 
 ## Counts (apps/client/src, production code, 200 files)
 
@@ -76,5 +76,5 @@ Answers are the user's. Question 2 to 5 (theme) is answered: theme A. The mockup
    (Playwright screenshot baselines of the key screens, light and dark, wide and narrow, run in CI) in addition to lint
    for raw values.
 
-Note for M4: the screen list in `audit/capture.mjs` (24 states, 1280 and 390 px, light and dark) is reusable as that
+Note for M4: the screen list in `audit/capture.mjs` (now `apps/client/e2e/visual/screens.ts`) (24 states, 1280 and 390 px, light and dark) is reusable as that
 baseline set. Not a code change in this PR.

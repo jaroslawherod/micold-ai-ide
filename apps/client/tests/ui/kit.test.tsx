@@ -39,6 +39,7 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       ["caption", "bodySmall"],
       ["bodyLarge", "bodyLarge"],
       ["labelMedium", "labelMedium"],
+      ["labelSmall", "labelSmall"],
     ] as const)("role %s uses the %s type role", async (role, token) => {
       await show(<AppText role={role} testID="t">x</AppText>, scheme);
       const s = flat(screen.getByTestId("t"));
@@ -53,6 +54,18 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(flat(screen.getByTestId("m")).color).toBe(c.onSurfaceVariant);
       expect(flat(screen.getByTestId("e")).color).toBe(c.error);
       expect(flat(screen.getByTestId("p")).color).toBe(c.primary);
+    });
+
+    it("takes the colour of the surface it sits on from the tone", async () => {
+      await show(<><AppText tone="onSelected" testID="s">a</AppText><AppText tone="onSecondary" testID="n">b</AppText><AppText tone="onError" testID="e">c</AppText></>, scheme);
+      expect(flat(screen.getByTestId("s")).color).toBe(c.onPrimaryContainer);
+      expect(flat(screen.getByTestId("n")).color).toBe(c.onSecondaryContainer);
+      expect(flat(screen.getByTestId("e")).color).toBe(c.onErrorContainer);
+    });
+
+    it("announces a change politely when live", async () => {
+      await show(<AppText live testID="l">x</AppText>, scheme);
+      expect(screen.getByTestId("l").props.accessibilityLiveRegion).toBe("polite");
     });
 
     it("code is mono at the bodySmall size", async () => {

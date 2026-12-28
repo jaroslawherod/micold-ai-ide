@@ -3,7 +3,6 @@
 // Paste among them, 2174 FR-029).
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { Text } from "react-native-paper";
 import { AppBanner } from "../../ui/AppBanner";
 import { AppText } from "../../ui/AppText";
 import type { OverflowMenuItem } from "../../ui/OverflowMenu";
@@ -215,7 +214,7 @@ export function SessionContent({
         online ? (
           <TranscriptView key={sessionId} tight={tight} {...(onWantsHeight ? { onWantsHeight } : {})} {...(onFresh ? { onFresh } : {})} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} {...(coordinator !== undefined ? { coordinator } : {})} />
         ) : (
-          <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
+          <AppText testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</AppText>
         )
       ) : null}
     </View>

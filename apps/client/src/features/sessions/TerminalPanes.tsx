@@ -5,15 +5,16 @@
 // pushes a route that mounts the content pane anew, so the pair lives in a store, not in its state.
 import React, { useState } from "react";
 import { View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import { AppButton } from "../../ui/AppButton";
 import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
+import { AppText } from "../../ui/AppText";
 import { ReadOnlyNotice } from "../../ui/ReadOnlyNotice";
 import { WhenMayChange } from "../../ui/WhenMayChange";
 import type { DaemonId, DaemonStatus, Session, SessionId, Snapshot } from "@micold/protocol";
 import { create } from "zustand";
 import { useT } from "../../i18n/IntlProvider";
-import { spacing } from "../../theme/tokens.generated";
+import { shape, spacing } from "../../theme/tokens.generated";
 import type { OverflowMenuItem } from "../../ui/OverflowMenu";
 import { TerminalPasteAction } from "./terminal/paste";
 import { TerminalView } from "./terminal/TerminalView";
@@ -113,21 +114,19 @@ export function TerminalPanes({ kept, active, companion, sessions, daemonStatus,
         const session = sessions?.find((s) => s.id === v.id);
         const name = session ? sessionLabel(session, t) : "";
         const activate = isActive || !onOpenSession ? undefined : () => onOpenSession(v.id);
-        const frame = split ? { borderWidth: 2, borderRadius: 4, padding: spacing.xs, borderColor: isActive ? theme.colors.primary : theme.colors.outlineVariant } : {};
+        const frame = split ? { borderWidth: 2, borderRadius: shape.small, padding: spacing.xs, borderColor: isActive ? theme.colors.primary : theme.colors.outlineVariant } : {};
         return (
           <View key={v.id} testID="terminal-pane" style={shown ? { flex: 1, minWidth: 0, gap: spacing.xs, ...frame } : { display: "none" }}>
             {split && shown ? (
               isActive ? (
-                <Text testID="terminal-pane-active" variant="labelMedium" numberOfLines={1} style={{ color: theme.colors.primary }}>
+                <AppText testID="terminal-pane-active" role="labelMedium" tone="accent" numberOfLines={1}>
                   {t("terminal.pane.active", { name })}
-                </Text>
+                </AppText>
               ) : (
                 // The session header's Paste reaches the active pane only, so the companion has its own
                 // (Review A M1b F5).
                 <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                  <Button testID="terminal-pane-activate" mode="text" compact onPress={activate} accessibilityLabel={t("terminal.pane.activate", { name })} style={{ alignSelf: "flex-start" }}>
-                    {t("terminal.pane.activate", { name })}
-                  </Button>
+                  <AppButton testID="terminal-pane-activate" compact label={t("terminal.pane.activate", { name })} onPress={() => activate?.()} />
                   <WhenMayChange>
                     <TerminalPasteAction sessionId={v.id} />
                   </WhenMayChange>

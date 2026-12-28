@@ -23,6 +23,8 @@ export const sansSemiBoldFamily = "Inter_600SemiBold";
 /** Text falls back to the system UI font while the bundle loads or when it fails (FR-005). */
 export const sansFallbackStack = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 export const monoFamily = "FiraMono_400Regular";
+/** The terminal's family, as xterm takes it: a CSS font stack. */
+export const terminalFontStack = "'Fira Mono', monospace";
 /** The icon font of Paper's `icon` props (`@expo/vector-icons` MaterialCommunityIcons). */
 export const iconFamily = "material-community";
 

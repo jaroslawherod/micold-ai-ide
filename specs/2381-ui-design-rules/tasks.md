@@ -81,7 +81,7 @@ Each area PR: tests first (geometry or e2e and spec 019 assertions for the L1 st
 - [ ] T040 [US5] Write failing geometry assertions for labelled regions, top bar, narrow collapse of the tree and right-drawer host with no hidden action; new region and control labels use the i18n layer.
 - [ ] T041 [US5] Restructure `apps/client/src/features/shell/`, `features/navigation/`, `components/TopAppBar.tsx`, `NavigationDrawer.tsx`, `NavigationRail.tsx`, `ModalDrawer.tsx` to L1 regions; add the right-drawer host.
 - [ ] T042 [US5] Restyle to theme A on primitives; prune suppressions; update e2e (`navigation.spec.ts`, `drawer.spec.ts`, `phone.spec.ts`) and spec 019 assertions.
-- [ ] T043 [US5] Document the shell regions in `docs/development/client.md`; user guide or `docs-not-needed`.
+- [x] T043 [US5] Document the shell regions in `docs/development/client.md`; user guide or `docs-not-needed`.
 
 ### M5.3 transcript and tool cards (US4)
 
@@ -127,16 +127,16 @@ Each area PR: tests first (geometry or e2e and spec 019 assertions for the L1 st
 ### M5.9 dialogs and menus (US5)
 
 - [x] T067 [US5] Write failing tests (lint-level and e2e) that no Paper `Dialog` or `Menu` remains outside the kit and that dialog and menu behavior is unchanged (`e2e/dialogs.spec.ts`).
-- [ ] T068 [US5] Convert the remaining Paper `Dialog` and `Menu` uses (`components/ConfirmDialog.tsx`, `OverflowMenu.tsx`, `useMenuOverlay.ts`, `ShortcutSheet.tsx`, feature dialogs) to `AppDialog` and menus built on kit surfaces (`AppCard` raised, `AppListRow` items, per `contracts/primitives.md`); remove the layout-only `style` prop from `AppDialog` (contracts/primitives.md).
-- [ ] T069 [US5] Prune the remaining suppressions for the touched files; confirm SC-004 counts (Paper `Button`, `TextInput`, `Dialog` outside the kit are 0) with `grep`; update e2e assertions.
+- [x] T068 [US5] Convert the remaining Paper `Dialog` and `Menu` uses (`components/ConfirmDialog.tsx`, `OverflowMenu.tsx`, `useMenuOverlay.ts`, `ShortcutSheet.tsx`, feature dialogs) to `AppDialog` and menus built on kit surfaces (`AppCard` raised, `AppListRow` items, per `contracts/primitives.md`); remove the layout-only `style` prop from `AppDialog` (contracts/primitives.md).
+- [x] T069 [US5] Prune the remaining suppressions for the touched files; confirm SC-004 counts (Paper `Button`, `TextInput`, `Dialog` outside the kit are 0) with `grep`; update e2e assertions.
 - [x] T070 [US5] Document in `docs/development/client.md` and `ui-design-rules.md` (dialogs and menus); user guide or `docs-not-needed`.
 
 ## Phase 5: Cleanup (M6)
 
-- [ ] T071 [US6] Write the failing Jest assertion that `apps/client/eslint-suppressions.json` is absent (extend `apps/client/tests/lint/designTokens.test.ts`).
-- [ ] T072 [US6] Delete the suppression file and fix any remaining violation; lint has zero raw colors, sizes, off-scale spacing or radii (SC-002).
-- [ ] T073 [US6] Remove dead styles and one-off components that have no remaining references (find with the repo's dead-code or unused-export check; verify with `LSP` `findReferences`); all unit and e2e suites green.
-- [ ] T074 [US6] Final docs pass: `docs/development/client.md`, `client-theme.md`, `ui-design-rules.md` match the shipped UI; quickstart sections A and B pass.
+- [x] T071 [US6] Write the failing Jest assertion that `apps/client/eslint-suppressions.json` is absent (extend `apps/client/tests/lint/designTokens.test.ts`).
+- [x] T072 [US6] Delete the suppression file and fix any remaining violation; lint has zero raw colors, sizes, off-scale spacing or radii (SC-002).
+- [x] T073 [US6] Remove dead styles and one-off components that have no remaining references (find with the repo's dead-code or unused-export check; verify with `LSP` `findReferences`); all unit and e2e suites green.
+- [x] T074 [US6] Final docs pass: `docs/development/client.md`, `client-theme.md`, `ui-design-rules.md` match the shipped UI; quickstart sections A and B pass.
 
 ## Dependencies and order
 

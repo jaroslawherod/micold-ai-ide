@@ -2,9 +2,9 @@
 // while the clipboard read and the write live in the terminal view: the view registers its paste for
 // its session while mounted, and the bar's menu item or the pane's button calls the one registered for the open session.
 import React, { useCallback, useSyncExternalStore } from "react";
-import { Button } from "react-native-paper";
 import type { SessionId } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
+import { AppButton } from "../../../ui/AppButton";
 
 const pasters = new Map<SessionId, () => void>();
 const listeners = new Set<() => void>();
@@ -41,8 +41,6 @@ export function TerminalPasteAction({ sessionId }: { sessionId: SessionId }) {
   const t = useT();
   if (!usePasteReady(sessionId)) return null;
   return (
-    <Button testID="terminal-paste" mode="text" compact onPress={() => pasteInto(sessionId)} accessibilityLabel={t("terminal.paste")}>
-      {t("terminal.paste")}
-    </Button>
+    <AppButton testID="terminal-paste" compact label={t("terminal.paste")} onPress={() => pasteInto(sessionId)} />
   );
 }

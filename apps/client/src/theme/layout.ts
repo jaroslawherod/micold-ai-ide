@@ -1,6 +1,6 @@
-// Logical (start/end) layout helpers (FR-016): a right-to-left locale mirrors with no code change
-// because no style in the Client names left or right (lint rule, research R14).
-import { useWindowDimensions, type ViewStyle } from "react-native";
+// The breakpoint and the named widths and heights of the Client's layout. A right-to-left locale mirrors
+// with no code change because no style names left or right (FR-016, lint rule, research R14).
+import { useWindowDimensions } from "react-native";
 
 /** The one breakpoint: from this width a screen uses its wide arrangement. */
 export const BREAKPOINT = 600;
@@ -11,10 +11,6 @@ export function useLayout(): { width: number; wide: boolean } {
   const { width } = useWindowDimensions();
   return { width, wide: isWide(width) };
 }
-
-export const insetStart = (value: number): ViewStyle => ({ start: value });
-export const marginInline = (value: number): ViewStyle => ({ marginStart: value, marginEnd: value });
-export const paddingInline = (value: number): ViewStyle => ({ paddingStart: value, paddingEnd: value });
 
 /** The Overview's grid (research R13): card min-width, gap, most cards per row. */
 export const CARD_MIN_WIDTH = 280;
@@ -30,8 +26,6 @@ export const PR_COLUMN_MIN_WIDTH = 180;
 /** The Workers table's own width under which its rows stack: six columns are not read in less (at 1280 beside
  * the desk's right column it has about 610). */
 export const WORKERS_TABLE_MIN_WIDTH = 800;
-/** The sidebar's width in the wide arrangement. */
-export const SIDEBAR_WIDTH = 300;
 
 /** The coordinator desk (#2989): the least width its pane keeps beside the drawer, the pane width from
  * which it has a right column, and that column's width. */
