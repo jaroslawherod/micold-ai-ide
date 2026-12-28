@@ -32,6 +32,7 @@ mod project_registered_before_create;
 mod relay;
 mod state_area;
 mod structured_backend;
+mod token_use;
 mod unsaved_work;
 mod upstream_holdings;
 mod worker_startup_script;
