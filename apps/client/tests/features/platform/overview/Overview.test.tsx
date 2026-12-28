@@ -1,7 +1,7 @@
 // 2174 T007 (US1 scenarios 1-3, 6, 7; FR-001, FR-004, FR-035): the Overview as a triage board whose
 // cards open their worktree's Changes and whose session lines open their session.
 import React from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import type { LocationId, SessionId } from "@micold/protocol";
@@ -11,7 +11,13 @@ import { Overview } from "../../../../src/features/platform/overview/Overview";
 import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
 import type { LocationRowModel } from "../../../../src/features/platform/sidebar/store";
 import { localeStore } from "../../../../src/i18n/localeStore";
+import { CARD_GAP } from "../../../../src/theme/layout";
+import { openCoordinator } from "../../../../src/features/coordination/desk/address";
+import { buildTheme } from "../../../../src/theme/buildTheme";
+import { shape } from "../../../../src/theme/tokens.generated";
 import { renderWithApi } from "../../../support/renderWithApi";
+
+jest.mock("../../../../src/features/coordination/desk/address", () => ({ ...jest.requireActual("../../../../src/features/coordination/desk/address"), openCoordinator: jest.fn() }));
 
 async function board(mock = createMockApi()) {
   const opened: SessionId[] = [];
@@ -99,6 +105,59 @@ describe("Overview triage board", () => {
     expect(now.indexOf(label)).toBeGreaterThan(now.indexOf("triage-group-working"));
     expect(screen.getByTestId("session-filters")).toHaveTextContent(/Needs you 12/);
     expect(screen.getByRole("button", { name: "Open session 1, Working" })).toBe(line);
+  });
+
+  it("stacks each card under the shortest column once the heights are known, in the same order (3069 FR-206)", async () => {
+    await board();
+    const before = order();
+    const children = () => screen.getByTestId("overview-grid").children as unknown as { props: { testID?: string; style?: unknown; onLayout?: unknown } }[];
+    const style = (i: number) => StyleSheet.flatten(children()[i]!.props.style as never) as { position?: string; top?: number; start?: number };
+    // Unmeasured, a card is as tall as its content, not as its row.
+    expect(StyleSheet.flatten(screen.getByTestId("overview-grid").props.style)).toMatchObject({ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start" });
+    const line = screen.getByRole("button", { name: "Open session 1, Working" });
+    const layout = (height: number) => ({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height } } });
+    for (let i = 0; i < children().length; i += 1) {
+      const node = screen.getByTestId("overview-grid").children[i] as never;
+      // The first card is tall, the rest are short.
+      await act(async () => void fireEvent(node, "layout", layout(i === 1 ? 400 : before[i]!.startsWith("triage-group-") ? 24 : 100)));
+    }
+    expect(order()).toEqual(before);
+    expect(screen.getByRole("button", { name: "Open session 1, Working" })).toBe(line);
+    // Three columns of 1000 px: the fourth card goes under the second, not under the tall first one.
+    expect(style(1)).toMatchObject({ position: "absolute", start: 0 });
+    expect(style(2)).toMatchObject({ position: "absolute", top: style(1).top });
+    expect(style(4).start).toBe(style(2).start);
+    expect(style(4).top).toBe(style(2).top! + 100 + CARD_GAP);
+  });
+
+  it("stays packed when something not yet measured joins the grid", async () => {
+    const { mock } = await board();
+    const snap = await mock.api.orchestrator.getSnapshot();
+    const grid = () => screen.getByTestId("overview-grid");
+    for (let i = 0; i < grid().children.length; i += 1) await act(async () => void fireEvent(grid().children[i] as never, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 100 } } }));
+    await act(async () => {
+      for (const at of [0, 1]) mock.control.pushChange({ kind: "session-state", sessionId: snap.sessions[at]!.id, state: "idle" });
+    });
+    // The idle group's header is new, and nothing has measured it.
+    expect(StyleSheet.flatten(screen.getByTestId("triage-group-idle").props.style)).toMatchObject({ position: "absolute" });
+    expect(StyleSheet.flatten(grid().props.style)).not.toHaveProperty("flexWrap");
+  });
+
+  it("draws a card as the kit does: low surface, hairline border, medium corners (R-CARD-1)", async () => {
+    await board();
+    const theme = buildTheme("light");
+    expect(StyleSheet.flatten(screen.getAllByTestId("overview-card")[0]!.props.style)).toMatchObject({ backgroundColor: theme.extraColors.surfaceContainerLow, borderColor: theme.colors.outlineVariant, borderWidth: 1, borderRadius: shape.medium });
+  });
+
+  // M2 review B1: the status bar's way to a waiting question went with it; this one stays.
+  it.each(["all", "needs-you"] as const)("leads from a waiting question to its coordinator under %s", async (filter) => {
+    const mock = createMockApi();
+    const { id } = await mock.api.orchestrator.createCoordinator("alpha", ["remote:github.com/acme-org/app"]);
+    await board(mock);
+    await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "question", value: { request_id: "q1", coordinator: id, asker_session: "w1", asker_unit: "u1", subject: "Which base?", body: "", options: [], created_at: 1, escalated: true, status: "pending" } } }));
+    await act(async () => useSessionFilter.getState().pick(filter));
+    await act(async () => void fireEvent.press(screen.getByTestId("overview-question")));
+    expect(openCoordinator).toHaveBeenCalledWith(id);
   });
 
   it("shows an empty state with Add project and New session, counts 0, when there are no sessions", async () => {

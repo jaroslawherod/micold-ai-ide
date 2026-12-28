@@ -8,6 +8,7 @@ import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
 import { CLAUDE_SETUP_DOCS_URL } from "../../../../src/platform/docs";
 import { openExternalLink } from "../../../../src/platform/openLink";
+import { COLUMN_WIDTH } from "../../../../src/theme/layout";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { enterSends } from "../../../../src/platform/composerKeys";
 import { WithBar } from "../../../support/bar";
@@ -108,6 +109,13 @@ describe("TranscriptView", () => {
     expect(screen.queryByTestId("transcript-sign-in-needed")).toBeNull();
     await send({ type: "entries", entries: [{ ...e(2, "text", "Not logged in · Please run /login"), sign_in_needed: true }] });
     expect(screen.getByTestId("transcript-sign-in-needed")).toHaveTextContent(/not signed in.*claude auth login.*-c daemon-0 -- claude auth login/);
+  });
+
+  it("keeps the sign-in notice to the width of prose (3069 FR-201)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [{ ...e(1, "text", "Not logged in · Please run /login"), sign_in_needed: true }] });
+    expect(StyleSheet.flatten(screen.getByTestId("transcript-sign-in").props.style)).toMatchObject({ maxWidth: COLUMN_WIDTH });
   });
 
   // #1952 FR-008: the sign-in notice carries the link to the docs on setting Claude Code up.
@@ -229,12 +237,14 @@ describe("TranscriptView", () => {
     expect(screen.getByText("broken")).toBeTruthy();
   });
 
-  it("centres the conversation at a readable width and gives the composer the whole width", async () => {
+  it("gives the conversation and the composer the whole width (3069 FR-201)", async () => {
     const { mock, send } = scripted();
     await show(mock);
     await send({ type: "opened", entries: [e(1, "text", "hello")] });
-    const column = { width: "100%", maxWidth: 720, alignSelf: "center" };
-    expect(StyleSheet.flatten(screen.getByTestId("transcript-scroll").props.contentContainerStyle)).toMatchObject(column);
+    const column = StyleSheet.flatten(screen.getByTestId("transcript-scroll").props.contentContainerStyle) as Record<string, unknown>;
+    expect(column.width).toBe("100%");
+    expect(column.maxWidth).toBeUndefined();
+    expect(column.alignSelf).toBeUndefined();
     for (const id of ["composer", "composer-notes", "composer-scroll", "composer-box"]) {
       const style = StyleSheet.flatten(screen.getByTestId(id).props.style) as Record<string, unknown>;
       expect(style.maxWidth).toBeUndefined();

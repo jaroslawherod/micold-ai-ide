@@ -4,17 +4,20 @@
 // freed of it. One in REVIEW/SHIP is decided about in a dialog (US4); only an owner approves. No item is
 // moved between columns by hand.
 import React, { useState } from "react";
-import { Linking, View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
+import { Linking, useWindowDimensions, View } from "react-native";
+import { Text, useTheme } from "react-native-paper";
 import type { ChildRow, TaskPlan, TaskRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useCallerRole, useMayChange } from "../../platform/api/useMayChange";
 import { AppButton } from "../../ui/AppButton";
 import { AppDialog, AppDialogScroll } from "../../ui/AppDialog";
 import { AppText } from "../../ui/AppText";
+import { CutText } from "../../ui";
+import { OverflowMenu, type OverflowMenuItem } from "../../ui/OverflowMenu";
 import { RelativeTime } from "../../ui/RelativeTime";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
+import { BREAKPOINT } from "../../theme/layout";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
@@ -49,11 +52,13 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const [plan, setPlan] = useState<TaskPlan | null>(null);
   const snapshot = useSnapshot((s) => s.snapshot);
   const id = task.id;
+  const phone = useWindowDimensions().width < BREAKPOINT;
   const own = task.coordinator === coordinator;
   const owner = own ? undefined : snapshot?.coordinators?.find((c) => c.id === task.coordinator)?.name;
   const unit = task.unit ?? undefined;
   const child = unit === undefined ? undefined : snapshot?.children?.find((c) => c.unit === unit);
   const prs = unit === undefined ? [] : (snapshot?.prs ?? []).filter((p) => p.units?.includes(unit));
+  const manyRepositories = new Set(prs.map((p) => p.repository)).size > 1;
   const { wait, decision, error, hold, first, lacks, holders } = useItemText()(task);
   const bounces = task.bounces ?? 0;
   const maxBounces = snapshot?.projectBoards?.find((b) => b.project === task.project)?.rules.max_ci_bounces;
@@ -67,16 +72,42 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const deciding = mayDecide(task);
   const rejecting = mayDecide(task, true);
   const retrying = mayRetry(task);
-  const action = (name: "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, full: MessageId, disabled: boolean, onPress: () => void) => (
-    <Button mode="outlined" compact disabled={busy || disabled} testID={`task-${name}-${id}`} accessibilityLabel={t(full, { title: task.title })} onPress={onPress}>
-      {t(label)}
-    </Button>
-  );
+  // Every action of the card, in its one menu (3069 FR-205); what it is in stays on the card.
+  const items: OverflowMenuItem[] = [];
+  const action = (name: "plan" | "open" | "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, disabled: boolean, onPress: () => void, destructive = false) =>
+    items.push({ id: `task-${name}-${id}`, label: t(label), disabled: busy || disabled, destructive, onPress });
+  if (task.plan) action("plan", "board.plan", false, () => run(() => orchestrator.getTaskPlan(id), setPlan));
+  if (child?.session) items.push({ id: `task-open-${id}`, label: t("board.worker"), onPress: () => onOpenChild(child) });
+  if (mayChange && own) {
+    if (task.phase === "todo") {
+      action("up", "board.up", moves.up === undefined, () => move(moves.up));
+      action("down", "board.down", moves.down === undefined, () => move(moves.down));
+      action("cancel", "board.cancelShort", false, () => run(() => orchestrator.cancelQueueTask(id), () => {}), true);
+    }
+    if (blockedByDependency) action("dependency", "board.removeDependencyShort", false, () => run(() => orchestrator.removeTaskDependency(id), () => {}));
+    if (rejecting) {
+      if (deciding) {
+        action("approve", "board.approve.short", noApproval !== null, () => onDecide(task, "approve"));
+        action("changes", "board.changes.short", false, () => onDecide(task, "changes"));
+      }
+      action("reject", "board.reject.short", false, () => onDecide(task, "reject"), true);
+    }
+    if (retrying) action("retry", "board.retry.short", false, () => run(() => orchestrator.retryMerge(id), () => {}));
+  }
+  if (mayChange && !isEnded(task)) {
+    if (task.hold) action("resume", "board.hold.resume.short", false, () => run(() => orchestrator.resumeTask(id), () => {}));
+    else action("hold", "board.hold.hold.short", false, () => run(() => orchestrator.holdTask(id), () => {}));
+    if (!(task.first?.place === 1 && !task.first.lacks)) action("first", "board.first.run.short", false, () => onRunFirst(task));
+    if (task.first) action("unfirst", "board.first.clear.short", false, () => run(() => orchestrator.clearTaskFirst(id), () => {}));
+  }
   return (
     <View testID={`task-${id}`} role="group" accessibilityLabel={task.title} style={{ gap: spacing.xs, padding: spacing.sm, borderRadius: shape.small, backgroundColor: theme.colors.surfaceVariant }}>
-      <Text variant="bodyLarge" testID={`task-title-${id}`}>
-        {task.title}
-      </Text>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
+        <Text variant="bodyLarge" testID={`task-title-${id}`} style={{ flex: 1, minWidth: 0 }}>
+          {task.title}
+        </Text>
+        {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={items} compact={!phone} plain testID={`task-menu-${id}`} /> : null}
+      </View>
       {isEnded(task) ? (
         <Text variant="labelMedium" testID={`task-ending-${id}`}>
           {t(PHASE_KEY[task.phase])}
@@ -141,55 +172,19 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       {task.fast_path ? <Mark testID={`task-fast-path-${id}`} icon="fast-forward" text={t("board.fastPath")} /> : null}
       {task.plan?.post_error ? <Mark testID={`task-plan-unposted-${id}`} icon="comment-alert-outline" text={t("board.planNotPosted")} /> : null}
       {prs.map((p) => (
-        <PrChip key={p.key} label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
+        <View key={p.key} style={{ gap: spacing.xs, alignItems: "flex-start", maxWidth: "100%" }}>
+          {manyRepositories ? (
+            <CutText role="caption" tone="muted" testID={`task-pr-repo-${id}-${p.number}`}>
+              {p.repository}
+            </CutText>
+          ) : null}
+          <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
+        </View>
       ))}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-        {task.plan ? (
-          <Button compact disabled={busy} testID={`task-plan-${id}`} accessibilityLabel={t("board.planOf", { title: task.title })} onPress={() => run(() => orchestrator.getTaskPlan(id), setPlan)}>
-            {t("board.plan")}
-          </Button>
-        ) : null}
-        {child?.session ? (
-          <Button compact testID={`task-open-${id}`} accessibilityLabel={t("board.workerOf", { title: task.title })} onPress={() => onOpenChild(child)}>
-            {t("board.worker")}
-          </Button>
-        ) : null}
-      </View>
-      {mayChange && own && (task.phase === "todo" || blockedByDependency || rejecting || retrying) ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-          {task.phase === "todo" ? (
-            <>
-              {action("up", "board.up", "board.moveUp", moves.up === undefined, () => move(moves.up))}
-              {action("down", "board.down", "board.moveDown", moves.down === undefined, () => move(moves.down))}
-              {action("cancel", "board.cancelShort", "board.cancel", false, () => run(() => orchestrator.cancelQueueTask(id), () => {}))}
-            </>
-          ) : null}
-          {blockedByDependency
-            ? action("dependency", "board.removeDependencyShort", "board.removeDependency", false, () => run(() => orchestrator.removeTaskDependency(id), () => {}))
-            : null}
-          {rejecting ? (
-            <>
-              {deciding ? action("approve", "board.approve.short", "board.approve.full", noApproval !== null, () => onDecide(task, "approve")) : null}
-              {deciding ? action("changes", "board.changes.short", "board.changes.full", false, () => onDecide(task, "changes")) : null}
-              {action("reject", "board.reject.short", "board.reject.full", false, () => onDecide(task, "reject"))}
-              {deciding && noApproval ? (
-                <Text variant="bodySmall" testID={`task-approve-why-${id}`}>
-                  {t(noApproval)}
-                </Text>
-              ) : null}
-            </>
-          ) : null}
-          {retrying ? action("retry", "board.retry.short", "board.retry.full", false, () => run(() => orchestrator.retryMerge(id), () => {})) : null}
-        </View>
-      ) : null}
-      {mayChange && !isEnded(task) ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-          {task.hold
-            ? action("resume", "board.hold.resume.short", "board.hold.resume.full", false, () => run(() => orchestrator.resumeTask(id), () => {}))
-            : action("hold", "board.hold.hold.short", "board.hold.hold.full", false, () => run(() => orchestrator.holdTask(id), () => {}))}
-          {task.first?.place === 1 && !task.first.lacks ? null : action("first", "board.first.run.short", "board.first.run.full", false, () => onRunFirst(task))}
-          {task.first ? action("unfirst", "board.first.clear.short", "board.first.clear.full", false, () => run(() => orchestrator.clearTaskFirst(id), () => {})) : null}
-        </View>
+      {mayChange && own && deciding && noApproval ? (
+        <Text variant="bodySmall" testID={`task-approve-why-${id}`}>
+          {t(noApproval)}
+        </Text>
       ) : null}
       {failure ? (
         <Text accessibilityRole="alert" variant="bodySmall" testID={`task-failure-${id}`}>

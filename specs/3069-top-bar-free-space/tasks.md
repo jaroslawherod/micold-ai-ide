@@ -49,35 +49,35 @@ seen to fail before the task that makes it pass. UI rules: plan.md, *UI design r
 
 ## Phase 5: User Story 4, wide content (P3, M2)
 
-- [ ] T025 [US4] Browser test SC-201 (table and tool card at content width, prose at most 720 px, start-aligned, long code scrolls) in `e2e/markdown.spec.ts`
-- [ ] T026 [US4] Per-block width in `src/features/sessions/transcript/TranscriptView.tsx` and the markdown blocks
+- [x] T025 [US4] Browser test SC-201 (table and tool card at content width, prose at most 720 px, start-aligned, long code scrolls) in `e2e/markdown.spec.ts`
+- [x] T026 [US4] Per-block width in `src/features/sessions/transcript/TranscriptView.tsx` and the markdown blocks
 
 ## Phase 6: User Story 5, hide the side column (P3, M2)
 
-- [ ] T027 [US5] Tests (persisted choices `sideHidden` and `boardSideShown`, both after a reload, hidden on the board until shown, Needs you one press, Workers and Queue reachable) in `tests/features/coordination/desk/desk.test.tsx` and `e2e/desk.spec.ts`
-- [ ] T028 [US5] `sideHidden` and `boardSideShown` (default false) in `src/platform/preferences.ts`, bar toggle and hidden layout in `desk/Desk.tsx`
+- [x] T027 [US5] Tests (persisted choices `sideHidden` and `wideSideShown`, both after a reload, hidden on the board and Workers until shown, Needs you one press, Workers and Queue reachable) in `tests/features/coordination/desk/desk.test.tsx` and `e2e/desk.spec.ts`
+- [x] T028 [US5] `sideHidden` and `wideSideShown` (default false) in `src/platform/preferences.ts`, bar toggle and hidden layout in `desk/Desk.tsx`
 
 ## Phase 7: User Story 6, fluid board (P3, M2)
 
-- [ ] T029 [US6] Tests (equal columns, minimum width scrolls, every action in the card menu, errors on the card, SC-202) in `tests/features/coordination/board.test.tsx` and `e2e/coordinator-board.spec.ts`
-- [ ] T030 [US6] Flexing columns and card `OverflowMenu` in `src/features/coordination/{BoardPane,BoardColumn,BoardItem}.tsx`
+- [x] T029 [US6] Tests (equal columns, minimum width scrolls, every action in the card menu, errors on the card, SC-202) in `tests/features/coordination/board.test.tsx` and `e2e/coordinator-board.spec.ts`
+- [x] T030 [US6] Flexing columns and card `OverflowMenu` in `src/features/coordination/{BoardPane,BoardColumn,BoardItem}.tsx`
 
 ## Phase 8: User Story 7, All sessions without dead space (P3, M2)
 
-- [ ] T031 [US7] Tests (`masonry()` table test, group and DOM order, focus kept on group change, no foot bar, sidebar status, SC-204) in `tests/features/platform/overview/` and `e2e/overview.spec.ts`; delete `statusBar.test.tsx` and move the status-bar assertions of the `navigation` and `pseudo` browser specs
-- [ ] T032 [US7] `masonry()` in `overview/Overview.tsx`; delete `navigation/StatusBar.tsx`; `DeskStatus` as `footer` and `DeskStatusMark` as `railFoot` (collapsed sidebar, tested) in `shell/useShellDrawer.tsx`
+- [x] T031 [US7] Tests (`masonry()` table test, group and DOM order, focus kept on group change, no foot bar, sidebar status, SC-204) in `tests/features/platform/overview/` and `e2e/overview.spec.ts`; delete `statusBar.test.tsx` and move the status-bar assertions of the `navigation` and `pseudo` browser specs
+- [x] T032 [US7] `masonry()` in `overview/Overview.tsx`; delete `navigation/StatusBar.tsx`; `DeskStatus` as `footer` and `DeskStatusMark` as `railFoot` (collapsed sidebar, tested) in `shell/useShellDrawer.tsx`
 
 ## Phase 9: User Story 8, short waiting list (P3, M2)
 
-- [ ] T033 [US8] Tests (3 rows, total, "Show N more" both ways, none at 3 or fewer, SC-203) in `tests/features/sessions/attention/` and `e2e/sidebar.spec.ts`
-- [ ] T034 [US8] Limit in `src/features/sessions/attention/AttentionList.tsx`, strings in `src/i18n/{en,pl}.json`
+- [x] T033 [US8] Tests (3 rows, total, "Show N more" both ways, none at 3 or fewer, SC-203) in `tests/features/sessions/attention/` and `e2e/sidebar.spec.ts`
+- [x] T034 [US8] Limit in `src/features/sessions/attention/AttentionList.tsx`, strings in `src/i18n/{en,pl}.json`
 
 ## Phase 10: User Story 9, Workers table (P3, M2)
 
-- [ ] T035 [US9] Tests (columns, project name without a task, every old action, phone rows) in `tests/ui/AppTable.test.tsx`, `tests/features/coordination/` and `e2e/coordinator-workers.spec.ts`
-- [ ] T036 [US9] `src/ui/AppTable.tsx`; use it in `src/features/coordination/ChildrenPane.tsx`
-- [ ] T037 [US4] [US5] [US6] [US7] [US8] [US9] Docs and design rules for Part 2 (R-TCARD-1, R-PRIN-2 width, right column, cards, kit), strings in `en`/`pl`
-- [ ] T038 M2 checks: as T024, and extend `scripts/e2e/e2e-desk-browser.mjs` (real stack): hide the side column and reload, the Workers table, All sessions' sidebar status and no foot bar
+- [x] T035 [US9] Tests (columns, project name without a task, every old action, phone rows) in `tests/ui/AppTable.test.tsx`, `tests/features/coordination/` and `e2e/coordinator-workers.spec.ts`
+- [x] T036 [US9] `src/ui/AppTable.tsx`; use it in `src/features/coordination/ChildrenPane.tsx`
+- [x] T037 [US4] [US5] [US6] [US7] [US8] [US9] Docs and design rules for Part 2 (R-TCARD-1, R-PRIN-2 width, right column, cards, kit), strings in `en`/`pl`
+- [x] T038 M2 checks: as T024, and extend `scripts/e2e/e2e-desk-browser.mjs` (real stack): hide the side column and reload, the Workers table, All sessions' sidebar status and no foot bar. That stack starts no worker, so the Workers view is checked empty there, and its table by the browser tests alone
 
 ## Dependencies and parallel work
 

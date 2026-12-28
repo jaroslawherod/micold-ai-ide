@@ -4,7 +4,7 @@
 // and right-to-left text, and both themes.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardColumn, boardTask, createCoordinator, openDeskPart, provisionMock, pushChange, signInToDesk, startInLocale } from "./helpers";
+import { boardColumn, boardTask, createCoordinator, enterTaskAction, openDeskPart, provisionMock, pushChange, signInToDesk, startInLocale, taskAction } from "./helpers";
 
 const RULES = ["color-contrast", "button-name", "label", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr", "scrollable-region-focusable"];
 const PLAN_FULL = [
@@ -36,7 +36,7 @@ const fits = (page: Page) => page.evaluate(() => document.documentElement.scroll
 test("a task is run first in the place of one the user picks, which is resumed later", async ({ page }) => {
   await open(page);
   await seed(page);
-  await page.getByRole("button", { name: "Run first: Fix the checks on main" }).click();
+  await (await taskAction(page, "x", "first")).click();
   await expect(page.getByTestId("run-first-enough")).toContainText("Not enough yet");
   await expect(page.getByTestId("run-first-before-c")).toContainText("cannot be put on hold");
   // A task that cannot be picked has no box, and its title is in line with the others.
@@ -50,17 +50,16 @@ test("a task is run first in the place of one the user picks, which is resumed l
   await expect(page.getByTestId(`${boardColumn("plan")}-on-hold`)).toHaveText("1 on hold");
   await expect(page.getByTestId(`${boardColumn("plan")}-count`)).toHaveText("2/3");
   await expect(page.getByTestId("task-first-mark-x")).toContainText("First");
-  await page.getByRole("button", { name: "Resume Paging bug" }).click();
+  await (await taskAction(page, "a", "resume")).click();
   await expect(page.getByTestId("task-hold-mark-a")).toHaveCount(0);
-  await page.getByRole("button", { name: "Not first any more: Fix the checks on main" }).click();
+  await (await taskAction(page, "x", "unfirst")).click();
   await expect(page.getByTestId("task-first-mark-x")).toHaveCount(0);
 });
 
 test("it is done with the keyboard alone on a phone, and the dialog fits", async ({ page }) => {
   await open(page, 390);
   await seed(page);
-  await page.getByRole("button", { name: "Run first: Fix the checks on main" }).focus();
-  await page.keyboard.press("Enter");
+  await enterTaskAction(page, "x", "first");
   await expect(page.getByTestId("run-first-takers")).toBeVisible();
   const box = (await dialog(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -77,7 +76,7 @@ test("it is done with the keyboard alone on a phone, and the dialog fits", async
   await expect(page.getByTestId("task-hold-mark-b")).toBeVisible();
   expect(await fits(page)).toBe(true);
   // Escape leaves everything as it is.
-  await page.getByRole("button", { name: "Run first: Paging bug" }).click();
+  await (await taskAction(page, "a", "first")).click();
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
@@ -89,7 +88,7 @@ test("on a short window the dialog keeps its title and buttons in view and its l
   await seed(page);
   for (const at of [4, 5, 6, 7, 8]) await pushChange(page, boardTask(`m${at}`, "plan", at, { title: `More work ${at}` }));
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.getByTestId("task-first-x").click();
+  await (await taskAction(page, "x", "first")).click();
   const inView = async () => {
     await expect(dialog(page).getByText("Run Fix the checks on main first", { exact: true })).toBeInViewport({ ratio: 1 });
     for (const id of ["run-first-dialog", "run-first-enough", "run-first-cancel", "run-first-submit"]) await expect(page.getByTestId(id), id).toBeInViewport({ ratio: 1 });
@@ -131,9 +130,9 @@ test("Polish counts in its own plurals", async ({ page }) => {
   await createCoordinator(page, "board-c");
   await page.getByTestId("coordinator-tab-kanban").click();
   await seed(page);
-  for (const id of ["a", "b"]) await page.getByTestId(`task-hold-${id}`).click();
+  for (const id of ["a", "b"]) await (await taskAction(page, id, "hold")).click();
   await expect(page.getByTestId(`${boardColumn("plan")}-on-hold`)).toHaveText("2 odłożone");
-  await expect(page.getByTestId("task-resume-a")).toHaveText("Wznów");
+  await expect(await taskAction(page, "a", "resume")).toHaveText("Wznów");
 });
 
 test("long and right-to-left text stays inside, on the board and in the dialog", async ({ page }) => {
@@ -146,7 +145,7 @@ test("long and right-to-left text stays inside, on the board and in the dialog",
   const title = "תיקון הבדיקות בענף הראשי ".repeat(4).trim();
   await seed(page);
   await pushChange(page, boardTask("a", "plan", 0, { title }));
-  await page.getByTestId("task-first-x").click();
+  await (await taskAction(page, "x", "first")).click();
   await expect(page.getByTestId("run-first-pick-a")).toContainText(title);
   for (const id of ["run-first-dialog", "run-first-pick-a", "run-first-submit", "run-first-cancel"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
@@ -161,17 +160,17 @@ for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
     await open(page);
     await seed(page);
-    await page.getByTestId("task-hold-a").click();
+    await (await taskAction(page, "a", "hold")).click();
     await pushChange(page, boardTask("w", "implement", 5, { title: "Resumed task", holds_slot: false, waits_since: 1_700_000_000 }));
     await pushChange(page, boardTask("d", "plan", 4, { title: "Docs" }));
-    await page.getByTestId("task-first-x").click();
+    await (await taskAction(page, "x", "first")).click();
     await page.getByTestId("run-first-submit").click();
     await expect(page.getByTestId("task-first-lacks-x")).toBeVisible();
     expect(await violations(page, "coordinator-board")).toEqual([]);
     // What is spoken holds what is written on the button.
     for (const id of ["a", "d"]) expect(await violations(page, `task-${id}`, ["label-content-name-mismatch"])).toEqual([]);
     await page.screenshot({ path: `e2e/screenshots-out/board-hold-1280-${scheme}.png`, fullPage: true });
-    await page.getByTestId("task-first-x").click();
+    await (await taskAction(page, "x", "first")).click();
     await expect(dialog(page)).toBeVisible();
     expect(await violations(page, "run-first-dialog")).toEqual([]);
     await page.screenshot({ path: `e2e/screenshots-out/run-first-1280-${scheme}.png` });
@@ -179,7 +178,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 390, height: 844 });
     await openDeskPart(page, "kanban");
-    await page.getByTestId("task-first-x").click();
+    await (await taskAction(page, "x", "first")).click();
     await expect(dialog(page)).toBeVisible();
     await page.screenshot({ path: `e2e/screenshots-out/run-first-390-${scheme}.png` });
   });
