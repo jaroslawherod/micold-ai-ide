@@ -114,7 +114,7 @@ Sizes and carries are summed when a record is made; bounds on counts, the 1%, ow
 
 | Requirement | Design | Tests |
 |---|---|---|
-| FR-001, FR-002 | §2, §3 | daemon: restart, late subagent, `/clear`; terminal at idle, sent, process end; the state file deleted between two turns with an excess: the total has no excess twice and says *at least*; orchestrator: a batch twice, out of order, by two daemons; e2e: link cut in a turn |
+| FR-001, FR-002 | §2, §3 | daemon: restart, late subagent, `/clear`; terminal at idle, sent, process end; the state file deleted between two turns with an excess, and a process killed in a turn and resumed: the total has no excess twice and says *at least*, also after the next `result`; a `result` while a background subagent's request is open; a first turn that ends before the first look; orchestrator: a batch twice, out of order, by two daemons; e2e: link cut in a turn |
 | FR-003 | §4 | driver tests with a daemon that answers, hangs, is away; e2e: release |
 | FR-004 | §2 | daemon: arguments of a launch are byte for byte those of before; a full channel does not hold a turn |
 | FR-005 | analysis §6 | core: labels; e2e: marker texts in prompt, file, output and command are not in the database (SC-007) |

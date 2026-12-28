@@ -128,6 +128,18 @@ decisions:
     answer: "The first is a record of its own at the end of the last turn; for the second the first reading is the start and the session says at least"
     by: agent-resolved
     evidence: "plan review round 1 F4, F5; a stored request cannot be changed, and double counting is worse than a marked gap"
+  - id: D18
+    phase: plan
+    question: "What of the excess of a turn whose process was killed?"
+    answer: "Lost and said as at least for good; a process that went without a cost-state makes the next reading a new start, which holds the reported and the known figures, so that a later excess is found again"
+    by: agent-resolved
+    evidence: "plan review round 2 F1; research.md R3: the counter falls back without a cost-state"
+  - id: D19
+    phase: milestones
+    question: "M1 is over 10 tasks and 800 lines; is it split?"
+    answer: "No: three milestones as in plan.md"
+    by: agent-resolved
+    evidence: "jaro's rule: as few, large pull requests as the plan allows, 2 to 3 milestones; all fields must be recorded from the first version on (plan.md Summary)"
 reviews:
   - review: spec
     round: 1

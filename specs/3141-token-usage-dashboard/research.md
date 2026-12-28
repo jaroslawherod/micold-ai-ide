@@ -46,8 +46,8 @@ Probe and the recorded fixtures (`crates/micold-core/tests/fixtures/stream-json/
   `cost-state` record at the end of the process.
 
 **Decision**: the reported total of a conversation is `modelUsage`, the larger of the last `result` and the last `cost-state`. The excess at the end of a turn is, per model and kind,
-`max(0, reported − known − excess given out before)`, all three since the conversation began. Known requests are read after the `result`, so they can be more than it covers, never less. A counter that fell back (a process killed before
-`cost-state`) gives 0. Terminal sessions have no `result`; `cost-state` gives theirs when the process ends, after their requests were sent: the excess then becomes a record of its own. A conversation without a note of what was given (from before the upgrade, a fork, a lost state file) takes its first reading as the start: rather a little missing, said as
+`max(0, reported − known − excess given out before)`, all three since the conversation began or its *start*. Known is every request id read so far with its largest figures so far, complete or not; it is read after the `result`, so it can be more than that covers, never less. A process killed before
+`cost-state` writes no reading and its counter falls back: the excess of its last turn never comes, and the next reading is a new start. Terminal sessions have no `result`; `cost-state` gives theirs when the process ends, after their requests were sent: the excess then becomes a record of its own. A conversation without a note of what was given (from before the upgrade, a fork, a lost state file) also takes its first reading as the start: rather a little missing, said as
 *at least*, than counted twice. Where the excess goes: contracts/analysis.md §5.
 
 *Rejected*: `result.usage` (misses the compaction and side requests); the difference of two `modelUsage` figures (needs the figure before, which a killed process does not leave).
@@ -80,7 +80,7 @@ HOME of a worker's and a coordinator's pod is `/var/lib/micold-daemon/home` on t
 
 | Event | Lost |
 |---|---|
-| Pod killed (OOM, eviction, node), claim kept | Nothing: the next pod reads the files. At most one `result` line, so an excess is found a turn later |
+| Pod killed (OOM, eviction, node), claim kept | Nothing: the next pod reads the files. Of the turn it was killed in, the excess over its requests: the session says *at least* |
 | Link or orchestrator down | Nothing: sent after it is back, in at most 60 s |
 | Release, discard, removal of a daemon or coordinator | Nothing: the orchestrator asks for the rest first and waits up to 30 s (FR-003) |
 | Claim lost, or removed while the daemon is unreachable | The turns since the last sent one: *incomplete* |

@@ -61,7 +61,8 @@ A block that is a tool result is also a *tool output* of its tool, whatever its 
 ```text
 new = new blocks since the last request (first request: also the tools of the next snapshot); replaced startup blocks are gone
 boundary = first request | compaction since          # /clear begins a new file, so a first request
-if compaction: drop all blocks but the startup blocks and the messages named in compactMetadata.preservedMessages.uuids
+if compaction: drop, from the list and from new, the blocks of the records before the compact_boundary,
+               except startup blocks and the messages in compactMetadata.preservedMessages.uuids
 room = T(i) - sum(kept blocks);  E = sum(estimates of new)
 if room <= 0:               give new their estimates, then take the surplus off:
                             first from NotExplained, then from messages, then from startup blocks,
@@ -122,25 +123,35 @@ A turn starts at a `user` record that is no tool result, not `isMeta`, no compac
 
 A turn is *closed* when its `result` came, or the session's activity became idle, or the next one starts, or the process is gone. Requests of the main conversation are sent when their turn is closed; those of a subagent when they are complete (§1), with the opener and turn of the turn that started it.
 
-A *reading* is the `modelUsage` of a `result` or of a `cost-state`. At each reading, per model, the excess (research R3) goes
+A *reading* is the `modelUsage` of a `result` or of a `cost-state`. *Known* is every request id of the conversation and its subagents read so far, with its largest figures so far, complete (§1) or not. At each reading the excess is, per model and kind,
+
+`max(0, (reported − start.reported) − (known − start.known) − given since the start)`; without a `start` both are 0.
+
+A request that is open at a `result`, such as a background subagent's, is thus known and never goes out as excess; what it hides of an excess comes out at the next reading. The excess goes
 
 - **to the last turn, when its main requests of that model are not sent yet**: split among them, each kind by their size in that kind, `output` by the size of their answers, equally if all are 0, and added to their figures;
 - **else into a record of its own** at the end of the last turn (`at` = that of its last request, with its opener and `turn_at`; `starts_turn` false; `excess = kinds`), id `excess:<conversation>:<model>:<sum of the reading's figures of that model>`. This is so when the last turn has no main request of that model, and when the reading comes after the turn was sent.
 
 In both, `output` goes to `Conversation/Answers`, the rest to `ClaudeCode/NotExplained`. An excess of 0 gives nothing. What was given is noted in the daemon's state before it is sent, so the same records come again after a restart.
 
-*No note*: a conversation without a note of its excess whose file already has a closed turn before this reading (from before the upgrade, a fork, or the state was lost) takes the first reading as its start: what that reading has over the known requests is noted as given (`start`), but not sent; only what later readings add is excess. An empty note is made when a conversation is first seen without a closed turn, never for one that has closed turns.
+*Start*: a reading that becomes the start gives no excess. It is noted as `start = {reported, known}`, `known` without the requests that are not complete yet (they count as after it, so nothing counts twice), and only what later readings add is excess. A reading becomes the start in two cases:
+
+- *No note*: the conversation has no note of its excess (from before the upgrade, a fork, or the state was lost) and its file has a closed turn before this reading. The turn that the reading ends is no such turn. An empty note is made together with the launch note, and at `/clear`, for a conversation id that has no file or no closed turn yet; never for one that has closed turns.
+- *Killed*: the process went without a `cost-state` after the conversation's last request. The CLI's counter falls back then, so the next reading is a new start, in place of an earlier one. This is judged when the process is gone, at the latest at the next launch of the conversation, before the process runs, and noted as `restart`.
 
 `at_least` of a session holds when the last closed turn of one of its conversations has a request after the last reading, or one of them has a `start`:
 
 | Case | Requests | Excess | `at_least` |
 |---|---|---|---|
 | structured, `result` came | sent with the excess split in | – | no |
-| structured, process killed in a turn | sent as they are | with the next turn, once its `result` comes | until then |
+| structured, process killed in a turn | sent as they are | lost; the next reading is a new start | yes, for good |
+| structured, process killed after a `result` | sent with the excess split in | the next reading is a new start | from that reading on, for good |
 | terminal, turn ended (idle) | sent as they are | none yet | yes |
 | terminal, process ends with `cost-state` | those not sent yet, the excess split in | all others sent: a record of its own | no |
-| terminal, process killed | sent as they are | after the next `cost-state` | until then |
+| terminal, process killed | sent as they are | lost; the next reading is a new start | yes, for good |
 | no note | sent as they are | only what comes after the first reading | yes, for good |
+
+**Example, killed.** Reading 1: reported 1,000, known 900: 100 given. The next turn's request of 400 is killed: known 1,300, `restart`. After the resume a turn with a request of 200 ends with reported 1,250 (the CLI went on from 1,000; had it begun at 0, all figures from here on were 1,000 less and the result the same): start = {1,250; 1,500}, nothing given. The turn after it: a request of 300, reported 1,600: (1,600 − 1,250) − (1,800 − 1,500) = 50 given.
 
 **Example.** Known: two requests with 100 and 300 output, reported 1,001 more than known in all: split(1,001; 100, 300) = 250, 751. In a terminal session the same two were sent when the turn ended; at `cost-state` a record of its own with output 1,001 follows, and *at least* goes.
 
@@ -152,4 +163,4 @@ it must match `[A-Za-z0-9._+-]{1,40}`, else `other command`. The subcommand only
 ## 7. Fixtures
 
 From the probe, with its order of lines: the conversation with a tool call, a background subagent and a resume (first `tools` after request 1, behind a tool result); the one with `/compact` (all startup texts again before the next request, `tools` after it; one preserved message); the subagent's file (short system prompt, `tools` and `agent_listing_delta` after request 1).
-Asserted for each: no startup text is counted twice, the tools are in the first request and in *startup*, the tool result of request 2 has the growth. By hand: an answer whose record with the larger `output_tokens` stands behind a tool result, a failed call of a subagent, each row of the `at_least` table.
+Asserted for each: no startup text is counted twice, the tools are in the first request and in *startup*, the tool result of request 2 has the growth. By hand: an answer whose record with the larger `output_tokens` stands behind a tool result, a failed call of a subagent, each row of the `at_least` table; a turn that is killed, resumed and ends with a `result`, and one more with an excess (that one is given in full, the total has nothing twice); a `result` while a request of a background subagent is open (its tokens count once); a first turn that ends before the first look (its excess is given).

@@ -119,7 +119,7 @@ An entry replaces the stored one of its id when its `requests` is not smaller; i
 
 - `launches`: the launch notes, `{at, conversation, terminal, role, pieces: [{owner, bytes, code}], tools: [{name, bytes}], servers: {name: source}, skills: {name: source}, agents: {name: source}, hooks: {name: source}}`;
 - `conversations`: `[{id, cwd, config_dir}]`, also those that `/clear` left;
-- `excess`: per conversation `{start: null or {model: kinds}, given: [{turn, model, kinds, own_id}]}`, written **before** the records are sent; made empty while the conversation has no closed turn; `own_id` when it became a record of its own;
+- `excess`: per conversation `{start: null or {reported: {model: kinds}, known: {model: kinds}}, restart: bool, read_to: id of the last request before the last reading, given: [{turn, model, kinds, own_id}]}`, written **before** the records are sent; made empty with the launch note or at `/clear` while the conversation has no closed turn; `restart` when the next reading is a new start (analysis.md §5, *Start*); what was given before the last `start` stays in the list, to send the same records again, but is no longer summed; `own_id` when it became a record of its own;
 - `stored`: per context file, how many of its requests the orchestrator has confirmed.
 
-Lost `stored`: everything is sent again, nothing counts twice. Lost `excess`: the next reading is the start (analysis.md §5, *No note*): an excess not sent yet is missing and the session says *at least*, nothing counts twice. Lost `launches`: Micold's prompt counts as Claude Code's own instructions for the days not sent yet.
+Lost `stored`: everything is sent again, nothing counts twice. Lost `excess`: the next reading is the start (analysis.md §5, *Start*): an excess not sent yet is missing and the session says *at least*, nothing counts twice. Lost `launches`: Micold's prompt counts as Claude Code's own instructions for the days not sent yet.
