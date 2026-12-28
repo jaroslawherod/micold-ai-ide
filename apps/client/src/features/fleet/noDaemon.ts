@@ -25,9 +25,13 @@ const isUp = (row: ProvisionedSummary) => row.state === "starting" || row.state 
 /** A person stopped it, or tried to: it is not started again by itself. */
 const isStopped = (row: ProvisionedSummary) => row.state === "stopped" || (row.state === "failed" && (row.failure?.cause === "cancelled" || row.failure?.cause === "stop_failed"));
 
-/** The daemons online that a person can work with: not a coordinator's nor a worker's, which take no other work. */
-export function onlineDaemons({ daemons, provisioned = [] }: Pick<Snapshot, "daemons" | "provisioned">): Snapshot["daemons"] {
-  const held = new Set<string>(provisioned.filter((row) => row.role).map((row) => row.id));
+/**
+ * The daemons online that a person can work with: never a worker's, which takes no new sessions, and a
+ * coordinator's only while a project of the person is on it (its state area is not one).
+ */
+export function onlineDaemons({ daemons, provisioned = [], projects }: Pick<Snapshot, "daemons" | "provisioned" | "projects">): Snapshot["daemons"] {
+  const used = new Set<string>(projects.filter((p) => !p.coordinator).map((p) => p.daemonId));
+  const held = new Set<string>(provisioned.filter((row) => row.role === "worker" || (row.role && !used.has(row.id))).map((row) => row.id));
   return daemons.filter((d) => d.status === "online" && !held.has(d.id));
 }
 

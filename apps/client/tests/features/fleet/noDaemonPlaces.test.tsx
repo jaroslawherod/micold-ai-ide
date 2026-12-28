@@ -3,7 +3,7 @@
 import React, { type ReactElement } from "react";
 import { Text } from "react-native";
 import { act, screen } from "@testing-library/react-native";
-import { daemonId, type ProvisionedSummary, type Snapshot } from "@micold/protocol";
+import { daemonId, projectId, type ProvisionedSummary, type Snapshot } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { Overview } from "../../../src/features/platform/overview/Overview";
 import { SettingsSections } from "../../../src/features/platform/settings/SettingsPage";
@@ -20,10 +20,10 @@ jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 
 const starting: ProvisionedSummary = { id: "prov-a", name: "daemon-a", kind: "kubernetes", desired: "running", state: "starting" };
 
-async function show(ui: ReactElement, over: { provisioned?: ProvisionedSummary[]; daemons?: Snapshot["daemons"] } = {}) {
+async function show(ui: ReactElement, over: { provisioned?: ProvisionedSummary[]; daemons?: Snapshot["daemons"]; projects?: Snapshot["projects"] } = {}) {
   const mock = createMockApi();
   const { seq } = await mock.api.orchestrator.getSnapshot();
-  jest.spyOn(mock.api.orchestrator, "getSnapshot").mockResolvedValue({ seq, daemons: over.daemons ?? [], projects: [], locations: [], sessions: [], provisioned: over.provisioned ?? [starting] });
+  jest.spyOn(mock.api.orchestrator, "getSnapshot").mockResolvedValue({ seq, daemons: over.daemons ?? [], projects: over.projects ?? [], locations: [], sessions: [], provisioned: over.provisioned ?? [starting] });
   const { view } = renderWithApi(<SnapshotProvider>{ui}</SnapshotProvider>, mock);
   await view;
   await act(async () => {});
@@ -109,6 +109,15 @@ describe("without an online daemon (#3074)", () => {
       const { link } = await show(<Reason />, over);
       expect(screen.getByTestId("reason")).toHaveTextContent("Micold could not start its workspace");
       await link();
+      expect(screen.getByTestId("reason")).toHaveTextContent("enabled");
+    });
+
+    // docs/user-guide/coordinators.md: a person starts sessions on a coordinator's daemon, as its units.
+    it("the New session button works once there is a project on the coordinator's daemon", async () => {
+      function Reason() {
+        return <Text testID="reason">{useSessionActions({ onOpen: nothing, onCreated: nothing }).noDaemon ?? "enabled"}</Text>;
+      }
+      await show(<Reason />, { ...over, projects: [{ id: projectId("p-c"), daemonId: daemonId("prov-c"), name: "app" }] });
       expect(screen.getByTestId("reason")).toHaveTextContent("enabled");
     });
   });

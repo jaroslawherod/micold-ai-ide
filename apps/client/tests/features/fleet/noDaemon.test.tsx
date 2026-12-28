@@ -3,7 +3,7 @@
 import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, screen } from "@testing-library/react-native";
-import { ApiError, daemonId, type ProvisionedSummary, type Snapshot } from "@micold/protocol";
+import { ApiError, daemonId, projectId, type ProvisionedSummary, type Snapshot } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { noDaemonOf, useNoDaemon } from "../../../src/features/fleet/noDaemon";
 import { NoDaemonNotice } from "../../../src/features/fleet/NoDaemonNotice";
@@ -16,6 +16,7 @@ type Row = Partial<ProvisionedSummary>;
 const row = (id: string, state: string, over: Row = {}): ProvisionedSummary => ({ id: `prov-${id}`, name: `daemon-${id}`, kind: "kubernetes", desired: "running", state, ...over });
 const failure = (cause: string, reason = `why ${cause}`) => ({ failure: { step: "await_pod" as const, cause, reason, elapsed_ms: 1 } });
 const snapshot = (provisioned: ProvisionedSummary[], daemons: Snapshot["daemons"] = []): Snapshot => ({ seq: 0, daemons, projects: [], locations: [], sessions: [], provisioned });
+const onDaemon = (id: string, over: { coordinator?: string } = {}) => (snap: Snapshot): Snapshot => ({ ...snap, projects: [{ id: projectId(`p-${id}`), daemonId: daemonId(id), name: "app", ...over }] });
 const listed = (id: string, status: Snapshot["daemons"][number]["status"] = "offline") => ({ id: daemonId(id), name: id, status });
 
 /** The message as a page shows it. */
@@ -40,6 +41,9 @@ const TABLE: [string, Snapshot, unknown][] = [
   ["there is none yet", snapshot([]), WAITING],
   ["only a coordinator's and its worker's exist", snapshot([row("c", "running", { role: "coordinator" }), row("w", "failed", { role: "worker", ...failure("internal") })], [listed("prov-c"), listed("prov-w")]), WAITING],
   ["a coordinator's is online and the user's failed", snapshot([row("c", "running", { role: "coordinator" }), row("a", "failed", failure("internal"))], [listed("prov-c", "online")]), FAILED("why internal")],
+  ["a coordinator's with a project on it is online", onDaemon("prov-c")(snapshot([row("c", "running", { role: "coordinator" }), row("a", "failed", failure("internal"))], [listed("prov-c", "online")])), null],
+  ["a coordinator's with only its state area is online", onDaemon("prov-c", { coordinator: "coord-1" })(snapshot([row("c", "running", { role: "coordinator" })], [listed("prov-c", "online")])), WAITING],
+  ["a worker's with a project on it is online", onDaemon("prov-w")(snapshot([row("w", "running", { role: "worker" })], [listed("prov-w", "online")])), WAITING],
   ["only a worker's is online", snapshot([row("w", "running", { role: "worker" })], [listed("prov-w", "online")]), WAITING],
   ["a coordinator's and a self-run one are online", snapshot([row("c", "running", { role: "coordinator" })], [listed("prov-c", "online"), listed("build-box", "online")]), null],
   ["a removed one is still listed", snapshot([], [listed("prov-old")]), WAITING],
