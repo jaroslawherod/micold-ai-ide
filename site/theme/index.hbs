@@ -416,15 +416,15 @@
         </script>
         {{/if}}
 
-        <!-- A code block wider than the page scrolls sideways, and a region that scrolls has to be
+        <!-- A code block or table wider than the page scrolls sideways, and a region that scrolls has to be
              reachable from the keyboard: someone who cannot use a pointer otherwise cannot read the
              half of the line that is off-screen (WCAG 2.1.1, axe's `scrollable-region-focusable`).
-             Only the blocks that actually overflow get a tab stop -- giving every code block one
+             Only the ones that actually overflow get a tab stop -- giving every code block one
              would make tabbing through a page of examples a chore for the same people. The widths
              depend on the viewport, so this is recomputed when it changes. -->
         <script>
             (function codeBlocksReachableByKeyboard() {
-                const blocks = Array.from(document.querySelectorAll('pre > code'));
+                const blocks = Array.from(document.querySelectorAll('pre > code, .table-wrapper'));
                 function sync() {
                     for (const block of blocks) {
                         if (block.scrollWidth > block.clientWidth) {
