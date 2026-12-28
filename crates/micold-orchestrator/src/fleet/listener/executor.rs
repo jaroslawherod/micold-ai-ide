@@ -460,6 +460,12 @@ impl Executor {
                     }
                 }
                 Action::SetStatus(status) => {
+                    // A status is planned only when it changes: not said again on every pass.
+                    if status.reason == Some(Reason::TemplateInvalid) {
+                        let message = status.message.as_deref().unwrap_or_default();
+                        let template = &instance.spec.template_ref.name;
+                        tracing::warn!(instance = %instance.name, %template, "listener: {message}");
+                    }
                     self.write_status(instance, (*status).clone()).await?;
                     *written = Some(*status);
                 }

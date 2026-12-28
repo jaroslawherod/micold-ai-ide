@@ -2083,3 +2083,60 @@ async fn an_end_that_is_seen_while_the_workload_cannot_be_written_is_told() {
     assert_eq!((end.reason, end.pod_name), (EndReason::Evicted, pod));
     assert_eq!(status.restarts, Some(2));
 }
+
+/// What the listener logged while the guard of [`Log::capture`] lived.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let log = self.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || log.clone())
+            .finish();
+        tracing::subscriber::set_default(subscriber)
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+/// #3139: a daemon held back by an invalid template is told which rule it breaks.
+#[tokio::test]
+async fn an_invalid_template_names_the_broken_rule_in_the_status_and_the_log() {
+    const RULE: &str = "roles.worker.cpu.limits must equal requests";
+    let log = Log::default();
+    let _guard = log.capture();
+    let w = world(Retention::Delete);
+    let waiting = w.store.create(worker("w1"));
+    w.passes(1).await;
+    assert!(gated(&w.live(&waiting).await.1));
+    let mut bad = template(Retention::Delete);
+    bad.roles.worker.cpu.requests = "1".into();
+    bad.roles.worker.cpu.limits = Some("4".into());
+    w.store.put_template("default", 2, bad);
+    w.store.put_settings(VALUES, memory("8Gi"));
+    let new = w.store.create(coordinator("d2"));
+    w.passes(2).await;
+    for (name, phase) in [(&waiting, Phase::Starting), (&new, Phase::Pending)] {
+        assert_eq!(w.phase(name), Some((phase, Some(Reason::TemplateInvalid))));
+        let message = status_of(&w, name).message.unwrap_or_default();
+        assert!(message.contains(RULE), "{name}: {message}");
+        let text = log.text();
+        let said = |line: &&str| line.contains(name.as_str()) && line.contains(RULE);
+        assert_eq!(text.lines().filter(said).count(), 1, "{name}: {text}");
+    }
+}
