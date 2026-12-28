@@ -35,9 +35,13 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
 ## R4. Who says that a worker runs again
 
 - **Decision**: `board_sessions::run` collects the units that run again and passes them to `advance` as `Projects::back` (new), beside
-  `lost`. A unit is in it when its unit is `running`, its item has `dead_since`, its workspace is there, and its session is `Live` on two
+  `lost`. Each unit that `started_again` takes back is in it in that same look, so the `advance` that removes the mark clears `dead_since` too:
+  `started_again` has seen the session live twice already. Any other unit (its machine answers, its workspace is there, or the process died
+  after `set_state`) is in it when its unit is `running`, its item has `dead_since`, its workspace is there, and its session is `Live` on two
   looks (set `Looks::back`, new), or it is parked and its daemon answers. `absorb` applies it only when none of the four marks is seen in
-  the same step. It clears `dead_since` and turns `Released` into `AfterHold`.
+  the same step. It clears `dead_since`, whatever the slot, and turns `Released` into `AfterHold`.
+- `run` does not call `leave` for a `Released` item: `leave` comes before the `advance` of the look, and would stop an idle worker that this
+  `advance` gives a free slot. If the item gets none it is `AfterHold` in the next look, and `leave` parks its worker then.
 - **Rationale**: it is a level, not an edge. If the process dies between `set_state(Running)` in `started_again` and the board change, the next two
   looks find it again.
 - **Rejected**: clearing `dead_since` when the marks are gone (spec, *Dead since*: a moment without a mark does not move it).
@@ -56,6 +60,8 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
   `stop_session` and `start_session`, which its daemon carries out without the orchestrator. (c) is for the restart of
   the daemon itself: `micold-daemon/src/platform/server.rs` awaits `resume_after_restart` before the link comes up, so its sessions can be live
   in the first summary, and neither a look nor (b) sees them down. No process outlives its daemon, so another `boot_id` proves that each was.
+  `TaskBook` keeps the new `boot_id` before the `UPDATE`, so the link retries an `UPDATE` that fails. If the orchestrator dies between the two, the
+  mark stays until the worker is restarted once more (**Restart worker** is on its card); this is accepted.
 - **Rejected**: a note at the orchestrator's own restart and stop requests (it misses the session tools that run in the daemon);
   taking back every failed worker that is live (spec, *Runs again*: a worker marked failed while live stays failed).
 
@@ -73,8 +79,9 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
 
   `blocks` marks `Away` when the worker is `Running` (a stopped, failed or lost one has its own cause) and it is not parked, or the item
   needs it, or it is marked already.
-- *Needs it* is `needs_worker(item, judged)` (new): `wants_session` as if the item had its slot and no mark of its worker. It
-  also replaces the body of `Loaded::wants_session_again`, except that this one still asks for the slot.
+- *Needs it* is `needs_worker(item, judged)` (new): `wants_session` as if the item had no mark of its worker and, when it is `Released` or
+  `AfterHold`, as if it had its slot. An item on hold or `Paused` does not need its worker, so one that is parked gets no mark; the first look
+  after a resume marks it if the daemon is still away. It also replaces the body of `Loaded::wants_session_again`, except that this one still asks for the slot.
 - The mark adds no message: `tell_mark` returns nothing for `Unreachable`, and `tell_away` stays the one that tells.
 - **Rejected**: a state column per daemon (the 180 seconds may start anew, spec Edge Cases); marking from `Seen::Unknown` (it
   has no time and holds during an update).

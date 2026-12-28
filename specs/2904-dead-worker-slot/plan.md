@@ -90,14 +90,14 @@ It is one PR (issue #2904, D1).
 | 005 | R1, R3; `asks_of`, `gate` | core unit |
 | 006 | [contracts/board.md](contracts/board.md) | orchestrator `list_queue`; Jest |
 | 007 | the release writes only `queue_tasks` | orchestrator: unit, pod row and session calls are unchanged |
-| 009 | R4, R5 | orchestrator: four causes by each way back (SC-002), with a failed worker live in the first summary after its daemon restarted |
+| 009 | R4, R5 | orchestrator: four causes by each way back (SC-002), with a failed worker live in the first summary after its daemon restarted; a worker that dies in the look after its return gets a new *dead since* |
 | 010 | `tell_unblocked` | orchestrator messages |
 | 011 | R1; `AfterHold` | core unit and random runs (SC-004) |
-| 012 | R8; `leave`, `bring_back` | orchestrator `board_sessions` |
+| 012 | R4, R8; `leave`, `bring_back` | orchestrator `board_sessions`; with a free slot no session is stopped |
 | 013, 014, 015 | R9; contracts, *The card* | Jest; orchestrator (a failed restart changes nothing); Playwright |
 | 016 | contracts, *The card* | the i18n parity test; Playwright by keyboard |
 | 017 | docs and the amended specs | docs build in CI; review |
-| 018 | R6 | core unit; orchestrator `messages` with a kept daemon, an update, a parked worker, a restart |
+| 018 | R6 | core unit, with a parked worker of an item on hold; orchestrator `messages` with a kept daemon, an update, a parked worker, a restart |
 
 The random runs of `World` get deaths, returns of workers and time. After each step they check: no phase over its limit but for the one return,
 nothing taken back past the cap, no released item with a dead worker that gains a slot, and no item without a dead worker that loses one (SC-004, SC-005).

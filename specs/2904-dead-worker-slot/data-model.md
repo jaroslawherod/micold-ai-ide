@@ -36,7 +36,7 @@ Migration `0046_dead_since.sql` in `crates/micold-orchestrator/migrations/{sqlit
 | any started | one of `DEAD` marks it and `dead_since` is empty | unchanged | now |
 | `Taken`, `Paused` | a `DEAD` mark, 900 s after `dead_since` | `Released` | kept |
 | `AfterHold` | *stopped* or *failed* | `Released` | kept |
-| `Taken`, `Paused`, `AfterHold` | runs again, no `DEAD` mark | unchanged | cleared |
+| `Taken`, `Paused`, `AfterHold`, `OnHold` | runs again, no `DEAD` mark | unchanged | cleared |
 | `Released` | runs again, no `DEAD` mark | `AfterHold { since: now }` | cleared |
 | `Released` | hold | `OnHold` | kept |
 | `OnHold` | resume, *stopped* or *failed* | `AfterHold` | cleared (R7) |
