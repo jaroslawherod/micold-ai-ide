@@ -220,7 +220,16 @@ reviews:
     head: 6ae86d9f25fe2e530f332e7784fee92d69a86f09
     verdict: "CLEAN (same review, bound to the PR)"
 declined: []
-handover: None.
+handover: |
+  M1 core analysis: T001-T006 done and committed (TU = micold-core/src/sessions/token_use). Next: T007
+  (transcript.rs), then up to T022. Core tests green (21), clippy clean. Not yet ticked: nothing else.
+  Interfaces: mod.rs has Input, Output, LaunchNote{pieces: Piece, tools: ToolSize}, Excess{start,
+  restart, read_to, given: Given{turn = first request id}}, Step/StepBlock/StepKind; owner.rs Opener
+  (no Inherited); record.rs Saving{.., id, cases: 0|1}, Entry, Extra, ToolUse; estimate::{is_code,
+  tokens_of, estimate, median_difference}; split::split (all weights 0 = equal);
+  labels::Labels{mask, root, home}.{name, command, web, path}.
+  Fixtures: every message id has a_/c_/t_ prefix; api-request* lines dropped; script /tmp/s/mkfix.py.
+  The MIT notice names "the context-scope authors": its LICENSE could not be fetched from this session.
 escalation: None.
 followups: []
 phase_times:
