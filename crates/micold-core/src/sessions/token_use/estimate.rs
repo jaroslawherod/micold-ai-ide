@@ -2,7 +2,7 @@
 //! §8).
 //!
 //! The figures are those of context-scope (<https://github.com/open-mercato/context-scope>),
-//! MIT License, Copyright (c) the context-scope authors:
+//! MIT License, Copyright (c) 2026 Patryk Lewczuk (context-scope):
 //!
 //! Permission is hereby granted, free of charge, to any person obtaining a copy of this software
 //! and associated documentation files (the "Software"), to deal in the Software without
