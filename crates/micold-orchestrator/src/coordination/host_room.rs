@@ -132,8 +132,9 @@ impl SqlQueueStore {
 
     /// The answer of `ask` to a board that knows `cluster`; `None` before the first look. The last look
     /// has no cluster when no first task waited at it: one that was marked since then keeps its place
-    /// from who read this. A look that began before that mark may end while `ask` reads the board and
-    /// take the cluster away again: then it is asked once more.
+    /// from who read this. A look that began before `cluster` was read may end while `ask` reads the
+    /// board, and bring back none or an older one, in which a place that is free now is still taken and
+    /// so kept for nobody: then it is asked once more. One caller at a time, under the place lock.
     pub fn with_cluster<T>(&self, cluster: &Cluster, mut ask: impl FnMut() -> T) -> Option<T> {
         loop {
             {
@@ -143,7 +144,8 @@ impl SqlQueueStore {
             }
             let answer = ask();
             let last = self.look.read().unwrap_or_else(|e| e.into_inner());
-            if last.as_ref().is_none_or(|look| look.cluster.is_some()) {
+            let knew = |look: &Arc<Look>| look.cluster.as_ref() == Some(cluster);
+            if last.as_ref().is_none_or(knew) {
                 return Some(answer);
             }
         }

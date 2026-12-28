@@ -2537,6 +2537,37 @@ fn the_place_of_a_held_task_whose_pod_still_starts_is_kept_for_a_first_task() {
     });
 }
 
+/// #2968 FR-007: a look that read the cluster while a pod was still there may end while who takes the
+/// place of that pod asks whom it is kept for. The first task keeps it all the same.
+#[test]
+fn a_look_from_before_a_pod_went_does_not_hide_the_first_task() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let first = w.add("a", "First", None);
+        w.runs("c1");
+        w.first(&first);
+        let before = Look {
+            own_pods: true,
+            cluster: Some(Cluster {
+                instances: ["gone".to_owned()].into(),
+                ..pods_for(1)
+            }),
+            ..Look::default()
+        };
+        w.queue.saw(before.clone());
+        let mut looks = Some(before);
+        let kept = w.queue.with_cluster(&pods_for(1), || {
+            if let Some(look) = looks.take() {
+                w.queue.saw(look);
+            }
+            kept_host_room(&w.env(), None).unwrap()
+        });
+        let kept = kept.unwrap();
+        assert_eq!(kept.get(&Pool::Pods).map(String::as_str), Some("First"));
+    });
+}
+
 #[test]
 fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
     each(|w| {

@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-w6itzx
 started: 2026-12-27
 phase: milestones
-next_step: "M1: review round 3 of the red-CI fix, then CI and the merge of PR #3108."
+next_step: "M1: review round 4 (host_room.rs with_cluster), then auto-merge on again, CI and the merge of PR #3108."
 prs:
   - pr: 3082
     purpose: design (merged as d3e6bfa52)
@@ -220,10 +220,9 @@ reviews:
     head: 82315cf32e5933dfc41a8647afb35ef20cc229b0
     verdict: "CHANGES: F1 major (drift record) fixed, F2 minor is a followup"
 declined: []
-handover: "Red kind e2e of d12326cf7 (workers::w3) on PR #3108 was the lag between the end of the pod and the look that frees its place: the test now waits for capacity_free. Test only, no re-review. Next: wait for CI on PR #3108; no merge while the release is in progress."
+handover: "Red CI of 22f648347 (worker_pods::done the_first_task_goes_before_a_come_back) on PR #3108: an older look of the capacity watch hid the first task from a come-back; fixed in SqlQueueStore::with_cluster with a test (tdd/cycle-log.md). Product code: review round 4 is due. Auto-merge is off until it is clean."
 escalation: None.
 followups:
   - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"
   - "Review A4 of M1, a gap in plan Design 3: a kept worker whose pod can never be scheduled (no node, quota) and whose session is started keeps starting the tenant-wide quiet time and reserves a place, because no room is no failed attempt"
-  - "Failed once in CI (d12326cf7), not reproduced in about 1900 runs: worker_pods::done the_first_task_goes_before_a_come_back waited 20 s for the first task. It prints the rows and messages when it fails now"
   - "Round 3 review F2: the post-link `seen.now = now()` in worker_pods.rs has no test of its own (the coordinator twin has one)"

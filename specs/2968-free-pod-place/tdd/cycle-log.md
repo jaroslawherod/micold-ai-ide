@@ -125,3 +125,19 @@ unlinked since before the leap, and the next look replaced it.
 - red: `coordinator_pods::an_unlinked_daemon_is_unlinked_since_its_link_was_seen` (`Some(200)` for `Some(3800)`)
 - green: both drivers date a look by its link; 0 of 236 runs failed. The same line in `worker_pods.rs` has no test of its own
 - it may also be what `the_first_task_goes_before_a_come_back` met in CI; that is not shown
+
+## M1, the red CI run of 22f648347
+
+`the_first_task_goes_before_a_come_back` failed a second time, and printed its rows: the worker that comes back has the place
+(`kept`, `present`, by hand, no failed attempt), the first task has no row and nothing was told of a failed start. A product fault
+against FR-007, not a slow test.
+
+- Cause: `SqlQueueStore::with_cluster` puts the cluster just read into the shared look and asks whom the place is kept for. The tick of
+  the capacity watch could store its own look meanwhile, with a cluster read while the closed worker's instance was still there. All
+  places were then taken, by nothing on the board, so the first task kept none, and the come-back took the place that its own, newer
+  read showed free. The board was asked again only when that look had no cluster at all
+- red: `board::a_look_from_before_a_pod_went_does_not_hide_the_first_task` (`None` for `Some("First")`)
+- green: the board is asked again unless the look still has the caller's cluster; the start of any worker in a pod uses the same answer
+- the race itself, with temporary delays of 400 ms before the tick stores its look and 60 ms before the board is asked: 5 of 204 runs
+  failed with the rows of CI without the fix, 0 of 204 with it
+- so the leap of the clock (above) was not what this test met
