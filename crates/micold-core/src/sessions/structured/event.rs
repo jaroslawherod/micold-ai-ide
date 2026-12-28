@@ -130,6 +130,21 @@ pub enum StructuredEvent {
         effort: EffortChoice,
         message: String,
     },
+    /// Daemon note (#2740): something the agent or the daemon says to the user outside the
+    /// conversation, such as an agent that cannot resume a session. Appended, so files saved before
+    /// it decode unchanged.
+    Notice { kind: NoticeKind, text: String },
+}
+
+/// What a [`StructuredEvent::Notice`] is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoticeKind {
+    /// Plain information, including a debug note for an update the model does not know.
+    Info,
+    /// The agent needs a sign-in.
+    AuthRequired,
+    /// A message sent during a turn steered the turn in progress.
+    Steered,
 }
 
 /// `PartialEq` is total here: the only float, `total_cost_usd`, comes from JSON, which has no NaN,
@@ -151,7 +166,9 @@ impl StructuredEvent {
             | Self::CompactBoundary { raw, .. }
             | Self::ConversationReset { raw, .. }
             | Self::Unrecognised { raw } => raw.len(),
-            Self::Unreadable { text } | Self::UserSent { text, .. } => text.len(),
+            Self::Unreadable { text } | Self::UserSent { text, .. } | Self::Notice { text, .. } => {
+                text.len()
+            }
             Self::TurnEndedWithoutResult
             | Self::OversizedOnWire { .. }
             | Self::InterruptAsked

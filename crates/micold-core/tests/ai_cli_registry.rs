@@ -55,7 +55,8 @@ fn iterating_the_variants_is_deterministic_and_complete() {
             AiCli::Copilot,
             AiCli::Pi,
             AiCli::Codex,
-            AiCli::OpenCode
+            AiCli::OpenCode,
+            AiCli::Antigravity
         ]
     );
 
@@ -85,7 +86,7 @@ fn a_third_cli_is_one_more_member_of_the_same_list() {
     // of the supported CLIs exists to fall out of step with this one (FR-021), so a menu, a
     // settings select and a sandbox image check all gain it from here.
     assert!(AiCli::ALL.contains(&AiCli::Pi));
-    assert_eq!(AiCli::ALL.len(), 5);
+    assert_eq!(AiCli::ALL.len(), 6);
 
     // And it does not displace the default. A user who has never chosen a CLI still gets
     // `claude`, and every session written before this feature still reads back as one (FR-002).
@@ -104,6 +105,7 @@ fn every_variant_round_trips_its_persisted_name() {
         (AiCli::Pi, "\"Pi\""),
         (AiCli::Codex, "\"Codex\""),
         (AiCli::OpenCode, "\"OpenCode\""),
+        (AiCli::Antigravity, "\"Antigravity\""),
     ] {
         let json = serde_json::to_string(&which).expect("serialize");
         assert_eq!(json, persisted, "{which:?} is persisted as {persisted}");

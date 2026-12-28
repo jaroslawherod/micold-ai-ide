@@ -8444,6 +8444,15 @@ impl DaemonState {
             ));
         };
 
+        // #2740: the create paths refuse a CLI that is not offered; a stored or restored record
+        // (a hand edit, a later build's file) reaches here without them.
+        if plan.mode == TerminalMode::AiCli && !AiCli::offered().any(|cli| cli == plan.provider) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                plan.provider.not_offered_message(),
+            ));
+        }
+
         // BUG-2626: a session resumed in a child worktree gets its task back.
         self.restore_shared_task(id, launch == LaunchMode::Resume);
 
