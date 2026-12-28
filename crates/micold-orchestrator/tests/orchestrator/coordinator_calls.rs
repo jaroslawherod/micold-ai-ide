@@ -901,12 +901,43 @@ fn a_coordinator_reads_its_running_units_and_one_unit_by_ref() {
     let row = serde_json::json!({
         "ref": "shop / feat", "state": "running", "session": "s1", "running": true, "model": "opus",
     });
-    assert_eq!(list["sessions"], serde_json::json!([row.clone()]));
+    let mut listed = row.clone();
+    listed["last_text"] = serde_json::Value::Null;
+    listed["question_open"] = false.into();
+    assert_eq!(list["sessions"], serde_json::json!([listed]));
     let one = json(
         &w.tool(&w.caller(), "get_session", r#"{"ref":"shop / feat"}"#)
             .unwrap(),
     );
     assert_eq!(one, row);
+}
+
+/// #2902: a row says what its session said last, on one short line, and whether it waits.
+#[test]
+fn a_listed_session_carries_its_last_text_and_an_open_question() {
+    use micold_core::platform::client_api::messages::SessionState;
+    let w = World::new();
+    w.running_unit();
+    let mut said = entry(1);
+    said.text = format!("Done.\n\n{}", "é".repeat(500));
+    let mut asked = entry(2);
+    asked.role = micold_core::platform::client_api::messages::Role::User;
+    *w.dir.output.lock().unwrap() = vec![said, asked];
+    let row = || {
+        json(&w.tool(&w.caller(), "list_sessions", "{}").unwrap())["sessions"][0].clone()
+    };
+
+    let last = row()["last_text"].as_str().unwrap().to_owned();
+    assert!(last.starts_with("Done. éé"), "{last}");
+    assert_eq!(last.chars().count(), 200);
+    assert!(last.ends_with('…'));
+    assert_eq!(row()["question_open"], false);
+
+    w.dir.snapshot.lock().unwrap().sessions[0].state = SessionState::Waiting;
+    assert_eq!(row()["question_open"], true);
+
+    w.dir.fail("read_session");
+    assert_eq!(row()["last_text"], serde_json::Value::Null);
 }
 
 #[test]
@@ -980,6 +1011,55 @@ fn the_last_lines_of_a_session_are_read_up_to_the_requested_count() {
         "at least one line"
     );
     assert_eq!(w.dir.log()[0], "read_session d1 p-api s1");
+}
+
+/// #2902: `lines` counts the lines of text, not entries, and the reply says what it left out.
+#[test]
+fn a_read_is_cut_to_the_lines_asked_and_says_so() {
+    let w = World::new();
+    w.running_unit();
+    let mut said = entry(1);
+    said.text = "a\nb\nc".into();
+    let mut last = entry(2);
+    last.text = "d\ne".into();
+    *w.dir.output.lock().unwrap() = vec![said, last];
+    let read = |args: &str| json(&w.tool(&w.caller(), "read_session_output", args).unwrap());
+
+    let cut = read(r#"{"ref":"shop / feat","lines":3}"#);
+    assert_eq!(cut["truncated"], true);
+    assert_eq!(cut["output"][0]["text"], "c");
+    assert_eq!(cut["output"][0]["truncated"], true);
+    assert_eq!(cut["output"][1]["text"], "d\ne");
+
+    let whole = read(r#"{"ref":"shop / feat","lines":5}"#);
+    assert_eq!(whole["truncated"], false);
+    assert_eq!(whole["output"][0]["text"], "a\nb\nc");
+}
+
+/// #2902: one reply is bounded however long the entries are, and keeps the newest text.
+#[test]
+fn a_read_of_long_entries_is_bounded_in_size() {
+    let w = World::new();
+    w.running_unit();
+    let long = |seq: u64| {
+        let mut e = entry(seq);
+        // Quotes: each one is two bytes in the reply.
+        e.text = format!("{}end {seq}", "\"é".repeat(30_000));
+        e
+    };
+    *w.dir.output.lock().unwrap() = (1..=4).map(long).collect();
+    let reply = w
+        .tool(
+            &w.caller(),
+            "read_session_output",
+            r#"{"ref":"shop / feat","lines":5}"#,
+        )
+        .unwrap();
+    assert!(reply.len() <= 16 * 1024 + 64, "{}", reply.len());
+    let reply = json(&reply);
+    assert_eq!(reply["truncated"], true);
+    let kept = reply["output"].as_array().unwrap();
+    assert!(kept.last().unwrap()["text"].as_str().unwrap().ends_with("end 4"));
 }
 
 /// #2815: the published schemas name the target `session`, a session id or a unit ref.

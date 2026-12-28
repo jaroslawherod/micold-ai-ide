@@ -2954,10 +2954,8 @@ pub(crate) fn read_output(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .plain_tail(pty.term(), asked + mask.longest());
     text = mask.apply_rows(text);
-    if text.len() > asked {
-        text.drain(..text.len() - asked);
-        truncated = true;
-    }
+    let (text, cut) = micold_core::sessions::structured::plain::tail(text, asked);
+    truncated |= cut;
     Ok(json!({ "lines": text, "truncated": truncated }))
 }
 

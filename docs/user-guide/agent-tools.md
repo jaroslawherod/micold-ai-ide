@@ -475,7 +475,8 @@ how far it got, and sends it the next instruction.
 `read_session_output` returns the last lines of the other session's AI CLI terminal, oldest first,
 as the text you would read there: no colours and no control codes. It reads the AI CLI's terminal
 even while you have one of the session's shell terminals open instead. The result says whether
-older lines exist beyond the ones returned.
+older lines exist beyond the ones returned. One result holds at most 16 KiB of text: the newest is
+kept, and a single line longer than that keeps its end.
 
 `send_session_input` types the text into the other session's AI CLI and submits it once. Text of
 several lines arrives as one message. The text cannot be empty or only line breaks, and it cannot

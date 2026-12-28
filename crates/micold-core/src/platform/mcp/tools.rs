@@ -730,8 +730,9 @@ const TOOLS: &[Tool] = &[
         description: "List the project's sessions with their label, AI CLI, lifecycle, activity \
             and worktree; is_caller marks the calling session. A session started by another \
             session also carries origin (that session's ref) and origin_state (\"known\" or \
-            \"removed\"); both are omitted for a session the user started. Filter by worktree \
-            ref if given.",
+            \"removed\"); both are omitted for a session the user started. A coordinator's rows \
+            are its running workers, each with last_text (the last thing it said, cut short) and \
+            question_open. Filter by worktree ref if given.",
         properties: || {
             json!({"worktree": {"type": "string", "minLength": 1,
                 "description": "A worktree ref from list_worktrees, or \"default\"."}})
@@ -777,8 +778,8 @@ const TOOLS: &[Tool] = &[
         name: "read_session_output",
         description: "Read the most recent lines another session of the project showed in its \
             terminal, as plain text: lines (default 200, at most 2000) counts from the end, and \
-            truncated says whether older lines exist. Reads the session's AI CLI, not a shell \
-            opened beside it. A session cannot read itself.",
+            one reply holds at most 16 KiB of text, and truncated says whether older text was \
+            left out. Reads the session's AI CLI, not a shell opened beside it. A session cannot read itself.",
         properties: || {
             json!({
                 "session": {"type": "string", "format": "uuid",
