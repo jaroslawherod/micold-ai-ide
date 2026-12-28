@@ -28,6 +28,7 @@ import type { DecisionAsk } from "./DecisionDialog";
 import { Mark } from "./Mark";
 import { PrChip } from "./PrChip";
 import { StartRefusal } from "./StartRefusal";
+import { TaskAutoFix } from "./TaskAutoFix";
 import { useItemText } from "./useItemText";
 import { WorkerPodState } from "./WorkerPod";
 
@@ -64,6 +65,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const maxBounces = snapshot?.projectBoards?.find((b) => b.project === task.project)?.rules.max_ci_bounces;
   const bounceCount = maxBounces === undefined ? t("board.count", { count: bounces }) : t("board.countOfLimit", { count: bounces, limit: maxBounces });
   const blockedByDependency = (task.blocks ?? []).some((b) => b.cause === "dependency");
+  const leftBy = task.go_ahead?.left_by;
   const issue = task.issue ?? undefined;
   const issueText = issue ? t("board.issue", { repository: issue.repository, number: issue.number }) : "";
   const moves = movesOf(snapshot, task);
@@ -154,7 +156,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
           testID={`task-block-${id}-${b.cause}`}
           icon="alert-octagon-outline"
           tone="danger"
-          text={t("board.blocked", { cause: b.detail ? `${t(BLOCK_KEY[b.cause])} (${b.detail})` : t(BLOCK_KEY[b.cause]) })}
+          text={t("board.blocked", { cause: b.cause === "go_ahead" && leftBy ? t("board.block.goAheadLeft", { name: leftBy }) : b.detail ? `${t(BLOCK_KEY[b.cause])} (${b.detail})` : t(BLOCK_KEY[b.cause]) })}
         />
       ))}
       {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
@@ -181,6 +183,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
           <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
         </View>
       ))}
+      {isEnded(task) ? null : <TaskAutoFix task={task} />}
       {mayChange && own && deciding && noApproval ? (
         <AppText role="caption" tone="muted" testID={`task-approve-why-${id}`}>
           {t(noApproval)}

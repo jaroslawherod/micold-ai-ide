@@ -425,7 +425,11 @@
 /// of which can ride the link (their files are outside `SCHEMA_HASH`, so this number is the only
 /// guard; nothing sends either while Antigravity is hidden; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays
 /// at 97).
-pub const PROTOCOL_VERSION: u32 = 136;
+///
+/// And 136 → 137 for #3072's rule of a worker: `WorkOrder.auto_fix` and `WorkspaceAccess.auto_fix`
+/// (defaulted fields: an older daemon ignores them and its workers keep the instructions it was
+/// built with; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 137;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

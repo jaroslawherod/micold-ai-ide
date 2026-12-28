@@ -162,6 +162,7 @@ export function reasonText(t: T, why: string): string {
 /** The title of `question`: a proposal's in the user's language, else its subject. */
 export function questionTitle(t: T, question: QuestionRow, project: (identity: string) => string): string {
   const p = question.proposal;
+  if (question.go_ahead) return t("question.goAhead.title", { title: question.go_ahead.title });
   if (!p) return question.subject;
   const { kind, name } = parts(p.setting) ?? { kind: p.setting, name: "" };
   return t("proposal.title", { setting: kind, name, project: project(p.project) });

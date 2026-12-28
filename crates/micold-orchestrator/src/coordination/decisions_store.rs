@@ -115,6 +115,8 @@ pub enum DecideRefusal {
     NotInReview,
     /// It is on hold: only a rejection is taken (#2956 FR-009).
     OnHold,
+    /// It waits for the user's go-ahead: no approval is taken (#3072 FR-013).
+    WaitsForGoAhead,
     /// Its pull requests are at other commits than the user saw.
     HeadsChanged,
     /// Another decision came first.
@@ -152,6 +154,10 @@ impl Loaded {
         );
         if item.open().is_some_and(Open::on_hold) && !rejects {
             return Err(DecideRefusal::OnHold);
+        }
+        let waits = self.task(id).is_some_and(|t| t.trouble.stopped().is_some());
+        if waits && new.kind.merges() {
+            return Err(DecideRefusal::WaitsForGoAhead);
         }
         let held = self
             .decisions

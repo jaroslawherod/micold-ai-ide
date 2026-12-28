@@ -9,8 +9,8 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use crate::coordination::holds::{guard, waits_code, Named};
 use crate::coordination::messages::{
-    answer_refusal, answer_text, current_row, find_question, internal, is_proposal, not_found,
-    refusal, store, user_only, MessageEnv, Pointer, USER_ANSWERS_AT,
+    answer_refusal, answer_text, current_row, find_question, internal, is_go_ahead, is_proposal,
+    not_found, refusal, store, user_only, MessageEnv, Pointer, USER_ANSWERS_AT,
 };
 use crate::coordination::queue::QueueEnv;
 
@@ -36,6 +36,8 @@ pub fn by_coordinator(
     if user_only(&question.message) {
         let what = if is_proposal(&question.message) {
             "whether your proposal is confirmed"
+        } else if is_go_ahead(&question.message) {
+            "whether a worker fixes the failed checks or the conflict"
         } else {
             "whether a worker goes on after its checks failed this often"
         };
@@ -160,7 +162,7 @@ fn answer(
 }
 
 /// Which of `coordinators` holds question `request_id`.
-pub(super) fn locate_question(
+pub(in crate::coordination) fn locate_question(
     env: &MessageEnv<'_>,
     coordinators: &[String],
     request_id: &str,

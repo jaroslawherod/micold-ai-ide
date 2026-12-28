@@ -61,6 +61,7 @@ impl SqlCoordinatorStore {
             created_at: row.try_get("created_at")?,
             projects,
             choices: Self::choices(row)?,
+            auto_fix: row.try_get::<i64, _>("auto_fix")? != 0,
         })
     }
 
@@ -76,7 +77,8 @@ impl SqlCoordinatorStore {
     }
 }
 
-const COLUMNS: &str = "id, name, creator, created_at, model, effort, worker_model, worker_effort";
+const COLUMNS: &str = "id, name, creator, created_at, model, effort, worker_model, worker_effort, \
+     auto_fix";
 
 impl CoordinatorStore for SqlCoordinatorStore {
     fn create(
@@ -126,6 +128,8 @@ impl CoordinatorStore for SqlCoordinatorStore {
             created_at,
             projects: new.projects().to_vec(),
             choices: new.choices().clone(),
+            // The column's default.
+            auto_fix: true,
         })
     }
 

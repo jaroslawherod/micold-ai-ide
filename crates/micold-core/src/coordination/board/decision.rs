@@ -2,8 +2,8 @@
 //! what its merge still waits for (FR-043, FR-044, the table of FR-049), and how long it waits.
 
 use super::{
-    latest, observe, Board, Checks, CiReason, Ending, Facts, Item, ItemState, Limits, Phase,
-    PrFacts, PrState, Slot,
+    latest, observe, BlockCause, Board, Checks, CiReason, Ending, Facts, Item, ItemState, Limits,
+    Phase, PrFacts, PrState, Slot,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -324,12 +324,13 @@ pub struct ReviewClock {
 
 impl ReviewClock {
     /// The clock of `item` at `now`: it runs in REVIEW/SHIP with a slot, stands while the item is
-    /// paused for its dependency, and is cleared elsewhere.
+    /// paused for its dependency or held for the user's go-ahead (#3072), and is cleared elsewhere.
     pub fn tick(self, item: &Item, now: i64) -> Self {
         let Some(open) = item.open().filter(|o| o.phase == Phase::ReviewShip) else {
             return Self::default();
         };
-        match (open.holds_slot(), self.since) {
+        let runs = open.holds_slot() && !open.blocks.contains(&BlockCause::GoAhead);
+        match (runs, self.since) {
             (true, None) => Self {
                 since: Some(now),
                 ..self
