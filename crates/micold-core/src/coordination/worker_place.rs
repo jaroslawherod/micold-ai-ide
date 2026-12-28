@@ -449,6 +449,12 @@ fn put_aside(record: &WorkerRecord, seen: &Seen) -> Stepped {
         ..give_back(
             &WorkerRecord {
                 state: WorkerState::Running,
+                // It worked until now, or until it was seen last.
+                active_at: record
+                    .active_at
+                    .filter(|_| record.by_hand)
+                    .or(record.unlinked_since)
+                    .or(Some(seen.now)),
                 unsaved,
                 checked_at: Some(seen.now),
                 ..record.clone()

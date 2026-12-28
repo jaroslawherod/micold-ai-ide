@@ -19,7 +19,8 @@ use micold_core::coordination::unit::{
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Over, Seen,
-    SessionSeen, StartSeen, StartStep, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
+    SessionSeen, StartSeen, StartStep, TaskSeen, UnsavedSeen, WorkerCause, WorkerRecord,
+    WorkerState,
 };
 use micold_core::coordination::worker_resize::Resize;
 use micold_core::fleet::daemon_instance::names::instance_name;
@@ -76,6 +77,8 @@ pub const UNREACHABLE_EVENT: &str = "worker_unreachable";
 pub const WAITING_EVENT: &str = "worker_waiting_for_room";
 /// The event of an unreachable worker that is back.
 pub const BACK_EVENT: &str = "worker_back";
+/// The event of an unreachable worker whose pod was given back (#2968 FR-004).
+pub const PUT_AWAY_EVENT: &str = "worker_put_away";
 /// The event of a worker that ran and failed (#2996 FR-005).
 pub const FAILED_EVENT: &str = "worker_failed";
 /// The start-up script of the worker's project failed (#2996, FR-021).
@@ -583,6 +586,7 @@ impl WorkerPods {
         let coordinator = row.coordinator.clone();
         let unit = row.unit.clone();
         let (deleted, lost) = (row.over == Some(Over::Deleted), row.is_lost());
+        let of_task = row.clone();
         let asked = self
             .db(move |coordination| {
                 if deleted {
@@ -611,11 +615,13 @@ impl WorkerPods {
                 let closed = unit.is_some_and(|u| u.record.state == UnitState::Done);
                 let at_rest =
                     unit.is_some_and(|u| u.is_parked() || u.record.state != UnitState::Running);
-                Ok((removed, closed, at_rest))
+                let task = super::worker_place::task_seen(coordination, &of_task, &units)?;
+                Ok((removed, closed, at_rest, task))
             })
             .await;
         match asked {
-            Ok((removed, closed, at_rest)) => {
+            Ok((removed, closed, at_rest, task)) => {
+                seen.task = task;
                 seen.coordinator_removed = removed;
                 seen.unit_closed = closed;
                 seen.at_rest = at_rest;
@@ -668,20 +674,27 @@ impl WorkerPods {
             }
             (WorkerState::Running | WorkerState::Unreachable, _)
                 if row.unlinked_since.is_some()
-                    || row.cause.as_deref() == Some(WorkerCause::NotResumed.key()) =>
+                    || row.cause.as_deref() == Some(WorkerCause::NotResumed.key())
+                    || row.is_without_pod()
+                    || matches!(seen.task, Some(TaskSeen::OnHold | TaskSeen::Parked)) =>
             {
-                seen.session = self.sessions(daemon).await;
+                self.session_seen(daemon, memory, &mut seen).await;
             }
             (WorkerState::Checking | WorkerState::Kept, _) => {
-                let session = self.sessions(daemon).await;
-                let in_turn = session == Some(SessionSeen::InTurn);
-                seen.turn_ended = memory.in_turn && !in_turn;
-                memory.in_turn = in_turn;
-                seen.session = session;
+                self.session_seen(daemon, memory, &mut seen).await;
             }
             _ => {}
         }
         seen
+    }
+
+    /// Add to `seen` what the session on `daemon` does, and whether a turn ended since the last look.
+    async fn session_seen(&self, daemon: &str, memory: &mut Memory, seen: &mut Seen) {
+        let session = self.sessions(daemon).await;
+        let in_turn = session == Some(SessionSeen::InTurn);
+        seen.turn_ended = memory.in_turn && !in_turn;
+        memory.in_turn = in_turn;
+        seen.session = session;
     }
 
     /// Start the session of `row`'s unit in its conversation; `Err` says why it did not start.
@@ -1674,6 +1687,12 @@ fn store_change(
     match change {
         None | Some(Change::Released) => {}
         Some(Change::NoRoomToComeBack) => beside.quiet = true,
+        Some(Change::PutAway) => {
+            let put_away = super::worker_place::put_away(coordination, old, &new);
+            beside.messages.push(put_away);
+        }
+        // The board tells of it with the mark that it sets.
+        Some(Change::ComeBackFailed) => beside.failed = Some(new.unit.clone()),
         Some(Change::Started) => {
             let at = started.ok_or_else(|| super::queue::internal("a worker without a session"))?;
             let made = NewUnit::new(&new.project, &new.worktree, at.daemon.clone())

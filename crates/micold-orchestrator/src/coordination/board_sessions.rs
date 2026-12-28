@@ -106,8 +106,8 @@ struct Held<'a> {
     unit: &'a StoredUnit,
     session: &'a str,
     wants: bool,
-    /// What its worker was started on, when it has a pod of its own.
-    picks: Option<&'a SessionPicks>,
+    /// The pod of its own that its worker has.
+    pod: Option<&'a WorkerRecord>,
 }
 
 /// The open items whose worker failed or was stopped, with its unit and session.
@@ -139,7 +139,7 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit], rows: &'a [WorkerRecord]
                 unit,
                 session: unit.session_id.as_deref()?,
                 wants: board.wants_session(&task.task.id),
-                picks: row.map(|row| &row.session.picks),
+                pod: row,
             })
         })
         .collect()
@@ -340,7 +340,9 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         .collect();
     let mut live = BTreeSet::new();
     for stop in stops {
-        if !stop_held(env, stop, &snapshot, &mut now)? {
+        let row = rows.iter().find(|r| r.unit == stop.1.record.id.as_str());
+        let gone = row.is_some_and(WorkerRecord::is_without_pod);
+        if !stop_held(env, stop, gone, &snapshot, &mut now)? {
             live.insert(stop.0.task.id.clone());
         }
     }
@@ -350,7 +352,8 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         let at = seen(&snapshot, h.unit, session);
         let id = h.unit.record.id.as_str();
         let marked = h.task.blocks().contains(&BlockCause::WorkspaceLost);
-        if at == Seen::Unknown {
+        // One without a pod is its driver's until that is back, whatever is still listed of it (#2968).
+        if at == Seen::Unknown || h.pod.is_some_and(WorkerRecord::is_without_pod) {
             // Nothing is known of it: its mark stays.
             if marked {
                 lost.insert(id.to_owned());
@@ -432,16 +435,22 @@ type Stopping<'a> = (&'a StoredTask, &'a StoredUnit, &'a str);
 
 /// Stops the session of a task on hold, in the middle of its turn too (#2956 research R6). Whether it is
 /// seen to be over. A running unit is parked first, so the exit counts as none; one that failed or was
-/// stopped keeps its state. A stop that does not show is asked for again by the next look.
+/// stopped keeps its state. A stop that does not show is asked for again by the next look. With its pod
+/// `gone` nothing of it runs any more (#2968).
 fn stop_held(
     env: &SessionsEnv<'_>,
     (task, unit, session): Stopping<'_>,
+    gone: bool,
     snapshot: &Snapshot,
     now: &mut Now,
 ) -> Result<bool, CoordinatorCallError> {
     let queue = &env.queue;
     let row = snapshot.sessions.iter().find(|s| s.id == session);
-    let at = seen(snapshot, unit, row);
+    let at = if gone {
+        Seen::Down
+    } else {
+        seen(snapshot, unit, row)
+    };
     if at == Seen::Unknown {
         // Of a worker that went with its pod nothing is left to stop (#2915 FR-024).
         let gone = unit.record.state != UnitState::Running
@@ -598,7 +607,11 @@ fn leave(
             .set_machine_wait(task, false)
             .map_err(internal)?;
     }
+    // The session that a user started for a parked worker ends with its pod, after a while without a turn
+    // (#2968 FR-010).
+    let by_hand = h.unit.is_parked() && h.pod.is_some_and(|row| row.by_hand);
     let stop = match at {
+        Seen::Live { idle: true } if by_hand => return Ok(()),
         Seen::Live { idle: true } => twice(&env.looks.idle, &mut now.idle, h.session),
         Seen::Down => false,
         Seen::Live { idle: false } | Seen::Starting | Seen::Unknown => return Ok(()),
@@ -843,10 +856,13 @@ fn replace(
             // among it (#2996 FR-020), or else on the model a new worker takes (#2992 FR-005).
             let picks = match session {
                 Some(s) => SessionPicks::stored(s.model.clone(), s.effort.clone()),
-                None => h.picks.cloned().unwrap_or_else(|| SessionPicks {
-                    model: (env.worker_model)(&h.task.task.coordinator),
-                    ..SessionPicks::default()
-                }),
+                None => h
+                    .pod
+                    .map(|row| row.session.picks.clone())
+                    .unwrap_or_else(|| SessionPicks {
+                        model: (env.worker_model)(&h.task.task.coordinator),
+                        ..SessionPicks::default()
+                    }),
             };
             let made = env.handle.block_on(env.directory.create_session(
                 &h.unit.daemon,

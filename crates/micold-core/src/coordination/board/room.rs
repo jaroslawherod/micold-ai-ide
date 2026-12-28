@@ -1146,7 +1146,7 @@ pub fn lacks(board: &Board, item: &Item) -> Option<Lacks> {
 }
 
 /// Whether `item` asks for the pod of its worker, which was given back.
-pub(super) fn asks_for_pod(board: &Board, item: &Item) -> bool {
+pub fn asks_for_pod(board: &Board, item: &Item) -> bool {
     let to_host = |k: &Kind| matches!(k, Kind::Host(_));
     is_gone(board, item)
         && item.phase() != Some(Phase::Todo)

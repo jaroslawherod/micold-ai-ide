@@ -2542,7 +2542,7 @@ fn the_place_of_a_held_task_whose_pod_still_starts_is_kept_for_a_first_task() {
         w.first(&first);
         let pods = w.rooms().pools[&Pool::Pods].clone();
         assert_eq!((pods.free, pods.leaving), (0, 1));
-        assert!(pods.holders.is_empty() && pods.starting.is_empty());
+        assert!(pods.holders.is_empty());
         let kept = kept_host_room(&w.env(), None).unwrap();
         assert_eq!(kept.get(&Pool::Pods).map(String::as_str), Some("First"));
     });
@@ -2613,11 +2613,10 @@ fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
         assert_eq!(rooms.needs[&waits], HostNeed::OneOf([Pool::Pods].into()));
         assert!(!rooms.coordinator_waits);
         let pods = &rooms.pools[&Pool::Pods];
-        // The kept one gives its pod back (#2968); the held one stays outside.
-        assert_eq!((pods.free, pods.leaving), (1, 2));
+        // The kept one and the held one give their pods back (#2968).
+        assert_eq!((pods.free, pods.leaving), (1, 3));
         assert_eq!(pods.holders, [starts.clone(), runs].into());
-        assert_eq!(pods.starting, [starts].into());
-        assert_eq!(pods.outside, [Outside::KeptPods].into());
+        assert!(pods.outside.is_empty());
     });
 }
 

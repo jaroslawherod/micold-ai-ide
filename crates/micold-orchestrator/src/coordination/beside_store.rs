@@ -51,6 +51,10 @@ pub struct Beside {
     pub link: Option<(String, String)>,
     /// A unit that is `stopped`, when it runs: its worker is lost.
     pub stop: Option<String>,
+    /// A unit that is `failed` and parked, when it runs: its worker did not come back (#2968).
+    pub failed: Option<String>,
+    /// A failed unit that runs again, parked: a user started its session (#2968).
+    pub revived: Option<String>,
     /// A task, how its start ended, and the cause.
     pub ended_start: Option<(String, LastStart, Option<String>)>,
     /// Tasks that a refusal for want of room leaves to be told again.
@@ -87,6 +91,8 @@ impl Beside {
             && self.unit.is_none()
             && self.link.is_none()
             && self.stop.is_none()
+            && self.failed.is_none()
+            && self.revived.is_none()
             && self.ended_start.is_none()
             && self.untold.is_empty()
             && self.forgotten.is_empty()
@@ -130,6 +136,12 @@ impl Beside {
         }
         if let Some(unit) = &self.stop {
             super::units_store::stop_in(&mut *conn, tenant, unit).await?;
+        }
+        if let Some(unit) = &self.failed {
+            super::units_store::fail_parked_in(&mut *conn, tenant, unit, now).await?;
+        }
+        if let Some(unit) = &self.revived {
+            super::units_store::revive_in(&mut *conn, tenant, unit).await?;
         }
         let start = |sql: &'static str, task: &str| {
             sqlx::query(sql)
