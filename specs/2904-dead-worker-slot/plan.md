@@ -60,9 +60,10 @@ crates/micold-orchestrator/src/coordination/
   holds.rs                          resume
   board.rs                          Projects, still_blocked
   queue.rs                          list_queue, TaskRow
-  board_sessions_store.rs           unpark_unit clears go_on_due
+  board_sessions_store.rs           unpark_unit clears go_on_due; note_daemon_restarted
   unit_supervision.rs               observe: seen_down of a failed unit
 crates/micold-orchestrator/src/fleet/directory.rs       watched_daemons: failed units too
+crates/micold-orchestrator/src/fleet/link.rs            a daemon that restarted: seen_down of its failed units
 apps/client/src/features/coordination/{BoardItem,BoardColumn}.tsx, board.ts, src/i18n/{en,pl}.json
 docs/user-guide/{coordinators,agent-tools}.md, specs/2814-*/spec.md, specs/2956-*/spec.md
 ```
@@ -89,7 +90,7 @@ It is one PR (issue #2904, D1).
 | 005 | R1, R3; `asks_of`, `gate` | core unit |
 | 006 | [contracts/board.md](contracts/board.md) | orchestrator `list_queue`; Jest |
 | 007 | the release writes only `queue_tasks` | orchestrator: unit, pod row and session calls are unchanged |
-| 009 | R4, R5 | orchestrator: four causes by each way back (SC-002) |
+| 009 | R4, R5 | orchestrator: four causes by each way back (SC-002), with a failed worker live in the first summary after its daemon restarted |
 | 010 | `tell_unblocked` | orchestrator messages |
 | 011 | R1; `AfterHold` | core unit and random runs (SC-004) |
 | 012 | R8; `leave`, `bring_back` | orchestrator `board_sessions` |

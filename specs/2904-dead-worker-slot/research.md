@@ -47,12 +47,15 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
 - **Decision**: `units.seen_down` (migration 0036) is what lets `started_again` take back a failed worker. Today only a look at the sessions
   sets it, every 10 seconds. It is now also set (a) by that look for a failed unit whose session is `Starting`, and (b) by
   `UnitSupervision::observe` in `orch/unit_supervision.rs`, for a failed unit when the summary that its daemon pushed has any lifecycle other
-  than `Running`. `watched_daemons` in `micold-orchestrator/src/fleet/directory.rs` keeps a watch on the daemon of a failed unit too, not only
+  than `Running`, and (c) when a daemon links with another `boot_id` than before: `fleet/link.rs` already gets `restarted` from
+  `TaskBook::observe_restart`, and then marks every failed unit of that daemon (new `note_daemon_restarted` in
+  `orch/board_sessions_store.rs`, one `UPDATE`). `watched_daemons` in `micold-orchestrator/src/fleet/directory.rs` keeps a watch on the daemon of a failed unit too, not only
   on that of a running one.
 - **Rationale**: `fleet/watch.rs` hands every `CatalogChanged` and `SessionChanged` of a daemon to `observe`, and a daemon announces each start with
   such a push (`begin_start`, then `broadcast_catalog`). So (b) sees a restart whoever ordered it: a client, a coordinator, or a session's
-  `stop_session` and `start_session`, which its daemon carries out without the orchestrator. A daemon that restarts lists its sessions
-  as `InterruptedResumable` or `WaitingForMemory` (`Down` and `Starting`) before they are live.
+  `stop_session` and `start_session`, which its daemon carries out without the orchestrator. (c) is for the restart of
+  the daemon itself: `micold-daemon/src/platform/server.rs` awaits `resume_after_restart` before the link comes up, so its sessions can be live
+  in the first summary, and neither a look nor (b) sees them down. No process outlives its daemon, so another `boot_id` proves that each was.
 - **Rejected**: a note at the orchestrator's own restart and stop requests (it misses the session tools that run in the daemon);
   taking back every failed worker that is live (spec, *Runs again*: a worker marked failed while live stays failed).
 
