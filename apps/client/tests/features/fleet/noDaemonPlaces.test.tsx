@@ -96,6 +96,23 @@ describe("without an online daemon (#3074)", () => {
       expect(screen.queryByText("daemon-c")).toBeNull();
     });
 
+    it("Add project checks the user's daemon first, also when a coordinator's with a project is listed before it", async () => {
+      const coordinators = { id: daemonId("prov-c"), name: "daemon-c", status: "online" as const };
+      const users = { id: daemonId("prov-a"), name: "daemon-a", status: "online" as const };
+      const projects = [{ id: projectId("p"), daemonId: daemonId("prov-c"), name: "p" }];
+      await show(<AddProjectDialog onDismiss={nothing} onAdded={nothing} />, { provisioned: [coordinator, { ...starting, state: "running" }], daemons: [coordinators, users], projects });
+      expect(screen.getByRole("radio", { name: "daemon-a" })).toBeChecked();
+      expect(screen.getByRole("radio", { name: "daemon-c" })).not.toBeChecked();
+    });
+
+    it("Add project checks the coordinator's daemon while it is the only one online", async () => {
+      await show(<AddProjectDialog onDismiss={nothing} onAdded={nothing} />, {
+        ...over,
+        projects: [{ id: projectId("p"), daemonId: daemonId("prov-c"), name: "p" }],
+      });
+      expect(screen.getByTestId("add-project-url")).toBeEnabled();
+    });
+
     it("New session shows it in place of 'Add a project first.'", async () => {
       await show(<NewSessionDialog visible onDismiss={nothing} onCreated={nothing} />, over);
       expect(screen.getByTestId("no-daemon-failed")).toHaveTextContent(/no room/);

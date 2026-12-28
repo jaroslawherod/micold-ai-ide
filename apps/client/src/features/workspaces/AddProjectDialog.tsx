@@ -25,9 +25,9 @@ export function AddProjectDialog({ onDismiss, onAdded }: { onDismiss(): void; on
   const daemons = useMemo(() => (snapshot ? onlineDaemons(snapshot).filter((d) => !isStale(d.status, connection)) : []), [snapshot, connection]);
   const noDaemon = useNoDaemon();
   const [picked, setPicked] = useState<string | undefined>(undefined);
-  // The first daemon is checked by default and pinned like a pick: a daemon that went offline is not
-  // swapped for another, since the path belongs to its machine.
-  const first = daemons[0]?.id;
+  // The first daemon is checked by default, one that is not a coordinator's before one that is, and pinned like a
+  // pick: a daemon that went offline is not swapped for another, since the path belongs to its machine.
+  const first = (daemons.find((d) => !snapshot?.provisioned?.find((row) => row.id === d.id)?.role) ?? daemons[0])?.id;
   useEffect(() => {
     if (picked === undefined && first !== undefined) setPicked(first);
   }, [picked, first]);
