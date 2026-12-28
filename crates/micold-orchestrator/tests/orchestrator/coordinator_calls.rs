@@ -923,9 +923,7 @@ fn a_listed_session_carries_its_last_text_and_an_open_question() {
     let mut asked = entry(2);
     asked.role = micold_core::platform::client_api::messages::Role::User;
     *w.dir.output.lock().unwrap() = vec![said, asked];
-    let row = || {
-        json(&w.tool(&w.caller(), "list_sessions", "{}").unwrap())["sessions"][0].clone()
-    };
+    let row = || json(&w.tool(&w.caller(), "list_sessions", "{}").unwrap())["sessions"][0].clone();
 
     let last = row()["last_text"].as_str().unwrap().to_owned();
     assert!(last.starts_with("Done. éé"), "{last}");
@@ -1059,7 +1057,10 @@ fn a_read_of_long_entries_is_bounded_in_size() {
     let reply = json(&reply);
     assert_eq!(reply["truncated"], true);
     let kept = reply["output"].as_array().unwrap();
-    assert!(kept.last().unwrap()["text"].as_str().unwrap().ends_with("end 4"));
+    assert!(kept.last().unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .ends_with("end 4"));
 }
 
 /// #2815: the published schemas name the target `session`, a session id or a unit ref.

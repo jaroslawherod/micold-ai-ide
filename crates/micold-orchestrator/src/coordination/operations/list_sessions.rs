@@ -47,9 +47,10 @@ pub fn run(
             .map(|unit| last_text(host, snapshot, workers, unit)),
     ));
     let rows = running.into_iter().zip(texts).map(|(unit, text)| {
-        let waits = snapshot.sessions.iter().any(|s| {
-            Some(&s.id) == unit.session_id.as_ref() && s.state == SessionState::Waiting
-        });
+        let waits = snapshot
+            .sessions
+            .iter()
+            .any(|s| Some(&s.id) == unit.session_id.as_ref() && s.state == SessionState::Waiting);
         let unanswered = asked.iter().any(|(m, state)| {
             m.message.kind == MessageKind::Question
                 && m.message.event_type.is_none()
@@ -128,10 +129,18 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let of = |id: &str| {
             let id = CoordinatorId::new(id);
-            let messages = Some(&*board.coordination.messages);
+            let messages: &dyn MessageStore = &*board.coordination.messages;
             board.workers(|workers| {
                 let snapshot = listed("s1");
-                run(&Silent, runtime.handle(), workers, messages, &snapshot, &id).unwrap()
+                run(
+                    &Silent,
+                    runtime.handle(),
+                    workers,
+                    Some(messages),
+                    &snapshot,
+                    &id,
+                )
+                .unwrap()
             })
         };
         assert_eq!(of("c1")[0]["ref"], "Shop / one");
