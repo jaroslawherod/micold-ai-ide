@@ -147,7 +147,8 @@ pub struct DaemonState {
     /// and dropped with the task.
     held_trackers: crate::trackers::held_trackers::HeldTrackers,
     /// What each task's order said of its worker's failed checks and conflicts (#3072).
-    held_fix_rules: crate::coordination::held_fix_rule::HeldFixRules,
+    held_fix_rules:
+        crate::platform::held_fix_rule::HeldFixRules<micold_core::coordination::work_order::TaskId>,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
@@ -1371,7 +1372,7 @@ impl DaemonState {
             unanswered_writes: Mutex::default(),
             secrets: Arc::default(),
             held_trackers: crate::trackers::held_trackers::HeldTrackers::default(),
-            held_fix_rules: crate::coordination::held_fix_rule::HeldFixRules::default(),
+            held_fix_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
             claude_state: Arc::default(),
@@ -4712,7 +4713,10 @@ impl DaemonState {
     }
 
     /// The rule each task's order gave its worker (#3072).
-    pub fn held_fix_rules(&self) -> &crate::coordination::held_fix_rule::HeldFixRules {
+    pub fn held_fix_rules(
+        &self,
+    ) -> &crate::platform::held_fix_rule::HeldFixRules<micold_core::coordination::work_order::TaskId>
+    {
         &self.held_fix_rules
     }
 

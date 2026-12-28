@@ -234,14 +234,8 @@ pub(super) fn auto_fix_value(t: &StoredTask, loaded: &Loaded) -> Value {
     json!({"in_force": AutoFix::from(in_force), "override": value})
 }
 
-/// Whose value changed (FR-026).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FixRuleChange {
-    /// A coordinator's: it concerns its tasks that set nothing of their own.
-    Coordinator(String),
-    /// One task's.
-    Task(String),
-}
+// Part of the platform, which may not import it from here.
+pub use crate::platform::fix_rule::FixRuleChange;
 
 impl CoordinationService {
     /// Whether the worker of `task` fixes its failed checks and conflicts without being asked;
