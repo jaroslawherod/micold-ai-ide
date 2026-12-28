@@ -357,6 +357,28 @@ pr_json "$d/fx" 5 MERGED COMPLETED SUCCESS > "$d/fx/pr-5.merged.json"; merge_rea
 check "wait-merge: a crates/ diff merges on green CI without --admin" 0 '^MERGED 5 abc123' "$S/wait-merge.sh" 5
 check "wait-merge: a green merge does not use --admin" 0 '^ok$' bash -c "! grep -q admin '$d/fx/gh.log' && echo ok"
 
+# --- wait-merge.sh and a required merge queue (#3131) ----------------------------------------------
+# `gh pr merge` only queues the PR there: it is still open after the call.
+queue_repo() {
+  wm; pr_json "$d/fx" 5 OPEN COMPLETED SUCCESS > "$d/fx/pr-5.json"
+  echo '[{"type":"merge_queue"}]' > "$d/fx/rules.json"; merge_ready; cp "$d/fx/pr-5.json" "$d/fx/pr-5.merged.json"
+}
+queue_repo; echo true > "$d/fx/queued"
+pr_json "$d/fx" 5 MERGED COMPLETED SUCCESS > "$d/fx/queue-lands.json"
+check "wait-merge: a queued PR is waited on until the queue merges it" 0 '^QUEUED 5
+MERGED 5 abc123' "$S/wait-merge.sh" 5
+queue_repo
+check "wait-merge: a PR that left the queue unmerged fails" 4 '^MERGE-FAILED 5 removed from the merge queue' "$S/wait-merge.sh" 5
+queue_repo; echo true > "$d/fx/queued"
+check "wait-merge: a queue that never lands times out" 6 '^TIMEOUT 5 waiting in the merge queue' \
+  env AUTOPILOT_POLL=1 AUTOPILOT_MAX_WAIT=2 "$S/wait-merge.sh" 5
+queue_repo; echo true > "$d/fx/queued"
+jq -c '.headRefOid = "2222222222222222222222222222222222222222"' "$d/fx/pr-5.json" > "$d/fx/queue-lands.json"
+check "wait-merge: a head pushed while queued is refused" 7 '^VERDICT-REFUSED 5 reviewed 1{40} current 2{40}' "$S/wait-merge.sh" 5
+check "wait-merge: and auto-merge is turned off" 0 'pr merge 5 --disable-auto' cat "$d/fx/gh.log"
+queue_repo; echo '[]' > "$d/fx/rules.json"
+check "wait-merge: without a queue a PR still open after the merge fails" 4 '^MERGE-FAILED 5 state is OPEN after merge' "$S/wait-merge.sh" 5
+
 # --- wait-merge.sh and a draft pull request (#2849) ------------------------------------------------
 # A draft run's gate is `draft checks`; marking ready starts the full run, whose gate is `ci complete`.
 # A real poll and a cap, so a wait that never ends fails its case instead of holding the suite.

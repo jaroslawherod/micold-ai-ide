@@ -44,9 +44,9 @@ guardrail() { # <name> <result> <blocking?>
   if [ "$3" = "true" ]; then check "$1" "$2"; else printf 'advisory %-18s %s\n' "$1" "$2"; fi
 }
 
-# #2578: a pull request and a push to main run the planned scope; the nightly, a dispatch and a
-# release run everything (their plan is full, so no skip of a job the plan needs passes).
-planned_event() { [ "${EVENT:-}" = "pull_request" ] || [ "${EVENT:-}" = "push" ]; }
+# #2578: a pull request, a merge group (#3131) and a push to main run the planned scope; the nightly, a
+# dispatch and a release run everything (their plan is full, so no skip of a job the plan needs passes).
+planned_event() { case "${EVENT:-}" in pull_request | merge_group | push) return 0 ;; *) return 1 ;; esac; }
 
 # Why a skip of a Rust job is legitimate, or empty when it is not.
 rust_skip_reason=""
