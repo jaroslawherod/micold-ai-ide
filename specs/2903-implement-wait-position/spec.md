@@ -16,6 +16,13 @@
 - **Go-on event**: the existing event `phase_open`, which tells a worker that its task moved from PLAN to IMPLEMENT.
 - **Reminder line**: the line typed into a worker's session that says it has unread messages. It starts a turn of a worker that stands idle.
 
+## Clarifications
+
+### Session 2026-12-28
+
+- Q: The reminder line was typed, but the worker did not read the event (its session restarted, or its turn ended before): does the runtime leave it at that? → A: No. It types one more, by the rule that coordinators already have. Effect: FR-010, FR-012, User Story 1 scenario 6. _(agent-resolved: specs/2814-kanban-phase-capacity/spec.md#FR-038; bugs/BUG-2995.md)_
+- Q: Does a task that moves to IMPLEMENT at once, when its plan is recorded, get other messages than today? → A: No. The answer tells the worker to go on, and what is sent beside it stays as it is; FR-009 is about moves after a wait. _(agent-resolved: specs/2814-kanban-phase-capacity/contracts/mcp-tools.md#record_plan; crates/micold-orchestrator/src/coordination/board.rs#tell_move)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The waiting worker goes on by itself (Priority: P1)
@@ -33,6 +40,7 @@ A worker recorded its plan while IMPLEMENT was full and ended its turn. When a p
 3. **Given** a worker that was sent the reminder line for an earlier message and did not read it, **When** its task moves to IMPLEMENT, **Then** the worker is sent a reminder line for the go-on event all the same.
 4. **Given** scenario 1, but the orchestrator restarts after the move and before the worker was told, **When** it is up again, **Then** the worker is told within 60 seconds.
 5. **Given** a worker that has read its go-on event, **When** time passes or the orchestrator restarts, **Then** it is not told of that move again.
+6. **Given** a worker that was sent the reminder line for its go-on event and is in no turn with the event unread, because its session restarted or its turn ended too early, **When** 60 seconds have passed in that state, **Then** it was sent one more reminder line.
 
 ---
 
@@ -113,7 +121,7 @@ A worker that records its plan while IMPLEMENT is full is told in the answer tha
 **Going on**
 
 - **FR-009**: When a task moves from PLAN to IMPLEMENT after a wait, its worker MUST be sent a reminder line for the go-on event, and be in a turn within 60 seconds while its session can be reached and its machine has room, without input from anyone.
-- **FR-010**: While the reminder line could not be typed, the runtime MUST keep trying, however long it takes and over a restart of the orchestrator, until it is typed, the worker has read the event, or the task has left IMPLEMENT, is on hold or is over.
+- **FR-010**: While the reminder line could not be typed, the runtime MUST keep trying, however long it takes and over a restart of the orchestrator, until it is typed, the worker has read the event, or the task has left IMPLEMENT, is on hold or is over. When the line was typed and the worker is then in no turn, and at no prompt for the user, with the event unread, the runtime MUST send one more within 60 seconds. It MUST NOT send a third for that move, unless the orchestrator or the worker's session restarted since.
 - **FR-011**: An earlier message that the worker was reminded of and did not read MUST NOT keep back the reminder line for the go-on event.
 - **FR-012**: A worker MUST have at most one go-on event for each move, and MUST NOT be sent a reminder line for one it has read.
 

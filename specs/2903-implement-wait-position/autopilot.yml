@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-a7a32059
 started: 2026-12-28
-phase: clarify
-next_step: "clarify unit. The whole feature ships as ONE pull request at the end; open none before, never merge it"
+phase: plan
+next_step: "clarify CLEAN after 2 rounds; plan unit. The whole feature ships as ONE pull request at the end; open none before, never merge it"
 prs: []
 milestones: []
 tasks:
@@ -26,6 +26,16 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2903
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
 decisions:
   - id: D1
     phase: spec
@@ -33,6 +43,12 @@ decisions:
     answer: one pull request at the end, opened by the parent or at its request; no merge, no auto-merge
     by: supervisor
     evidence: constraint of the parent in the unit prompt
+  - id: D2
+    phase: clarify
+    question: a typed reminder line whose go-on event stays unread
+    answer: one more line, as coordinators get since BUG-2995
+    by: agent
+    evidence: specs/2814-kanban-phase-capacity/spec.md FR-038
 reviews:
   - review: Spec 2903
     round: 1
@@ -50,3 +66,130 @@ declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T21:40:47Z"
+    ended_at: "2026-12-28T22:06:36Z"
+    wall_seconds: 1549
+tokens:
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 50
+    cache_read: 1951384
+    cache_write: 102994
+    output: 14408
+    cost_eq: 473216
+    wall_s: 1470
+    tool_calls: 35
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review Spec 2903 round 2 [a1fc6a]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 150535
+    cache_write: 42303
+    output: 4432
+    cost_eq: 90104
+    wall_s: 1447
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review Spec 2903 [a8a7c9]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 255831
+    cache_write: 76754
+    output: 9553
+    cost_eq: 169303
+    wall_s: 1385
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 2903 [ab4613]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 32
+    cache_read: 1188991
+    cache_write: 134745
+    output: 21991
+    cost_eq: 397317
+    wall_s: 1464
+    tool_calls: 26
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 2903 [aeaac6]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 24
+    cache_read: 460509
+    cache_write: 74968
+    output: 7493
+    cost_eq: 177250
+    wall_s: 1545
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 130
+    cache_read: 4007250
+    cache_write: 431764
+    output: 57877
+    cost_eq: 1307190
+    wall_s: 7311
+    tool_calls: 94
+    rebuilds: 0
+    review_rounds: "2"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 68
+    cache_read: 1905331
+    cache_write: 286467
+    output: 39037
+    cost_eq: 743870
+    wall_s: 4394
+    tool_calls: 52
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 62
+    cache_read: 2101919
+    cache_write: 145297
+    output: 18840
+    cost_eq: 563320
+    wall_s: 2917
+    tool_calls: 42
+    rebuilds: 0
+    review_rounds: -
