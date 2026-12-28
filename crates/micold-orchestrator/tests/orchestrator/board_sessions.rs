@@ -2369,6 +2369,7 @@ impl World {
 #[test]
 fn a_released_worker_that_runs_again_gets_its_place_back_and_is_told_once() {
     each(|mut w| {
+        w.saw(5, 0);
         for state in [UnitState::Stopped, UnitState::Failed] {
             let (task, unit) = w.implementing();
             let session = format!("s-{task}");
@@ -2397,6 +2398,7 @@ fn a_released_worker_that_runs_again_gets_its_place_back_and_is_told_once() {
 #[test]
 fn a_released_worker_that_runs_again_without_room_is_parked_and_told_once_it_has_some() {
     each(|mut w| {
+        w.saw(5, 0);
         w.only_one_implements();
         let (task, unit) = w.implementing();
         let session = format!("s-{task}");
@@ -2418,7 +2420,7 @@ fn a_released_worker_that_runs_again_without_room_is_parked_and_told_once_it_has
         w.units
             .set_state(&UnitId::new(&other), UnitState::Done)
             .unwrap();
-        advance(&w.env(), &Projects::default()).unwrap();
+        w.tick(5);
         assert_eq!(w.slot(&task), Slot::Taken);
         assert_eq!(w.after(5, "prompt", &session), 1);
         assert!(!w.unit(&unit).is_parked() && !w.unit(&unit).parking.go_on_due);
@@ -2458,6 +2460,7 @@ fn a_worker_whose_shared_daemon_answers_again_gets_its_place_back() {
             assert_eq!(w.slot(&task), Slot::Released, "the worker was not seen yet");
             w.look();
             w.look();
+            w.tick(5);
             assert_eq!((w.slot(&task), w.dead_since(&task)), (Slot::Taken, None));
             for _ in 0..4 {
                 w.look();

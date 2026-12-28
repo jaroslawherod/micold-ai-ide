@@ -3278,11 +3278,18 @@ fn a_released_item_that_is_resumed_after_a_hold_runs_unless_its_machine_or_works
             w.now = 2_000;
             w.call("c1", "resume_task", json!({"task": task})).unwrap();
             let t = w.stored(&task);
+            let waits = Slot::AfterHold { since: 2_000 };
             if matches!(cause, BlockCause::WorkerFailed | BlockCause::WorkerStopped) {
+                assert_eq!((slot(&t), t.dead_since), (waits, None), "{cause:?}");
+                assert!(w.blocks(&task).is_empty());
+                // Its machine is looked at in the tick alone.
+                w.saw(1, 0, 0);
+                seen.fresh = true;
+                advance(&w.env(), &seen).unwrap();
+                let t = w.stored(&task);
                 assert_eq!((slot(&t), t.dead_since), (Slot::Taken, None), "{cause:?}");
                 assert!(w.blocks(&task).is_empty());
             } else {
-                let waits = Slot::AfterHold { since: 2_000 };
                 assert_eq!((slot(&t), t.dead_since), (waits, Some(1_000)), "{cause:?}");
                 assert_eq!(w.blocks(&task), [cause.as_str()]);
             }
