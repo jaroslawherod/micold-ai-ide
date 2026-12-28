@@ -7,6 +7,7 @@ pub mod attention;
 pub mod auto_compact;
 pub mod claude_state;
 pub mod cli_reason;
+pub mod closing_question;
 pub mod first_turn;
 pub mod hook_activity;
 pub mod input;
