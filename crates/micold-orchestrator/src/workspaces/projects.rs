@@ -253,6 +253,7 @@ impl ProjectService {
             task_id: task,
             git_identity: author.map(|(name, email)| GitIdentity { name, email }),
             grants,
+            auto_fix: None,
         })
     }
 

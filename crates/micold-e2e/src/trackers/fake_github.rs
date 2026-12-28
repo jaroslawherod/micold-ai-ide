@@ -36,7 +36,7 @@
 //! `{"repo":"octo/repo","number":12,"state":"OPEN|MERGED|CLOSED","checks":[{"name":"build",
 //! "conclusion":"FAILURE"}],"review":"CHANGES_REQUESTED","head":"abc"}` sets what the PR monitor's
 //! batched read (`pr<i>: repository(...) { pullRequest(number: N) ... }`) answers for that PR; a PR
-//! never scripted reads open, with no check, head `h0`. `GET /__pr_reads` answers
+//! never scripted reads open, with no check, head `h0`, into `main` (`"base"` names another). `GET /__pr_reads` answers
 //! `{"requests": <batched reads>, "prs": <PRs read>}`, so a test asserts that reads depend on the
 //! number of PRs only (SC-011).
 //!
@@ -1055,6 +1055,7 @@ fn scripted_pr(repo: &str, number: u64) -> Value {
         "state": state, "merged": state == "MERGED",
         "url": format!("https://github.com/{repo}/pull/{number}"),
         "headRefOid": script["head"].as_str().unwrap_or("h0"),
+        "baseRefName": script["base"].as_str().unwrap_or("main"),
         "reviewDecision": script["review"],
         "latestOpinionatedReviews": {"nodes": script["reviews"].as_array().cloned().unwrap_or_default()},
         "mergeable": script["mergeable"].as_str().unwrap_or("MERGEABLE"),

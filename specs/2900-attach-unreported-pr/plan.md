@@ -14,7 +14,7 @@ At the moment `UnitSupervisor::spell` would store the idle notice for a task in 
 
 **Primary Dependencies**: existing only: `micold_core::review::pull_request` (list query), `micold_daemon::trackers::github_http::HttpGh`, `sqlx`, `tokio`
 
-**Storage**: the orchestrator's store (SQLite and PostgreSQL): migration 0043, one column on `pr_monitor_units`
+**Storage**: the orchestrator's store (SQLite and PostgreSQL): migration 0044, one column on `pr_monitor_units`
 
 **Testing**: `cargo test`: unit tests in the crates, store tests on both dialects, and an end-to-end test with a real orchestrator, daemon and sockets against `micold_e2e::trackers::fake_github`
 
@@ -52,7 +52,7 @@ Decisions and rejected alternatives: [research.md](research.md). State and rules
 
 ### 2. The mark on a link (store)
 
-- Migration `0043_only_monitored_links.sql` in `migrations/sqlite` and `migrations/postgres`, with the seed fixtures `v0043.sql` of both dialects.
+- Migration `0044_only_monitored_links.sql` in `migrations/sqlite` and `migrations/postgres`, with the seed fixtures `v0044.sql` of both dialects.
 - `pr_monitors_store.rs`: `Link` gets `only_monitored`. The insert of the link in `SqlPrStore::register` clears the mark of a marked link and gives it the new `linked_seq` (`ON CONFLICT … DO UPDATE … WHERE only_monitored = 1`); an unmarked one stays as it is. A new `monitor_only` shares the transaction and inserts a marked link, and changes none. So `report_pr`, `watch_pr` and `report_done` need no change (FR-012).
 - `board_store.rs`: the query that fills `Facts::prs` leaves marked links out. The phases, the merge gate and the reports read only that, so a marked one moves nothing, blocks nothing and is never merged or made ready (FR-003), also when the task had a report before.
 - `pr_watch::readiness` leaves marked links out, so `ready_to_close` is as today. `monitor_value`, `pr_row` and `mark_children` show them (`get_pr`, `list_prs`).
@@ -126,12 +126,12 @@ specs/2900-attach-unreported-pr/   plan.md research.md data-model.md quickstart.
 crates/micold-core/src/review/pull_request.rs                     newest_open
 crates/micold-core/src/coordination/turn_lookup.rs                new: the lookup's step function
 crates/micold-orchestrator/
-├── migrations/{sqlite,postgres}/0043_only_monitored_links.sql    new
+├── migrations/{sqlite,postgres}/0044_only_monitored_links.sql    new
 ├── src/coordination/operations/monitor_unreported.rs             new: one lookup and its reminders
 ├── src/coordination/{unit_supervision,queue,board_store}.rs      when to look, awaits_report, facts
 ├── src/coordination/{pr_monitors_store,pr_watch}.rs              the mark
 ├── src/platform/runtime.rs                                       starts the job
-└── tests/unreported_pr.rs, tests/orchestrator/{pr_monitors,board}.rs, tests/fixtures/orchestrator/*/v0043.sql
+└── tests/unreported_pr.rs, tests/orchestrator/{pr_monitors,board}.rs, tests/fixtures/orchestrator/*/v0044.sql
 crates/micold-e2e/src/trackers/fake_github.rs                     scripted branch
 docs/user-guide/agent-tools.md
 ```

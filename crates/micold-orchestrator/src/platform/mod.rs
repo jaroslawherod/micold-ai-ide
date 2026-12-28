@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod feed;
+pub mod fix_rule;
 pub mod http_min;
 pub mod import;
 pub mod migrate;

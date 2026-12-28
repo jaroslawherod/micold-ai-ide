@@ -121,6 +121,7 @@ pub const KINDS: &[&str] = &[
     "cancel_queue_task",
     "remove_task_dependency",
     "hold_task",
+    "set_task_auto_fix",
     "resume_task",
     "run_task_first",
     "clear_task_first",
@@ -139,6 +140,7 @@ pub const KINDS: &[&str] = &[
     "dismiss_tracker_notice",
     "create_coordinator",
     "set_coordinator_choices",
+    "set_coordinator_auto_fix",
     "set_default_model",
     "set_coordinator_projects",
     "start_coordinator_session",
@@ -283,6 +285,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
         | RequestBody::SetCoordinatorChoices { .. }
+        | RequestBody::SetCoordinatorAutoFix { .. }
         | RequestBody::SetDefaultModel { .. }
         // The coordinator runtime (#2460): starting a session and removing are user-only writes.
         | RequestBody::StartCoordinatorSession { .. }
@@ -301,6 +304,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::CancelQueueTask { .. }
         | RequestBody::RemoveTaskDependency { .. }
         | RequestBody::HoldTask { .. }
+        | RequestBody::SetTaskAutoFix { .. }
         | RequestBody::ResumeTask { .. }
         | RequestBody::RunTaskFirst { .. }
         | RequestBody::ClearTaskFirst { .. }
@@ -473,6 +477,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::CancelQueueTask { .. }
         | RequestBody::RemoveTaskDependency { .. }
         | RequestBody::HoldTask { .. }
+        | RequestBody::SetTaskAutoFix { .. }
         | RequestBody::ResumeTask { .. }
         | RequestBody::RunTaskFirst { .. }
         | RequestBody::ClearTaskFirst { .. }
@@ -491,6 +496,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
         | RequestBody::SetCoordinatorChoices { .. }
+        | RequestBody::SetCoordinatorAutoFix { .. }
         | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. }
@@ -613,6 +619,8 @@ pub fn sample(kind: &str) -> ClientRequest {
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_choices" => r#","coordinator":"c1","choices":{"model":"opus"}"#,
+        "set_coordinator_auto_fix" => r#","coordinator":"c1","on":false"#,
+        "set_task_auto_fix" => r#","task":"t","value":"off""#,
         "set_default_model" => r#","role":"worker","model":"haiku""#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
@@ -853,6 +861,7 @@ mod tests {
             "create_coordinator",
             "set_coordinator_projects",
             "set_coordinator_choices",
+            "set_coordinator_auto_fix",
             "set_default_model",
         ] {
             let request = sample(kind);
@@ -891,6 +900,7 @@ mod tests {
             "cancel_queue_task",
             "remove_task_dependency",
             "hold_task",
+            "set_task_auto_fix",
             "resume_task",
             "run_task_first",
             "clear_task_first",

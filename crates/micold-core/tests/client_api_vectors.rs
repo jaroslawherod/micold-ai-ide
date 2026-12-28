@@ -417,6 +417,7 @@ mod board_scenarios {
                 BlockCause::PrClosed => 8,
                 BlockCause::Unreachable => 9,
                 BlockCause::WaitingForRoom => 10,
+                BlockCause::GoAhead => 11,
             }));
             waits.extend(row.waiting.map(|w| match w {
                 WaitCause::Phase { .. } => 0,
@@ -435,7 +436,7 @@ mod board_scenarios {
             }));
         }
         assert_eq!(phases, (0..=8).collect(), "phases");
-        assert_eq!(blocks, (0..=10).collect(), "causes of a block");
+        assert_eq!(blocks, (0..=11).collect(), "causes of a block");
         assert_eq!(waits, (0..=12).collect(), "causes of a wait");
     }
 }

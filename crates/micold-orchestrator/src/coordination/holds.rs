@@ -331,13 +331,24 @@ impl Loaded {
         });
         let detail = t.hold.as_ref().and_then(|h| h.for_task.as_ref());
         let detail = detail.map(|first| format!("for={first}"));
-        let at = u64::try_from(now).unwrap_or(0);
         let detail = detail.unwrap_or_default();
-        let audited = NewAuditEntry::new(at, &by.actor(), order.action, id, &detail);
         self.told.extend(said);
-        match audited {
+        self.audit(&by.actor(), order.action, id, &detail, now);
+    }
+
+    /// Keeps the audit entry of a change that a person made to `target`.
+    pub(super) fn audit(
+        &mut self,
+        actor: &str,
+        action: &str,
+        target: &str,
+        detail: &str,
+        now: i64,
+    ) {
+        let at = u64::try_from(now).unwrap_or(0);
+        match NewAuditEntry::new(at, actor, action, target, detail) {
             Ok(entry) => self.audited.push(entry),
-            Err(error) => tracing::warn!(%error, task = id, "an order was not audited"),
+            Err(error) => tracing::warn!(%error, target, action, "a change was not audited"),
         }
     }
 }
@@ -826,6 +837,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ReorderQueueTask { .. }
         | RequestBody::CancelQueueTask { .. }
         | RequestBody::HoldTask { .. }
+        | RequestBody::SetTaskAutoFix { .. }
         | RequestBody::ResumeTask { .. }
         | RequestBody::RunTaskFirst { .. }
         | RequestBody::ClearTaskFirst { .. }
@@ -846,6 +858,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
         | RequestBody::SetCoordinatorChoices { .. }
+        | RequestBody::SetCoordinatorAutoFix { .. }
         | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinatorSession { .. }
         | RequestBody::StartCoordinator { .. }
