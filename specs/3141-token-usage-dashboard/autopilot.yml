@@ -207,6 +207,18 @@ reviews:
     snapshot: "4e3792ce67a38b9a0df7123202dc237c362927f4:d7f010dc8d2365e47a9b2c50c094e278e8cdb272"
     head: d7f010dc8d2365e47a9b2c50c094e278e8cdb272
     verdict: "CHANGES 4 findings (3 major, 1 minor), all fixed as the reviewer wrote them"
+  - review: tasks
+    round: 3
+    scope: design
+    snapshot: "8a981dfc7345afa9976ee15f4df3dfe0dca1ef8b:6ae86d9f25fe2e530f332e7784fee92d69a86f09"
+    head: 6ae86d9f25fe2e530f332e7784fee92d69a86f09
+    verdict: "CLEAN (fix diff of round 2; the design PR #3148)"
+  - review: tasks
+    round: 4
+    scope: "3148"
+    snapshot: "03382e551e907a04bc8253d7f13bbeb29757850a:6ae86d9f25fe2e530f332e7784fee92d69a86f09"
+    head: 6ae86d9f25fe2e530f332e7784fee92d69a86f09
+    verdict: "CLEAN (same review, bound to the PR)"
 declined: []
 handover: None.
 escalation: None.
