@@ -386,6 +386,7 @@ fn a_hold_for_a_unit_the_daemon_does_not_have_holds_nothing() {
     let access = WorkspaceAccess {
         task_id: TaskId::for_location("workspace-u1"),
         git_identity: None,
+        auto_fix: None,
         grants: vec![RepositoryGrant {
             repository: APP.to_owned(),
             token: Some(HandedToken::new("org", token)),

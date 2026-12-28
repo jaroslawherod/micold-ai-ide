@@ -420,7 +420,11 @@
 /// And 134 → 135 for #2996's held worker: `ClientMsg::{WorkerResume, WorkerHold}` (sent only to a
 /// daemon announcing `worker-hold/1`), `OperationResult::WorkerHold` and the fact `resume_held`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 135;
+///
+/// And 135 → 136 for #3072's rule of a worker: `WorkOrder.auto_fix` and `WorkspaceAccess.auto_fix`
+/// (defaulted fields: an older daemon ignores them and its workers keep the instructions it was
+/// built with; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 136;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;
