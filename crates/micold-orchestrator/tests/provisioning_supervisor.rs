@@ -508,6 +508,49 @@ fn a_failed_stop_and_a_start_that_fails_as_it_is_cancelled_say_that_a_person_sto
     assert_eq!(rig.failure("d2").cause, "cancelled");
 }
 
+/// #3074 (FR-009): the stop comes while what a person's failed start made is deleted.
+#[test]
+fn a_stop_while_a_failed_start_is_rolled_back_says_that_a_person_stopped_it() {
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.fake.default_behavior(failing(FailureCause::ImagePull));
+    let gate = Arc::new(Semaphore::new(0));
+    rig.fake.gate_rollback(Arc::clone(&gate));
+    rig.start("d1").unwrap();
+    eventually(|| !rig.fake.rollbacks().is_empty());
+    rig.block(rig.supervisor.stop("d1")).unwrap();
+    gate.add_permits(1);
+    rig.idle("d1");
+    assert_eq!(rig.failure("d1").cause, "cancelled");
+    assert_eq!(rig.desired("d1"), Desired::Stopped);
+    assert_eq!(rig.store.attempts("d1").unwrap()[0].outcome, "cancelled");
+}
+
+/// #3074 (research R7): nothing runs on another volume, whether the start or the listener's endpoint
+/// says that it is one. The volume stays.
+#[test]
+fn a_start_by_itself_of_a_daemon_whose_volume_is_lost_leaves_no_pod() {
+    let rig = rig();
+    for id in ["d1", "d2"] {
+        rig.add(id, ProvisionState::Stopped, 0);
+        rig.minter.has_enrolled(id);
+    }
+    rig.fake
+        .default_behavior(failing(FailureCause::VolumeReplaced));
+    rig.by_itself("d1");
+    assert_eq!(rig.after_the_start("d1"), ["stop d1"]);
+
+    rig.fake.default_behavior(Behavior::AwaitLink);
+    rig.block(rig.supervisor.start_by_itself("d2")).unwrap();
+    rig.waits("d2");
+    rig.store
+        .set_state("d2", &failed_of("volume_replaced"), None, 1_000)
+        .unwrap();
+    rig.idle("d2");
+    assert_eq!(rig.after_the_start("d2"), ["stop d2"]);
+    assert_eq!(rig.failure("d2").cause, "volume_replaced");
+}
+
 fn failed_of(cause: &str) -> ProvisionState {
     ProvisionState::Failed {
         failure: FailureRecord {

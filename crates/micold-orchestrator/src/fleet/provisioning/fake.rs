@@ -51,6 +51,7 @@ pub struct FakeProvisioner {
     targets: Mutex<HashMap<String, TargetState>>,
     reinstate: Mutex<Option<Arc<Semaphore>>>,
     stop: Mutex<Option<Arc<Semaphore>>>,
+    rollback: Mutex<Option<Arc<Semaphore>>>,
 }
 
 impl FakeProvisioner {
@@ -68,6 +69,7 @@ impl FakeProvisioner {
             targets: Mutex::default(),
             reinstate: Mutex::default(),
             stop: Mutex::default(),
+            rollback: Mutex::default(),
         })
     }
 
@@ -103,6 +105,11 @@ impl FakeProvisioner {
     /// Each stop from now on waits for a permit of `gate`.
     pub fn gate_stop(&self, gate: Arc<Semaphore>) {
         *self.stop.lock().unwrap() = Some(gate);
+    }
+
+    /// Each rollback from now on waits for a permit of `gate`.
+    pub fn gate_rollback(&self, gate: Arc<Semaphore>) {
+        *self.rollback.lock().unwrap() = Some(gate);
     }
 
     /// Resources a rollback cannot delete.
@@ -251,9 +258,13 @@ impl Provisioner for FakeProvisioner {
         daemon: &'a ProvisionedRow,
         created: &'a [CreatedResource],
     ) -> BoxFuture<'a, Result<(), Vec<String>>> {
+        let gate = self.rollback.lock().unwrap().clone();
         Box::pin(async move {
             self.note("rollback", daemon);
             self.rollbacks.lock().unwrap().push(created.to_vec());
+            if let Some(gate) = gate {
+                gate.acquire().await.expect("an open gate").forget();
+            }
             let leaves = self.rollback_leaves.lock().unwrap().clone();
             if leaves.is_empty() {
                 Ok(())

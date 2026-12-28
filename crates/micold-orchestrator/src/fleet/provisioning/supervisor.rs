@@ -990,12 +990,7 @@ async fn run_start(
             true
         }
         Err(mut failure) => {
-            let cancelled = cancel.is_cancelled() || failure.cause == FailureCause::Cancelled;
             let listener_down = failure.cause == FailureCause::ListenerNotRunning;
-            if cancelled {
-                // A person stopped it, whatever it failed of at that moment (#3074 FR-009).
-                failure.cause = FailureCause::Cancelled;
-            }
             let mut leftovers = Vec::new();
             if !by_itself && !progress.created.is_empty() {
                 let rolled = caught(provisioner.rollback(&row, &progress.created)).await;
@@ -1008,6 +1003,12 @@ async fn run_start(
             }
             if !by_itself {
                 inner.minter.revoke_unused(&id).await;
+            }
+            // Asked only now: a stop is accepted also while the start is rolled back.
+            let cancelled = cancel.is_cancelled() || failure.cause == FailureCause::Cancelled;
+            if cancelled {
+                // A person stopped it, whatever it failed of at that moment (#3074 FR-009).
+                failure.cause = FailureCause::Cancelled;
             }
             let mut record = failure_record(&failure, &leftovers, began);
             let words = last_line(&failure.output)
@@ -1049,12 +1050,15 @@ async fn run_start(
                     if let Some(claimed) = release {
                         s.release_attempt(&id, claimed, now)?;
                     }
-                    s.set_desired(&id, desired, now)?;
-                    if of_a_user && s.get(&id)?.is_some_and(|row| volume_replaced(&row.state)) {
-                        // The listener's endpoint wrote that the daemon is lost, meanwhile.
-                        return Ok(());
+                    // The listener's endpoint may have written that the daemon is lost, meanwhile.
+                    let lost =
+                        of_a_user && s.get(&id)?.is_some_and(|row| volume_replaced(&row.state));
+                    if !lost {
+                        s.set_state(&id, &state, Some(&record), now)?;
                     }
-                    s.set_state(&id, &state, Some(&record), now).map(|_| ())
+                    // After the state: `Starting` and not wanted is a start that a person stopped.
+                    s.set_desired(&id, desired, now)?;
+                    Ok(())
                 })
                 .await;
             if by_itself {
@@ -1079,7 +1083,8 @@ fn volume_replaced(state: &ProvisionState) -> bool {
 /// is no longer `Starting`, so the listener gets no new token; with the last one revoked, whether
 /// the daemon enrolled is final. One that did keeps its volume, whose certificate is the only one it
 /// will ever have, and what is left of its start is taken over by the next. One that did not is
-/// removed, so that a claim of a wrong storage class does not outlive the setting.
+/// removed, so that a claim of a wrong storage class does not outlive the setting. One whose volume is
+/// lost is not tried again: its pod goes, and what volume there is stays.
 async fn close_own_start(
     inner: &Inner,
     provisioner: &dyn Provisioner,
@@ -1089,7 +1094,9 @@ async fn close_own_start(
 ) {
     inner.minter.revoke_unused(&row.id).await;
     let closed = if inner.minter.enrolled(&row.id).await {
-        if !cancelled {
+        let id = row.id.clone();
+        let now = inner.db(move |s| s.get(&id)).await.ok().flatten();
+        if !cancelled && !now.is_some_and(|row| volume_replaced(&row.state)) {
             return;
         }
         provisioner.stop(row).await
