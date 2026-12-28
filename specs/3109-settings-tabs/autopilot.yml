@@ -23,11 +23,17 @@ tasks:
     executes: unit
     state: running
     gates:
-      - gate: spec-review
-        status: pending
-        result: "round 1 is dispatched by the orchestrator"
+      - gate: spec-checklist
+        status: run
+        result: "self-checked by the author, every item ticked; the spec review is pending (see reviews)"
 decisions: []
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "e78df80da56868b93854a87963200c0014c4dd01:33ca75960a4756e31d9f3f111899a104179873ef"
+    head: b3a692b3548d48361acbcc9be6ee4643ed9e1888
+    verdict: "pending: the orchestrator runs the reviewer"
 declined: []
 handover: None.
 escalation: None.
