@@ -1,4 +1,4 @@
--- Schema version 44 seed (#2968): version 43's rows, the worker's pod given back and wanted again.
+-- Schema version 45 seed (#2968): version 44's rows, the worker's pod given back and wanted again.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -46,7 +46,7 @@ INSERT INTO queue_tasks VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700'
 INSERT INTO task_decisions VALUES ('default','2f1e0d9c-8b7a-4695-8f43-2e1d0c9b8a70','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','reject_todo','u1','ann','Do it over','[{"repository":"tool","number":12,"head":"0123456789abcdef","result":"closed"}]',132,NULL,NULL,NULL,NULL,133,NULL);
 INSERT INTO capacity_versions VALUES ('default',1);
 INSERT INTO pr_monitors VALUES ('default','7d6c5b4a-3928-4170-8f6e-5d4c3b2a1908','c1','remote:github.com/acme-org/tool','tool',12,'open','failing',NULL,'["build"]','none','0123456789abcdef','https://github.com/acme-org/tool/pull/12','0123456789abcdef',2,NULL,130,130,130000,'[{"name":"build","url":"https://ci.example.org/1"}]','2026-12-01T10:00:00Z',NULL,'mergeable','blocked',0,0,NULL,0);
-INSERT INTO pr_monitor_units VALUES ('default','7d6c5b4a-3928-4170-8f6e-5d4c3b2a1908','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f',1);
+INSERT INTO pr_monitor_units VALUES ('default','7d6c5b4a-3928-4170-8f6e-5d4c3b2a1908','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f',1,1);
 INSERT INTO board_versions VALUES ('default',1);
 INSERT INTO board_moves VALUES ('default',1,'5c4b3a29-1807-4f6e-9d5c-4b3a29180700','plan','todo','start_failed',129);
 INSERT INTO task_blocks VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','project_unselected',NULL,129);
@@ -72,7 +72,7 @@ INSERT INTO worker_settings_writes VALUES ('default','remote:github.com/acme-org
 UPDATE worker_pods SET script_result = '{"hash":"h","result":"failed","exit_code":3,"duration_ms":5,"tail":"no jq"}', not_in_effect = '{"settings_source":"s","not_in_effect":[]}';
 INSERT INTO worker_script_told VALUES ('default','remote:github.com/acme-org/tool','c1','h',142);
 INSERT INTO worker_setting_reports VALUES ('default','remote:github.com/acme-org/tool','env:HUB','unit-pod','v',143,NULL,'repository');
-UPDATE worker_pods SET pod = 'away', away_since = 140, active_at = 138, wanted_since = 141, by_hand = 1, received = '["tool"]';
 UPDATE queue_tasks SET trouble = '{}', auto_fix = 'off';
 UPDATE pr_monitors SET base = 'main';
 UPDATE coordinators SET auto_fix = 0 WHERE id = 'c1';
+UPDATE worker_pods SET pod = 'away', away_since = 140, active_at = 138, wanted_since = 141, by_hand = 1, received = '["tool"]';
