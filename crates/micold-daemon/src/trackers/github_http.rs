@@ -62,6 +62,16 @@ fn repository_id(path: &str) -> Option<&str> {
     in_repository(path)?.0.strip_prefix("repositories/")
 }
 
+/// What becomes of a read that GitHub sends on.
+enum Moved {
+    /// It goes on there.
+    Follow,
+    /// It does not: the place is not of what was asked for.
+    Stay,
+    /// GitHub refused, or failed, the look that decides it, and that is the answer to the read.
+    Failed(u16, serde_json::Value),
+}
+
 /// `gh api` requests sent over HTTP to `base` with one token, as `gh` would print and exit
 /// (`--include` answers with their status line and headers). It keeps the status of the last
 /// answer, so a refusal names what GitHub said to the request that failed, not to an earlier one
@@ -179,29 +189,30 @@ impl HttpGh {
     /// Whether a read of `path` goes on at `moved`. GitHub sends the reader of an issue that was transferred
     /// on as it does for a repository that was renamed, but that is an issue of another repository, by
     /// another number: only the same number of the same repository is the issue that was asked for.
-    fn goes_on(&self, path: &str, moved: &str) -> Result<bool, NoAnswer> {
+    fn goes_on(&self, path: &str, moved: &str) -> Result<Moved, NoAnswer> {
+        let follow_if = |same| if same { Moved::Follow } else { Moved::Stay };
         let Some((repository, issue)) =
             in_repository(path).filter(|(_, rest)| rest.starts_with("/issues/"))
         else {
-            return Ok(true);
+            return Ok(Moved::Follow);
         };
         let without_query = |rest: &str| rest.split('?').next().map(str::to_owned);
         let (Some(to), Some((_, at))) = (repository_id(moved), in_repository(moved)) else {
-            return Ok(false);
+            return Ok(Moved::Stay);
         };
         if without_query(at) != without_query(issue) {
-            return Ok(false);
+            return Ok(Moved::Stay);
         }
         if let Some(own) = repository_id(path) {
-            return Ok(own == to);
+            return Ok(follow_if(own == to));
         }
         let (status, body, renamed) = self.send_once("GET", repository, None)?;
-        if status >= 500 {
-            return Err(NoAnswer);
+        if status >= 400 {
+            return Ok(Moved::Failed(status, body));
         }
         let by_name = body["id"].as_u64().map(|id| id.to_string());
         let own = renamed.as_deref().and_then(repository_id);
-        Ok(own.or(by_name.as_deref()) == Some(to))
+        Ok(follow_if(own.or(by_name.as_deref()) == Some(to)))
     }
 
     /// [`GhRest::send`] of one request, and where its answer sends a read.
@@ -335,8 +346,10 @@ impl GhRest for HttpGh {
             let Some(moved) = answer.2.take().filter(|_| method == "GET") else {
                 break;
             };
-            if !self.goes_on(&at, &moved)? {
-                break;
+            match self.goes_on(&at, &moved)? {
+                Moved::Follow => {}
+                Moved::Stay => break,
+                Moved::Failed(status, body) => return Ok((status, body)),
             }
             answer = self.send_once(method, &moved, None)?;
             at = moved;
@@ -568,10 +581,11 @@ mod tests {
         }
     }
 
-    /// A GitHub whose repository `o/r` has the number 7, by its name too unless it was `renamed`, and
-    /// sends each request for a path of `moved` on to the other; the base and what it was asked.
+    /// A GitHub whose repository `o/r` has the number 7. It answers `by_name` for that name: 200, 301 for a
+    /// repository that was renamed, and everything in it, or a refusal. It sends each request for a path
+    /// of `moved` on to the other; the base and what it was asked.
     fn moving(
-        renamed: bool,
+        by_name: u16,
         moved: &'static [(&'static str, &'static str)],
     ) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -603,9 +617,10 @@ mod tests {
                 let to = moved.iter().find(|(from, _)| *from == path);
                 let to = to.map(|(_, to)| (*to).to_owned()).or_else(|| {
                     let rest = path.strip_prefix("repos/o/r")?;
-                    renamed.then(|| format!("repositories/7{rest}"))
+                    (by_name == 301).then(|| format!("repositories/7{rest}"))
                 });
-                let (status, location) = to.map_or((200, String::new()), |to| {
+                let other = if path == "repos/o/r" { by_name } else { 200 };
+                let (status, location) = to.map_or((other, String::new()), |to| {
                     (301, format!("location: {host}/{to}\r\n"))
                 });
                 let body = format!(r#"{{"id":7,"path":"{path}"}}"#);
@@ -622,7 +637,7 @@ mod tests {
     /// #3060: a write is for the place that was asked for, so it is not sent a second time.
     #[test]
     fn a_write_follows_no_redirect() {
-        let (base, asked) = moving(true, &[]);
+        let (base, asked) = moving(301, &[]);
         let gh = HttpGh::new(&base, SecretToken::new("t"));
         let body = serde_json::json!({ "body": "b" });
         for method in ["POST", "PATCH", "PUT"] {
@@ -638,8 +653,8 @@ mod tests {
     #[test]
     fn an_issue_is_read_in_its_own_repository_alone() {
         const ISSUE: &str = "repos/o/r/issues/5";
-        let read = |renamed, moved, path| {
-            let (base, asked) = moving(renamed, moved);
+        let read = |by_name, moved, path| {
+            let (base, asked) = moving(by_name, moved);
             let gh = HttpGh::new(&base, SecretToken::new("t"));
             let (status, body) = gh.send("GET", path, None).unwrap();
             let asked = std::mem::take(&mut *lock(&asked));
@@ -647,23 +662,23 @@ mod tests {
         };
         let comments = "repos/o/r/issues/5/comments?per_page=100&page=1";
         for path in [ISSUE, comments] {
-            let (status, answered, _) = read(true, &[], path);
+            let (status, answered, _) = read(301, &[], path);
             let want = path.replace("repos/o/r", "repositories/7");
             assert_eq!((status, answered), (200, want));
         }
         // Another repository's, by another number or by chance the same; the same repository's, by
         // another number; and one that left a repository that was renamed.
-        for (renamed, moved) in [
-            (false, &[(ISSUE, "repositories/9/issues/8")]),
-            (false, &[(ISSUE, "repositories/9/issues/5")]),
-            (false, &[(ISSUE, "repositories/7/issues/8")]),
-            (false, &[(ISSUE, "repos/o/other/issues/5")]),
+        for (by_name, moved) in [
+            (200, &[(ISSUE, "repositories/9/issues/8")]),
+            (200, &[(ISSUE, "repositories/9/issues/5")]),
+            (200, &[(ISSUE, "repositories/7/issues/8")]),
+            (200, &[(ISSUE, "repos/o/other/issues/5")]),
             (
-                true,
+                301,
                 &[("repositories/7/issues/5", "repositories/9/issues/5")],
             ),
         ] {
-            let (status, _, asked) = read(renamed, moved, ISSUE);
+            let (status, _, asked) = read(by_name, moved, ISSUE);
             assert_eq!(status, 301, "{moved:?}");
             let elsewhere =
                 |a: &String| a.contains("/9/") || a.contains("other") || a.ends_with('8');
@@ -671,7 +686,14 @@ mod tests {
         }
         // A branch may have such a name.
         let branch = "repos/o/r/git/ref/heads/x/issues/5";
-        assert_eq!(read(true, &[], branch).0, 200);
+        assert_eq!(read(301, &[], branch).0, 200);
+        // What GitHub says to the look by name says why the issue cannot be read, not that it moved.
+        for by_name in [401, 403, 404, 429, 500, 502] {
+            let moved = &[(ISSUE, "repositories/7/issues/5")];
+            let (status, answered, asked) = read(by_name, moved, ISSUE);
+            assert_eq!((status, &*answered), (by_name, "repos/o/r"));
+            assert_eq!(asked.len(), 2, "{asked:?}");
+        }
     }
 
     /// #3060: a start reads tens of files; they do not each pay for a new connection.

@@ -255,3 +255,14 @@ Each fix or mapping broken alone, by a variable in one build that is not in the 
 | B-F3 | the same, for a refusal | the same | its case `/issues/42`, 401 |
 
 - Green: orchestrator `flow_start` 17 and `issues` 21; daemon `github_http` 9. The whole suite `orchestrator` was not run again.
+
+### The minor findings of round 3
+
+GitHub's answer to the look at a repository by its name, which decides whether a moved issue is followed, was lost. Fixed at the start of M2b:
+
+| Broken | Test | Red |
+|---|---|---|
+| 401, 403, 404 and 429 of the look read as a moved issue | `an_issue_is_read_in_its_own_repository_alone` | `left: (200, "repositories/7/issues/5"), right: (401, "repos/o/r")` |
+| 500 and 502 of the look are not seen | the same | `left: (200, …), right: (500, "repos/o/r")` |
+
+- Green: daemon `github_http` 9.
