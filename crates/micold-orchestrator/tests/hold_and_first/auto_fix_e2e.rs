@@ -210,3 +210,26 @@ async fn a_worker_starts_with_the_rule_of_its_task() {
     )
     .await;
 }
+
+/// US2, SC-004: the user picks **Go on** in the web client, in a browser. Needs Node, Chromium and the
+/// export `apps/client/dist-e2e`, so `mise run client-e2e-real` runs it and not the gate.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a browser and the web export: mise run client-e2e-real"]
+async fn a_user_goes_on_in_the_browser() {
+    let rig = Rig::start().await;
+    let task = rig.waits_for_the_user().await;
+    let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
+    let mut browser = tokio::process::Command::new("npx");
+    browser
+        .args(["playwright", "test", "-c", "playwright.real.config.ts"])
+        .arg("coordinator-auto-fix")
+        .current_dir(client)
+        .env("MICOLD_REAL_ORCHESTRATOR", rig.api.addr.to_string())
+        .env(
+            "MICOLD_REAL_TOKEN",
+            micold_orchestrator::access::authn::STATIC_TOKEN,
+        );
+    let ran = browser.status().await.expect("npx runs");
+    assert!(ran.success(), "the browser's part failed: {ran}");
+    rig.comes_back(&task).await;
+}
