@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
-phase: plan
-next_step: "plan unit. Delivery is one PR for design and code; no merge without the user's explicit approval"
+phase: tasks
+next_step: "tasks unit. Delivery is one PR for design and code; no merge without the user's explicit approval"
 prs: []
 milestones: []
 tasks:
@@ -36,6 +36,16 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: "spec only, no code changed"
+  - id: P
+    unit: Plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "design only, no code changed"
 decisions:
   - id: D1
     phase: spec
@@ -73,6 +83,12 @@ decisions:
     answer: "It is parked once its turn ends, until a slot frees"
     by: agent-resolved
     evidence: "orchestrator answer; 2956 FR-011 and FR-035; 2814 FR-030"
+  - id: D7
+    phase: plan
+    question: "How is a failed worker seen to run again after its daemon itself restarted?"
+    answer: "By the changed boot_id at the link: the failed units of that daemon get seen_down (research R5 c)"
+    by: agent-resolved
+    evidence: "daemon server.rs awaits resume_after_restart before the link; link.rs already gets restarted from observe_restart"
 reviews:
   - review: Spec review
     round: 1
@@ -92,17 +108,20 @@ reviews:
     snapshot: "5224623611a2b1ecb1e526d7b6be34fce4325d8e:7eb3e36a2ca4c1c7c6eb97e7508d7b5f0e0e17e6"
     head: c777e3cd722bba042d1133a979e948dfefc7834a
     verdict: "CLEAN: 1 MINOR, fixed"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "da959b4beaf580f6fe958841dc02ea7876e14530:b699b98b6b7659f743dd06b5e5379545a2289ae9"
+    head: f847efc149b42a6015f37d7da3c590aee04cd85d
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "5cd6862ac0f704c313808df3cc36b41ec01f50f3:f847efc149b42a6015f37d7da3c590aee04cd85d"
+    head: f847efc149b42a6015f37d7da3c590aee04cd85d
+    verdict: CLEAN
 declined: []
-handover: |
-  Done: plan artifacts written; the five unverified points were checked against the code. 3 and 5 hold as written. 2 was wrong: stop_session and
-  start_session of a session run in its daemon, so R5 now takes seen_down from the summaries a daemon pushes, and note_ended_session is gone.
-  4 was half wrong: bring_back and the go_on note would both tell a parked worker, so R8 now sends the note only to one that is not parked.
-  1 holds (InterruptedResumable is Down, WaitingForMemory is Starting), with the open point below.
-  Open: the watch of a daemon reopens 1 to 30 s after a daemon restart (fleet/watch.rs BACKOFF_*). Check whether the resume sweep
-  (micold-daemon/src/sessions/resume.rs) can have a session live before that. If so, a failed worker keeps its mark (FR-009) and R5 needs a sign
-  of the daemon's restart.
-  Next: settle the open point, then dispatch plan review round 1 (opus, rubrics/plan.md; no round was run yet), act on it, set next_step to
-  tasks unit, return DONE with PR none. No PR in the plan unit.
+handover: None.
 escalation: None.
 followups: []
 phase_times:
@@ -111,6 +130,11 @@ phase_times:
     started_at: "2026-12-28T19:46:38Z"
     ended_at: "2026-12-28T19:56:29Z"
     wall_seconds: 591
+  - phase: plan
+    kind: work
+    started_at: "2026-12-28T19:56:29Z"
+    ended_at: "2026-12-28T20:09:48Z"
+    wall_seconds: 799
 tokens:
   - phase: clarify
     kind: unit
@@ -245,5 +269,170 @@ tokens:
     cost_eq: 541434
     wall_s: 1263
     tool_calls: 45
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 12
+    cache_read: 703412
+    cache_write: 8156
+    output: 2000
+    cost_eq: 96666
+    wall_s: 580
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review plan 2904 round 2 [a079d0]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 244429
+    cache_write: 70878
+    output: 8155
+    cost_eq: 153829
+    wall_s: 1347
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Clarify 2904 [a7cd09]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 223402
+    cache_write: 8553
+    output: 1177
+    cost_eq: 38920
+    wall_s: 13
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [a7df48]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 289135
+    cache_write: 74998
+    output: 9124
+    cost_eq: 168295
+    wall_s: 69
+    tool_calls: 13
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 2904 part 2 [aa985e]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 1103499
+    cache_write: 168254
+    output: 13622
+    cost_eq: 388799
+    wall_s: 1017
+    tool_calls: 27
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 2904 [ac496a]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 1326247
+    cache_write: 164980
+    output: 27925
+    cost_eq: 478501
+    wall_s: 889
+    tool_calls: 37
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 2904 part 3 [ada586]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 542064
+    cache_write: 67405
+    output: 10755
+    cost_eq: 192264
+    wall_s: 1361
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review plan 2904 [aeafca]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 470322
+    cache_write: 174332
+    output: 19821
+    cost_eq: 364066
+    wall_s: 1247
+    tool_calls: 29
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 250
+    cache_read: 7940205
+    cache_write: 1195807
+    output: 160635
+    cost_eq: 3173616
+    wall_s: 9063
+    tool_calls: 225
+    rebuilds: 3
+    review_rounds: "5"
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 152
+    cache_read: 5151026
+    cache_write: 877390
+    output: 120280
+    cost_eq: 2213392
+    wall_s: 5804
+    tool_calls: 154
+    rebuilds: 3
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 98
+    cache_read: 2789179
+    cache_write: 318417
+    output: 40355
+    cost_eq: 960224
+    wall_s: 3259
+    tool_calls: 71
     rebuilds: 0
     review_rounds: -
