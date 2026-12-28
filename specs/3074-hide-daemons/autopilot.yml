@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
-phase: milestones
-next_step: "Review A of M2, round 3 (fix diff, sonnet, prompt /tmp/scratch-daemons/review-A-M2-r3.md), then close"
+phase: close
+next_step: "Review of the close (sonnet, prompt /tmp/scratch-daemons/review-close.md), then phase done, mark #3085 ready, CI and the merge"
 prs:
   - pr: 3085
     purpose: "Design, M1, M2 and close, one PR (D23)"
@@ -28,7 +28,7 @@ milestones:
     tier: full
     deliverable: "Settings has no Daemons section; with no online daemon the client says why"
     pr: 3085
-    state: in-review
+    state: done
 tasks:
   - id: spec
     unit: Spec unit
@@ -97,7 +97,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     pr: 3085
     gates:
       - gate: "client: tsc, eslint, Jest, Playwright of the touched specs"
@@ -118,9 +118,35 @@ tasks:
       - gate: review fixes
         status: run
         result: "each behaviour fix has a test that failed before it; tsc and eslint clean; all of Jest green, 7 cases only with a longer time limit (5 s is short on this machine; the web client job was green on cb51da0d7); Playwright (chromium, a fresh export) of settings*, no-daemon, shortcuts, new-session*, projects, coordinator-workers and desk: 136 green; CI green on cb51da0d7"
-      - gate: "kind e2e (L26), duplication, visual baselines"
+      - gate: "kind e2e (L26), duplication"
         status: excluded
         reason: "CI only; no kind in the cloud session"
+  - id: close
+    unit: Close 3074
+    model: opus
+    effort: medium
+    executes: unit
+    state: in-review
+    pr: 3085
+    gates:
+      - gate: speckit-tdd-verify
+        status: run
+        result: "inline: 10 of 10 deliberate mutants caught, every criterion has a test; graded BLOCKED on order, as the plan made no test list or cycle log (tdd/verification.md)"
+      - gate: speckit-converge
+        status: excluded
+        reason: "review B of M1 and M2 checked the tasks and scenarios, its findings are fixed; no unbuilt behaviour is known"
+      - gate: "client: tsc, eslint, Jest of the touched places"
+        status: run
+        result: "tsc and eslint clean; noDaemonPlaces (the new case red before the fix), projects, dialogsEscape, readOnly: 152 green"
+      - gate: "crates: fleet_upkeep, upkeep, user_daemon, provisioning_supervisor"
+        status: run
+        result: "17, 20 and 29 tests green at 505c23703"
+      - gate: doc-set-complete, plan-drift
+        status: run
+        result: "complete; none unrecorded"
+      - gate: "web e2e, kind e2e (L16, L26)"
+        status: excluded
+        reason: "CI, once the PR is ready; the plan selects local-a and Chromium without a label"
 decisions:
   - id: D1
     phase: spec
@@ -381,6 +407,12 @@ reviews:
     snapshot: "c1ae9d2bddfa30384808696a2178deba77bdc8e2:2fd243df425526e7bf2beab5bb67d077b4d1d43b"
     head: 68aa864f628d61360c1c34832be5e1602e605c4e
     verdict: "CHANGES: 1 MAJOR (F1, a coordinator's daemon takes a person's sessions); fixed in this head, round 3 due"
+  - review: Review A
+    round: 3
+    scope: M2
+    snapshot: "b0bb64983377a3146f7e911d9c6a5eac97ef329a:6abfc9e3ca0e2e21e41d31fb4061739f44eb810a"
+    head: 505c2370318534788c99f360f0db83358ea73bc7
+    verdict: "MINOR-ONLY: 1 MINOR (Add project checked a coordinator's daemon first); fixed in this head with a test"
 declined:
   - milestone: M1
     review: A
@@ -399,8 +431,7 @@ declined:
     finding: "F4: a wrapped caption of EmptyState is left-aligned (MINOR)"
     why: "existing look of the shared component on every screen that uses it"
 handover: |
-  M1 is done and reviewed. M2 is built, and rounds 1 and 2 of its reviews are handled; round 3 of review A (the last) waits for the orchestrator to
-  dispatch it. Then the close, CI and the visual baselines (visual-update).
+  All code and documents are done. Open: the review of the close, then CI on the ready PR.
   For the owner to weigh: the daemon made by itself takes the template's coordinator entry, 8Gi on the local stack, so a machine with
   room for one coordinator there runs it only when that daemon is stopped (docs/user-guide/web-client.md says so).
 escalation: None.

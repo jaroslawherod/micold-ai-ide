@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-27
 
-**Status**: Draft
+**Status**: Closed 2026-12-28 — shipped in PR #3085 (design, M1, M2 and the close; no red run recorded for the first implementation, see tdd/verification.md)
 
 **Input**: User description: "remove daemon section from settings as that should be transparent for end user. Automaticlly forget daemons after 30 days" (issue #3074)
 

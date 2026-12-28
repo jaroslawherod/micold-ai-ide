@@ -26,3 +26,12 @@ Expected: all pass; the last command prints nothing.
 4. Stop the daemon through the API. It stays stopped, no other is made, and the client says that none is connected. Start
    it through the API: its projects are there.
 5. Screenshots of the three states: desk, Add project and New session, wide and 390 px, light and dark.
+
+## Results
+
+- **A**: the crates' tests passed in the M1 and M2 units, and `fleet_upkeep`, `upkeep`, `user_daemon`, `provisioning_supervisor`
+  and the client's `noDaemon` and Settings tests again at the close. Four `micold-core` tests fail for root in the session and
+  not in CI. The search of the docs prints nothing.
+- **B**: not done by hand, as the session has no cluster. Step 1 is row L16 of `scripts/e2e/e2e-kind-local.sh`. Steps 2 to 4 are
+  covered with a fake cluster by `settings.spec.ts`, `no-daemon.spec.ts` and the orchestrator's `upkeep` tests. The
+  screenshots of step 5 were made for the UI review.

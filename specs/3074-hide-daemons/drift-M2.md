@@ -25,7 +25,7 @@ Named, and not changed:
 |---|---|
 | `contracts/client-api.md`, `contracts/ui.md` | read, not changed |
 | `apps/client/e2e/rtl.spec.ts`, `apps/client/e2e/desk-bottom.spec.ts` | hold nothing of the section |
-| screenshot baselines | CI makes them (`visual-update`); this session has only one browser |
+| screenshot baselines | none is committed: `mise run client-visual` compares with a local capture of the merge base, and no CI job runs it |
 
 Planned, and listed because `plan-drift.sh` reads no `.ts` or `.tsx` path, no directory and no braces in a task:
 
