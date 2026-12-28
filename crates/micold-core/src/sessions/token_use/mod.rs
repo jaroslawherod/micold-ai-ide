@@ -10,9 +10,7 @@ pub mod split;
 
 pub use kinds::Kinds;
 pub use owner::{Opener, Owner, Part, PartKind, Rule, Source, Thing};
-pub use record::{
-    Entry, EntryKind, Extra, Incomplete, Saving, ToolUse, UseBatch, UseRecord,
-};
+pub use record::{Entry, EntryKind, Extra, Incomplete, Saving, ToolUse, UseBatch, UseRecord};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -211,7 +209,13 @@ mod tests {
                 sources: vec![(owner.clone(), kinds)],
                 startup: vec![(owner.clone(), 4)],
                 used: vec![owner.clone()],
-                tools: vec![("Bash".into(), ToolUse { calls: 1, ..Default::default() })],
+                tools: vec![(
+                    "Bash".into(),
+                    ToolUse {
+                        calls: 1,
+                        ..Default::default()
+                    },
+                )],
                 savings: vec![Saving {
                     rule: Rule::OversizedOutput,
                     key: "git log".into(),

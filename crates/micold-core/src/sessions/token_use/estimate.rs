@@ -133,7 +133,10 @@ mod tests {
         assert_eq!(text(StepKind::Text), 2_370);
         assert_eq!(text(StepKind::Message), 2_400);
         assert_eq!(text(StepKind::Result), 2_400);
-        assert_eq!(estimate(&block(StepKind::Image, 90_000, false, None)), 1_500);
+        assert_eq!(
+            estimate(&block(StepKind::Image, 90_000, false, None)),
+            1_500
+        );
         assert_eq!(estimate(&block(StepKind::Answer, 9, false, Some(300))), 300);
         assert_eq!(estimate(&block(StepKind::Reference, 0, true, Some(77))), 77);
         assert_eq!(estimate(&block(StepKind::Reference, 212, true, None)), 100);
@@ -151,8 +154,16 @@ mod tests {
         // Only the first 4,000 characters count: 120 of them are 3%.
         let late = "(".repeat(100);
         assert!(!is_code(&format!("{}{late}{late}", "ą".repeat(3_880))));
-        assert!(is_code(&format!("{}{}", "(".repeat(121), "a".repeat(3_879))));
-        assert!(!is_code(&format!("{}{}", "a".repeat(4_000), "(".repeat(1_000))));
+        assert!(is_code(&format!(
+            "{}{}",
+            "(".repeat(121),
+            "a".repeat(3_879)
+        )));
+        assert!(!is_code(&format!(
+            "{}{}",
+            "a".repeat(4_000),
+            "(".repeat(1_000)
+        )));
     }
 
     #[test]
@@ -171,7 +182,13 @@ mod tests {
 
     #[test]
     fn an_even_number_takes_the_mean_of_the_two_in_the_middle() {
-        let of = |room| step(false, room, vec![block(StepKind::Answer, 0, false, Some(1_000))]);
+        let of = |room| {
+            step(
+                false,
+                room,
+                vec![block(StepKind::Answer, 0, false, Some(1_000))],
+            )
+        };
         // 0, 1000/3 -> 250, 500, 1000.
         let steps = [of(1_000), of(800), of(2_000), of(500)];
         assert_eq!(median_difference(&steps), Some(375));
