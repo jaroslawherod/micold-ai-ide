@@ -5516,9 +5516,10 @@ mod tests {
     }
 
     /// #2286 M9: the unit of a started session carries the session's id (the unit ladder matches a
-    /// daemon's session summary to its unit by it), and only a live, unparked unit's daemon is watched.
+    /// daemon's session summary to its unit by it), and the daemon of a live, unparked or of a failed unit
+    /// is watched.
     #[tokio::test]
-    async fn a_recorded_unit_carries_its_session_and_only_live_units_are_watched() {
+    async fn a_recorded_unit_carries_its_session_and_live_and_failed_units_are_watched() {
         use micold_core::coordination::unit::UnitState;
         use micold_core::fleet::store::{MemoryUnitStore, UnitStore};
         let (directory, _saving) = bare();
@@ -5535,15 +5536,15 @@ mod tests {
         };
         assert_eq!(session_of("w1").as_deref(), Some("s1"));
         assert_eq!(session_of("w2").as_deref(), Some("s2"));
-        let failed = rows.iter().find(|u| u.record.worktree == "w3").unwrap();
-        store
-            .set_state(&failed.record.id, UnitState::Failed)
-            .unwrap();
+        for (worktree, state) in [("w2", UnitState::Stopped), ("w3", UnitState::Failed)] {
+            let ended = rows.iter().find(|u| u.record.worktree == worktree).unwrap();
+            store.set_state(&ended.record.id, state).unwrap();
+        }
         let watched = watched_daemons(&store.units().unwrap());
         assert_eq!(
             watched.into_iter().collect::<Vec<_>>(),
-            ["d1".to_owned(), "d2".to_owned()],
-            "a failed unit's daemon is not kept watched for it"
+            ["d1".to_owned(), "d3".to_owned()],
+            "a failed unit's session may be started again (#2904)"
         );
     }
 

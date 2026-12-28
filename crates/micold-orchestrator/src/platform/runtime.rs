@@ -272,6 +272,11 @@ impl Shared {
                     LookupSources::of_github(),
                 );
             },
+            seen_down: &|unit| {
+                if let Err(error) = services.coordination.queue.set_seen_down(unit, true) {
+                    tracing::warn!(%unit, %error, "a new start of a failed worker was not noted");
+                }
+            },
         };
         self.unit_supervision
             .observe(&env, &telling, daemon, summary)

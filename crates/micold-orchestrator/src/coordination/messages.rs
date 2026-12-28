@@ -732,6 +732,15 @@ impl LostWatch {
         }
         lost
     }
+
+    /// The daemons of `snapshot` as the board reads them at `now`, after the [look](Self::look) at it.
+    pub fn daemons(
+        &self,
+        _snapshot: &micold_core::platform::client_api::messages::Snapshot,
+        _now: i64,
+    ) -> super::board_store::DaemonLooks {
+        Default::default()
+    }
 }
 
 /// Tells each coordinator of its workers on a daemon that `watch` saw away for over

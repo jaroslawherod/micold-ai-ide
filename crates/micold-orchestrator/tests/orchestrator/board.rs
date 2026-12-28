@@ -31,7 +31,7 @@ use micold_orchestrator::coordination::board::{
     advance, check_report, plan_invalid, record_plan, report_answer, reported, returned_before,
     tell_missed, wall_ms, PlanOf, Projects,
 };
-use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
+use micold_orchestrator::coordination::board_store::{DaemonLooks, DuePlan, Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
@@ -3104,5 +3104,225 @@ fn run_task_first_without_room_changes_nothing_and_asks_whom_to_hold() {
             .unwrap()["first"]
             .clone();
         assert_eq!(lacks["place"], 1);
+    });
+}
+
+// A dead worker (#2904).
+
+/// `d1` as the exit watch saw it.
+fn d1(away: bool) -> Projects {
+    let mut looks = DaemonLooks::default();
+    let set = if away {
+        &mut looks.away
+    } else {
+        &mut looks.online
+    };
+    set.insert("d1".to_owned());
+    Projects {
+        daemons: Some(looks),
+        ..Projects::default()
+    }
+}
+
+/// How many items of `phase` hold a place.
+fn taken(w: &World, phase: &str) -> usize {
+    let tasks = w.queue.list(None).unwrap();
+    tasks
+        .iter()
+        .filter(|t| t.phase_text() == phase && slot(t) == Slot::Taken)
+        .count()
+}
+
+#[test]
+fn a_dead_worker_frees_its_place_after_fifteen_minutes_for_each_cause() {
+    for cause in BlockCause::DEAD {
+        each(|mut w| {
+            w.queue.set_kanban(limits(1, 2, 6, 10));
+            let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+            let unit = w.start(&first);
+            let mut seen = Projects::default();
+            let ends = |state| w.units.set_state(&UnitId::new(&unit), state).unwrap();
+            match cause {
+                BlockCause::WorkerFailed => ends(UnitState::Failed),
+                BlockCause::WorkerStopped => ends(UnitState::Stopped),
+                BlockCause::WorkspaceLost => seen.lost = Some([unit.clone()].into()),
+                _ => seen = d1(true),
+            }
+            let before = format!("{:?}", w.units.units().unwrap());
+            let (selection, running) = (["a".to_owned()], ["c1".to_owned()]);
+            claim(&w.env(), "c1", &selection, &second, false).unwrap_err();
+            advance(&w.env(), &seen).unwrap();
+            assert_eq!(w.blocks(&first), [cause.as_str()]);
+            w.now = 1_899;
+            advance(&w.env(), &seen).unwrap();
+            emit_capacity_free(&w.env(), &running, true).unwrap();
+            assert_eq!(slot(&w.stored(&first)), Slot::Taken, "{cause:?}");
+            assert!(w.events("capacity_free").is_empty());
+            w.now = 1_900;
+            advance(&w.env(), &seen).unwrap();
+            assert_eq!(slot(&w.stored(&first)), Slot::Released, "{cause:?}");
+            emit_capacity_free(&w.env(), &running, true).unwrap();
+            emit_capacity_free(&w.env(), &running, true).unwrap();
+            assert_eq!(w.events("capacity_free").len(), 1, "{cause:?}");
+            // The worker and its work stay as they are.
+            assert_eq!(format!("{:?}", w.units.units().unwrap()), before);
+            assert_eq!(
+                (w.phase(&first), w.blocks(&first).len()),
+                ("plan".into(), 1)
+            );
+            claim(&w.env(), "c1", &selection, &second, false).unwrap();
+            let told = usize::from(cause != BlockCause::Unreachable);
+            assert_eq!(w.events("item_blocked").len(), told, "{cause:?}");
+        });
+    }
+}
+
+#[test]
+fn the_waiting_item_enters_when_a_dead_worker_frees_its_place_after_a_restart_too() {
+    each(|w| {
+        w.queue.set_kanban(limits(2, 1, 6, 10));
+        let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+        let unit = w.planned(&first);
+        w.planned(&second);
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        w.advance();
+        assert_eq!(w.phase(&second), "plan");
+        let mut again = on(&w.db, w.units.clone());
+        again.now = 1_900;
+        again.advance();
+        assert_eq!(slot(&again.stored(&first)), Slot::Released);
+        assert_eq!(again.phase(&second), "implement");
+        let told = again.events("phase_open");
+        let session = format!("s-{second}");
+        assert_eq!(told.last().unwrap().0.as_deref(), Some(session.as_str()));
+    });
+}
+
+#[test]
+fn a_shared_daemon_that_is_away_marks_its_item_and_the_time_goes_on_when_its_worker_ends() {
+    each(|mut w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        advance(&w.env(), &d1(false)).unwrap();
+        assert!(w.blocks(&task).is_empty());
+        advance(&w.env(), &d1(true)).unwrap();
+        assert_eq!(w.blocks(&task), ["unreachable"]);
+        assert!(w.events("item_blocked").is_empty());
+        // Nothing is known of the daemon: the mark stays.
+        w.advance();
+        assert_eq!(w.blocks(&task), ["unreachable"]);
+        w.now = 1_500;
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        advance(&w.env(), &d1(true)).unwrap();
+        assert_eq!(w.blocks(&task), ["worker_stopped"]);
+        assert_eq!(w.stored(&task).dead_since, Some(1_000));
+        w.now = 1_900;
+        advance(&w.env(), &d1(true)).unwrap();
+        assert_eq!(slot(&w.stored(&task)), Slot::Released);
+    });
+}
+
+#[test]
+fn a_parked_worker_that_is_not_needed_is_not_marked_when_its_daemon_is_away() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        w.report(&task, 12);
+        let mut units = w.units.units().unwrap();
+        units
+            .iter_mut()
+            .find(|u| u.record.id.as_str() == unit)
+            .unwrap()
+            .parking
+            .at = Some(900);
+        let seen = d1(true);
+        let reads = Reads {
+            units: &units,
+            selections: &seen.selections,
+            registry: None,
+            removed: None,
+            lost: None,
+            back: None,
+            daemons: seen.daemons.as_ref(),
+            fresh: false,
+            now: w.now,
+        };
+        w.queue.advance(reads).unwrap();
+        assert!(w.blocks(&task).is_empty(), "{:?}", w.blocks(&task));
+    });
+}
+
+#[test]
+fn a_released_item_that_is_resumed_after_a_hold_runs_unless_its_machine_or_workspace_is_gone() {
+    for cause in BlockCause::DEAD {
+        each(|mut w| {
+            let task = w.add("a", "one", None);
+            let unit = w.planned(&task);
+            let id = UnitId::new(&unit);
+            let mut seen = Projects::default();
+            match cause {
+                BlockCause::WorkerFailed => w.units.set_state(&id, UnitState::Failed).unwrap(),
+                BlockCause::WorkerStopped => w.units.set_state(&id, UnitState::Stopped).unwrap(),
+                BlockCause::WorkspaceLost => seen.lost = Some([unit.clone()].into()),
+                _ => seen = d1(true),
+            }
+            advance(&w.env(), &seen).unwrap();
+            w.now = 1_900;
+            advance(&w.env(), &seen).unwrap();
+            assert_eq!(slot(&w.stored(&task)), Slot::Released);
+            w.call("c1", "hold_task", json!({"task": task})).unwrap();
+            w.now = 2_000;
+            w.call("c1", "resume_task", json!({"task": task})).unwrap();
+            let t = w.stored(&task);
+            if matches!(cause, BlockCause::WorkerFailed | BlockCause::WorkerStopped) {
+                assert_eq!((slot(&t), t.dead_since), (Slot::Taken, None), "{cause:?}");
+                assert!(w.blocks(&task).is_empty());
+            } else {
+                let waits = Slot::AfterHold { since: 2_000 };
+                assert_eq!((slot(&t), t.dead_since), (waits, Some(1_000)), "{cause:?}");
+                assert_eq!(w.blocks(&task), [cause.as_str()]);
+            }
+        });
+    }
+}
+
+#[test]
+fn a_return_at_the_moment_of_the_timeout_puts_no_phase_over_its_limit() {
+    each(|mut w| {
+        w.queue.set_kanban(limits(5, 2, 6, 10));
+        let dead: Vec<String> = ["one", "two"]
+            .map(|title| w.add("a", title, None))
+            .into_iter()
+            .collect();
+        let units: Vec<UnitId> = dead.iter().map(|t| UnitId::new(w.planned(t))).collect();
+        let waiting = ["three", "four", "five"].map(|title| w.add("a", title, None));
+        for task in &waiting {
+            w.planned(task);
+        }
+        for unit in &units {
+            w.units.set_state(unit, UnitState::Stopped).unwrap();
+        }
+        w.advance();
+        w.now = 1_900;
+        let back = |unit: &UnitId| Projects {
+            back: Some([unit.as_str().to_owned()].into()),
+            ..Projects::default()
+        };
+        w.units.set_state(&units[0], UnitState::Running).unwrap();
+        advance(&w.env(), &back(&units[0])).unwrap();
+        let first = w.stored(&dead[0]);
+        assert_eq!((slot(&first), first.dead_since), (Slot::Taken, None));
+        assert_eq!(slot(&w.stored(&dead[1])), Slot::Released);
+        assert_eq!(taken(&w, "implement"), 2);
+        w.units.set_state(&units[1], UnitState::Running).unwrap();
+        advance(&w.env(), &back(&units[1])).unwrap();
+        let second = w.stored(&dead[1]);
+        assert_eq!(slot(&second), Slot::AfterHold { since: 1_900 });
+        assert_eq!(second.dead_since, None);
+        assert_eq!(taken(&w, "implement"), 2);
     });
 }

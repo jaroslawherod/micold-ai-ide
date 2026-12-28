@@ -28,7 +28,7 @@ use micold_orchestrator::coordination::board::{
     advance, record_plan, reported, tell_missed, wall_ms, Projects,
 };
 use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks, SessionsEnv};
-use micold_orchestrator::coordination::board_store::{Loaded, Reads};
+use micold_orchestrator::coordination::board_store::{DaemonLooks, Loaded, Reads};
 use micold_orchestrator::coordination::daemons::*;
 use micold_orchestrator::coordination::decisions_store::NewDecision;
 use micold_orchestrator::coordination::holds::{
@@ -989,6 +989,7 @@ fn a_parked_unit_is_on_no_ladder_and_never_stuck() {
                 outbox: &outbox,
                 about: &|_| Some(About::default()),
                 look_up: &|_, _| (),
+                seen_down: &|_| (),
             };
             supervisor.observe(&env, &telling, "d1", row)
         };
@@ -2327,4 +2328,207 @@ fn a_replacement_in_a_pod_keeps_the_picks_of_its_worker() {
             assert_eq!(*w.fake.on.lock().unwrap(), [picks]);
         });
     }
+}
+
+// A dead worker that runs again (#2904).
+
+impl World {
+    /// The worker of `task` ends as `state`, is seen down, and its item gives its place up.
+    fn die(&mut self, task: &str, unit: &str, state: UnitState) {
+        self.fake.state(&format!("s-{task}"), SessionState::Stopped);
+        self.units.set_state(&UnitId::new(unit), state).unwrap();
+        advance(&self.env(), &Projects::default()).unwrap();
+        self.look();
+        self.now += 900;
+        advance(&self.env(), &Projects::default()).unwrap();
+        assert_eq!(self.slot(task), Slot::Released);
+        self.fake.called();
+    }
+
+    fn dead_since(&self, task: &str) -> Option<i64> {
+        self.queue.get(task).unwrap().unwrap().dead_since
+    }
+
+    /// `n` looks; the calls about `session` that start with `kind`.
+    fn after(&self, n: usize, kind: &str, session: &str) -> usize {
+        for _ in 0..n {
+            self.look();
+        }
+        let of = format!("{kind} {session}");
+        let calls = self.fake.called();
+        calls.iter().filter(|c| c.starts_with(&of)).count()
+    }
+
+    fn only_one_implements(&self) {
+        let mut kanban = self.queue.kanban();
+        kanban.limits.implement = 1;
+        self.queue.set_kanban(kanban);
+    }
+}
+
+#[test]
+fn a_released_worker_that_runs_again_gets_its_place_back_and_is_told_once() {
+    each(|mut w| {
+        for state in [UnitState::Stopped, UnitState::Failed] {
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            w.die(&task, &unit, state);
+            w.fake.state(&session, SessionState::Idle);
+            w.look();
+            assert_eq!(w.slot(&task), Slot::Released, "one look");
+            w.look();
+            assert_eq!((w.slot(&task), w.dead_since(&task)), (Slot::Taken, None));
+            assert!(w.blocks(&task).is_empty());
+            for _ in 0..4 {
+                w.look();
+            }
+            let calls = w.fake.called();
+            let of = |kind: &str| calls.iter().filter(|c| c.starts_with(kind)).count();
+            assert_eq!((of("prompt "), of("stop ")), (1, 0), "{calls:?}");
+            assert!(!w.unit(&unit).parking.go_on_due);
+            w.units
+                .set_state(&UnitId::new(&unit), UnitState::Done)
+                .unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+        }
+    });
+}
+
+#[test]
+fn a_released_worker_that_runs_again_without_room_is_parked_and_told_once_it_has_some() {
+    each(|mut w| {
+        w.only_one_implements();
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        w.die(&task, &unit, UnitState::Stopped);
+        let (_, other) = w.implementing();
+        w.fake.state(&session, SessionState::Working);
+        w.look();
+        w.look();
+        let since = w.now;
+        assert_eq!(w.slot(&task), Slot::AfterHold { since });
+        assert!(w.blocks(&task).is_empty());
+        // In its turn it is let be, and it is not told to go on.
+        assert_eq!(w.fake.called(), Vec::<String>::new());
+        assert_eq!(w.after(2, "stop", &session), 0);
+        w.fake.state(&session, SessionState::Idle);
+        assert_eq!(w.after(3, "stop", &session), 1);
+        assert!(w.unit(&unit).is_parked());
+        assert!(w.unit(&unit).parking.go_on_due, "still to be told");
+        w.units
+            .set_state(&UnitId::new(&other), UnitState::Done)
+            .unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.slot(&task), Slot::Taken);
+        assert_eq!(w.after(5, "prompt", &session), 1);
+        assert!(!w.unit(&unit).is_parked() && !w.unit(&unit).parking.go_on_due);
+    });
+}
+
+#[test]
+fn a_worker_whose_shared_daemon_answers_again_gets_its_place_back() {
+    each(|mut w| {
+        for parked in [false, true] {
+            let d1 = |away: bool| {
+                let mut looks = DaemonLooks::default();
+                let set = if away {
+                    &mut looks.away
+                } else {
+                    &mut looks.online
+                };
+                set.insert("d1".to_owned());
+                Projects {
+                    daemons: Some(looks),
+                    ..Projects::default()
+                }
+            };
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            if parked {
+                w.queue.park_unit(&UnitId::new(&unit), w.now).unwrap();
+                w.fake.state(&session, SessionState::Stopped);
+            }
+            advance(&w.env(), &d1(true)).unwrap();
+            assert_eq!(w.blocks(&task), [BlockCause::Unreachable].into());
+            w.now += 900;
+            advance(&w.env(), &d1(true)).unwrap();
+            assert_eq!(w.slot(&task), Slot::Released);
+            advance(&w.env(), &d1(false)).unwrap();
+            assert!(w.blocks(&task).is_empty());
+            assert_eq!(w.slot(&task), Slot::Released, "the worker was not seen yet");
+            w.look();
+            w.look();
+            assert_eq!((w.slot(&task), w.dead_since(&task)), (Slot::Taken, None));
+            for _ in 0..4 {
+                w.look();
+            }
+            let calls = w.fake.called();
+            let of = |kind: &str| calls.iter().filter(|c| c.starts_with(kind)).count();
+            assert_eq!((of("prompt "), of("stop ")), (1, 0), "{parked} {calls:?}");
+            w.units
+                .set_state(&UnitId::new(&unit), UnitState::Done)
+                .unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+            w.look();
+            w.fake.called();
+        }
+    });
+}
+
+#[test]
+fn a_failed_worker_that_was_restarted_unseen_is_taken_back() {
+    each(|w| {
+        for by_its_daemon in [false, true] {
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            w.units
+                .set_state(&UnitId::new(&unit), UnitState::Failed)
+                .unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+            w.queue.note_daemon_restarted("another").unwrap();
+            w.look();
+            w.look();
+            assert_eq!(w.unit(&unit).record.state, UnitState::Failed);
+            if by_its_daemon {
+                w.queue.note_daemon_restarted("d1").unwrap();
+            } else {
+                w.fake.process(&session, ProcessState::Starting);
+                w.look();
+                w.fake.process(&session, ProcessState::Up);
+            }
+            w.look();
+            w.look();
+            assert_eq!(w.unit(&unit).record.state, UnitState::Running);
+            assert!(w.blocks(&task).is_empty(), "{by_its_daemon}");
+            assert_eq!(w.dead_since(&task), None);
+            w.units
+                .set_state(&UnitId::new(&unit), UnitState::Done)
+                .unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+        }
+    });
+}
+
+#[test]
+fn the_coordinator_is_told_which_marks_are_left_when_a_worker_runs_again() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        w.question(&unit, &session);
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        w.look();
+        w.look();
+        let all = w.messages.list(C).unwrap();
+        let told: Vec<Value> = all
+            .into_iter()
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some("item_unblocked"))
+            .map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
+            .collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["cause"], "worker_stopped");
+        assert_eq!(told[0]["still_blocked"], json!(["question"]), "{told:?}");
+    });
 }

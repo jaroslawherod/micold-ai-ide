@@ -99,6 +99,9 @@ pub struct Telling<'a> {
     /// Starts the lookup of an unreported pull request for the turn end of this key and returns at
     /// once (#2900).
     pub look_up: &'a dyn Fn(&StoredUnit, &str),
+    /// Notes that the session of a failed unit was seen without its process, or with a new one: once it
+    /// is live it was started again (#2904).
+    pub seen_down: &'a dyn Fn(&micold_core::coordination::unit::UnitId),
 }
 
 /// What a coordinator is to do about `event_type`.
@@ -1114,6 +1117,7 @@ mod tests {
                     outbox: &self.outbox,
                     about: &|_| self.about.clone(),
                     look_up: &|_, key| self.looked.borrow_mut().push(key.to_owned()),
+                    seen_down: &|unit| self.looked.borrow_mut().push(format!("down {unit}")),
                 };
                 self.sup.observe(env, &telling, daemon, s)
             }
@@ -1226,6 +1230,20 @@ mod tests {
             let events = r.messages.list_all().unwrap();
             assert_eq!(events.len(), 1);
             assert!(format!("{events:?}").contains("unit.exited"), "{events:?}");
+        }
+
+        /// #2904: a daemon tells each start of a session, which no look need see.
+        #[test]
+        fn a_failed_unit_whose_session_starts_again_is_noted_as_seen_down() {
+            let r = rig();
+            let unit = r.units.units().unwrap()[0].record.id.clone();
+            r.observe("d1", WireLifecycle::Starting, None, 90);
+            r.units.set_state(&unit, UnitState::Failed).unwrap();
+            r.observe("d1", WireLifecycle::Running, Some(100), 100);
+            r.observe("d2", WireLifecycle::Starting, None, 101);
+            assert!(r.looked.borrow().is_empty(), "{:?}", r.looked);
+            r.observe("d1", WireLifecycle::Starting, None, 102);
+            assert_eq!(*r.looked.borrow(), [format!("down {unit}")]);
         }
 
         #[test]

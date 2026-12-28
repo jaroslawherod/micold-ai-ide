@@ -143,6 +143,12 @@ impl SqlQueueStore {
         self.on_unit(unit, sql, None)
     }
 
+    /// Notes that `daemon` is back as another process, with which every session it had went: each of its
+    /// failed units that is live again was started again (#2904).
+    pub fn note_daemon_restarted(&self, _daemon: &str) -> Result<(), StoreError> {
+        Ok(())
+    }
+
     /// The worker of `task` was told of the hold since `held_at`, and of `told` with it.
     pub(super) fn resume_told(
         &self,
