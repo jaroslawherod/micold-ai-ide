@@ -1034,6 +1034,18 @@ reviews:
     snapshot: "bb14144124a7f12564eed86cd3b5f689efc7fad2:38444b3309b7bb423194c304afe5b9f258cee663"
     head: 38444b3309b7bb423194c304afe5b9f258cee663
     verdict: "CLEAN: 2 MINOR (the guide: a repository without a URL, and a tracker with a repository of its own), fixed, prose only"
+  - review: Review A M3a
+    round: 1
+    scope: M3a
+    snapshot: "b5284286f95b4ad3a3adc6d748a757bb66cbe721:8dcbfffd7ad6c02e14202abf10c7ab604ad73b17"
+    head: 8dcbfffd7ad6c02e14202abf10c7ab604ad73b17
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M3a
+    round: 1
+    scope: M3a
+    snapshot: "b5284286f95b4ad3a3adc6d748a757bb66cbe721:8dcbfffd7ad6c02e14202abf10c7ab604ad73b17"
+    head: 8dcbfffd7ad6c02e14202abf10c7ab604ad73b17
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: "M3a is on the branch, no PR; round 1 of its reviews is due (prompts in /tmp/scratch-3060/review-A-M3a.md and review-B-M3a.md). M2a and M2b are reviewed. For M3b: T061 names the full path of bin/micold-flow (the seed's plugin folder, StoredFlows::plugin) and D35; render_flow in role_prompt.rs has the worker's text, whose words M3b rewrites; the card already shows not_ready, which M3b fills (FR-013), and project-flows.md needs the row for an issue that is not ready. T060 and T066 extend flow_worker.rs: its helpers are by_flow, goes_on_in_a_new_pod and Launched. A daemon that runs in a test's process needs set_task_flows, else a start with a flow finds no host. The intro of project-flows.md says that workers do not follow a flow yet: change it when M3b and M3c are done. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. person_since and task_hand_offs have columns and no code yet (M4). Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
