@@ -109,7 +109,7 @@ the card lose its mark.
    its conversation, no dialog asks anything, and the mark goes as in story 2.
 3. **Given** a restart that is refused or fails, **When** the answer arrives, **Then** the card shows why, the item stays BLOCKED and the
    action can be chosen again.
-4. **Given** a worker that runs, is parked, is on hold, or whose only cause is that its machine does not answer, **When** the
+4. **Given** a worker that runs and is not marked failed, is parked, is on hold, or whose only cause is that its machine does not answer, **When** the
    actions are opened, **Then** **Restart worker** is not there.
 5. **Given** a viewer, **When** they look at the card, **Then** they see the mark and no **Restart worker**.
 6. **Given** a task of another coordinator of the same project, **When** an owner or operator opens the card, **Then** the action is there
@@ -192,9 +192,10 @@ the card lose its mark.
   that went and any other cause that still blocks the item. For a machine that answers again it gets the message it gets today. The
   worker MUST be told to go on when its item needs it now, as today.
 - **FR-011**: A released item whose worker runs again MUST take a slot in its phase when one is free and, in PLAN or IMPLEMENT, when
-  the global cap has room too. Neither the limit nor the cap may be passed because of it. In the order of 2956 FR-013 it is one of
+  the global cap has room too. Taking its slot back this way MUST pass neither the limit nor the cap. In the order of 2956 FR-013 it is one of
   the started tasks without a slot, and its waiting time counts from when its worker ran again. It MUST show until then that it waits
-  for a free place. A return that is due follows the rules for returns instead (2814 FR-014).
+  for a free place. A return that is due follows
+  the rules for returns instead, which the cap does not stop (2814 FR-014 and FR-015).
 - **FR-012**: What the worker does between running again and getting its slot. [NEEDS CLARIFICATION: When the phase is full, does the
   restarted worker work on at once without a slot, so that more workers run than the limit says for a while, or is it parked until a
   slot is free, like a task that was resumed after a hold?]
@@ -205,7 +206,7 @@ the card lose its mark.
   operators, in its menu of actions, from the moment of the mark. It MUST NOT be offered to viewers, for an item on hold, or for
   a worker that is not stopped or failed.
 - **FR-014**: **Restart worker** MUST start the worker's own session again with its conversation and worktree, with one choice and no
-  further question.
+  further question. A session of a failed worker that is still live MUST be ended and started again.
 - **FR-015**: While the restart of a card is on its way, the same user MUST NOT be able to send it a second time. A refusal or failure MUST
   be shown on the card with its reason, and MUST leave the item as it was.
 - **FR-016**: The action and every new text MUST exist in each language of the client and be reachable by keyboard and screen reader.
@@ -242,7 +243,8 @@ the card lose its mark.
   session, the machine coming back, after a hold), the item has no stale mark one minute after the worker runs.
 - **SC-003**: An owner brings a stopped worker back from the board with two choices: the card's menu and **Restart worker**.
 - **SC-004**: In no tested order of deaths, returns, restarts and starts does a phase hold more slots than its limit, except the one
-  place that spec 2814 already allows a returning item, and in none does a released item pass the global cap.
+  place that spec 2814 already allows a returning item, and in none does a released item take its slot back
+  past the global cap.
 - **SC-005**: No item without a dead worker loses its slot because of this feature.
 
 ## Assumptions

@@ -45,7 +45,13 @@ decisions:
     answer: "No, only for a stopped or failed worker: a request to a machine that does not answer cannot succeed"
     by: agent-resolved
     evidence: "issue #2904, plan comment, section Design 3; spec.md FR-013"
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "b7cb33a7bb602c6abffa7074b6dfe7946799dcc0:54e15172983018dac76970eef2e87414859543a8"
+    head: 6a179d5ac1c87e0d4a8ae4b77f54eeda64a64f38
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
 declined: []
 handover: None.
 escalation: None.
