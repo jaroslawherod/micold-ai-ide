@@ -51,4 +51,33 @@ ok "yaml no double count" "$(grep -c 'kind: unit' "$tmp/w.autopilot.yml")" "2"
 msg 2026-12-07T10:05:00Z m3 1 10 0 1 >>"$tmp/sess.jsonl"
 python3 -I "$T" --ledger "$tmp/w.autopilot.yml" --phase handoff "$tmp/sess.jsonl" >/dev/null
 ok "yaml delta row" "$(awk '/^  - / { on = ($0 ~ /phase: handoff/); u = 0; next } on && /^    kind: unit/ { u = 1 } u && /^    (input|cache_read|cache_write|output):/ { printf "%s ", $2 }' "$tmp/w.autopilot.yml" | tr -d '\n')" "1 10 0 1 "
+
+# --ledger leaves a trailing newline, so a later append does not join the last line (#2724)
+"$ROOT/scripts/autopilot/schema.sh" new ledger issue=9 >"$tmp/v.autopilot.yml"
+python3 -I "$T" --ledger "$tmp/v.autopilot.yml" --phase chore "$tmp/sess.jsonl" >/dev/null
+ok "the ledger ends in a newline" "$(tail -c1 "$tmp/v.autopilot.yml" | od -An -tx1 | tr -d ' ')" "0a"
+cat >>"$tmp/v.autopilot.yml" <<'Y'
+phase_times:
+  - {phase: chore, kind: work, started_at: "2026-12-16T10:00:00Z", ended_at: "2026-12-16T10:20:00Z", wall_seconds: 1200}
+Y
+ok "phase_times appended after --ledger still validates" "$("$ROOT/scripts/autopilot/schema.sh" validate ledger "$tmp/v.autopilot.yml")" "valid ledger"
+ok "both row kinds are in it" "$("$ROOT/scripts/autopilot/schema.sh" json "$tmp/v.autopilot.yml" | jq -r '"\(.tokens | length > 0) \(.phase_times | length)"')" "true 1"
+cp "$tmp/v.autopilot.yml" "$tmp/same.yml"
+python3 -I "$T" --ledger "$tmp/v.autopilot.yml" --phase chore "$tmp/sess.jsonl" >/dev/null
+ok "no new usage appends no row" "$(cmp "$tmp/v.autopilot.yml" "$tmp/same.yml" && echo same)" "same"
+
+# the ledger tree of the time report: both places are read, the broken ledger is skipped and named
+TREE="$ROOT/scripts/tests/fixtures/ledger-tree"
+"$R" "$TREE" >"$tmp/tree.md" 2>"$tmp/tree.err"; rc=$?
+ok "a broken ledger does not fail the report" "$rc" "0"
+ok "both ledger places are read" "$(sed -n 's/^runs: \([0-9]*\).*/\1/p' "$tmp/tree.md")" "2"
+ok "the skipped ledger is named" "$(grep -c "^warning: skipped $TREE/102-broken/autopilot.yml: " "$tmp/tree.err")" "1"
+
+# --done reads the Tokens line of a run whose ledger is gone (an issue comment)
+S="$ROOT/scripts/autopilot/schema.sh"
+echo "Tokens: #2484 flow=chore input=1 cache_read=2 cache_write=3 output=4 cost_eq=5" >"$tmp/comment.txt"
+"$R" --done "$tmp/comment.txt" "$TREE" >"$tmp/msg.md" 2>/dev/null
+ok "token-report --done reads a Tokens line beside the ledgers" "$(grep -c '^| #2484 | 1 | 2 | 3 | 4 | 5 |' "$tmp/msg.md")" "1"
+{ "$S" new plan-done; printf 'tokens: "Tokens: #2286 flow=plan input=1"\nwall: "Wall: #2286 flow=plan wall_s=60"\n'; } >"$tmp/pd.yml"
+ok "a plan-done message may carry both lines" "$("$S" validate plan-done "$tmp/pd.yml")" "valid plan-done"
 exit $fail

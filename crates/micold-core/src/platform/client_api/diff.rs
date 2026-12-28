@@ -463,6 +463,7 @@ mod tests {
             supported_versions: Vec::new(),
             coordinator: None,
             role: None,
+            lost: false,
         }
     }
 

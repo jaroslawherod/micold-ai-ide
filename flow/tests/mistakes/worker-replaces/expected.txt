@@ -1,0 +1,1 @@
+.micold/prompts/worker.md:1: replaces the worker's instructions, which a flow file does not allow

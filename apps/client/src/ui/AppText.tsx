@@ -31,12 +31,16 @@ export interface AppTextProps extends Pick<TextProps, "accessibilityRole"> {
   numberOfLines?: number;
   ellipsizeMode?: "head" | "middle" | "tail" | "clip";
   selectable?: boolean;
+  /** A heading's level (`accessibilityRole="header"`). */
+  level?: number;
+  /** The heading role by the web's name, as a `heading` query and a `role` selector find it. */
+  heading?: boolean;
   /** What a screen reader says in place of the text, where the text alone is not enough. */
   accessibilityLabel?: string;
   testID?: string;
 }
 
-export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, testID, accessibilityRole, accessibilityLabel }: AppTextProps) {
+export function AppText({ role = "body", tone = "default", children, italic = false, align, numberOfLines, ellipsizeMode, selectable, level, heading = false, testID, accessibilityRole, accessibilityLabel }: AppTextProps) {
   const { colors } = useTheme();
   const color = { default: colors.onSurface, muted: colors.onSurfaceVariant, danger: colors.error, accent: colors.primary, onAccent: colors.onPrimary }[tone];
   return (
@@ -48,6 +52,8 @@ export function AppText({ role = "body", tone = "default", children, italic = fa
       testID={testID}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole={accessibilityRole ?? (role === "title" || role === "heading" ? "header" : undefined)}
+      aria-level={level}
+      {...(heading ? { role: "heading" as const } : {})}
       style={{ color, ...(role === "code" ? { fontFamily: monoFamily } : {}), ...(italic ? { fontStyle: "italic" } : {}), ...(align ? { textAlign: align } : {}) }}
     >
       {children}

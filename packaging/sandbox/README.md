@@ -11,11 +11,12 @@ which keeps the daemon at `/micold-daemon`, where the orchestrator's pods run it
 
 ## Build
 
-The image needs a **Linux** `micold-daemon` binary beside the `Containerfile`:
+The image needs a **Linux** `micold-daemon` binary and the flow framework, `flow/`, beside the `Containerfile`:
 
 ```sh
 cargo build --release -p micold-orchestrator --bin micold-daemon --target x86_64-unknown-linux-gnu
 cp target-shared/x86_64-unknown-linux-gnu/release/micold-daemon packaging/sandbox/
+rm -rf packaging/sandbox/flow && cp -R flow packaging/sandbox/flow
 docker build -t micold-daemon:dev -f packaging/sandbox/Containerfile packaging/sandbox/
 ```
 

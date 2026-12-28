@@ -13,8 +13,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
-phase: milestones
-next_step: "Follow-up PR of M9 and M10 (label run-e2e): CI green, merge, then M11-M13."
+phase: done
+next_step: handoff
 prs:
   - pr: 2997
     purpose: Design
@@ -24,6 +24,17 @@ prs:
     purpose: "Delivery 1, M1 to M8"
     state: merged
     sha: eff49de3
+  - pr: 3058
+    purpose: "Delivery 1, M9 and M10"
+    state: merged
+    sha: fbb75eeaf
+  - pr: 3103
+    purpose: "Delivery 2, M11 to M13"
+    state: merged
+    sha: f4a26938f
+  - pr: 3105
+    purpose: Close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T011
@@ -79,17 +90,17 @@ milestones:
     tasks: T080-T088
     tier: full
     deliverable: "a confirmed script runs before each worker session and a confirmed variable reaches it."
-    state: queued
+    state: done
   - id: M12
     tasks: T089-T093
     tier: full
     deliverable: "confirmed instructions, skills, hooks and MCP servers are in the next worker's session, beside the repository's own."
-    state: queued
+    state: done
   - id: M13
     tasks: T094-T097
     tier: full
     deliverable: "the end-to-end test of delivery 2 passes on kind; the pages and guide cover script, variables and additions."
-    state: queued
+    state: done
 tasks:
   - id: SPEC
     unit: Spec 2996
@@ -399,6 +410,90 @@ tasks:
       - gate: client
         status: excluded
         reason: no client file and nothing visible changed
+  - id: M11
+    unit: Milestone M11 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-daemon and micold-orchestrator, all targets; again after the fixes of review round 1"
+      - gate: core-tests
+        status: run
+        result: "green: the whole crate up to --test main, but two tests of an unreadable settings file, which fail as root (1795 passed there). After review round 1: --lib 2137 passed"
+      - gate: daemon-tests
+        status: run
+        result: "green: the whole crate, but two tests that fail as root (settings_service_write_refuses_failed_read, worktree_delete_blocked_by_an_unremovable_path) and hold_terminal::input_that_waited_counts_as_typed_when_the_hold_ends, once; 6 of 6 green alone. After review round 1, of the touched suites only: main, hold_resume, hold_terminal, session_env, session_records_restore, auto_resume, session_start, worktree_processes, startup_script, mcp ops_extraction"
+      - gate: orchestrator-tests
+        status: run
+        result: "green with SQLite: --lib (368), --test orchestrator worker_pods:: and ws_facts (182) and the rest (1106), orchestrator_dial (27). listener_reconcile (51) is of T083. After review round 1, of the touched suites only: worker_pods:: (176)"
+      - gate: client
+        status: run
+        result: "green: the types of T087 are generated; scripts/tests/api-types, agent-tools-parent-docs, check-doc-set-complete, documentation-set. After review round 1: tsc --noEmit of apps/client and packages/protocol, green"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here; T088 is a real orchestrator and a real daemon over sockets, and the proof on kind is M13"
+  - id: M12
+    unit: Milestone M12 2996
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all; clippy -D warnings on micold-core, micold-daemon, micold-orchestrator and micold-e2e, all targets"
+      - gate: core-tests
+        status: run
+        result: "the whole crate; red are only two tests of an unreadable settings file and two of worktree_leftovers, which need a user that is not root. documentation_is_not_read was red once and is fixed"
+      - gate: daemon-tests
+        status: run
+        result: "the whole crate; red are only two tests that need a user that is not root (settings_service_write_refuses_failed_read, worktree_delete_blocked_by_an_unremovable_path). image_binaries was red once and is fixed; main (123) and mcp_binding_spawn (24) again after it"
+      - gate: orchestrator-tests
+        status: run
+        result: "green with SQLite: --lib (371), listener_reconcile (52), --test orchestrator worker_pods:: (177) and the rest (1106), orchestrator_dial (27)"
+      - gate: client
+        status: run
+        result: "generated types only: scripts/tests/api-types, agent-tools-parent-docs, check-doc-set-complete, documentation-set, green. visual-change.sh exits 1, so no visual pass"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here: workers::additions::a1 (T093) compiles and has never run; what it reads was seen by hand with the pinned CLI (cycle 65). The PR needs the label run-e2e"
+  - id: M13
+    unit: Milestone M13 2996
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all; clippy -D warnings on micold-core and micold-e2e, all targets; after round 1 also micold-daemon and micold-orchestrator"
+      - gate: core-tests
+        status: run
+        result: "the whole crate, 4244 passed after round 1; red are only the four that need a user that is not root, as in M12"
+      - gate: daemon-tests
+        status: run
+        result: "green: main (126), mcp_binding_spawn (24), startup_script (12): what credential_shape.rs reaches; after round 1, which changed state.rs, main (126), startup_script (12), worktree_processes (6), live_session_counts (3)"
+      - gate: orchestrator-tests
+        status: run
+        result: "green with SQLite: --test orchestrator worker_tuning (90, after round 1, which changed worker_proposals.rs)"
+      - gate: client
+        status: run
+        result: "green: lint, tsc, jest (client 3255, protocol 498, after round 1); Playwright in Chromium: worker-tuning, desk, settings-project-card, geometry (95 passed, 1 skipped); after round 1 the first three (110 passed, 1 skipped). Firefox and WebKit are not installed here: CI, with run-e2e"
+      - gate: visual
+        status: run
+        result: "the steps of ui-design before and of ui-review after, in this unit since it cannot fork a skill: proposal and settings, wide and phone, light and dark; no finding (cycles 74, 75); after round 1 the text of now, the same four"
+      - gate: docs
+        status: run
+        result: "green: documentation-set, agent-tools-parent-docs, check-doc-set-complete; the contract test of the role prompts (6)"
+      - gate: kind-e2e-scripts
+        status: run
+        result: "green: e2e-inventory (red once: workers::additions::a1 had no row since T093), ci-plan, ci-plan-select, ci-plan-miss, e2e-images, e2e-kind, check-ci-paths"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here: workers::additions::a1 (T097) compiles and has never run; its parts were seen by hand (cycle 77). The PR needs the label run-e2e"
 decisions:
   - id: D1
     phase: spec
@@ -934,6 +1029,90 @@ decisions:
     answer: "It waits, up to 50 s after the session is back, while the container of the same pod started again and no end of it was read; the status is read at every look meanwhile. The listener does not watch pods: each event would be a pass over all instances. One cut-off without a container's end, in a pod that started again before, is told up to 20 s later than before."
     by: agent-resolved
     evidence: "unit_supervision.rs About::awaits_reason; worker_evidence.rs measure; listener/mod.rs"
+  - id: D90
+    phase: milestones
+    question: "Do the additions go into a plugin directory or into the managed files (R12, T080)?"
+    answer: "Into a plugin directory given with --plugin-dir. The CLI loads all three kinds from it beside --settings; it puts the plugin's name before each, so the daemon leaves out a name that the repository has."
+    by: agent-resolved
+    evidence: "research.md R12, Proved"
+  - id: D91
+    phase: milestones
+    question: "Which variables are refused as set by the product or as a change of sign-in, permissions or targets (FR-022)?"
+    answer: "Whole families (ANTHROPIC_, CLAUDE_, OPENAI_, AWS_, GIT_, GH_, LD_ and so on), proxies, trust stores, and every name that a session gets from the daemon anyway. A family is safer than a list: a new release of a CLI adds names. A harmless one of a family (CLAUDE_CODE_MAX_OUTPUT_TOKENS) is refused with them."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/access/credential_shape.rs"
+  - id: D92
+    phase: milestones
+    question: "What becomes of a script or a variable that an administrator wrote in the cluster and that no proposal could have?"
+    answer: "No worker gets it, and the settings show it as not in effect with the reason and without the value. One rule, Setting::unfit, for the proposal, the view and the pod's config. A change over it keeps `no value` as the one before, so its revert does not bring it back."
+    by: agent-resolved
+    evidence: "FR-022, FR-039 (resources hold no secret); core/coordination/worker_settings_view.rs"
+  - id: D93
+    phase: milestones
+    question: "Do script and variables go into worker.toml or into files beside it (R12, T083)?"
+    answer: "Into worker.toml. The seed container copies *.toml by name, so another file would need a change of the pod's template, and one file is replaced as a whole."
+    by: agent-resolved
+    evidence: "core/fleet/provisioning/worker_file.rs; pod.rs seed_container"
+  - id: D94
+    phase: milestones
+    question: "How does a session wait for the start-up script (T084)?"
+    answer: "The script has a hold of its own beside the orchestrator's; each ends only itself. A start waits for it and is answered at once, so the 30 s of a create do not count; the session shows as starting. A message is refused start_blocked meanwhile, since its sender repeats it. The program is the one of the script's first line, else /bin/sh; what the script exports stays in it. Only the masked end of the output is kept, in the report, and none of it goes to the log."
+    by: agent-resolved
+    evidence: "FR-021; core/platform/mcp/peer.rs CREATE_DEADLINE; coordination/worker_pod.rs running (SendPrompt is asked for at each look)"
+  - id: D95
+    phase: milestones
+    question: "Where do the confirmed variables join a session's environment, and who sees that the repository sets one too (T085)?"
+    answer: "In passed_env_for, the one place for a terminal, a structured session and a worktree's setup script, behind what the daemon sets itself. At each start the daemon reads .claude/settings.json in the session's directory and reports the names; it says `repository`, since only the orchestrator knows its name. session_exec.rs needs no change."
+    by: agent-resolved
+    evidence: "daemon/platform/state.rs passed_env_for; core/sessions/session_env.rs set_by_repository; research R12"
+  - id: D96
+    phase: milestones
+    question: "How is a failure of the script told once per change of the script, also when somebody changes it in the cluster or the orchestrator restarts (T086)?"
+    answer: "Only a failure of the script in force is told. A confirmed change or a revert deletes the project's rows of worker_script_told, and each look at the project's values deletes the rows of every script but the one in the cluster, instead of the rows with the new script's hash: that needs no memory of the script before. The data model says so now. A failed script is evidence and has a message of its own; it is no last_failure, since it would hide what the pod failed of."
+    by: agent-resolved
+    evidence: "FR-021; data-model.md worker_script_told; worker_evidence_store.rs script_is, forget_in"
+  - id: D97
+    phase: milestones
+    question: "How does a report of a setting end when the value is changed in the cluster (T087)?"
+    answer: "worker_setting_reports has a column value_hash more: a row about another value than the one in force is not shown. A pod's report is written only when its settings_source is that of the values in force, read once for each new report. The diagnostics show what that worker's pod was made with, and unknown with the waiting value when its source differs."
+    by: agent-resolved
+    evidence: "FR-022; worker_diagnostics.rs texts_of, project_settings; worker_evidence.rs reports_of"
+  - id: D98
+    phase: milestones
+    question: "What does a start that waits for the start-up script mean for a hold, a stop and a delete (review of M11, F3, F5, F7)?"
+    answer: "It has a number while it waits. A hold is answered busy meanwhile, since the start was taken and would be lost with the pod; a stop, a delete with stop_sessions and a removal call it off, so they do not wait for the script; a delete without stop_sessions is refused as for a live session. A start under a hold of the orchestrator is refused at once, also while the script runs. A session that resumes after the script, also one restored meanwhile, is no such start: it is shown as starting and a hold is taken, since the resume waits for its end."
+    by: agent-resolved
+    evidence: "D94; platform/state.rs queue_start, call_off_start, resume_after_script"
+  - id: D99
+    phase: milestones
+    question: "What of a script's output is dropped so that no secret is in it (review of M11, F1, F2)?"
+    answer: "The word that a cut falls in, or the whole window when it is one word; the body of a PEM block, by stream; and everything before an end of a block whose begin did not come. A block that never ends hides what follows it in its stream. A known secret with a blank in it can still be cut at that blank."
+    by: agent-resolved
+    evidence: "SC-007; fleet/worker_report.rs tail_of, head_of; access/redact.rs LineScrub"
+  - id: D100
+    phase: milestones
+    question: "Where does delivery 2 go after main split the daemon's state (#3006), the token service (#3005) and the coordinator's operations (#3007)?"
+    answer: "The migration is 0042_worker_script, since main took 0041 (#3064). The two holds, the starts that wait for the script and the sessions that resume after it are in sessions/input_queues.rs, under the lock of the input that waits: a turn, a typed line or a start checks them in that section. The orchestrator code reads the masks through CoordinationService. To keep platform/ free of domains: ScriptResult is a type of the client API, worker_file and the launch arguments of the additions are in sessions/startup_script.rs, hook-guard is wired in runtime.rs. Hold, Release and WorkerStart are new in platform-imports.baseline, as the parts that #3006 gave DaemonState."
+    by: agent-resolved
+    evidence: "scripts/checks/check-platform-imports.py; sessions/input_queues.rs each_hold_ends_by_itself_and_a_start_waits_for_the_script_only"
+  - id: D101
+    phase: milestones
+    question: "Main removed .claude/skills/coordinator/ (#3086), which T096 and FR-036 name. Where is it described now?"
+    answer: "In the role prompt crates/micold-core/prompts/coordinator.md, which is what a coordinator is told since M4; a contract test names each setting. The other paths of T094 to T097 are still there after #3083, #3051 and #3070."
+    by: agent-resolved
+    evidence: "git show 594e3ddaa; tasks.md T096; tests/role_prompt_contract.rs"
+  - id: D102
+    phase: milestones
+    question: "How is a long text shown in the narrow card of a proposal (T094)?"
+    answer: "As two parts that fold, the difference and the whole new text, open from the start up to 12 lines and 800 characters; the label of the whole text says its number of lines, so a folded one is seen before Confirm. With only one of the old and the new text there is one part. A change in the settings shows both texts, not a difference: the server sends none for it."
+    by: agent-resolved
+    evidence: "FR-009, FR-031; plan.md 7. Client; SettingText.tsx"
+  - id: D103
+    phase: milestones
+    question: "Where does the end-to-end test get a repository that has harness parts of its own (T097)?"
+    answer: "From a commit in the worker's own worktree before its container starts again: a push to the stand's repository would stay for every later test of the shard."
+    by: agent-resolved
+    evidence: "tests/workers/additions.rs OF_THE_REPOSITORY"
 reviews:
   - review: Spec review
     round: 1
@@ -1271,6 +1450,60 @@ reviews:
     snapshot: "87f1a447aabcdbdcaeac61610644bf877ec1d134:e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc"
     head: e73d13b5341257f93d0cd4d96dcb93ffd0d1fdcc
     verdict: "CLEAN: round 2 by one sonnet reviewer for A and B; 1 MINOR kept as a followup"
+  - review: Review A M11
+    round: 1
+    scope: M11
+    snapshot: "eb03d0abdf94acbb40b47a8dd8fea7a93dfab3f6:97665e2c3f1b0cf3196a4934749f2ac8f5042c1d"
+    head: c84528230393116b65fdfb4947a10f25ebfdce13
+    verdict: "CHANGES: 6 MAJOR, 3 MINOR (F1 to F9), all fixed, tests first"
+  - review: Review B M11
+    round: 1
+    scope: M11
+    snapshot: "eb03d0abdf94acbb40b47a8dd8fea7a93dfab3f6:97665e2c3f1b0cf3196a4934749f2ac8f5042c1d"
+    head: c84528230393116b65fdfb4947a10f25ebfdce13
+    verdict: "CHANGES: 1 MAJOR (F11: no red run logged for T081 to T085, T087, T088; each shown to fail on a fault, cycle 61), 1 MINOR (F10), both fixed"
+  - review: Review M11
+    round: 2
+    scope: M11
+    snapshot: "08e9f84166c995246abee0414a8ec1f6dfa82012:5adaa321957ae3279a8e1d258809cd3cb8e3abc9"
+    head: 5adaa321957ae3279a8e1d258809cd3cb8e3abc9
+    verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 3 MINOR (N1-N3, fixed at the start of M12)"
+  - review: Review M12
+    round: 1
+    scope: M12
+    snapshot: "dceddba72295bba6a6db9f2d31d0de4208d98e0f:d56b0e777ae931dc31ec7ed9a5ae9c8835bbb587"
+    head: 26eb96c9b4608acfcf7902577fc00d32093e6731
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR (prompts A and B, numbered 1 to 8 together), all fixed, tests first (cycles 70 to 72)"
+  - review: Review M12
+    round: 2
+    scope: M12
+    snapshot: "a80add15f7d810ad9418532a1bcd0add79c82ee7:cd3e150801dd593d01fd5c989eabbab770cbbf79"
+    head: cd3e150801dd593d01fd5c989eabbab770cbbf79
+    verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 3 MINOR (credential_shape.rs, fixed at the start of M13)"
+  - review: Review A M13
+    round: 1
+    scope: M13
+    snapshot: "6d60d28cde63587fbb670bf41e2288ff4f4df147:e35aa3e2e274bc7fe44788babe76772e60313eab"
+    head: 52bef80ec55a71dc3c87a051175e7afff4c909fc
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR (A1 to A6), all fixed, tests first (cycles 78, 79)"
+  - review: Review B M13
+    round: 1
+    scope: M13
+    snapshot: "6d60d28cde63587fbb670bf41e2288ff4f4df147:e35aa3e2e274bc7fe44788babe76772e60313eab"
+    head: 52bef80ec55a71dc3c87a051175e7afff4c909fc
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR (B1 to B3; its F5 is A3), all fixed, tests first where they run here (cycles 78, 79)"
+  - review: Review M13
+    round: 2
+    scope: M13
+    snapshot: "ba4d9216e03b51b4f379d82f767734fe0ffda015:558183b45fc244b9eaf394e702eb75cca0ff66ff"
+    head: 558183b45fc244b9eaf394e702eb75cca0ff66ff
+    verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 1 MINOR (F1: a few harmless placeholders are now refused; left fail-closed)"
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "64070510651b67400c26c1b49738f1a1f667cd7c:a5b62531b867b76a9404d377212236644b077436"
+    head: a5b62531b867b76a9404d377212236644b077436
+    verdict: "CHANGES: 2 MAJOR 1 MINOR in the verification record (scenario count, test-first rows, quickstart results), all fixed"
 declined: []
 tokens:
   - phase: M1
@@ -1741,8 +1974,13 @@ tokens:
 handover: None.
 escalation: None.
 followups:
+  - "M13 (review round 2, F1): credential_shape refuses a few harmless placeholders followed by markup or typographic punctuation (fail-closed)."
+  - "M13: Playwright on main asks for Chromium 1255; the cloud image has 1243, so a local run needs a config that names the browser."
+  - "M13 part 0: orchestrator_route link_drop::a_request_in_flight_across_a_link_drop_is_answered_unknown_every_time fails in 5 of 8 runs at a load of 15, also on main (7a2cbf6ec): it links again at once after it dropped a link. Not touched by #2996; it can turn the PR's CI red."
+  - "M12 (review round 1, F1): the guard closes its own output to a hook, not the CLI's side: a hook runs as the CLI's user, so it may reach the CLI's own descriptors and files (/proc/<cli>/fd, its settings). Not tried with the pinned CLI. Closing it needs another user for the hooks."
+  - "M11 (review round 1): the_newest_report_of_the_values_in_force_... polls the client's socket, so when a mark never comes it fails by the rate limit (20/s) and not by its deadline."
+  - "M11: hold_terminal::input_that_waited_counts_as_typed_when_the_hold_ends (micold-daemon, of M8) failed once in a whole run of the crate, with a log line of its count missing, and is green 6 of 6 alone."
   - "M10 (review round 2): a worker sent input while its worker_interrupted waits keeps the untold mark, so its instance status is read at every look until the next spell (unit_supervision.rs is_cut_off_untold)."
-  - 'M10: tuning::t3 to t6 have never run. Watch on the first run with run-e2e: the time of the shard workers2 (cap 35 min), a 6Gi pod on the runner (t4), and the forwards after the kubelet of the only node was stopped (t6).'
   - "M8 (review A round 2): a terminal session's first prompt can be refused by a hold taken while its CLI gets ready, and is not typed again (workspaces/ops.rs type_first_prompt)."
   - "M8 (review A round 2): shell input of a session applied during a hold moves the serial past the held AI input, which is then dropped (state.rs session_input_to)."
   - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn (micold-daemon) fails while the machine's load is above 4. Not touched by #2996."
@@ -1752,5 +1990,9 @@ followups:
   - "Delivery 1: a daemon without worker-hold/1 (D74) has no test."
   - "M9: on a phone the buttons of a proposal are below the fold of the item area (35% of the height), which scrolls. Raising that cap is a question to the user (plan, 7. Client)."
   - "M9: FoldToggle is 30 px high on a phone too, below the 40 px of R-DENS-1, everywhere it is used. Older than #2996."
-  - "M9: WorkerProposal has no diff before delivery 2, so DiffView is not used yet (T094)."
-  - "M9: the follow-up PR needs the label run-e2e, so that Firefox and WebKit run worker-tuning.spec.ts."
+phase_times:
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-26T01:53:46Z"
+    ended_at: "2026-12-28T03:51:33Z"
+    wall_seconds: 179867

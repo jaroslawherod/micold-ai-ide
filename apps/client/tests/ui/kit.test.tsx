@@ -6,7 +6,8 @@ import { PaperProvider } from "react-native-paper";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
-import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppPill, AppSpan, AppText, AppTextField } from "../../src/ui";
+import { ChoiceGroup } from "../../src/ui/ChoiceGroup";
+import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppPill, AppPopover, AppSpan, AppTable, AppText, AppTextField } from "../../src/ui";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
 
@@ -67,6 +68,25 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(screen.getByTestId("i").props.accessibilityRole).toBe("alert");
       expect(screen.getByTestId("h").props.accessibilityRole).toBe("header");
     });
+  });
+
+  it("AppTable draws its header muted and its rows", async () => {
+    await show(<AppTable testID="table" label="Workers" columns={[{ id: "task", label: "Task", flex: 1 }]} rows={[{ key: "a", cells: [<AppText key="c">Fix it</AppText>] }]} />, scheme);
+    expect(styleOf(screen.getByText("Task"), "color")).toBe(colors[scheme].onSurfaceVariant);
+    expect(styleOf(screen.getByTestId("table-head-task").parent as never, "borderColor")).toBe(colors[scheme].outlineVariant);
+  });
+
+  it("AppPopover shows its anchor alone until opened", async () => {
+    await show(
+      <AppPopover label="Details" testID="pop" anchor={({ open }) => <AppButton testID="anchor" label="Open" onPress={open} />}>
+        <AppText testID="inside">content</AppText>
+      </AppPopover>,
+      scheme,
+    );
+    expect(screen.queryByTestId("inside")).toBeNull();
+    await act(async () => fireEvent.press(screen.getByTestId("anchor")));
+    expect(screen.getByTestId("pop").props).toMatchObject({ role: "dialog", accessibilityLabel: "Details" });
+    expect(screen.getByTestId("inside")).toBeTruthy();
   });
 
   it("AppText says its accessibility label in place of the text", async () => {
@@ -211,6 +231,29 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(onKeyPress).toHaveBeenCalledWith({ nativeEvent: { key: "ArrowDown" } });
       expect(onSubmitEditing).toHaveBeenCalled();
     });
+  });
+
+  // #2381 M5.6: what the Settings screens need of the kit.
+  it("gives a heading its level, a repeated field its own name, a secret no autofill and a card its row's height", async () => {
+    await show(
+      <>
+        <AppText role="heading" level={2} testID="h">x</AppText>
+        <AppTextField label="Label" accessibilityLabel="Label 1" value="" onChangeText={jest.fn()} />
+        <AppTextField label="Token" secure noAutofill value="" onChangeText={jest.fn()} />
+        <AppCard fill testID="tall"><AppText>y</AppText></AppCard>
+      </>,
+      scheme,
+    );
+    expect(screen.getByTestId("h").props["aria-level"]).toBe(2);
+    expect(screen.getByLabelText("Label 1")).toBeTruthy();
+    expect(screen.getByLabelText("Token").props).toMatchObject({ secureTextEntry: true, autoComplete: "off", spellCheck: false });
+    expect(flat(screen.getByTestId("tall")).flexGrow).toBe(1);
+  });
+
+  it("fills the chosen option of a ChoiceGroup with the primary container", async () => {
+    await show(<ChoiceGroup label="Theme" value="a" options={[{ value: "a", label: "A" }, { value: "b", label: "B" }]} onChange={jest.fn()} optionTestIDPrefix="o-" />, scheme);
+    expect(flat(screen.getByTestId("o-a")).backgroundColor).toBe(c.primaryContainer);
+    expect(flat(screen.getByTestId("o-b")).backgroundColor).toBe("transparent");
   });
 
   describe("AppTextField inside another surface", () => {

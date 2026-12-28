@@ -3,7 +3,7 @@
 # #1740 extends this chart; scripts/tests/chart-conformance.test.sh fails when one drifts.
 
 image:
-  # The orchestrator image: the `micold-daemon` binary on distroless cc, UID 65532
+  # The orchestrator image: the `micold-daemon` binary on distroless Python, UID 65532
   # (packaging/orchestrator/Dockerfile).
   repository: ghcr.io/jaroslawherod/micold-orchestrator
   # Empty means the chart's appVersion.

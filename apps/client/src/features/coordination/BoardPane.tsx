@@ -3,10 +3,10 @@
 // behind a selector with the counts. The feed carries every change: nothing here reads on a timer.
 import React, { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
-import { Text } from "react-native-paper";
 import type { ChildRow, TaskRow } from "@micold/protocol";
 import { useChangingState } from "../../platform/api/useMayChange";
 import { BoardColumn } from "./BoardColumn";
+import { AppText } from "../../ui/AppText";
 import { ChoiceGroup } from "../../ui/ChoiceGroup";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -39,10 +39,10 @@ export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps
   return (
     <View testID="coordinator-board" role="region" accessibilityLabel={t("board.title")} style={{ gap: spacing.md }}>
       <View style={{ gap: spacing.xs }}>
-        <Text variant="titleMedium" role="heading" aria-level={2}>
+        <AppText role="heading" level={2}>
           {t("board.title")}
-        </Text>
-        <Text variant="bodySmall">{t("board.hint")}</Text>
+        </AppText>
+        <AppText role="caption" tone="muted">{t("board.hint")}</AppText>
       </View>
       {boardProjects(snapshot, coordinator, projects).map((project) => (
         <ProjectBoardView key={project} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} onRunFirst={setFirst} />
@@ -95,19 +95,19 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
   const counts = (c: BoardColumnView) => (c.limit === undefined ? t("board.count", { count: c.count }) : t("board.countOfLimit", { count: c.count, limit: c.limit }));
   return (
     <View testID={id} style={{ gap: spacing.sm }}>
-      <Text variant="titleSmall" role="heading" aria-level={3}>
+      <AppText role="bodyStrong" accessibilityRole="header" level={3}>
         {name}
-      </Text>
+      </AppText>
       {board && !board.require_approval ? <Mark testID={`${id}-unapproved`} icon="shield-off-outline" text={t("board.mergesWithoutApproval")} /> : null}
       {cap ? (
-        <Text variant="bodySmall" testID={`${id}-cap`}>
+        <AppText role="caption" tone="muted" testID={`${id}-cap`}>
           {t("board.capReached", cap)}
-        </Text>
+        </AppText>
       ) : null}
       {columns.every((c) => c.items.length === 0) ? (
-        <Text variant="bodySmall" testID={`${id}-empty`}>
+        <AppText role="caption" tone="muted" testID={`${id}-empty`}>
           {t("board.empty")}
-        </Text>
+        </AppText>
       ) : null}
       {phone ? (
         <>
@@ -123,7 +123,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFi
         </>
       ) : (
         // Scrolled with the arrow keys once focused: a column without a control is reachable too.
-        <ScrollView horizontal tabIndex={0} accessibilityLabel={t("board.columns", { project: name })} role="group" testID={`${id}-columns`} contentContainerStyle={{ gap: spacing.sm, alignItems: "flex-start" }}>
+        <ScrollView horizontal tabIndex={0} accessibilityLabel={t("board.columns", { project: name })} role="group" testID={`${id}-columns`} contentContainerStyle={{ gap: spacing.sm, width: "100%" }}>
           {columns.map(column)}
         </ScrollView>
       )}

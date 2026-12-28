@@ -21,6 +21,7 @@
 - [Daemon templates and the daemon listener](user-guide/daemon-templates.md)
 - [Coordinators and their state area](user-guide/coordinators.md)
 - [Projects and their repositories](user-guide/projects.md)
+- [The flow of a project](user-guide/project-flows.md)
 - [A customer edge: read-only Grafana and Kubernetes tools in a remote cluster](user-guide/edge.md)
 
 # The session service
@@ -42,7 +43,6 @@
 - [The daemon state's locks](development/daemon-state-locks.md)
 - [Orchestrator roles: Orca analysis](design/orchestrator-roles-orca-analysis.md)
 - [Orchestrator roles: decisions log](design/orchestrator-roles-decisions.md)
-- [Orchestrator process: gap list](design/orchestrator-process-gaps.md)
 - [The documentation site](development/docs-site.md)
 - [The client theme tokens](development/client-theme.md)
 - [UI design rules](development/ui-design-rules.md)

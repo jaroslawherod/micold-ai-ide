@@ -21,7 +21,7 @@ before: the tasks must match the reviewed or merged plan.
    open.
 4. **Ledger:** each `milestones` row's `tasks` field `task <n>`, `state: done`; the `tasks` row done with
    its gates (`plan-tasks.sh`: dry run and apply results; excluded: Rust build, CI).
-5. `scripts/autopilot/handoff-check.sh <ledger>` must print `OK`: epic open, a task for every
+5. `scripts/autopilot/handoff-check.sh <ledger> --close` must print `OK`: epic open, a task for every
    milestone.
 
 Hands on: return `DONE` with `PR: none` (or the merged plan PR) and the task numbers in dependency

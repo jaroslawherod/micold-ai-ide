@@ -4,6 +4,7 @@ pub mod audit;
 pub mod auth;
 pub mod ca;
 pub mod cert_identity;
+pub mod credential_shape;
 pub mod enroll;
 pub mod flow;
 pub mod redact;

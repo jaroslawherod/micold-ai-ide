@@ -6,16 +6,23 @@ use micold_core::coordination::message::{
     MessageState, MessageStore as _, NewMessage, StoredMessage,
 };
 use micold_core::coordination::worker_pod::{step, Change, Seen, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_settings_view::Setting;
 use micold_core::coordination::worker_tuning::{
-    self, EvidenceKind, Health, Sources, WorkerFailure,
+    self, EvidenceKind, Found, Health, Sources, WorkerFailure,
 };
 use micold_core::fleet::daemon_instance::names::instance_name;
-use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
+use micold_core::fleet::daemon_instance::worker_settings::source_hash;
+use micold_core::fleet::daemon_instance::{DaemonInstanceStatus, WorkerSettingsSpec};
+use micold_core::fleet::worker_report::WorkerReport;
+use micold_core::platform::protocol::hashing::sha256_hex;
 use serde_json::{json, Value};
 
 use super::unit_supervision::INTERRUPTED_EVENT;
-use super::worker_evidence_store::Tell;
-use super::worker_pods::{of_worker, ref_of, text, told, WorkerPods, FAILED_EVENT};
+use super::worker_diagnostics::Cluster;
+use super::worker_evidence_store::{SettingReport, Tell, Unless};
+use super::worker_pods::{
+    of_worker, ref_of, text, told, Memory, WorkerPods, FAILED_EVENT, SCRIPT_FAILED_EVENT,
+};
 use crate::coordination::service::CoordinationService;
 use crate::fleet::edge_controller::parse_rfc3339;
 
@@ -27,6 +34,9 @@ const STATUS_LOOKS: u32 = 8;
 /// absence.
 const CLOCKS_SECS: i64 = 60;
 
+/// The start of the process and the report that a look has judged.
+pub(super) type Reported = Option<(Option<u64>, WorkerReport)>;
+
 fn secs(at: u64) -> i64 {
     i64::try_from(at).unwrap_or(i64::MAX)
 }
@@ -34,13 +44,13 @@ fn secs(at: u64) -> i64 {
 impl WorkerPods {
     /// Look at what `row`'s worker failed of and used, and tell its coordinator, before the change
     /// is stored that what was `seen` of it makes. `status` is that of its instance, when this look
-    /// read it already; `status_age` is kept from look to look.
+    /// read it already; `memory` is kept from look to look.
     pub(super) async fn measure(
         &self,
         row: &WorkerRecord,
         seen: &Seen,
         status: Option<DaemonInstanceStatus>,
-        status_age: &mut u32,
+        memory: &mut Memory,
     ) {
         let Some(id) = row.instance.as_deref() else {
             return;
@@ -49,26 +59,45 @@ impl WorkerPods {
             return;
         }
         let shared = self.shared.upgrade();
-        let facts = shared.as_ref().and_then(|s| s.facts().of(id));
+        let mut facts = shared.as_ref().and_then(|s| s.facts().of(id));
         let linked = seen.linked == Some(true);
         let away = !linked || row.state != WorkerState::Running || row.unlinked_since.is_some();
         let turns = shared.as_ref().map(|s| &s.unit_supervision);
         // The message of a cut-off turn waits for what the listener says.
         let awaited = turns.is_some_and(|turns| turns.is_cut_off_untold(&row.unit));
         let status = match status {
-            None if away || awaited || *status_age == 0 => self.status(id).await,
+            None if away || awaited || memory.status_age == 0 => self.status(id).await,
             read => read,
         };
-        *status_age = (*status_age + 1) % STATUS_LOOKS;
+        memory.status_age = (memory.status_age + 1) % STATUS_LOOKS;
         if facts.is_none() && status.is_none() {
             return;
         }
+        let reported = facts.as_ref().map(|f| {
+            let measured = &f.facts.measured;
+            (measured.process_started_at, f.facts.worker.clone())
+        });
+        let mut in_force = None;
+        if reported.is_some() && reported != memory.reported {
+            in_force = self.values_of(&row.project).await;
+            if let (None, Some(facts)) = (&in_force, &mut facts) {
+                // It is judged by them, so it waits for a look that can read them.
+                facts.facts.worker = WorkerReport::default();
+            }
+        }
+        let judged = in_force.is_some();
         let tells = step(row, seen, &self.bounds).change == Some(Change::Unreachable);
         let in_turn = turns.is_some_and(|turns| turns.cuts_off_a_turn(&row.unit));
         let row = row.clone();
         let unit = row.unit.clone();
         let stored = self
             .db(move |coordination| {
+                if let Some(facts) = &mut facts {
+                    facts.facts.worker = facts
+                        .facts
+                        .worker
+                        .masked(&coordination.tokens().files.mask());
+                }
                 let Some(known) = coordination
                     .worker_evidence
                     .health(&row.unit)
@@ -99,15 +128,22 @@ impl WorkerPods {
                         .tell
                         .retain(|failure| !is_told_as_cut_off(&all, &row.unit, failure));
                 }
-                let tell: Vec<Tell> = found
+                let mut tell: Vec<Tell> = found
                     .tell
                     .iter()
                     .map(|f| tell(coordination, &row, f))
                     .collect();
+                let spec = in_force.as_ref().map(Option::as_ref);
+                tell.extend(spec.and_then(|spec| tell_script(coordination, &row, &found, spec)));
+                let reports = spec.and_then(|spec| reports_of(&found.health.report, spec));
                 let told_now = coordination
                     .worker_evidence
-                    .record(&row, &found, &tell, now)
+                    .record(&row, &found, &tell, reports.as_deref(), now)
                     .map_err(text)?;
+                if reports.is_some() {
+                    coordination.settings_seen.reported(&row.project);
+                    coordination.messages_changed();
+                }
                 let env = coordination.queue_env();
                 let messages = told_now.unwrap_or_default();
                 if messages.is_empty() {
@@ -117,6 +153,9 @@ impl WorkerPods {
                 pointers.map(Some).map_err(told)
             })
             .await;
+        if stored.is_ok() && judged {
+            memory.reported = reported;
+        }
         match stored {
             Ok(None) => {}
             Ok(Some(pointers)) => self.tell(pointers).await,
@@ -124,6 +163,13 @@ impl WorkerPods {
                 tracing::warn!(unit, %error, "worker pod: what it failed of was not stored");
             }
         }
+    }
+
+    /// What the cluster has for the workers of `project` now; `None` when that cannot be read.
+    async fn values_of(&self, project: &str) -> Option<Option<WorkerSettingsSpec>> {
+        let coordination = self.hands.coordination().ok()?;
+        let values = Cluster::read(self, &coordination, project).await.values?;
+        Some(values.map(|view| view.spec))
     }
 
     async fn status(&self, id: &str) -> Option<DaemonInstanceStatus> {
@@ -209,7 +255,75 @@ fn tell(coordination: &CoordinationService, row: &WorkerRecord, failure: &Worker
     let subject = format!("a worker {}", failure.kind.words());
     let key = format!("{same}{}", failure.source);
     let message: NewMessage = of_worker(row, &key, FAILED_EVENT, &subject, &body);
-    Tell { message, same }
+    Tell {
+        message,
+        unless: Unless::Unread(same),
+    }
+}
+
+/// `worker_script_failed` when `found` has a failure of the script that is in force by `spec`: that
+/// of an earlier one is over (FR-021).
+fn tell_script(
+    coordination: &CoordinationService,
+    row: &WorkerRecord,
+    found: &Found,
+    spec: Option<&WorkerSettingsSpec>,
+) -> Option<Tell> {
+    let mut seen = found.sightings.iter();
+    let failure = seen.find(|seen| seen.kind == EvidenceKind::ScriptFailed)?;
+    let script = found.health.report.script.as_ref()?;
+    if value_hash(&Setting::StartupScript, spec).as_ref() != Some(&script.hash) {
+        return None;
+    }
+    let mut body = json!({
+        "unit": row.unit,
+        "task": row.task,
+        "ref": ref_of(coordination, row),
+        "result": script.result,
+        "cause": format!("its start-up script {}", script.words()),
+        "next": "the worker works all the same; get_worker_diagnostics has the end of the output, \
+                 and propose_worker_setting changes startup_script",
+    });
+    if let Some(code) = script.exit_code {
+        body["exit_code"] = json!(code);
+    }
+    let key = format!("{SCRIPT_FAILED_EVENT}:{}:{}", row.unit, failure.source);
+    let subject = "the start-up script of a worker failed";
+    Some(Tell {
+        message: of_worker(row, &key, SCRIPT_FAILED_EVENT, subject, &body),
+        unless: Unless::ScriptTold(script.hash.clone()),
+    })
+}
+
+/// The hash of the value of `setting` that a worker gets by `spec`.
+pub(super) fn value_hash(setting: &Setting, spec: Option<&WorkerSettingsSpec>) -> Option<String> {
+    let (value, _) = setting.usable(spec?)?;
+    Some(sha256_hex(value.as_bytes()))
+}
+
+/// What `report` says of the values of `spec`; `None` for that of a worker with other ones.
+fn reports_of(
+    report: &WorkerReport,
+    spec: Option<&WorkerSettingsSpec>,
+) -> Option<Vec<SettingReport>> {
+    if report.settings_source.as_ref()? != &source_hash(spec) {
+        return None;
+    }
+    let script = report.script.clone().map(|script| SettingReport {
+        setting: Setting::StartupScript.as_str().to_owned(),
+        value_hash: script.hash.clone(),
+        script: Some(script),
+        because: None,
+    });
+    let others = report.not_in_effect.iter().flatten().filter_map(|other| {
+        Some(SettingReport {
+            setting: other.setting.clone(),
+            value_hash: value_hash(&Setting::parse(&other.setting)?, spec)?,
+            script: None,
+            because: Some(other.because),
+        })
+    });
+    Some(script.into_iter().chain(others).collect())
 }
 
 fn last_failure(coordination: &CoordinationService, row: &WorkerRecord) -> Option<WorkerFailure> {

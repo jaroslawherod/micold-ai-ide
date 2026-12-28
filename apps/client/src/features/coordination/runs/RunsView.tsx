@@ -3,8 +3,10 @@
 // a state change moves a row between groups at once (FR-004). The scope note is always shown (FR-008).
 import React from "react";
 import { View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
 import type { Location, Project, SessionId } from "@micold/protocol";
+import { AppButton } from "../../../ui/AppButton";
+import { AppText } from "../../../ui/AppText";
+import { EmptyState } from "../../../ui/EmptyState";
 import { BACK_ICON, IconAction } from "../../../ui/IconAction";
 import { RunRow } from "./RunRow";
 import { useChangingState } from "../../../platform/api/useMayChange";
@@ -27,13 +29,13 @@ function Group({ id, label, empty, runs, onOpen }: { id: string; label: string; 
   const t = useT();
   return (
     <View testID={`runs-group-${id}`} role="group" accessibilityLabel={t("runs.group.count", { label, count: runs.length })} style={{ gap: spacing.xs }}>
-      <Text testID={`runs-group-${id}-title`} variant="titleSmall" accessibilityRole="header">
+      <AppText testID={`runs-group-${id}-title`} role="bodyStrong" accessibilityRole="header">
         {t("runs.group.count", { label, count: runs.length })}
-      </Text>
+      </AppText>
       {runs.length === 0 ? (
-        <Text testID={`runs-group-${id}-empty`} variant="bodySmall">
+        <AppText testID={`runs-group-${id}-empty`} role="caption" tone="muted">
           {empty}
-        </Text>
+        </AppText>
       ) : (
         runs.map((r) => <RunRow key={r.session.id} run={r} onOpen={onOpen} />)
       )}
@@ -43,7 +45,6 @@ function Group({ id, label, empty, runs, onOpen }: { id: string; label: string; 
 
 export function RunsView({ project, location, onBack, onOpenSession }: RunsViewProps) {
   const t = useT();
-  const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   const [creating, setCreating] = useChangingState(false);
   const runs = snapshot ? worktreeRuns(snapshot, location.id) : { running: [], notRunning: [], parallelCount: 0 };
@@ -53,22 +54,21 @@ export function RunsView({ project, location, onBack, onOpenSession }: RunsViewP
     <View testID="runs-view" role="region" accessibilityLabel={t("runs.title", { project: project.name, name })} style={{ gap: spacing.md, minWidth: 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
         <IconAction icon={BACK_ICON} mirrored label={t("runs.back")} onPress={onBack} testID="runs-back" />
-        <Text testID="runs-title" variant="titleMedium" accessibilityRole="header" numberOfLines={2} style={{ flex: 1, minWidth: 0 }}>
-          {t("runs.title", { project: project.name, name })}
-        </Text>
-      </View>
-      <Text testID="runs-scope" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-        {t("runs.scope")}
-      </Text>
-      {none ? (
-        <View testID="runs-empty" style={{ gap: spacing.sm, alignItems: "flex-start" }}>
-          <Text variant="bodyMedium">{t("runs.empty")}</Text>
-          <WhenMayChange>
-            <Button testID="runs-new-session" mode="contained-tonal" icon="plus" onPress={() => setCreating(true)}>
-              {t("runs.newSession")}
-            </Button>
-          </WhenMayChange>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText testID="runs-title" role="heading" numberOfLines={2}>
+            {t("runs.title", { project: project.name, name })}
+          </AppText>
         </View>
+      </View>
+      <AppText testID="runs-scope" role="caption" tone="muted">
+        {t("runs.scope")}
+      </AppText>
+      {none ? (
+        <EmptyState testID="runs-empty" icon="play-circle-outline" title={t("runs.empty")}>
+          <WhenMayChange>
+            <AppButton testID="runs-new-session" emphasis="tonal" icon="plus" onPress={() => setCreating(true)} label={t("runs.newSession")} />
+          </WhenMayChange>
+        </EmptyState>
       ) : (
         <>
           <Group id="running" label={t("runs.group.running")} empty={t("runs.group.empty.running")} runs={runs.running} onOpen={onOpenSession} />

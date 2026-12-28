@@ -1,0 +1,7 @@
+framework = 1
+preset = "light"
+
+[actions.check]
+replace = { }
+before = [{ run = "a", step = "b" }]
+after = [{ run = "a\nb" }, { run = " " }]

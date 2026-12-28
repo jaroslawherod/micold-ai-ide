@@ -16,6 +16,7 @@
 //! `stateless::child_worktree` (#2626, in `mcp_resume.rs`) proves a session an agent started in a child worktree has its project's token after a daemon restart.
 //! `restart_refresh` (#2630) proves an upstream mapped while a session runs reaches it after restart_session.
 //! `settings` (#2126 M8) edits a project's Jira settings and proves the next work order applies them.
+//! `web_requests` (#3008) makes the review, setup and settings requests no other test here makes.
 
 mod b_flow;
 mod change;
@@ -35,3 +36,4 @@ mod resume;
 mod settings;
 mod stateless;
 mod support;
+mod web_requests;

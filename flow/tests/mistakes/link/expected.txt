@@ -1,0 +1,1 @@
+.micold/flow/steps/mine/do.md: a link reaches outside the step's folder

@@ -64,10 +64,10 @@ describe("IconAction", () => {
   });
 
   it("names its shortcut in the tooltip, not in its accessible name (FR-032)", async () => {
-    await show({ label: "Go to", shortcut: "switcher" });
-    expect(screen.getByRole("button", { name: "Go to" })).toBeTruthy();
+    await show({ label: "New", shortcut: "newSession" });
+    expect(screen.getByRole("button", { name: "New" })).toBeTruthy();
     await act(async () => fireEvent(screen.getByTestId("action"), "hoverIn"));
-    expect(screen.getByTestId("tooltip")).toHaveTextContent(/^Go to \((Ctrl|Cmd)\+K\)$/);
+    expect(screen.getByTestId("tooltip")).toHaveTextContent(/^New \((Alt|Option)\+N\)$/);
   });
 
   it("shows in the error colour with the danger tone (#3030)", async () => {

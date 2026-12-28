@@ -1,0 +1,17 @@
+framework = 1
+preset = "light"
+
+[actions.write-plan]
+skip = "x"
+[actions.build]
+skip = "x"
+[actions.open-pr]
+skip = "x"
+[actions.on-red]
+skip = "x"
+[actions.on-changes]
+skip = "x"
+[actions.on-conflict]
+skip = "x"
+[actions.hand-off]
+skip = "x"

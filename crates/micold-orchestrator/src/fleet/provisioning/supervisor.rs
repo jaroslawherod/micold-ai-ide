@@ -14,17 +14,21 @@ use micold_core::fleet::provisioning::{
     Room, RoomWait, StateKind, Step, TransitionError,
 };
 use micold_core::fleet::store::StoreError;
+use micold_core::fleet::upkeep::{CAUSE_CANCELLED, CAUSE_STOP_FAILED, CAUSE_VOLUME_REPLACED};
 use micold_core::platform::cancel::CancelToken;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use tokio::task::JoinHandle;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::TaskTracker;
 
+use super::audit::BY_ITSELF;
 use super::{
     Availability, CreatedResource, EnrollmentMinter, Ledger, LinkOutcomeSink, Provisioner,
     RoomPolicy, StartRun, Started, TargetState,
 };
-use crate::fleet::provisioned_store::{AttemptRow, Desired, ProvisionedRow, SqlProvisionedStore};
+use crate::fleet::provisioned_store::{
+    AttemptRow, Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 
 /// Unix seconds now.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -298,12 +302,13 @@ fn cause_name(cause: &FailureCause) -> &'static str {
         FailureCause::VersionMismatch { .. } => "version_mismatch",
         FailureCause::TimedOut { .. } => "timed_out",
         FailureCause::Interrupted => "interrupted",
-        FailureCause::Cancelled => "cancelled",
+        FailureCause::Cancelled => CAUSE_CANCELLED,
         FailureCause::Unsupported => "unsupported",
         FailureCause::Internal => "internal",
         FailureCause::ListenerNotRunning => "listener_not_running",
         FailureCause::ImagePull => "image_pull",
         FailureCause::StorageFailed => "storage_failed",
+        FailureCause::VolumeReplaced => CAUSE_VOLUME_REPLACED,
         FailureCause::NoRoom(Room::Place) => "no_room_place",
         FailureCause::NoRoom(Room::Node) => "no_room_node",
         FailureCause::NoRoom(Room::Quota) => "no_room_quota",
@@ -384,13 +389,31 @@ impl Supervisor {
     /// Start daemon `id`: claim the attempt, mark it `Starting` and run the start in its own task.
     /// The attempt number. Concurrent calls give one run (FR-010).
     pub async fn start(&self, id: &str) -> Result<u64, Refusal> {
+        self.start_as(id, false).await
+    }
+
+    /// [`Self::start`] by the orchestrator itself (#3074 FR-012, FR-027): however it ends, the volume
+    /// of a daemon that enrolled stays, and the last failure is shown until this start ends.
+    pub async fn start_by_itself(&self, id: &str) -> Result<u64, Refusal> {
+        self.start_as(id, true).await
+    }
+
+    async fn start_as(&self, id: &str, by_itself: bool) -> Result<u64, Refusal> {
         let inner = &self.0;
         let cancel = inner.reserve(id).ok_or(Refusal::Busy)?;
-        match self.begin_start(id).await {
+        match self.begin_start(id, by_itself).await {
             Ok((provisioner, row, started_at)) => {
                 let attempt = row.attempt;
-                let run = run_start(Arc::clone(inner), provisioner, row, started_at, cancel);
-                inner.spawn(run);
+                let (supervisor, id) = (self.clone(), id.to_owned());
+                inner.spawn(async move {
+                    let inner = Arc::clone(&supervisor.0);
+                    let run = run_start(inner, provisioner, row, started_at, cancel, by_itself);
+                    // Its daemon may have linked while the failed start was being closed: that link
+                    // found the slot taken (FR-013).
+                    if !run.await && by_itself && supervisor.0.links.take_early(&id) {
+                        supervisor.linked(&id).await;
+                    }
+                });
                 Ok(attempt)
             }
             Err(refusal) => {
@@ -403,6 +426,7 @@ impl Supervisor {
     async fn begin_start(
         &self,
         id: &str,
+        by_itself: bool,
     ) -> Result<(Arc<dyn Provisioner>, ProvisionedRow, u64), Refusal> {
         let inner = &self.0;
         let owned = id.to_owned();
@@ -417,12 +441,20 @@ impl Supervisor {
                 TransitionError::AlreadyStarting => Refusal::Busy,
                 other => Refusal::NotAllowed(other),
             })?;
-        // After these the instance stays, and its daemon may link before this start.
-        let resumed = matches!(
-            &row.state,
-            ProvisionState::Failed { failure }
-                if matches!(failure.cause.as_str(), "interrupted" | "listener_not_running")
-        );
+        let last_failure = match &row.state {
+            ProvisionState::Failed { failure } => Some(failure.clone()),
+            _ => None,
+        };
+        // After these the instance stays, and its daemon may link before this start. The orchestrator's
+        // own start asks: what failed may have been a person's, and that is undone.
+        let resumed = match &last_failure {
+            Some(failure) => {
+                let kept = ["interrupted", "listener_not_running"];
+                kept.contains(&failure.cause.as_str())
+                    || (by_itself && self.may_run(provisioner.as_ref(), &row).await)
+            }
+            None => false,
+        };
         if !resumed {
             inner.links.forget(id);
         }
@@ -438,18 +470,26 @@ impl Supervisor {
             since: now,
             waiting: None,
         };
-        row.failure = None;
-        let (owned, state) = (id.to_owned(), row.state.clone());
+        row.failure = last_failure.filter(|_| by_itself);
+        let (owned, state, shown) = (id.to_owned(), row.state.clone(), row.failure.clone());
         let fresh = Progress::new(first_step(row.kind)).row(attempt, now, None);
         inner
             .db(move |s| {
-                s.set_state(&owned, &state, None, now)?;
+                // In this order: `Starting` and not wanted is a start that a person stopped.
                 s.set_desired(&owned, Desired::Running, now)?;
+                s.set_state(&owned, &state, shown.as_ref(), now)?;
                 s.save_attempt(&owned, &fresh)?;
                 Ok(())
             })
             .await?;
         Ok((provisioner, row, now))
+    }
+
+    /// [`Provisioner::may_run`], within the time a target has to answer.
+    async fn may_run(&self, provisioner: &dyn Provisioner, row: &ProvisionedRow) -> bool {
+        tokio::time::timeout(TARGET_DEADLINE, provisioner.may_run(row))
+            .await
+            .unwrap_or(true)
     }
 
     /// Cancel the start (or other operation) under way on `id`; `false` when none is.
@@ -474,11 +514,20 @@ impl Supervisor {
         }
     }
 
-    /// Stop daemon `id`. A start under way is cancelled instead.
+    /// Stop daemon `id`. A start under way is cancelled instead, and that is stored before the
+    /// answer: a restart carries it out ([`Self::restore`]).
     pub async fn stop(&self, id: &str) -> Result<(), Refusal> {
         let row = self.row(id).await?;
         if row.state.kind() == StateKind::Starting && self.cancel(id) {
-            return Ok(());
+            let (id, now) = (id.to_owned(), self.0.now());
+            let stored = self.0.db(move |s| {
+                let row = s.get(&id)?;
+                if row.is_some_and(|row| row.state.kind() == StateKind::Starting) {
+                    s.set_desired(&id, Desired::Stopped, now)?;
+                }
+                Ok(())
+            });
+            return Ok(stored.await?);
         }
         row.state
             .check_transition(StateKind::Stopping)
@@ -513,13 +562,44 @@ impl Supervisor {
         self.move_from(id, StateKind::Running, state).await;
     }
 
-    /// The daemon of `id` linked and is accepted: a mismatch is over.
+    /// The daemon of `id` linked and is accepted: a mismatch is over, and so is a failure of a user's
+    /// daemon, unless a person stopped its start, or it was undone and its pod dials once more while
+    /// it goes (#3074 FR-013).
     pub async fn linked(&self, id: &str) {
-        self.move_from(id, StateKind::VersionMismatch, ProvisionState::Running)
-            .await;
+        let Ok(asked) = self.row(id).await else {
+            return;
+        };
+        // Before the slot is taken: a slow target turns no operation away.
+        if asked.state.kind() == StateKind::Failed && asked.made_for == MadeFor::Owner {
+            let Ok(provisioner) = self.0.provisioner(asked.kind) else {
+                return;
+            };
+            if !self.may_run(provisioner.as_ref(), &asked).await {
+                return;
+            }
+        }
+        self.move_when(id, ProvisionState::Running, |row| match &row.state {
+            ProvisionState::VersionMismatch { .. } => true,
+            ProvisionState::Failed { failure } => {
+                // Another start may have failed since.
+                let same = (row.attempt, &row.state) == (asked.attempt, &asked.state);
+                same && row.made_for == MadeFor::Owner && failure.cause != CAUSE_CANCELLED
+            }
+            _ => false,
+        })
+        .await;
     }
 
     async fn move_from(&self, id: &str, from: StateKind, to: ProvisionState) {
+        self.move_when(id, to, |row| row.state.kind() == from).await;
+    }
+
+    async fn move_when(
+        &self,
+        id: &str,
+        to: ProvisionState,
+        may: impl FnOnce(&ProvisionedRow) -> bool,
+    ) {
         // Hold the slot across the check and the write, so a stop or remove that begins in
         // between cannot have its state overwritten.
         if self.0.reserve_past_reinstate(id).await.is_none() {
@@ -527,12 +607,18 @@ impl Supervisor {
         }
         let _slot = SlotGuard(Arc::clone(&self.0), id.to_owned());
         let Ok(row) = self.row(id).await else { return };
-        if row.state.kind() != from {
+        if !may(&row) {
             return;
         }
+        let wanted_again = to == ProvisionState::Running && row.desired != Desired::Running;
         let (id, now) = (id.to_owned(), self.0.now());
         self.0
-            .db_best_effort(move |s| s.set_state(&id, &to, None, now).map(|_| ()))
+            .db_best_effort(move |s| {
+                if wanted_again {
+                    s.set_desired(&id, Desired::Running, now)?;
+                }
+                s.set_state(&id, &to, None, now).map(|_| ())
+            })
             .await;
     }
 
@@ -595,7 +681,8 @@ impl Supervisor {
     }
 
     /// At orchestrator start (FR-022): a start that was under way is `Failed {interrupted}` with
-    /// its ledger intact; a stop or remove under way resumes; a `Running` daemon re-links by itself,
+    /// its ledger intact, or `Failed {cancelled}` and then stopped when a person had stopped it
+    /// (#3074 FR-009); a stop or remove under way resumes; a `Running` daemon re-links by itself,
     /// and its target is made again only when it is not there (BUG-2829), in the background.
     pub async fn restore(&self) -> Result<(), StoreError> {
         let inner = &self.0;
@@ -604,10 +691,17 @@ impl Supervisor {
         for row in rows {
             match &row.state {
                 ProvisionState::Starting { step, since, .. } => {
+                    let held = row.made_for == MadeFor::Owner && row.desired == Desired::Stopped;
+                    let (cause, reason) = if held {
+                        (CAUSE_CANCELLED, FailureCause::Cancelled.text())
+                    } else {
+                        let reason = "the orchestrator restarted while the start was under way";
+                        ("interrupted", reason.to_owned())
+                    };
                     let record = FailureRecord {
                         step: *step,
-                        cause: "interrupted".into(),
-                        reason: "the orchestrator restarted while the start was under way".into(),
+                        cause: cause.to_owned(),
+                        reason,
                         elapsed_ms: now.saturating_sub(*since).saturating_mul(1000),
                     };
                     let (id, attempt) = (row.id.clone(), row.attempt);
@@ -625,13 +719,16 @@ impl Supervisor {
                             if let Some(mut last) =
                                 s.attempts(&id)?.into_iter().find(|a| a.attempt == attempt)
                             {
-                                last.outcome = "interrupted".into();
+                                last.outcome = cause.to_owned();
                                 last.finished_at = Some(now);
                                 s.save_attempt(&id, &last)?;
                             }
                             Ok(())
                         })
                         .await?;
+                    if held {
+                        let _ = self.resume(row, Op::Stop).await;
+                    }
                 }
                 ProvisionState::Stopping => {
                     let _ = self.resume(row, Op::Stop).await;
@@ -788,7 +885,8 @@ async fn run_op(
             leftovers
         }
         (Err(failure), Op::Stop) => {
-            let record = failure_record(&failure, &[], began);
+            let mut record = failure_record(&failure, &[], began);
+            record.cause = CAUSE_STOP_FAILED.to_owned();
             let state = ProvisionState::Failed {
                 failure: record.clone(),
             };
@@ -803,13 +901,11 @@ async fn run_op(
 /// Write down what the start reports, in order, until [`Update::Done`].
 async fn forward(
     inner: Arc<Inner>,
-    id: String,
-    attempt: u64,
+    row: ProvisionedRow,
     started_at: u64,
-    first: Step,
     mut updates: UnboundedReceiver<Update>,
 ) -> Progress {
-    let mut progress = Progress::new(first);
+    let mut progress = Progress::new(first_step(row.kind));
     while let Some(update) = updates.recv().await {
         let now = inner.now();
         match update {
@@ -827,11 +923,11 @@ async fn forward(
             since: started_at,
             waiting: progress.waiting.clone(),
         };
-        let saved = progress.row(attempt, started_at, None);
-        let id = id.clone();
+        let saved = progress.row(row.attempt, started_at, None);
+        let (id, shown) = (row.id.clone(), row.failure.clone());
         inner
             .db_best_effort(move |s| {
-                s.set_state(&id, &state, None, now)?;
+                s.set_state(&id, &state, shown.as_ref(), now)?;
                 s.save_attempt(&id, &saved)
             })
             .await;
@@ -839,24 +935,19 @@ async fn forward(
     progress
 }
 
+/// Run the start of `row` to its end; whether its daemon runs.
 async fn run_start(
     inner: Arc<Inner>,
     provisioner: Arc<dyn Provisioner>,
     row: ProvisionedRow,
     started_at: u64,
     cancel: CancelToken,
-) {
+    by_itself: bool,
+) -> bool {
     let _slot = SlotGuard(Arc::clone(&inner), row.id.clone());
     let began = Instant::now();
     let (tx, rx) = unbounded_channel();
-    let writer = inner.spawn(forward(
-        Arc::clone(&inner),
-        row.id.clone(),
-        row.attempt,
-        started_at,
-        first_step(row.kind),
-        rx,
-    ));
+    let writer = inner.spawn(forward(Arc::clone(&inner), row.clone(), started_at, rx));
     let events_tx = tx.clone();
     let run = StartRun {
         room: RoomPolicy::of(&row.made_for),
@@ -868,6 +959,7 @@ async fn run_start(
         minter: Arc::clone(&inner.minter),
         links: Arc::clone(&inner.links),
         ledger: Ledger::new(tx.clone()),
+        by_itself,
     };
     let result = caught(async { provisioner.start(run).await }).await;
     let _ = tx.send(Update::Done);
@@ -886,6 +978,8 @@ async fn run_start(
             inner
                 .db_best_effort(move |s| {
                     s.save_attempt(&id, &saved)?;
+                    // A stop that came too late for this start stored that it is not wanted.
+                    s.set_desired(&id, Desired::Running, now)?;
                     if let Some(target) = &started.target_ref {
                         s.set_target_ref(&id, Some(target), now)?;
                     }
@@ -893,11 +987,12 @@ async fn run_start(
                         .map(|_| ())
                 })
                 .await;
+            true
         }
-        Err(failure) => {
-            let cancelled = cancel.is_cancelled() || failure.cause == FailureCause::Cancelled;
+        Err(mut failure) => {
+            let listener_down = failure.cause == FailureCause::ListenerNotRunning;
             let mut leftovers = Vec::new();
-            if !progress.created.is_empty() {
+            if !by_itself && !progress.created.is_empty() {
                 let rolled = caught(provisioner.rollback(&row, &progress.created)).await;
                 leftovers = match rolled {
                     Some(Ok(())) => Vec::new(),
@@ -906,8 +1001,22 @@ async fn run_start(
                 };
                 progress.created.retain(|c| leftovers.contains(&c.name));
             }
-            inner.minter.revoke_unused(&id).await;
-            let record = failure_record(&failure, &leftovers, began);
+            if !by_itself {
+                inner.minter.revoke_unused(&id).await;
+            }
+            // Asked only now: a stop is accepted also while the start is rolled back.
+            let cancelled = cancel.is_cancelled() || failure.cause == FailureCause::Cancelled;
+            if cancelled {
+                // A person stopped it, whatever it failed of at that moment (#3074 FR-009).
+                failure.cause = FailureCause::Cancelled;
+            }
+            let mut record = failure_record(&failure, &leftovers, began);
+            let words = last_line(&failure.output)
+                .filter(|words| by_itself && !record.reason.contains(words));
+            if let Some(words) = words {
+                // Nobody asked for this start, so nobody looks at its attempt: the row says it.
+                record.reason.push_str(&format!(": {words}"));
+            }
             tracing::info!(
                 daemon = %id, attempt = row.attempt, step = ?record.step, cause = %record.cause,
                 reason = %record.reason, "provisioning: start failed"
@@ -922,19 +1031,82 @@ async fn run_start(
             let state = ProvisionState::Failed {
                 failure: record.clone(),
             };
-            // #2689 FR-009: the listener being down uses up no attempt; the next start reuses it.
-            let release =
-                (failure.cause == FailureCause::ListenerNotRunning).then_some(row.attempt);
+            // #2689 FR-009: the listener being down uses up no attempt; the next start reuses it. The
+            // first one of a daemon that the orchestrator made stays: 0 says that nobody started it
+            // yet, and a person's stop would be undone (#3074 FR-009).
+            let kept = row.created_by == BY_ITSELF && row.attempt == 1;
+            let release = (listener_down && !kept).then_some(row.attempt);
+            // A failed start of the orchestrator's own is tried again, so the daemon is still wanted:
+            // it is let back in with an expired certificate (`runtime.rs::returning`).
+            let desired = if by_itself && !cancelled {
+                Desired::Running
+            } else {
+                Desired::Stopped
+            };
+            let of_a_user = row.made_for == MadeFor::Owner;
             inner
                 .db_best_effort(move |s| {
                     s.save_attempt(&id, &saved)?;
                     if let Some(claimed) = release {
                         s.release_attempt(&id, claimed, now)?;
                     }
-                    s.set_desired(&id, Desired::Stopped, now)?;
-                    s.set_state(&id, &state, Some(&record), now).map(|_| ())
+                    // The listener's endpoint may have written that the daemon is lost, meanwhile.
+                    let lost =
+                        of_a_user && s.get(&id)?.is_some_and(|row| volume_replaced(&row.state));
+                    if !lost {
+                        s.set_state(&id, &state, Some(&record), now)?;
+                    }
+                    // After the state: `Starting` and not wanted is a start that a person stopped.
+                    s.set_desired(&id, desired, now)?;
+                    Ok(())
                 })
                 .await;
+            if by_itself {
+                close_own_start(&inner, provisioner.as_ref(), &row, cancelled, listener_down).await;
+            }
+            false
         }
+    }
+}
+
+/// The last line of `output`, in at most 300 characters and with no secret.
+fn last_line(output: &str) -> Option<String> {
+    let line = output.lines().rev().find(|line| !line.trim().is_empty())?;
+    Some(scrub(line.trim()).chars().take(300).collect())
+}
+
+fn volume_replaced(state: &ProvisionState) -> bool {
+    matches!(state, ProvisionState::Failed { failure } if failure.cause == CAUSE_VOLUME_REPLACED)
+}
+
+/// What becomes of the target after a start of the orchestrator's own failed (#3074 FR-027). The row
+/// is no longer `Starting`, so the listener gets no new token; with the last one revoked, whether
+/// the daemon enrolled is final. One that did keeps its volume, whose certificate is the only one it
+/// will ever have, and what is left of its start is taken over by the next. One that did not is
+/// removed, so that a claim of a wrong storage class does not outlive the setting. One whose volume is
+/// lost is not tried again: its pod goes, and what volume there is stays.
+async fn close_own_start(
+    inner: &Inner,
+    provisioner: &dyn Provisioner,
+    row: &ProvisionedRow,
+    cancelled: bool,
+    listener_down: bool,
+) {
+    inner.minter.revoke_unused(&row.id).await;
+    let closed = if inner.minter.enrolled(&row.id).await {
+        let id = row.id.clone();
+        let now = inner.db(move |s| s.get(&id)).await.ok().flatten();
+        if !cancelled && !now.is_some_and(|row| volume_replaced(&row.state)) {
+            return;
+        }
+        provisioner.stop(row).await
+    } else if listener_down && !cancelled {
+        // The listener makes the pod when it is back.
+        return;
+    } else {
+        provisioner.remove(row).await.map(|_| ())
+    };
+    if let Err(failure) = closed {
+        tracing::warn!(daemon = %row.id, reason = %failure.reason(), "provisioning: a failed start was not cleaned up");
     }
 }

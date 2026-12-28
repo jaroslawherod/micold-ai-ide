@@ -48,6 +48,62 @@ it("says every mark in words, and why a value is not used", async () => {
   expect(group().getByTestId("worker-setting-effort")).toHaveTextContent("Effortcannot be read now");
 });
 
+it("shows the script by its length, how it ran last, and each whole text when asked", async () => {
+  await opened([], [
+    { setting: "startup_script", value: "set -e\napt-get install -y jq\n", source: "project", script: { result: "failed", exit_code: 100, duration_ms: 2500, tail: "E: no such package" } },
+    { setting: "instructions", value: "Run the tests.", source: "cluster" },
+  ]);
+  const script = within(group().getByTestId("worker-setting-startup_script"));
+  expect(script.getByText("Start-up script")).toBeTruthy();
+  expect(script.getByText("2 lines")).toBeTruthy();
+  expect(script.getByText("Last run, in the newest worker that has it: failed with exit code 100 after 2.5 seconds")).toBeTruthy();
+  expect(script.queryByText(/no such package/)).toBeNull();
+  await act(async () => void fireEvent.press(script.getByLabelText("End of its output")));
+  expect(script.getByText("E: no such package")).toBeTruthy();
+  await act(async () => void fireEvent.press(script.getByLabelText("Show the text: Start-up script")));
+  expect(script.getByText(/apt-get install -y jq/)).toBeTruthy();
+  expect(group().getByLabelText("Show the text: Extra instructions")).toBeTruthy();
+});
+
+it.each<[WorkerSettingRow["script"], string]>([
+  [{ result: "ok", exit_code: 0, duration_ms: 1000, tail: "" }, "ended well after 1 second"],
+  [{ result: "failed", duration_ms: 400, tail: "" }, "failed after 0.4 seconds"],
+  [{ result: "timed_out", duration_ms: 600_000, tail: "" }, "stopped after 600 seconds, its longest time"],
+])("says of a run %j", async (script, said) => {
+  await opened([], [{ setting: "startup_script", value: "a", source: "project", script }]);
+  expect(group().getByText(`Last run, in the newest worker that has it: ${said}`)).toBeTruthy();
+  expect(group().queryByLabelText("End of its output")).toBeNull();
+});
+
+it("says that an addition is not in effect and why, and what a variable is", async () => {
+  await opened([], [
+    { setting: "skill:tests", value: "# Tests", source: "project", mark: "not_in_effect", because: "set by the repository github.com/acme-org/app" },
+    { setting: "env:TOKEN_X", value: "none", source: "cluster", mark: "not_in_effect", because: "it holds what looks like a credential; a value that is stored and shown must hold none" },
+    { setting: "env:GONE", value: "none", source: "cluster" },
+    { setting: "env:MODE", value: "default", source: "project" },
+    { setting: "startup_script", value: "unknown" },
+  ]);
+  expect(group().getByTestId("worker-setting-skill:tests")).toHaveTextContent(/^Skill tests1 lineNot in effect.*The project's value is not used: the repository github\.com\/acme-org\/app sets it itself/);
+  expect(group().getByTestId("worker-setting-env:TOKEN_X")).toHaveTextContent(/^Variable TOKEN_XnoneNot in effect.*is not used: it holds what looks like a credential$/);
+  expect(group().getByTestId("worker-setting-env:GONE")).toHaveTextContent(/^Variable GONEnone/);
+  expect(group().getByTestId("worker-setting-env:MODE")).toHaveTextContent(/^Variable MODEdefaultConfirmed/);
+  expect(group().getByTestId("worker-setting-startup_script")).toHaveTextContent("Start-up scriptcannot be read now");
+  expect(group().queryByLabelText("Show the text: Start-up script")).toBeNull();
+});
+
+it("shows the texts of a change before and after it", async () => {
+  await opened([change("c2", { setting: "instructions", old_value: "One.\nTwo.", new_value: "Three.", in_force: true }), change("c1", { setting: "instructions", old_value: null, new_value: "One.\nTwo." })]);
+  const row = within(screen.getByTestId("worker-change-c2"));
+  expect(row.getByText("Extra instructions: 2 lines → 1 line")).toBeTruthy();
+  expect(row.queryByText("Three.")).toBeNull();
+  await act(async () => void fireEvent.press(row.getByLabelText("Show the texts: Extra instructions: from 2 lines to 1 line")));
+  expect(row.getByTestId("worker-change-old-c2")).toHaveTextContent(/One\..Two\./s);
+  expect(row.getByTestId("worker-change-new-c2")).toHaveTextContent("Three.");
+  const first = within(screen.getByTestId("worker-change-c1"));
+  await act(async () => void fireEvent.press(first.getByLabelText(/^Show the texts/)));
+  expect(first.queryByTestId("worker-change-old-c1")).toBeNull();
+});
+
 it("lists the changes with values, coordinator, user, reason and time, and a revert in the user's words", async () => {
   await opened([
     change("c2", { coordinator: null, old_value: "8Gi", new_value: null, reverts: "c1", reason: "Takes back the change from default to 8Gi.", by: "Ola", in_force: true }),

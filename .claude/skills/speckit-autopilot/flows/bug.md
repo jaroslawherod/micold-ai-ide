@@ -23,4 +23,4 @@ the flow against the diff before the PR ([../rules/unit.md](../rules/unit.md)).
   `NEXT: feature` (the fix is new behaviour) or `NEXT: chore` (nothing a user sees is broken).
 - **Cap:** [switch.md](switch.md) *Effort caps*.
 
-Tokens: the ledger is not committed, so the unit appends its `tokens` rows at the phase end and returns the `Tokens:` line in `DONE`; the orchestrator posts it on the issue.
+Tokens: the ledger is not committed, so `checkpoint.sh` and `handoff-check.sh --close` append its rows and the unit returns the `Tokens:` and `Wall:` lines in `DONE`; the orchestrator posts it on the issue.

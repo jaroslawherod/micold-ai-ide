@@ -1,0 +1,172 @@
+flow: feature
+issue: 3069
+slug: top-bar-free-space
+input: "Use the free space: one top bar that follows the screen, status on click, no Go to (#3069)"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:ui"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-kqxbdw
+started: 2026-12-27
+phase: milestones
+next_step: "M2: PR #3101 in CI, merges when green"
+prs:
+  - pr: 3083
+    purpose: "Spec, plan and M1"
+    state: merged
+    merge: 94e194a16faf52f0c91d859def1795442bc05948
+  - pr: 3101
+    purpose: "M2"
+    state: open
+milestones:
+  - id: M1
+    deliverable: "One bar, status on press, no Go to"
+    tasks: "T001-T024"
+    tier: full
+    state: merged
+  - id: M2
+    deliverable: "Content uses the space"
+    tasks: "T025-T038"
+    tier: full
+    state: review
+tasks:
+  - id: S
+    unit: Spec 3069
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: excluded
+        result: "not run in this unit (no Agent tool); the orchestrator dispatches the reviewer"
+        reason: "the unit has no Agent tool"
+  - id: P
+    unit: Plan 3069
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: spec-review
+        status: run
+        result: "round 1: 8 findings (4+ MAJOR), all fixed; round 2 due in the combined review"
+      - gate: clarify
+        status: run
+        result: "3 questions, agent-resolved; CLEAN"
+      - gate: analyze
+        status: run
+        result: "2 CRITICAL, 2 HIGH, 3 MEDIUM, all fixed"
+  - id: M1
+    unit: Milestone M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "client: tsc, eslint, Jest"
+        status: run
+        result: "after the fixes of review round 1: clean; 294 suites, 3211 tests"
+      - gate: "Playwright, Chromium, the whole suite"
+        status: run
+        result: "593 passed, 1 skipped, 1 failed: smoke.spec 100 ms timing (132 ms with 4 workers on a 4-core box); run alone with 1 worker it is over 100 ms about as often on a build of 23a5fb8 (medians 82 to 93 ms) as after the fixes (80 to 89 ms). Red runs of round 1 in tdd/cycle-log.md"
+      - gate: "scripts/tests: ui-rules-doc, documentation-set, links, e2e-inventory, no-new-images; plan-drift"
+        status: run
+        result: "green; links skipped its link checks (no lychee)"
+      - gate: "no overflow at 1280, 700, 600, 390, 320 px, en and pl"
+        status: run
+        result: "a temporary spec over the desk, the phone's views, a session and All sessions found no fault; at 320 px a phone's view title beside the needs-you count is cut to one letter"
+      - gate: "Playwright, Firefox and WebKit"
+        status: excluded
+        reason: "not run in this unit; CI runs them on the PR"
+      - gate: "pixel spec (e2e/visual)"
+        status: excluded
+        reason: "baselines are made in CI; the changed screens need an update there"
+      - gate: "scripts/e2e/e2e-desk-browser.mjs on kind"
+        status: excluded
+        reason: "needs the kind stack, not available here; CI runs it"
+      - gate: "after review round 2: client tsc, eslint, Jest, Chromium, scripts/tests (the five above)"
+        status: run
+        result: "tsc and eslint clean; Jest 298 suites, 3281 tests; Chromium 603 passed, 1 skipped, 1 failed (shortcuts.spec, a race in the test, fixed and run 15 times, not the whole suite again); scripts green"
+      - gate: "speckit-tdd-verify"
+        status: excluded
+        reason: "left to the close unit"
+  - id: M2
+    unit: Milestone M2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "client: tsc, eslint, Jest"
+        status: run
+        result: "after the fixes of review round 1: clean; 297 suites, 3264 tests"
+      - gate: "Playwright, Chromium, the whole suite"
+        status: run
+        result: "after the fixes: 602 passed, 1 skipped, 2 failed (md3.spec tones, light and dark: it asked for the old card surface). The expectation was corrected to R-CARD-1 and md3.spec run again (17 passed); the whole suite was not run again after that one-spec change"
+      - gate: "scripts/tests: ui-rules-doc, documentation-set, links, e2e-inventory, no-new-images"
+        status: run
+        result: "green; links skipped its link checks (no lychee)"
+      - gate: "plan-drift"
+        status: run
+        result: "plan-drift.sh says M2's tasks name no file (it reads no .ts/.tsx path); drift-M2.md was built by hand from the diff"
+      - gate: "Playwright, Firefox and WebKit"
+        status: excluded
+        reason: "not run in this unit; CI runs them on the PR"
+      - gate: "pixel spec (e2e/visual)"
+        status: excluded
+        reason: "baselines are made in CI; the changed screens need an update there"
+      - gate: "scripts/e2e/e2e-desk-browser.mjs on kind"
+        status: excluded
+        reason: "needs the kind stack, not available here; CI runs it. Syntax checked only"
+      - gate: "ui-review"
+        status: excluded
+        reason: "left to the orchestrator's review; screenshots at 1920, 1280 and 390, dark and light, were looked at"
+      - gate: "speckit-tdd-verify"
+        status: excluded
+        reason: "left to the close unit"
+decisions:
+  - id: D3
+    phase: plan
+    question: "Is Part 2 approved?"
+    answer: "Yes, the user chose \"Build all of it\" on a decision card, 2026-12-27 17:45 UTC; M2 stays its own milestone after M1"
+    by: user
+    evidence: "card cmsg_01RyHdfvmnDGyHasLedRFLeQKNBiz3RzHSWK8yPDuB45KR"
+  - id: D2
+    phase: milestones
+    question: "Which units ran together?"
+    answer: "Orchestrator's override: one unit folds in the spec review, then clarify, plan and tasks; no separate design PR; spec, plan and M1 ship in one PR"
+    by: agent-resolved
+    evidence: "dispatch prompt of unit Plan 3069"
+  - id: D1
+    phase: spec
+    question: "How are the two parts delivered?"
+    answer: "M1 = Part 1 (US1-3, asked for). M2 = Part 2 (US4-9, approved, see D3)"
+    by: agent-resolved
+    evidence: "spec.md#parts-and-approval"
+reviews:
+  - {review: "spec r2 + plan + tasks", round: 1, verdict: CHANGES, note: "F1-F8 folded in by unit M1"}
+  - review: "M1 A+B+ui"
+    round: 3
+    scope: "3083"
+    snapshot: "cbf91c25ea6c0cbe1aff37ce458bea1c4b7dea34:c27565b9bb23a8439203af04210481a35541c790"
+    head: c27565b9bb23a8439203af04210481a35541c790
+    verdict: CLEAN
+  - review: "M2 A+B+ui"
+    round: 3
+    scope: "3101"
+    snapshot: "37a8ad184e46bfd5e7c4bca024b2736bbbab309b:9716ec8e58b63bb5e1bde7a8e3333458c072c8ff"
+    head: 9716ec8e58b63bb5e1bde7a8e3333458c072c8ff
+    verdict: MINOR-ONLY
+# reviewed snapshot 45ff9f2af4e3c5bd3e5bb43b88a224c1c1b9563c:f9370f0b9f6305120fb69f8af3eb4350aae07671 (taken before this ledger edit)
+declined: []
+handover: |
+  M1 is merged (PR #3083). M2 is PR #3101, reviewed in three rounds; it closes #3069 when it merges. Checks are
+  under tasks M2 and in tdd/cycle-log.md; paths and the T038 gap in drift-M2.md.
+escalation: None.
+followups:
+  - "speckit-tdd-verify was not run"
+  - "The real-stack script shows no worker row: that stack starts no worker"

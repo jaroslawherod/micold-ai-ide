@@ -1,0 +1,3 @@
+kind = "command"
+run = "make"
+harness.minutes = 121

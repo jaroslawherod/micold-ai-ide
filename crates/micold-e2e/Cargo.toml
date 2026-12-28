@@ -104,3 +104,8 @@ path = "src/bin/micold-fake-github.rs"
 [[bin]]
 name = "micold-fake-idp"
 path = "src/bin/micold-fake-idp.rs"
+
+# The stand-in for the model API (#3060): scripts/checks/flow-plugin-smoke.sh and the kind suites; tests only.
+[[bin]]
+name = "micold-fake-model"
+path = "src/bin/micold-fake-model.rs"

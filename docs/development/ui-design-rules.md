@@ -15,8 +15,8 @@ can cite it.
 ## Principles
 
 - **R-PRIN-1 Calm.** Few colours, flat surfaces, one accent. Nothing moves or glows without a reason.
-- **R-PRIN-2 Focus on the conversation and the work.** The conversation is centred at a readable
-  width; details (changes, files) open in a drawer on demand; chrome stays slim.
+- **R-PRIN-2 Focus on the conversation and the work.** Prose keeps a readable width;
+  wide content, boards, tables and card grids use the whole pane; details (changes, files) open in a drawer on demand; chrome stays slim: one top bar per screen, no header rows under it.
 - **R-PRIN-3 Clear hierarchy.** One title per region, secondary text visibly quieter, one primary
   action per view.
 - **R-PRIN-4 Generous, even spacing.** Gaps come from the scale; equal things have equal gaps.
@@ -158,16 +158,26 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 - **R-DIALOG-1** Centred modal, `shape.large`, `spacing.lg` padding, a `titleLarge` title, actions
   right-aligned (primary last), scrim per R-ELEV-3. Escape and the scrim close it unless it is destructive.
   The surface is `surfaceContainerLow` with a 1 px `outlineVariant` border; it is at most 400 px wide (the
-  default); only a large form (New worktree, Project setup, Add daemon) is 560 px (`size="large"`).
+  default); only a large form (New worktree, Project setup) is 560 px (`size="large"`).
 
 ### Lists
 - **R-LIST-1** Rows at least 30 px, `bodyMedium` title and optional `bodySmall` second line; selected
   row uses `primaryContainer`; hover and press use the state layers; dividers are `outlineVariant` and
-  only between groups.
+  only between groups. A list that would push the sidebar's tree out of view, as the waiting sessions'
+  does, shows three rows, its total and a compact text button for the rest, which also shortens it again.
 
 ### Cards
 - **R-CARD-1** `surfaceContainerLow` fill, 1 px `outlineVariant` border, `shape.medium`, `spacing.md`
-  padding, no shadow. A card has one `titleMedium` heading at most. Cards do not nest.
+  padding, no shadow. A card has one `titleMedium` heading at most. Cards do not nest. In a grid a card is as tall
+  as its content and the next one follows under the shortest column (All sessions). A board's columns share the
+  width, down to `BOARD_COLUMN_MIN_WIDTH`, below which the board scrolls sideways; a board card has its actions in
+  one menu at its title and its states, refusals and errors on the card.
+
+### Tables
+- **R-TABLE-1** `AppTable`: a muted `caption` header, rows divided by a 1 px `outlineVariant` line, columns that
+  share the width. Under `BREAKPOINT` of its own width (the Workers table: `WORKERS_TABLE_MIN_WIDTH`, 800) the rows
+  stack, a value that would not say what it is (a time) is named, and an empty one is left out. A control that opens a
+  row takes its cell's width, `LIST_ROW_MIN_HEIGHT` high, `TOUCH_TARGET` when stacked.
 
 ### Menus
 - **R-MENU-1** `shape.medium`, level 2 shadow, `bodyMedium` items at least 36 px, icons 20, a divider
@@ -185,8 +195,11 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
   an icon, one message line, at most one action. Errors use `role=alert`; others a polite live region.
 
 ### Toolbars
-- **R-TOOL-1** Slim: icon buttons 40 px, `spacing.sm` gaps, a `titleSmall` title. Actions are text or
-  icon buttons, never primary-filled.
+- **R-TOOL-1** Slim: one 48 px top bar holds a screen's title, state, views or filters, details and menu;
+  48 px icon targets, `spacing.sm` gaps (none on a phone, whose targets carry their own padding, and
+  whose needs-you count is 40 px wide), a `titleMedium` title. Actions are text or icon buttons, never
+  primary-filled. It stays one line: what it gives up is decided from measured widths, and the needs-you
+  count and the details control are never given up.
 
 ### Composer
 - **R-COMP-1** One box at the foot of the session's pane and as wide as it, with nothing below: `surfaceContainerLow`, 1 px
@@ -198,8 +211,10 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ### Transcript cards
 - **R-TCARD-1** Tool cards are folded by default and show a one-line summary (`bodySmall`, mono for
-  commands); a failing card opens itself. Same card rules as R-CARD-1. Message text uses `bodyLarge`
-  in a column of about 720 px.
+  commands); a failing card opens itself. Same card rules as R-CARD-1. Message text uses `bodyLarge`.
+  The conversation spans its pane: tables, code blocks and tool cards take its width, a wider one
+  scrolls on its own, and prose (paragraphs, lists, headings, quotes) is at most `COLUMN_WIDTH` (720),
+  start-aligned.
 
 ## Coordinator desk
 
@@ -210,14 +225,19 @@ The main screen (#2989) has the one persistent right column of the app. Its widt
   between the last two, so the drawer's width counts. The drawer never leaves the pane less than `DESK_MIN_PANE` (360).
 - **The right column** is flat: a 1 px `outlineVariant` line divides it, no shadow and no tone of its own. It is one
   focusable region that scrolls alone; its sections are a `heading` with an optional count badge, then cards or rows.
+  A control in the top bar hides and shows it, remembered in the browser; the board and the Workers view, which
+  fill the pane, start without it and share a choice of their own. Hidden, the full layout serves what it held as compact does: the needs-you count and the menu's views.
 - **The item area** of phone and compact holds the first thing that needs the user. It scrolls inside, takes at most
   35 % of the window's height, and gives height up before the chat does (`DESK_CHAT_HEIGHT`), so that the composer is
   always whole in view. Its position mark is outside the scrolled part.
-- **The status** (connection, daemons, plan usage) is under the coordinator list, not under the page: `caption` lines, the
-  state in words. The plan lines scroll alone beyond `DESK_PLAN_MAX_HEIGHT` or `DESK_PLAN_MAX_SHARE` of the window. The collapsed
-  rail has one icon for it above the expand control, whose tooltip holds the words and stays when pressed.
+- **The status** (connection, daemons, plan usage) is one line at the foot of the sidebar (the coordinator list, and
+  All sessions' tree), never a bar under the page:
+  `caption`, the state in words, one plan percentage. A press opens a popover with the connection, the daemons and
+  each plan reading once. The collapsed rail has one icon for it above the expand control, which opens the same
+  popover.
 - **The phone's menu button** has a small mark, without a number, while the menu shows a count on another coordinator's row
-  or on "All sessions". The selected coordinator's own count does not set it.
+  or on "All sessions". The selected coordinator's own count does not set it. In the sidebar of All sessions and of a
+  session, "Coordinators" counts what waits for the user on all of them, and the button has the mark for it.
 - **What has no column or tab** in a layout is a view from the overflow menu, named in the address, with a text
   button back to the chat.
 
@@ -237,18 +257,20 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 
 | Primitive | Use | Rules |
 |---|---|---|
-| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`, `onAccent` for text on an accent fill) | R-TYPE-1..4 |
+| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`, `onAccent` for text on an accent fill); `level` sets a heading's level | R-TYPE-1..4 |
 | `AppSpan` | a run inside an `AppText`: `bold`, `italic`, `strike`, `code` or a `link`; keeps the size and colour around it | R-TYPE-3 |
 | `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
 | `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper`; `placeholder` (in place of the floating label), a `trailing` icon button and `dense` for the sidebar filter; `bare` (no outline, fill or label) inside a surface that draws the edge, such as the composer | R-INPUT-1 |
-| `AppCard` | flat surface; `padding` `none`/`sm`/`md`/`lg`, `gap`; `status` `error`/`warning` colours the edge of a failed or waiting item; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
-| `AppChip` | the one chip: a choice, an action or (with `onClose`) a removable item; a short `label` beside its whole `accessibilityLabel`, which is its tooltip; `expanded` for a chip that opens something; 30 px, 40 px on a phone | R-CHIP-1, R-DENS-1 |
+| `AppCard` | flat surface; `padding` `none`/`sm`/`md`/`lg`, `gap`, `fill`, `shrink`; `status` `error`/`warning` colours the edge of a failed or waiting item; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
+| `AppChip` | the one chip: a choice, an action or (with `onClose`) a removable item; a short `label` beside its whole `accessibilityLabel`, which is its tooltip; `expanded` for a chip that opens something; `icon`; `role` `link` for one that goes elsewhere, `text` for one that only says something; 30 px, 40 px on a phone | R-CHIP-1, R-DENS-1 |
 | `AppPill` | a state in one word, with an optional icon; `tone` `neutral`/`success`/`warning`/`error` | R-SHAPE-1, R-COLOR-2/4 |
 | `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
 | `StateMark` | a glyph and a word in a state tone (`success`, `attention`, `error`, `muted`); pulses only on request and never with reduced motion | R-COLOR-3, R-MOTION-3 |
 | `EmptyState` | what is so, one line on what it means, at most one action | R-STATE-1 |
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
 | `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`, `size` `small`/`large`/`wide` (900 px, for long text); `AppDialogScroll` is its scrolling part; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+| `AppTable` | a header row and rows of cells that share the width; stacked rows where narrow | R-TABLE-1 |
+| `AppPopover` | free content in a panel beside its anchor, a labelled dialog; Escape or an outside press closes it and returns the keyboard to the anchor | R-MENU-1 |
 | `OverflowMenu`, `SelectField` | the two menus: actions behind a button, and a labelled dropdown field; both draw `AppMenu` | R-MENU-1 |
 
 Usage rules not enforced by code: one `primary` button per view or dialog; `destructive` only in a dialog action

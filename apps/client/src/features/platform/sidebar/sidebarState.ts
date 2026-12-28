@@ -1,6 +1,7 @@
 // Sidebar state that outlives the home page (2198 M1, data-model.md): the router mounts the page and the
 // sidebar afresh for each `?session=` entry, so what the user opened, closed and picked, and which
 // session ids the feed has listed, live in module stores. All reset on sign-out (`signOut.ts`).
+import type { SessionFilter } from "../overview/triage";
 import { create } from "zustand";
 import type { LocationId, RowKey, SessionId } from "@micold/protocol";
 
@@ -50,6 +51,12 @@ export const usePickedWorktree = create<PickedWorktree>()((set) => ({
   pick: (location) => set({ location }),
 }));
 
+/** All sessions' chosen filter (3069 FR-004): per window, kept while a session is open. */
+export const useSessionFilter = create<{ filter: SessionFilter; pick(filter: SessionFilter): void }>()((set) => ({
+  filter: "all",
+  pick: (filter) => set({ filter }),
+}));
+
 /** The session ids a snapshot has listed, so a remount does not forget them (FR-004). */
 export const seenSessions = new Set<SessionId>();
 
@@ -57,5 +64,6 @@ export const seenSessions = new Set<SessionId>();
 export function resetSidebarState(): void {
   useSidebarState.getState().reset();
   usePickedWorktree.getState().pick(undefined);
+  useSessionFilter.getState().pick("all");
   seenSessions.clear();
 }

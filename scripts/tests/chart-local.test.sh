@@ -139,6 +139,9 @@ if git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null; then
   mkdir -p "$tmp/base" && git -C "$ROOT" archive "$base" deploy/helm/micold "$prod" | tar -x -C "$tmp/base"
   # The hooks of `helm test` (#3015) are no part of what an install makes.
   render "${PROD[@]}" --skip-tests >"$tmp/Anotests.yaml"
+  # A release bumps appVersion (the version label and the image tag): the base renders with this tree's.
+  app_line="$(grep -m1 '^appVersion:' "$ROOT/deploy/helm/micold/Chart.yaml")"
+  sed -i "s|^appVersion:.*|$app_line|" "$tmp/base/deploy/helm/micold/Chart.yaml"
   helm template micold "$tmp/base/deploy/helm/micold" --namespace micold --skip-tests -f "$tmp/base/$prod" \
     --set daemons.image=ghcr.io/example/micold-daemon:test >"$tmp/base.yaml" 2>&1
   # #2824 pins the CloudNativePG Cluster to the image the dump client uses (`imageName`, and its comment): the pin is the

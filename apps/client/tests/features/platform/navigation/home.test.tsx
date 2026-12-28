@@ -1,5 +1,4 @@
-// The quick switcher on the home screen (#2061 US4 scenario 2): the header button opens it, and the
-// picked session opens in the pane.
+// All sessions as a page (#2061): a session picked in the tree opens in the pane.
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
@@ -16,33 +15,19 @@ beforeEach(() => {
   resetSidebarState();
 });
 
-it("opens from the header and shows the picked session", async () => {
-  localeStore.getState().setLocale("en");
-  const { view } = renderWithApi(<Index />);
-  await view;
-  await act(async () => {});
-  expect(screen.getAllByTestId("overview-card").length).toBeGreaterThan(0);
-  await fireEvent.press(screen.getByTestId("quick-switcher-open"));
-  await fireEvent.changeText(screen.getByTestId("quick-switcher-field"), "default");
-  await fireEvent(screen.getByTestId("quick-switcher-field"), "submitEditing");
-  await act(async () => {});
-  expect(screen.queryByTestId("overview-card")).toBeNull();
-});
-
-// #2061 T089, T090: the open session's row is selected, its header shows where it is, and the status
-// bar counts daemons, sessions and attention, in both languages.
-it("shows the breadcrumb, marks the open row and counts in the status bar", async () => {
+// #2061 T089, T090: the open session's row is selected, its header shows where it is, and the sidebar's
+// status counts the daemons, in both languages; no bar lies under the page (3069 FR-207).
+it("shows the breadcrumb, marks the open row and counts the daemons at the sidebar's foot", async () => {
   localeStore.getState().setLocale("en");
   const { view, mock } = renderWithApi(<Index />);
   await view;
   await act(async () => {});
   const snap = await mock.api.orchestrator.getSnapshot();
   const online = snap.daemons.filter((d) => d.status === "online").length;
-  expect(screen.getByTestId("status-bar-0")).toHaveTextContent("Connected");
-  expect(screen.getByTestId("status-bar-1")).toHaveTextContent(`Daemons online: ${online} of ${snap.daemons.length}`);
-  expect(screen.getByTestId("status-bar-2")).toHaveTextContent(`Sessions: ${snap.sessions.length}`);
-  // Waiting or flagged (2174 FR-002); no session is open yet.
-  expect(screen.getByTestId("need-you-jump")).toHaveTextContent(`Need you: ${snap.sessions.filter((s) => s.state === "waiting" || s.attention).length}`);
+  expect(screen.getByTestId("desk-status-connection")).toHaveTextContent("Connected");
+  expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent(`${online} of ${snap.daemons.length}`);
+  expect(screen.queryByTestId("status-bar")).toBeNull();
+  expect(screen.queryByTestId("need-you-jump")).toBeNull();
   await fireEvent.press(screen.getAllByTestId("session-row")[0]!);
   await act(async () => {});
   expect(screen.getByTestId("breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^In .*project-\d+ \/ default worktree$/));
@@ -51,7 +36,7 @@ it("shows the breadcrumb, marks the open row and counts in the status bar", asyn
   expect(fill(0)).toBeDefined();
   expect(fill(1)).toBeUndefined();
   await act(async () => localeStore.getState().setLocale("pl"));
-  expect(screen.getByTestId("status-bar-2")).toHaveTextContent(`Sesje: ${snap.sessions.length}`);
+  expect(screen.getByTestId("desk-status-connection")).toHaveTextContent("Połączono");
   expect(screen.getByTestId("breadcrumb")).toHaveProp("accessibilityLabel", expect.stringMatching(/^W: /));
 });
 
@@ -63,8 +48,8 @@ it("shows only the connection while the first snapshot is pending", async () => 
   const { view } = renderWithApi(<Index />, mock);
   await view;
   await act(async () => {});
-  expect(screen.getByTestId("status-bar-0")).toHaveTextContent("Connected");
-  expect(screen.queryByTestId("status-bar-1")).toBeNull();
+  expect(screen.getByTestId("desk-status-connection")).toHaveTextContent("Connected");
+  expect(screen.queryByTestId("desk-status-daemons")).toBeNull();
 });
 
 // Review B F3 reverted: a new session may be opened before the snapshot lists it.
@@ -77,8 +62,8 @@ it("does not replace to the Overview for a ?session id not yet in the snapshot",
   expect(routerCalls.replace).not.toHaveBeenCalled();
 });
 
-// #2098 review A3: any route to a session (here the quick switcher) replaces the Changes view.
-it("closes the Changes view when the switcher opens a session", async () => {
+// #2098 review A3: any route to a session (here its row in the tree) replaces the Changes view.
+it("closes the Changes view when a session is opened", async () => {
   localeStore.getState().setLocale("en");
   const { view } = renderWithApi(<Index />);
   await view;
@@ -87,9 +72,7 @@ it("closes the Changes view when the switcher opens a session", async () => {
   await act(async () => {});
   expect(screen.getByTestId("changes-view")).toBeTruthy();
   expect(screen.getByText("Changes of default worktree")).toBeTruthy();
-  await fireEvent.press(screen.getByTestId("quick-switcher-open"));
-  await fireEvent.changeText(screen.getByTestId("quick-switcher-field"), "default");
-  await fireEvent(screen.getByTestId("quick-switcher-field"), "submitEditing");
+  await fireEvent.press(screen.getAllByTestId("session-row")[0]!);
   await act(async () => {});
   expect(screen.queryByTestId("changes-view")).toBeNull();
 });

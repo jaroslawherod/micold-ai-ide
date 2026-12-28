@@ -176,11 +176,37 @@ pub enum Mark {
     NotInEffect,
 }
 
+/// How a start-up script ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ScriptResult {
+    /// It ended well.
+    Ok,
+    /// It ended with an error, or did not run.
+    Failed,
+    /// It did not end in its time.
+    TimedOut,
+}
+
+/// How the start-up script of a project's workers ran last.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ScriptRun {
+    /// How it ended.
+    pub result: ScriptResult,
+    /// Its exit code, when it had one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// How long it ran.
+    pub duration_ms: u64,
+    /// The end of its output, without secrets.
+    pub tail: String,
+}
+
 /// One setting as a coordinator reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SettingView {
     /// Which.
-    pub setting: &'static str,
+    pub setting: String,
     /// The value in force.
     pub value: String,
     /// Where it comes from; `None` when that could not be read or is not known any more.
@@ -194,8 +220,11 @@ pub struct SettingView {
     pub mark: Option<Mark>,
     /// Why it is not in effect.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub because: Option<&'static str>,
+    pub because: Option<String>,
     /// The range the administrator allows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed: Option<SizeRange>,
+    /// How the script that is the value ran last, of the newest worker that has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptRun>,
 }

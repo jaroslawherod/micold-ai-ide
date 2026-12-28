@@ -15,3 +15,4 @@ One row for each file that `scripts/autopilot/plan-drift.sh <feature-dir> M8 <ba
 | `crates/micold-orchestrator/tests/orchestrator/{worker_pods,worker_pod_store,worker_tuning_diagnostics,worker_tuning_proposals,ws_stateless_restart}.rs` | T060 to T064 | the modules and shared helpers; the columns; the count of restarts |
 | `apps/client/src/features/coordination/{board,worker}.ts`, `BoardItem.tsx`, `src/i18n/{en,pl}.json`, `tests/features/coordination/{board,workerPod}.test.tsx` | T063 | the causes of a block and of a pod have their words here; `coordinatorCauseKey.ts` has those of a coordinator's own pod and `useItemText.ts` those of a wait, so neither changed |
 | `packages/protocol/{schema,src/generated}`, `tests/vectors/board-scenarios.json` | T063 | generated; the new cause in a scenario |
+| `crates/micold-daemon/tests/hold_terminal.rs` | T058 | found at close: the hold of a terminal session (review A, round 1, A3) |

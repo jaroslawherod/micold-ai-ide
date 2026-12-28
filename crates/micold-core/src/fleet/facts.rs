@@ -5,10 +5,12 @@
 //! from the same [`Readings`] the gate reads, so a report cannot drift from what `decide` would say.
 //! It carries no project and no daemon id: the orchestrator knows which link a frame came on.
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::worker_report::WorkerReport;
 use crate::platform::memory::Measured;
 pub use crate::sessions::start_gate::MemoryFigures;
 use crate::sessions::start_gate::{self, Readings, StartGate, COORDINATOR_HALVES, WORKER_HALVES};
@@ -22,7 +24,7 @@ pub const FACTS_INTERVAL: Duration = Duration::from_secs(10);
 pub const FACTS_STALE: Duration = Duration::from_secs(30);
 
 /// One daemon's headroom, as it reported it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DaemonFacts {
     /// Absent on a host without cgroup files.
     pub memory: Option<MemoryFigures>,
@@ -44,6 +46,9 @@ pub struct DaemonFacts {
     /// What it measured of its cgroup and volume (#2996).
     #[serde(flatten)]
     pub measured: Measured,
+    /// What a worker's daemon says of the settings of its project (#2996).
+    #[serde(flatten)]
+    pub worker: WorkerReport,
 }
 
 // `ClientMsg` is `Eq`. The floats are finite by construction: `from_readings` drops a non-finite
@@ -63,6 +68,8 @@ pub struct StructuralKey {
     git_author: bool,
     oom_kills: Option<u64>,
     resume_held: Option<bool>,
+    /// The hash of the worker's report, which is long.
+    worker: u64,
 }
 
 impl DaemonFacts {
@@ -84,6 +91,7 @@ impl DaemonFacts {
             cores: readings.cores,
             git_author: false,
             measured: Measured::default(),
+            worker: WorkerReport::default(),
         }
     }
 
@@ -104,6 +112,8 @@ impl DaemonFacts {
     /// What a daemon compares to decide a change is worth sending now.
     #[must_use]
     pub fn structural_key(&self) -> StructuralKey {
+        let mut worker = DefaultHasher::new();
+        self.worker.hash(&mut worker);
         StructuralKey {
             live_workers: self.live_workers,
             live_coordinators: self.live_coordinators,
@@ -114,6 +124,7 @@ impl DaemonFacts {
             git_author: self.git_author,
             oom_kills: self.measured.oom_kills,
             resume_held: self.measured.resume_held,
+            worker: worker.finish(),
         }
     }
 }
@@ -200,7 +211,7 @@ mod tests {
     #[test]
     fn the_structural_key_ignores_available_memory_and_load_and_sees_the_rest() {
         let base = facts();
-        let mut moved = base;
+        let mut moved = base.clone();
         moved.memory = Some(MemoryFigures {
             limit_mib: GIB6,
             available_mib: 1,
@@ -216,7 +227,7 @@ mod tests {
             |f| f.memory = None,
         ];
         for (index, change) in changes.iter().enumerate() {
-            let mut other = base;
+            let mut other = base.clone();
             change(&mut other);
             assert_ne!(
                 base.structural_key(),
@@ -232,7 +243,7 @@ mod tests {
         let mut got = facts();
         got.git_author = true;
         assert_ne!(got.structural_key(), facts().structural_key());
-        let mut report = serde_json::to_value(got).unwrap();
+        let mut report = serde_json::to_value(&got).unwrap();
         report.as_object_mut().unwrap().remove("git_author");
         assert!(
             !serde_json::from_value::<DaemonFacts>(report)
@@ -261,7 +272,10 @@ mod tests {
         let mut held = facts();
         held.measured.resume_held = Some(true);
         assert_ne!(held.structural_key(), facts().structural_key(), "at once");
-        let report = serde_json::to_value(got).unwrap();
+        let mut ran = facts();
+        ran.worker.not_in_effect = Some(Vec::new());
+        assert_ne!(ran.structural_key(), facts().structural_key(), "at once");
+        let report = serde_json::to_value(&got).unwrap();
         assert_eq!(
             (&report["memory_peak_mib"], &report["oom_kills"]),
             (&3000.into(), &1.into())

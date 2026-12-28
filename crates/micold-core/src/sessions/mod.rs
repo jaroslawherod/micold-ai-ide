@@ -1,5 +1,6 @@
 //! Sessions: a run of an AI CLI, its terminal or structured stream, and what it needs from the user.
 
+pub mod additions;
 pub mod agent_run;
 pub mod ai_cli_sign_in;
 pub mod attention;

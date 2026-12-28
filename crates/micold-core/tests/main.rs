@@ -48,6 +48,7 @@ mod env_include;
 mod env_include_diff;
 mod every_test_file_is_wired;
 mod first_turn_label;
+mod fleet_upkeep;
 mod folder_trust;
 mod fs_scan;
 mod git_fake;

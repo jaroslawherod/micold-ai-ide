@@ -100,6 +100,8 @@ jobs:
       prod_matrix: ${{ steps.verdict.outputs.prod_matrix }}
       # #2845: whether the chart job builds the orchestrator image the way a release does, compiling inside the Dockerfile.
       image_cold: ${{ steps.verdict.outputs.image_cold }}
+      # #3060: whether the flow framework is checked in the images with the real claude (scripts/checks/flow-plugin-smoke.sh), about 8 min.
+      flow_images: ${{ steps.verdict.outputs.flow_images }}
       # #2826: the e2e jobs are planned by path (scripts/ci/ci-plan.sh, scripts/ci/ci-e2e-map.txt). `run_e2e` is true when the plan
       # needs the e2e images (so any kind job); the others say which job families run. A push, the nightly, a dispatch and the
       # `full-ci` and `run-e2e` labels select everything; `browsers` is chromium alone on a pull request.
@@ -186,6 +188,11 @@ jobs:
             pull_request | push) git diff --quiet "$BASE...HEAD" -- packaging/orchestrator/Dockerfile packaging/orchestrator/mise.sha256 .dockerignore Cargo.lock ':(glob)**/Cargo.toml' ':(glob)**/build.rs' .cargo 2>/dev/null && cold=false ;;
           esac
           echo "image_cold=$cold" >> "$GITHUB_OUTPUT"
+          flow=true
+          case "${{ github.event_name }}" in
+            pull_request | push) git diff --quiet "$BASE...HEAD" -- flow packaging scripts/checks/flow-plugin-smoke.sh scripts/checks/flow-plugin-smoke.py crates/micold-e2e/src/bin/micold-fake-model.rs crates/micold-e2e/src/sessions/fake_model.rs .github/workflows/ci.yml 2>/dev/null && flow=false ;;
+          esac
+          echo "flow_images=$flow" >> "$GITHUB_OUTPUT"
           if scripts/ci/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"
           if scripts/ci/ci-plan-select.sh client-needed; then echo "plan_client=true"; else echo "plan_client=false"; fi >> "$GITHUB_OUTPUT"
           if scripts/ci/ci-plan-select.sh shell-needed; then echo "plan_shell=true"; else echo "plan_shell=false"; fi >> "$GITHUB_OUTPUT"
@@ -459,13 +466,20 @@ jobs:
           PLAN: ${{ needs.classify.outputs.plan }}
         run: |
           specs="$(scripts/ci/ci-plan-select.sh e2e-specs)"
-          if [ "$specs" = "*" ]; then
-            pnpm --filter @micold/client e2e --project=${{ matrix.browser }} --pass-with-no-tests
-          elif [ -n "$specs" ]; then
-            # Playwright takes file filters (regexes on the path), so the repository-relative paths work.
-            pnpm --filter @micold/client e2e --project=${{ matrix.browser }} --pass-with-no-tests $specs
-          else
+          if [ -z "$specs" ]; then
             echo "The plan selected no Playwright spec for this change."
+            exit 0
+          fi
+          # Playwright takes file filters (regexes on the path), so the repository-relative paths work.
+          if [ "$specs" = "*" ]; then specs=""; fi
+          run() { pnpm --filter @micold/client e2e --project=${{ matrix.browser }} --pass-with-no-tests "$@" $specs; }
+          # #3045: a test tagged @latency measures time in Chromium, so it runs there by itself, after the rest.
+          if [ "${{ matrix.browser }}" = chromium ]; then
+            run --grep-invert @latency
+            # A directory of its own, so this second run keeps the first one's traces and report.
+            PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report/latency run --grep @latency --workers=1 --output=test-results/latency
+          else
+            run
           fi
       # #3052: a report upload that times out must not fail a run whose tests passed.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -893,6 +907,12 @@ jobs:
         env:
           DOCKER_BUILDKIT: "1"
         run: scripts/checks/chart-check.sh --image
+      # #3060: as in `e2e-images`, on images built here, when that job does not run.
+      - name: The flow framework in the orchestrator's and both daemon images
+        if: needs.classify.outputs.run_e2e != 'true' && needs.classify.outputs.flow_images != 'false'
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: scripts/checks/flow-plugin-smoke.sh --images
 
   # #2473: the e2e images, built once. Every e2e job below used to compile the orchestrator (6 to 9 min) and
   # most the daemon (2.5 to 6.5 min) cold inside `docker build`: BuildKit's cargo cache mounts are neither kept
@@ -936,6 +956,12 @@ jobs:
         env:
           MICOLD_E2E_PREBUILT: "1"
         run: scripts/checks/chart-check.sh --image
+      # #3060: the real claude of the image built here, and of the published daemon image, loads the flow framework.
+      - name: The flow framework in the orchestrator's and both daemon images
+        if: needs.classify.outputs.flow_images != 'false'
+        env:
+          MICOLD_E2E_PREBUILT: "1"
+        run: scripts/checks/flow-plugin-smoke.sh --images
       # scripts/tests/e2e-images.test.sh runs in `shell suites`, off this critical path.
       - name: Save the images and the test binaries
         run: |
@@ -970,7 +996,7 @@ jobs:
       && needs.classify.outputs.run_e2e == 'true'
       && needs.classify.outputs.e2e_kube == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35 # a shard runs ~10 to 17 min with the images and the suites prebuilt; `workers` ~25 (#3015), `workers2` about as long (#2996, not measured yet)
+    timeout-minutes: 40 # a shard runs ~10 to 17 min with the images and the suites prebuilt; `workers` ~27, and A1 adds a few when it runs to its end (#2996), `workers2` about as long (#2996, not measured yet)
     strategy:
       fail-fast: false
       matrix:

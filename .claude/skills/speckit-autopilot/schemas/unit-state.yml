@@ -1,5 +1,5 @@
 kind: unit-state
-about: A unit's durable state record, .autopilot/unit-state.json in its worktree (never /tmp). checkpoint.sh and unit-state.sh write it; the coordinator's tick reads it by worktree path.
+about: A unit's durable state record, .autopilot/unit-state.json in its worktree (never /tmp). checkpoint.sh and unit-state.sh write it; a parent session reads it by worktree path.
 fields:
   branch: {type: string, example: "chore/2720_m1-durable-unit-state", about: "git branch --show-current"}
   head: {type: sha, example: "483fefbad", about: "git rev-parse HEAD when written"}

@@ -1,15 +1,14 @@
 # Messages between sessions
 
-Every message a unit, the orchestrator and the coordinator send each other is one YAML
-document of the kinds below, defined once in [../schemas/](./) and shared with the
-`coordinator` skill. The blocks are generated (`scripts/autopilot/schema.sh drift --fix`),
+Every message a unit and its parent session send each other is one YAML
+document of the kinds below, defined once in [../schemas/](./). The blocks are generated (`scripts/autopilot/schema.sh drift --fix`),
 never retyped; the drift check in `scripts/tests/autopilot-schema-drift.test.sh` fails when they
 or a task file disagree with the schema.
 
 - **Create** from the template: `scripts/autopilot/schema.sh new <kind> [field=value ...]`.
 - **Validate before sending:** `scripts/autopilot/schema.sh validate <kind> <file|->`. It prints
   `invalid <field>: <why>` for each fault.
-- **Receive:** the bot runs `scripts/autopilot/schema.sh receive <file|->` on every message. A
+- **Receive:** the parent runs `scripts/autopilot/schema.sh receive <file|->` on every message. A
   fault prints `A <unit>: invalid <field>`: send that back as the `a` kind (field `invalid`) and
   do not guess what the sender meant. `msg` names the kind.
 
@@ -17,12 +16,11 @@ or a task file disagree with the schema.
 
 | Role | Owns | Never |
 |---|---|---|
-| Coordinator (the `coordinator` skill, bot or supervisor mode) | the queue, the ledger, the cap, every start and restart of a unit, answers to a unit's questions it can prove, cleanup of done worktrees | merges a PR, closes an issue, reads a transcript, `cd`s into a child worktree, acts on a run whose worktree `parent` is not its own, guesses an answer about scope, cost, credentials or security |
+| Parent session (whatever started the unit) | every start and restart of a unit, answers to its questions it can prove, cleanup of done worktrees | merges a unit's PR, closes its issue, reads its transcript, `cd`s into its worktree, guesses an answer about scope, cost, credentials or security |
 | Unit (`/speckit-autopilot #<n> supervised`) | its worktree and branch, its feature directory, the PRs in its ledger, merging them on green and closing its issue | starts the next milestone, starts or stops a sibling, asks the user directly, edits another unit's files, waits idle without a way to be woken |
 
 **One milestone per worktree.** A supervised unit runs one milestone (or one plan, bug or chore),
-sends `DONE` to the coordinator and stops. The coordinator starts the next item itself as soon as
-the `DONE` arrives and a slot is free (`queue.sh pop`); it never waits to be told.
+sends `DONE` to its parent and stops.
 
 ## Who talks to whom
 
@@ -30,33 +28,28 @@ A session reaches only its parent, siblings and direct children.
 
 | Direction | Kinds | When | Reply, and on silence |
 |---|---|---|---|
-| unit to coordinator (`send_parent_input`) | `q`, `blocked`, `status`, `clear`, `done`, `plan-done` | see the signals below | the coordinator answers with `a` or `esc`; no reply: the unit writes the question in its ledger and stops, the coordinator's next wake re-sends it |
-| coordinator to unit (`send_session_input`, to that session only) | `a`, `orchestrator`, `ask-done`, `reset-resume` | after a `q`, at start, when `DONE` is missing, after `/clear` | none expected; a send that fails with `not_found` marks the unit lost, reported once, never retried in a loop |
-| coordinator to user | `esc` as an `AskUserQuestion` form, one `PushNotification` | a question the coordinator may not answer | the user answers; nothing is guessed |
+| unit to parent (`send_parent_input`) | `q`, `blocked`, `status`, `clear`, `done`, `plan-done` | see the signals below | the parent answers with `a`; no reply: the unit writes the question in its ledger and stops |
+| parent to unit (`send_session_input`, to that session only) | `a`, `orchestrator` | after a `q`, at start, after `/clear` | none expected |
 
-A unit never messages the user. A dead peer: the coordinator restarts a dead unit once
-(`/speckit-autopilot resume`, same worktree), then escalates; a unit whose parent is gone stops and
-records it in its ledger.
+A unit never messages the user. A unit whose parent is gone stops and records it in its ledger.
 
 ## Signals
 
 | Event | Message | Expected reply | Next action |
 |---|---|---|---|
-| Milestone merged, issue closed | `done` (`plan-done` for a plan unit) | none | coordinator marks `done_received`, cleans the worktree, runs `queue.sh pop` |
-| Milestone merged, work left | `done` with `open_items` | none | issue stays open, the unit is not cleaned as finished; the coordinator queues the rest or escalates |
-| Question | `q` | `a` (or `a` with `answer: wait`) | coordinator answers with evidence or sends `esc` to the user |
-| Blocked | `blocked` | `a` | coordinator frees the slot, queues the next, resumes the unit when the blocker clears |
-| Context over the cap | `clear` (`state_path` set) | none | at `awaiting_input` the coordinator sends `/clear`, then `reset-resume` |
-| Unit dead (no session, or idle without a process) | none (found on wake) | none | restart once, then `esc` |
-| `DONE` missing but PR merged | `ask-done` | `done` | wait for it; never delete before it |
+| Milestone merged, issue closed | `done` (`plan-done` for a plan unit) | none | the parent cleans the worktree |
+| Milestone merged, work left | `done` with `open_items` | none | issue stays open, the unit is not cleaned as finished |
+| Question | `q` | `a` (or `a` with `answer: wait`) | the parent answers with evidence or asks the user |
+| Blocked | `blocked` | `a` | the parent resumes the unit when the blocker clears |
+| Context over the cap | `clear` (`state_path` set) | none | at `awaiting_input` the parent sends `/clear`, then `/speckit-autopilot resume` with the `orchestrator` block |
 
 Hand-written messages are a last resort when `schema.sh` is missing: copy the example of the kind
 below, use the unit id `u<issue>` of a real issue (file the issue first), and say in the message
-that it is unvalidated. The coordinator validates it on receipt either way.
+that it is unvalidated. The parent validates it on receipt either way.
 
 
 <!-- schema:begin q -->
-**q** (`schema:q`): A question a unit sends up through its parent. Only the bot answers it or escalates it to the user.
+**q** (`schema:q`): A question a unit sends up through its parent. Only the parent answers it or escalates it to the user.
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|
@@ -125,7 +118,7 @@ by: bot
 | `cleanup` | text | yes |  |
 | `tokens` | text | no | the Tokens line of the run |
 | `wall` | text | no | the Wall line of the run: total seconds and seconds per kind, from time-report.sh --done-line |
-| `open_items` | list | no | work left: the issue stays open and the bot never cleans it as finished; omit or empty when none |
+| `open_items` | list | no | work left: the issue stays open and the parent never cleans it as finished; omit or empty when none |
 
 ```yaml
 # schema: done
@@ -138,14 +131,14 @@ prs:
     sha: 483fefbad
 criteria: met
 followups: []
-cleanup: "worktree left, the bot deletes it"
+cleanup: "worktree left, the parent deletes it"
 ```
 <!-- schema:end done -->
 
 **When a supervised unit sends `done` (#2607).** Each milestone is covered by exactly one GitHub
 issue. A unit sends `done` once its issue's last milestone merged and the issue is closed. It
 continues to a next milestone only if that milestone is covered by the same issue; a milestone of
-another issue is never continued in the same unit: the bot starts it in a new worktree after the
+another issue is never continued in the same unit: the parent starts it in a new worktree after the
 `done`.
 
 <!-- schema:begin clear -->
@@ -191,7 +184,7 @@ summary: "Schemas merged, writers next"
 <!-- schema:end status -->
 
 <!-- schema:begin blocked -->
-**blocked** (`schema:blocked`): A unit cannot go on and no answer from the bot or owner would change that (a red CI it cannot fix, a missing tool). The bot decides whether to restart or escalate.
+**blocked** (`schema:blocked`): A unit cannot go on and no answer from the parent or owner would change that (a red CI it cannot fix, a missing tool). The parent decides whether to restart or escalate.
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|
@@ -214,33 +207,6 @@ needs: A decision on whether to merge past the red job
 ```
 <!-- schema:end blocked -->
 
-<!-- schema:begin esc -->
-**esc** (`schema:esc`): The bot's escalation to the owner, written in the bot's own session. Shown to the owner as an AskUserQuestion form (owner rule, 2026-12-18).
-
-| Field | Type | Required | Values or note |
-|---|---|---|---|
-| `msg` | const:ESC | yes | ESC |
-| `unit` | string | yes |  |
-| `issue` | int | yes |  |
-| `category` | enum:category | yes | scope, cost, credentials, security, other |
-| `why` | text | yes |  |
-| `options` | list | yes |  |
-| `recommended` | string | yes |  |
-| `blocks` | text | no | what waits |
-
-```yaml
-# schema: esc
-msg: ESC
-unit: u2484
-issue: 2484
-category: scope
-why: The answer changes what ships
-options:
-  - "Merge now (Recommended)"
-  - Wait
-recommended: Merge now
-```
-<!-- schema:end esc -->
 
 <!-- schema:begin orchestrator -->
 **orchestrator** (`schema:orchestrator`): The block a child gets in its first prompt and again after every reset. `schema.sh new orchestrator bot=<name> depth=<d> limit=<n> unit=<u> issue=<n>` fills it in.
@@ -278,64 +244,6 @@ rules: |
 ```
 <!-- schema:end orchestrator -->
 
-<!-- schema:begin ask-done -->
-**ask-done** (`schema:ask-done`): Sent once to a session whose PR merged but whose done message never arrived.
-
-| Field | Type | Required | Values or note |
-|---|---|---|---|
-| `msg` | const:ASK_DONE | yes | ASK_DONE |
-| `unit` | string | yes |  |
-| `issue` | int | yes |  |
-| `pr` | int | yes |  |
-| `text` | string | yes |  |
-
-```yaml
-# schema: ask-done
-msg: ASK_DONE
-unit: u2484
-issue: 2484
-pr: 2550
-text: "Send your done message (prs with sha) when your handoff is complete."
-```
-<!-- schema:end ask-done -->
-
-<!-- schema:begin reset-resume -->
-**reset-resume** (`schema:reset-resume`): The one message after /clear: resume the unit and resend the orchestrator block, which /clear dropped.
-
-| Field | Type | Required | Values or note |
-|---|---|---|---|
-| `msg` | const:RESET_RESUME | yes | RESET_RESUME |
-| `unit` | string | yes |  |
-| `issue` | int | yes |  |
-| `command` | string | yes |  |
-| `ledger` | string | yes |  |
-| `orchestrator` | orchestrator | yes |  |
-
-```yaml
-# schema: reset-resume
-msg: RESET_RESUME
-unit: u2484
-issue: 2484
-command: /speckit-autopilot resume
-ledger: specs/quick/2026-12-14-2484-schemas.autopilot.yml
-orchestrator:
-  msg: ORCHESTRATOR
-  bot: bot-1
-  unit: u2484
-  issue: 2484
-  depth: 1
-  limit: 3
-  rules: |
-    Reach only your parent, your siblings and your children. Send every question and every
-    message for anyone else to your parent with send_parent_input; it forwards it.
-    Messages are the YAML kinds of the schemas directory: q, a, done, clear (validate with
-    scripts/autopilot/schema.sh validate <kind> before sending). Ask only what the repo cannot answer.
-    A child gets depth+1 and this same block, and only if depth is below limit.
-    You own the task end to end: merge your own PR on green, close its issue, mark the task done,
-    and only then send the done message to your parent. If your context is large, record your
-    state in your ledger and send clear; the parent sends /clear, then resumes you.
-```
-<!-- schema:end reset-resume -->
 
 
 A plan unit (flow `plan`, [../flows/plan.md](../flows/plan.md)) ends with `plan-done` instead of
@@ -361,6 +269,7 @@ picks the kind from `flow`.
 | `followups` | list | yes |  |
 | `cleanup` | text | yes |  |
 | `tokens` | text | no | the Tokens line of the run |
+| `wall` | text | no | the Wall line of the run: total seconds and seconds per kind, from time-report.sh --done-line |
 
 ```yaml
 # schema: plan-done

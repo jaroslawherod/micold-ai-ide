@@ -289,6 +289,13 @@ impl SqlWorkerSettingsStore {
             .bind(write.project.clone())
             .fetch_optional(&mut *tx)
             .await?;
+            super::worker_evidence_store::forget_in(
+                &mut tx,
+                &tenant,
+                &write.project,
+                &write.setting,
+            )
+            .await?;
             let (_, by_name) = &write.by;
             sqlx::query(
                 "INSERT INTO worker_changes (tenant_id, id, project, setting, old_value, \
@@ -331,6 +338,8 @@ pub(super) async fn delete_of_project_in(
     for statement in [
         "DELETE FROM worker_changes WHERE tenant_id = $1 AND project = $2",
         "DELETE FROM worker_settings_writes WHERE tenant_id = $1 AND project = $2",
+        "DELETE FROM worker_script_told WHERE tenant_id = $1 AND project = $2",
+        "DELETE FROM worker_setting_reports WHERE tenant_id = $1 AND project = $2",
     ] {
         sqlx::query(statement)
             .bind(tenant.to_owned())

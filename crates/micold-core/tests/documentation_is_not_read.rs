@@ -50,6 +50,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
          repository's README.",
     ),
     (
+        "crates/micold-e2e/tests/tokens/web_requests.rs",
+        "README.md",
+        "A file of the fake GitHub's seed repository that the test changes in a worktree on the \
+         cluster, not this repository's README.",
+    ),
+    (
         "crates/micold-daemon/src/workspaces/workspace_root.rs",
         "CLAUDE.md",
         "The harness's instruction file, copied into a workspace root the daemon lays out (and \

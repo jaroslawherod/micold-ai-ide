@@ -9,10 +9,12 @@ import type { ChildRow, CoordinatorRow, CoordinatorView, SessionId } from "@mico
 import type { MessageId } from "../../../i18n/catalog";
 import { useT } from "../../../i18n/IntlProvider";
 import { useChangingState, useMayChange } from "../../../platform/api/useMayChange";
-import { usePreferences } from "../../../platform/preferences";
+import { preferences, usePreferences } from "../../../platform/preferences";
 import { DESK_MIN_PANE, DESK_SIDE_MIN_PANE, DESK_SIDE_WIDTH, DESK_WORKERS_MIN_HEIGHT, useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { EmptyState } from "../../../ui";
+import { useNoDaemon } from "../../fleet/noDaemon";
+import { NoDaemonNotice } from "../../fleet/NoDaemonNotice";
 import { AppShell } from "../../platform/shell/AppShell";
 import { RAIL_WIDTH } from "../../platform/shell/NavigationRail";
 import { useSessionActions } from "../../platform/shell/useSessionActions";
@@ -24,12 +26,13 @@ import { NewCoordinatorDialog } from "../NewCoordinatorDialog";
 import { useCoordinatorTab, type CoordinatorTab } from "../useCoordinatorTab";
 import { useCoordinatorDrawer } from "./CoordinatorList";
 import { DeskChat } from "./DeskChat";
-import { DeskHeader } from "./DeskHeader";
+import { useDeskBar } from "./DeskHeader";
 import { DeskNotifiers } from "./DeskNotifiers";
 import { DeskView } from "./DeskView";
 import { ItemArea } from "./ItemArea";
 import { NeedsYou, type QuestionFocus } from "./NeedsYou";
 import { ReadOnly } from "./ReadOnly";
+import { StartFailure } from "./StartFailure";
 import { QueueList } from "./QueueList";
 import { createdHere, lastShown, rememberShown, resolveSelection } from "./selection";
 import { useCoordinatorActions } from "./useCoordinatorActions";
@@ -88,6 +91,7 @@ export function Desk() {
       <DeskNotifiers shown={coordinator} onOpenSession={openSession} />
       <AppShell {...shell} drawer={list}>
         <View testID="desk" style={{ flex: 1, minHeight: 0 }}>
+          <DeskNoDaemon />
           {coordinator ? (
             <Coordinator key={coordinator.id} coordinator={coordinator} address={address} />
           ) : coordinators && !awaited ? (
@@ -113,6 +117,17 @@ export function Desk() {
       {dialogs}
     </>
   );
+}
+
+/** Why nothing can run now, above whatever the desk shows (#3074). */
+function DeskNoDaemon() {
+  const t = useT();
+  const noDaemon = useNoDaemon();
+  return noDaemon ? (
+    <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
+      <NoDaemonNotice t={t} state={noDaemon} />
+    </View>
+  ) : null;
 }
 
 const NONE: CoordinatorView[] = [];
@@ -151,37 +166,56 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const [tab, setTab] = useCoordinatorTab(c.id);
   // The question to bring into view: beside the chat by a press here, in the view "needs" by the address.
   const [pressed, setPressed] = useState<QuestionFocus>();
+  const forget = useCallback(() => setPressed(undefined), []);
   // By the height the centre gets from its parent, so that the row's own height cannot flip it.
   const [height, setHeight] = useState<number | undefined>(undefined);
   const low = height !== undefined && height < DESK_WORKERS_MIN_HEIGHT;
   const { question } = address;
   const addressed = useMemo(() => (question ? { question } : undefined), [question]);
   const actions = useCoordinatorActions(c);
+  // The right column hides (3069 FR-202); the board and the Workers view, both as wide as the pane, start
+  // without it and share a choice of their own. A layout without the column then serves what it held (FR-203).
+  const sideHidden = usePreferences((s) => s.sideHidden);
+  const wideSideShown = usePreferences((s) => s.wideSideShown);
   const worker = useSnapshot((s) => (address.worker ? s.snapshot?.children?.find((x) => x.unit === address.worker && x.coordinator === c.id) : undefined));
-  const view = VIEWS[layout].find((v) => v === address.view);
+  const wideTab = !worker && tab !== "chat";
+  const side = full && (wideTab ? wideSideShown : !sideHidden);
+  const toggleSide = () => {
+    // The column takes over what a view in the chat's place held: it does not come back when it is hidden again.
+    if (!side && address.view) address.dropView();
+    const { setSideHidden, setWideSideShown } = preferences.getState();
+    if (wideTab) setWideSideShown(!side);
+    else setSideHidden(side);
+  };
+  // A press is for the column it was made beside: a column that comes back takes no keyboard.
+  useEffect(() => {
+    if (!side) forget();
+  }, [side, forget]);
+  const views = VIEWS[full && !side ? "compact" : layout];
+  const view = views.find((v) => v === address.view);
   const openTab = (next: CoordinatorTab) => {
-    if (worker || view) address.closeAll();
+    if (worker || address.view) address.closeAll();
     setTab(next);
   };
   const { openView } = address;
   const openWorker = (child: ChildRow) => address.openWorker(child.unit);
   const openBoard = () => (phone ? openView("board") : openTab("kanban"));
-  const needs = <NeedsYou coordinator={c.id} focus={full ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} />;
+  const needs = <NeedsYou coordinator={c.id} focus={side ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} />;
   const queue = <QueueList coordinator={c.id} />;
   const board = <BoardPane coordinator={c.id} projects={c.projects} onOpenChild={openWorker} />;
   const workers = (
     <ChildrenPane
       coordinator={c.id}
       onOpenChild={openWorker}
-      onOpenQuestion={(id) => (full ? setPressed({ question: id }) : openView("needs", id))}
+      onOpenQuestion={(id) => (side ? setPressed({ question: id, used: forget }) : openView("needs", id))}
     />
   );
   // A phone has no tabs: what is not a view is the chat.
   const chat = !worker && !view && (phone || tab === "chat");
   const centre = worker ? (
-    <WorkerTranscript key={worker.unit} worker={worker} coordinator={c.name} onBack={address.closeWorker} />
+    <WorkerTranscript key={worker.unit} worker={worker} />
   ) : view ? (
-    <DeskView key={view} title={t(VIEW[view].label)} onBack={address.closeView}>
+    <DeskView key={view} title={t(VIEW[view].label)}>
       {{ needs, board, workers, queue }[view]}
     </DeskView>
   ) : chat ? (
@@ -200,23 +234,32 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
       {tab === "children" ? workers : board}
     </ScrollView>
   );
+  useDeskBar({
+    coordinator: c,
+    ...(worker ? { worker } : {}),
+    ...(view ? { view: t(VIEW[view].label), onNeeds: view === "needs" } : {}),
+    phone,
+    onBack: worker ? address.closeWorker : address.closeView,
+    ...(phone ? {} : { tab }),
+    onTab: openTab,
+    ...(side ? {} : { onOpenNeeds: () => openView("needs") }),
+    ...(full ? { side: { shown: side, toggle: toggleSide } } : {}),
+    menu: [...views.map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items],
+  });
+  // The chat says a refused start beside its own Start.
+  const failure = chat && !composerState(c.runtime).enabled ? null : actions.failure;
   return (
     <>
-      <DeskHeader
-        coordinator={c}
-        tab={phone ? undefined : tab}
-        onTab={openTab}
-        onOpenNeeds={full ? undefined : () => openView("needs")}
-        sharesHeight={phone && chat}
-        menu={[...VIEWS[layout].map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items]}
-        // The chat says it beside its own Start.
-        failure={chat && !composerState(c.runtime).enabled ? null : actions.failure}
-      />
+      {failure ? (
+        <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
+          <StartFailure failure={failure} />
+        </View>
+      ) : null}
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         <View testID="desk-centre" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
           {centre}
         </View>
-        {full ? (
+        {side ? (
           <ScrollView
             testID="desk-side"
             role="region"

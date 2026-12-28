@@ -1,7 +1,8 @@
 # Operations as use cases
 
 An operation of a product domain is one use case, in one file of that domain. The session
-operations were the first to be written this way (#3000), the coordinator's followed (#3007).
+operations were the first to be written this way (#3000); the coordinator's (#3007) and the review,
+tracker and workspace operations (#3008) followed.
 
 ## The five rules
 
@@ -29,13 +30,37 @@ They are in `crates/micold-orchestrator/src/sessions/`:
 | `rename_session.rs` | set or clear the display name | `RenameHost` |
 | `prompt_session.rs` | deliver a prompt | `PromptHost` |
 
-`host.rs` has the one interface they share, `SessionHost`: open a conversation with a daemon and
-get its catalog. `fleet/directory.rs` implements the interfaces over the daemon link, and its
-`LinkDirectory` methods call the use cases, so the web client's requests (`platform/ws.rs`) and the
-coordinator's tools (`coordination/coordinator_calls.rs`) run the same rule.
+`host.rs` has the one interface they share, `SessionHost` (`DaemonHost` of `fleet/ask.rs`): open a
+conversation with a daemon and get its catalog. `fleet/directory.rs` implements the interfaces over
+the daemon link. The web client's requests (`platform/ws.rs`) reach the use cases through its
+`LinkDirectory` methods, and the coordinator's tools (`coordination/coordinator_calls.rs`) through
+`fleet/directory/for_coordination.rs`, so both run the same rule.
 
 A use case's test implements its interfaces on a small struct and hands it a catalog. It needs no
 daemon and nothing of the other operations.
+
+## The review, tracker and workspace operations
+
+Most of them ask the daemon one question and read its answer, so they share `fleet/ask.rs`:
+`DaemonHost` opens the conversation, `DaemonAsk` asks one request on it, and `Capabilities` says
+what a daemon can do. Each domain's own interfaces are in its `host.rs`. Its `requests.rs` parses
+the web client's request, calls one use case and formats the answer.
+
+| Directory (`crates/micold-orchestrator/src/`) | Operations |
+|---|---|
+| `review/` | `review_status`, `list_changes`, `file_diff`, `list_pr_changes`, `pr_file_diff`, `get_review`, `edit_review`, `set_reviewed`, `send_review` |
+| `trackers/` | `list_issues`, `list_tickets`, `label_mapping`, `jira_token`, `daemon_tokens`, `held_tokens`, `replace_token`, `remove_token` |
+| `workspaces/` | `add_project`, `clone_project`, `forget_project`, `list_branches`, `create_worktree`, `remove_worktree`, `project_setup`, `run_setup`, `follow_setup`, `map_project_token`, `update_project` |
+
+`Operations` in `platform/runtime.rs` hands a parsed request to its domain, and `platform/ws.rs`
+gets it as `ApiOptions.operations`. The web socket so names no operation of the three domains.
+
+`LinkDirectory` has none of them. The four that a coordinator also needs (`clone_project`,
+`list_branches`, `create_worktree` and `remove_worktree`) are called from
+`fleet/directory/for_coordination.rs`, so a coordinator and the web client run the same rule.
+
+What `LinkDirectory` still has is what the web socket and its feed ask besides: the list and its
+changes, the session requests, a daemon's settings and administration, and enrollment.
 
 ## The coordinator's operations
 

@@ -1,0 +1,11 @@
+framework = 1
+preset = "light"
+
+[actions.chek]
+skip = "x"
+
+[actions.build]
+skip = "x"
+
+[actions.review]
+replace = { step = "mine" }
