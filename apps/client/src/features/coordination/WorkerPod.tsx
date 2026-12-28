@@ -5,7 +5,6 @@
 // reached can only be discarded.
 import React, { useState } from "react";
 import { View } from "react-native";
-import { useTheme } from "react-native-paper";
 import type { StartEnd, WithoutPod, WorkerLoss, WorkerPodView } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useChangingState, useMayChange } from "../../platform/api/useMayChange";
@@ -24,7 +23,6 @@ import { podCauseKey, podMark } from "./worker";
 /** The state of `pod`, or how the last start of the task `ended`; nothing of a worker that runs. */
 export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | null; ended?: StartEnd | null; testID: string }) {
   const t = useT();
-  const theme = useTheme();
   const mark = pod ? podMark(pod) : undefined;
   const because = (cause: string, detail?: string | null) => (detail ? `${t(podCauseKey(cause))} (${detail})` : t(podCauseKey(cause)));
   const text = mark
@@ -39,7 +37,7 @@ export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | n
   return (
     // Out of the flow while it is empty, so that it takes no gap.
     <View accessibilityLiveRegion="polite" style={text === null ? { position: "absolute" } : undefined}>
-      {text === null ? null : <Mark testID={testID} icon={mark?.icon ?? (failed ? "alert-circle-outline" : "timer-sand")} text={text} {...(failed ? { colour: theme.colors.error } : {})} />}
+      {text === null ? null : <Mark testID={testID} icon={mark?.icon ?? (failed ? "alert-circle-outline" : "timer-sand")} text={text} {...(failed ? { tone: "danger" as const } : {})} />}
     </View>
   );
 }
