@@ -10,6 +10,7 @@ import { SettingsPage } from "../../../src/features/platform/settings/SettingsPa
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+import { checkRead, expectFailed, holdFirst } from "../../support/reads";
 import { openPanels, openSections } from "../../support/settings";
 
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
@@ -209,5 +210,37 @@ describe("Users section for a user who is not an owner (#1953 FR-011)", () => {
     await settle();
     expect(screen.getByTestId("settings-users-forbidden")).toHaveTextContent("Only an owner can manage users.");
     expect(screen.queryByTestId("settings-users")).toBeNull();
+  });
+});
+
+// #3109 (FR-007, FR-008).
+describe("the wait for the users and its failure", () => {
+  beforeEach(() => {
+    localeStore.getState().setLocale("en");
+    dims.mockReturnValue({ width: 900, height: 900, scale: 1, fontScale: 1 });
+  });
+
+  it("show in place of the list", async () => {
+    await checkRead({ section: "users", method: "listUsers", note: "settings-users", name: "Users", ready: () => screen.queryByTestId("user-row-u2") });
+  });
+
+  it("leave a list that could not be read again on screen, and it is asked for when Users is opened again", async () => {
+    const mock = createMockApi();
+    const { show } = await openPanels("users", mock);
+    const read = holdFirst(mock, "listUsers");
+    await press(within(screen.getByTestId("user-row-u2")).getByRole("radio", { name: "Operator" }));
+    expect(screen.queryByTestId("settings-users-loading")).toBeNull();
+    await read.fail();
+    expectFailed("settings-users", "Users");
+    await show("account");
+    const again = holdFirst(mock, "listUsers");
+    const asked = again.calls();
+    await show("users");
+    expect(again.calls()).toBe(asked + 1);
+    expect(screen.getByTestId("user-row-u2")).toBeTruthy();
+    expect(screen.queryByTestId("settings-users-loading")).toBeNull();
+    await again.answer();
+    expect(screen.queryByTestId("settings-users-failed")).toBeNull();
+    expect(within(screen.getByTestId("user-row-u2")).getByRole("radio", { name: "Operator" })).toBeChecked();
   });
 });

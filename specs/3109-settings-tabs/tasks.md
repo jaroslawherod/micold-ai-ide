@@ -56,25 +56,25 @@
 
 ### Tests
 
-- [ ] T025 Test `control.holdRequests(names)` and `control.releaseRequests()` (held answers arrive on release; `jest.spyOn` still works) in `packages/protocol/tests/mockRequestLog.test.ts`
-- [ ] T026 [US2] Add to `e2e/settings-tabs.spec.ts`: an indicator while held (`holdRequests`) in every tab that reads data, another tab shows meanwhile; see it fail
-- [ ] T027 [P] Test `AppLoading` (progressbar, name, polite live region, still mark with reduced motion) and `ReadNote` (loading, reason, nothing) in light and dark in `tests/ui/kit.test.tsx`
-- [ ] T028 [P] [US2] Tests in `tests/features/trackers/orchestratorTokens.test.tsx` and `tests/features/fleet/daemonSettingsProvider.test.tsx`: the token list's wait and failure shown in Tokens and Projects; an indicator per daemon while its settings are read
-- [ ] T029 [US2] Tests in `tests/features/workspaces/orchestratorProjects.test.tsx` (first read held; a viewer's list held, failed, empty, and a project added while open: list stays, new one appears) and `tests/features/access/upstreamCredentials.test.tsx`, `tests/features/workspaces/projectMcp.test.tsx` (held, failed, reopened)
-- [ ] T030 [US2] Tests, held, failed, reopened, and a reload that fails with its value on screen asked again on reopening while the value stays, in `tests/features/access/Users.test.tsx`, `tests/features/fleet/interruptedTasks.test.tsx`, `tests/features/trackers/heldTokens.test.tsx` (only `refused` means the daemon keeps its own token), `tests/features/platform/settings/settings.test.tsx` (label mapping, Jira token, GitHub token), `tests/features/workspaces/projectCard.test.tsx` (warnings, none only once read) and `tests/features/workspaces/workerSettings.test.tsx`
-- [ ] T031 [US2] Tests in `tests/features/platform/settings/defaultModels.test.tsx` (before the first snapshot: indicator, reason, none when offline) and `tests/features/fleet/noDaemon.test.tsx`, `noDaemonPlaces.test.tsx` (offer read pending: indicator; failed: reason, no indicator; answered: notice; connection lost: no indicator)
-- [ ] T032 [US2] Test in `tests/features/platform/settings/SettingsPage.test.tsx`: role unknown shows the indicator, gone when offline
+- [x] T025 Test `control.holdRequests(names)` and `control.releaseRequests()` (held answers arrive on release; `jest.spyOn` still works) in `packages/protocol/tests/mockRequestLog.test.ts`
+- [x] T026 [US2] Add to `e2e/settings-tabs.spec.ts`: an indicator while held (`holdRequests`) in every tab that reads data, another tab shows meanwhile; see it fail
+- [x] T027 [P] Test `AppLoading` (progressbar, name, polite live region, still mark with reduced motion) and `ReadNote` (loading, reason, nothing) in light and dark in `tests/ui/kit.test.tsx`
+- [x] T028 [P] [US2] Tests in `tests/features/trackers/orchestratorTokens.test.tsx` and `tests/features/fleet/daemonSettingsProvider.test.tsx`: the token list's wait and failure shown in Tokens and Projects; an indicator per daemon while its settings are read
+- [x] T029 [US2] Tests in `tests/features/workspaces/orchestratorProjects.test.tsx` (first read held; a viewer's list held, failed, empty, and a project added while open: list stays, new one appears) and `tests/features/access/upstreamCredentials.test.tsx`, `tests/features/workspaces/projectMcp.test.tsx` (held, failed, reopened)
+- [x] T030 [US2] Tests, held, failed, reopened, and a reload that fails with its value on screen asked again on reopening while the value stays, in `tests/features/access/Users.test.tsx`, `tests/features/fleet/interruptedTasks.test.tsx`, `tests/features/trackers/heldTokens.test.tsx` (only `refused` means the daemon keeps its own token), `tests/features/platform/settings/settings.test.tsx` (label mapping, Jira token, GitHub token), `tests/features/workspaces/projectCard.test.tsx` (warnings, none only once read) and `tests/features/workspaces/workerSettings.test.tsx`
+- [x] T031 [US2] Tests in `tests/features/platform/settings/defaultModels.test.tsx` (before the first snapshot: indicator, reason, none when offline) and `tests/features/fleet/noDaemon.test.tsx`, `noDaemonPlaces.test.tsx` (offer read pending: indicator; failed: reason, no indicator; answered: notice; connection lost: no indicator)
+- [x] T032 [US2] Test in `tests/features/platform/settings/SettingsPage.test.tsx`: role unknown shows the indicator, gone when offline
 
 ## Phase 6: US2, implementation (M3)
 
-- [ ] T033 Implement `holdRequests` and `releaseRequests` in `packages/protocol/src/mock/index.ts`
-- [ ] T034 Add `src/ui/AppLoading.tsx`, `src/ui/ReadNote.tsx`, export them in `src/ui/index.ts`, add `settings.loading` and `settings.partFailed` to `src/i18n/en.json` and `src/i18n/pl.json`
-- [ ] T035 [US2] `ReadNote` for the token list (`src/features/trackers/OrchestratorGithubTokens.tsx`) and the users (`src/features/access/Users.tsx`), an `AppLoading` per daemon card with neither settings nor failure (`src/features/fleet/DaemonSettingsSection.tsx`)
-- [ ] T036 [US2] `src/features/workspaces/OrchestratorProjects.tsx` (first read; `ViewerProjectRepositories` on `useRead`, `reload()` on a project set change), `src/features/access/OrchestratorUpstreams.tsx`, `src/features/workspaces/ProjectMcpGroup.tsx`
-- [ ] T037 [US2] `src/features/fleet/InterruptedTasks.tsx`, `src/features/trackers/{HeldTokens,JiraTokens,GithubTokens,LabelMappingEditor}.tsx`, the project warnings in `src/features/workspaces/ProjectRepositories.tsx` and `WorkerSettingsGroup.tsx` on `useRead`, `ReadNote` or `AppLoading`
-- [ ] T038 [US2] `src/features/platform/sidebar/store.ts` (`failure`), `src/features/fleet/noDaemon.ts` (offer `failure`, `useNoDaemonRead`), `src/features/coordination/DefaultModelsSettings.tsx`, the daemon parts of Integrations and Tokens and the role-unknown indicator in `SettingsPage.tsx`
-- [ ] T039 [P] `docs/user-guide/web-client.md` (Settings: the indicator, the reason, opening again asks again) and `docs/development/client.md` (Settings: `AppLoading`, `ReadNote`)
-- [ ] T040 [P] `docs/development/ui-design-rules.md`: primitives rows `AppLoading`, `ReadNote`; the retry deviation of plan.md
+- [x] T033 Implement `holdRequests` and `releaseRequests` in `packages/protocol/src/mock/index.ts`
+- [x] T034 Add `src/ui/AppLoading.tsx`, `src/ui/ReadNote.tsx`, export them in `src/ui/index.ts`, add `settings.loading` and `settings.partFailed` to `src/i18n/en.json` and `src/i18n/pl.json`
+- [x] T035 [US2] `ReadNote` for the token list (`src/features/trackers/OrchestratorGithubTokens.tsx`) and the users (`src/features/access/Users.tsx`), an `AppLoading` per daemon card with neither settings nor failure (`src/features/fleet/DaemonSettingsSection.tsx`)
+- [x] T036 [US2] `src/features/workspaces/OrchestratorProjects.tsx` (first read; `ViewerProjectRepositories` on `useRead`, `reload()` on a project set change), `src/features/access/OrchestratorUpstreams.tsx`, `src/features/workspaces/ProjectMcpGroup.tsx`
+- [x] T037 [US2] `src/features/fleet/InterruptedTasks.tsx`, `src/features/trackers/{HeldTokens,JiraTokens,GithubTokens,LabelMappingEditor}.tsx`, the project warnings in `src/features/workspaces/ProjectRepositories.tsx` and `WorkerSettingsGroup.tsx` on `useRead`, `ReadNote` or `AppLoading`
+- [x] T038 [US2] `src/features/platform/sidebar/store.ts` (`failure`), `src/features/fleet/noDaemon.ts` (offer `failure`, `useNoDaemonRead`), `src/features/coordination/DefaultModelsSettings.tsx`, the daemon parts of Integrations and Tokens and the role-unknown indicator in `SettingsPage.tsx`
+- [x] T039 [P] `docs/user-guide/web-client.md` (Settings: the indicator, the reason, opening again asks again) and `docs/development/client.md` (Settings: `AppLoading`, `ReadNote`)
+- [x] T040 [P] `docs/development/ui-design-rules.md`: primitives rows `AppLoading`, `ReadNote`; the retry deviation of plan.md
 
 ## Dependencies and order
 

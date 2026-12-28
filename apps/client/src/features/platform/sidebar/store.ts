@@ -15,6 +15,8 @@ import {
   type Session,
   type Snapshot,
 } from "@micold/protocol";
+import type { MessageId } from "../../../i18n/catalog";
+import { errorKeyOf } from "../../../platform/api/errors";
 import { worktreesInOrder, type SessionTreeRow, type WorktreeTreeRow } from "./tree";
 
 export interface SnapshotState {
@@ -22,6 +24,8 @@ export interface SnapshotState {
   connection: ConnectionState;
   /** The first snapshot could not be loaded. */
   failed: boolean;
+  /** Why it could not; null while `failed` is false. */
+  failure: MessageId | null;
   /** Client time of the last snapshot or change applied: the age of the "last known" data. */
   updatedAt: number | null;
   /** Load the snapshot and follow the feed; returns the stop function. */
@@ -34,6 +38,7 @@ export function createSnapshotStore(api: Api, now: () => number = Date.now): Sto
     snapshot: null,
     connection: orchestrator.connection.get(),
     failed: false,
+    failure: null,
     updatedAt: null,
     start() {
       let stopped = false;
@@ -44,14 +49,14 @@ export function createSnapshotStore(api: Api, now: () => number = Date.now): Sto
         orchestrator.getSnapshot().then(
           (first) => {
             if (stopped || get().snapshot) return;
-            set({ snapshot: first, failed: false, updatedAt: now() });
+            set({ snapshot: first, failed: false, failure: null, updatedAt: now() });
             unsubscribeFeed = orchestrator.subscribe(first.seq, (batch) => {
               const current = get().snapshot;
               if (current) set({ snapshot: applyChanges(current, batch), updatedAt: now() });
             });
           },
-          () => {
-            if (!stopped) set({ failed: true });
+          (err: unknown) => {
+            if (!stopped) set({ failed: true, failure: errorKeyOf(err) });
           },
         );
       };
@@ -61,7 +66,7 @@ export function createSnapshotStore(api: Api, now: () => number = Date.now): Sto
       });
       // A snapshot the orchestrator sent in place of a resume it could not serve replaces ours.
       const unsubscribeSnapshot = orchestrator.onSnapshot((next) => {
-        if (!stopped) set({ snapshot: next, failed: false, updatedAt: now() });
+        if (!stopped) set({ snapshot: next, failed: false, failure: null, updatedAt: now() });
       });
       load();
       return () => {

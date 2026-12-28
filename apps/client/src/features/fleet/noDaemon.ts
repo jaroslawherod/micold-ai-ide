@@ -7,6 +7,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { ApiError, type OrchestratorApi, type ProvisionedSummary, type Snapshot } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 import { useApi } from "../../platform/api/ApiProvider";
+import { errorKeyOf } from "../../platform/api/errors";
 import { useShown } from "../../platform/shown";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 
@@ -53,6 +54,8 @@ const RETRY_MS = 5_000;
 
 interface Offer {
   offered?: boolean;
+  /** Why the last read failed, while it is tried again; an answer ends it. */
+  failure: MessageId | null;
   /**
    * Asks until it is answered, for as long as one place wants to know; returns the way to stop, which ends the
    * tries and lets a read under way land. A place that is `back` takes the answer there is.
@@ -78,7 +81,7 @@ function offerOf(orchestrator: OrchestratorApi): StoreApi<Offer> {
       const land = (offered: boolean) => {
         running = false;
         answered = true;
-        set({ offered });
+        set({ offered, failure: null });
       };
       orchestrator.listProvisioners().then(
         (kinds) => land(kinds.some((k) => k.offered)),
@@ -86,11 +89,13 @@ function offerOf(orchestrator: OrchestratorApi): StoreApi<Offer> {
           // An orchestrator that predates provisioning offers none.
           if (err instanceof ApiError && err.code === "unknown_type") return land(false);
           running = false;
+          set({ failure: errorKeyOf(err) });
           if (asking > 0) timer = setTimeout(read, RETRY_MS);
         },
       );
     };
     return {
+      failure: null,
       ask(back) {
         asking += 1;
         if (asking === 1 && !running && !(back && answered)) read();
@@ -105,12 +110,22 @@ function offerOf(orchestrator: OrchestratorApi): StoreApi<Offer> {
   return store;
 }
 
-/** Why there is no daemon to work with now; null while one of `onlineDaemons` is there, before the first snapshot and while the connection is lost. */
-export function useNoDaemon(): NoDaemon | null {
+/** What is known of why there is no daemon to work with now (#3109 FR-008). */
+export interface NoDaemonRead {
+  /** Null while one of `onlineDaemons` is there, before the first snapshot and while the connection is lost, and until it is known. */
+  notice: NoDaemon | null;
+  /** It waits for the first answer to whether provisioning is offered. */
+  pending: boolean;
+  /** Why that could not be read; it is tried again. */
+  failure: MessageId | null;
+}
+
+export function useNoDaemonRead(): NoDaemonRead {
   const { orchestrator } = useApi();
   const snapshot = useSnapshot((s) => (s.connection.kind === "connected" ? s.snapshot : null));
   const offer = offerOf(orchestrator);
   const offered = useStore(offer, (s) => s.offered);
+  const refused = useStore(offer, (s) => s.failure);
   const missing = snapshot !== null && onlineDaemons(snapshot).length === 0;
   const shown = useShown();
   // Whether this place asked since no daemon is online: hidden and shown again, it is back.
@@ -122,8 +137,13 @@ export function useNoDaemon(): NoDaemon | null {
     asked.current = true;
     return offer.getState().ask(back);
   }, [missing, shown, offer]);
-  return missing ? noDaemonOf(snapshot, offered) : null;
+  const notice = missing ? noDaemonOf(snapshot, offered) : null;
+  const failure = missing && !notice ? refused : null;
+  return { notice, pending: missing && !notice && !failure, failure };
 }
+
+/** The `notice` of `useNoDaemonRead`, for the places that say nothing until it is known. */
+export const useNoDaemon = (): NoDaemon | null => useNoDaemonRead().notice;
 
 /** The state in a few words, for the reason of a control that needs a daemon; "waiting" until it is known. */
 export function useNoDaemonTitle(): MessageId {

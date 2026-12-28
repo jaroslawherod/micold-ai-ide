@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-g5953f
 started: 2026-12-28
 phase: milestones
-next_step: "Milestone M3 (T025-T040), then one combined review A+B with the UI review of the whole diff (D3)"
+next_step: "Combined review A+B with the UI review of the whole diff (D3); then the orchestrator opens the PR"
 prs: []
 milestones:
   - id: M1
@@ -29,7 +29,7 @@ milestones:
     tasks: T025-T040
     tier: full
     deliverable: "Every part of a section that waits shows a loading indicator, then its data or the reason it could not be read"
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: Spec 3109
@@ -111,6 +111,37 @@ tasks:
       - gate: kind-stack
         status: excluded
         reason: "no cluster in this container; the new check of e2e-desk-browser.mjs (T023) passed node --check only and has never run"
+  - id: M3
+    unit: Milestone M3 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: jest
+        status: run
+        result: "whole client and protocol run: 291 suites, 3393 tests passed. 39 of the new or changed cases failed before the code. These passed on the old page too: the project list's reason with its retry, a viewer's list kept on screen, no indicator when offline or while the connection is lost, two restarts that end together"
+      - gate: typecheck-lint
+        status: run
+        result: "tsc of apps/client and packages/protocol, eslint of apps/client: clean"
+      - gate: e2e-chromium
+        status: run
+        result: "settings-tabs.spec.ts 15 of 15; the held case failed on the M2 build because the mock had no holdRequests yet, so that failure does not show the missing indicator (the Jest cases do); the 21 specs that open Settings 169 passed, 1 skipped (needs a real orchestrator)"
+      - gate: scripts-tests
+        status: run
+        result: "the 12 suites of scripts/tests that read docs, client pins, platform imports, the e2e inventory or this ledger passed"
+      - gate: duplication
+        status: excluded
+        reason: "mise run duplication measures Rust only; no Rust changed"
+      - gate: tdd-run
+        status: excluded
+        reason: "no tdd/test-list.md for this feature; red then green by hand from T025-T032"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "no Firefox or WebKit build in this container; CI on the PR runs them"
+      - gate: kind-stack
+        status: excluded
+        reason: "no cluster in this container; e2e-desk-browser.mjs was not changed in M3 and its M2 check has never run"
 decisions:
   - id: D1
     phase: tasks

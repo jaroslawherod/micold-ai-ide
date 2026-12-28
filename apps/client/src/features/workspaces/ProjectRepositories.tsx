@@ -3,15 +3,16 @@
 // project's warnings. The list is the feed's `projectRepositories` row for the project, so a change
 // in another window shows here without a reload (FR-041, SC-014); the registry entry seeds it until
 // that row arrives. No timer. A viewer reads and gets no control.
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { View } from "react-native";
-import type { ProjectWarning, RegistryProjectEntry, RepositoryEntry } from "@micold/protocol";
-import { AppButton, AppPill, AppText, AppTextField } from "../../ui";
+import type { RegistryProjectEntry, RepositoryEntry } from "@micold/protocol";
+import { AppButton, AppPill, AppText, AppTextField, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { useRead } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 
@@ -24,7 +25,8 @@ export function ProjectRepositories({ project, beginSave }: { project: RegistryP
   const repositories: RepositoryEntry[] = live ? live.map((r) => ({ id: r.id, label: r.label, url: r.url ?? null, defaultBranch: r.default_branch ?? null, harness: r.harness })) : project.repositories;
   const [url, setUrl] = useState("");
   const [removing, setRemoving] = useState<RepositoryEntry | null>(null);
-  const [warnings, setWarnings] = useState<ProjectWarning[]>([]);
+  const read = useRead(useCallback(() => orchestrator.listProjectWarnings(id), [orchestrator, id]));
+  const warnings = read.value;
   const { busy, failure, run, clear } = useRequest();
   /** Sends `request` numbered now, and applies its answer through that number. */
   const change = (request: () => Promise<RegistryProjectEntry[]>, after?: () => void) => {
@@ -34,16 +36,6 @@ export function ProjectRepositories({ project, beginSave }: { project: RegistryP
       apply(list);
     });
   };
-  useEffect(() => {
-    let current = true;
-    orchestrator.listProjectWarnings(id).then(
-      (list) => current && setWarnings(list),
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator, id]);
   return (
     <View testID={`project-repositories-${id}`} style={{ gap: spacing.sm }}>
       {repositories.map((r) => (
@@ -84,8 +76,9 @@ export function ProjectRepositories({ project, beginSave }: { project: RegistryP
       ) : null}
       <AppText role="bodyStrong">{t("settings.project.repositories.warnings")}</AppText>
       <View testID={`project-warnings-${id}`}>
-        {warnings.length === 0 ? <AppText role="caption" tone="muted">{t("settings.project.repositories.noWarnings")}</AppText> : null}
-        {warnings.map((w) => (
+        <ReadNote read={read} name={t("settings.project.repositories.warnings")} testID={`project-warnings-${id}`} />
+        {warnings?.length === 0 ? <AppText role="caption" tone="muted">{t("settings.project.repositories.noWarnings")}</AppText> : null}
+        {warnings?.map((w) => (
           <AppText role="caption" tone="muted" key={`${w.kind}\u0000${w.args.join("\u0000")}`}>
             {t("settings.project.repositories.warning", { kind: w.kind, args: w.args.join(", ") })}
           </AppText>

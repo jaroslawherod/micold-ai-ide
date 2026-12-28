@@ -1,37 +1,24 @@
 // A daemon's GitHub token (#2061 M5d2): the per-daemon opt-in that lets its git and `gh` use a
 // stored token (a daemon in a cluster has no `gh` login), and the token field. The token goes one
 // way: the field is cleared once saved, and the daemon answers only whether one is stored.
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { View } from "react-native";
 import { Switch } from "react-native-paper";
-import type { DaemonId, GithubTokensState } from "@micold/protocol";
-import { AppButton, AppText, AppTextField } from "../../ui";
+import type { DaemonId } from "@micold/protocol";
+import { AppButton, AppText, AppTextField, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
-import type { MessageId } from "../../i18n/catalog";
-import { errorKeyOf } from "../../platform/api/errors";
 import { spacing } from "../../theme/tokens.generated";
+import { useRead } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
 
 export function GithubTokens({ daemon }: { daemon: DaemonId }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const [state, setState] = useState<GithubTokensState | undefined>();
+  const read = useRead(useCallback(() => orchestrator.getGithubTokens(daemon), [orchestrator, daemon]));
+  const { value: state, set: setState } = read;
   const [token, setToken] = useState("");
-  const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
   const { busy, failure, run } = useRequest();
-  useEffect(() => {
-    let current = true;
-    setState(undefined);
-    setLoadFailure(null);
-    orchestrator.getGithubTokens(daemon).then(
-      (s) => current && setState(s),
-      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator, daemon]);
   const store = (value: string | null) =>
     run(
       () => orchestrator.setGithubToken(daemon, value),
@@ -44,6 +31,7 @@ export function GithubTokens({ daemon }: { daemon: DaemonId }) {
     <View testID={`settings-github-tokens-${daemon}`} style={{ gap: spacing.xs }}>
       <AppText role="bodyStrong">{t("settings.githubTokens.title")}</AppText>
       <AppText role="caption" tone="muted">{t("settings.githubTokens.hint")}</AppText>
+      <ReadNote read={read} name={t("settings.githubTokens.title")} testID={`settings-github-${daemon}`} />
       {state ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
           <View style={{ flex: 1 }}>
@@ -69,11 +57,6 @@ export function GithubTokens({ daemon }: { daemon: DaemonId }) {
         <AppButton label={t("common.remove")} disabled={busy || !state?.saved} onPress={() => store(null)} accessibilityLabel={t("settings.githubTokens.remove")} />
         <AppButton label={t("settings.save")} emphasis="tonal" disabled={busy || token.trim() === ""} onPress={() => store(token)} accessibilityLabel={t("settings.githubTokens.save")} />
       </View>
-      {loadFailure ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert" testID="settings-github-load-failed">
-          {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </AppText>
-      ) : null}
       {failure ? (
         <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}

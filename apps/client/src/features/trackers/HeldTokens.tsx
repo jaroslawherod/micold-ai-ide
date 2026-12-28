@@ -1,13 +1,14 @@
 // A daemon's GitHub tokens (#2126 M6, FR-013, FR-017): a daemon that takes the orchestrator's tokens
 // shows what it holds now, by name, project and task, never a value, in place of its own token
 // block; a daemon too old to report them (`unsupported`) keeps the block and says per-project tokens
-// need a newer daemon.
-import React, { useEffect, useState } from "react";
+// need a newer daemon. Only a refusal says that: a read that did not get through shows why (#3109).
+import React, { useCallback } from "react";
 import { View } from "react-native";
 import { ApiError, type DaemonId, type HeldTokenEntry } from "@micold/protocol";
-import { AppText } from "../../ui";
+import { AppText, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
+import { useRead } from "../../platform/api/useRead";
 import { spacing } from "../../theme/tokens.generated";
 import { GithubTokens } from "./GithubTokens";
 
@@ -17,20 +18,21 @@ type Held = { kind: "held"; tokens: HeldTokenEntry[] } | { kind: "own"; older: b
 export function DaemonGithubTokens({ daemon }: { daemon: DaemonId }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const [held, setHeld] = useState<Held | undefined>();
-  useEffect(() => {
-    let current = true;
-    setHeld(undefined);
-    orchestrator.getHeldTokens(daemon).then(
-      (tokens) => current && setHeld({ kind: "held", tokens }),
-      (err: unknown) =>
-        current && setHeld({ kind: "own", older: err instanceof ApiError && err.reason === "unsupported" }),
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator, daemon]);
-  if (held === undefined) return null;
+  const read = useRead(
+    useCallback(
+      () =>
+        orchestrator.getHeldTokens(daemon).then(
+          (tokens): Held => ({ kind: "held", tokens }),
+          (err: unknown): Held => {
+            if (err instanceof ApiError && err.code === "refused") return { kind: "own", older: err.reason === "unsupported" };
+            throw err;
+          },
+        ),
+      [orchestrator, daemon],
+    ),
+  );
+  const held = read.value;
+  if (held === undefined) return <ReadNote read={read} name={t("settings.heldTokens.title")} testID={`settings-held-tokens-${daemon}`} />;
   if (held.kind === "own") {
     return (
       <View style={{ gap: spacing.xs }}>

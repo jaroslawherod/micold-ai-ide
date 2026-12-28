@@ -4,6 +4,7 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ApiError } from "@micold/protocol";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { createMockApi } from "@micold/protocol/mock";
+import { checkRead, expectFailed, expectLoading, holdFirst } from "../../support/reads";
 import { openPanels, openSettings } from "../../support/settings";
 
 jest.setTimeout(20_000);
@@ -129,5 +130,26 @@ describe("the token list is asked for by the section that needs it", () => {
     await show(first);
     expect(screen.getByLabelText(field).props.value).toBe("unsaved");
     expect(list).toHaveBeenCalledTimes(2);
+  });
+});
+
+// #3109 (FR-007, FR-008).
+describe("the wait for the token list and its failure", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+  const NAME = "Orchestrator GitHub tokens";
+
+  it("show in Tokens, in place of the list", async () => {
+    await checkRead({ section: "tokens", method: "listGithubTokens", note: "settings-orchestrator-tokens", name: NAME, ready: () => screen.queryByText("No tokens yet.") });
+  });
+
+  it("show in Projects, which shows its projects once the list was answered or refused", async () => {
+    const mock = createMockApi();
+    const read = holdFirst(mock, "listGithubTokens");
+    await openPanels("projects", mock);
+    expectLoading("settings-projects-tokens", NAME);
+    expect(screen.queryByTestId("settings-orchestrator-projects")).toBeNull();
+    await read.fail();
+    expectFailed("settings-projects-tokens", NAME);
+    expect(screen.getByTestId("orchestrator-project-remote:github.com/acme-org/app")).toBeTruthy();
   });
 });

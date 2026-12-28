@@ -4,6 +4,7 @@
 // any tab. Runs in chromium, firefox and webkit.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import type { MockControl } from "@micold/protocol/mock";
 import { openSettings, openSettingsPage, provisionMock, signIn } from "./helpers";
 
 const SECTIONS = ["account", "appearance", "projects", "coordinators", "integrations", "tokens", "users"] as const;
@@ -84,8 +85,9 @@ test("a tab opens at its top the first time and where it was left after, with th
   await expect(page.getByTestId("settings-back")).toBeInViewport();
 });
 
+type MockHooks = Pick<MockControl, "requestLog" | "holdRequests" | "releaseRequests">;
 /** The requests the page sent since the last look (mock builds only). */
-const requests = (page: Page) => page.evaluate(() => (globalThis as unknown as { __micoldMock: { requestLog(): string[] } }).__micoldMock.requestLog());
+const requests = (page: Page) => page.evaluate(() => (globalThis as unknown as { __micoldMock: MockHooks }).__micoldMock.requestLog());
 /** What each section asks for when it is first opened. The token list is one for Projects and Tokens, so the first of them asks. */
 const READS: Record<(typeof SECTIONS)[number], string[]> = {
   account: [],
@@ -136,6 +138,34 @@ test("nothing is asked for a section before its tab is opened, and nothing again
     await page.waitForTimeout(300);
     expect(await asked()).toEqual(id === "projects" ? ["listProjectRegistry"] : []);
   }
+});
+
+test("a tab shows an indicator while its data is held back, another shows meanwhile, and the data takes its place", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page);
+  await expect(page.getByTestId("session-row").first()).toBeVisible();
+  await openSettingsPage(page);
+  await page.evaluate((names) => (globalThis as unknown as { __micoldMock: MockHooks }).__micoldMock.holdRequests(names), [...ALL_READS]);
+  const waiting = (id: string) => panel(page, id).getByRole("progressbar");
+  const reading = SECTIONS.filter((id) => READS[id].length > 0);
+  for (const id of reading) {
+    await tab(page, id).click();
+    await showsOnly(page, id);
+    await expect(waiting(id).first()).toBeVisible();
+    await expect(waiting(id).first()).toHaveAccessibleName(/^Loading .+…$/);
+    const { violations } = await new AxeBuilder({ page }).include('[data-testid="settings-page"]').withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(violations.map((v) => `${id}: ${v.id} ${v.nodes.map((n) => n.target).join(" ")}`)).toEqual([]);
+    await tab(page, "appearance").click();
+    await showsOnly(page, "appearance");
+    await expect(page.getByTestId("theme-choice")).toBeVisible();
+  }
+  await page.evaluate(() => (globalThis as unknown as { __micoldMock: MockHooks }).__micoldMock.releaseRequests());
+  for (const id of reading) {
+    await tab(page, id).click();
+    await showsOnly(page, id);
+    await expect(waiting(id)).toHaveCount(0);
+  }
+  await expect(page.getByTestId("user-row-u2")).toHaveCount(1);
 });
 
 test("every section is reached by keyboard alone, and arrows open nothing", async ({ page }) => {

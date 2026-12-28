@@ -31,3 +31,42 @@ describe("control.requestLog", () => {
     expect(await api.orchestrator.listUsers()).toEqual([]);
   });
 });
+
+describe("control.holdRequests", () => {
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("holds back the answers of the named requests until they are released, and no other", async () => {
+    const { api, control } = createMockApi();
+    control.holdRequests(["listUsers"]);
+    const landed: string[] = [];
+    const users = api.orchestrator.listUsers().then((list) => (landed.push("users"), list));
+    void api.orchestrator.listGithubTokens().then(() => landed.push("tokens"));
+    await soon();
+    expect(landed).toEqual(["tokens"]);
+    expect(control.requestLog()).toEqual(["listUsers", "listGithubTokens"]);
+    control.releaseRequests();
+    expect((await users).length).toBeGreaterThan(0);
+    // Released, the next one is answered at once.
+    expect((await api.orchestrator.listUsers()).length).toBeGreaterThan(0);
+  });
+
+  it("holds a refusal too", async () => {
+    const { api, control } = createMockApi();
+    control.setOwner(false);
+    control.holdRequests(["listUsers"]);
+    const refused = api.orchestrator.listUsers();
+    await soon();
+    control.releaseRequests();
+    await expect(refused).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("leaves jest.spyOn working", async () => {
+    const { api, control } = createMockApi();
+    const spy = jest.spyOn(api.orchestrator, "listUsers");
+    control.holdRequests(["listUsers"]);
+    const users = api.orchestrator.listUsers();
+    expect(spy).toHaveBeenCalledTimes(1);
+    control.releaseRequests();
+    expect((await users).length).toBeGreaterThan(0);
+  });
+});

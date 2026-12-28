@@ -113,9 +113,13 @@ on a timer reads `useShown()` (`src/platform/shown.ts`). To add a section, add i
 own reads start on its first opening. A read goes through `useRead` (`src/platform/api/useRead.ts`): it asks when its
 panel is first shown, keeps its value while it is read again (`reload()`), takes a save's answer (`set()`) and asks
 again on a return only after a failure. What two sections share is a `useLazyRead` above the panels, which each of them
-asks for with `useEnsured` (the token list). `control.requestLog()` of the mock names the requests sent, so a test sees
-that a section asks for nothing early. A test of a section renders it with `openSections` (`tests/support/settings.tsx`),
-a test of what hiding and showing it does with `openPanels`.
+asks for with `useEnsured` (the token list). Every part that waits says so: put a `ReadNote` with the read and the part's
+title where its data will be (the indicator, then the reason when it failed), an `AppLoading` where there is no `useRead`
+behind it, and a `SnapshotNote` (`platform/sidebar/`) for what comes with the first snapshot.
+`control.requestLog()` of the mock names the requests sent, so a test sees that a section asks for nothing early;
+`control.holdRequests(names)` holds their answers back until `releaseRequests()`. A test of a section renders it with
+`openSections` (`tests/support/settings.tsx`), a test of what hiding and showing it does with `openPanels`, and
+`checkRead` (`tests/support/reads.ts`) walks a read through its wait, its failure and its return.
 A section is a card (`SettingsCard level="section"`); a group is a block under a divider, never a second card.
 A full-width card puts its groups in `SettingsColumns` (CSS columns: the groups stay siblings, so a resize keeps
 unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the columns, `e2e/settings-tabs.spec.ts` the tabs.

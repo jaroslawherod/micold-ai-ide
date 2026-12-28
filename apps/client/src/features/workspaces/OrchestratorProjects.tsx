@@ -9,13 +9,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { userProjects, type GithubTokenEntry, type RegistryProjectEntry, type Snapshot } from "@micold/protocol";
-import { AppBanner, AppButton, AppText, AppTextField } from "../../ui";
+import { AppBanner, AppButton, AppLoading, AppText, AppTextField, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SettingsCard } from "../../ui/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { errorKeyOf } from "../../platform/api/errors";
 import { spacing } from "../../theme/tokens.generated";
+import { useRead } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
 import { useShown } from "../../platform/shown";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
@@ -117,6 +118,7 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
   return (
     <View testID="settings-orchestrator-projects" style={{ gap: spacing.md }}>
       <AppText role="caption" tone="muted">{t("settings.project.sectionHint")}</AppText>
+      {projects === undefined && !loadFailure ? <AppLoading testID="orchestrator-projects-loading" label={t("settings.loading", { name: t("settings.orchestratorProjects.title") })} /> : null}
       {projects?.length === 0 && !loadFailure ? <AppText>{t("settings.orchestratorProjects.empty")}</AppText> : null}
       {/* A failed reload keeps the last list and its unsaved edits; only a first load that failed shows nothing. */}
       {loadFailure ? (
@@ -153,27 +155,27 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
 /**
  * A viewer's Settings › Projects (#2778 US12 s6, D20): each registry project's repositories group
  * and how its workers run (#2996 FR-031), the harness marked and no control (both hide them for a viewer).
+ * The list is read again when the sidebar's projects change, and stays on screen meanwhile (#3109 FR-008).
  */
 export function ViewerProjectRepositories() {
   const t = useT();
   const { orchestrator } = useApi();
-  const [projects, setProjects] = useState<RegistryProjectEntry[]>([]);
+  const read = useRead(useCallback(() => orchestrator.listProjectRegistry().then(byIdentity), [orchestrator]));
+  const { value: projects, reload } = read;
   const sidebar = useSnapshot((s) => projectSet(s.snapshot));
+  const listed = useRef(sidebar);
   useEffect(() => {
-    let current = true;
-    orchestrator.listProjectRegistry().then(
-      (list) => current && setProjects(byIdentity(list)),
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator, sidebar]);
+    if (listed.current === sidebar) return;
+    listed.current = sidebar;
+    reload();
+  }, [sidebar, reload]);
   // A viewer saves nothing: the group offers no control that would number a save.
   const beginSave = useCallback(() => () => undefined, []);
   return (
     <View testID="settings-viewer-projects" style={{ gap: spacing.md }}>
-      {projects.map((p) => (
+      <ReadNote read={read} name={t("settings.orchestratorProjects.title")} testID="settings-viewer-projects" />
+      {projects?.length === 0 ? <AppText>{t("settings.orchestratorProjects.empty")}</AppText> : null}
+      {projects?.map((p) => (
         <React.Fragment key={p.identity}>
           <SettingsCard testID={`project-group-repositories-${p.identity}`} title={p.name} subtitle={p.identity} description={t("settings.project.repositories.title")}>
             <ProjectRepositories project={p} beginSave={beginSave} />

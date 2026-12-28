@@ -8,7 +8,7 @@ import { userProjects, type Snapshot } from "@micold/protocol";
 import React, { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Divider, useTheme } from "react-native-paper";
-import { AppButton, AppTabPanel, AppTabs, AppText } from "../../../ui";
+import { AppButton, AppLoading, AppTabPanel, AppTabs, AppText, ReadNote } from "../../../ui";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useCallerRole, useMayChange } from "../../../platform/api/useMayChange";
 import { useSession } from "../../access/SessionProvider";
@@ -23,8 +23,9 @@ import { THEMES, usePreferences } from "../../../platform/preferences";
 import { useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { useSignOut } from "../../access/signOut";
+import { SnapshotNote } from "../sidebar/SnapshotNote";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { useNoDaemon } from "../../fleet/noDaemon";
+import { useNoDaemonRead } from "../../fleet/noDaemon";
 import { NoDaemonNotice } from "../../fleet/NoDaemonNotice";
 import { DaemonSettingsProvider, DaemonTokens, IntegrationsSettings } from "../../fleet/DaemonSettingsSection";
 import { OrchestratorGithubTokens, OrchestratorProjectsSection, OrchestratorTokensProvider } from "../../trackers/OrchestratorGithubTokens";
@@ -63,9 +64,9 @@ export interface SettingsPageProps {
 export function SettingsPage({ section = "account", onSection, onBack }: SettingsPageProps) {
   const t = useT();
   const theme = useTheme();
-  // A viewer gets the notice in place of every section, nearly each one writes (#1736 D3), and Projects read only, its repositories and worker settings alone (#2778 D20, #2996 FR-031). A caller whose role is not known yet gets neither until it is (FR-002).
+  // A viewer gets the notice in place of every section, nearly each one writes (#1736 D3), and Projects read only, its repositories and worker settings alone (#2778 D20, #2996 FR-031). A caller whose role is not known yet gets neither until it is (FR-002), and an indicator meanwhile (#3109 FR-008).
   const mayChange = useMayChange();
-  const viewer = useCallerRole() === "viewer";
+  const role = useCallerRole();
   return (
     <View testID="settings-page" style={{ flex: 1, backgroundColor: theme.colors.background }}>
       <View role="banner" style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.xs, minHeight: 64 }}>
@@ -77,7 +78,8 @@ export function SettingsPage({ section = "account", onSection, onBack }: Setting
         </View>
       </View>
       {mayChange ? <SettingsTabs section={section} onSection={onSection} /> : <Divider />}
-      {viewer ? <ViewerSettings /> : null}
+      {role === "viewer" ? <ViewerSettings /> : null}
+      {role === "unknown" ? <RoleUnknown /> : null}
     </View>
   );
 }
@@ -114,6 +116,19 @@ function SettingsTabs({ section, onSection }: { section: SettingsSectionId; onSe
         ))}
       </OrchestratorTokensProvider>
     </>
+  );
+}
+
+/** Until the role is known; once the app has stopped trying to connect, its connection banner says so in place of this. */
+function RoleUnknown() {
+  const t = useT();
+  const { wide } = useLayout();
+  const offline = useSnapshot((s) => s.connection.kind === "offline");
+  if (offline) return null;
+  return (
+    <View style={{ padding: wide ? spacing.lg : spacing.sm }}>
+      <AppLoading testID="settings-loading" label={t("settings.loading", { name: t("settings.title") })} />
+    </View>
   );
 }
 
@@ -167,10 +182,12 @@ function IntegrationsSection() {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const online = onlineIn(snapshot);
-  const noDaemon = useNoDaemon();
+  const { notice, pending, failure } = useNoDaemonRead();
   return (
     <DaemonSettingsProvider daemons={online.map((d) => d.id)}>
-      {noDaemon ? <NoDaemonNotice t={t} state={noDaemon} /> : null}
+      <SnapshotNote name={t(TITLES.integrations)} testID="settings-integrations" />
+      {pending || failure ? <ReadNote read={{ value: undefined, failure, loading: pending }} name={t(TITLES.integrations)} testID="settings-integrations" /> : null}
+      {notice ? <NoDaemonNotice t={t} state={notice} /> : null}
       {online.map((d) => (
         <IntegrationsSettings key={d.id} daemon={d} projects={userProjects(snapshot?.projects ?? []).filter((p) => p.daemonId === d.id && !p.clone)} />
       ))}
@@ -179,11 +196,14 @@ function IntegrationsSection() {
 }
 
 function TokensSection() {
-  const online = onlineIn(useSnapshot((s) => s.snapshot));
+  const t = useT();
+  const snapshot = useSnapshot((s) => s.snapshot);
+  const online = onlineIn(snapshot);
   return (
     <SettingsColumns>
       <OrchestratorGithubTokens weight={2} />
       <OrchestratorUpstreams weight={3} />
+      {snapshot ? null : <SnapshotNote key="daemons" name={t("settings.githubTokens.title")} testID="settings-tokens-daemons" />}
       {online.map((d) => (
         <DaemonTokens key={d.id} daemon={d} />
       ))}

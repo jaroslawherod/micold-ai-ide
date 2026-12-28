@@ -11,6 +11,7 @@ import { SnapshotProvider } from "../../../src/features/platform/sidebar/Snapsho
 import { useT } from "../../../src/i18n/IntlProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+import { expectFailed, expectLoading } from "../../support/reads";
 import { openPanels } from "../../support/settings";
 
 type Row = Partial<ProvisionedSummary>;
@@ -226,6 +227,32 @@ describe("NoDaemonNotice (#3074 FR-015)", () => {
       await fail(2);
       await act(async () => jest.advanceTimersByTime(5_000));
       expect(ask).toHaveBeenCalledTimes(4);
+    });
+
+    // #3109 (FR-008).
+    it("shows an indicator until the first answer, the reason after a refusal while it is tried again, then the message", async () => {
+      const mock = await mockWith([]);
+      jest.useFakeTimers();
+      const { ask, answer, fail } = held(mock);
+      await openPanels("integrations", mock);
+      expectLoading("settings-integrations", "Integrations");
+      await fail(0);
+      expectFailed("settings-integrations", "Integrations");
+      await act(async () => jest.advanceTimersByTime(5_000));
+      expect(ask).toHaveBeenCalledTimes(2);
+      expectFailed("settings-integrations", "Integrations");
+      await answer(1);
+      expect(screen.queryByTestId(/^settings-integrations-(loading|failed)$/)).toBeNull();
+      expect(screen.getByTestId("no-daemon-waiting")).toBeTruthy();
+    });
+
+    it("shows neither while the connection is lost", async () => {
+      const mock = await mockWith([]);
+      held(mock);
+      await openPanels("integrations", mock);
+      await act(async () => mock.control.dropConnection());
+      expect(screen.queryByTestId(/^settings-integrations-(loading|failed)$/)).toBeNull();
+      expect(screen.queryByRole("progressbar")).toBeNull();
     });
   });
 

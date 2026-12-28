@@ -5,7 +5,7 @@
 import React, { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import type { GithubTokenEntry } from "@micold/protocol";
-import { AppButton, AppText, AppTextField } from "../../ui";
+import { AppButton, AppText, AppTextField, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SecretInput } from "../../ui/SecretInput";
 import { SettingsCard } from "../../ui/SettingsCard";
@@ -38,11 +38,17 @@ function useOrchestratorTokens(): Read<GithubTokenEntry[]> {
 
 /**
  * Settings › Projects: the registry's projects, each its own card, once the token list is read. When
- * it cannot be read the projects still show, with no token to map them to (the Tokens card says why).
+ * it cannot be read the projects still show, with no token to map them to, under the reason.
  */
 export function OrchestratorProjectsSection() {
-  const { value: tokens, failure, set } = useOrchestratorTokens();
-  return tokens || failure ? <OrchestratorProjects tokens={tokens ?? NO_TOKENS} onTokens={set} /> : null;
+  const t = useT();
+  const read = useOrchestratorTokens();
+  return (
+    <>
+      <ReadNote read={read} name={t("settings.orchestratorTokens.title")} testID="settings-projects-tokens" />
+      {read.value || read.failure ? <OrchestratorProjects tokens={read.value ?? NO_TOKENS} onTokens={read.set} /> : null}
+    </>
+  );
 }
 
 const NO_TOKENS: GithubTokenEntry[] = [];
@@ -52,7 +58,8 @@ type Confirm = { token: GithubTokenEntry; projects: string[] };
 export function OrchestratorGithubTokens({ weight }: { weight?: number }) {
   const t = useT();
   const { orchestrator } = useApi();
-  const { value: tokens, set: setTokens, failure: loadFailure } = useOrchestratorTokens();
+  const read = useOrchestratorTokens();
+  const { value: tokens, set: setTokens } = read;
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [owner, setOwner] = useState("");
@@ -103,6 +110,7 @@ export function OrchestratorGithubTokens({ weight }: { weight?: number }) {
         {t("settings.orchestratorTokens.security")}
       </AppText>
       {tokens ? <MigrationNotice tokens={tokens} /> : null}
+      <ReadNote read={read} name={t("settings.orchestratorTokens.title")} testID="settings-orchestrator-tokens" />
       {tokens?.length === 0 ? <AppText>{t("settings.orchestratorTokens.empty")}</AppText> : null}
       {(tokens ?? []).map((token) => (
         <View key={token.id} testID={`orchestrator-token-${token.name}`} style={{ gap: spacing.xs }}>
@@ -147,11 +155,6 @@ export function OrchestratorGithubTokens({ weight }: { weight?: number }) {
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
         <AppButton label={t("settings.orchestratorTokens.add")} emphasis="tonal" disabled={busy || name.trim() === "" || value.trim() === ""} onPress={add} />
       </View>
-      {loadFailure ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert">
-          {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </AppText>
-      ) : null}
       {failure ? (
         <AppText role="caption" tone="danger" accessibilityRole="alert">
           {t(failure)}

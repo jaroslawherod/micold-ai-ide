@@ -4,17 +4,16 @@
 // saved. Adding a server stores the credential, then maps it; a refused map removes it again, so
 // nothing is left stored. An existing credential can be picked instead of entering a token again.
 // Removing a server unmaps it, and removes its credential (and value) when no other project uses it.
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { View } from "react-native";
 import type { RegistryProjectEntry, UpstreamEntry } from "@micold/protocol";
-import { AppButton, AppText, AppTextField } from "../../ui";
+import { AppButton, AppText, AppTextField, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SecretInput } from "../../ui/SecretInput";
 import { useT } from "../../i18n/IntlProvider";
-import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
+import { useRead } from "../../platform/api/useRead";
 import { useRequest } from "../../platform/api/useRequest";
-import { errorKeyOf } from "../../platform/api/errors";
 
 const row = { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing.sm } as const;
 
@@ -22,24 +21,14 @@ export function ProjectMcpGroup({ project: p }: { project: RegistryProjectEntry 
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run } = useRequest();
-  const [upstreams, setUpstreams] = useState<UpstreamEntry[] | undefined>();
-  const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
+  const read = useRead(useCallback(() => orchestrator.listUpstreamCredentials(), [orchestrator]));
+  const { value: upstreams, set: setUpstreams } = read;
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [replacing, setReplacing] = useState<string | null>(null);
   const [newToken, setNewToken] = useState("");
   const [done, setDone] = useState(false);
-  useEffect(() => {
-    let current = true;
-    orchestrator.listUpstreamCredentials().then(
-      (list) => current && setUpstreams(list),
-      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [orchestrator]);
   const all = upstreams ?? [];
   const mine = all.filter((u) => u.mappedProjects.includes(p.identity));
   const others = all.filter((u) => !u.mappedProjects.includes(p.identity));
@@ -98,10 +87,11 @@ export function ProjectMcpGroup({ project: p }: { project: RegistryProjectEntry 
       const left = list.find((u) => u.name === entry.name);
       return left && left.mappedProjects.length === 0 ? orchestrator.removeUpstreamCredential(entry.name) : list;
     });
-  const ready = upstreams !== undefined && loadFailure === null;
+  const ready = upstreams !== undefined && read.failure === null;
   const reason = failure === "error.upstreamNameTaken" ? t("settings.project.mcp.nameTaken") : failure ? t(failure) : "";
   return (
     <View style={{ gap: spacing.sm }}>
+      <ReadNote read={read} name={t("settings.project.mcp.title")} testID={`project-mcp-${p.identity}`} />
       {upstreams && mine.length === 0 ? <AppText role="caption" tone="muted">{t("settings.project.mcp.empty")}</AppText> : null}
       {mine.map((entry) => (
         <View key={entry.name} testID={`project-mcp-${p.identity}-${entry.name}`} style={{ gap: spacing.xs }}>
@@ -154,11 +144,6 @@ export function ProjectMcpGroup({ project: p }: { project: RegistryProjectEntry 
       {done ? (
         <AppText role="caption" tone="muted" testID={`project-mcp-saved-${p.identity}`}>
           {t("settings.saved")}
-        </AppText>
-      ) : null}
-      {loadFailure ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert">
-          {t("settings.loadFailed", { reason: t(loadFailure) })}
         </AppText>
       ) : null}
       {failure ? (

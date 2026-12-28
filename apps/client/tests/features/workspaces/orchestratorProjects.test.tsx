@@ -1,10 +1,15 @@
 // #2126 T030 (US3, FR-005, SC-001): the orchestrator's project registry in Settings: each project
 // shows its token, the user maps it to a named token or to none, and edits its placements; with no
 // daemon connected. Every string in en and pl.
+import React from "react";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, daemonId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { localeStore } from "../../../src/i18n/localeStore";
+import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
+import { ViewerProjectRepositories } from "../../../src/features/workspaces/OrchestratorProjects";
+import { expectFailed, expectLoading, holdFirst } from "../../support/reads";
+import { renderWithApi } from "../../support/renderWithApi";
 import { openPanels, openSettings as openSections } from "../../support/settings";
 
 jest.setTimeout(20_000);
@@ -289,5 +294,86 @@ describe("the list follows the sidebar (#2277)", () => {
     await open(openSettings());
     expect(screen.getByTestId(`orchestrator-project-nowhere-${APP}`)).toHaveTextContent(/Nigdzie nie umieszczony/);
     expect(screen.getByRole("button", { name: "Usuń app" })).toBeTruthy();
+  });
+});
+
+// #3109 (FR-007, FR-008).
+describe("the wait for the project list", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("shows an indicator until the first answer, and none after", async () => {
+    const mock = createMockApi();
+    const read = holdFirst(mock, "listProjectRegistry");
+    await openPanels("projects", mock);
+    expect(screen.getByTestId("orchestrator-projects-loading")).toBe(screen.getByRole("progressbar", { name: "Loading Projects…" }));
+    expect(screen.queryByText("No projects yet.")).toBeNull();
+    await read.answer();
+    expect(screen.queryByTestId("orchestrator-projects-loading")).toBeNull();
+    expect(screen.getByTestId(`orchestrator-project-${APP}`)).toBeTruthy();
+  });
+
+  it("gives way to the reason with its retry", async () => {
+    const mock = createMockApi();
+    const read = holdFirst(mock, "listProjectRegistry");
+    await openPanels("projects", mock);
+    await read.fail();
+    expect(screen.queryByTestId("orchestrator-projects-loading")).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry loading projects" })).toBeTruthy();
+  });
+
+  describe("of a viewer", () => {
+    const NOTE = "settings-viewer-projects";
+    const TOOL = "local:/srv/tool";
+    async function openViewer(mock = createMockApi()) {
+      mock.control.setRole("viewer");
+      await renderWithApi(
+        <SnapshotProvider>
+          <ViewerProjectRepositories />
+        </SnapshotProvider>,
+        mock,
+      ).view;
+      await act(async () => {});
+      return mock;
+    }
+
+    it("shows an indicator, then the projects", async () => {
+      const mock = createMockApi();
+      const list = await mock.api.orchestrator.listProjectRegistry();
+      const answers: (() => void)[] = [];
+      jest.spyOn(mock.api.orchestrator, "listProjectRegistry").mockImplementation(() => new Promise((resolve) => answers.push(() => resolve(list))));
+      await openViewer(mock);
+      expectLoading(NOTE, "Projects");
+      expect(screen.queryByText("No projects yet.")).toBeNull();
+      await act(async () => answers.forEach((answer) => answer()));
+      expect(screen.queryByTestId(`${NOTE}-loading`)).toBeNull();
+      expect(screen.getByTestId(`project-group-repositories-${APP}`)).toBeTruthy();
+    });
+
+    it("says why they could not be read, and that there are none", async () => {
+      const mock = createMockApi();
+      const load = jest.spyOn(mock.api.orchestrator, "listProjectRegistry").mockRejectedValue(new ApiError("timeout"));
+      await openViewer(mock);
+      expectFailed(NOTE, "Projects");
+      expect(screen.queryByText("No projects yet.")).toBeNull();
+      await cleanup();
+      load.mockResolvedValue([]);
+      await openViewer(mock);
+      expect(screen.queryByTestId(`${NOTE}-failed`)).toBeNull();
+      expect(screen.getByText("No projects yet.")).toBeTruthy();
+    });
+
+    it("keeps the list while it is read again for a project that was added", async () => {
+      const mock = await openViewer();
+      const read = holdFirst(mock, "listProjectRegistry");
+      await act(async () => mock.control.setRole("owner"));
+      await act(async () => mock.api.orchestrator.addProject(D1, "/srv/tool"));
+      await act(async () => {});
+      expect(read.calls()).toBe(1);
+      expect(screen.getByTestId(`project-group-repositories-${APP}`)).toBeTruthy();
+      expect(screen.queryByTestId(`${NOTE}-loading`)).toBeNull();
+      await read.answer();
+      expect(screen.getByTestId(`project-group-repositories-${TOOL}`)).toBeTruthy();
+      expect(screen.getByTestId(`project-group-repositories-${APP}`)).toBeTruthy();
+    });
   });
 });

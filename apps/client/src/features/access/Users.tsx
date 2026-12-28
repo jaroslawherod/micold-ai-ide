@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import type { UserRole, UserSummary } from "@micold/protocol";
-import { AppButton, AppText } from "../../ui";
+import { AppButton, AppText, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { ChoiceGroup } from "../../ui/ChoiceGroup";
 import { SettingsBlock, SettingsColumns } from "../../ui/SettingsCard";
@@ -45,15 +45,11 @@ function OwnerUsers() {
       </AppText>
     );
   }
-  // A list that could not be read again stays, under the reason.
+  const { read } = users;
   return (
     <>
-      {users.failure ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert">
-          {t("users.loadFailed", { reason: t(users.failure) })}
-        </AppText>
-      ) : null}
-      {users.users ? <UserList users={users.users} reload={users.reload} /> : null}
+      <ReadNote read={read} name={t("settings.section.users")} testID="settings-users" />
+      {read.value ? <UserList users={read.value} reload={read.reload} /> : null}
     </>
   );
 }

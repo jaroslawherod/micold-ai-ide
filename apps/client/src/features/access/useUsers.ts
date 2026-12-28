@@ -4,20 +4,19 @@
 import { useCallback } from "react";
 import type { UserSummary } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
-import type { MessageId } from "../../i18n/catalog";
 import { errorMessageId } from "../../platform/api/errors";
-import { useRead } from "../../platform/api/useRead";
+import { useRead, type Read } from "../../platform/api/useRead";
 
 export type UsersState =
   | { status: "forbidden" }
   | { status: "unavailable" }
-  /** `users` is undefined before the first answer; `failure` is why the last read failed. */
-  | { status: "offered"; users: UserSummary[] | undefined; failure: MessageId | null; reload(): void };
+  | { status: "offered"; read: Read<UserSummary[]> };
 
 export function useUsers(): UsersState {
   const { orchestrator } = useApi();
-  const { value: users, failure, reload } = useRead(useCallback(() => orchestrator.listUsers(), [orchestrator]));
+  const read = useRead(useCallback(() => orchestrator.listUsers(), [orchestrator]));
+  const { failure } = read;
   if (failure === errorMessageId("forbidden")) return { status: "forbidden" };
   if (failure === errorMessageId("unknown_type")) return { status: "unavailable" };
-  return { status: "offered", users, failure, reload };
+  return { status: "offered", read };
 }

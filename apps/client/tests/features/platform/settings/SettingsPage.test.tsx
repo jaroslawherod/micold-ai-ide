@@ -206,6 +206,23 @@ describe("Settings page", () => {
     expect(sent()).toEqual(id === "projects" ? ["listProjectRegistry"] : []);
   });
 
+  // #3109 (FR-008).
+  it("shows an indicator while the role is not known, none once the app has stopped trying, then the address's tab", async () => {
+    const mock = createMockApi();
+    mock.control.setRole("unknown");
+    await open("tokens", mock);
+    expect(screen.getByRole("progressbar", { name: "Loading Settings…" })).toBeOnTheScreen();
+    expect(screen.queryByTestId("settings-index")).toBeNull();
+    expect(screen.queryAllByTestId(/^settings-panel-/, HIDDEN)).toEqual([]);
+    await act(async () => mock.control.goOffline());
+    expect(screen.queryByTestId("settings-loading")).toBeNull();
+    await act(async () => mock.control.restoreConnection());
+    expect(screen.getByTestId("settings-loading")).toBeOnTheScreen();
+    await act(async () => mock.control.setRole("owner"));
+    expect(screen.queryByTestId("settings-loading")).toBeNull();
+    expect(selected()).toEqual(["Tokens"]);
+  });
+
   it("asks nothing for Account and Appearance with no daemon online either", async () => {
     const mock = createMockApi();
     const snap = await mock.api.orchestrator.getSnapshot();

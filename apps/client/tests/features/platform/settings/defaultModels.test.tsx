@@ -7,6 +7,7 @@ import { createMockApi } from "@micold/protocol/mock";
 import { SettingsPage } from "../../../../src/features/platform/settings/SettingsPage";
 import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../../src/i18n/localeStore";
+import { expectFailed, expectLoading, holdFirst } from "../../../support/reads";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
@@ -110,5 +111,33 @@ describe("the default models in Settings", () => {
     await open(mock);
     expect(screen.queryByTestId("settings-body-coordinators")).toBeNull();
     expect(screen.queryByTestId(COORDINATORS)).toBeNull();
+  });
+});
+
+// #3109 (FR-008): the pair comes with the snapshot.
+describe("before the first snapshot", () => {
+  const NAME = "Default models";
+
+  it("shows an indicator in place of the chips, then the reason, then the chips", async () => {
+    const mock = createMockApi();
+    const read = holdFirst(mock, "getSnapshot");
+    await open(mock);
+    expectLoading("settings-default-models", NAME);
+    expect(screen.queryByTestId(COORDINATORS)).toBeNull();
+    await read.fail();
+    expectFailed("settings-default-models", NAME);
+    // The connection coming back asks again.
+    await act(async () => mock.control.dropConnection());
+    await act(async () => mock.control.restoreConnection());
+    expect(screen.queryByTestId("settings-default-models-failed")).toBeNull();
+    expect(screen.getByTestId(COORDINATORS)).toBeOnTheScreen();
+  });
+
+  it("shows no indicator once the app has stopped trying to connect", async () => {
+    const mock = createMockApi();
+    holdFirst(mock, "getSnapshot");
+    await open(mock);
+    await act(async () => mock.control.goOffline());
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ import { ApiError, type DaemonId } from "@micold/protocol";
 import { DaemonSettingsProvider, SWITCHES } from "../../../src/features/fleet/DaemonSettingsSection";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+import { expectFailed, expectLoading, holdFirst } from "../../support/reads";
 import { openPanels } from "../../support/settings";
 
 async function mount(mock: ReturnType<typeof createMockApi>, first: readonly DaemonId[]) {
@@ -84,4 +85,22 @@ describe("the daemon settings are Integrations' own", () => {
     expect(screen.getAllByRole("switch", { name: "Jira" })).toHaveLength(asked);
     expect(screen.queryByText(/^Settings unavailable/)).toBeNull();
   });
+});
+
+// #3109 (FR-008).
+it("shows an indicator per daemon while its settings are read, then the reason or the switches", async () => {
+  localeStore.getState().setLocale("en");
+  const mock = createMockApi();
+  const online = (await mock.api.orchestrator.getSnapshot()).daemons.filter((d) => d.status === "online");
+  const [held, ...others] = online.map((d) => `settings-daemon-${d.id}`);
+  const read = holdFirst(mock, "getSettings");
+  const { show } = await openPanels("integrations", mock);
+  expectLoading(held!, "Settings");
+  for (const other of others) expect(screen.queryByTestId(`${other}-loading`)).toBeNull();
+  await read.fail();
+  expectFailed(held!, "Settings");
+  await show("account");
+  await show("integrations");
+  expect(screen.queryByTestId(/^settings-daemon-.*-(loading|failed)$/)).toBeNull();
+  expect(screen.getAllByRole("switch", { name: "Jira" })).toHaveLength(online.length);
 });

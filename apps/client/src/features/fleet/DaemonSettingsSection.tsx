@@ -6,7 +6,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { View } from "react-native";
 import { Switch } from "react-native-paper";
 import type { Daemon, DaemonId, DaemonSettings, Project, SettingsChange } from "@micold/protocol";
-import { AppText } from "../../ui";
+import { AppText, ReadNote } from "../../ui";
 import { useApi } from "../../platform/api/ApiProvider";
 import { SettingsBlock, SettingsCard, SettingsColumns } from "../../ui/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
@@ -97,16 +97,11 @@ function useDaemonSettings(daemon: DaemonId): Loaded & { onSaved(settings: Daemo
   return { ...context.loaded[daemon], onSaved };
 }
 
-/** One daemon's part of a section: a card titled with the daemon's name, and why its settings are missing. */
-function DaemonCard({ daemon, section, loadFailure, testID, children }: { daemon: Daemon; section: MessageId; loadFailure?: MessageId; testID: string; children: ReactNode }) {
+/** One daemon's part of a section: a card titled with the daemon's name. */
+function DaemonCard({ daemon, section, testID, children }: { daemon: Daemon; section: MessageId; testID: string; children: ReactNode }) {
   const t = useT();
   return (
     <SettingsCard testID={testID} title={daemon.name} label={t("settings.card.inSection", { title: daemon.name, section: t(section) })}>
-      {loadFailure ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert">
-          {t("settings.loadFailed", { reason: t(loadFailure) })}
-        </AppText>
-      ) : null}
       {children}
     </SettingsCard>
   );
@@ -146,9 +141,11 @@ function IntegrationSwitches({ daemon, settings, onSaved }: { daemon: DaemonId; 
 
 /** Settings › Integrations, one daemon: its integration switches, issue label mapping and Jira tokens. */
 export function IntegrationsSettings({ daemon, projects }: { daemon: Daemon; projects: Project[] }) {
+  const t = useT();
   const { settings, loadFailure, onSaved } = useDaemonSettings(daemon.id);
   return (
-    <DaemonCard testID={`settings-integrations-${daemon.id}`} section="settings.section.integrations" daemon={daemon} loadFailure={loadFailure}>
+    <DaemonCard testID={`settings-integrations-${daemon.id}`} section="settings.section.integrations" daemon={daemon}>
+      <ReadNote read={{ value: settings, failure: loadFailure ?? null, loading: false }} name={t("settings.title")} testID={`settings-daemon-${daemon.id}`} />
       <SettingsColumns>
         {settings ? (
           <SettingsBlock key="switches">
