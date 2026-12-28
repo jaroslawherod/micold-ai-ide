@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "Review A of M2b, round 2, on the fix 38444b33 alone; then M3a (T052). No PR before M3c"
+next_step: "M3a: T052 to T058. No PR before M3c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -48,17 +48,17 @@ milestones:
     tasks: "T036-T045, T039a, T049"
     tier: full
     deliverable: "a start with a mistake is refused with file and line"
-    state: in-review
+    state: done
   - id: M2b
     tasks: "T046-T048, T050, T051"
     tier: full
     deliverable: "the card shows every mistake in three browsers"
-    state: in-review
+    state: done
   - id: M3a
     tasks: T052-T058
     tier: full
     deliverable: "an edit on the worker's branch changes nothing in its run"
-    state: queued
+    state: running
   - id: M3b
     tasks: T059-T065
     tier: full
@@ -85,7 +85,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: "Verify: quickstart A6, flow-refusal in Chromium"
         status: run
@@ -951,7 +951,7 @@ reviews:
     scope: M2b
     snapshot: "bb14144124a7f12564eed86cd3b5f689efc7fad2:38444b3309b7bb423194c304afe5b9f258cee663"
     head: 38444b3309b7bb423194c304afe5b9f258cee663
-    verdict: "pending: reviewer not dispatched yet"
+    verdict: "CLEAN: 2 MINOR (the guide: a repository without a URL, and a tracker with a repository of its own), fixed, prose only"
 declined: []
 handover: "M2b is on the branch, no PR. Round 1: A CHANGES, B minor only, all fixed in 38444b33; round 2 of A is due on that commit alone; ui-review is CLEAN (since then two texts of the card and one more settings link changed, nothing of its layout). M2a is reviewed. The text of PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ has the built card ({en,pl}-{light,dark}-{1280,390}.png, taken after the fixes), and /mnt/project-files/3060-flows/m2b/annotated/ the pictures of T046 with the labels of design/card.md ({light,dark}-{1280,390}.png, drawn before the code: the words of b2 and a5 are older). For M3a and M3b: T061 names the full path of bin/micold-flow and D35; the card already shows not_ready, which M3b fills (FR-013); project-flows.md says what the card says and needs the row for an issue that is not ready then. A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name (Stand::browser, dialRealOrchestrator). SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.

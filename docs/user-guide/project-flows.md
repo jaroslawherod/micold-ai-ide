@@ -162,6 +162,12 @@ the branch that was saved while it was the harness, so:
 3. Make the repository on github.com the harness again. When the field now shows the branch of the other one, enter the right one and
    save.
 
+Two repositories cannot be put right this way, so [remove them from the project](projects.md):
+
+- one that was added by its path and has no URL, since the harness needs one;
+- one on another host, when the project's **GitHub issues** tracker names its own repository: such a tracker works with a harness on
+  its host only, so step 2 does not save.
+
 ## How a flow runs
 
 The worker takes one step at a time. It asks a program which one is next, so the order, the conditions and the counts do not depend
