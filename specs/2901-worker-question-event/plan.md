@@ -60,7 +60,7 @@ New `crates/micold-core/src/sessions/closing_question.rs`: `closing_question(tex
 
 - `sessions/structured.rs`: `TurnClosed` gets `closing_text: Option<String>` (so it is no longer `Copy`). `read_events` fills it from a `StructuredEvent::Result` that is no error and whose turn was not interrupted; it is `None` for an error, an interrupted turn and a process end. Its doc comment says that it is never logged.
 - `sessions/input_driver.rs`, `drive`: on its blocking thread, before `turn_closed`, take the closing text out of the `TurnClosed`, mask it with `state.secret_mask().apply` and then run the detector, so a cut cannot split a secret (FR-013).
-- `platform/state.rs`, `turn_closed` gets the question found as a second parameter, `Option<String>`. Under the lock, after `follow_turn`: when the closed turn is of the current process, no delivery went out and the session is `AwaitingInput`, `LiveSession::closing_question` is set to the question and the time, or to `None`. When it changed, the catalog is broadcast also if the activity did not change: a turn that the CLI began itself may not change it.
+- `platform/state.rs`, `turn_closed` gets the question found as a second parameter, `Option<String>`; its direct callers in the daemon's `tests/secret_mask.rs`, `tests/structured_input.rs` and `tests/structured_effort.rs` follow. Under the lock, after `follow_turn`: when the closed turn is of the current process, no delivery went out and the session is `AwaitingInput`, `LiveSession::closing_question` is set to the question and the time, or to `None`. When it changed, the catalog is broadcast also if the activity did not change: a turn that the CLI began itself may not change it.
 - `apply_activity` clears it when the signal is no longer `AwaitingInput`, and `note_process_started` with the rest of the turn's state.
 - `overlay_live_summaries` copies it to the summary.
 
@@ -108,7 +108,7 @@ A look happens at each summary the daemon pushes and every 5 s (`UNIT_WATCH_EVER
 | FR-010 | 4 | supervisor unit test: told at the second of the turn end |
 | FR-011 | 4 | supervisor unit test: the pointer in the outbox |
 | FR-012 | 4 | the existing tests of `unit_supervision` unchanged; new: a turn end that is passed over, and a later one without a question, give the idle notice at the time of today |
-| FR-013 | 2, 4 | daemon test in `tests/secret_mask.rs`: a token in the question is masked in the summary; end to end: the captured log has no question text |
+| FR-013 | 2, 4 | daemon test in `tests/secret_mask.rs`, through `platform::server::spawn_input_driver`, as the driver masks: a token in the question is masked in the summary; end to end: the captured log has no question text |
 | FR-014 | 5 | `crates/micold-core/tests/role_prompt_contract.rs` for the prompt; docs checks and review |
 
 The wire field: round trip and an older frame without it, in `crates/micold-core/tests/protocol_roundtrip.rs`.
