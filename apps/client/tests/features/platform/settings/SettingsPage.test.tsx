@@ -1,13 +1,13 @@
 // 2174 T064 (US4 scenario 1, FR-013, research R6): the Settings page lists the sections Account,
 // Appearance, Integrations and Tokens; each daemon's settings read once; Appearance holds the language and the theme; Account the
-// identity and Sign out. #2277 M2 (FR-008-FR-010, research R8): one page of section cards, Projects
-// among them, an index marking the current one, and a back control.
-import React from "react";
+// identity and Sign out. #2277 M2 (FR-008, research R8): a back control. #3109 (FR-001 to FR-005): real tabs,
+// one section at a time, the address as the selection, unsaved text kept in every opened tab.
+import React, { useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
-import { daemonId } from "@micold/protocol";
-import { SETTINGS_SECTIONS, SettingsPage, currentSection, rowsOf, sectionOf, topsOf, type SettingsSectionId } from "../../../../src/features/platform/settings/SettingsPage";
+import { ApiError, daemonId } from "@micold/protocol";
+import { SETTINGS_SECTIONS, SettingsPage, sectionOf, type SettingsSectionId } from "../../../../src/features/platform/settings/SettingsPage";
 import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { preferences } from "../../../../src/platform/preferences";
@@ -21,10 +21,17 @@ const SWITCH_NAMES = {
   integrations: ["Pull request status", "GitHub issues", "Jira"],
 } as const;
 
+/** The page over an address of its own, as the route gives it: a pick changes the address. */
+function Addressed({ section, onSection, onBack }: { section: SettingsSectionId | undefined; onSection: jest.Mock; onBack: jest.Mock }) {
+  const [at, setAt] = useState(section);
+  onSection.mockImplementation(setAt);
+  return <SettingsPage section={at} onSection={onSection} onBack={onBack} />;
+}
+
 async function open(section: SettingsSectionId | undefined, mock = createMockApi(), onSection = jest.fn(), onBack = jest.fn()) {
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <SettingsPage section={section} onSection={onSection} onBack={onBack} />
+      <Addressed section={section} onSection={onSection} onBack={onBack} />
     </SnapshotProvider>,
     mock,
   );
@@ -37,6 +44,16 @@ async function open(section: SettingsSectionId | undefined, mock = createMockApi
 async function onlineDaemons(mock: ReturnType<typeof createMockApi>) {
   return (await mock.api.orchestrator.getSnapshot()).daemons.filter((d) => d.status === "online");
 }
+
+const HIDDEN = { includeHiddenElements: true };
+const pick = async (id: SettingsSectionId) => {
+  await act(async () => fireEvent.press(screen.getByTestId(`settings-section-${id}`)));
+  await act(async () => {});
+};
+const selected = () => screen.queryAllByRole("tab", { selected: true }).map((t) => t.props.accessibilityLabel as string);
+/** The sections whose panels are there, those hidden included, and the ones on the page. */
+const built = () => screen.getAllByTestId(/^settings-panel-/, HIDDEN).map((p) => (p.props.testID as string).replace("settings-panel-", ""));
+const onPage = () => screen.getAllByTestId(/^settings-panel-/).map((p) => (p.props.testID as string).replace("settings-panel-", ""));
 
 /** One section's card. */
 const body = (id: SettingsSectionId) => within(screen.getByTestId(`settings-body-${id}`));
@@ -56,61 +73,83 @@ describe("Settings page", () => {
     expect(sectionOf("daemons")).toBe("account");
   });
 
-  it("indexes the sections in order (Users for an owner), shows each as a titled card and marks the address's", async () => {
+  it("has a tab per section in order (Users for an owner), and shows the address's alone as a titled card", async () => {
     await open("appearance");
     expect(screen.getByTestId("settings-page")).toBeOnTheScreen();
     expect(SETTINGS_SECTIONS).toEqual(["account", "appearance", "projects", "coordinators", "integrations", "tokens", "users"]);
     const names = SETTINGS_SECTIONS.map((id) => screen.getByTestId(`settings-section-${id}`).props.accessibilityLabel);
     expect(names).toEqual(["Account", "Appearance", "Projects", "Coordinators", "Integrations", "Tokens", "Users"]);
-    for (const [i, id] of SETTINGS_SECTIONS.entries()) expect(body(id).getByRole("header", { name: names[i] })).toBeOnTheScreen();
-    expect(screen.getByTestId("settings-section-appearance").props["aria-current"]).toBe("location");
-    expect(screen.getByTestId("settings-section-account").props["aria-current"]).toBeUndefined();
+    expect(selected()).toEqual(["Appearance"]);
+    for (const [i, id] of SETTINGS_SECTIONS.entries()) {
+      await pick(id);
+      expect(selected()).toEqual([names[i]]);
+      expect(onPage()).toEqual([id]);
+      expect(body(id).getByRole("header", { name: names[i] })).toBeOnTheScreen();
+    }
   });
 
-  it("marks the section picked in the index and asks for it in the address", async () => {
+  it("opens Account when the address names no section, and builds no other", async () => {
+    await open(undefined);
+    expect(selected()).toEqual(["Account"]);
+    expect(built()).toEqual(["account"]);
+  });
+
+  it("builds a section when its tab is first opened and keeps it, hidden, after", async () => {
+    await open("appearance");
+    await pick("tokens");
+    expect(built()).toEqual(["appearance", "tokens"]);
+    expect(onPage()).toEqual(["tokens"]);
+    await pick("appearance");
+    expect(built()).toEqual(["appearance", "tokens"]);
+    expect(onPage()).toEqual(["appearance"]);
+  });
+
+  it("selects what the address names and nothing else: a pick the address does not follow changes nothing", async () => {
+    const onSection = jest.fn();
+    await renderWithApi(
+      <SnapshotProvider>
+        <SettingsPage section="account" onSection={onSection} onBack={jest.fn()} />
+      </SnapshotProvider>,
+      createMockApi(),
+    ).view;
+    await pick("tokens");
+    expect(onSection.mock.calls).toEqual([["tokens"]]);
+    expect(selected()).toEqual(["Account"]);
+    expect(built()).toEqual(["account"]);
+  });
+
+  it("keeps text typed and not saved in two tabs", async () => {
+    await open("projects");
+    const url = () => screen.getByLabelText("Repository URL of app");
+    const name = () => within(screen.getByTestId("settings-orchestrator-tokens")).getByLabelText("Token name");
+    await act(async () => fireEvent.changeText(url(), "https://example.com/unsaved.git"));
+    await pick("tokens");
+    await act(async () => fireEvent.changeText(name(), "unsaved"));
+    await pick("projects");
+    expect(url().props.value).toBe("https://example.com/unsaved.git");
+    await pick("tokens");
+    expect(name().props.value).toBe("unsaved");
+  });
+
+  it("shows on return the result of a save that finished while its tab was hidden", async () => {
+    const mock = createMockApi();
+    let refuse!: (e: Error) => void;
+    jest.spyOn(mock.api.orchestrator, "updateProject").mockReturnValue(new Promise<never>((_, reject) => (refuse = reject)));
+    await open("projects", mock);
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Default branch of app"), "develop"));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Save repository of app" })));
+    await pick("account");
+    await act(async () => refuse(new ApiError("refused")));
+    await pick("projects");
+    expect(screen.getByTestId("project-group-repository-failure-remote:github.com/acme-org/app")).toBeOnTheScreen();
+    expect(screen.getByLabelText("Default branch of app").props.value).toBe("develop");
+  });
+
+  it("asks for the tab picked in the address", async () => {
     const { onSection } = await open("account");
     await act(async () => fireEvent.press(screen.getByTestId("settings-section-tokens")));
     expect(onSection).toHaveBeenCalledWith("tokens");
-    expect(screen.getByTestId("settings-section-tokens").props["aria-current"]).toBe("location");
-  });
-
-  it("marks the section whose card is at the top of the view", () => {
-    const tops = { account: 0, appearance: 300, projects: 700, tokens: 1500 };
-    expect(currentSection(tops, 0)).toBe("account");
-    expect(currentSection(tops, 290)).toBe("appearance");
-    expect(currentSection(tops, 1000)).toBe("projects");
-    expect(currentSection(tops, 9999)).toBe("tokens");
-  });
-
-  it("keeps the marked one of two cards that share a row, and marks the row's first otherwise", () => {
-    const tops = { account: 20, appearance: 20, projects: 300 };
-    expect(currentSection(tops, 0)).toBe("account");
-    expect(currentSection(tops, 0, false, "appearance")).toBe("appearance");
-    expect(currentSection(tops, 290, false, "appearance")).toBe("projects");
-    expect(currentSection(tops, 0, false, "projects")).toBe("account");
-  });
-
-  it("puts two short neighbours in one row of a wide window, and any other section in its own", () => {
-    expect(rowsOf(SETTINGS_SECTIONS, true)).toEqual([["account", "appearance"], ["projects"], ["coordinators"], ["integrations"], ["tokens"], ["users"]]);
-    expect(rowsOf(SETTINGS_SECTIONS, false)).toEqual(SETTINGS_SECTIONS.map((id) => [id]));
-  });
-
-  it("marks the last section when the column is scrolled to its end", () => {
-    expect(currentSection({ account: 0, appearance: 300, tokens: 3300 }, 3000, true)).toBe("tokens");
-  });
-
-  it("works out each card's top from the heights of the cards above it", () => {
-    const stacked = [["account"], ["appearance"], ["projects"]] as const;
-    expect(topsOf({ account: 100, appearance: 200, projects: 50 }, stacked, 16, 24)).toEqual({ account: 16, appearance: 140, projects: 364 });
-    // A card not laid out yet leaves the ones after it unknown.
-    expect(topsOf({ account: 100, projects: 50 }, stacked, 16, 24)).toEqual({ account: 16 });
-  });
-
-  it("gives the cards of one row the same top, and the next row the tallest one's end", () => {
-    const rows = [["account", "appearance"], ["projects"], ["tokens"]] as const;
-    expect(topsOf({ account: 100, appearance: 200, projects: 50, tokens: 10 }, rows, 16, 24)).toEqual({ account: 16, appearance: 16, projects: 240, tokens: 314 });
-    // A row with a card not laid out yet has no top, and neither have the rows after it.
-    expect(topsOf({ account: 100, projects: 50 }, rows, 16, 24)).toEqual({});
+    expect(selected()).toEqual(["Tokens"]);
   });
 
   it("goes back with its back control", async () => {
@@ -126,6 +165,7 @@ describe("Settings page", () => {
     const online = await onlineDaemons(mock);
     const seen: Record<string, string[]> = {};
     for (const section of SETTINGS_SECTIONS) {
+      await pick(section);
       // Only the daemon switches (SWITCHES): a section's own fields may hold other switches.
       const all: string[] = [...SWITCH_NAMES.integrations];
       seen[section] = body(section)

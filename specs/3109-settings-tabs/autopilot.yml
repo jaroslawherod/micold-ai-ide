@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-g5953f
 started: 2026-12-28
 phase: milestones
-next_step: "Milestone M1 (T001-T010): implement, then its combined review A+B"
+next_step: "Run the combined review A+B of M1 (prompt in /tmp/scratch-settings/m1-review-prompt.txt), act on it, then milestone M2"
 prs: []
 milestones:
   - id: M1
@@ -64,6 +64,28 @@ tasks:
       - gate: spec-checklist
         status: run
         result: "checklists/requirements.md: every item already ticked"
+  - id: M1
+    unit: Milestone M1 3109
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: jest
+        status: run
+        result: "whole client and protocol run: 288 of 289 suites passed, appTabs failed on its own event stubs after the ring change; stubs fixed, then appTabs and kit passed. New cases failed before the code except the text-kept one, which the old page passed too"
+      - gate: typecheck-lint
+        status: run
+        result: "tsc and eslint of apps/client clean"
+      - gate: e2e-chromium
+        status: run
+        result: "settings-tabs.spec.ts: 13 of 13 failed on the build before the change, all pass after. The other specs that open Settings passed (283 passed, 1 skipped) before the last change (ring for keyboard focus only); tabs, layout and Settings screenshots passed again after it (29)"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "no Firefox or WebKit build in this container; CI on the PR runs them"
+      - gate: kind-stack
+        status: excluded
+        reason: "no cluster in this container; only an attribute name changed in e2e-desk-browser.mjs"
 decisions:
   - id: D1
     phase: tasks
@@ -71,6 +93,12 @@ decisions:
     answer: "The design, M1, M2, M3 and the close all ship in ONE pull request of this branch; the orchestrator opens it"
     by: agent-resolved
     evidence: "decided by the orchestrator, which reports that the user asked on 2026-12-20 for more per PR; M2 split into M2 and M3 by review finding F3"
+  - id: D2
+    phase: milestones
+    question: "How does a pick change the address without losing the opened tabs?"
+    answer: "router.setParams in app/(app)/settings.tsx, in place of router.replace; plan.md Design 2 corrected"
+    by: agent-resolved
+    evidence: "settings-tabs.spec.ts: with replace the page was built anew and text, scroll place and focus were lost; with setParams they stay and one Back still leaves"
 reviews:
   - review: Spec review
     round: 1

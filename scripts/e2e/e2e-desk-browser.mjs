@@ -114,7 +114,7 @@ async function noDaemons(name) {
   await expect(page.locator('[data-testid^="no-daemon-"]')).toHaveCount(0);
   await page.goto(new URL("/settings?section=daemons", page.url()).href);
   await see(id("settings-body-account"));
-  await expect(id("settings-section-account")).toHaveAttribute("aria-current", "location");
+  await expect(id("settings-section-account")).toHaveAttribute("aria-selected", "true");
   await expect(id("settings-section-daemons")).toHaveCount(0);
   await expect(id("settings-body-daemons")).toHaveCount(0);
   await page.goBack();

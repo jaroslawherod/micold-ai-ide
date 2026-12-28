@@ -1043,18 +1043,22 @@ repositories are in Settings › Projects ([Projects and their repositories](pro
 drawer and the top app bar are not shown. The arrow at the top left (**Close settings**) returns to
 the page you came from, or to the coordinator desk when you opened Settings from its address; the browser's
 **Back** does the same. The page has its own address (`/settings`, with the section in `?section=`,
-for example `/settings?section=tokens`), so you can bookmark a section; opening it scrolls to that
-section.
+for example `/settings?section=tokens`), so you can bookmark a section; opening it opens that
+section's tab.
 
-The page is one scrolling grid of cards across the window. Account and Appearance share a row, the other
-sections take a row each, and the groups of Tokens stand in columns; below 600 px
-everything is one column. Each of its sections (Account, Appearance, Projects,
-Coordinators, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a block
-under its own divider and title, so you see where one ends and the next starts. A screen
-reader lists every card and group as a named region, and Tab moves through them in the order you see them.
-The section index is a row of tabs under the title; it stays in place while the cards scroll and
-scrolls sideways when the window is narrow. Picking a section scrolls to its card, and the
-index marks the section you are looking at.
+Under the title is a row of tabs, one per section: Account, Appearance, Projects, Coordinators,
+Integrations and Tokens, and Users for an owner. The page shows the section of the selected tab and no other.
+The section fills the width, with its groups in columns; below 600 px everything is one column. Each group is a
+block under its own divider and title, so you see where one ends and the next starts, and a screen reader lists
+it as a named region. The row stays in place while a section scrolls, and scrolls sideways when the window is
+narrow.
+
+What you typed and did not save stays while you switch between tabs, and a tab you come back to is where you
+left it. Leaving Settings or reloading the page drops unsaved text. However many tabs you open, one **Back**
+leaves Settings.
+
+With the keyboard, Tab goes to the selected tab, and the next Tab to its section. Left and Right move along the
+tabs (round at the ends), Home and End go to the first and the last, and Enter or Space opens the one you are on.
 
 ### Projects
 
@@ -1074,7 +1078,7 @@ write a literal brace as `{{` or `}}`. A count beside the box shows its length a
 the reason shown and nothing is stored. **Clear default prompt** removes it, and the daemon's default first prompt applies
 again. Only the users who may change the project's other settings can change it.
 
-The project list follows the sidebar: it loads when you open Settings, reloads when a project is
+The project list follows the sidebar: it loads when you open the Projects tab, reloads when a project is
 added or forgotten (in this window or another), and checks again every 5 seconds while it is open.
 When it cannot be read it says so and offers **Retry loading projects**, instead of saying there are
 no projects.
@@ -1131,9 +1135,9 @@ changed from the web client.
 
 ### Users
 
-Only an owner has this section; for an operator or a viewer there is no **Users** entry, and
+Only an owner has this section; for an operator there is no **Users** tab, and
 opening `/settings?section=users` says that only an owner can manage users (the orchestrator refuses
-the list to anyone else). It lists every active user with their name, when they were added, their
+the list to anyone else); a viewer has no tabs at all. The tab lists every active user with their name, when they were added, their
 role (**Owner**, **Operator** or **Viewer**) and each sign-in they have linked: the provider, the email
 the provider reported when it did, and **not verified** when the provider did not confirm the email.
 Below 600 px each user is a card.

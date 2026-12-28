@@ -106,11 +106,14 @@ removes something). Menus are `OverflowMenu` (actions) and `SelectField` (a valu
 
 ### Settings
 
-`features/platform/settings/SettingsPage.tsx` draws the section index as tabs (`SectionIndex`) over one scrolling grid.
-A section is a card (`SettingsCard level="section"`); a group is a block under a divider, never a second card. The
-sections in `SHORT` share a row two at a time (`rowsOf`), and `topsOf` / `currentSection` follow rows, not cards.
+`features/platform/settings/SettingsPage.tsx` draws the sections as `AppTabs` over an `AppTabPanel` each. The address is
+the only selection: a pick calls `router.setParams`, never `replace`, which would build the page anew. A section is built
+when its tab is first opened and then stays mounted and hidden, so its unsaved text and its saves stay; a part that works
+on a timer reads `useShown()` (`src/platform/shown.ts`). To add a section, add its id, its title and its body there; its
+own reads start on its first opening. A test of a section renders it with `openSections` (`tests/support/settings.tsx`).
+A section is a card (`SettingsCard level="section"`); a group is a block under a divider, never a second card.
 A full-width card puts its groups in `SettingsColumns` (CSS columns: the groups stay siblings, so a resize keeps
-unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the grid.
+unsaved edits; `weight` balances them). `e2e/settings-layout.spec.ts` pins the columns, `e2e/settings-tabs.spec.ts` the tabs.
 
 ### Shell chrome
 

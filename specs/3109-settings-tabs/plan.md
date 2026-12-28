@@ -90,8 +90,9 @@ Labels never wrap. Both schemes come from the same roles (R-THEME-1). Before/aft
 ### 2. The page (`features/platform/settings/SettingsPage.tsx`)
 
 - `SettingsPage` keeps its props. The selected section is `section ?? "account"`, straight from the address: picking
-  a tab calls `onSection`, whose route handler replaces the address (`app/(app)/settings.tsx`, unchanged), so Back
-  leaves in one step (FR-003). The page keeps no second copy of the selection.
+  a tab calls `onSection`, whose route handler (`app/(app)/settings.tsx`) changes the address's `section` with
+  `router.setParams`, so Back leaves in one step (FR-003) and the page stays mounted. Today's `router.replace` builds
+  the page anew: it would lose the opened tabs, their text, their place and the focus. The page keeps no second copy of the selection.
 - Under the title bar, by role (`useCallerRole`):
   - unknown: `AppLoading` named "Loading Settings…", and nothing once `connection.kind` is `offline`: the app's
     `ConnectionBanner`, above every page, then says "Cannot reach the orchestrator" with **Retry**;

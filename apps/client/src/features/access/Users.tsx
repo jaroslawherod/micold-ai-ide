@@ -1,7 +1,8 @@
 // The Users section (#1953 US1, FR-001, FR-005): an owner sees every active user with role and
 // linked identities, changes a role and removes a user after a confirmation that names them. The
 // last-owner refusal shows in words; an `unknown_user` refusal means the row is gone, so the list is
-// read again. Below 600 px each row is a card. Anyone else gets `forbidden` and a not-allowed state.
+// read again. Below 600 px each row is a card. Anyone else gets a not-allowed state: by their role with no
+// request (#3109 FR-002), and by the orchestrator's `forbidden`.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import type { UserRole, UserSummary } from "@micold/protocol";
@@ -14,6 +15,7 @@ import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { useLayout } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
+import { useCallerRole } from "../../platform/api/useMayChange";
 import { useRequest } from "../../platform/api/useRequest";
 import { useUsers } from "./useUsers";
 
@@ -25,16 +27,18 @@ const ROLE_LABEL = {
 } as const satisfies Record<UserRole, MessageId>;
 
 export function Users() {
+  return useCallerRole() === "owner" ? <OwnerUsers /> : <NotAllowed />;
+}
+
+function NotAllowed() {
+  return <AppText testID="settings-users-forbidden">{useT()("users.notAllowed")}</AppText>;
+}
+
+function OwnerUsers() {
   const users = useUsers();
   const t = useT();
   if (users.status === "loading") return null;
-  if (users.status === "forbidden") {
-    return (
-      <AppText testID="settings-users-forbidden">
-        {t("users.notAllowed")}
-      </AppText>
-    );
-  }
+  if (users.status === "forbidden") return <NotAllowed />;
   if (users.status === "unavailable") {
     return (
       <AppText testID="settings-users-unavailable">

@@ -262,14 +262,14 @@ describe("a viewer's changes view", () => {
 describe("a viewer's Settings page", () => {
   const page = (
     <SnapshotProvider>
-      <SettingsPage section={undefined} onSection={jest.fn()} onBack={jest.fn()} />
+      <SettingsPage section="integrations" onSection={jest.fn()} onBack={jest.fn()} />
     </SnapshotProvider>
   );
 
   it("shows no notice while the role is not known yet, and no section either", async () => {
     await mount(page, mockAs("unknown"));
     expect(screen.queryByTestId("read-only-notice")).toBeNull();
-    expect(screen.queryByTestId("settings-body-account")).toBeNull();
+    expect(screen.queryByTestId("settings-body-integrations")).toBeNull();
     expect(screen.queryByTestId("settings-index")).toBeNull();
   });
 
@@ -278,7 +278,8 @@ describe("a viewer's Settings page", () => {
     await mount(page, mockAs(role));
     expect(screen.getByTestId("read-only-notice")).toBeTruthy();
     expect(screen.getByTestId("settings-back")).toBeTruthy();
-    for (const id of ["account", "appearance", "projects", "integrations", "tokens"]) expect(screen.queryByTestId(`settings-body-${id}`)).toBeNull();
+    for (const id of ["account", "appearance", "projects", "integrations", "tokens"]) expect(screen.queryByTestId(`settings-body-${id}`, { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByTestId(/^settings-panel-/, { includeHiddenElements: true })).toBeNull();
     expect(screen.queryByTestId("settings-index")).toBeNull();
   });
 
