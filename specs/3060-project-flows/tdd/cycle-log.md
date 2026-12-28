@@ -266,3 +266,19 @@ GitHub's answer to the look at a repository by its name, which decides whether a
 | 500 and 502 of the look are not seen | the same | `left: (200, …), right: (500, "repos/o/r")` |
 
 - Green: daemon `github_http` 9.
+
+## M2b: the card (US4)
+
+T049 was built in M2a, so T048 is seen red with its line `flow_refusal:` of `task_row` set to `None`.
+
+| Changed for the run, or not there yet | Test | Red |
+|---|---|---|
+| `flow_refusal: None` in `task_row` | `flow_start::a_client_has_the_reason_of_a_refused_start_until_one_succeeds` | `a server message arrives: nothing within 20s`: no row with a reason |
+| no card for the refusal | `flow-refusal.spec.ts`, its 4 cases on the mock, wide and 390 px | `getByTestId('task-flow-refusal-a')`: `element(s) not found` |
+| each mistake on one line, cut | the same, *every mistake is on the card* | the three lines are named as wider than their box |
+| the first mistake alone | the same | the text of the second is not in the card |
+| the block 700 px wide | the same | the block and each line are outside the card |
+
+- Green: `flow-refusal`, `coordinator-board` and `worker-tuning` in Chromium, 28 passed; the two cases against a real orchestrator
+  (`client-e2e-real`'s test filter, `in_the_browser`), 2 passed; jest `features/coordination`, `i18n` and `lint`, 701; typecheck and lint.
+- Not run here: Firefox and WebKit, which CI runs on PR 2.

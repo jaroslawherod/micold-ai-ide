@@ -90,12 +90,12 @@ Merged only together with Phases 6 to 9.
 
 **Goal**: the card in To do shows every mistake.
 
-- [ ] T046 [US4] Plan the card with the `ui-design` skill and put annotated screenshots (wide and 390 px, light and dark) of `apps/client/src/features/coordination/StartRefusal.tsx` in the milestone's notes (plan.md, design 5)
-- [ ] T047 [P] [US4] Write failing tests `apps/client/e2e/flow-refusal.spec.ts` (Chromium, Firefox, WebKit, 390 px): three titles, every mistake with `file:line`, long paths wrap, the reason leaves after a good start; and one case "real orchestrator" for a refused start, added to `apps/client/playwright.real.config.ts` and started by the Rust test `orch-tests/flow_refusal_e2e.rs` (listed in `main.rs`), as `worker_tuning_e2e.rs` does
-- [ ] T048 [P] [US4] Write failing tests in `orch-tests/flow_start.rs`: `flow_refusal` reaches the client with every mistake, `unreadable` with its reason, and leaves with the next start that succeeds. The field is there since M2a (drift-M2a.md): see them red with the line `flow_refusal:` of `task_row` in `orch/coordination/queue.rs` set to `None`
+- [x] T046 [US4] Plan the card with the `ui-design` skill and put annotated screenshots (wide and 390 px, light and dark) of `apps/client/src/features/coordination/StartRefusal.tsx` in the milestone's notes (plan.md, design 5)
+- [x] T047 [P] [US4] Write failing tests `apps/client/e2e/flow-refusal.spec.ts` (Chromium, Firefox, WebKit, 390 px): three titles, every mistake with `file:line`, long paths wrap, the reason leaves after a good start; and one case "real orchestrator" for a refused start, added to `apps/client/playwright.real.config.ts` and started by the Rust test `orch-tests/flow_refusal_e2e.rs` (listed in `main.rs`), as `worker_tuning_e2e.rs` does
+- [x] T048 [P] [US4] Write failing tests in `orch-tests/flow_start.rs`: `flow_refusal` reaches the client with every mistake, `unreadable` with its reason, and leaves with the next start that succeeds. The field is there since M2a (drift-M2a.md): see them red with the line `flow_refusal:` of `task_row` in `orch/coordination/queue.rs` set to `None`
 - [x] T049 [US4] Send `flow_refusal` to the client in `orch/coordination/web.rs` and `core/platform/client_api/` (built in M2a as `TaskRow.flow_refusal`, filled by `task_row` in `orch/coordination/queue.rs`: drift-M2a.md)
-- [ ] T050 [US4] Extend `StartRefusal.tsx` (rules of plan.md, design 5; `AppText`, `AppIcon`, `TextLink`, `DocsLink`, no new primitive) and `BoardItem.tsx` if needed; run `ui-review`
-- [ ] T051 [US4] Describe the refusal on the card, the unreadable cases and projects not on GitHub in `docs/user-guide/project-flows.md` and `coordinators.md`
+- [x] T050 [US4] Extend `StartRefusal.tsx` (rules of plan.md, design 5; `AppText`, `AppIcon`, `TextLink`, `DocsLink`, no new primitive) and `BoardItem.tsx` if needed; run `ui-review`
+- [x] T051 [US4] Describe the refusal on the card, the unreadable cases and projects not on GitHub in `docs/user-guide/project-flows.md` and `coordinators.md`
 
 ## Phase 7: User Stories 3 and 7, the worker's launch (P1, M3a)
 

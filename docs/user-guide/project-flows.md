@@ -135,7 +135,16 @@ A start is refused, and the task stays in **To do**, when
   issue's repository is no longer one of the project's, add it again or queue the task anew. An issue that was transferred to
   another repository is not read there: queue the task anew with the issue as it is now;
 - **the harness repository is not on github.com** (`flow_unreadable`), or another repository of the project that has no default branch in
-  the project's settings is not: Micold reads these files from GitHub only.
+  the project's settings is not: Micold reads these files from GitHub only. Choose a repository on
+  github.com as the [harness repository](projects.md#the-harness-repository), and set the default branch of each other one in the
+  project's settings. A project without a repository on github.com cannot start tasks.
+
+The card of the task in **To do** says the same, until a start succeeds:
+
+| The card says | Below it |
+|---|---|
+| **Not started: the flow files have mistakes.** | Each mistake as `check` prints it, `file:line: reason`, how many more there are when it does not list all, and the commit that was read |
+| **Not started: the project's flow could not be read.** | What stood in the way, what was read and GitHub's answer. For a refused token, a repository that is not there and one that is not on github.com also a link to the project's settings |
 
 After such a refusal Micold does not start the task by itself again, with auto-start or **Run first**. The coordinator is told the
 reason once, and starts the task again or moves it in its queue. Nothing of the project runs during the check: no command, no hook and
