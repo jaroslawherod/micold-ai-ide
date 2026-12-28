@@ -1401,7 +1401,12 @@ fn read_events(
     mut on_turn_end: impl FnMut(Option<TurnId>, ClosedBy, bool, Option<String>),
 ) -> Option<StructuredEvent> {
     read_lines(stdout, backend, reply, |event| {
-        let result = matches!(event, StructuredEvent::Result { .. });
+        let (result, closing_text) = match &event {
+            StructuredEvent::Result {
+                is_error, result, ..
+            } => (true, result.clone().filter(|_| !is_error)),
+            _ => (false, None),
+        };
         let ended = {
             let mut emit = lock(emit);
             // The turn's lock is released before the event goes on, which takes the history's.
@@ -1415,7 +1420,7 @@ fn read_events(
                 ended.map(|ended| ended.turn),
                 ClosedBy::Result,
                 interrupted,
-                None,
+                closing_text.filter(|_| !interrupted),
             );
         }
     });

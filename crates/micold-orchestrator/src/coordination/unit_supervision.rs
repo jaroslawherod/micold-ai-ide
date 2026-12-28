@@ -14,12 +14,16 @@
 //!
 //! [`UnitSupervisor::observe`] also tells of a worker that a restart cut off in its turn, that ended
 //! its turn with its item unfinished, or that stands at a prompt (#2995 FR-037, FR-038), each once it
-//! lasted [`SETTLE_SECS`]. The pointer of what it tells is parked in the outbox, which types it.
+//! lasted [`SETTLE_SECS`]. A turn that ended with a question in its text is told of at once, and in
+//! place of the idle notice (#2901). The pointer of what it tells is parked in the outbox, which types it.
 
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::Mutex;
 
-use micold_core::coordination::message::{MessageKind, NewMessage, RUNTIME_SENDER};
+use micold_core::coordination::message::{
+    MessageKind, MessageState, NewMessage, StoredMessage, RUNTIME_SENDER,
+};
 use micold_core::coordination::turn_lookup::{self, Effect, Observation, TurnLookup};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_tuning::{WorkerFailure, CUT_OFF_SECS};
@@ -120,7 +124,39 @@ fn next_of(event_type: &str) -> &'static str {
         WAITING_EVENT => {
             "read what it asks in its session and tell the user, who answers it there"
         }
+        QUESTION_EVENT => {
+            "answer it with send_session_input: there is no open question for answer_question; when \
+             the decision is the user's, ask the user first"
+        }
         _ => "nothing",
+    }
+}
+
+/// The question with which a unit's last turn ended (#2901).
+struct Asked {
+    /// The key of that turn end, under which it is told.
+    key: String,
+    /// When it was seen first: the clock of a daemon may be ahead.
+    seen_at: i64,
+    /// `None` until the messages and the board could be read.
+    result: Option<AskedResult>,
+}
+
+#[derive(Clone, Copy)]
+enum AskedResult {
+    Told,
+}
+
+/// The event of the question under `key`. The question itself is not in it: an action is logged.
+fn question_event(key: String) -> UnitEvent {
+    UnitEvent {
+        event_type: QUESTION_EVENT,
+        request_id: key,
+        subject: "a worker ended its turn with a question".to_owned(),
+        body:
+            "the worker asked in its text and not with ask_coordinator, and does nothing until it \
+               is answered; question is what it wrote"
+                .to_owned(),
     }
 }
 
@@ -263,6 +299,8 @@ struct Row {
     spell_told: Option<String>,
     /// The lookup of an unreported pull request that was last started (#2900).
     lookup: Option<TurnLookup>,
+    /// The question with which its last turn ended.
+    asked: Option<Asked>,
 }
 
 /// The ladder rows of the units this orchestrator supervises.
@@ -534,7 +572,7 @@ impl UnitSupervisor {
                 reference: format!("{} / {}", unit.record.project, unit.record.worktree),
                 ..About::default()
             });
-            let _ = tell(env, telling.outbox, unit, e, &about);
+            let _ = tell(env, telling.outbox, unit, e, &about, None);
             return action;
         }
         if action == UnitAction::None && summary.lifecycle == WireLifecycle::Running {
@@ -556,14 +594,17 @@ impl UnitSupervisor {
         summary: &SessionSummary,
     ) -> Option<UnitEvent> {
         let key = unit.record.id.as_str();
-        let spell = Spell::of(summary);
+        if runs_an_agent(summary) {
+            let mut rows = self.rows();
+            rows.entry(key.to_owned()).or_default().agent_ran_at = Some(env.now);
+        }
+        if let ControlFlow::Break(told) = self.question(env, telling, unit, summary) {
+            return told;
+        }
+        let spell = Spell::of(summary)?;
         let (event, began) = {
             let mut rows = self.rows();
             let row = rows.entry(key.to_owned()).or_default();
-            if runs_an_agent(summary) {
-                row.agent_ran_at = Some(env.now);
-            }
-            let spell = spell?;
             let event = spell.event(key);
             let seen = match &row.spell_seen {
                 Some((id, at)) if *id == event.request_id => *at,
@@ -582,14 +623,7 @@ impl UnitSupervisor {
         };
         let idle = event.event_type == IDLE_EVENT;
         let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
-        // One told by an earlier process, with other words perhaps, or whose pointer could not be made.
-        let earlier = all
-            .iter()
-            .find(|(m, _)| is_event(&m.message, &event.request_id));
-        if let Some(earlier) = earlier {
-            telling
-                .outbox
-                .park(env.now, pointer_again(env, earlier).ok()?);
+        if told_before(env, telling.outbox, &all, &event)? {
             self.spell_told(key, &event);
             return Some(event);
         }
@@ -622,9 +656,74 @@ impl UnitSupervisor {
                 _ => {}
             }
         }
-        tell(env, telling.outbox, unit, &event, &about).ok()?;
+        tell(env, telling.outbox, unit, &event, &about, None).ok()?;
         self.spell_told(key, &event);
         Some(event)
+    }
+
+    /// Tells of the question with which the last turn of the running `unit` ended (#2901), on the first
+    /// look at which the messages and the board can be read. `Break` stands in for the idle notice of
+    /// that turn end and its lookup, with the event when this look told it.
+    fn question(
+        &self,
+        env: &MessageEnv<'_>,
+        telling: &Telling<'_>,
+        unit: &StoredUnit,
+        summary: &SessionSummary,
+    ) -> ControlFlow<Option<UnitEvent>> {
+        let Some(question) = &summary.closing_question else {
+            return ControlFlow::Continue(());
+        };
+        let id = unit.record.id.as_str();
+        let key = format!("{id}:question:{}", question.ended_at);
+        {
+            let mut rows = self.rows();
+            let row = rows.entry(id.to_owned()).or_default();
+            match &row.asked {
+                Some(asked) if asked.key == key => match asked.result {
+                    Some(AskedResult::Told) => return ControlFlow::Break(None),
+                    None => {}
+                },
+                _ => {
+                    row.asked = Some(Asked {
+                        key: key.clone(),
+                        seen_at: env.now,
+                        result: None,
+                    });
+                    // A lookup for the turn end before counts no more.
+                    row.spell_seen = None;
+                }
+            }
+        }
+        let event = question_event(key);
+        let told = self.tell_question(env, telling, unit, &event, &question.text);
+        ControlFlow::Break(told.map(|()| {
+            self.asked_result(id, AskedResult::Told);
+            event
+        }))
+    }
+
+    /// Stores the event of a question and parks its pointer; `None` when it has to be tried again.
+    fn tell_question(
+        &self,
+        env: &MessageEnv<'_>,
+        telling: &Telling<'_>,
+        unit: &StoredUnit,
+        event: &UnitEvent,
+        text: &str,
+    ) -> Option<()> {
+        let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
+        if told_before(env, telling.outbox, &all, event)? {
+            return Some(());
+        }
+        let about = (telling.about)(unit)?;
+        tell(env, telling.outbox, unit, event, &about, Some(text)).ok()
+    }
+
+    fn asked_result(&self, unit: &str, result: AskedResult) {
+        if let Some(asked) = self.rows().get_mut(unit).and_then(|r| r.asked.as_mut()) {
+            asked.result = Some(result);
+        }
     }
 
     /// Whether the end of `unit`'s pod now cuts off a turn, or cut off one that is still to be told.
@@ -702,13 +801,31 @@ impl UnitSupervisor {
     }
 }
 
-/// Stores `e` about `unit` and parks its pointer, but for one that asks for no reaction.
+/// Whether `all` holds `event` already: told by an earlier process, with other words perhaps, or one
+/// whose pointer could not be made. Its pointer is parked; `None` when that cannot be done now.
+fn told_before(
+    env: &MessageEnv<'_>,
+    outbox: &Outbox,
+    all: &[(StoredMessage, MessageState)],
+    event: &UnitEvent,
+) -> Option<bool> {
+    let mut all = all.iter();
+    let Some(earlier) = all.find(|(m, _)| is_event(&m.message, &event.request_id)) else {
+        return Some(false);
+    };
+    outbox.park(env.now, pointer_again(env, earlier).ok()?);
+    Some(true)
+}
+
+/// Stores `e` about `unit` and parks its pointer, but for one that asks for no reaction. `question`
+/// is what the worker asked in its text.
 fn tell(
     env: &MessageEnv<'_>,
     outbox: &Outbox,
     unit: &StoredUnit,
     e: &UnitEvent,
     about: &About,
+    question: Option<&str>,
 ) -> Result<(), CoordinatorCallError> {
     let (coordinator, id) = (unit.record.coordinator.as_str(), unit.record.id.as_str());
     let mut body = json!({
@@ -717,6 +834,9 @@ fn tell(
         "cause": e.body,
         "next": next_of(e.event_type),
     });
+    if let Some(question) = question {
+        body["question"] = json!(question);
+    }
     let failure = about.failure.as_ref();
     if let Some(failure) = failure.filter(|_| e.event_type == INTERRUPTED_EVENT) {
         name_failure(&mut body, failure);
