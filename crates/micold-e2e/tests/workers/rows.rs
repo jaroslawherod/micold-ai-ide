@@ -183,6 +183,8 @@ fn put_away_and_back(api: &Api, crew: &Crew<'_>) {
     let made = crew.in_worktree(&daemon, DRAFT);
     assert!(made.contains("made"), "{made}");
     assert_eq!(crew.refused(&next).0, "no_capacity");
+    // The room there was when the tasks were queued is told; no more is while that is unread.
+    crew.read_all();
     crew.tools.call("close_unit", json!({"session":unit}));
 
     let row = |what: &str, within: Duration, holds: &dyn Fn(&Value) -> bool| {
@@ -209,6 +211,12 @@ fn put_away_and_back(api: &Api, crew: &Crew<'_>) {
     });
     assert!(!of_worker("pvc").is_empty(), "its claim stays");
 
+    // FR-005: the place is free once the listener has said that the pod is gone and the orchestrator has read that,
+    // each at a look of its own. The coordinator is told then, and its start is not refused.
+    api.until("the free place told", Duration::from_secs(60), || {
+        (crew.events("capacity_free") > 0).then_some(())
+    });
+    assert_eq!(crew.events("capacity_free"), 1);
     // Its place runs another worker. **Start session** then waits for one, with no further call.
     let (second, other) = crew.run_task(&next, STARTS);
     let ask = |request: Value| {

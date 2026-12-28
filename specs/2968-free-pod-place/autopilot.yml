@@ -220,7 +220,7 @@ reviews:
     head: 82315cf32e5933dfc41a8647afb35ef20cc229b0
     verdict: "CHANGES: F1 major (drift record) fixed, F2 minor is a followup"
 declined: []
-handover: "Red CI of d12326cf7 on PR #3108 is fixed and pushed, main is merged. The fix changes product code (worker_pod::checking, SqlProjectStore::reconcile, the time of a look in coordinator_pods.rs and worker_pods.rs): REVIEW-NEEDED, round 3, with /tmp/scratch-2968/review-r3-prompt.txt. Next: record its verdict, wait for CI."
+handover: "Red kind e2e of d12326cf7 (workers::w3) on PR #3108 was the lag between the end of the pod and the look that frees its place: the test now waits for capacity_free. Test only, no re-review. Next: wait for CI on PR #3108; no merge while the release is in progress."
 escalation: None.
 followups:
   - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"
