@@ -51,6 +51,30 @@ impl Trouble {
         )
     }
 
+    /// Whether nothing of it is news to somebody who knows `other`: the same commits, no other failed
+    /// check, no other conflict. A check that failed again is the same one; GitHub's newest failed
+    /// run stands for checks without a name.
+    fn within(&self, other: &Self) -> bool {
+        self.0.iter().all(|(pr, t)| {
+            other.0.get(pr).is_some_and(|o| {
+                let named = |c: &CheckLink| o.checks.iter().any(|held| held.name == c.name);
+                let checks = if t.checks.is_empty() {
+                    t.checks_key <= o.checks_key
+                } else {
+                    t.checks.iter().all(named)
+                };
+                t.head == o.head && checks && (!t.conflict || o.conflict)
+            })
+        })
+    }
+
+    /// The part of it whose commits are in `heads`.
+    fn at(&self, heads: &BTreeMap<String, String>) -> Self {
+        let mut part = self.clone();
+        part.0.retain(|pr, t| heads.get(pr) == Some(&t.head));
+        part
+    }
+
     /// Adds the conflicts of `new`. What is known of another commit of the same pull request is over.
     fn add_conflicts(&mut self, new: &Self) {
         for (pr, t) in &new.0 {
@@ -64,8 +88,8 @@ impl Trouble {
     }
 }
 
-/// What the last return gave the worker.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What a return gives the worker, or the last one gave.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Given {
     /// The trouble there was.
     pub trouble: Trouble,
@@ -85,6 +109,84 @@ pub struct ToldConflict {
     pub trouble: Trouble,
 }
 
+/// What a user says to the question about the trouble of an item (#3072).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoAhead {
+    /// The worker fixes it.
+    GoOn,
+    /// The item stays where it is.
+    LeaveIt,
+}
+
+impl GoAhead {
+    /// Both, in the order the user reads them.
+    pub const ALL: [Self; 2] = [Self::GoOn, Self::LeaveIt];
+
+    /// The option as the user reads it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::GoOn => "Go on",
+            Self::LeaveIt => "Leave it",
+        }
+    }
+
+    /// The text in the audit log.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::GoOn => "go_on",
+            Self::LeaveIt => "leave_it",
+        }
+    }
+}
+
+/// How far the user is with the trouble of a held item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum HoldState {
+    /// The item is on hold, so nobody was asked yet.
+    Unasked,
+    /// The question numbered `n` is open.
+    Asked {
+        /// Its number in the item.
+        n: u32,
+    },
+    /// The user left it.
+    Left {
+        /// Who.
+        by: String,
+        /// When, Unix seconds.
+        at: i64,
+    },
+    /// The user let the worker fix it: the item returns once there is room.
+    GoOn {
+        /// Who.
+        by: String,
+        /// When, Unix seconds.
+        at: i64,
+        /// The commits of its open pull requests at the answer, by [`PrFacts::key`].
+        heads: BTreeMap<String, String>,
+    },
+}
+
+/// Trouble that the user decides about before the item returns (FR-013).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TroubleHold {
+    /// Since when, Unix seconds.
+    pub since: i64,
+    /// The trouble.
+    pub trouble: Trouble,
+    /// How far the user is with it.
+    #[serde(flatten)]
+    pub state: HoldState,
+}
+
+impl TroubleHold {
+    /// Whether the item stays where it is: always, but after **Go on**.
+    pub fn stops(&self) -> bool {
+        !matches!(self.state, HoldState::GoOn { .. })
+    }
+}
+
 /// What the runtime remembers of the trouble of an item. A message told again after a crash is built
 /// from it, not from a newer read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +194,9 @@ pub struct ToldConflict {
 pub struct TroubleRecord {
     /// Counts what was told; never reset, so that no key comes twice.
     pub seq: u32,
+    /// The trouble the user decides about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold: Option<TroubleHold>,
     /// What the last return gave the worker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub returned: Option<Given>,
@@ -101,19 +206,131 @@ pub struct TroubleRecord {
 }
 
 impl TroubleRecord {
-    /// The item moved to `to` because of `cause`, with `trouble` there. A return keeps what it gives
-    /// the worker; an accepted report and a rejection to TODO end what was given.
-    pub fn moved(&mut self, to: Phase, cause: MoveCause, trouble: Trouble) {
+    /// The number of the question that is open; none without one.
+    pub fn asked(&self) -> Option<u32> {
+        match self.hold.as_ref()?.state {
+            HoldState::Asked { n } => Some(n),
+            _ => None,
+        }
+    }
+
+    /// The hold while the item waits for the user's go-ahead.
+    pub fn stopped(&self) -> Option<&TroubleHold> {
+        self.hold.as_ref().filter(|hold| hold.stops())
+    }
+
+    /// `by` answers the question numbered `n` at `now`, with the pull requests as `prs` says. Whether
+    /// that question was open.
+    pub fn answer(&mut self, n: u32, answer: GoAhead, by: &str, now: i64, prs: &[PrFacts]) -> bool {
+        if self.asked() != Some(n) {
+            return false;
+        }
+        let Some(hold) = &mut self.hold else {
+            return false;
+        };
+        let (by, at) = (by.to_owned(), now);
+        hold.state = match answer {
+            GoAhead::LeaveIt => HoldState::Left { by, at },
+            GoAhead::GoOn => {
+                let open = latest(prs).into_iter();
+                let open = open.filter(|pr| pr.state == PrState::Open);
+                let heads = open.map(|pr| (pr.key(), pr.head.clone())).collect();
+                HoldState::GoOn { by, at, heads }
+            }
+        };
+        true
+    }
+
+    /// The item moved to `to` because of `cause`, with `given` for its worker. A return keeps it; an
+    /// accepted report and a rejection to TODO end what was given. Every move ends the hold.
+    pub fn moved(&mut self, to: Phase, cause: MoveCause, given: Given) {
+        self.hold = None;
         let returns = cause.is_return() && matches!(to, Phase::Plan | Phase::Implement);
         if !returns && !matches!(cause, MoveCause::Reported | MoveCause::RejectedToTodo) {
             return;
         }
         self.told = None;
-        self.returned = (returns && !trouble.is_empty()).then_some(Given {
+        self.returned = (returns && !given.trouble.is_empty()).then_some(given);
+    }
+
+    /// Judges `trouble` of an item in CI or REVIEW/SHIP and moves the hold on (data-model.md,
+    /// *Transitions*). `changes`: changes are requested, which return the item in any case. What a
+    /// return of now gives the worker; one that is not `cleared` returns nothing by itself.
+    pub(super) fn judge(
+        &mut self,
+        facts: &Facts,
+        trouble: Trouble,
+        on_hold: bool,
+        changes: bool,
+    ) -> Given {
+        let held = self.hold.take();
+        if trouble.is_empty() || !facts.ask_first {
+            return Given {
+                trouble,
+                cleared: true,
+                by: None,
+            };
+        }
+        let mut before = held;
+        if let Some(hold) = &before {
+            if let HoldState::GoOn { by, heads, .. } = &hold.state {
+                let part = trouble.at(heads);
+                if !part.is_empty() {
+                    let given = Given {
+                        trouble: part,
+                        cleared: true,
+                        by: Some(by.clone()),
+                    };
+                    self.hold = before;
+                    return given;
+                }
+                // Its commits are gone: the answer is over.
+                before = None;
+            }
+        }
+        if !changes {
+            self.hold = Some(self.hold_on(before, facts.now, trouble.clone(), on_hold));
+        }
+        Given {
             trouble,
-            cleared: true,
+            cleared: false,
             by: None,
+        }
+    }
+
+    /// The hold for `trouble` after `before`. A question whose trouble changed is replaced.
+    fn hold_on(
+        &mut self,
+        before: Option<TroubleHold>,
+        now: i64,
+        trouble: Trouble,
+        on_hold: bool,
+    ) -> TroubleHold {
+        let since = before.as_ref().map_or(now, |hold| hold.since);
+        let kept = before.map(|hold| {
+            let known = trouble.within(&hold.trouble);
+            let keeps = match hold.state {
+                HoldState::Asked { .. } => known && hold.trouble.within(&trouble),
+                HoldState::Left { .. } => known,
+                HoldState::Unasked | HoldState::GoOn { .. } => false,
+            };
+            // A question that is open follows its trouble also while the item is on hold.
+            let asks = matches!(hold.state, HoldState::Asked { .. });
+            (keeps.then_some(hold.state), asks)
         });
+        let (kept, asks) = kept.unwrap_or_default();
+        let state = kept.unwrap_or_else(|| {
+            if on_hold && !asks {
+                return HoldState::Unasked;
+            }
+            self.seq += 1;
+            HoldState::Asked { n: self.seq }
+        });
+        TroubleHold {
+            since,
+            trouble,
+            state,
+        }
     }
 
     /// The worker hears of `conflicts` at work: in a message that is due anyway (`named`), else in one
@@ -163,6 +380,10 @@ pub(super) fn trouble_now(phase: Phase, facts: &Facts) -> Trouble {
 
 /// The conflicts of an item in IMPLEMENT that its worker does not know of.
 pub(super) fn untold_conflicts(facts: &Facts) -> Trouble {
+    // The user decides first: the next report is judged (#3072 FR-013).
+    if facts.ask_first {
+        return Trouble::default();
+    }
     let prs = fresh(facts).into_iter();
     let new = prs.filter(|pr| pr.conflict && !facts.evidence.has_conflict(pr));
     let entry = |pr: &PrFacts| PrTrouble {
@@ -232,7 +453,7 @@ mod tests {
         keep(facts, &seen);
         let (to, cause) = seen.want.unwrap();
         facts.evidence.add(seen.evidence);
-        facts.trouble.moved(to, cause, seen.trouble);
+        facts.trouble.moved(to, cause, seen.given);
         if to == Phase::Implement {
             facts.reported_at = None;
         }
@@ -472,11 +693,11 @@ mod tests {
         );
         // A return without trouble has nothing of the old one; a rejection keeps only the count.
         let plan = (Phase::Plan, MoveCause::PlanInvalid);
-        facts.trouble.moved(plan.0, plan.1, Trouble::default());
+        facts.trouble.moved(plan.0, plan.1, Given::default());
         assert_eq!(facts.trouble, TroubleRecord::default());
         facts.trouble.tell(given.trouble, false);
         let todo = (Phase::Todo, MoveCause::RejectedToTodo);
-        facts.trouble.moved(todo.0, todo.1, Trouble::default());
+        facts.trouble.moved(todo.0, todo.1, Given::default());
         let kept = TroubleRecord {
             seq: 1,
             ..TroubleRecord::default()
@@ -505,5 +726,222 @@ mod tests {
                 keep(&mut facts, &again);
             }
         }
+    }
+
+    // The user decides first (#3072 M3).
+
+    const HELD: [BlockCause; 1] = [BlockCause::GoAhead];
+
+    fn failing() -> PrFacts {
+        PrFacts {
+            checks: vec![CheckLink {
+                name: "build".into(),
+                url: None,
+            }],
+            ..pr("web", 1, PrState::Open, Ci::Failing)
+        }
+    }
+
+    /// Facts of a reported item with OFF.
+    fn off(prs: Vec<PrFacts>) -> Facts {
+        Facts {
+            ask_first: true,
+            now: 100,
+            ..reported(prs)
+        }
+    }
+
+    /// Looks at an item in `phase`, sees that it is held, and keeps that.
+    fn hold(phase: Phase, facts: &mut Facts) -> Observation {
+        let seen = see(&item("t", phase), facts);
+        assert_eq!(seen.want, None);
+        assert_eq!(seen.blocks, HELD.into());
+        keep(facts, &seen);
+        seen
+    }
+
+    fn answer(facts: &mut Facts, says: GoAhead) {
+        let n = facts.trouble.asked().unwrap();
+        assert!(!facts.trouble.answer(n + 1, says, "ann", 200, &facts.prs));
+        assert!(facts.trouble.answer(n, says, "ann", 200, &facts.prs));
+        assert!(!facts.trouble.answer(n, says, "bob", 201, &facts.prs));
+    }
+
+    #[test]
+    fn off_holds_the_item_in_its_place_and_asks_once() {
+        for phase in [Phase::Ci, Phase::ReviewShip] {
+            let mut facts = off(vec![PrFacts {
+                conflict: true,
+                ..failing()
+            }]);
+            let mut board = tight(vec![item("t", phase)], 8);
+            let seen = observe(&board, &board.items[0], &facts).unwrap();
+            let held = seen.record.hold.clone().unwrap();
+            assert_eq!((held.since, &held.state), (100, &HoldState::Asked { n: 1 }));
+            let web = &held.trouble.0[WEB];
+            assert_eq!((web.checks.len(), web.conflict), (1, true));
+            absorb(&mut board, "t", &seen, 100);
+            assert_eq!(settle(&mut board, 100), []);
+            let open = board.items[0].open().unwrap();
+            assert_eq!(
+                (open.phase, open.slot, open.want),
+                (phase, Slot::Taken, None)
+            );
+            assert_eq!(open.blocks, HELD.into());
+            keep(&mut facts, &seen);
+            facts.now = 300;
+            // The same check failed again: the same trouble.
+            facts.prs[0].checks_key = "t2".into();
+            hold(phase, &mut facts);
+            let hold = facts.trouble.hold.as_ref().unwrap();
+            assert_eq!((hold.since, facts.trouble.asked()), (100, Some(1)));
+            let text = serde_json::to_string(&facts.trouble).unwrap();
+            assert_eq!(
+                serde_json::from_str::<TroubleRecord>(&text).unwrap(),
+                facts.trouble
+            );
+        }
+    }
+
+    #[test]
+    fn an_item_on_hold_is_asked_about_once_it_is_resumed() {
+        let mut board = tight(vec![item("t", Phase::Ci)], 8);
+        assert!(board.items[0].hold());
+        let mut facts = off(vec![failing()]);
+        for _ in 0..2 {
+            let seen = observe(&board, &board.items[0], &facts).unwrap();
+            assert_eq!(seen.record.hold.as_ref().unwrap().state, HoldState::Unasked);
+            assert_eq!((seen.record.seq, seen.blocks.clone()), (0, HELD.into()));
+            keep(&mut facts, &seen);
+        }
+        assert!(board.items[0].resume(5));
+        let seen = observe(&board, &board.items[0], &facts).unwrap();
+        assert_eq!(seen.record.asked(), Some(1));
+        assert_eq!(seen.record.hold.unwrap().since, 100);
+    }
+
+    #[test]
+    fn go_on_returns_the_item_uncounted_and_leave_it_keeps_it() {
+        let mut facts = off(vec![
+            failing(),
+            PrFacts {
+                conflict: true,
+                ..pr("api", 2, PrState::Open, Ci::Passing)
+            },
+        ]);
+        hold(Phase::Ci, &mut facts);
+        let hold_now = facts.trouble.hold.clone().unwrap();
+        assert_eq!(hold_now.trouble.0.len(), 2, "one question for both");
+        let mut left = facts.clone();
+        answer(&mut left, GoAhead::LeaveIt);
+        for _ in 0..2 {
+            hold(Phase::Ci, &mut left);
+            let state = left.trouble.hold.clone().unwrap().state;
+            let by = "ann".to_owned();
+            assert_eq!(state, HoldState::Left { by, at: 200 });
+        }
+
+        answer(&mut facts, GoAhead::GoOn);
+        let mut board = tight(vec![item("t", Phase::Ci)], 8);
+        board.items[0].bounces = 2;
+        let seen = observe(&board, &board.items[0], &facts).unwrap();
+        assert_eq!(seen.want, Some((Phase::Implement, MoveCause::ChecksFailed)));
+        assert_eq!((&seen.blocks, seen.uncounted), (&BTreeSet::new(), true));
+        absorb(&mut board, "t", &seen, 200);
+        assert_eq!(settle(&mut board, 200).len(), 1);
+        let back = &board.items[0];
+        assert_eq!((back.bounces, back.uncounted), (2, false));
+        assert_eq!(back.open().unwrap().blocks, BTreeSet::new());
+        go(&mut facts, seen);
+        assert_eq!(facts.trouble.hold, None);
+        let given = facts.trouble.returned.clone().unwrap();
+        assert_eq!(given.by.as_deref(), Some("ann"));
+        assert!(given.cleared && given.trouble.0.len() == 2);
+        // Reported unchanged it is refused; with a new commit it is asked about again.
+        facts.reported_at = Some(10);
+        let work = item("t", Phase::Implement);
+        assert_eq!(see(&work, &facts).judged, Judged::StillFailed);
+        facts.prs[1].head = "h2".into();
+        facts.prs[0].head = "h2".into();
+        assert_eq!(see(&work, &facts).judged, Judged::Accepted);
+        hold(Phase::Ci, &mut facts);
+        assert_eq!(facts.trouble.asked(), Some(2));
+    }
+
+    #[test]
+    fn a_held_item_is_not_returned_for_an_old_base_and_keeps_its_approval() {
+        let behind = PrFacts {
+            behind: true,
+            ..pr("api", 2, PrState::Open, Ci::Passing)
+        };
+        let mut facts = off(vec![failing(), behind]);
+        facts.approval_off = true;
+        let seen = hold(Phase::ReviewShip, &mut facts);
+        assert_eq!(seen.void, None);
+        answer(&mut facts, GoAhead::GoOn);
+        let seen = see(&item("t", Phase::ReviewShip), &facts);
+        assert_eq!(seen.evidence.0["api#2"].behind, ["h1".to_owned()].into());
+    }
+
+    #[test]
+    fn requested_changes_return_the_item_and_do_not_clear_its_trouble() {
+        let mut facts = off(vec![failing()]);
+        hold(Phase::Ci, &mut facts);
+        facts.prs[0].changes_review = Some("r1".into());
+        let seen = see(&item("t", Phase::Ci), &facts);
+        let changes = Some((Phase::Implement, MoveCause::ChangesRequested));
+        assert_eq!((seen.want, seen.blocks.len()), (changes, 0));
+        let on = Facts {
+            ask_first: false,
+            ..facts.clone()
+        };
+        assert!(see(&item("t", Phase::Ci), &on).given.cleared);
+        go(&mut facts, seen);
+        let given = facts.trouble.returned.clone().unwrap();
+        assert_eq!((given.cleared, given.by), (false, None));
+        assert!(facts.evidence.0[WEB].checks.is_empty());
+        // The next report asks.
+        facts.reported_at = Some(10);
+        let work = see(&item("t", Phase::Implement), &facts);
+        assert_eq!(work.want, Some((Phase::Ci, MoveCause::Reported)));
+        hold(Phase::Ci, &mut facts);
+    }
+
+    #[test]
+    fn the_review_clock_stands_while_the_item_is_held() {
+        let clock = ReviewClock {
+            waited: 5,
+            since: Some(100),
+        };
+        let stood = ReviewClock {
+            waited: 15,
+            since: None,
+        };
+        let held = item("t", Phase::ReviewShip).blocked(BlockCause::GoAhead);
+        assert_eq!(clock.tick(&held, 110), stood);
+        let free = stood.tick(&item("t", Phase::ReviewShip), 120);
+        assert_eq!(free.since, Some(120));
+    }
+
+    #[test]
+    fn with_off_trouble_outside_of_ci_and_review_waits_for_the_next_report() {
+        for phase in [Phase::Plan, Phase::Implement] {
+            let mut facts = at_work(vec![conflicting()]);
+            facts.ask_first = true;
+            let seen = see(&item("t", phase), &facts);
+            assert_eq!(seen.record, TroubleRecord::default());
+            assert_eq!((seen.want, seen.blocks.len()), (None, 0));
+        }
+        // The question about too many failed checks stays.
+        let limited = item("t", Phase::Implement).blocked(BlockCause::BounceLimit);
+        let limited = Item {
+            bounces: 3,
+            ..limited
+        };
+        let mut facts = at_work(vec![failing()]);
+        facts.ask_first = true;
+        let seen = see(&limited, &facts);
+        assert_eq!(seen.blocks, [BlockCause::BounceLimit].into());
+        assert_eq!(seen.record.hold, None);
     }
 }
