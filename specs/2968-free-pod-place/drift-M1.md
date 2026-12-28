@@ -17,7 +17,7 @@ Files that no task names:
 | `crates/micold-orchestrator/src/fleet/provisioning/fake.rs` | T011: the double answers `enrolled` as unknown. |
 | `crates/micold-{core,orchestrator}/src/coordination/mod.rs`, `crates/micold-core/tests/main.rs` | The new modules. |
 | `crates/micold-core/tests/{places,worker_place,worker_pod,worker_resize}.rs`, `crates/micold-core/src/coordination/board/room/tests.rs` | T003 to T005, T017: the crate keeps the tests of these modules in `tests/`, not beside the code. |
-| `crates/micold-orchestrator/tests/orchestrator/{board,worker_pod_store,worker_tuning_resume}.rs`, `tests/fixtures/orchestrator/*/v0043.sql` | T002: the new columns and fields. |
+| `crates/micold-orchestrator/tests/orchestrator/{board,worker_pod_store,worker_tuning_resume}.rs`, `tests/fixtures/orchestrator/*/v0044.sql` | T002: the new columns and fields. |
 | `apps/client/src/i18n/{en,pl}.json`, `apps/client/eslint-suppressions.json`, `apps/client/e2e/coordinator-workers.spec.ts` | T029, T032: the texts, three suppressions that are no longer needed, the geometry test. |
 | `packages/protocol/` | T031: the regenerated types, their exports, and the mock's answer to **Start session**. |
 | `crates/micold-e2e/tests/workers/rows.rs`, `scripts/ci/ci-kind-checks.txt` | T034: the kind test is row W3 of the suite that the script starts. |

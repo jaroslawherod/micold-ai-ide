@@ -1,6 +1,6 @@
 # Data model (#2968)
 
-## `worker_pods`, migration `0043`
+## `worker_pods`, migration `0044`
 
 | Column | Type | Meaning |
 |---|---|---|

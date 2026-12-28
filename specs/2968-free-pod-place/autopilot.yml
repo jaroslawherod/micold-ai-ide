@@ -235,4 +235,5 @@ followups:
   - "Round 4 review F1, minor: the retry loop of SqlQueueStore::with_cluster (host_room.rs) has no bound in theory; it asks again while other looks keep replacing the caller's cluster"
   - "Round 4 review F2, minor, inferred and not reproduced: between accept and undo in worker_calls.rs a come-back can take the place of a first task whose start is refused"
   - "For M2, from the merge with #3116: WorkerRecord::is_away does not count a Running row whose pod is not present. In M1 only finished units have none, which the exit watch does not settle; once held and parked workers give theirs back, the exit watch and the look at the session of a Running row that comes back must take them into account"
+  - "Merge of main after #3097 (#3072 took migration 0043): ours is now 0044_worker_places; auto-fix reaches only open tasks, whose workers keep their pods in M1, so no start on a given-back pod"
   - "CI, not of this branch: the shard local-d of the production path takes 23 to 24.5 min on main too, against its limit of 25 (#2657 SC-008); on fd8646dfa it was cancelled after its script had printed ok"

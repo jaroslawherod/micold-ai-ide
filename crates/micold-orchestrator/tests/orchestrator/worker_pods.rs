@@ -2429,3 +2429,40 @@ async fn default_models_of_a_worker_in_its_own_pod_are_those_when_it_was_asked_f
     let at = stand.worktree(&second().await.unwrap());
     assert_eq!(runs_on(&at), on("haiku"));
 }
+
+/// FR-024 (#3072): the first order of a worker in its own pod is built before its unit exists, and
+/// carries the rule of its task; a change reaches it at work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_in_its_own_pod_starts_with_the_rule_of_its_task() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let task = stand.enqueue(&office, "one").await;
+    let mut ws = stand.api.client().await;
+    let set = async |ws: &mut crate::ws_support::Ws, value: &str| {
+        let ask = json!({"id":2,"type":"set_task_auto_fix","task":task,"value":value});
+        let answer = ws.ask(ask).await;
+        assert_eq!(answer["type"], "task", "{answer}");
+    };
+    set(&mut ws, "off").await;
+    let start = json!({ "task": task });
+    stand.call(&office, "start_task", start).await.unwrap();
+    let row = stand
+        .worker_when("the worker has its brief", |w| w.briefed)
+        .await;
+    let argv = crate::structured::record(&stand.worktree(&row), "argv-record");
+    let ask = "do not fix failed checks or merge conflicts of your";
+    assert!(argv.contains(ask), "{argv}");
+
+    let state = stand.state_of(row.instance.as_ref().unwrap());
+    let held = state.task_tokens().held();
+    let of_worker = held
+        .into_iter()
+        .map(|h| h.task_id)
+        .find(|id| id.is_location())
+        .expect("the worker's location holds the token");
+    assert_eq!(state.held_fix_rules().of(&of_worker), Some(false));
+    set(&mut ws, "on").await;
+    until("the new rule", async || {
+        state.held_fix_rules().of(&of_worker) == Some(true)
+    })
+    .await;
+}

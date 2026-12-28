@@ -1,0 +1,917 @@
+# schema: ledger
+flow: feature
+issue: 3072
+slug: auto-fix-pr
+input: "Workers fix CI failures and merge conflicts automatically (coordinator setting, per-task override), #3072"
+labels:
+  - enhancement
+  - in-progress
+  - "flow:feature"
+  - "area:coordinator"
+effort: high
+model: sonnet
+supervised: false
+worktree_branch: task-d96d1dbc
+started: 2026-12-27
+phase: milestones
+next_step: "Push; first CI results of T017, T025, T028, T030, T031, T032, T039; T037 and T042 need a browser. One draft PR #3097 for the whole feature, no merge by the run"
+prs: []
+milestones:
+  - id: M1
+    tasks: T001-T009
+    tier: full
+    deliverable: "ON without gaps: a conflict returns the task or reaches the worker"
+    state: done
+  - id: M2
+    tasks: T010-T016
+    tier: full
+    deliverable: "Both values are set, read and persist"
+    state: done
+  - id: M3
+    tasks: T017-T024
+    tier: full
+    deliverable: "With OFF trouble asks and Go on returns"
+    state: running
+  - id: M4
+    tasks: T025-T029
+    tier: full
+    deliverable: "Changes apply to work in progress"
+    state: running
+  - id: M5
+    tasks: T030-T036
+    tier: full
+    deliverable: "Worker instructions state the rule"
+    state: running
+  - id: M6
+    tasks: T037-T043
+    tier: full
+    deliverable: "Client controls, question and user guide"
+    state: running
+tasks:
+  - id: spec
+    unit: Spec 3072
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: run
+        result: clean after round 3
+  - id: clarify
+    unit: Clarify 3072
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: clarify
+        status: run
+        result: "clean in round 3; 9 questions, all agent-resolved"
+  - id: plan
+    unit: Plan 3072
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: plan-review
+        status: run
+        result: clean after round 3
+  - id: tasks
+    unit: Tasks 3072
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: analyze
+        status: run
+        result: "2 CRITICAL, 3 HIGH; all fixed, then covered by the tasks review"
+      - gate: tasks-review
+        status: run
+        result: clean after round 3
+decisions:
+  - id: D1
+    phase: spec
+    question: Where does the setting live and who sets it?
+    answer: Coordinator value plus per-task override, default ON, no project setting; only the user sets either, no MCP tool writes them
+    by: user
+    evidence: "issue #3072 Scope and Acceptance"
+  - id: D2
+    phase: spec
+    question: How do the PRs of the feature ship?
+    answer: One PR at the end; units commit on the branch and never open or merge a PR
+    by: supervisor
+    evidence: unit prompt, overrides of the run
+  - id: D3
+    phase: clarify
+    question: Do the defaults the spec unit chose hold?
+    answer: "All six confirmed; added: earlier approval kept while held, audit entries (FR-032), held time not counted by the review reminder, a held task keeps its place"
+    by: agent-resolved
+    evidence: "spec.md Clarifications, Session 2026-12-27"
+  - id: D4
+    phase: plan
+    question: How does the user reach the task override in three presses on a phone (SC-004)?
+    answer: "Inline three-choice control on the board card instead of a dropdown; switch row in the header"
+    by: agent-resolved
+    evidence: "research.md R11; ui-design result"
+reviews:
+  - review: Spec
+    round: 1
+    scope: spec
+    snapshot: "30edffab7bd8a3bfb038c65aeb89642b51a215a8:8c7e2d608df9caafb9411f6284e2a2906c649821"
+    head: 4a34e958e1d0f102e1040573a73c473aaacd4e19
+    verdict: "CHANGES: 4 MAJOR, 2 MINOR (fixed)"
+  - review: Spec
+    round: 2
+    scope: spec
+    snapshot: "35f67c28f2fbae2b4e9590f2ca2770ff8804b3ff:3ced0d52d0c1c00e68b176bf7aec5e0627621729"
+    head: 4a34e958e1d0f102e1040573a73c473aaacd4e19
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (fixed)"
+  - review: Spec
+    round: 3
+    scope: spec
+    snapshot: "ec4420d848ae42253fa2225e11a36400d4647d57:9a17162f0de0be569d7ffbbd8d29b4184651de19"
+    head: 4a34e958e1d0f102e1040573a73c473aaacd4e19
+    verdict: "CLEAN (1 MINOR, fixed)"
+  - review: Plan
+    round: 1
+    scope: design
+    snapshot: "107e6d955b6914fae2f0037d1c1443d47ada5379:3841da70ebd360edef2db733e99161aae76dd26c"
+    head: 0f7085a5dd13954ffadad1037f7f46d6bfb43cf4
+    verdict: "CHANGES: 3 MAJOR, 2 MINOR (fixed)"
+  - review: Plan
+    round: 2
+    scope: design
+    snapshot: "8491a222a99f36d74a1116235894c0f236d3ccbd:64281adbe18e297e0f743f8881d4d971fcf7a171"
+    head: 0f7085a5dd13954ffadad1037f7f46d6bfb43cf4
+    verdict: "CHANGES: 2 MAJOR (fixed)"
+  - review: Plan
+    round: 3
+    scope: design
+    snapshot: "7d09c4613f9d62302e892096a1b4b9224e2cd4a1:0f7085a5dd13954ffadad1037f7f46d6bfb43cf4"
+    head: 0f7085a5dd13954ffadad1037f7f46d6bfb43cf4
+    verdict: CLEAN
+  - review: Tasks
+    round: 1
+    scope: design
+    snapshot: "27ccc0ff2bd81be78d928976553f2cfb84bde888:4edee31c74315ae497a5141e517f1daab0681916"
+    head: 8242291c2c32b5ea0d1870d232e3e29162f72218
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR (fixed)"
+  - review: Tasks
+    round: 2
+    scope: design
+    snapshot: "0ab3a1b71664d1e643e01d3f3ec07a6ab6d441cb:60d1ea3c8c38bb7513e61ed302101bd2b21c0c1f"
+    head: 8242291c2c32b5ea0d1870d232e3e29162f72218
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR (fixed)"
+  - review: Tasks
+    round: 3
+    scope: design
+    snapshot: "26f5749239a5f9299b10f7ec1ef1df80d3e7a247:8242291c2c32b5ea0d1870d232e3e29162f72218"
+    head: 8242291c2c32b5ea0d1870d232e3e29162f72218
+    verdict: CLEAN
+  - review: Implementation
+    round: 1
+    scope: code
+    head: b8b82c5fc
+    verdict: "CHANGES: 1 MAJOR (FR-017: a rerun whose checks fail one by one asked again after Leave it and replaced an open question; fixed with pr_monitors.checks_unfinished and Trouble::remember, core tests type-checked, not run)"
+declined: []
+handover: |
+  M1, M2 done. M3: T017 and M4: T025 written, not run; T028 left (tests only, unless they show a fault).
+  Memory rule: no cargo test, no build of a test binary; only `cargo fmt` and `CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 timeout 235 scripts/dev/build-lock.sh cargo check -p <crate>`. So the tests of M4 in trouble.rs were type-checked, never run: look at their first CI run. Commits are local, the orchestrator pushes.
+  New in M4: core `Trouble::remember` (a hold keeps its trouble while checks run again, are unreadable or were not read since the report), `HoldEnd` and `Observation.hold_ended`; auto_fix.rs `tell_go_ahead_ended` (called at the end of `change_beside`, key `go_ahead_ended:<task>:<since>`, body task/outcome/next; not told when the hold began while the user had the task on hold) and `asks_now` (an answer is refused `question_closed` when the last read already changed or cleared its trouble; that same transaction closes the question).
+  M5: T033 to T036 done (type-checked only). PROTOCOL_VERSION is 136 for the two order fields. `.claude/skills/coordinator/SKILL.md` of T033 is not in this repository, so only prompts/coordinator.md has the text.
+  T035 as built: `InProcess::for_task(Option<String>)`, enum `Worker` (task or unit) in fleet/directory.rs, `unit_at_location` in access/project_access.rs replaces `project_of_location`, `CoordinationService::{fix_rule_of_task, fix_rule_of_unit, units_of_fix_rule}`, `FixRuleChange`, `LinkDirectory::fix_rule_changed`, spawned from ws.rs `hand_out_fix_rule`. No mutex: a re-send first takes and drops `token_changes.write()`, so an order built before the change has reached its daemon. A start of a pod's session now also has `working_for`. Known gap: a change between the first order and the recording of the unit reaches no order until the next one; the messages carry the rule meanwhile.
+  Written but NEVER COMPILED OR RUN (test targets are outside the memory rule; left unticked until CI is green): T031 (role_prompt_contract.rs, mcp_binding_spawn.rs `each_launch_of_a_worker_has_the_rule_of_the_latest_order`), T030, T017 and T025 (tests/hold_and_first/auto_fix_e2e.rs), and the edit of `a_location_belongs_to...` in tests/orchestrator/workspace_access.rs. Fix what CI finds, then tick them.
+  T032 and T028 written (type-checked only, never run; unticked until CI is green). T032: `at_a_start` in tests/orchestrator/auto_fix.rs (coordinator start) and `a_worker_in_its_own_pod_starts_with_the_rule_of_its_task` in worker_pods.rs (pod start). T028: the tests from `a_new_trouble_replaces_the_question_before_anything_is_told` to `an_answer_against_a_read...` in auto_fix.rs. Both are in the commits after d1128655b; not pushed.
+  Not done for M1 to M4: review A (code-review high) and review B (conformance), as the unit runs without subagents. No test of M3 or M4 was seen red. vitest is not installed here.
+  A test over the socket waits for a value with `shows` in auto_fix.rs, as the feed follows an answer with a small delay.
+  M6: T038, T040, T041 and T043 done. T038 is tests/features/coordination/desk/autoFix.test.tsx (jest 12 passed, `tsc` of apps/client clean).
+  As built (client code is in apps/client/src/features/coordination/): `useSavedValue.ts`, `AutoFixSwitch.tsx`, `TaskAutoFix.tsx`, `GoAheadBody.tsx`, `ChoiceGroup` `disabled`. Main's restyle put a coordinator's settings into the top bar's details panel (`bar-details`), so the switch is there and takes two presses (plan.md Design 5 differs). A go-ahead question the user pressed on that closed by itself stays in Needs you with Hide question.
+  T039 written, NEVER RUN (unticked until CI is green): e2e/coordinator-auto-fix.spec.ts (type-checked with tsc), `a_user_goes_on_in_the_browser` in tests/hold_and_first/auto_fix_e2e.rs (type-checked; run by `mise run client-e2e-real` only, not CI), `dialRealOrchestrator` in e2e/helpers.ts, `worker-tuning` argument in worker_tuning_e2e.rs. Watch the first "web client e2e" run, above all the keyboard press on the switch and the phone taps.
+  T037 and T042 need a browser build (mockup, screenshots, geometry at 360 px, ui-review): not possible under the memory rule. The three-choice group stands on every unfinished card: check the card's height there. eslint was not run.
+  Next: push, then read the first CI run of T017, T025, T028, T030, T031, T032, T039 and fix what it finds.
+escalation: None.
+followups: []
+tokens:
+  - phase: spec
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 72
+    cache_read: 2319750
+    cache_write: 190882
+    output: 19278
+    cost_eq: 710201
+    wall_s: 5503
+    tool_calls: 33
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3072 round 3 [acb7ab]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 46881
+    cache_write: 24323
+    output: 1929
+    cost_eq: 44743
+    wall_s: 5790
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3072 [acf23f]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 703347
+    cache_write: 107659
+    output: 26616
+    cost_eq: 338018
+    wall_s: 5798
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3072 round 2 [aef4fc]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 19339
+    cache_write: 33707
+    output: 3742
+    cost_eq: 62782
+    wall_s: 5759
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review spec 3072 [aff4c9]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 50064
+    cache_write: 46989
+    output: 6026
+    cost_eq: 93879
+    wall_s: 5704
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 118
+    cache_read: 3139381
+    cache_write: 403560
+    output: 57591
+    cost_eq: 1249623
+    wall_s: 28554
+    tool_calls: 66
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: spec
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 36
+    cache_read: 753411
+    cache_write: 154648
+    output: 32642
+    cost_eq: 431897
+    wall_s: 11502
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 82
+    cache_read: 2385970
+    cache_write: 248912
+    output: 24949
+    cost_eq: 817726
+    wall_s: 17052
+    tool_calls: 41
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: self
+    input: 2
+    cache_read: 115254
+    cache_write: 3107
+    output: 736
+    cost_eq: 21421
+    wall_s: 339
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 3072 [a79777]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 24
+    cache_read: 546337
+    cache_write: 116478
+    output: 11121
+    cost_eq: 255860
+    wall_s: 5919
+    tool_calls: 19
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 3072 [acf23f]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 2
+    cache_read: 107659
+    cache_write: 1452
+    output: 506
+    cost_eq: 15113
+    wall_s: 11
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 146
+    cache_read: 3908631
+    cache_write: 524597
+    output: 69954
+    cost_eq: 1542017
+    wall_s: 34823
+    tool_calls: 87
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 62
+    cache_read: 1407407
+    cache_write: 272578
+    output: 44269
+    cost_eq: 702870
+    wall_s: 17432
+    tool_calls: 45
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 84
+    cache_read: 2501224
+    cache_write: 252019
+    output: 25685
+    cost_eq: 839147
+    wall_s: 17391
+    tool_calls: 42
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 118361
+    cache_write: 1809
+    output: 714
+    cost_eq: 19029
+    wall_s: 117
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Clarify 3072 [a79777]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 124228
+    cache_write: 1287
+    output: 507
+    cost_eq: 16569
+    wall_s: 7
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [ab4bde]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 276293
+    cache_write: 73699
+    output: 8485
+    cost_eq: 162192
+    wall_s: 6001
+    tool_calls: 14
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3072 [ab5aa9]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 1718146
+    cache_write: 236839
+    output: 39072
+    cost_eq: 663251
+    wall_s: 6324
+    tool_calls: 33
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 194
+    cache_read: 6145659
+    cache_write: 838231
+    output: 118732
+    cost_eq: 2403058
+    wall_s: 47272
+    tool_calls: 136
+    rebuilds: 3
+    review_rounds: "3"
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 92
+    cache_read: 3249781
+    cache_write: 510704
+    output: 83848
+    cost_eq: 1382690
+    wall_s: 23763
+    tool_calls: 79
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 102
+    cache_read: 2895878
+    cache_write: 327527
+    output: 34884
+    cost_eq: 1020368
+    wall_s: 23509
+    tool_calls: 57
+    rebuilds: 2
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 120170
+    cache_write: 1814
+    output: 620
+    cost_eq: 18749
+    wall_s: 407
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3072 part 2 [a790a3]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 36
+    cache_read: 1160179
+    cache_write: 106542
+    output: 16032
+    cost_eq: 329391
+    wall_s: 6696
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Re-review plan 3072 round 3 [a8b65f]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 76653
+    cache_write: 27228
+    output: 2835
+    cost_eq: 55883
+    wall_s: 6686
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review plan 3072 [aa371e]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 697519
+    cache_write: 157492
+    output: 13346
+    cost_eq: 333363
+    wall_s: 6484
+    tool_calls: 23
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3072 [ab5aa9]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 244589
+    cache_write: 967
+    output: 488
+    cost_eq: 28110
+    wall_s: 10
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Re-review plan 3072 round 2 [ad042a]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 271736
+    cache_write: 70567
+    output: 10392
+    cost_eq: 167356
+    wall_s: 6646
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 274
+    cache_read: 8716505
+    cache_write: 1202841
+    output: 162445
+    cost_eq: 3335910
+    wall_s: 74201
+    tool_calls: 199
+    rebuilds: 4
+    review_rounds: "6"
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 146
+    cache_read: 5352068
+    cache_write: 775705
+    output: 113714
+    cost_eq: 2073554
+    wall_s: 36953
+    tool_calls: 127
+    rebuilds: 2
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 128
+    cache_read: 3364437
+    cache_write: 427136
+    output: 48731
+    cost_eq: 1262356
+    wall_s: 37248
+    tool_calls: 72
+    rebuilds: 2
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 58
+    cache_read: 2698240
+    cache_write: 25797
+    output: 12734
+    cost_eq: 385146
+    wall_s: 4750
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 5 [a1149f]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 1571410
+    cache_write: 175545
+    output: 25849
+    cost_eq: 505845
+    wall_s: 9667
+    tool_calls: 33
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "general-purpose [a33e16]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 447467
+    cache_write: 85209
+    output: 12999
+    cost_eq: 216269
+    wall_s: 6879
+    tool_calls: 16
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 6 [a3cef0]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 406844
+    cache_write: 114163
+    output: 19440
+    cost_eq: 280604
+    wall_s: 9824
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Review tasks 3072 [a4107b]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 217358
+    cache_write: 90294
+    output: 9313
+    cost_eq: 181178
+    wall_s: 7011
+    tool_calls: 13
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 4 [a42615]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 807948
+    cache_write: 165943
+    output: 11130
+    cost_eq: 343894
+    wall_s: 8385
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Tasks 3072 [a53920]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 56
+    cache_read: 2136313
+    cache_write: 121951
+    output: 31394
+    cost_eq: 523096
+    wall_s: 7126
+    tool_calls: 29
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 [a63236]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 986070
+    cache_write: 212157
+    output: 8288
+    cost_eq: 405261
+    wall_s: 7210
+    tool_calls: 35
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 7 [a684b8]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 693908
+    cache_write: 101855
+    output: 8769
+    cost_eq: 240577
+    wall_s: 10888
+    tool_calls: 19
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Re-review tasks 3072 round 3 [a77367]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 116910
+    cache_write: 35118
+    output: 2446
+    cost_eq: 67828
+    wall_s: 7106
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Plan 3072 part 2 [a790a3]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 229230
+    cache_write: 1039
+    output: 735
+    cost_eq: 27901
+    wall_s: 10
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 2 [a7e7c9]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 24
+    cache_read: 1500101
+    cache_write: 196001
+    output: 10848
+    cost_eq: 449275
+    wall_s: 7401
+    tool_calls: 23
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 verify [a9291e]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 691768
+    cache_write: 58912
+    output: 8538
+    cost_eq: 185537
+    wall_s: 11388
+    tool_calls: 22
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Milestone M1 3072 part 3 [aa89de]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 623132
+    cache_write: 157431
+    output: 28379
+    cost_eq: 401017
+    wall_s: 7958
+    tool_calls: 27
+    rebuilds: 0
+    review_rounds: -
+  - phase: M1
+    kind: unit
+    unit: "Re-review tasks 3072 round 2 [af0a41]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 200368
+    cache_write: 57018
+    output: 4459
+    cost_eq: 113616
+    wall_s: 7072
+    tool_calls: 8
+    rebuilds: 1
+    review_rounds: -
+  - phase: M1
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 618
+    cache_read: 22043572
+    cache_write: 2801274
+    output: 357766
+    cost_eq: 7662954
+    wall_s: 186876
+    tool_calls: 499
+    rebuilds: 10
+    review_rounds: "9"
+  - phase: M1
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 338
+    cache_read: 13079837
+    cache_write: 2049045
+    output: 245003
+    cost_eq: 5094643
+    wall_s: 116695
+    tool_calls: 344
+    rebuilds: 6
+    review_rounds: -
+  - phase: M1
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 280
+    cache_read: 8963735
+    cache_write: 752229
+    output: 112763
+    cost_eq: 2568311
+    wall_s: 70181
+    tool_calls: 155
+    rebuilds: 4
+    review_rounds: -

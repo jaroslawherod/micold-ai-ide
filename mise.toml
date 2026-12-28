@@ -126,13 +126,14 @@ pnpm --filter @micold/client e2e
 """
 
 [tasks.client-e2e-real]
-description = "Web client in Chromium against a real orchestrator and daemon with a played cluster: confirm and revert a worker setting (#2996 T073)"
+description = "Web client in Chromium against a real orchestrator and daemon with a played cluster: confirm and revert a worker setting (#2996 T073), and **Go on** for a worker's fix (#3072)"
 dir = "{{config_root}}"
 run = """
 pnpm install --frozen-lockfile
 pnpm --filter @micold/client web:export:e2e
 pnpm --filter @micold/client exec playwright install chromium
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator -- --ignored a_user_confirms_and_reverts_in_the_browser
+scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test hold_and_first -- --ignored a_user_goes_on_in_the_browser
 """
 
 [tasks.client-visual]

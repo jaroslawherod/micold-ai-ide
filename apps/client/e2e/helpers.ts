@@ -249,3 +249,24 @@ export async function enterTaskAction(page: Page, id: string, name: string): Pro
   await page.getByTestId(`task-${name}-${id}`).focus();
   await page.keyboard.press("Enter");
 }
+
+/**
+ * Takes the export of a `real orchestrator` case to the harness's orchestrator at `address`, which has no
+ * sign-in page. The export is built for the local stack's port, and the harness allows one origin
+ * (`playwright.real.config.ts`).
+ */
+export async function dialRealOrchestrator(page: Page, address: string): Promise<void> {
+  // The page's refresh gets the token that the harness takes.
+  await page.route("http://127.0.0.1:8730/auth/refresh", (route) =>
+    route.fulfill({ json: { access_token: process.env.MICOLD_REAL_TOKEN, expires_in: 3600 }, headers: { "access-control-allow-origin": "http://127.0.0.1:8731", "access-control-allow-credentials": "true" } }),
+  );
+  await page.routeWebSocket("ws://127.0.0.1:8730/api/ws", (client) => {
+    const server = new WebSocket(`ws://${address}/api/ws`, { headers: { origin: "http://127.0.0.1:8731" } } as unknown as string[]);
+    const early: (string | Buffer)[] = [];
+    client.onMessage((m) => (server.readyState === WebSocket.OPEN ? server.send(m as string) : void early.push(m)));
+    server.onopen = () => early.splice(0).forEach((m) => server.send(m as string));
+    server.onmessage = (e) => client.send(e.data as string);
+    server.onclose = () => void client.close();
+    client.onClose(() => server.close());
+  });
+}

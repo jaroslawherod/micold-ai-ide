@@ -1298,6 +1298,17 @@ export type ClientRequest1 =
        * The task's id.
        */
       task: string;
+      type: "set_task_auto_fix";
+      /**
+       * `default` follows the coordinator.
+       */
+      value: AutoFix;
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
       type: "resume_task";
     }
   | {
@@ -1501,6 +1512,17 @@ export type ClientRequest1 =
        */
       coordinator: string;
       type: "set_coordinator_choices";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * Whether they do.
+       */
+      on: boolean;
+      type: "set_coordinator_auto_fix";
     }
   | {
       /**
@@ -1891,6 +1913,11 @@ export type SecretText = string;
  * A question's status as the user sees it.
  */
 export type QuestionStatus = "pending" | "answered" | "asker_gone" | "dismissed";
+/**
+ * Whether the worker of an item fixes failed checks and conflicts without being asked: the user's
+ * override of its coordinator's value.
+ */
+export type AutoFix = "default" | "on" | "off";
 /**
  * What a user decides about an item in REVIEW/SHIP (#2814 FR-041).
  */
@@ -3138,7 +3165,8 @@ export type BlockCause =
   | "workspace_lost"
   | "pr_closed"
   | "unreachable"
-  | "waiting_for_room";
+  | "waiting_for_room"
+  | "go_ahead";
 /**
  * What was decided about an item in REVIEW/SHIP.
  */
@@ -5118,6 +5146,11 @@ export interface ChildPr {
  */
 export interface CoordinatorView {
   /**
+   * Whether its workers fix failed checks and conflicts without being asked, for the tasks that
+   * set nothing of their own (#3072). Absent: they do.
+   */
+  auto_fix?: boolean;
+  /**
    * What its session and its workers start on (#2811).
    */
   choices?: CoordinatorChoicesWire;
@@ -5484,6 +5517,11 @@ export interface QuestionRow {
    */
   escalated: boolean;
   /**
+   * The failed checks and conflicts it is about, while it asks whether the worker fixes them
+   * (#3072): `options` are its only answers.
+   */
+  go_ahead?: GoAheadQuestion | null;
+  /**
    * The answers to pick from; empty: free text. A `user_only` question takes free text beside them.
    */
   options: string[];
@@ -5521,6 +5559,69 @@ export interface Answerer {
    * The user's name; absent for the coordinator.
    */
   name?: string | null;
+}
+/**
+ * What a question for the user's go-ahead is about (#3072).
+ */
+export interface GoAheadQuestion {
+  /**
+   * Its pull requests that have a failed check or a conflict.
+   */
+  prs: GoAheadPr[];
+  /**
+   * The task's id.
+   */
+  task: string;
+  /**
+   * Its title.
+   */
+  title: string;
+}
+/**
+ * A pull request with a failed check or a conflict (#3072).
+ */
+export interface GoAheadPr {
+  /**
+   * Its base branch, when it is known.
+   */
+  base?: string | null;
+  /**
+   * The failed checks GitHub named.
+   */
+  checks?: PrCheck[];
+  /**
+   * It conflicts with its base.
+   */
+  conflict: boolean;
+  /**
+   * A check failed, named or not.
+   */
+  failed: boolean;
+  /**
+   * The commit.
+   */
+  head: string;
+  /**
+   * The repository's label and the number, `web#12`.
+   */
+  pr: string;
+  /**
+   * Its page, when it is known.
+   */
+  url?: string | null;
+}
+/**
+ * A failing check and its page.
+ */
+export interface PrCheck {
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * Its page.
+   */
+  url?: string | null;
 }
 /**
  * A coordinator's proposal to change one setting of a project's workers (#2996 FR-009).
@@ -5718,6 +5819,10 @@ export interface TaskRow {
    */
   after?: string | null;
   /**
+   * Whether its worker fixes failed checks and conflicts without being asked (#3072).
+   */
+  auto_fix?: TaskAutoFix;
+  /**
    * Why it is BLOCKED; empty when it is not.
    */
   blocks?: TaskBlock[];
@@ -5741,6 +5846,10 @@ export interface TaskRow {
    * It runs before the tasks without this mark (#2956).
    */
   first?: TaskFirst | null;
+  /**
+   * It waits for the user's go-ahead to fix failed checks or a conflict (#3072).
+   */
+  go_ahead?: TaskGoAhead | null;
   /**
    * It is on hold until a user resumes it (#2956).
    */
@@ -5826,6 +5935,19 @@ export interface TaskRow {
    * It was resumed and waits for room since then, Unix seconds (#2956); `waiting` says for which.
    */
   waits_since?: number | null;
+}
+/**
+ * See [`TaskRow::auto_fix`]; the default is that of a task and a coordinator nobody set.
+ */
+export interface TaskAutoFix {
+  /**
+   * What holds for it: its own value, or the one of its coordinator.
+   */
+  in_force: boolean;
+  /**
+   * What the task itself says.
+   */
+  value: AutoFix;
 }
 /**
  * Why a task is BLOCKED (#2814 FR-036).
@@ -5955,6 +6077,19 @@ export interface Taker {
    * Its title.
    */
   title: string;
+}
+/**
+ * See [`TaskRow::go_ahead`].
+ */
+export interface TaskGoAhead {
+  /**
+   * Who picked **Leave it**; none while the question is open or not asked yet.
+   */
+  left_by?: string | null;
+  /**
+   * Since when, Unix seconds.
+   */
+  since: number;
 }
 /**
  * The hold of a [`TaskRow`] (#2956 FR-006).
@@ -6658,6 +6793,11 @@ export interface StartupRunReason {
  * A coordinator as a client sees it (#2451, contracts/coordinator-api.md).
  */
 export interface CoordinatorRow {
+  /**
+   * Whether its workers fix failed checks and conflicts without being asked, for the tasks that
+   * set nothing of their own (#3072). Absent: they do.
+   */
+  auto_fix?: boolean;
   /**
    * What its session and its workers start on (#2811).
    */

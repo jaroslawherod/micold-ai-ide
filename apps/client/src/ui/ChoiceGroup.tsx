@@ -17,12 +17,14 @@ export interface ChoiceGroupProps<T extends string> {
   value: T;
   options: readonly ChoiceGroupOption<T>[];
   onChange(value: T): void;
+  /** Shows the choice and takes none: while it is saved, and for who may only read. */
+  disabled?: boolean;
   testID?: string;
   /** Each option's testID is this prefix and its value. */
   optionTestIDPrefix?: string;
 }
 
-export function ChoiceGroup<T extends string>({ label, value, options, onChange, testID, optionTestIDPrefix }: ChoiceGroupProps<T>) {
+export function ChoiceGroup<T extends string>({ label, value, options, onChange, disabled = false, testID, optionTestIDPrefix }: ChoiceGroupProps<T>) {
   const theme = useTheme();
   return (
     <View accessible accessibilityRole="radiogroup" accessibilityLabel={label} testID={testID} style={styles.group}>
@@ -33,8 +35,9 @@ export function ChoiceGroup<T extends string>({ label, value, options, onChange,
             key={o.value}
             accessibilityRole="radio"
             accessibilityLabel={o.label}
-            accessibilityState={{ checked }}
+            accessibilityState={{ checked, disabled }}
             aria-checked={checked}
+            disabled={disabled}
             onPress={() => onChange(o.value)}
             testID={optionTestIDPrefix ? `${optionTestIDPrefix}${o.value}` : undefined}
             style={[
@@ -45,7 +48,7 @@ export function ChoiceGroup<T extends string>({ label, value, options, onChange,
               },
             ]}
           >
-            <Text variant="labelLarge" style={{ color: checked ? theme.colors.onPrimaryContainer : theme.colors.onSurface }}>
+            <Text variant="labelLarge" style={{ color: checked ? theme.colors.onPrimaryContainer : disabled ? theme.colors.onSurfaceVariant : theme.colors.onSurface }}>
               {o.label}
             </Text>
           </Pressable>

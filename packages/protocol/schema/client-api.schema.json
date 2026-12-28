@@ -116,6 +116,26 @@
       ],
       "type": "object"
     },
+    "AutoFix": {
+      "description": "Whether the worker of an item fixes failed checks and conflicts without being asked: the user's\noverride of its coordinator's value.",
+      "oneOf": [
+        {
+          "const": "default",
+          "description": "As its coordinator says.",
+          "type": "string"
+        },
+        {
+          "const": "on",
+          "description": "The worker fixes them.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "The user decides first.",
+          "type": "string"
+        }
+      ]
+    },
     "BlockCause": {
       "description": "Why an item is BLOCKED (FR-036). A mark, never a phase: the item keeps its phase and its slot.",
       "oneOf": [
@@ -172,6 +192,11 @@
         {
           "const": "waiting_for_room",
           "description": "The next pod of its worker, which asks for more than the last one, finds no room (#2996\nFR-030); the size is the detail of the mark.",
+          "type": "string"
+        },
+        {
+          "const": "go_ahead",
+          "description": "Its checks failed or it conflicts, and the user decides before its worker fixes it (#3072).",
           "type": "string"
         }
       ]
@@ -3979,6 +4004,33 @@
           "type": "object"
         },
         {
+          "description": "Set whether the worker of a task fixes failed checks and conflicts without being asked, before\nwhat its coordinator says (#3072 FR-002); answered `task`. It holds at once, and the same value\nsucceeds and is not audited. Refused `not_found` or `task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_task_auto_fix",
+              "type": "string"
+            },
+            "value": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/AutoFix"
+                }
+              ],
+              "description": "`default` follows the coordinator."
+            }
+          },
+          "required": [
+            "type",
+            "task",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Take the hold of a task away (#2956 FR-011): it goes on once the room it needs is free;\nanswered `task`. One that is not on hold stays as it is. Refused `not_found` or\n`task_finished`.",
           "properties": {
             "task": {
@@ -4475,6 +4527,29 @@
             "type",
             "coordinator",
             "choices"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Set whether the workers of a coordinator fix failed checks and conflicts without being asked\n(#3072 FR-001); answered `coordinator`. It holds at once for every task without a value of its\nown, and no running session is touched. The same value succeeds and is not audited. User-only;\nrefused `reserved_name` or `not_found`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "on": {
+              "description": "Whether they do.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "set_coordinator_auto_fix",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator",
+            "on"
           ],
           "type": "object"
         },
@@ -5374,6 +5449,11 @@
     "CoordinatorRow": {
       "description": "A coordinator as a client sees it (#2451, contracts/coordinator-api.md).",
       "properties": {
+        "auto_fix": {
+          "default": true,
+          "description": "Whether its workers fix failed checks and conflicts without being asked, for the tasks that\nset nothing of their own (#3072). Absent: they do.",
+          "type": "boolean"
+        },
         "choices": {
           "allOf": [
             {
@@ -5526,6 +5606,11 @@
     "CoordinatorView": {
       "description": "A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no\ndaemon.",
       "properties": {
+        "auto_fix": {
+          "default": true,
+          "description": "Whether its workers fix failed checks and conflicts without being asked, for the tasks that\nset nothing of their own (#3072). Absent: they do.",
+          "type": "boolean"
+        },
         "choices": {
           "allOf": [
             {
@@ -7209,6 +7294,82 @@
       ],
       "type": "object"
     },
+    "GoAheadPr": {
+      "description": "A pull request with a failed check or a conflict (#3072).",
+      "properties": {
+        "base": {
+          "description": "Its base branch, when it is known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checks": {
+          "default": [],
+          "description": "The failed checks GitHub named.",
+          "items": {
+            "$ref": "#/definitions/PrCheck"
+          },
+          "type": "array"
+        },
+        "conflict": {
+          "description": "It conflicts with its base.",
+          "type": "boolean"
+        },
+        "failed": {
+          "description": "A check failed, named or not.",
+          "type": "boolean"
+        },
+        "head": {
+          "description": "The commit.",
+          "type": "string"
+        },
+        "pr": {
+          "description": "The repository's label and the number, `web#12`.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its page, when it is known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "pr",
+        "head",
+        "failed",
+        "conflict"
+      ],
+      "type": "object"
+    },
+    "GoAheadQuestion": {
+      "description": "What a question for the user's go-ahead is about (#3072).",
+      "properties": {
+        "prs": {
+          "description": "Its pull requests that have a failed check or a conflict.",
+          "items": {
+            "$ref": "#/definitions/GoAheadPr"
+          },
+          "type": "array"
+        },
+        "task": {
+          "description": "The task's id.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "title",
+        "prs"
+      ],
+      "type": "object"
+    },
     "HeldToken": {
       "description": "One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a\nvalue.",
       "properties": {
@@ -8546,6 +8707,26 @@
       ],
       "type": "object"
     },
+    "PrCheck": {
+      "description": "A failing check and its page.",
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "PrHead": {
       "description": "A pull request as `pr_file_diff` read it (#2061 M5e6b).",
       "properties": {
@@ -9747,6 +9928,17 @@
         "escalated": {
           "description": "The coordinator escalated it to the user.",
           "type": "boolean"
+        },
+        "go_ahead": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GoAheadQuestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The failed checks and conflicts it is about, while it asks whether the worker fixes them\n(#3072): `options` are its only answers."
         },
         "options": {
           "description": "The answers to pick from; empty: free text. A `user_only` question takes free text beside them.",
@@ -14321,6 +14513,28 @@
       ],
       "type": "object"
     },
+    "TaskAutoFix": {
+      "description": "See [`TaskRow::auto_fix`]; the default is that of a task and a coordinator nobody set.",
+      "properties": {
+        "in_force": {
+          "description": "What holds for it: its own value, or the one of its coordinator.",
+          "type": "boolean"
+        },
+        "value": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/AutoFix"
+            }
+          ],
+          "description": "What the task itself says."
+        }
+      },
+      "required": [
+        "value",
+        "in_force"
+      ],
+      "type": "object"
+    },
     "TaskBlock": {
       "description": "Why a task is BLOCKED (#2814 FR-036).",
       "properties": {
@@ -14450,6 +14664,27 @@
         "place",
         "since",
         "by"
+      ],
+      "type": "object"
+    },
+    "TaskGoAhead": {
+      "description": "See [`TaskRow::go_ahead`].",
+      "properties": {
+        "left_by": {
+          "description": "Who picked **Leave it**; none while the question is open or not asked yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "description": "Since when, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "since"
       ],
       "type": "object"
     },
@@ -14622,6 +14857,18 @@
             "null"
           ]
         },
+        "auto_fix": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TaskAutoFix"
+            }
+          ],
+          "default": {
+            "in_force": true,
+            "value": "default"
+          },
+          "description": "Whether its worker fixes failed checks and conflicts without being asked (#3072)."
+        },
         "blocks": {
           "description": "Why it is BLOCKED; empty when it is not.",
           "items": {
@@ -14664,6 +14911,17 @@
             }
           ],
           "description": "It runs before the tasks without this mark (#2956)."
+        },
+        "go_ahead": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskGoAhead"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It waits for the user's go-ahead to fix failed checks or a conflict (#3072)."
         },
         "hold": {
           "anyOf": [
