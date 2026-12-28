@@ -235,6 +235,7 @@
   "effort.xhigh": "Bardzo wysoki",
   "effort.max": "Maksymalny",
   "effort.failed": "Wysiłek nie został zmieniony.",
+  "effort.invalid": "{level} nie jest poziomem wysiłku. Dostępne: {levels}.",
   "refusal.invalidEffort": "Ten poziom wysiłku jest nieprawidłowy.",
   "effort.current": "Wysiłek: {level}",
   "model.current": "Model: {model}",

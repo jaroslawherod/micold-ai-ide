@@ -2537,3 +2537,65 @@ fn the_coordinator_is_told_which_marks_are_left_when_a_worker_runs_again() {
         assert_eq!(told[0]["still_blocked"], json!(["question"]), "{told:?}");
     });
 }
+
+// An answer to a worker that is parked while its item waits (#2899).
+
+impl World {
+    /// The coordinator's answer to the question of `unit`, stored for `session`.
+    fn answered(&self, unit: &str, session: &str) {
+        let message = NewMessage {
+            coordinator: C.to_owned(),
+            kind: MessageKind::Answer,
+            from_session: "coord".to_owned(),
+            to_session: Some(session.to_owned()),
+            unit: Some(unit.to_owned()),
+            request_id: "reply:q1".to_owned(),
+            reply_to: None,
+            subject: String::new(),
+            body: "go".to_owned(),
+            options: vec![],
+            outcome: None,
+            prs: vec![],
+            event_type: None,
+        };
+        self.messages.insert(message, self.now).unwrap();
+    }
+}
+
+#[test]
+fn an_answer_resumes_a_worker_parked_in_ci_for_its_turn() {
+    each(|mut w| {
+        let (_, unit, session, _) = w.parked();
+        w.answered(&unit, &session);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        let typed = w.looks();
+        assert_eq!(typed.len(), 1, "{typed:?}");
+        assert!(typed[0].contains("read_inbox"), "{typed:?}");
+        assert!(!w.unit(&unit).is_parked());
+
+        // Its turn is over, the answer not acknowledged: parked again, and not resumed again.
+        w.now += 60;
+        assert_eq!(w.looks(), [format!("stop {session}")]);
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty());
+    });
+}
+
+#[test]
+fn an_answer_leaves_a_worker_stopped_while_its_task_is_on_hold_or_has_no_room() {
+    each(|mut w| {
+        let (task, unit, session, _) = w.parked();
+        w.answered(&unit, &session);
+        w.room = false;
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "no room");
+        w.room = true;
+        w.hold(&task);
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "on hold");
+    });
+}

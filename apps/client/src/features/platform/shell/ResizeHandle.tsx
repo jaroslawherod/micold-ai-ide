@@ -29,7 +29,7 @@ export function ResizeHandle({ value, min, max, onChange, onCommit, label, step 
   const documentRtl = useIsRtl();
   const rtl = rtlProp ?? documentRtl;
   const theme = useTheme();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v)));
   // A drag under way: where the pointer and the value started, and the value shown now. The pointer is
   // captured, so no scroll view under it can take the drag over (a PanResponder lost it to them).
