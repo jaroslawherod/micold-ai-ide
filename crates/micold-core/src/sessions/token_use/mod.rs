@@ -1,9 +1,11 @@
 //! From a CLI's transcript to use records (specs/3141-token-usage-dashboard,
 //! contracts/analysis.md). Pure: no clock, no file access.
 
+pub mod estimate;
 pub mod kinds;
 pub mod owner;
 pub mod record;
+pub mod split;
 
 pub use kinds::Kinds;
 pub use owner::{Opener, Owner, Part, PartKind, Rule, Source, Thing};

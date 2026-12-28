@@ -15,12 +15,16 @@ pub struct Kinds {
 impl Kinds {
     /// Sum of all five.
     pub fn total(&self) -> u64 {
-        todo!()
+        self.input + self.write_5m + self.write_1h + self.read + self.output
     }
 
     /// The price-weighted figure, in thousandths of a token.
     pub fn weighted(&self) -> u64 {
-        todo!()
+        1_000 * self.input
+            + 1_250 * self.write_5m
+            + 2_000 * self.write_1h
+            + 100 * self.read
+            + 5_000 * self.output
     }
 }
 
