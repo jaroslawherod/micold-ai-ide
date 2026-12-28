@@ -13,8 +13,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-sqp5dy
 started: 2026-12-25
-phase: close
-next_step: "Review the close diff, then open the close PR, set phase done."
+phase: done
+next_step: handoff
 prs:
   - pr: 2997
     purpose: Design
@@ -32,6 +32,9 @@ prs:
     purpose: "Delivery 2, M11 to M13"
     state: merged
     sha: f4a26938f
+  - pr: 3105
+    purpose: Close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T011
@@ -1495,6 +1498,12 @@ reviews:
     snapshot: "ba4d9216e03b51b4f379d82f767734fe0ffda015:558183b45fc244b9eaf394e702eb75cca0ff66ff"
     head: 558183b45fc244b9eaf394e702eb75cca0ff66ff
     verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 1 MINOR (F1: a few harmless placeholders are now refused; left fail-closed)"
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "64070510651b67400c26c1b49738f1a1f667cd7c:a5b62531b867b76a9404d377212236644b077436"
+    head: a5b62531b867b76a9404d377212236644b077436
+    verdict: "CHANGES: 2 MAJOR 1 MINOR in the verification record (scenario count, test-first rows, quickstart results), all fixed"
 declined: []
 tokens:
   - phase: M1
