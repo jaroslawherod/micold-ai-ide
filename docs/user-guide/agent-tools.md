@@ -697,9 +697,9 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 
 | Tool | Does |
 |---|---|
-| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak and limit), processor use, free disk, how the start-up script ended with the last 4 KiB of its output, and each setting with its source. A variable that the project's repository sets in `.claude/settings.json` is marked `not_in_effect`. `unknown` was never measured, `unavailable` cannot be told here |
+| `get_worker_diagnostics {unit}` | how one of its workers is doing, also one that ended: `status`, `last_failure`, `restarts`, memory (now, peak, limit and request), processor use, free disk, how the start-up script ended with the last 4 KiB of its output, and each setting with its source. A variable that the project's repository sets in `.claude/settings.json` is marked `not_in_effect`. `unknown` was never measured, `unavailable` cannot be told here |
 | `list_worker_settings {project, before?}` | what the next workers of the project get, the allowed range, how the start-up script ran last (`script`), which variables the project's repository sets itself and which additions it has by the same name (`not_in_effect`), the evidence of the last 30 days, the open proposals and the changes, 50 at a time |
-| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `cpu`, `model`, `effort`, `startup_script`, `env:<name>`, `instructions`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>` before the user and returns at once. The last four are added to what the repository has: instructions and a skill are the whole text (of a `SKILL.md`), a hook is `{"hooks": {<event>: [...]}}` with commands for a POSIX `sh`, a server is its entry of `.mcp.json`. A text or a variable that holds a credential, a variable that the product sets, and an addition that names permission rules are refused. Each text or value has at most 64 KiB, and what the user reads is the whole of it and its difference from the one of now. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
+| `propose_worker_setting {project, setting, value \| remove, reason, evidence?, user_asked?}` | puts a change of `memory`, `memory_request`, `cpu`, `model`, `effort`, `startup_script`, `env:<name>`, `instructions`, `skill:<name>`, `hook:<name>` or `mcp_server:<name>` before the user and returns at once. The last four are added to what the repository has: instructions and a skill are the whole text (of a `SKILL.md`), a hook is `{"hooks": {<event>: [...]}}` with commands for a POSIX `sh`, a server is its entry of `.mcp.json`. A text or a variable that holds a credential, a variable that the product sets, and an addition that names permission rules are refused. Each text or value has at most 64 KiB, and what the user reads is the whole of it and its difference from the one of now. A larger size needs the ids of `evidence` from `list_worker_settings`, or `user_asked` when a user asked for it in the chat |
 | `withdraw_worker_proposal {proposal}` | takes back its own open proposal |
 
 | Event | Means |
@@ -707,6 +707,14 @@ confirm one: [When a worker needs more](coordinators.md#when-a-worker-needs-more
 | `worker_failed` | a worker's pod failed; `reason` is `out_of_memory`, `error`, `evicted` or `could_not_start`. The worker comes back by itself. When the failure cut off a turn and the worker is back within 50 seconds, `worker_interrupted` tells it instead. It is not the `worker_failed` that `item_blocked` names as a cause |
 | `worker_script_failed` | the project's start-up script failed or ran out of time in a worker's pod; `result` and `exit_code` say how. The worker's session starts all the same. Told once until the script changes, whichever worker it was |
 | `worker_proposal_answered` | what became of a proposal: `confirmed`, `declined` with the user's `note`, `outdated` with why, or `replaced` by another coordinator's |
+
+`memory` is the memory limit and `memory_request` what a node keeps free for the worker, at most `memory` (#3110). While nobody set a
+request it is the limit, and its `source` is `memory_limit`. A request above the limit in force is refused `above_memory_limit`, and a
+limit below the project's own request `below_memory_request`: propose the other one first. A request that came to be above the limit
+is cut to it, with the `mark` `cut_to_memory_limit`. A larger `memory_request` needs evidence of the kind `out_of_memory` or
+`evicted_for_memory` under the request in force; `memory_use` counts for the limit only. Each piece of evidence that names memory says
+the request that the worker had, `request_in_force`, which is `unknown` when nobody could tell. An eviction for want of memory
+has the `reason` `evicted` in the events, and its `cause` says so.
 
 No tool confirms, declines or reverts. When a project has a confirmed model or effort, `create_worktree` and
 `create_session` that ask for another one are refused `project_value`: leave the field out, or propose the change.

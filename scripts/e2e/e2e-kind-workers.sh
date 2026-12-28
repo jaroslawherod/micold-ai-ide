@@ -28,8 +28,11 @@
 #   T5  step 11: no listener while a worker runs out of memory: it holds, and goes on in its larger pod once there is one.
 #   T6  steps 8 and 9: the pod after a deleted one has the value in force; so has the one after a pod on a node whose kubelet is
 #       stopped, while that one is still listed.
+#   T7  the memory request beside the limit (#3110, specs/3110-memory-request/quickstart.md): both numbers of the template are in the
+#       pods, and both that the user confirms are in the next worker's pod; the running ones are left alone.
+#   T8  room is counted by the request: a full quota refuses a worker's next pod, and a smaller request that the user confirms starts it.
 #
-# CI runs T1 to T6 in a shard of their own, `workers2` (scripts/ci/ci-kube-shards.json).
+# CI runs T1 to T8 in a shard of their own, `workers2` (scripts/ci/ci-kube-shards.json).
 #
 #   F1  a project in another language with its own flow (#3060, specs/3060-project-flows/quickstart.md B2): from its issue to the merged
 #       pull request in the order `micold-flow show` prints, with the default branch's check and reviewer although the worker changed

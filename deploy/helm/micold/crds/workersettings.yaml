@@ -222,7 +222,30 @@
                     "x-kubernetes-list-type": "map"
                   },
                   "memory": {
-                    "description": "Memory of a worker's pod.",
+                    "description": "Memory limit of a worker's pod.",
+                    "nullable": true,
+                    "properties": {
+                      "aboveLimit": {
+                        "description": "The administrator's largest limit that this value was confirmed above.",
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "value": {
+                        "description": "The size, a Kubernetes quantity.",
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "memoryRequest": {
+                    "description": "Memory request of a worker's pod; without one it follows the limit (#3110).",
                     "nullable": true,
                     "properties": {
                       "aboveLimit": {

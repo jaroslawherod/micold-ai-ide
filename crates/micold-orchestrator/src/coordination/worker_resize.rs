@@ -10,7 +10,9 @@ use micold_core::coordination::worker_resize::{
 };
 use micold_core::coordination::worker_tuning::{memory_mib_of, EvidenceKind, WorkerFailure};
 use micold_core::fleet::daemon_instance::names::instance_name;
-use micold_core::fleet::daemon_instance::worker_settings::{effective_cpu, effective_memory};
+use micold_core::fleet::daemon_instance::worker_settings::{
+    effective_cpu, effective_memory, effective_request, EffectiveSize, SizeOf,
+};
 use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
 use micold_core::platform::protocol::messages::HoldAnswer;
 use serde_json::json;
@@ -26,6 +28,7 @@ impl Cluster {
         let template = self.template.as_ref()?;
         Some(Size {
             memory_mib: effective_memory(self.spec(), template)?.size >> 20,
+            request_mib: effective_request(self.spec(), template)?.size >> 20,
             cpu_milli: effective_cpu(self.spec(), template)?.size,
         })
     }
@@ -35,13 +38,12 @@ impl Cluster {
         let Some(template) = &self.template else {
             return Confirmed::default();
         };
-        let (memory, cpu) = (
-            effective_memory(self.spec(), template),
-            effective_cpu(self.spec(), template),
-        );
+        let of_project =
+            |size: Option<EffectiveSize>| size.is_some_and(|s| s.of == SizeOf::Project);
         Confirmed {
-            memory: memory.is_some_and(|size| size.from_project),
-            cpu: cpu.is_some_and(|size| size.from_project),
+            memory: of_project(effective_memory(self.spec(), template)),
+            request: of_project(effective_request(self.spec(), template)),
+            cpu: of_project(effective_cpu(self.spec(), template)),
         }
     }
 }

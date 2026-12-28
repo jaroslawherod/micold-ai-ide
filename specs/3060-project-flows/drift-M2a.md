@@ -16,5 +16,5 @@ as `MISSING` and `UNPLANNED` at once. What no task names:
 | `coordinator_calls.rs`, `operations/mod.rs` | They call the access check and `claim`, whose arguments grew: the address of GitHub and the flow. |
 | `core/coordination/mod.rs`, `orch/coordination/mod.rs`, `core/platform/client_api/mod.rs` | The new modules are declared there. |
 | `core/platform/client_api/messages.rs`, and `task_row` in `queue.rs` | **T049 of M2b, built here.** T040 regenerates the client types, and `FlowRefusal` gets into them only through a message that has it. T049 is ticked; T048 sees its tests red by setting the field to `None` for one run. |
-| `tests/fixtures/orchestrator/{sqlite,postgres}/v0045.sql` | The migration tests compare the schema after each migration with such a file. |
+| `tests/fixtures/orchestrator/{sqlite,postgres}/v0046.sql` | The migration tests compare the schema after each migration with such a file. |
 | `docs/user-guide/**`, `packages/protocol/**` | The guides that the plan's *Risks* ask for; generated types. |

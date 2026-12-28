@@ -66,7 +66,7 @@
       "suites": "workers",
       "matrix": "0",
       "workers_args": "tuning::",
-      "about": "#2996: the values of a project, T1 to T6 of the same suite on a cluster of their own: together they do not fit the job's time."
+      "about": "#2996, #3110: the values of a project, T1 to T8 of the same suite on a cluster of their own: together they do not fit the job's time."
     }
   ],
   "kube-prod-e2e": [

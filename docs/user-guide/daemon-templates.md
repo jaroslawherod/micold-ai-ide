@@ -48,6 +48,10 @@ settings.
   pod that hangs on a lost node does not hold up the next one. The new pod waits at its scheduling gate until the old one is gone from the
   volume and the project's values are in it. The other Deployments stay `Recreate`.
 
+- From #3110 a role's `memory.limits` may be above its `memory.requests`, and a project has a memory request of its own beside its
+  memory limit. Re-apply the CRDs (step 1) before the upgrade: with the old ones the cluster drops the new field, and the first memory
+  request that a user confirms is refused with that reason. The upgrade itself changes no pod: both numbers of the chart's roles are equal.
+
 ## Values
 
 | Value | Default | Meaning |
@@ -61,13 +65,28 @@ settings.
 | `listener.replicas` | `2` | a Lease picks the one replica that reconciles |
 | `listener.caSecret` | `""` | Secret with `ca.crt`; empty uses `orchestrator.ca.secret` |
 | `daemonTemplates.<name>` | `default` | one `DaemonTemplate` per entry |
-| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project's own value may give its workers, at least `64Mi`; in every template. A `min` above its `max` is refused. A changed limit restarts nothing |
+| `workerLimits.memory.min` / `max` | `1Gi` / `12Gi` | the smallest and the largest memory a project's own values, the limit and the request, may give its workers, at least `64Mi`; in every template. A `min` above its `max` is refused. A changed limit restarts nothing |
 | `workerLimits.cpu.min` / `max` | `500m` / `8` | the same for the processor, between `50m` and `64` |
 
 A template sets the image, the CPU and memory of each role (`coordinator`, `worker`), the
 volume (`storage.size`, `storage.className`, `storage.retention`), the sign-in Secrets a pod may
 mount (`allowedSecrets`), `maxInstances`, the number of running daemons it allows, and
 `rolloutConcurrency` (default 1), how many of its daemons take a template change at once.
+
+The memory of a role has two numbers. `memory.requests` is what a node keeps free for the pod: it says where the pod finds room.
+`memory.limits` is the most that the pod may use: above it, it is killed. Without `limits` both are the same.
+
+```yaml
+daemonTemplates:
+  default:
+    roles:
+      worker: {cpu: {requests: "4", limits: "4"}, memory: {requests: 2Gi, limits: 6Gi}}
+```
+
+A `limits` below `requests`, or one that is no quantity, is refused: the template is marked invalid with
+`roles.worker.memory.limits must be a quantity not below requests`, and no daemon is made from it. With `limits` above
+`requests` more workers fit on a node, and a node on which they need more than it has evicts some of them:
+[Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers).
 
 A coordinator's own daemon ([Coordinators](coordinators.md#a-daemon-of-its-own)) is made from the
 template `provisioner.crd.template` with its `coordinator` entry, and counts toward `maxInstances`. So does the
@@ -118,6 +137,17 @@ project.
 | Bounds | none | `workerLimits` of the template |
 
 The project's value goes before the template's. A setting without one follows the template, also when you change it later.
+
+A project has two memory values, `memory` for the limit and `memoryRequest` for the request, and each changes alone:
+
+| The project has | Its workers' limit | Their request |
+|---|---|---|
+| neither | the template's | the template's |
+| only a limit | the project's | the template's, when that is set below the template's limit; else the project's limit |
+| only a request | the template's | the project's |
+| both | the project's | the project's |
+
+A request that would be above the limit in force is cut to the limit. `workerLimits.memory` bounds both.
 `kubectl get workersettings` lists them; change them in the web client, so that the change is in the project's list.
 
 ## Template changes

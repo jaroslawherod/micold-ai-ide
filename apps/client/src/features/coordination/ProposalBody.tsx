@@ -18,7 +18,7 @@ import { FoldToggle } from "../../ui/FoldToggle";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { DiffView } from "../review/DiffView";
 import { Folded, isShort, PlainText } from "./SettingText";
-import { affectsText, closedText, evidenceText, isLong, keptOpenText, linesOf, settingName, valueText, visible } from "./workerTuning";
+import { affectsText, closedText, evidenceText, isLong, keptOpenText, linesOf, proposedValues, requestText, settingName, valueText, visible } from "./workerTuning";
 
 /** The longest note, as the orchestrator takes it. */
 const NOTE_MAX = 2000;
@@ -34,6 +34,9 @@ export interface ProposalBodyProps {
   /** What the answer made of the question; `taken` when it was this answer that closed it. */
   onAnswered?(question: QuestionRow, taken: boolean): void;
 }
+
+/** Values side by side, which wrap on a narrow screen. */
+const pair = { flexDirection: "row", flexWrap: "wrap", columnGap: spacing.lg, rowGap: spacing.xs } as const;
 
 type Came = { outcome: ProposalOutcome; question: QuestionRow };
 
@@ -64,7 +67,7 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
   const written = note.trim();
   const tooLong = written.length > NOTE_MAX;
   const long = p.reason.length > REASON_FOLDS_AT;
-  const to = valueText(t, p.setting, p.new_value);
+  const { old, next: to } = proposedValues(t, p);
   const change = t("proposal.change", { setting: settingName(t, p.setting), value: to });
   const said = closedText(t, question, p) ?? (came ? keptOpenText(t, came.outcome, stored || came === cameBefore || came.question.proposal?.state === "open") : undefined);
   const answer = (value: ProposalAnswer) => {
@@ -84,8 +87,8 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
   };
   return (
     <>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.lg, rowGap: spacing.xs }}>
-        <Value label={t("proposal.old")} testID={`proposal-old-${p.id}`} text={valueText(t, p.setting, p.old_value)} />
+      <View style={pair}>
+        <Value label={t("proposal.old")} testID={`proposal-old-${p.id}`} text={old} />
         <Value label={t("proposal.new")} testID={`proposal-new-${p.id}`} text={to} strong />
       </View>
       <Texts key={`${p.setting}:${p.new_value ?? ""}`} p={p} />
@@ -113,6 +116,17 @@ export function ProposalBody({ question: fed, proposal, request, onTry, onAnswer
           {p.evidence.map((e) => (
             <AppText key={e.id}>{evidenceText(t, e, formatSince(e.last_at * 1000, Math.max(now, e.last_at * 1000)), tasks?.find((x) => x.id === e.task)?.title)}</AppText>
           ))}
+        </View>
+      ) : null}
+      {p.state === "open" && p.memory ? (
+        <View>
+          <AppText role="caption" tone="muted">
+            {t("proposal.next")}
+          </AppText>
+          <View style={pair}>
+            <Value label={settingName(t, "memory")} testID={`proposal-next-limit-${p.id}`} text={valueText(t, "memory", p.memory.next.limit)} />
+            <Value label={settingName(t, "memory_request")} testID={`proposal-next-request-${p.id}`} text={requestText(t, p.memory.next)} />
+          </View>
         </View>
       ) : null}
       {p.state === "open" ? (

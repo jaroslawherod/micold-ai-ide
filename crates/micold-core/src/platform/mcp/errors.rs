@@ -406,6 +406,18 @@ pub const REFUSALS: &[Refusal] = &[
         "leave it, until newer evidence or a user asks for it",
     ),
     row(
+        "above_memory_limit",
+        ErrorCategory::InvalidInput,
+        "the memory request can be at most the memory limit in force",
+        "propose a smaller request, or propose the larger limit first",
+    ),
+    row(
+        "below_memory_request",
+        ErrorCategory::InvalidInput,
+        "the memory limit would be below the project's own memory request",
+        "propose the smaller request first",
+    ),
+    row(
         "unknown_value",
         ErrorCategory::InvalidInput,
         "the value is not one this setting can have",
@@ -868,6 +880,8 @@ mod tests {
             "no_change",
             "no_worker_pods",
             "busy",
+            "above_memory_limit",
+            "below_memory_request",
         ] {
             assert!(refusal(code).is_some(), "{code}");
         }
