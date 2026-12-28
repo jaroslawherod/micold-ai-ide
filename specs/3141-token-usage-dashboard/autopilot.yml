@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
-phase: spec
-next_step: "Review round 1 of spec.md with /tmp/s/spec-review-prompt.txt (opus); then act on it, and clarify."
+phase: clarify
+next_step: "Run scoped review round 2 of spec.md (/tmp/s/spec-review-r2-prompt.txt, sonnet); act on it; then the plan unit (opus). Clarify is CLEAN after 2 rounds."
 prs: []
 milestones: []
 tasks:
@@ -53,7 +53,7 @@ decisions:
   - id: D5
     phase: spec
     question: "How long is the history kept, and how large may it get?"
-    answer: "No limit in time, at most 1 MB per session with exact totals; kept when project, coordinator or daemon goes"
+    answer: "No limit in time, at most 200 KB per session and day with exact totals per day; kept when project, coordinator or daemon goes"
     by: agent-resolved
     evidence: "jaro's rule: orchestrator state must never be lost"
   - id: D6
@@ -74,6 +74,36 @@ decisions:
     answer: "Token use; Tokens is the settings page of access tokens"
     by: agent-resolved
     evidence: "docs/user-guide/web-client.md Tokens"
+  - id: D9
+    phase: spec
+    question: "How is a coordinator analyzed?"
+    answer: "As a full subject beside tasks and projects: own story (US4, P1), totals, sources, tool outputs, measurements, suggestions, before and after"
+    by: user
+    evidence: "jaro 2026-12-28 21:54: it should also analyze the coordinator, not only workers"
+  - id: D10
+    phase: spec
+    question: "Which model does what?"
+    answer: "Spec and plan on Opus; implementation tasks on Sonnet, whatever the Tier"
+    by: user
+    evidence: "jaro 2026-12-28 21:53"
+  - id: D11
+    phase: spec
+    question: "What are the parts of a coordinator's tokens?"
+    answer: "What started the turn: user, worker questions, worker reports, returned work, other events, start, unknown; first matching row wins"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/message.rs MessageKind, pointer_text"
+  - id: D12
+    phase: spec
+    question: "Where does a turn's excess over its known requests count?"
+    answer: "Shared among them in proportion to their size in that kind"
+    by: agent-resolved
+    evidence: "report_pr runs inside a turn, so a turn crosses board moves"
+  - id: D13
+    phase: spec
+    question: "How are suggestions pooled and compared?"
+    answer: "By rule and key, exact per session and day; owner by rule and tool; savings may overlap and are never summed"
+    by: agent-resolved
+    evidence: "review round 1 F7, F8; simpler than taking overlaps out"
 reviews: []
 declined: []
 handover: None.
