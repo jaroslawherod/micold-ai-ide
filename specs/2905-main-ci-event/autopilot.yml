@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
-phase: tasks
-next_step: "tasks unit. One milestone and ONE pull request for spec and code together, opened after implementation; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
+phase: milestone
+next_step: "milestone unit M1. ONE pull request for spec and code together; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones:
   - id: M1
@@ -45,6 +45,16 @@ tasks:
     unit: Plan 2905
     model: opus
     effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2905
+    model: sonnet
+    effort: medium
     executes: unit
     state: done
     gates:
@@ -119,6 +129,18 @@ reviews:
     snapshot: "d397f1f6fb64862d85ff6fd724e744e791cfe197:752018a9f277d1ce41700a25a08166c42f61bd4c"
     head: efaa7ecccedd9a2f3e1740050de5132e9449fb22
     verdict: "CLEAN: 1 MINOR, fixed"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "2a0a9f7cde15974ffec815bc3a6f741dc59654fe:c3bd3e31593b18617ae601241d27533ebfc97ad5"
+    head: 85800f4b5d043e3e701565685cb2537aa513ccd2
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "cccd3081a782ea38bfa55b7b53d884ecaea02ee7:85800f4b5d043e3e701565685cb2537aa513ccd2"
+    head: 85800f4b5d043e3e701565685cb2537aa513ccd2
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
@@ -139,6 +161,11 @@ phase_times:
     started_at: "2026-12-28T21:53:38Z"
     ended_at: "2026-12-28T22:12:20Z"
     wall_seconds: 1122
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-28T22:12:20Z"
+    ended_at: "2026-12-28T22:18:06Z"
+    wall_seconds: 346
 tokens:
   - phase: spec
     kind: unit
@@ -499,4 +526,169 @@ tokens:
     wall_s: 3638
     tool_calls: 63
     rebuilds: 2
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 12
+    cache_read: 282780
+    cache_write: 5026
+    output: 1903
+    cost_eq: 47857
+    wall_s: 805
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 2905 part 2 [a10ebb]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 488582
+    cache_write: 52307
+    output: 9716
+    cost_eq: 162850
+    wall_s: 2235
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 2905 [a3d705]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 283917
+    cache_write: 72333
+    output: 7095
+    cost_eq: 154299
+    wall_s: 1949
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "general-purpose [a7f79c]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 246475
+    cache_write: 63394
+    output: 7093
+    cost_eq: 139367
+    wall_s: 2110
+    tool_calls: 9
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks review 2905 [a91ea6]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 235674
+    cache_write: 59208
+    output: 6737
+    cost_eq: 131274
+    wall_s: 2194
+    tool_calls: 11
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Re-review tasks 2905 round 2 [aca214]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 47060
+    cache_write: 22075
+    output: 1739
+    cost_eq: 41001
+    wall_s: 2227
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "general-purpose [adb9f5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 30316
+    cache_write: 19135
+    output: 1112
+    cost_eq: 32514
+    wall_s: 52
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Plan 2905 part 2 [ae12fc]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 2
+    cache_read: 94107
+    cache_write: 777
+    output: 501
+    cost_eq: 12889
+    wall_s: 7
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 310
+    cache_read: 7930615
+    cache_write: 1167867
+    output: 239204
+    cost_eq: 3512564
+    wall_s: 20563
+    tool_calls: 262
+    rebuilds: 5
+    review_rounds: "8"
+  - phase: tasks
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 150
+    cache_read: 4809869
+    cache_write: 685464
+    output: 158679
+    cost_eq: 2131361
+    wall_s: 7547
+    tool_calls: 147
+    rebuilds: 2
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 160
+    cache_read: 3120746
+    cache_write: 482403
+    output: 80525
+    cost_eq: 1381203
+    wall_s: 13016
+    tool_calls: 115
+    rebuilds: 3
     review_rounds: -
