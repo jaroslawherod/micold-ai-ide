@@ -14,6 +14,7 @@ use micold_core::access::enroll::EnrollmentService;
 use micold_core::coordination::coordinator_pod::PodState;
 use micold_core::coordination::message::MessageStore as _;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{StartStep, WorkerRecord, WorkerState};
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::spec::{settings_for, Role as InstanceRole};
@@ -41,7 +42,9 @@ use micold_orchestrator::fleet::listener::lease::{LeaseApi, LeaseRecord, MemoryL
 use micold_orchestrator::fleet::provisioned_store::{
     Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
 };
-use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner, InstanceApi as _};
+use micold_orchestrator::fleet::provisioning::crd::{
+    CrdBounds, CrdProvisioner, InstanceApi as _, InstanceView,
+};
 use micold_orchestrator::fleet::provisioning::fake_instances::{
     FakeInstances, FakeTemplates, FakeWorkerSettings,
 };
@@ -56,7 +59,7 @@ use serde_json::{json, Value};
 use crate::coordinator_pods::{create, read, runtime_when};
 use crate::linked_daemon::{config, Daemon as LinkedDaemon};
 use crate::mcp::github_bare;
-use crate::support::within;
+use crate::support::{within, WITHIN};
 use crate::ws_coordinators::register;
 use crate::ws_support::{fast, Api};
 
@@ -138,6 +141,8 @@ struct PlayedListener {
     /// Its daemons are of a release that cannot be asked for unsaved work.
     old: std::sync::atomic::AtomicBool,
     pods: Mutex<BTreeMap<String, Pod>>,
+    /// The volumes whose instance is gone, until nothing of them is left.
+    left: Mutex<Vec<tempfile::TempDir>>,
     /// The pod of a suspended instance does not end yet.
     lingers: std::sync::atomic::AtomicBool,
     /// The most pods that were there at one look, with those that end.
@@ -172,6 +177,7 @@ impl PlayedListener {
             plays: Mutex::default(),
             old: Default::default(),
             pods: Mutex::default(),
+            left: Mutex::default(),
             lingers: Default::default(),
             most: Default::default(),
             minter: FakeMinter::new(),
@@ -244,16 +250,32 @@ impl PlayedListener {
         }
     }
 
+    /// Delete the pods, and then the volumes, whose instance is not `wanted` any more. What a daemon was
+    /// writing may make a file while its volume is deleted, so a volume is deleted until it was not
+    /// there any more at the next look.
+    fn clear(&self, pods: &mut BTreeMap<String, Pod>, wanted: &[(String, InstanceView)]) {
+        let is_wanted = |id: &str| wanted.iter().any(|(_, v)| v.spec.daemon_id == id);
+        let gone: Vec<String> = pods.keys().filter(|id| !is_wanted(id)).cloned().collect();
+        let mut left = self.left.lock().unwrap();
+        for pod in gone.iter().filter_map(|daemon| pods.remove(daemon)) {
+            if let Some(ends) = pod.daemon {
+                ends.drop_link();
+            }
+            left.push(pod.home);
+        }
+        left.retain(|home| {
+            let is_there = home.path().exists();
+            let _ = std::fs::remove_dir_all(home.path());
+            is_there
+        });
+    }
+
     /// One look: pods for new instances, none for those that are gone or suspended. The daemons whose
     /// pods come back on their volumes.
     fn look(&self) -> Vec<String> {
         let wanted = self.instances.all();
         let mut pods = self.pods.lock().unwrap();
-        pods.retain(|daemon, _| {
-            wanted
-                .iter()
-                .any(|(_, view)| view.spec.daemon_id == *daemon)
-        });
+        self.clear(&mut pods, &wanted);
         let mut back = Vec::new();
         for (name, view) in wanted {
             let daemon = view.spec.daemon_id;
@@ -353,6 +375,14 @@ impl PlayedListener {
     fn home(&self, daemon: &str) -> Option<PathBuf> {
         let pods = self.pods.lock().unwrap();
         Some(pods.get(daemon)?.home.path().to_path_buf())
+    }
+
+    /// Whether nothing is left of a pod or a volume whose instance is gone.
+    fn is_cleared(&self) -> bool {
+        let wanted = self.instances.all();
+        let pods = self.pods.lock().unwrap();
+        let of_one = |id: &String| wanted.iter().any(|(_, v)| v.spec.daemon_id == *id);
+        pods.keys().all(of_one) && self.left.lock().unwrap().is_empty()
     }
 
     /// The daemon ids whose pod is up.
@@ -613,10 +643,7 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
         stand.service.supervisor().remove("p1").await.is_ok()
     })
     .await;
-    until("p1's pod goes with its instance", async || {
-        stand.listener.home("p1").is_none()
-    })
-    .await;
+    stand.volumes_gone().await;
     assert!(!home.exists());
 
     let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
@@ -768,9 +795,32 @@ impl Stand {
         .await
     }
 
+    /// Wait until `holds` holds of a worker's row. What there is instead is printed before it fails.
+    async fn until_row(&self, what: &str, holds: impl Fn(&WorkerRecord) -> bool) {
+        let late = async {
+            tokio::time::sleep(WITHIN - Duration::from_secs(1)).await;
+            let (rows, made) = (self.workers().await, self.service.rows().await);
+            eprintln!("{what}: {rows:#?}\n{made:#?}");
+            let told = read(self.dir(), |db| {
+                SqlMessageStore::new(db, TenantId::default())
+                    .list_all()
+                    .unwrap()
+            })
+            .await;
+            for (m, _) in told {
+                eprintln!("told: {:?} {}", m.message.event_type, m.message.body);
+            }
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            () = until(what, async || self.workers().await.iter().any(&holds)) => {}
+            () = late => {}
+        }
+    }
+
     /// The one worker once `holds` holds of it.
     async fn worker_when(&self, what: &str, holds: impl Fn(&WorkerRecord) -> bool) -> WorkerRecord {
-        until(what, async || self.workers().await.iter().any(&holds)).await;
+        self.until_row(what, holds).await;
         let rows = self.workers().await;
         assert_eq!(rows.len(), 1, "{rows:?}");
         rows.into_iter().next().unwrap()
@@ -821,6 +871,7 @@ impl Stand {
         })
         .await;
         assert_eq!(self.pods_of_workers(office), Vec::<String>::new());
+        self.volumes_gone().await;
         let rows = self.service.rows().await.unwrap();
         assert_eq!(rows.len(), 1, "only the coordinator's daemon: {rows:?}");
         let placed = read(self.dir(), |db| {
@@ -836,6 +887,11 @@ impl Stand {
             placed.iter().all(|(d, _)| *d == office.daemon),
             "{placed:?}"
         );
+    }
+
+    /// The volume of every instance that was deleted is gone.
+    async fn volumes_gone(&self) {
+        until("the volumes are gone", async || self.listener.is_cleared()).await;
     }
 
     /// The instances in the cluster that are not the coordinator's.
@@ -1554,6 +1610,16 @@ impl Stand {
         git(worktree, &["-c", &ours, "push", "-q", "origin", "HEAD"]);
     }
 
+    /// The daemon of `row` answers and the driver of its pod knows that: one it has not heard for a
+    /// minute gives its place, however soon it would answer.
+    async fn is_seen(&self, row: &WorkerRecord) {
+        self.settle().await;
+        self.worker_when("its daemon is seen", |w| {
+            w.unit == row.unit && w.unlinked_since.is_none()
+        })
+        .await;
+    }
+
     async fn close(&self, office: &Office, row: &WorkerRecord) -> Value {
         let args = json!({"session": row.unit});
         self.call(office, "close_unit", args).await.unwrap()
@@ -1793,31 +1859,35 @@ async fn a_close_goes_on_after_a_restart_and_a_failed_deletion() {
     let row = stand.worker(&office, "feat/one").await;
     let at = stand.worktree(&row);
     std::fs::write(at.join("draft"), "").unwrap();
-    // Closed while no pods of workers are made; then cut off before and after each change.
-    for back in [
-        "UPDATE units SET state = 'done'",
-        "UPDATE worker_pods SET state = 'checking', unsaved = NULL, checked_at = NULL",
-        "UPDATE worker_pods SET state = 'kept'",
+    // Closed while no pods of workers are made; then cut off before and after each change. A finished
+    // worker gives its pod back once its session is over (#2968): only the last one stays, whose
+    // session goes on.
+    for (back, stays) in [
+        ("UPDATE units SET state = 'done'", false),
+        (
+            "UPDATE worker_pods SET state = 'checking', unsaved = NULL, checked_at = NULL, by_hand = 0",
+            false,
+        ),
+        ("UPDATE worker_pods SET state = 'kept', by_hand = 0", true),
     ] {
+        if stand.workers().await[0].pod == PodAt::Away {
+            let started = done::start_session(&stand, &row.unit).await;
+            assert_eq!(started["type"], "ok", "{started}");
+            stand.is_back(&row).await;
+        }
         stand = stand.restart_after(back).await;
-        until("its daemon is back", async || {
-            online(&stand, row.instance.as_ref().unwrap()).await
-        })
-        .await;
-        stand.later(31);
         let kept = |w: &WorkerRecord| {
-            w.state == WorkerState::Kept && w.unsaved.as_ref().is_some_and(|u| u.contains("draft"))
+            w.state == WorkerState::Kept
+                && w.unsaved.as_ref().is_some_and(|u| u.contains("draft"))
+                && if stays { w.by_hand } else { w.pod == PodAt::Away }
         };
         stand.worker_when(back, kept).await;
         assert_eq!(stand.kept_told(&office).await.len(), 1, "{back}");
     }
-    until("its daemon is back", async || {
-        online(&stand, row.instance.as_ref().unwrap()).await
-    })
-    .await;
+    stand.is_seen(&row).await;
     stand.listener.instances.set_down(true);
     std::fs::remove_file(at.join("draft")).unwrap();
-    stand.later(31);
+    stand.leaps(31).await;
     let releasing = |w: &WorkerRecord| w.state == WorkerState::Releasing;
     stand.worker_when("nothing is unsaved", releasing).await;
     tokio::time::sleep(LOOK * 10).await;
@@ -1977,6 +2047,7 @@ impl Stand {
             self.workers().await.is_empty() && self.listener.instances.all().is_empty()
         })
         .await;
+        self.volumes_gone().await;
     }
 
     /// The details of the audit entries of `action`.

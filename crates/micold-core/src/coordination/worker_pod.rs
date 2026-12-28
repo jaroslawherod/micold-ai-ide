@@ -1136,7 +1136,7 @@ fn checking(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     };
     match &seen.unsaved {
         Some(UnsavedSeen::Nothing) if linked => released(record, seen),
-        Some(UnsavedSeen::Left(left)) => kept(left),
+        Some(UnsavedSeen::Left(left)) if linked => kept(left),
         // It is asked for again for a while before the files are kept for it (FR-002).
         Some(UnsavedSeen::Unknown(why)) => {
             let first = record.checked_at.filter(|_| record.unsaved.is_some());
@@ -1150,8 +1150,9 @@ fn checking(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
                 ..record.clone()
             })
         }
-        // It was away when this look began, and answers: the next look finds it linked.
-        Some(UnsavedSeen::Nothing) => Stepped::stay(record),
+        // It was away when this look began, and answers: the next look finds it linked, and ends its
+        // session before it reads.
+        Some(UnsavedSeen::Nothing | UnsavedSeen::Left(_)) => Stepped::stay(record),
         // An offline daemon is asked too: the answer says that it could not be read.
         None => Stepped::ask(record, Effect::Check),
     }

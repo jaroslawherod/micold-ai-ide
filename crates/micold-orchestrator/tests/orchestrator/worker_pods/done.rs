@@ -2,7 +2,6 @@
 
 use super::room::{no_node, ENROL};
 use super::*;
-use micold_core::coordination::worker_place::PodAt;
 
 impl Stand {
     /// A tool call of the worker of `row`.
@@ -135,11 +134,7 @@ impl Stand {
         what: &str,
         holds: impl Fn(&WorkerRecord) -> bool,
     ) -> WorkerRecord {
-        until(what, async || {
-            let rows = self.workers().await;
-            rows.iter().any(|w| w.unit == unit && holds(w))
-        })
-        .await;
+        self.until_row(what, |w| w.unit == unit && holds(w)).await;
         let mut rows = self.workers().await.into_iter();
         rows.find(|w| w.unit == unit).unwrap()
     }
@@ -150,9 +145,14 @@ impl Stand {
             .await
     }
 
+    /// The row of `row` when its pod was back, once its session is up and idle.
     pub(super) async fn is_back(&self, row: &WorkerRecord) -> WorkerRecord {
         let back = |w: &WorkerRecord| w.pod == PodAt::Present;
-        self.row_that(&row.unit, "its pod is back", back).await
+        let back = self.row_that(&row.unit, "its pod is back", back).await;
+        // Its session counts as working while it starts, and the ten minutes begin once it was seen idle.
+        until("its session is up", async || !self.in_turn(row)).await;
+        self.some_looks().await;
+        back
     }
 
     /// A worker on `branch` whose unit is done and that left the file `draft`, without its pod.
@@ -269,7 +269,7 @@ async fn clean_done_worker_is_removed_with_its_volume() {
     let home = stand.listener.home(row.instance.as_ref().unwrap()).unwrap();
     assert_eq!(stand.close(&office, &row).await["pod"], "released");
     stand.nothing_left(&office).await;
-    until("its volume is gone", async || !home.exists()).await;
+    assert!(!home.exists(), "its volume is gone");
 
     // And without its coordinator: one that was put away goes with it, volume and all.
     let (row, at) = stand.put_away(&office, "feat/two").await;
@@ -395,6 +395,9 @@ async fn workers_kept_before_the_upgrade_give_their_pods_back() {
         .await;
     stand.settle().await;
     // Its session goes on in its pod, as one that a user started may: it goes once it rests.
+    // The ten minutes begin when it is first seen.
+    let seen = |w: &WorkerRecord| w.by_hand;
+    stand.row_that(&row.unit, "its session is seen", seen).await;
     stand.leaps(601).await;
     let away = stand.is_away(&row).await;
     assert_eq!(away.received.as_deref(), Some(&["a".to_owned()][..]));
@@ -408,6 +411,8 @@ async fn start_session_brings_the_pod_back_on_the_files() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, at) = stand.put_away(&office, "feat/one").await;
     let session = stand.session(&row).await;
+    // The volume still has what its first start was given.
+    std::fs::remove_file(at.join("argv-record")).unwrap();
     // Longer than the certificate of its daemon lasts.
     stand.leaps(40 * 24 * 3600).await;
     let started = start_session(&stand, &row.unit).await;
@@ -710,10 +715,7 @@ async fn the_first_task_goes_before_a_come_back() {
     stand.order("run_task_first", &first).await;
     assert_eq!(stand.close(&office, &other).await["pod"], "released");
     let is_first = |w: &WorkerRecord| w.task.as_ref() == Some(&first) && w.briefed;
-    until("the first task runs", async || {
-        stand.workers().await.iter().any(is_first)
-    })
-    .await;
+    stand.until_row("the first task runs", is_first).await;
     let waits = stand.is_away(&row).await;
     assert!(waits.wanted_since.is_some());
 

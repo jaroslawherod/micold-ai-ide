@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-w6itzx
 started: 2026-12-27
 phase: milestones
-next_step: "M1: the findings of review round 1 are fixed and origin/main (280ee14eb) is merged; one combined re-check of round 2, which also covers the merge, then the PR."
+next_step: "M1: review round 3 of the red-CI fix, then CI and the merge of PR #3108."
 prs:
   - pr: 3082
     purpose: design (merged as d3e6bfa52)
@@ -214,9 +214,9 @@ reviews:
     head: 91cc0d5563a20a374d3306eff5911866a1b0a1ee
     verdict: "MINOR-ONLY: one flaky test run, recorded as a followup"
 declined: []
-handover: "Round 1 of M1 is fixed, main is merged (migration 0042 went to #2996, ours is 0043; the Workers table of #3101) and pushed; no PR yet. REVIEW-NEEDED, round 2: one combined re-check (sonnet) with /tmp/scratch-2968/review-r2-prompt.txt. Found while fixing, beside the findings: a come-back overtook a first task (FR-007), and an answer of nothing unsaved was thrown away while the daemon linked; both are in tdd/cycle-log.md and in the prompt. PR title and body: /tmp/scratch-2968/pr-title.txt and pr-body.md; put the verdicts of round 2 into the body. Next: record them, open the PR."
+handover: "Red CI of d12326cf7 on PR #3108 is fixed and pushed, main is merged. The fix changes product code (worker_pod::checking, SqlProjectStore::reconcile): REVIEW-NEEDED, round 3, with /tmp/scratch-2968/review-r3-prompt.txt. Next: record its verdict, wait for CI."
 escalation: None.
 followups:
   - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"
   - "Review A4 of M1, a gap in plan Design 3: a kept worker whose pod can never be scheduled (no node, quota) and whose session is started keeps starting the tenant-wide quiet time and reserves a place, because no room is no failed attempt"
-  - "Flaky once (round 2 review): worker_pods a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work saw a second daemon still placing a project in nothing_left; passed 38 times after. Cause not established"
+  - "Failed once in CI (d12326cf7), not reproduced in about 1900 runs: worker_pods::done the_first_task_goes_before_a_come_back waited 20 s for the first task. It prints the rows and messages when it fails now"

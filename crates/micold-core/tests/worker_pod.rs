@@ -521,14 +521,14 @@ fn a_deleted_worktree_waits_for_no_turn_and_an_offline_worker_is_kept() {
         ..seen(T0 + 1)
     };
     assert_eq!(run(&deleted, &turn).effects, [Effect::EndSession]);
-    let offline = run(
-        &deleted,
-        &Seen {
-            linked: Some(false),
-            unsaved: Some(UnsavedSeen::Left("offline".into())),
-            ..seen(T0 + 1)
-        },
-    );
+    let unread = |at| Seen {
+        linked: Some(false),
+        unsaved: Some(UnsavedSeen::Unknown("offline".into())),
+        ..seen(at)
+    };
+    let first = run(&deleted, &unread(T0 + 1));
+    assert_eq!(first.record.state, WorkerState::Checking);
+    let offline = run(&first.record, &unread(T0 + 61));
     assert_eq!(offline.record.state, WorkerState::Kept);
     assert_eq!(offline.change, Some(Change::Kept));
     // Whether it is linked could not be told: nothing is decided.

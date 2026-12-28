@@ -92,3 +92,23 @@ Found by three tests of `worker_pods` that ran out of their 20 s when several te
 Two tests raced with their own clock and were corrected: `a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work` leapt before the
 first look that saw the daemon away (failed 10 of 33 runs, then 0 of 51), and `the_worker_of_a_deleted_worktree_is_not_revived_by_its_session`
 used a daemon that was still silent after a leap (3 of 30, then 0 of 30).
+
+## M1, the red CI run of d12326cf7
+
+Five tests of `worker_pods` failed in "build + test (ubuntu-latest)". Many copies side by side reproduced four of them.
+
+- Product, `checking`: a look that began while the daemon was away (after a restart of the orchestrator) took its answer "left" at once, so
+  the session was not ended. It then counted as one that a user had started, and the pod stayed ten idle minutes. Red:
+  `a_close_goes_on_after_a_restart_and_a_failed_deletion` stuck in 9 of 40 runs, and `worker_place::work_that_cannot_be_read_is_asked_for_again_for_a_minute`,
+  extended. Green: 0 of 48. `worker_pod::a_deleted_worktree_*` said "left" for an offline daemon; it says "unknown" now, as one does since FR-002.
+- Product, placements: the catalog of a daemon that just linked was stored after the placements of its removed instance were dropped. Red:
+  5 of 48 runs (`nothing_left`, a second daemon still placed). Green: `projects_store::a_removed_provisioned_daemon_places_nothing`.
+- Harness: a volume was deleted once, while its daemon still wrote to it, so `data/` was left (`clean_done_worker_*`, 10 of 48 runs, then 0 of 60).
+- Tests older than FR-001: the close test and `a_worker_that_is_over_is_read_until_its_pod_is_released` needed the pod of a finished worker
+  that is now given back at once; they start its session first.
+- `start_session_brings_the_pod_back_on_the_files` read the `argv-record` of the first start, which is on the volume. The record is deleted
+  before the come-back now, and 0 of 40 runs came back without `--resume`: no conversation is lost.
+- Two more raced with their clock: `left_unsaved_is_put_away_*` (15 of 130 runs) and `workers_kept_before_the_upgrade_*` (1 of 12) leapt
+  before the session was seen idle.
+- `the_first_task_goes_before_a_come_back` did not fail in about 1900 runs, also with random delays between the steps. Not explained. It
+  prints the rows and the messages when it fails now.

@@ -567,12 +567,17 @@ fn work_that_cannot_be_read_is_asked_for_again_for_a_minute() {
     let first = run(&over, &unread(linked(5, ENDED))).record;
     assert_eq!(run(&first, &read).record.state, WorkerState::Releasing);
     // One that was away when the look began may answer in it: the next look goes by that.
-    let read = Seen {
-        unsaved: Some(UnsavedSeen::Nothing),
-        ..offline(30)
-    };
-    let back = run(&first, &read);
-    assert_eq!((back.record, back.effects), (first, vec![]));
+    // Its session may still live then, and would keep the pod as one that a user started.
+    for found in [UnsavedSeen::Nothing, UnsavedSeen::Left("[1]".into())] {
+        let read = Seen {
+            unsaved: Some(found),
+            ..offline(30)
+        };
+        let back = run(&first, &read);
+        assert_eq!((&back.record, back.effects), (&first, vec![]));
+        let linked = run(&back.record, &linked(31, Some(SessionSeen::Idle)));
+        assert_eq!(linked.effects, [Effect::EndSession]);
+    }
 }
 
 #[test]
