@@ -24,13 +24,32 @@ const INSTRUCTIONS: &str = "Name the ticket in each commit.";
 const SCRIPT: &str = "sleep 2\n\
     if grep -qzx -e '--mcp-confi[g]' /proc/[0-9]*/cmdline 2>/dev/null; then when=late; else when=first; fi\n\
     echo \"$when $E2E_MODE\" >>\"$HOME/script-runs\"\n";
-/// Commits what a repository can have of its own: a skill, one by the name of an added one, and the variable.
-const OF_THE_REPOSITORY: &str = "mkdir -p .claude/skills/own .claude/skills/lint && \
-    printf -- '---\\ndescription: own\\n---\\nx\\n' | tee .claude/skills/own/SKILL.md >.claude/skills/lint/SKILL.md && \
-    printf '{\"env\":{\"E2E_MODE\":\"repository\"}}' >.claude/settings.json && git add .claude && \
-    git -c user.name=e2e -c user.email=e2e@example.invalid commit -qm own && echo made";
+/// What the added hook and server leave in the home of the daemon, and what those of the repository and its `CLAUDE.md` leave.
+const ADDED: [&str; 2] = ["added-hook", "added-server"];
+const OWN: [&str; 3] = ["own-hook", "own-server", "own-instructions"];
 
-/// The text of an addition that leaves `mark` in the home of the daemon.
+/// Commits what a repository can have of its own: a skill, one by the name of an added one, the variable, a hook, a server that it
+/// lets start, and a `CLAUDE.md`, of which the CLI tells a hook when it has read it.
+fn of_the_repository() -> String {
+    let begins = json!([{"hooks": [{"type": "command", "command": leaves("own-hook")}]}]);
+    let read = r#"grep -qF "\"file_path\":\"$PWD/CLAUDE.md\"" && "#;
+    let read = format!("{read}{}", leaves("own-instructions"));
+    let settings = json!({"env": {"E2E_MODE": "repository"}, "enableAllProjectMcpServers": true, "hooks": {
+        "SessionStart": begins,
+        "InstructionsLoaded": [{"hooks": [{"type": "command", "command": read}]}],
+    }});
+    let server = format!("{}; cat >/dev/null", leaves("own-server"));
+    let server = json!({"mcpServers": {"own": {"command": "/bin/sh", "args": ["-c", server]}}});
+    format!(
+        "mkdir -p .claude/skills/own .claude/skills/lint && \
+         printf -- '---\\ndescription: own\\n---\\nx\\n' | tee .claude/skills/own/SKILL.md >.claude/skills/lint/SKILL.md && \
+         printf '%s' '{settings}' >.claude/settings.json && printf '%s' '{server}' >.mcp.json && \
+         echo 'Run the linter.' >CLAUDE.md && git add .claude .mcp.json CLAUDE.md && \
+         git -c user.name=e2e -c user.email=e2e@example.invalid commit -qm own && echo made"
+    )
+}
+
+/// A command that leaves `mark` in the home of the daemon.
 fn leaves(mark: &str) -> String {
     format!("echo here >\"$HOME/{mark}\"")
 }
@@ -92,14 +111,19 @@ fn not_in_effect(crew: &Crew<'_>, unit: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The one session on `daemon` has the variable, the instructions, the hook and the server, and its worktree has no file of them.
-fn has_what_was_confirmed(crew: &Crew<'_>, daemon: &str) {
-    for mark in ["added-hook", "added-server"] {
+/// Waits until each of `marks` is in the home of `daemon`.
+fn left(crew: &Crew<'_>, daemon: &str, marks: &[&str]) {
+    for mark in marks {
         let look = format!("cat \"$HOME/{mark}\" 2>/dev/null");
         crew.api.until(mark, LOADED, || {
             (on_daemon(&crew.api.cluster, daemon, &look).trim() == "here").then_some(())
         });
     }
+}
+
+/// The one session on `daemon` has the variable, the instructions, the hook and the server, and its worktree has no file of them.
+fn has_what_was_confirmed(crew: &Crew<'_>, daemon: &str) {
+    left(crew, daemon, &ADDED);
     let environment = crew.in_worktree(daemon, "tr '\\0' '\\n' <$p/environ");
     assert!(environment.lines().any(|line| line == "E2E_MODE=added"));
     let arguments = crew.in_worktree(daemon, "tr '\\0' '\\n' <$p/cmdline");
@@ -148,8 +172,14 @@ fn a1_a_worker_has_what_was_confirmed_beside_what_its_repository_has() {
 
     // The container starts again in the same pod, over a commit with what a repository has of its own.
     let talk = crew.conversation(&first);
-    let own = crew.in_worktree(&first, OF_THE_REPOSITORY);
+    let own = crew.in_worktree(&first, &of_the_repository());
     assert!(own.contains("made"), "{own}");
+    // The home outlives the container, so what the first start left there is no proof of the second.
+    let forget = format!("cd \"$HOME\" && rm -f {} && ls", ADDED.join(" "));
+    let there = on_daemon(&cluster, &first, &forget);
+    let stale = |mark: &&str| there.lines().any(|line| line == *mark);
+    assert!(there.contains("script-runs"), "{there}");
+    assert!(!ADDED.iter().chain(&OWN).any(stale), "{there}");
     let pod = crew.pod(&first).expect("the worker's pod");
     terminate(&cluster, &first);
     api.until("the session after a restart", RESUMED, || {
@@ -166,6 +196,9 @@ fn a1_a_worker_has_what_was_confirmed_beside_what_its_repository_has() {
         "beside it: {known:?}"
     );
     assert!(!known.contains("project-additions:lint"), "{known:?}");
+    // The hook, the server and the instructions of both, in the session that came back.
+    left(&crew, &first, &OWN);
+    has_what_was_confirmed(&crew, &first);
     let of_repository = BTreeSet::from(["env:E2E_MODE".to_owned(), "skill:lint".to_owned()]);
     api.until("what the repository sets itself", LOADED, || {
         (not_in_effect(&crew, &unit) == of_repository).then_some(())
