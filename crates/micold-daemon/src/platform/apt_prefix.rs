@@ -28,11 +28,8 @@ pub fn add_to(
     let Some(home) = home.filter(|home| home.is_absolute()) else {
         return;
     };
-    let written = crate::platform::script_file::write(
-        bin_dir,
-        "micold-apt",
-        include_str!("micold-apt.sh"),
-    );
+    let written =
+        crate::platform::script_file::write(bin_dir, "micold-apt", include_str!("micold-apt.sh"));
     if let Err(error) = written {
         tracing::warn!(%error, "could not write micold-apt");
         return;
@@ -91,7 +88,12 @@ mod tests {
         let bin = tempfile::tempdir().unwrap();
         let mut vars = pairs(&[("PATH", "/shim:/usr/bin")]);
 
-        add_to(&mut vars, bin.path(), tools.path().as_os_str(), Some(Path::new("/h")));
+        add_to(
+            &mut vars,
+            bin.path(),
+            tools.path().as_os_str(),
+            Some(Path::new("/h")),
+        );
 
         assert_eq!(
             value(&vars, "PATH"),
@@ -106,8 +108,13 @@ mod tests {
             )
         );
         let helper = bin.path().join("micold-apt");
-        assert_eq!(std::fs::read_to_string(&helper).unwrap(), include_str!("micold-apt.sh"));
-        let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(helper).unwrap().permissions());
+        assert_eq!(
+            std::fs::read_to_string(&helper).unwrap(),
+            include_str!("micold-apt.sh")
+        );
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(helper).unwrap().permissions(),
+        );
         assert_eq!(mode & 0o111, 0o111);
     }
 
@@ -117,10 +124,18 @@ mod tests {
         let bin = tempfile::tempdir().unwrap();
         let mut vars = pairs(&[("HOME", "/other"), ("LD_LIBRARY_PATH", "/opt/lib")]);
 
-        add_to(&mut vars, bin.path(), tools.path().as_os_str(), Some(Path::new("/h")));
+        add_to(
+            &mut vars,
+            bin.path(),
+            tools.path().as_os_str(),
+            Some(Path::new("/h")),
+        );
 
         let libraries = value(&vars, "LD_LIBRARY_PATH").unwrap();
-        assert!(libraries.starts_with("/opt/lib:/other/.local/apt/usr/lib/"), "{libraries}");
+        assert!(
+            libraries.starts_with("/opt/lib:/other/.local/apt/usr/lib/"),
+            "{libraries}"
+        );
     }
 
     #[test]

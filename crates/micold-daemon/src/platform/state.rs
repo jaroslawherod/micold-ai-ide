@@ -3046,6 +3046,9 @@ impl DaemonState {
     /// chooser. A no-op without a data
     /// directory or this process's own executable path (both the shim bakes in), and when writing
     /// it fails: a session must not fail to spawn over a shim it does not strictly need.
+    ///
+    /// The same directory gets `micold-apt`, and the environment the package prefix it unpacks into
+    /// (#2597, [`crate::platform::apt_prefix`]).
     fn with_gh_shim_path(&self, mut resolved: ResolvedEnv) -> ResolvedEnv {
         let Some(data_dir) = crate::platform::settings::current()
             .data_dir
@@ -3072,6 +3075,12 @@ impl DaemonState {
             Some((_, value)) => *value = joined,
             None => resolved.vars.push(("PATH".to_string(), joined)),
         }
+        crate::platform::apt_prefix::add_to(
+            &mut resolved.vars,
+            &data_dir.join("bin"),
+            &micold_core::sessions::provider::process_path(),
+            std::env::var_os("HOME").as_deref().map(Path::new),
+        );
         resolved
     }
 
@@ -11665,11 +11674,9 @@ mod spawn_env_tests {
             .find(|(k, _)| k == "PATH")
             .map(|(_, v)| v.clone())
             .expect("a PATH in the spawn environment");
-        let ours = std::env::var("HOME").map(|home| format!(":{home}/.local/apt/usr/bin:"));
-        let raw = match ours.ok().and_then(|ours| raw.find(&ours)) {
-            Some(at) => raw[..at].to_string(),
-            None => raw,
-        };
+        let ours = |entry: &&str| entry.contains("/.local/apt/");
+        let kept: Vec<&str> = raw.split(':').filter(|entry| !ours(entry)).collect();
+        let raw = kept.join(":");
         match gh_shim_bin_dir() {
             Some(dir) => {
                 let prefix = format!("{}{}", dir.display(), ':');
