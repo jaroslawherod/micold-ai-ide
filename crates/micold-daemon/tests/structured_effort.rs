@@ -1044,7 +1044,7 @@ async fn hold_turn_end(
 /// Hand the turn ends [`hold_turn_end`] held on to the daemon.
 async fn hand_on(rig: &Rig, held: Vec<micold_daemon::sessions::structured::TurnClosed>) {
     let state = Arc::clone(&rig.state);
-    tokio::task::spawn_blocking(move || held.into_iter().for_each(|c| state.turn_closed(c)))
+    tokio::task::spawn_blocking(move || held.into_iter().for_each(|c| state.turn_closed(c, None)))
         .await
         .unwrap();
 }

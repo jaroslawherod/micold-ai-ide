@@ -125,6 +125,8 @@ struct Window {
     requested: Vec<PromptId>,
     /// Each `PermissionResolved` (#942), as the request's id and how it ended.
     resolved: Vec<(PromptId, Resolution)>,
+    /// The closing question of each session in the last catalog (#2901).
+    asked: HashMap<SessionId, Option<String>>,
 }
 
 impl Window {
@@ -145,6 +147,7 @@ impl Window {
             events: Vec::new(),
             requested: Vec::new(),
             resolved: Vec::new(),
+            asked: HashMap::new(),
         }
     }
 
@@ -202,6 +205,12 @@ impl Window {
             }
             Frame::Control(DaemonMsg::PermissionResolved { id, resolution, .. }) => {
                 self.resolved.push((id, resolution));
+            }
+            Frame::Control(DaemonMsg::CatalogChanged { catalog }) => {
+                let all = catalog.projects.into_iter().flat_map(|p| p.sessions);
+                self.asked = all
+                    .map(|s| (s.id, s.closing_question.map(|q| q.text)))
+                    .collect();
             }
             _ => {}
         }
@@ -993,9 +1002,10 @@ async fn a_late_exit_of_an_earlier_process_leaves_the_running_queue_alone() {
         turn: None,
         by: micold_daemon::sessions::structured::ClosedBy::Exit,
         interrupted: false,
+        closing_text: None,
     };
     let closer = Arc::clone(&state);
-    tokio::task::spawn_blocking(move || closer.turn_closed(late))
+    tokio::task::spawn_blocking(move || closer.turn_closed(late, None))
         .await
         .unwrap();
     assert_ack(&window.request(message(3, id, "q2", vec![]), 3).await, "q2");
@@ -1567,5 +1577,159 @@ async fn an_interrupt_withdraws_the_turns_pending_permission_request() {
     );
     assert_eq!(stand_in_pid(dir), pid, "the same process runs on");
     assert_eq!(structured::starts(dir), 1, "never restarted");
+    state.stop_session(id);
+}
+
+/// `text-turn.jsonl` with `result` as the text its turn ends with, written to `dir`.
+fn ending_with(dir: &Path, result: &str, is_error: bool) -> std::path::PathBuf {
+    let mut lines = structured::fixture_lines("text-turn.jsonl");
+    let mut end: serde_json::Value = serde_json::from_str(&lines.pop().unwrap()).unwrap();
+    assert_eq!(end["type"], "result");
+    end["result"] = result.into();
+    end["is_error"] = is_error.into();
+    lines.push(end.to_string());
+    let file = dir.join(format!("ending-{}.jsonl", uuid::Uuid::new_v4()));
+    std::fs::write(&file, lines.join("\n") + "\n").unwrap();
+    file
+}
+
+/// The question on the summary of `id`, with its time.
+fn asked_of(state: &DaemonState, id: SessionId) -> Option<(String, i64)> {
+    let projects = state.catalog_snapshot().projects;
+    let mut all = projects.into_iter().flat_map(|p| p.sessions);
+    let question = all.find(|s| s.id == id).unwrap().closing_question;
+    question.map(|q| (q.text, q.ended_at))
+}
+
+fn unix_now() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.unwrap().as_secs() as i64
+}
+
+async fn asks(state: &DaemonState, id: SessionId, text: &str) -> i64 {
+    let asked = || asked_of(state, id).filter(|(asked, _)| asked == text);
+    let came = mcp::wait_until(Duration::from_secs(15), || asked().is_some()).await;
+    assert!(came, "no {text:?}: {:?}", asked_of(state, id));
+    asked().unwrap().1
+}
+
+/// #2901: the question is on the summary with the time of the turn's end, until the next turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_ends_with_a_question_shows_it_until_the_next_turn() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let turn = ending_with(dir, "Done.\n\nShould I push?", false);
+    let (state, id) = started(dir, &format!("on-message-gated {}\n", turn.display()));
+    let mut window = Window::viewing(&state, dir, id).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(&window.request(message(1, id, "m1", vec![]), 1).await, "m1");
+    assert_eq!(asked_of(&state, id), None);
+    let before = unix_now();
+    end_turn(dir, 1);
+    let ended_at = asks(&state, id, "Should I push?").await;
+    assert!((before..=unix_now()).contains(&ended_at), "{ended_at}");
+
+    assert_ack(&window.request(message(2, id, "m2", vec![]), 2).await, "m2");
+    assert_eq!(asked_of(&state, id), None, "it works again");
+    // A message that waits goes out at the end: the worker is in a turn again.
+    assert_ack(&window.request(message(3, id, "m3", vec![]), 3).await, "m3");
+    end_turn(dir, 2);
+    delivered_is(dir, &["m1", "m2", "m3"]).await;
+    assert_eq!(asked_of(&state, id), None, "a queued message went out");
+    end_turn(dir, 3);
+    asks(&state, id, "Should I push?").await;
+    state.stop_session(id);
+}
+
+/// #2901: a turn that the CLI began itself may leave the activity as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_question_is_broadcast_although_the_activity_did_not_change() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let turn = |text| ending_with(dir, text, false).display().to_string();
+    let script = format!(
+        "await-stdin\nreplay {}\nawait-file own\nreplay {}\nawait-file none\nreplay {}\nawait-stdin\n",
+        turn("Should I push?"),
+        turn("It is built. Should I push now?"),
+        turn("It is pushed.")
+    );
+    let (state, id) = started(dir, &script);
+    let mut window = Window::viewing(&state, dir, id).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(&window.request(message(1, id, "m1", vec![]), 1).await, "m1");
+    asks(&state, id, "Should I push?").await;
+    window.drain(Duration::from_millis(500)).await;
+
+    std::fs::write(dir.join("own"), "").unwrap();
+    let shown = |w: &Window| w.asked.get(&id).cloned().flatten();
+    let next = "It is built. Should I push now?";
+    window
+        .until("the question is broadcast", |w| {
+            shown(w).as_deref() == Some(next)
+        })
+        .await;
+    assert_eq!(activity(&state, id), ActivitySignal::AwaitingInput);
+    std::fs::write(dir.join("none"), "").unwrap();
+    window
+        .until("its end is broadcast", |w| shown(w).is_none())
+        .await;
+    state.stop_session(id);
+}
+
+/// #2901: a turn that failed, was interrupted or was cut off asks nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_did_not_end_by_itself_asks_nothing() {
+    let ask = "Should I push?";
+    // An error, then a statement of a turn of the CLI's own that shows the error was read.
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let turn = ending_with(dir, ask, true);
+    let (state, id) = started(dir, &format!("on-message {}\n", turn.display()));
+    let mut window = Window::viewing(&state, dir, id).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(&window.request(message(1, id, "m1", vec![]), 1).await, "m1");
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "the error").await;
+    assert_eq!(asked_of(&state, id), None, "an error");
+    state.stop_session(id);
+
+    // An interrupted turn whose result is no error.
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let turn = ending_with(dir, ask, false);
+    let (state, id) = started(dir, &format!("ignore-interrupt {}\n", turn.display()));
+    let mut window = Window::viewing(&state, dir, id).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(&window.request(message(1, id, "m1", vec![]), 1).await, "m1");
+    let seen = window.sees(id, "busy", Seen::busy).await;
+    let (open, _) = busy_with(&seen).expect("busy");
+    window.send(interrupt(id, open)).await;
+    window.sees(id, "the interrupt asked", asked).await;
+    end_turn(dir, 1);
+    window.sees(id, "idle after it", idle).await;
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "its result").await;
+    assert_eq!(asked_of(&state, id), None, "an interrupted turn");
+    state.stop_session(id);
+}
+
+/// #2901: the process ends in a turn after one that asked; the one that replaces it asks nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_after_a_cut_off_turn_asks_nothing() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let turn = ending_with(dir, "Should I push?", false);
+    let script = format!(
+        "await-stdin\nreplay {}\nawait-file die\nexit 1\n",
+        turn.display()
+    );
+    let (state, id) = started(dir, &script);
+    let mut window = Window::viewing(&state, dir, id).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(&window.request(message(1, id, "m1", vec![]), 1).await, "m1");
+    asks(&state, id, "Should I push?").await;
+    assert_ack(&window.request(message(2, id, "m2", vec![]), 2).await, "m2");
+    std::fs::write(dir.join("die"), "").unwrap();
+    stream_script(dir, "await-stdin\n");
+    window.sees(id, "idle after the exit", idle).await;
+    assert_eq!(asked_of(&state, id), None);
     state.stop_session(id);
 }

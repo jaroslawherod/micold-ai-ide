@@ -10914,7 +10914,14 @@ impl DaemonState {
     /// FR-019, FR-022): the end of the current process's output holds a non-empty queue; then the
     /// queue's head goes out when the turn is idle and the queue not on hold, the activity
     /// follows, and every window is told. **Blocking**: it writes the delivery.
-    pub fn turn_closed(&self, closed: crate::sessions::structured::TurnClosed) {
+    ///
+    /// `question` is the one with which the turn ended, masked (#2901).
+    pub fn turn_closed(
+        &self,
+        closed: crate::sessions::structured::TurnClosed,
+        question: Option<String>,
+    ) {
+        let _ = &question;
         self.mask_session_files_soon(closed.session, None);
         let delivery = {
             let mut guard = self.lock();

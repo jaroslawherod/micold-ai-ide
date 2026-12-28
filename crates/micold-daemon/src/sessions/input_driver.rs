@@ -18,7 +18,7 @@ use crate::sessions::structured::TurnClosed;
 pub async fn drive(state: Arc<DaemonState>, mut feed: mpsc::UnboundedReceiver<TurnClosed>) {
     while let Some(closed) = feed.recv().await {
         let state = Arc::clone(&state);
-        let _ = tokio::task::spawn_blocking(move || state.turn_closed(closed)).await;
+        let _ = tokio::task::spawn_blocking(move || state.turn_closed(closed, None)).await;
     }
 }
 

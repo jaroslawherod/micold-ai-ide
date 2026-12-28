@@ -46,6 +46,8 @@ pub const INTERRUPTED_EVENT: &str = "worker_interrupted";
 pub const IDLE_EVENT: &str = "worker_idle";
 /// The event type of a worker that stands at a prompt for the user (#2995 FR-038).
 pub const WAITING_EVENT: &str = "worker_waiting";
+/// A worker ended its turn with a question in its text (#2901).
+pub const QUESTION_EVENT: &str = "worker_question";
 
 /// How long a worker stays cut off, idle or at a prompt, with nothing sent to it, before its
 /// coordinator is told, in seconds.
@@ -1219,8 +1221,11 @@ mod tests {
         use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitError, UnitId};
         use micold_core::coordination::worker_tuning::EvidenceKind;
         use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
+        use micold_core::platform::protocol::messages::ClosingQuestion;
         use micold_core::sessions::agent_run::AgentRun;
+        use micold_core::sessions::closing_question::QUESTION_LIMIT;
         use micold_core::sessions::session::AiCli;
+        use micold_core::sessions::session::SessionId;
 
         /// A rig whose unit has an item in IMPLEMENT.
         fn at_work() -> Rig {
@@ -1600,6 +1605,8 @@ mod tests {
             messages: &'a MemoryMessageStore,
             units: &'a MemoryUnitStore,
             down: bool,
+            /// Whether its messages cannot be read.
+            unread: bool,
         }
 
         impl Flaky<'_> {
@@ -1621,6 +1628,12 @@ mod tests {
                 self.messages.insert(message, now)
             }
             fn list(&self, c: &str) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
+                if self.unread {
+                    return Err(StoreError::Unavailable {
+                        target: "test".into(),
+                        reason: "unread".into(),
+                    });
+                }
                 self.messages.list(c)
             }
             fn list_all(&self) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
@@ -1670,6 +1683,7 @@ mod tests {
                 messages: &MemoryMessageStore::default(),
                 units: &r.units,
                 down: true,
+                unread: false,
             };
             let env = MessageEnv {
                 messages: &r.messages,
@@ -1695,6 +1709,7 @@ mod tests {
                     messages: &r.messages,
                     units: &r.units,
                     down,
+                    unread: false,
                 };
                 let env = MessageEnv {
                     messages: &messages,
@@ -1722,6 +1737,210 @@ mod tests {
                 1,
                 "the compaction silences nothing"
             );
+        }
+
+        /// #2901: a turn that ended with a question in its text.
+        const ASKED: &str = "Should I push?";
+
+        fn asked(at: i64) -> impl Fn(&mut SessionSummary) {
+            move |s| {
+                idle(at)(s);
+                s.closing_question = Some(ClosingQuestion {
+                    text: ASKED.into(),
+                    ended_at: at,
+                });
+            }
+        }
+
+        fn body_of(r: &Rig, n: usize) -> serde_json::Value {
+            let body = r.messages.list_all().unwrap()[n].0.message.body.clone();
+            serde_json::from_str(&body).unwrap()
+        }
+
+        #[test]
+        fn a_question_is_told_on_the_first_look_with_its_text() {
+            let r = at_work();
+            let UnitAction::Emit(told) = r.seen(100, asked(100)) else {
+                panic!("the question is not told");
+            };
+            assert_eq!(told.event_type, QUESTION_EVENT);
+            assert!(!format!("{told:?}").contains(ASKED), "an action is logged");
+            let unit = r.unit();
+            let parked = r.outbox.parked();
+            assert!(
+                matches!(&parked[..], [Pointer { coordinator, session: None, .. }] if *coordinator == unit.record.coordinator.to_string()),
+                "{parked:?}"
+            );
+            let message = r.messages.list_all().unwrap()[0].0.message.clone();
+            assert_eq!(message.event_type.as_deref(), Some("worker_question"));
+            assert_eq!(message.unit.as_deref(), Some(unit.record.id.as_str()));
+            assert_eq!(message.subject, "a worker ended its turn with a question");
+            assert_eq!(
+                body_of(&r, 0),
+                json!({
+                    "task": "t", "ref": "p / w",
+                    "cause": "the worker asked in its text and not with ask_coordinator, and does \
+                              nothing until it is answered; question is what it wrote",
+                    "question": ASKED,
+                    "next": "answer it with send_session_input: there is no open question for \
+                             answer_question; when the decision is the user's, ask the user first",
+                })
+            );
+        }
+
+        #[test]
+        fn a_question_is_told_in_every_phase_without_a_task_and_with_an_agent_running() {
+            let mut r = at_work();
+            r.about.as_mut().unwrap().needs_worker = false;
+            r.seen(100, asked(100));
+            r.about.as_mut().unwrap().task = None;
+            r.seen(200, asked(200));
+            r.about.as_mut().unwrap().needs_worker = true;
+            r.seen(300, |s| {
+                asked(300)(s);
+                s.agents = vec![run()];
+            });
+            assert_eq!(r.told(), [QUESTION_EVENT; 3]);
+            assert_eq!(body_of(&r, 1)["task"], serde_json::Value::Null);
+        }
+
+        #[test]
+        fn a_question_waits_for_messages_and_a_board_that_can_be_read() {
+            let mut r = at_work();
+            let messages = Flaky {
+                messages: &r.messages,
+                units: &r.units,
+                down: false,
+                unread: true,
+            };
+            let env = MessageEnv {
+                messages: &messages,
+                units: &r.units,
+                now: 100,
+            };
+            r.seen_in(&env, asked(100));
+            assert!(r.told().is_empty());
+            let about = r.about.take();
+            r.seen(150, asked(100));
+            assert!(r.told().is_empty());
+            r.about = about;
+            r.seen(155, asked(100));
+            assert_eq!(r.told(), [QUESTION_EVENT]);
+        }
+
+        #[test]
+        fn a_question_comes_after_a_context_that_is_full() {
+            let r = at_work();
+            for now in [100, 105] {
+                r.seen(now, |s| {
+                    asked(100)(s);
+                    s.context_tokens = Some(190_000);
+                });
+            }
+            assert_eq!(r.told(), ["context_full", QUESTION_EVENT]);
+        }
+
+        #[test]
+        fn a_question_is_told_once_and_in_place_of_the_idle_notice_and_its_lookup() {
+            let mut r = at_work();
+            r.about.as_mut().unwrap().awaits_report = true;
+            for now in [100, 105, 130, 135, 200] {
+                r.seen(now, asked(100));
+            }
+            r.sup = UnitSupervisor::new(BREAKER, 60);
+            r.about.as_mut().unwrap().reference = "q / w".into();
+            for now in [210, 240, 300] {
+                r.seen(now, asked(100));
+            }
+            assert_eq!(r.told(), [QUESTION_EVENT]);
+            assert!(r.looked.borrow().is_empty());
+            // The next turn end is another one.
+            r.seen(400, asked(400));
+            assert_eq!(r.told(), [QUESTION_EVENT; 2]);
+        }
+
+        #[test]
+        fn a_question_whose_pointer_could_not_be_stored_gets_it_on_the_next_look() {
+            let r = at_work();
+            for (now, down) in [(100, true), (105, false), (110, false)] {
+                let messages = Flaky {
+                    messages: &r.messages,
+                    units: &r.units,
+                    down,
+                    unread: false,
+                };
+                let env = MessageEnv {
+                    messages: &messages,
+                    units: &r.units,
+                    now,
+                };
+                r.seen_in(&env, asked(100));
+                assert_eq!(r.told(), [QUESTION_EVENT]);
+                assert_eq!(r.outbox.parked().len(), usize::from(!down), "at {now}");
+            }
+        }
+
+        #[test]
+        fn a_question_drops_the_lookup_of_the_turn_end_before() {
+            for readable in [true, false] {
+                let mut r = at_work();
+                r.about.as_mut().unwrap().awaits_report = true;
+                r.seen(100, idle(100));
+                r.seen(130, idle(100));
+                let key = r.looked.borrow()[0].clone();
+                if !readable {
+                    r.about = None;
+                }
+                r.seen(135, asked(135));
+                let unit = r.unit().record.id.to_string();
+                assert!(!r.sup.lookup_found(&unit, &key, 136), "{readable}");
+            }
+        }
+
+        #[test]
+        fn each_worker_that_asks_is_told_to_its_own_coordinator() {
+            let r = at_work();
+            let other = |worktree: &str, coordinator: Option<&str>| {
+                let id = SessionId(uuid::Uuid::new_v4());
+                let mut new = NewUnit::new("p", worktree, "d1")
+                    .unwrap()
+                    .with_session(id.0.to_string());
+                if let Some(coordinator) = coordinator {
+                    new = new.for_coordinator(CoordinatorId::new(coordinator));
+                }
+                let unit = r.units.start_unit(new).unwrap();
+                (id, unit.record.id.to_string())
+            };
+            let (second, second_unit) = other("w2", None);
+            let (third, third_unit) = other("w3", Some("c-other"));
+            r.seen(100, asked(100));
+            for id in [second, third] {
+                r.seen(100, |s| {
+                    asked(100)(s);
+                    s.id = id;
+                });
+            }
+            let units = |coordinator: &str| -> Vec<String> {
+                let all = r.messages.list(coordinator).unwrap().into_iter();
+                all.map(|(m, _)| m.message.unit.unwrap()).collect()
+            };
+            let own = r.unit().record;
+            assert_eq!(
+                units(own.coordinator.as_str()),
+                [own.id.to_string(), second_unit]
+            );
+            assert_eq!(units("c-other"), [third_unit]);
+        }
+
+        #[test]
+        fn a_question_that_json_escapes_stays_readable() {
+            let r = at_work();
+            let text = "\u{1}".repeat(QUESTION_LIMIT - 1) + "?";
+            r.seen(100, |s| {
+                asked(100)(s);
+                s.closing_question.as_mut().unwrap().text = text.clone();
+            });
+            assert_eq!(body_of(&r, 0)["question"], json!(text));
         }
     }
 
