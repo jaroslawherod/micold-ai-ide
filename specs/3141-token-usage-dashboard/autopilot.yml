@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: tasks
-next_step: "Run the tasks review (/tmp/s/tasks-review-prompt.txt, opus, scope design); act on it; then the orchestrator opens the design PR from /tmp/s/pr-title and /tmp/s/pr-body.md."
+next_step: "Run the scoped tasks review round 2 (/tmp/s/tasks-review-r2-prompt.txt, sonnet, scope design); when clean, record it for the head, mark PR #3148 ready and merge; then M1."
 prs:
   - pr: 3148
     purpose: design
@@ -199,8 +199,14 @@ reviews:
     round: 1
     scope: design
     snapshot: "a35da29928506dadfe7a352d8dea1c015802d0f2:c8512709f3dbfb952a1ac0351f06bcd8b621acec"
-    head: c8512709f3dbfb952a1ac0351f06bcd8b621acec
-    verdict: "pending (covers the whole design PR)"
+    head: d7f010dc8d2365e47a9b2c50c094e278e8cdb272
+    verdict: "CHANGES 8 findings (5 major, 3 minor) at 4d35327, all fixed"
+  - review: tasks
+    round: 2
+    scope: design
+    snapshot: "4e3792ce67a38b9a0df7123202dc237c362927f4:d7f010dc8d2365e47a9b2c50c094e278e8cdb272"
+    head: d7f010dc8d2365e47a9b2c50c094e278e8cdb272
+    verdict: "pending (diff since 4d35327; covers the whole design PR)"
 declined: []
 handover: None.
 escalation: None.
