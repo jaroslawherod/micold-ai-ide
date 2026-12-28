@@ -620,7 +620,8 @@ credential wiring, `session.env`, the environment-include script's output), and 
 allowlist, with the daemon's value. The basics are `PATH`, `HOME`, `LANG`, `LC_*`,
 `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TMPDIR` and `TZ`, plus the variables that place a
 provider's own configuration (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`,
-`PI_CODING_AGENT_DIR`), which the daemon reads itself. Variables your start script exported are not passed on
+`PI_CODING_AGENT_DIR`), which the daemon reads itself, and `CLAUDE_CODE_PLUGIN_SEED_DIR`, where the image keeps the
+Claude Code plugins it brings. Variables your start script exported are not passed on
 unless named in `session.env_allowlist` or in the project's allowlist. A name the daemon does not have
 stays unset. The session view lists the names it received, never the values.
 

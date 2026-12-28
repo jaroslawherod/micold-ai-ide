@@ -1,0 +1,103 @@
+# Data model: Other projects can use the flow
+
+New unless marked. SQL is one migration, `0042_task_flows.sql`, for `sqlite` and `postgres`.
+
+## In the framework (Python)
+
+| Entity | Fields | Rules |
+|---|---|---|
+| FlowFile | `framework` (major), `preset`, `actions: {Action: ActionEntry}` | [contracts/flow-files.md](contracts/flow-files.md) |
+| ActionEntry | `before[]`, `after[]`, `replace?`, `skip?` | `replace` and `skip` exclude each other; `skip` is a text that is not empty |
+| StepRef | `step` or `run`, `paths[]?`, `labels[]?`, `flow?` | exactly one of `step`, `run` |
+| Step | `name`, `kind`, content, `env[]`, `harness?`, files | the kind decides which harness keys may stand |
+| Layer | `framework`, `preset`, `project` | order within before and after |
+| Mistake | `file`, `line?`, `where?` (action or step), `reason` | text form `file:line: reason` |
+
+## Bundle: the combined flow of a task
+
+Made by `micold-flow combine`, stored and passed on whole. Fields: [contracts/bundle.md](contracts/bundle.md).
+Rust type `micold_core::coordination::task_flow::TaskFlow`. It does not change after it is stored.
+
+## Task context: the facts of a task at its start
+
+Rust type `micold_core::coordination::task_flow::TaskContext`; the runner reads the same JSON.
+
+| Field | From | Rules |
+|---|---|---|
+| `format` | | 1 |
+| `task`, `start` | the board | `start` is `start_no` below |
+| `issue` | the queue's issue, with the repository's GitHub name | null without one |
+| `labels` | GitHub, one read before the judge, the one that also decides the fast path | failed read: the start is refused |
+| `fast_path` | the board | |
+| `repositories[]` | the project's repositories: `label`, `base`, `harness` | `base`: the project's setting, else GitHub's answer; none: refused |
+
+It is fixed with the bundle, stored in the same row, sent in the same message, and does not change.
+
+## `task_flows` (orchestrator)
+
+| Column | Meaning |
+|---|---|
+| `tenant_id`, `task_id` | primary key; one row for a task |
+| `start_no` | counts the starts of the task; a worker of an earlier start never gets this row |
+| `harness` | label of the harness repository at the start |
+| `commit_sha` | the commit all files were read from |
+| `framework`, `release`, `digest` | major and release of the program (research.md R3), and SHA-256 of `bundle` followed by `context` |
+| `bundle` | the JSON document, at most 1 MiB |
+| `context` | the task's facts, JSON ([contracts/bundle.md](contracts/bundle.md), *Task context*) |
+| `created_at` | Unix seconds |
+
+Written in the transaction of `start_task::claim`, on both ways through `admit`: a task is never claimed without
+its row (research.md R5). Replaced by the next start of the task, removed with the task.
+
+## `queue_tasks.flow_refusal` (JSON, null without one)
+
+Beside today's `start_refusal`, which stays for missing access. Rust type `FlowRefusal`, in
+`micold-core/src/platform/client_api/`, so that no platform code imports a domain for it:
+
+| Variant | Fields | Set by | Cleared by |
+|---|---|---|---|
+| `mistakes` | `commit`, `mistakes[]` (all of them, never empty) | a refused start | the next start that succeeds |
+| `unreadable` | `reason` (`not_on_github`, `no_answer`, `refused`, `not_found`, `labels_unread`, `check_failed`), `detail` | a refused start | same |
+| `not_ready` | `missing[]` (texts) | `report_not_ready` | same |
+
+A later refused start replaces the value. The client type is generated (`client-api.ts`).
+
+## `task_hand_offs` (orchestrator)
+
+| Column | Meaning |
+|---|---|
+| `tenant_id`, `task_id` | primary key |
+| `state` | `due`, `running`, `ended`, `given_up` |
+| `tries` | 0 to 2; a prompt that was typed and a start that failed both count |
+| `due_since` | since when this try waits for its session; moved on while there is no room |
+| `prompted_at` | when the prompt of this try was delivered; the time limit counts from it |
+| `outcome`, `note` | what the worker reported, or why it was given up |
+| `told` | whether the coordinator was told of an open issue or a give-up |
+
+Transitions, `hand_off::step(state, observation) -> (state, effects)`:
+
+| From | Observation | To | Effects |
+|---|---|---|---|
+| none | the item moved to Done by merge or by `DoneWithoutPr`, and has a stored flow | `due`, `due_since` = now | |
+| `due` | the session waits for room | `due`, `due_since` = now | |
+| `due` | the start failed: the resume or the new session was refused, or was not live 60 s after it was asked for (`RESUME_SECS`) | `tries + 1`; `due` with `due_since` = now when `tries < 2`, else `given_up` | on `due`: the next start makes a new session in the same workspace; on `given_up`: tell the coordinator, close the unit |
+| `due` | 30 minutes passed since `due_since`: never idle, or its daemon does not answer | the same | the same, but a session that is live is kept and waited for |
+| `due` | the session is live, idle and has room | `running`, `tries + 1` | type the hand-off prompt |
+| `running` | `report_hand_off` | `ended` | read the issue; tell when open; close the unit |
+| `running` | the time limit passed, the session failed, or its turn ended without a report | `due` with `due_since` = now when `tries < 2`, else `given_up` | on `given_up`: tell the coordinator, close the unit |
+| `due` | the workspace is lost | `given_up` | tell, close |
+| `ended`, `given_up` | anything | same | |
+
+In the rows, `tries < 2` is read after the count. So every state but the last two has an exit by time: a hand-off
+ends within 2 hours, not counting the wait for room. That wait has no limit, as for any worker today.
+
+A rejected, cancelled or failed item gets no row. Several pull requests give one row, since the item moves to
+Done once.
+
+## Changed records
+
+- `MoveCause` (existing enum in `coordination/board.rs`): `NotReady`.
+- Unit record: `person_since: Option<i64>` (R10), and a column on `units`.
+- `LaunchSpec` on the daemon: the digest of the task's flow, as text, when it has one.
+- Daemon files under `<data_dir>/task-flows/<task>/`: `<digest>/` (frozen, read-only), `<digest>.context.json` and
+  `<digest>.journal.json`; removed with the workspace.

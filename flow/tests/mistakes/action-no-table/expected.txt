@@ -1,0 +1,1 @@
+.micold/flow/flow.toml:5: check must be a table

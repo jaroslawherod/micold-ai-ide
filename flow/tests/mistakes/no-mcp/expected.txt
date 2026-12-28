@@ -1,0 +1,1 @@
+.micold/flow/steps/mine/step.toml:4: the project has not set up the MCP server "trackr", did you mean "tracker"?

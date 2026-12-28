@@ -1,0 +1,8 @@
+framework = 1
+preset = "light"
+
+[actions.review]
+replace = { step = "mine" }
+after = [
+  { run = "x", labels = ["a\u0000"] },
+]

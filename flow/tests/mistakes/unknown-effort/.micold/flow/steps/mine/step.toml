@@ -1,0 +1,4 @@
+kind = "prompt"
+instructions = "do.md"
+[harness]
+effort = "hihg"

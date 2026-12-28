@@ -1,0 +1,2 @@
+kind = "prompt"
+instructions = "/etc/passwd"

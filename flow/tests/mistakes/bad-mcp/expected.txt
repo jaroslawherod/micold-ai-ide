@@ -1,0 +1,2 @@
+.mcp.json:2: not valid JSON: Expecting property name enclosed in double quotes
+.micold/flow/steps/mine/step.toml:4: the project has not set up the MCP server "tracker"

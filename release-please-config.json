@@ -77,6 +77,11 @@
           "path": "deploy/helm/micold/Chart.yaml"
         },
         {
+          "type": "json",
+          "path": "flow/.claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
           "type": "toml",
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value === \"micold-core\" || @.name.value === \"micold-daemon\" || @.name.value === \"micold-orchestrator\" || @.name.value === \"micold-e2e\")].version"

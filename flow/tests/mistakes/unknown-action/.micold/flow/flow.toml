@@ -1,0 +1,5 @@
+framework = 1
+preset = "light"
+
+[actions.chek]
+skip = "x"

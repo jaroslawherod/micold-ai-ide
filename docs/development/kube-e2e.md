@@ -150,7 +150,7 @@ harness list only:
 
 Locally the scripts build their images themselves. In CI no e2e job compiles anything for its images:
 the `e2e-images` job runs `scripts/e2e/e2e-images.sh`, which compiles the daemon (plain and with
-`auth-test-control`), `micold-fake-github` and `micold-fake-idp` inside the Dockerfile's own builder image
+`auth-test-control`), `micold-fake-github`, `micold-fake-idp` and `micold-fake-model` inside the Dockerfile's own builder image
 (so they match the runtime images' glibc), with a target dir and cargo home that `Swatinem/rust-cache` keeps
 between runs (main saves it, a pull request restores it). It then builds the five images from those binaries
 (`packaging/orchestrator/Dockerfile --build-arg BIN_SOURCE=prebuilt`), tags them `micold-prebuilt/<key>:ci`
@@ -164,6 +164,12 @@ before; an image or a test binary that is missing fails the run naming it). `e2e
 check (`chart-check.sh --image`) on its image; the chart job builds one of its own, compiling inside the Dockerfile as a
 release does, only when there is none, when `packaging/orchestrator/Dockerfile`, `.dockerignore`, a `Cargo.toml`, `Cargo.lock`, a `build.rs` or `.cargo/` changed, and on the nightly. The web image of the local stack is still
 built there.
+
+When the flow framework (`flow/`), an image's build file, the check itself or its stand-in for the model changed, and
+on the nightly, `e2e-images` also runs `scripts/checks/flow-plugin-smoke.sh --images` (#3060): the orchestrator's image
+and both daemon images hold the framework, and the real `claude` in the daemon images follows frozen instructions, not
+the branch's, against `micold-fake-model` (`crates/micold-e2e/src/sessions/fake_model.rs`). To run it on an image of your own:
+`scripts/checks/flow-plugin-smoke.sh <image>`, after `scripts/e2e/e2e-images.sh compile`.
 
 A pull request runs two shards of `scripts/ci/ci-kube-shards.json` (#2852), about 13 minutes each:
 

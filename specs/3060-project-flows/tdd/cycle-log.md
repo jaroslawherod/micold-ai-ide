@@ -1,0 +1,179 @@
+# Cycle log: Other projects can use the flow
+
+Append only. Newest last. "Re-observed" is a red run made after the code was there, by taking the named part of the
+implementation away again in a separate checkout; it was not captured when the test was written.
+
+## M1a
+
+### T001, T005: the check of the framework in the images
+
+- test: `scripts/tests/flow-plugin-smoke.test.sh`
+- red (re-observed, without `scripts/checks/flow-plugin-smoke.sh`): `FAIL  correct recordings pass (rc 127; … No such file or
+  directory)`, and every other case. Without `flow-plugin-smoke.py`: `FAIL` for each case that judges a recording,
+  `can't open file …flow-plugin-smoke.py`; the usage and missing image cases pass.
+- Each check inside the script has its own red: the case `broken "…"` changes one recorded request and expects just that
+  check to fail.
+- green: `flow-plugin-smoke: all 29 cases passed`
+
+### T002, T003, T006: the plugin and the seed layout
+
+- test: `flow/tests/test_plugin.py`, run by `scripts/tests/flow.test.sh`
+- red (re-observed): without `flow/.claude-plugin/`, all 6 tests end in errors, `FileNotFoundError: …
+  flow/.claude-plugin/plugin.json` and `seed.sh … non-zero exit status 2`; without `flow/seed.sh`, `Ran 6 tests …
+  FAILED (errors=4)`.
+- green: `Ran 6 tests … OK`, `flow: passed`
+
+### T004: the stand-in for the model
+
+- test: the tests in `crates/micold-e2e/src/sessions/fake_model.rs`
+- red (re-observed, with rules that never match, no record, the same id for each answer, unknown keys accepted): 5 of 6
+  `FAILED`; `a_request_without_a_rule_is_answered_ok_and_another_path_is_not_found` passes, since that is what is left.
+- green: `test result: ok. 6 passed; 0 failed`
+
+### T006, T007, T010: the framework in the real images
+
+- test: `scripts/checks/flow-plugin-smoke.sh --images` in CI (jobs `e2e-images` and `kube-chart`), which needs a container
+  runtime and the packages of the base image
+- red: of the script on an image with other content, the case `an image with another framework than flow/ fails`; the
+  control session of each run shows that without `--agents` the branch's text is used.
+- green: on the orchestrator image locally. On both daemon images: not seen yet, open in the ledger.
+
+### T008: the release's image context
+
+- test: `the release builds the published daemon image with the framework in its context` in `flow-plugin-smoke.test.sh`,
+  written after the code, in the review's round
+- red: not observed; it is a text in `release.yml` that `main` does not have (`git grep` finds none there)
+- green: with the suite above
+
+### T009: the model server among the e2e binaries
+
+- test: `scripts/tests/e2e-images.test.sh`
+- red (re-observed, `e2e-images.sh` of `main`): `FAIL  compile: both daemon builds (plain and auth-test-control) and the
+  three fakes are built in the container`
+- green: `e2e-images: all 61 cases passed`
+
+### T010: the CI jobs
+
+- test: `scripts/tests/e2e-images.test.sh`
+- red (re-observed, `ci.yml` of `main`): `FAIL  e2e-images checks the flow framework in the prebuilt images, or kube-chart
+  in images of its own` and `FAIL  the flow image check runs when …`
+- green: as T009
+
+### T011: `flow/` declared
+
+- tests: `ci-plan.test.sh`, `classify-change.test.sh`, `documentation-set.test.sh`
+- red (re-observed, the files of `main`): `FAIL flow/ runs its suites and the crates that read it` and three `FAIL …
+  runs the job that checks the framework in the images`; `FAIL  flow framework (image input)  want packaging=true
+  got=false` and the same for `kube_paths`; `FAIL  export-ignore: specs/x/img/a.png: export-ignore: unspecified, want set`
+- green: the three suites pass
+
+### Review A, round 1
+
+- F1, `shell suites` red in CI and here before the fix: `FAIL  kube-chart builds the image only when e2e-images did not, or
+  for its compile stage`. Green after the job's text is read once: 61 cases, three runs.
+- F2, test first: `FAIL  files of another user do not fail a good run, and the work directory goes (rc 1; …)`. Green after
+  the trap ignores a refused `chmod`.
+- F3, test first (`crates/micold-daemon/tests/session_env.rs`): `panicked … a session finds the image's plugins: HOME=/root
+  …`. Green after `session_env::is_basic` knows `CLAUDE_CODE_PLUGIN_SEED_DIR`: `1 passed`; the core's 10 tests stay green.
+
+## M1b
+
+The tests of T013 to T016 were written before the modules they import, and committed in one commit with them.
+
+- tests: `flow/tests/test_lines.py`, `test_files.py`, `test_mistakes.py` with 36 projects in `mistakes/`, `test_combine.py`, `test_cli.py`
+- red, before any code: `flow.test.sh`, `Ran 11 tests … FAILED (errors=5)`: each new module ends in `ImportError`
+  (`No module named 'micold_flow.combine'`, `.files`, `.lines`, `cannot import name 'combine'`)
+- green for T017 to T019 (`files.py`, `lines.py`, the preset, `combine.py`, `text.py`): all tests but those of `test_cli.py`, which
+  stayed red: `No module named 'micold_flow.cli'`, 16 of 21
+- green for T020 (`cli.py`, `__main__.py`): `Ran 82 tests … OK (skipped=1)` on Python 3.11, 3.12 and 3.13; the skipped one needs a
+  user who is not root, and passes as one
+- hostile files, a second cycle. Red: `FAILED (failures=3, errors=3)`: a link above the files was named twice, a linked step used
+  twice, a name that is not UTF-8 and a lone surrogate in `.mcp.json` ended in a traceback, `framework = "1"` was told to need
+  version 1. Green: `Ran 88 tests … OK (skipped=1)`
+- 6000 random flow files and steps (not kept as a test) give a bundle or mistakes, never a traceback
+
+### T013 to T016: red per behaviour, re-observed
+
+In a copy of `flow/`, one behaviour taken out at a time, then `python3 -m unittest discover -s flow/tests -t flow`. Each run was red
+only for the tests of that behaviour, and green again after it was put back.
+
+| Task | Taken out | Red |
+|---|---|---|
+| T013 | the line of what holds an inline key | `test_an_inline_key_has_the_line_of_its_statement`, rows `minutes-text`, `nul` |
+| T013 | the line of a syntax error | row `syntax` |
+| T013 | the refusal of a link | `test_a_link_is_refused_wherever_it_stands`, `test_a_link_above_the_files_is_named_once`, row `link` |
+| T013 | the refusal of an absolute path | `test_what_leaves_the_folder`, row `absolute` |
+| T014 | `states no kind` | row `no-kind` |
+| T014 | `is not UTF-8 text`, each of its three places | `test_files_that_are_not_utf_8` |
+| T014 | `must be a table` for `actions`, an action, `harness` | rows `actions-no-table`, `action-no-table`, `harness-no-table` |
+| T014 | `mcpServers must be an object`, the name of a variable | rows `servers-no-object`, `variable-name` |
+| T014 | the upper end of `minutes` | rows `minutes-121`, `minutes-hand-off` |
+| T014 | the limit of the system prompt, of the agents | `test_the_system_prompt` and two more; `test_the_agents` |
+| T015 | the order of the layers | `test_before_and_after_run_framework_preset_project` |
+| T015 | `skip` | `test_skip_keeps_before_and_after` |
+| T015 | the server's own name in the worker | `test_a_review_with_all_of_the_harness` |
+| T015 | the compact JSON | `test_every_byte` |
+| T016 | exit 1 of `check` | `test_a_mistake_from_the_folder_and_with_root` |
+| T016 | `not verified` | `test_warnings_and_what_only_micold_can_know` |
+| T016 | the refusal to overwrite | `test_nothing_is_overwritten` |
+
+### Reviews A and B, round 1
+
+- Tests first: `Ran 93 tests … FAILED (failures=9, errors=1)`: rows `nul`, `nul-step`, `server-form`, `server-name`, `skill-name`,
+  `tool-name`, `tool-server`; `test_a_server_named_twice_gives_no_more_tools`,
+  `test_a_folder_of_steps_with_a_name_that_is_not_utf_8` and `test_a_number_python_does_not_read` (a `ValueError`).
+- Green: `Ran 93 tests … OK (skipped=1)` on Python 3.11, 3.12 and 3.13, and without the skip as a user who is not root.
+- Written for behaviour that was there: rows `no-kind`, `actions-no-table`, `action-no-table`, `harness-no-table`,
+  `servers-no-object`, `variable-name` and `test_files_that_are_not_utf_8`. Their red is in the table above.
+- `test_a_module_of_the_checkout_does_not_take_the_place_of_pythons` holds the call of the user guide, with `-P`; it was never red.
+- M1a, review A round 2: the stub of `flow-plugin-smoke.test.sh` left a folder that a user who is not root cannot remove. The suite
+  now passes as uid 4321 and as root: `all 29 cases passed`.
+
+### Review A of M1b, round 2
+
+- Tests first: `Ran 95 tests … FAILED (failures=1, errors=1)`: `test_a_number_python_does_not_read` with `0xff…` (`ValueError: Exceeds the
+  limit (4300 digits) for integer string conversion`) and `test_what_a_tool_is_limited_to_may_hold_brackets`. Green: `Ran 95 tests … OK`.
+- `test_the_largest_number_that_can_be_written` was green before.
+
+## M1c
+
+### T022 to T025: the runner
+
+- Tests first, `python3 -m unittest discover -s flow/tests/runner -t flow`, against a module whose `call` answers `0, ""`: `Ran 71 tests …
+  FAILED (failures=95, errors=1)`; the failures count each `subTest`.
+- Green: `Ran 71 tests … OK`. Two tests were corrected on the way, not the program: a commit of the test without an identity, and a
+  helper that did not know the line `cut off: run it again`.
+- `test_paths` then became a table of the patterns (`test_patterns`) and two cases with a repository: 17 s for the same rows before.
+- Written for behaviour that was there: `test_a_file_whose_name_is_not_utf_8` (red without `printable`, as `UnicodeEncodeError`), and
+  the one answer for all steps that went back together, in `test_the_third_time`.
+
+### T028: the examples of format 1
+
+- Written by the program of this milestone. `test_formats.py` goes on from the journal, in a new launch, to `action done: hand-off`; the
+  commits have fixed dates, so they are those the journal names.
+
+### Reviews A and B of M1c, round 1
+
+- Tests first, `python3 -m unittest discover -s flow/tests/runner -t flow`: `Ran 86 tests … FAILED (failures=10, errors=1)`:
+
+| Finding | Test | Red |
+|---|---|---|
+| F1 | `test_the_third_failure` | the output of the command was not in the stop |
+| F2 | `test_a_call_that_makes_no_sense_leaves_the_command_alone` | `Misuse not raised : ['answered']`: a call before it had ended the command |
+| F2 | `test_a_third_run_after_two_that_were_cut_off_says_why_it_stops` | `run` was refused as a wrong call, and the stop was not in the journal |
+| F3 | `test_the_pull_request_is_reported_for_the_commit_that_passed` | the answer named no commit |
+| F4 | `test_a_task_that_another_kind_of_step_finds_not_ready` | `failed: ready/1` |
+| F5 | `test_paths_around_the_hand_off_are_those_of_the_task` | `hand-off/1` was passed over |
+| F6 | `test_what_names_the_call_that_chooses`, `test_the_flow_after_the_journal_was_lost` | the call was not named |
+| F7 | `test_the_correction_after_a_stop_is_not_counted_either` | `{'check/1': 1} != {}` |
+| F8 | `test_what_it_leaves_with_another_environment_is_ended_too` | the process was alive |
+
+- Green: `Ran 86 tests … OK`. `test_no_flow_without_a_step_that_chooses` was green before.
+
+## M1d
+
+- T030, tests first, `bash scripts/tests/flow.test.sh`: 16 of 16 new cases `FAIL`, since neither `pack.sh` nor `action.yml` was there. Two
+  cases were corrected on the way, not the program: a comment that names `uses:`, and a warning for the step that an earlier case copied.
+- T031, tests first, `cargo test -p micold-core release_publishes`: `no {…plugin.json…} in extra-files` and `left: [] right: ["flow-file"]`.
+- Green: `flow: passed`, 181 tests and 16 cases; 8 tests of `release_publishes_complete_sets`.
+- The script of the job `flow-file` was run by hand: exit 0 with the tag of the packed version, 1 with another tag.

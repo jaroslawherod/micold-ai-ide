@@ -226,6 +226,17 @@ else
 fi
 
 echo
+echo "== the published docs themselves =="
+# What the release publishes is these pages, under its own tag. A link written for one version by hand
+# fails that publication, so it is staged here the way the release stages it.
+if MICOLD_RELEASE_ASSETS="micold-flow.pyz" MICOLD_SITE_STRICT=1 \
+   "$STAGE" --out "$fixture/real" --version 0.19.0 --tag micold-ai-ide-v0.19.0 > "$fixture/real.log" 2>&1; then
+  pass "docs/ stages against a release that carries micold-flow.pyz"
+else
+  fail "docs/ stages against a release that carries micold-flow.pyz" "$(tail -3 "$fixture/real.log")"
+fi
+
+echo
 if [ "$failures" -eq 0 ]; then
   echo "site/stage.sh: all assertions hold"
 else

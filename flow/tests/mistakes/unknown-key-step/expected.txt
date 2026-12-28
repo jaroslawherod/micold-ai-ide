@@ -1,0 +1,2 @@
+.micold/flow/steps/mine/step.toml:3: unknown key "timeout"
+.micold/flow/steps/mine/step.toml:6: unknown key "minuts", did you mean "minutes"?
