@@ -65,6 +65,18 @@ Paths are from the repository root. Each part ends with a commit, its tests gree
 - [x] T031 [US2] Add kind test T8 of quickstart.md in `crates/micold-e2e/tests/workers/tuning.rs`, its `ResourceQuota` and `LimitRange` removed in a `Drop`; declare it in `scripts/ci/ci-kind-checks.txt` as T030 does, with a twin from T020 (`worker_pods/resize.rs`), a seeded fault and its failure
 - [x] T032 [US2] Run vitest, the client's typecheck and lint, `cargo check --workspace`, the changed shell suites, `bash scripts/tests/e2e-inventory.test.sh`, the real-browser test (no `mise` here: `pnpm install --frozen-lockfile`, `pnpm --filter @micold/client web:export:e2e`, `pnpm --filter @micold/client exec playwright install chromium`, `scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator -- --ignored a_user_confirms_and_reverts_in_the_browser`) and `scripts/checks/check-user-guide-updated.sh`; commit, write the handover. `ui-review` with screenshots follows with the review of the diff; kind and the browsers run in CI (`run-e2e` on the pull request)
 
+## Phase 4: Bugfix BUG-3143 — processor limit above the request (FR-023, SC-009)
+
+**Bugfix**: 2026-12-28 — [BUG-3143] Updated from bugfix patch. All paths under `crates/`. Order: T033, then T034-T036, then T037-T039.
+
+- [ ] T033 [US1] Failing tests: `micold-core/src/fleet/daemon_instance/spec.rs` (both roles: 1/4 accepted, 4/1 and `lots` refused with the FR-023 text, equal and absent give the settings and `template_hash` of today), `provisioning/pod.rs` (`limits.cpu`), `worker_settings.rs` (request and limit in force without and with a project value, above and below the template's request; hash unchanged when equal), `workload.rs` (`settings_in` reads both), `coordination/worker_resize.rs` (room by request), `room.rs` (a quota that counts `limits.cpu`), `coordination/worker_tuning/proposal.rs` and the orchestrator's `worker_tuning_diagnostics.rs` (the processor's template value is the limit), `micold-orchestrator/tests/listener_reconcile.rs` (worker 1/4 is ungated with exactly these; a coordinator too)
+- [ ] T034 [US1] `spec.rs`: refuse only a limit below the request, `Resources::cpu_limit_milli`, `settings_for` sets `cpu_limit_milli: apart(limit, request)`, the doc comment of `ResourceQuantities`; `provisioning/settings.rs`: that field, as `memory_limit_bytes`; `pod.rs` writes `limits.cpu` when it is there; `micold-orchestrator/src/fleet/listener/executor.rs` copies the request into a worker's `limits.cpu` only without one. Adjust the two tests that expect "must equal requests"
+- [ ] T035 [US1] `worker_settings.rs`: `effective_cpu` falls back to the template's limit; `PodValues` gets the request of FR-023, hashed only `apart`; `reconcile.rs` maps both into the settings. The template value of the processor is the limit also in `coordination/worker_tuning/proposal.rs` and in `micold-orchestrator/src/coordination/{worker_diagnostics,worker_resize}.rs`
+- [ ] T036 [US1] `AppliedSettings.cpu_request?` (absent: `cpu`), `settings_in`, `Size` with `asks_more_than` and the room text by request (the processor limit only where the quota counts `limits.cpu`: `fleet/daemon_instance/room.rs` `quota_counts_limit` knows `limits.memory` alone and its test expects `false` for `limits.cpu`, so it answers per resource); regenerate `deploy/helm/micold/crds/`
+- [ ] T037 [US1] Kind test in `micold-e2e/tests/workers/tuning.rs` (T9 of quickstart.md): a template with worker processor request below its limit; a worker's pod has exactly both and is not gated. It fails without T034. As T030: its row in `scripts/ci/ci-kind-checks.txt`, its cluster-free twin and seeded fault
+- [ ] T038 [P] [US1] `docs/user-guide/daemon-templates.md`, `kubernetes-install.md`, `projects.md`: processor request and limit; the comment in `deploy/environments/e2e/tokens.yaml`
+- [ ] T039 [US1] `cargo fmt --check`, `mise run check` equivalent, tests of `micold-core` and `micold-orchestrator`, `scripts/tests/e2e-inventory.test.sh`; commit
+
 ## Dependencies and order
 
 Part A, then B, then C: B uses the types and functions of A, C the generated types of B. Inside a part the tasks run in order (T023's types may be added as T020 and T021 need them). The compiler does not name every place for `Setting::MemoryRequest`: check the catch-all arms of `read`, `size_of`, `in_force`, `speaks` and the range pick of `change_of` in `proposal.rs`, and `is_size`, `named`, `renamed` in `worker_settings_view.rs` (T014, T021). Only T022 and T029 are `[P]`. The stories are complete together at the end of C.
@@ -84,4 +96,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: US1 scenarios 1–5; US2 scenarios 1–8; US3 scenarios 1–6; FR-001 to FR-022
 - **Verify**: quickstart.md, *Without a cluster* and *In a browser* (the raw commands of T032); kind T7 and T8 in CI
 - **Depends on**: —
+- **Tier**: full
+
+### M2 — BUG-3143: processor limit above the request
+
+- **Tasks**: T033–T039
+- **Deliverable**: a template can set a processor limit above its request, and pods get both as written.
+- **Satisfies**: FR-023, SC-009
+- **Verify**: tests of `micold-core` and `micold-orchestrator`; kind T9 in CI
+- **Depends on**: M1
 - **Tier**: full

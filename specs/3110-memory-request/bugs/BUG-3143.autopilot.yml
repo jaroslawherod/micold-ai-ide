@@ -1,0 +1,57 @@
+flow: bugfix
+issue: 3143
+slug: cpu-limit-above-request
+input: "Bugfix 3143: a daemon template's CPU limit may be above its request"
+labels:
+  - bug
+  - "flow:bugfix"
+  - "area:k8s"
+effort: low
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-539ck2
+started: 2026-12-28
+phase: bugfix
+next_step: "milestone unit: T033-T039; they ship in the pull request of #3139 (draft #3142)"
+prs: []
+milestones:
+  - id: M2
+    tasks: T033-T039
+    tier: full
+    deliverable: "a template's CPU limit may be above its request, and pods get both as written"
+    state: queued
+tasks:
+  - id: B
+    unit: Bugfix unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs only, no code changed"
+decisions:
+  - id: D1
+    phase: bugfix
+    question: "How do CPU request and limit behave in a template, and what is the project's CPU value"
+    answer: "Limit at or above request, absent means request; the project value is the limit; no per-project request; a coordinator gets limits.cpu only when above its request"
+    by: agent-resolved
+    evidence: "specs/3110-memory-request/spec.md#FR-023"
+  - id: D2
+    phase: bugfix
+    question: "Bugfix flow although the patch changes a rule the spec of #3110 stated"
+    answer: "bugfix: the user reported the rule as a bug and the dispatch fixes the flow and design; 7 fix tasks"
+    by: agent-resolved
+    evidence: "specs/3110-memory-request/bugs/BUG-3143.md"
+reviews:
+  - review: "Bug rubric"
+    round: 1
+    scope: "BUG-3143 patch"
+    head: a52054e766178f4b74440a57186f07a8bef697ee
+    snapshot: "f5256e1aaefe703b9e367a154dbcace21655978f:a52054e766178f4b74440a57186f07a8bef697ee"
+    verdict: "CLEAN, 1 MINOR fixed, prose only"
+declined: []
+handover: None.
+escalation: None.
+followups: []
