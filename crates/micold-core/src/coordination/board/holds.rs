@@ -9,7 +9,7 @@ use super::*;
 const BACK: Slot = Slot::AfterHold { since: 500 };
 
 /// `board` with a look at the host room: machine `m` has `free` places, and every task needs one.
-fn with_room(mut board: Board, free: u32) -> Board {
+pub(super) fn with_room(mut board: Board, free: u32) -> Board {
     let machine = Pool::Machine("m".into());
     let need = HostNeed::OneOf([machine.clone()].into());
     let room = PoolRoom {

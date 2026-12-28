@@ -1070,6 +1070,23 @@ pub enum Worker {
     Closed,
 }
 
+/// The machine of a worker (#2904 FR-018); what [`Worker`] says still holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Machine {
+    /// It answers, or nothing says that it does not.
+    #[default]
+    Answers,
+    /// The worker's own pod is there and cannot be reached.
+    Unreachable,
+    /// The daemon without a pod of its own that the worker runs on is offline for too long.
+    Away {
+        /// The board stopped the worker's session, because its item did not need it.
+        parked: bool,
+    },
+    /// Nothing is known now: a mark that is there stays, and none is added.
+    Unknown,
+}
+
 /// What [`observe`] reads about one item.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
@@ -1083,10 +1100,12 @@ pub struct Facts {
     pub prs: Vec<PrFacts>,
     /// Its worker.
     pub worker: Worker,
-    /// Its worker's pod is there and cannot be reached; what `worker` says still holds.
-    pub unreachable: bool,
-    /// The size of its worker's next pod, which is larger and finds no room; it is not `unreachable`
-    /// then.
+    /// The machine its worker is on.
+    pub machine: Machine,
+    /// Its worker was dead and runs again (#2904 R4).
+    pub back: bool,
+    /// The size of its worker's next pod, which is larger and finds no room; its machine is not
+    /// [`Machine::Unreachable`] then.
     pub waits_for_room: Option<String>,
     /// It has no unit: when it is started, its worker starts, or was claimed and nothing more.
     pub no_unit: bool,
@@ -1241,6 +1260,8 @@ pub struct Observation {
     pub forget: Evidence,
     /// How its wait for the user's go-ahead ended with this look.
     pub hold_ended: Option<HoldEnd>,
+    /// [`Facts::back`].
+    pub back: bool,
 }
 
 /// How a report of an item that returned stands (FR-018).
@@ -1319,6 +1340,15 @@ fn blocks(
             |dep| matches!(&dep.state, ItemState::Ended(ending) if *ending != Ending::Done),
         )
     });
+    // A pod's row stands beside the end of its worker; of a shared machine the end tells more.
+    let runs = facts.worker == Worker::Running;
+    let marked = open.blocks.contains(&BlockCause::Unreachable);
+    let away = match facts.machine {
+        Machine::Answers => false,
+        Machine::Unreachable => true,
+        Machine::Away { parked } => runs && (!parked || marked || needs_worker(item, item.judged)),
+        Machine::Unknown => runs && marked,
+    };
     [
         (started && facts.open_question, BlockCause::Question),
         (dependency_lost, BlockCause::Dependency),
@@ -1354,7 +1384,7 @@ fn blocks(
                     .any(|pr| pr.state == PrState::Closed),
             BlockCause::PrClosed,
         ),
-        (started && facts.unreachable, BlockCause::Unreachable),
+        (started && away, BlockCause::Unreachable),
         (
             started && facts.waits_for_room.is_some(),
             BlockCause::WaitingForRoom,
@@ -1530,6 +1560,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
             tell_conflict: Evidence::default(),
             forget: cleared(facts),
             hold_ended: None,
+            back: facts.back,
         });
     }
     // A held item is only looked at: nobody asked for its end, and its approval stands until it is
@@ -1637,6 +1668,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         tell_conflict,
         forget: cleared(facts),
         hold_ended,
+        back: facts.back,
     })
 }
 
@@ -1665,7 +1697,8 @@ pub enum Change {
         /// Why.
         cause: MoveCause,
     },
-    /// It gave up its slot for its dependency, or has one again (FR-019).
+    /// It gave up its slot for its dependency, or because its worker is dead (#2904), or has one
+    /// again (FR-019).
     Slot {
         /// The item.
         item: String,
@@ -1674,7 +1707,8 @@ pub enum Change {
     },
 }
 
-/// Puts `seen` into the item `id`: its ending, its marks and the phase it waits for. The time since
+/// Puts `seen` into the item `id`: its ending, its marks, the phase it waits for and what a dead
+/// worker means for its slot. The time since
 /// when it waits is kept while it waits for the same phase.
 pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Option<Change> {
     let item = board.items.iter_mut().find(|i| i.id == id)?;
@@ -1693,6 +1727,7 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
     if let Some((ending, cause)) = seen.ending {
         let from = open.phase;
         item.state = ItemState::Ended(ending);
+        item.dead_since = None;
         return Some(Change::Ended {
             item: id.to_owned(),
             from,
@@ -1710,7 +1745,43 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
         cause,
         since: open.want.filter(|w| w.to == to).map_or(now, |w| w.since),
     });
-    None
+    release(item, seen.back, now).then(|| Change::Slot {
+        item: id.to_owned(),
+        holds: false,
+    })
+}
+
+/// Keeps since when the worker of `item` is dead, by its marks, and takes the slot from an item
+/// whose worker is dead for [`DEAD_SECS`] (#2904 FR-001). `back` says that the worker runs again.
+/// Whether the item gave up its slot, or the claim to one that a paused item has.
+fn release(item: &mut Item, back: bool, now: i64) -> bool {
+    let Some(open) = item.open() else {
+        return false;
+    };
+    let has = |cause: &BlockCause| open.blocks.contains(cause);
+    let ended = has(&BlockCause::WorkerFailed) || has(&BlockCause::WorkerStopped);
+    let slot = open.slot;
+    if !BlockCause::DEAD.iter().any(has) {
+        if back {
+            item.dead_since = None;
+            if let Some(open) = item.open_mut().filter(|o| o.slot == Slot::Released) {
+                open.slot = Slot::AfterHold { since: now };
+            }
+        }
+        return false;
+    }
+    let since = *item.dead_since.get_or_insert(now);
+    let gives_up = match slot {
+        Slot::Taken | Slot::Paused => now - since >= DEAD_SECS,
+        // Nothing starts the session of an item that waits for room, so only a restart from
+        // outside can bring this worker back (R3).
+        Slot::AfterHold { .. } => ended,
+        Slot::OnHold | Slot::Released => false,
+    };
+    if let Some(open) = item.open_mut().filter(|_| gives_up) {
+        open.slot = Slot::Released;
+    }
+    gives_up && matches!(slot, Slot::Taken | Slot::Paused)
 }
 
 /// Whether FR-019 pauses `item`: its own work is done, or it is in review, and the item it comes
@@ -2005,6 +2076,21 @@ pub fn wants_session(item: &Item, judged: Judged) -> bool {
             && judged != Judged::Unread
             && !lost.iter().any(|cause| open.blocks.contains(cause))
     })
+}
+
+/// Whether `item` needs its worker, dead or not (#2904 FR-018): [`wants_session`] as if none of
+/// [`BlockCause::DEAD`] was there and, where only room keeps the slot from it, as if it had one.
+pub fn needs_worker(item: &Item, judged: Judged) -> bool {
+    let mut item = item.clone();
+    if let Some(open) = item.open_mut() {
+        for cause in BlockCause::DEAD {
+            open.blocks.remove(&cause);
+        }
+        if matches!(open.slot, Slot::Released | Slot::AfterHold { .. }) {
+            open.slot = Slot::Taken;
+        }
+    }
+    wants_session(&item, judged)
 }
 
 mod room;

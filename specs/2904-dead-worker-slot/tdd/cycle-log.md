@@ -22,3 +22,13 @@ Append only. Newest last.
 - green: the filters `board::`, `store_migrations::` and `queue::`: 146 passed, 1 failed for a missing seed of version 46; with
   `v0046.sql` added, `every_shipped_version` passes too
 - notes: sqlite only; the pod has no Postgres, so its half runs in CI
+
+## B3 and B7: the release and the return in the core (T005 to T007, T012, T013, T019, T020, T025)
+
+- test: `board/dead.rs` and `a_dead_worker_keeps_no_board_from_its_end` in `board/returns.rs`, both batches in one cycle, since a board
+  with deaths and no returns never ends. The rule for an item that waits for room (T022, T028) is in it too
+- red: with the new types and no behavior: `155 passed; 13 failed`, e.g. `left: (Taken, None) right: (Taken, Some(100))`
+- green: `cargo test -p micold-core --lib coordination::board`: 167 passed, 1 failed, `a_large_board_settles_in_time`
+- strength: with the release 600 s late, the tests of the release and the random runs fail
+- `a_large_board_settles_in_time`: 104 to 139 ms alone (limit 500 ms). It fails only in the parallel run: the pod has one CPU, and
+  its quota stops all test threads at once. `settle` is not changed by this feature

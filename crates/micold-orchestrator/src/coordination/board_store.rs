@@ -1224,8 +1224,11 @@ impl SqlQueueStore {
                 f.waits_for_room = pod
                     .filter(|row| row.waits_for_room())
                     .map(|row| row.cause_detail.clone().unwrap_or_default());
-                f.unreachable = f.waits_for_room.is_none()
-                    && pod.is_some_and(|row| row.state == WorkerState::Unreachable);
+                if f.waits_for_room.is_none()
+                    && pod.is_some_and(|row| row.state == WorkerState::Unreachable)
+                {
+                    f.machine = Machine::Unreachable;
+                }
                 let lost = pod.is_some_and(|row| row.is_lost());
                 let lost = lost
                     || reads.lost.map_or_else(
