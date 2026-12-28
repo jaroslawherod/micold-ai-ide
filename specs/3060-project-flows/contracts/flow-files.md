@@ -121,6 +121,7 @@ Every row stops a start and fails the check.
 | step, file or skill not there | `<what> "<name>" does not exist` |
 | link, `..` or absolute path | `"<path>" reaches outside the step's folder` / `a link reaches outside the step's folder` |
 | `skip` refused, without reason, or beside `replace` | `<action> cannot be skipped` / `skip needs a reason` / `replace and skip contradict each other` |
+| any entry on `hand-off`, until the runtime runs its steps (M4a) | `hand-off cannot be changed yet` |
 | content or harness key the kind may not state | `a <kind> cannot state <key>` |
 | review with an editing tool | `a review cannot have the editing tool "<name>"` |
 | tool that is not one name, with or without `(…)` (a list, a wildcard) | `"<name>" is not the name of a tool` |

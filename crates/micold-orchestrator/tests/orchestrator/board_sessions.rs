@@ -43,7 +43,7 @@ use micold_orchestrator::coordination::messages::{
     MessageEnv, Pointer,
 };
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
-use micold_orchestrator::coordination::operations::answer_question;
+use micold_orchestrator::coordination::operations::{answer_question, report_not_ready};
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::placing::apply_room;
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
@@ -754,6 +754,30 @@ fn the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once()
             assert!(w.fake.called().is_empty(), "{kind:?}: stopped once");
         });
     }
+}
+
+/// #3060 FR-013: the worker that found its task not ready is over once its turn ended, although the task is
+/// open and nobody decided it.
+#[test]
+fn the_worker_of_a_task_that_was_not_ready_is_stopped_once() {
+    each(|w| {
+        let (task, unit) = w.starting();
+        w.link(&task, &unit);
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Working);
+        report_not_ready::run(&w.env(), &w.unit(&unit), vec!["a goal".to_owned()]).unwrap();
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "its turn runs");
+        w.fake.state(&session, SessionState::Idle);
+        assert_eq!(w.looks(), [format!("stop {session}")]);
+        assert!(w.unit(&unit).is_parked());
+        // A user may start it again to look around: it is not stopped a second time.
+        w.fake.state(&session, SessionState::Idle);
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "stopped once");
+    });
 }
 
 /// FR-030: a merge on GitHub ends the item too. The merge gate closes its unit (#2915 FR-035); its

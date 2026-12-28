@@ -5,8 +5,7 @@ check, review, open the pull request, and so on. What happens in an action is a 
 *light preset*. A project keeps them, or puts its own steps in its repository.
 
 This page describes the project's files and the commands that check them. Every start of a task reads and checks these files, see
-[When a task starts](#when-a-task-starts). Workers do not follow them yet: the release that starts them with a project's flow says
-so here.
+[When a task starts](#when-a-task-starts), and its worker works by them. One action, `hand-off`, cannot be changed yet.
 
 ## The actions
 
@@ -20,13 +19,14 @@ so here.
 
 A project cannot add an action or a column. For each action it can put steps **before** and **after** it, **replace** it, or
 **skip** it with a reason. `write-plan`, `build`, `open-pr`, `on-red`, `on-changes`, `on-conflict` and `hand-off` can be replaced but not
-skipped.
+skipped. `hand-off` is the exception for now: its own steps are not run yet, so a worker does what the table below says for it by the
+instructions that Micold gives it, and `flow.toml` cannot change it.
 
 The light preset does this:
 
 | Action | Default step |
 |---|---|
-| `ready` | The issue has a goal, a scope and acceptance lines. Without an issue, the brief says what is to be done |
+| `ready` | The issue has a goal, a scope and acceptance lines. Without an issue, the brief says what is to be done. If not, see [A task that is not ready](#a-task-that-is-not-ready) |
 | `write-plan` | A short plan in Markdown |
 | `build` | Follow the plan; for code, the test first |
 | `review` | A fresh reviewer reads the change |
@@ -114,8 +114,28 @@ The `[harness]` table is optional:
 **Never put a secret into a step.** The files are stored with every task and shown to the worker. Name the variable in `env`, or as
 `${NAME}` in `.mcp.json`, and set its value for the project's workers.
 
-A project's additions to the worker's instructions in `.micold/prompts/worker.md` belong to these files as well. When its first
-line is `<!-- micold: replace -->`, it takes the place of every action but `hand-off`, and there can be no `flow.toml` beside it.
+### The worker's instructions
+
+A project can also give its workers instructions in plain text, in `.micold/prompts/worker.md` of the harness repository. It has two forms.
+
+**Added.** The text follows Micold's own instructions and the list of the flow's steps, and the flow runs as usual:
+
+```markdown
+Write commit messages in English. The tests of this project need the variable `TRACKER_URL`.
+```
+
+**Replacing.** The first line is `<!-- micold: replace -->`. The rest of the file takes the place of Micold's instructions, and with
+them of every action: the worker gets no list of steps, and there can be no `flow.toml` beside it. The text has to say all that a worker
+needs, the tools it calls (`record_plan`, `report_pr`, `report_done`, …) and what it does after the merge included:
+
+```markdown
+<!-- micold: replace -->
+You are a worker of the project {{project}}, your task is {{task}}.
+Record your plan with `record_plan(plan)` before you change code. …
+```
+
+Both forms know the placeholders `{{project}}` and `{{task}}`. With the second form, the worker's first message still ends with the
+request to call `record_plan` before it changes code.
 
 ## When a task starts
 
@@ -180,6 +200,20 @@ Two repositories cannot be put right this way, so [remove them from the project]
 - one that was added by its path and has no URL, since the harness needs one;
 - one on another host, when the project's **GitHub issues** tracker names its own repository: such a tracker works with a harness on
   its host only, so step 2 does not save.
+
+## A task that is not ready
+
+The first action of a worker, `ready`, looks whether the task says enough to be done. When it does not, the worker says what is
+missing and stops, before it writes a plan:
+
+- The task is back in **To do**, and its card says **Back in To do: the issue is not ready.** with each missing part below.
+- The coordinator is told once, with the same list. The worker's session is stopped, and its place is free for another task.
+- Micold does not start the task by itself again, and a mark **First** on it is gone.
+
+Complete the issue, then ask the coordinator to start the task again, or choose **Run first**; when auto-start is on, moving the task in
+its queue is enough too. It starts anew, with a new worker, a new branch whose name ends in `-r2`, `-r3` and so on, and the flow that the
+default branch has then. The brief of a task cannot be changed: for a task without an issue, have the coordinator queue a new one that says
+what was missing. Once a plan is recorded, a task counts as ready: a worker that finds something missing later asks its coordinator.
 
 ## How a flow runs
 
@@ -333,6 +367,7 @@ In any other CI, load the file and run `python3 micold-flow.pyz check`.
 | `… is not the name of a tool`, `a skill`, `an MCP server` or `a variable` | One name for each entry. Tools and variables begin with a letter or `_`; a skill has at most 64 letters, digits, `.`, `_` and `-` and does not begin with `.` or `-`, a server only letters, digits, `_` and `-` |
 | `… does not exist` | The step, file or skill is not in the repository |
 | `reaches outside the step's folder` | Copy the file into the folder. Links, `..` and absolute paths are refused |
+| `hand-off cannot be changed yet` | Take the entries of `hand-off` out of `flow.toml`; a later release runs them |
 | `… cannot be skipped`, `skip needs a reason`, `replace and skip contradict each other` | See [The actions](#the-actions) |
 | `a … cannot state …` | That kind of step does not know this key; see the table of kinds |
 | `a review cannot have the editing tool …` | Take the tool out: a reviewer changes nothing |

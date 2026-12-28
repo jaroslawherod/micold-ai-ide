@@ -5,7 +5,7 @@ import unittest
 
 from micold_flow import runner, worktrees
 
-from ..support import RUBRIC, WORKER
+from ..support import RUBRIC, WORKER, opens_the_hand_off
 from .stand import Stand, flow, git
 
 COMMAND = {"step.toml": 'kind = "command"\nrun = "bash \\"$MICOLD_FLOW_STEP/do.sh\\""\n', "do.sh": "exit 0\n"}
@@ -152,6 +152,7 @@ class Conditions(unittest.TestCase):
 
     def test_paths_around_the_hand_off_are_those_of_the_task(self):
         """The merge puts the branch into the default branch, so Git alone no longer tells them."""
+        opens_the_hand_off(self)
         stand = Stand(self, flow('''
 [actions.hand-off]
 before = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen", paths = ["docs/*"] }, { run = "true", paths = ["theirs.txt"] }]
@@ -219,6 +220,7 @@ before = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen", paths
 
     def test_a_review_in_done_reads_what_the_merge_brought_in(self):
         """After the merge `origin` holds the branch, so a diff against it is empty."""
+        opens_the_hand_off(self)
         stand = Stand(self, flow('[actions.hand-off]\nbefore = [{ step = "mine" }]\n', ("mine", RUBRIC)))
         base = stand.head()
         stand.to("build/1")
@@ -231,6 +233,7 @@ before = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen", paths
         self.assertIn(f"commit {head} against {base}.", stand.call("next")[1])
 
     def test_a_second_merge_keeps_where_the_task_began(self):
+        opens_the_hand_off(self)
         stand = Stand(self, flow('[actions.hand-off]\nbefore = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen" }]\n'))
         base = stand.head()
         stand.to("build/1")

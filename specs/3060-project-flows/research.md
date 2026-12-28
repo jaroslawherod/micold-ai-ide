@@ -243,7 +243,8 @@ runtime resumes a worker.
 **Decision.** `prompts/worker.md` keeps what the runtime needs (tools, phases and their reports, questions,
 approval, credentials, holds, full context) and loses the text that actions now carry: in M4 its *Handoff* section, now
 how to plan and build. The combined flow's table and the project's addition follow it. For a task with a stored
-flow the daemon reads no file of the worktree, and `first_prompt` leaves out its PLAN paragraph. The text of
+flow the daemon reads no file of the worktree, and `first_prompt` leaves out its PLAN paragraph, except when the
+project's `worker.md` replaces the runtime's: that worker has no list of steps that says it. The text of
 today stays as `prompts/worker_before_flows.md`, used only for a worker task without a stored flow, and is
 removed in a follow-up once no such task can be left.
 

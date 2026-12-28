@@ -24,9 +24,10 @@ use micold_orchestrator::coordination::holds::OrderedBy;
 use micold_orchestrator::coordination::merge_gate::{
     self, retry, run, Asked, GateEnv, Target, MAX_NOTE_BYTES,
 };
+use micold_orchestrator::coordination::operations::report_not_ready;
 use micold_orchestrator::coordination::pr_monitors_store::Registered;
 use micold_orchestrator::coordination::pr_watch::{end_done, PrEnv};
-use micold_orchestrator::coordination::queue::attempt_branch;
+use micold_orchestrator::coordination::queue::{attempt_branch, next_branch};
 use micold_orchestrator::workspaces::projects_store::RowChange;
 use serde_json::{json, Value};
 
@@ -706,6 +707,40 @@ fn a_rejected_item_has_its_pull_request_and_unit_closed_and_starts_over_on_a_new
     }
     assert_eq!(attempt_branch("ab12-3", 1), "task-ab12");
     assert_eq!(attempt_branch("ab12-3", 2), "task-ab12-2");
+}
+
+/// #3060 FR-013: a task that was not ready first is on a later start of the same attempt; sending it back
+/// closes the worker of that one.
+#[test]
+fn a_task_that_was_not_ready_before_is_sent_back_with_its_last_worker() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let task = w.add("a", "one", None);
+        let first = w.start(&task);
+        let of_unit = |id: &str| {
+            let mut all = w.units.units().unwrap().into_iter();
+            all.find(|u| u.record.id.as_str() == id).unwrap()
+        };
+        let missing = vec!["a goal".to_owned()];
+        report_not_ready::run(&w.env(), &of_unit(&first), missing).unwrap();
+        assert_eq!(w.phase(&task), "todo");
+        // The units of this world are not in the store that closed it.
+        w.units
+            .set_state(&UnitId::new(&first), UnitState::Done)
+            .unwrap();
+        let next = || {
+            let task = w.queue.get(&task).unwrap().unwrap();
+            next_branch(&task, &w.units.units().unwrap())
+        };
+        assert_eq!(next(), format!("{}-r2", attempt_branch(&task, 1)));
+        let last = w.planned(&task);
+        let monitor = w.report(&task, 12);
+        w.read_at(&monitor, "h1", "", PrState::Open, Ci::Passing);
+        w.asks(&task, DecisionKind::RejectTodo, "h1").unwrap();
+        assert_eq!(w.gate(&hub), ["ann item.pr_closed repo#12"]);
+        assert_eq!(w.unit_state(&last), UnitState::Done);
+        assert_eq!(next(), attempt_branch(&task, 2));
+    });
 }
 
 #[test]

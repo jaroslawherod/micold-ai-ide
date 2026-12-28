@@ -11,8 +11,15 @@ use crate::workspaces::depth::Role;
 
 /// The coordinator template.
 pub const COORDINATOR_TEMPLATE: &str = include_str!("../../prompts/coordinator.md");
-/// The worker template.
+/// The template of a worker whose task has a flow (#3060): what the runtime needs, and how to use
+/// [`PROGRAM`]. How to do the task stands in the flow.
 pub const WORKER_TEMPLATE: &str = include_str!("../../prompts/worker.md");
+/// The template of a worker whose task was started before tasks had flows. It goes when no such task can
+/// be left.
+const WORKER_BEFORE_FLOWS: &str = include_str!("../../prompts/worker_before_flows.md");
+
+/// Where [`WORKER_TEMPLATE`] has the full path of the program `micold-flow`. A project's text cannot use it.
+pub const PROGRAM: &str = "{{micold-flow}}";
 
 /// Where a project extends or replaces a role's prompt, relative to the session's directory:
 /// `<dir>/<role>.md`, `<role>` being `coordinator` or `worker`.
@@ -54,11 +61,11 @@ impl fmt::Display for RenderError {
 
 impl std::error::Error for RenderError {}
 
-/// The template of `role`.
+/// The template of `role`, for a worker the one without a flow.
 pub fn template(role: Role) -> &'static str {
     match role {
         Role::Coordinator => COORDINATOR_TEMPLATE,
-        Role::Worker => WORKER_TEMPLATE,
+        Role::Worker => WORKER_BEFORE_FLOWS,
     }
 }
 
@@ -115,11 +122,12 @@ pub fn render(
     Ok(text)
 }
 
-/// The instructions of a worker whose task has a flow (#3060): the template and the `index` of the flow,
-/// then the project's text `own`; or that text alone when it replaces them. `index` is taken as it is:
-/// what looks like a placeholder there belongs to a command of the project.
+/// The instructions of a worker whose task has a flow (#3060): the template with the path of `program` and
+/// the `index` of the flow, then the project's text `own`; or that text alone when it replaces them.
+/// `index` is taken as it is: what looks like a placeholder there belongs to a command of the project.
 pub fn render_flow(
     facts: &RoleFacts,
+    program: &str,
     own: &WorkerPrompt,
     index: &str,
 ) -> Result<String, RenderError> {
@@ -127,7 +135,7 @@ pub fn render_flow(
     if own.form == PromptForm::Replacement {
         return Ok(format!("{text}\n"));
     }
-    let mut prompt = fill(template(Role::Worker), facts)?;
+    let mut prompt = fill(&WORKER_TEMPLATE.replace(PROGRAM, program), facts)?;
     prompt.push('\n');
     prompt.push_str(index);
     if own.form == PromptForm::Addition {
@@ -165,16 +173,20 @@ mod tests {
             form,
             text: text.to_owned(),
         };
-        let plain = render(Role::Worker, &facts(), None).unwrap();
-        let text = render_flow(&facts(), &own(PromptForm::None, ""), index).unwrap();
+        let program = "/p/bin/micold-flow";
+        let plain = WORKER_TEMPLATE
+            .replace(PROGRAM, program)
+            .replace("{{project}}", "micold")
+            .replace("{{task}}", "t-1");
+        let text = render_flow(&facts(), program, &own(PromptForm::None, ""), index).unwrap();
         assert_eq!(text, format!("{plain}\n{index}"));
         let added = own(PromptForm::Addition, "In {{project}}, task {{ task }}.");
-        let text = render_flow(&facts(), &added, index).unwrap();
+        let text = render_flow(&facts(), program, &added, index).unwrap();
         let project = "\n## Project instructions\n\nIn micold, task t-1.\n";
         assert_eq!(text, format!("{plain}\n{index}{project}"));
         let alone = own(PromptForm::Replacement, "Only {{project}}.");
         assert_eq!(
-            render_flow(&facts(), &alone, index).unwrap(),
+            render_flow(&facts(), program, &alone, index).unwrap(),
             "Only micold.\n"
         );
     }

@@ -1079,12 +1079,8 @@ impl WorkerPods {
                 let Some(task) = coordination.queue.get(&id).map_err(text)? else {
                     return Ok((None, session));
                 };
-                let plan = coordination
-                    .queue
-                    .plan(&id)
-                    .map_err(text)?
-                    .map(|(plan, _)| plan);
-                let prompt = super::operations::start_task::first_prompt(&task, plan);
+                let prompt = super::operations::start_task::prompt_of(coordination, &task);
+                let prompt = prompt.map_err(text)?;
                 Ok((Some(prompt), session))
             })
             .await;

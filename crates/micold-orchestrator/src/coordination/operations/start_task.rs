@@ -9,11 +9,13 @@ use std::time::{Duration, Instant};
 use micold_core::coordination::board::{start_check, MoveCause, Phase};
 use micold_core::coordination::coordinator::NamedPicks;
 use micold_core::coordination::queue::{start_phase, StartRefusal};
-use micold_core::coordination::task_flow::{ContextRepository, TaskContext, FORMAT};
+use micold_core::coordination::task_flow::{
+    ContextRepository, PromptForm, TaskContext, TaskFlow, FORMAT,
+};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::daemon_instance::worker_settings::choice;
 use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
-use micold_core::fleet::store::UnitStore as _;
+use micold_core::fleet::store::{StoreError, UnitStore as _};
 use micold_core::fleet::worker_file::WorkerFile;
 use micold_core::platform::client_api::flow_refusal::{FlowRefusal, FlowUnread};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
@@ -35,7 +37,7 @@ use crate::coordination::flow_source::{at_once, Repository, Unread};
 use crate::coordination::placing::{candidates_for, placed_of, row_of};
 use crate::coordination::pr_watch::source_in;
 use crate::coordination::queue::{
-    attempt_branch, internal, loaded, reads_fast_path, refused_start, start_refusal, IssueRead,
+    internal, loaded, next_branch, reads_fast_path, refused_start, start_refusal, IssueRead,
     QueueEnv,
 };
 use crate::coordination::queue_store::StoredTask;
@@ -112,7 +114,7 @@ pub(crate) async fn run(
     let caller = CallerRole::Coordinator(id.clone());
     let (store, judging) = (Arc::clone(&coordination), Arc::clone(shared));
     let named = rows.clone();
-    let (task, checked, workers) = tokio::task::spawn_blocking(move || {
+    let (task, branch, checked, workers) = tokio::task::spawn_blocking(move || {
         let (record, selection) = selection_of(&store, &id, &named)?;
         let env = QueueEnv {
             now,
@@ -167,11 +169,18 @@ pub(crate) async fn run(
         // The default as it is now, not as it was when the task was queued (US3.3).
         let default = store.default_models_for_start().worker;
         let workers = record.choices.workers.or_model(&default);
-        claimed.map(|task| (task, checked, workers))
+        let task = claimed?;
+        let branch = match store.units.units() {
+            Ok(units) => next_branch(&task, &units),
+            Err(error) => {
+                unclaim(&env, &task.task.id)?;
+                return Err(internal(error));
+            }
+        };
+        Ok((task, branch, checked, workers))
     })
     .await
     .map_err(coordinator_calls::internal)??;
-    let branch = attempt_branch(&task.task.id, task.attempt);
     let Some(pods) = pods else {
         let started = create_worktree::on_a_daemon(
             shared,
@@ -246,8 +255,10 @@ fn started_on_a_daemon(
         // brief once the task was resumed and has room (#2956 FR-031).
         Some((unit, _)) if unit.parking.brief_due => {}
         Some((unit, session)) => {
-            let plan = coordination.queue.plan(id).ok().flatten();
-            let prompt = first_prompt(task, plan.map(|(plan, _)| plan));
+            let prompt = prompt_of(coordination, task).unwrap_or_else(|error| {
+                tracing::warn!(task = id, %error, "queue: the plan and the flow were not read");
+                first_prompt(task, None, false)
+            });
             let typed = daemons.send_prompt(&unit.daemon, &session, &prompt);
             if let Err(error) = handle.block_on(typed) {
                 tracing::warn!(task = id, error = %error.message, "queue: the brief was not typed");
@@ -600,9 +611,23 @@ pub fn link_start(
     linked
 }
 
-/// The first prompt of a task's worker: the brief, and what its phase asks of it (#2814).
+/// The first prompt of `task`'s worker, with what is stored of its last plan and of its flow.
+pub(crate) fn prompt_of(
+    coordination: &CoordinationService,
+    task: &StoredTask,
+) -> Result<String, StoreError> {
+    let plan = coordination.queue.plan(&task.task.id)?;
+    let flow = coordination.flows.get(&task.task.id)?;
+    // A project's text that replaces the instructions says nothing of a flow (#3060 FR-017).
+    let by_flow = flow
+        .and_then(|flow| TaskFlow::read(&flow.bundle).ok())
+        .is_some_and(|flow| flow.worker_prompt.form != PromptForm::Replacement);
+    Ok(first_prompt(task, plan.map(|(plan, _)| plan), by_flow))
+}
+
+/// The brief, and what its phase asks of the worker (#2814), unless its flow says that (#3060 FR-018).
 /// A later start hears why the last one was sent back, and its plan (FR-045).
-pub(crate) fn first_prompt(task: &StoredTask, plan: Option<String>) -> String {
+fn first_prompt(task: &StoredTask, plan: Option<String>, by_flow: bool) -> String {
     let mut brief = task.brief.clone();
     if task.attempt > 1 {
         if let Some(note) = &task.reject_note {
@@ -612,7 +637,7 @@ pub(crate) fn first_prompt(task: &StoredTask, plan: Option<String>) -> String {
             brief.push_str(&format!("\n\nThe plan of the last attempt:\n{plan}"));
         }
     }
-    if !task.place_in(Phase::Plan) {
+    if by_flow || !task.place_in(Phase::Plan) {
         return brief;
     }
     format!(

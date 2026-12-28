@@ -348,6 +348,8 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   away with the next start, not when you save the setting: ask the coordinator to start it again.
   It says so too when the flow files in the project's repository have mistakes, each with its file and line, or could not be
   read: see [When a task starts](project-flows.md#when-a-task-starts).
+- **Back in To do: the issue is not ready.** says that a worker looked at the task and found parts missing, each named below. Complete the
+  issue and have the task started again: see [A task that is not ready](project-flows.md#a-task-that-is-not-ready).
 - A task whose GitHub issue has the label `fast-path` skips **Plan** and is marked **Fast path**. When GitHub does not tell the labels,
   the task does not start (`flow_unreadable`); a later start tries again.
 - **Show plan** in a task's menu opens the recorded plan. For a task with an issue, the plan is also one comment

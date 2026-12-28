@@ -4,7 +4,7 @@
 
 | Tool | Arguments | Answers and refusals |
 |---|---|---|
-| `report_not_ready` | `missing: [text]` (1 to 20), `request_id?` | The item is in To do and the unit closed. `wrong_phase` once a plan was recorded; `on_hold` |
+| `report_not_ready` | `missing: [text]` (1 to 20, each up to 1 KiB, together up to 12 KiB) | The item is in To do and the unit closed; a repeat gets the same answer, so it has no `request_id`. `wrong_phase` once a plan was recorded; `on_hold`; `too_large`. The next start has a branch that ends in `-r<N>` |
 | `report_hand_off` | `outcome: finished \| left`, `body`, `request_id?` | The hand-off ended. `no_hand_off` when none runs |
 
 Both are added to the catalog, to `tools.rs` of the daemon, and to the worker's prompt, which

@@ -368,3 +368,52 @@ Seen after the program was written too, by breaking one behaviour at a time.
 
 - The restart in the first test is a second `DaemonState` on the `projects.json`, the flows and the conversations that the first left, more often than a
   session has tries, with the resume of the start each time and the real messages after it.
+
+## M3b: the worker's words (US1, US2)
+
+`contract` is `role_prompt_contract.rs`, `flow_worker` the module of the suite `orchestrator`, `op` the unit tests of `report_not_ready.rs`.
+
+### T059: the texts of the worker
+
+- test: `contract::the_worker_prompts_match_the_catalog`, `the_worker_prompt_describes_no_action_of_the_flow`, `the_worker_prompt_names_the_program_by_its_full_path`,
+  `the_worker_prompt_is_at_most_16_kib_once_it_is_filled`, `this_repositorys_workers_read_what_they_read_before_the_flows`
+- red: before the new text, `7 passed; 4 failed`: `the worker prompt must name report_not_ready(...) with its arguments`; `read and explore` is still in it;
+  `assertion failed: WORKER_TEMPLATE.contains(PROGRAM)` twice. The test on this repository's file was green at once: the file is a copy of today's text.
+- green: T061 and T064; core `main` 158 passed.
+
+### T060: the worker that is told, and the task that is not ready
+
+- test: `flow_worker::a_worker_is_told_each_action_once_and_the_projects_text_behind_it_or_alone`, `a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator`,
+  `a_task_that_was_not_ready_starts_again_on_a_machine`
+- red: before the code, `1 passed; 3 failed`: `the plan is an action: … (Your task is in PLAN: read and explore …`; `left: "not_found"`, `right: "wrong_phase"`, as the
+  tool did not exist; `CoordinatorCallError { code: "not_found", message: "no such unit" }`.
+- green: T061 and T063.
+
+### T062: `hand-off` cannot be changed yet
+
+- test: `flow/tests/test_combine.py` (`HandOff`, `test_the_hand_off_is_the_runtimes_until_it_runs_as_the_flow_says`, the index), the mistakes `hand-off-changed` and
+  `minutes-hand-off`
+- red: before the code, `FAILED (failures=5, errors=4)`: the rows of both mistakes, the index with `hand-off`, no `FIXED`.
+- green: 187 tests. The tests that need steps on `hand-off` open it by `opens_the_hand_off`; `test_cli.py` runs a process of its own and expects the mistake.
+
+### T063: `report_not_ready`
+
+- red: that of T060 for the whole. The unit tests of the operation, of the branch names, of the session's end and of a task sent back later were written with the
+  code or after it. Each behaviour broken alone after that, by a variable in one build that is not in the commit; without the variable the build is green.
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| the next start has the branch of the last | `merge_gate::a_task_that_was_not_ready_before_is_sent_back_with_its_last_worker`; `flow_worker`, on a machine | `left: "task-1c776469"`, `right: "task-1c776469-r2"`; no second unit |
+| only an attempt that was sent back is an earlier start | `board_sessions::the_worker_of_a_task_that_was_not_ready_is_stopped_once` | `left: []`, `right: ["stop s-…"]` |
+| a decision is carried out on the first start of its attempt | `merge_gate`, the same | `left: Running`, `right: Done` |
+| the task is not held from auto-start | `op`, `flow_worker` (2) | `assertion failed: kept.held && …`; `task.held && task.first.is_none()` |
+| it stays first | `op`, `flow_worker` | the same assertions |
+| its place is no news | `op` | `assertion failed: env.queue.capacity().unwrap().of("c1") > capacity` |
+| its unit stays open | `op`, `board_sessions`, `flow_worker` (2) | `left: Running`, `right: Done` |
+| a task with a plan is taken | `op`, `flow_worker` | `unwrap_err()` on `Ok` |
+| a repeat is not known | `op` | `unwrap()` on `not_found` |
+
+- Green at the end: orchestrator lib `coordination::` 195; of its suite the modules `flow_start`, `flow_worker`, `merge_gate`, `board`, holds 196, and `board_sessions`,
+  `coordinator_calls`, `start_flow`, `worker_pods`, `queue`, `auto_start`, `ws_default_models` 357 passed, 1 failed. That one is
+  `worker_pods::a_close_goes_on_after_a_restart_and_a_failed_deletion`, known from M3a (8 of 24 runs, 8 at a time); with this code 11 of 24, and 10 of 24 before M3a.
+- Not run here: the store on Postgres (`MICOLD_TEST_POSTGRES_URL` is not set).

@@ -304,9 +304,19 @@ pub(crate) mod starts {
             tool: &str,
             args: Value,
         ) -> Result<Value, CoordinatorCallError> {
+            self.once_from(&c.session, tool, args).await
+        }
+
+        /// `session` calls `tool` once.
+        pub(crate) async fn once_from(
+            &self,
+            session: &str,
+            tool: &str,
+            args: Value,
+        ) -> Result<Value, CoordinatorCallError> {
             let gateway = self.d.state.peer_gateway().expect("a linked daemon");
             let asked =
-                gateway.coordinator_call(c.session.clone(), tool.to_owned(), args.to_string());
+                gateway.coordinator_call(session.to_owned(), tool.to_owned(), args.to_string());
             let answer = asked.await?;
             Ok(serde_json::from_str(&answer).unwrap())
         }
@@ -335,7 +345,7 @@ pub(crate) mod starts {
         }
 
         /// The folder of the worktree whose branch ends in `branch`.
-        fn folder(&self, branch: &str) -> PathBuf {
+        pub(crate) fn folder(&self, branch: &str) -> PathBuf {
             let list = ["worktree", "list", "--porcelain"];
             let out = std::process::Command::new("git")
                 .current_dir(self.s.home.path())

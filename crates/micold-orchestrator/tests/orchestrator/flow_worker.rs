@@ -5,11 +5,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::coordination::task_flow::digest;
+use micold_core::coordination::unit::UnitState;
+use micold_core::platform::client_api::flow_refusal::FlowRefusal;
+use micold_orchestrator::coordination::queue::task_branch;
+use micold_orchestrator::coordination::queue_store::StoredTask;
 use micold_orchestrator::coordination::task_flows_store::StoredFlow;
 
-use super::flow_start::{flow_of, publish, write, FLOW, LIGHT};
+use super::flow_start::{flow_of, publish, row_when, stored, write, FLOW, LIGHT};
 use super::*;
-use crate::structured::{record, starts};
+use crate::structured::{record, starts, stdin_lines};
 use crate::ws_default_models::starts::{Rig, PROJECT};
 
 const WORKER: &str = ".micold/prompts/worker.md";
@@ -188,14 +192,18 @@ impl Stand {
         number: Option<u64>,
     ) -> (WorkerRecord, StoredFlow) {
         publish(self.listener.hub.path(), "acme/a", |root| put(root, files));
-        let mut args = json!({"project": A, "title": "one", "brief": "go"});
+        let mut args = json!({"project": A, "title": "one", "brief": "make it blue"});
         if let Some(number) = number {
             args["issue"] = json!({ "number": number });
         }
         let made = self.call(office, "enqueue_task", args).await.unwrap();
-        let task = made["id"].as_str().unwrap().to_owned();
+        self.works_on(office, made["id"].as_str().unwrap()).await
+    }
+
+    /// The coordinator starts `task`; its worker once it has read its brief.
+    async fn works_on(&self, office: &Office, task: &str) -> (WorkerRecord, StoredFlow) {
         let known: BTreeSet<_> = self.workers().await.into_iter().map(|w| w.unit).collect();
-        self.begins(office, &task).await.unwrap();
+        self.begins(office, task).await.unwrap();
         let is_new = |w: &WorkerRecord| w.briefed && !known.contains(&w.unit);
         until("it has its brief", async || {
             self.workers().await.iter().any(is_new)
@@ -208,8 +216,20 @@ impl Stand {
             &self.worktree(&row),
             session.parse().unwrap(),
         );
-        let flow = flow_of(self.dir(), &task).await.unwrap();
+        let flow = flow_of(self.dir(), task).await.unwrap();
         (row, flow)
+    }
+
+    /// The worker of `row` calls a tool.
+    async fn worker_says(
+        &self,
+        row: &WorkerRecord,
+        tool: &str,
+        args: Value,
+    ) -> Result<Value, CoordinatorCallError> {
+        let session = self.session(row).await;
+        let daemon = row.instance.as_ref().unwrap();
+        self.call_from(daemon, &session, tool, args).await
     }
 
     /// The pod of `row` dies, `then` is done, and the next pod's daemon goes on with its session.
@@ -446,6 +466,9 @@ async fn another_harness_repository_leaves_a_running_worker_its_flow() {
     let launched = Launched::last_in(&root);
     assert!(launched.frozen().ends_with(&digest));
     let before = launched.flow();
+    // FR-017: the project's text comes from the harness repository, over a workspace of two as well.
+    let prompt = &before.0[0][0];
+    assert!(prompt.contains("Write first."), "{prompt}");
     let harness = json!({"type":"set_project_harness","project":PROJECT,"repository":web});
     rig.ask(harness).await;
     let ran = starts(&root);
@@ -461,4 +484,222 @@ async fn another_harness_repository_leaves_a_running_worker_its_flow() {
         let said = format!("\"label\": \"{label}\"");
         assert!(printed.contains(&said), "{label}: {printed}");
     }
+}
+
+/// US2.12, FR-017, FR-018: the instructions and the first message together name each action once, in the
+/// flow's table, and the program by its full path. A project's text comes behind them, or alone: then the
+/// first message says how to plan, as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_is_told_each_action_once_and_the_projects_text_behind_it_or_alone() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let told = async |own: Option<&str>| {
+        let mut files = vec![(FLOW, LIGHT.to_owned())];
+        files.extend(own.map(|own| (WORKER, own.to_owned())));
+        if own.is_some_and(|own| own.starts_with("<!--")) {
+            files.remove(0);
+        }
+        let (row, _) = stand.by_flow(&office, &files, None).await;
+        let at = stand.worktree(&row);
+        let launched = Launched::last_in(&at);
+        let program = Path::new(&launched.given("--plugin-dir")[0]).join("bin/micold-flow");
+        let [prompt] = &launched.given("--append-system-prompt")[..] else {
+            panic!("{}", launched.argv);
+        };
+        let first = stdin_lines(&at).join("\n");
+        assert!(first.contains("make it blue"), "{first}");
+        let task = row.task.clone().unwrap();
+        (prompt.clone(), first, program.display().to_string(), task)
+    };
+    let of_the_flow = |prompt: &str, first: &str, program: &str| {
+        let all = format!("{prompt}\n{first}");
+        for action in [
+            "ready",
+            "write-plan",
+            "build",
+            "check",
+            "review",
+            "open-pr",
+            "on-red",
+        ] {
+            let named = all.matches(&format!("`{action}`")).count();
+            assert_eq!(named, 1, "{action}: {all}");
+        }
+        assert!(!all.contains("`hand-off`"), "{all}");
+        assert!(prompt.contains(&format!("`{program} next`")), "{prompt}");
+        assert!(prompt.contains("`report_not_ready("), "{prompt}");
+        assert!(
+            !first.contains("record_plan"),
+            "the plan is an action: {first}"
+        );
+    };
+    let (prompt, first, program, _) = told(None).await;
+    of_the_flow(&prompt, &first, &program);
+    let (added, first, program, task) = told(Some("Be brief in {{task}}.\n")).await;
+    of_the_flow(&added, &first, &program);
+    assert!(added.ends_with(&format!("Be brief in {task}.")), "{added}");
+    let (alone, first, _, task) = told(Some("<!-- micold: replace -->\nOnly {{task}}.\n")).await;
+    assert_eq!(alone, format!("Only {task}."));
+    assert!(first.contains("record_plan"), "{first}");
+}
+
+/// What the worker says is missing, as its card and its coordinator read it.
+const MISSING: [&str; 2] = ["acceptance lines", "a scope: which \"pages\""];
+
+/// The events of `kind` that the coordinator has.
+async fn events(dir: &Path, coordinator: &str, kind: &'static str) -> Vec<Value> {
+    let id = coordinator.to_owned();
+    let all = read(dir, move |db| {
+        SqlMessageStore::new(db, TenantId::default())
+            .list(&id)
+            .unwrap()
+    })
+    .await;
+    all.into_iter()
+        .filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
+        .map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
+        .collect()
+}
+
+/// That `task` is back in TODO, without a worker, kept from a start of the runtime's own and from being
+/// first, and with no attempt counted.
+fn is_not_ready(task: &StoredTask) {
+    let missing = MISSING.map(str::to_owned).to_vec();
+    assert_eq!(task.phase_text(), "todo");
+    assert_eq!(task.flow_refusal, Some(FlowRefusal::NotReady { missing }));
+    assert_eq!((task.unit.as_ref(), task.attempt), (None, 1));
+    assert!(task.held && task.first.is_none());
+}
+
+/// US1.2, US1.3, FR-013: what an issue lacks takes the task back to To do. Its worker is over and its pod
+/// goes, the next task starts, and this one again once its coordinator starts it. A task without an issue
+/// is ready with a brief that says what is to be done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let files = [(FLOW, LIGHT.to_owned())];
+    let report = json!({ "missing": MISSING });
+    let (ready, _) = stand.by_flow(&office, &files, None).await;
+    let launched = Launched::last_in(&stand.worktree(&ready));
+    assert_eq!(names(&launched.walks(&["next"])), ["ready", "write-plan"]);
+    let plan = json!({"plan": "do it"});
+    let planned = stand.worker_says(&ready, "record_plan", plan).await;
+    assert_eq!(planned.unwrap()["phase"], "implement");
+    let late = stand.worker_says(&ready, "report_not_ready", report.clone());
+    assert_eq!(late.await.unwrap_err().code, "wrong_phase");
+
+    // One place in Plan, so the next task waits for it.
+    let mut ws = stand.api.client().await;
+    let kanban = json!({"limits": {"plan": 1}, "rules": {"auto_start": true}});
+    let saved = ws
+        .ask(json!({"id":1,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
+        .await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
+    ws.ask(json!({"id": 2, "type": "subscribe"})).await;
+    let (row, before) = stand.by_flow(&office, &files, Some(41)).await;
+    let task = row.task.clone().unwrap();
+    let next = stand.enqueue(&office, "next").await;
+    stand.passes(10).await;
+    assert_eq!(stand.task(&office, &next).await["phase"], "todo");
+    let first = json!({"task": task, "hold": []});
+    stand.call(&office, "run_task_first", first).await.unwrap();
+
+    let launched = Launched::last_in(&stand.worktree(&row));
+    let (first, _) = launched.asks(&["next"]);
+    assert!(first.starts_with("step ready/1 "), "{first}");
+    let (said, _) = launched.asks(&["failed", "ready/1", "no acceptance lines"]);
+    assert_eq!(said, "wait: report that the task is not ready");
+    let answer = stand.worker_says(&row, "report_not_ready", report.clone());
+    let answer = answer.await.unwrap();
+    assert_eq!(
+        (&answer["task"], &answer["phase"]),
+        (&json!(task), &json!("todo"))
+    );
+    is_not_ready(&stored(stand.dir(), &task).await);
+    let units = stand.units().await;
+    let unit = units
+        .iter()
+        .find(|u| u.record.id.as_str() == row.unit)
+        .unwrap();
+    assert_eq!(unit.record.state, UnitState::Done);
+    let shown = row_when(&mut ws, &task, |row| {
+        row["flow_refusal"]["kind"] == "not_ready"
+    })
+    .await;
+    assert_eq!(shown["flow_refusal"]["missing"], json!(MISSING));
+    let told = async || events(stand.dir(), &office.coordinator, "not_ready").await;
+    let of_it = told().await;
+    assert_eq!(of_it.len(), 1, "{of_it:?}");
+    assert_eq!(
+        (&of_it[0]["task"], &of_it[0]["missing"]),
+        (&json!(task), &json!(MISSING))
+    );
+
+    // The next one starts, and this one does not by itself.
+    until("the next task starts", async || {
+        stand.passes(10).await;
+        stand.task(&office, &next).await["phase"] != "todo"
+    })
+    .await;
+    until("its pod is gone", async || {
+        stand.workers().await.iter().all(|w| w.unit != row.unit)
+    })
+    .await;
+    stand.passes(10).await;
+    is_not_ready(&stored(stand.dir(), &task).await);
+    assert_eq!(told().await.len(), 1);
+
+    // Its coordinator starts it: another start, which begins at the first action.
+    let kanban = json!({"limits": {"plan": 3}, "rules": {"auto_start": true}});
+    ws.ask(json!({"id":3,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
+        .await;
+    let (again, flow) = stand.works_on(&office, &task).await;
+    assert_ne!((&again.unit, &flow.digest), (&row.unit, &before.digest));
+    let of_task = stored(stand.dir(), &task).await;
+    assert_eq!(
+        (of_task.flow_refusal, of_task.held, of_task.attempt),
+        (None, false, 1)
+    );
+    let launched = Launched::last_in(&stand.worktree(&again));
+    let (first, _) = launched.asks(&["next"]);
+    assert!(first.starts_with("step ready/1 "), "{first}");
+}
+
+/// FR-013 on a machine, where the worktree of the start that was not ready stays: the next start has a
+/// branch of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_was_not_ready_starts_again_on_a_machine() {
+    let mut rig = Rig::start().await;
+    let c = rig.coordinator("api", Value::Null).await;
+    let task = json!({"project":PROJECT,"title":"one","brief":"go"});
+    let task = rig.call(&c, "enqueue_task", task).await["id"].clone();
+    let id = task.as_str().unwrap();
+    let start = json!({ "task": task });
+    rig.call(&c, "start_task", start.clone()).await;
+    let dir = rig.api.orchestrator.dir.path().to_owned();
+    let units = async || {
+        read(&dir, |db| {
+            SqlUnitStore::new(db, TenantId::default()).units().unwrap()
+        })
+        .await
+    };
+    let first = units().await.pop().unwrap();
+    let session = first.session_id.clone().unwrap();
+    let report = json!({ "missing": MISSING });
+    let said = rig.once_from(&session, "report_not_ready", report).await;
+    assert_eq!(said.unwrap()["phase"], "todo");
+    is_not_ready(&stored(&dir, id).await);
+
+    rig.call(&c, "start_task", start).await;
+    let all = units().await;
+    let again = all.iter().find(|u| u.record.id != first.record.id).unwrap();
+    assert_eq!(again.record.state, UnitState::Running);
+    let of_task = stored(&dir, id).await;
+    assert_eq!(of_task.unit.as_deref(), Some(again.record.id.as_str()));
+    let (old, new) = (
+        rig.folder(&task_branch(id)),
+        rig.folder(&again.record.worktree),
+    );
+    assert_ne!(old, new);
+    let (first, _) = Launched::last_in(&new).asks(&["next"]);
+    assert!(first.starts_with("step ready/1 "), "{first}");
 }

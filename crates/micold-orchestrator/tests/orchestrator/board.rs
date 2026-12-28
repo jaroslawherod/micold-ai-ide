@@ -54,7 +54,7 @@ use micold_orchestrator::coordination::plan_comment::{marker, post_due, Target};
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
 use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv, ProjectRepos};
 use micold_orchestrator::coordination::queue::{
-    boot, close_coordinator, emit_capacity_free, kept_host_room, serve, settle, task_branch,
+    boot, close_coordinator, emit_capacity_free, kept_host_room, next_branch, serve, settle,
     QueueEnv,
 };
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
@@ -147,7 +147,9 @@ impl World {
 
     /// Starts `task` with its unit; the unit's id.
     pub(super) fn start(&self, task: &str) -> String {
-        let t = self.queue.get(task).unwrap().unwrap().task;
+        let stored = self.queue.get(task).unwrap().unwrap();
+        let branch = next_branch(&stored, &self.units.units().unwrap());
+        let t = stored.task;
         claim(
             &self.env(),
             &t.coordinator,
@@ -156,7 +158,7 @@ impl World {
             false,
         )
         .unwrap();
-        let unit = NewUnit::new(&t.project, task_branch(task), "d1")
+        let unit = NewUnit::new(&t.project, branch, "d1")
             .unwrap()
             .for_coordinator(CoordinatorId::new(&t.coordinator))
             .with_session(format!("s-{task}"));

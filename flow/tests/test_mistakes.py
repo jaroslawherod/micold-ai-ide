@@ -8,7 +8,7 @@ from micold_flow.combine import combine
 from micold_flow.files import RELEASE
 from micold_flow.text import report
 
-from .support import FLOW, HEAD, RUBRIC, WORKER, project, step
+from .support import FLOW, HEAD, RUBRIC, WORKER, opens_the_hand_off, project, step
 
 ROWS = Path(__file__).parent / "mistakes"
 AGENTS_LIMIT, PROMPT_LIMIT, MIB = 122880, 98304, 1048576
@@ -124,6 +124,7 @@ REPLACED = HEAD + '[actions.review]\nreplace = { step = "mine" }\n'
 
 class Limits(unittest.TestCase):
     def test_minutes_at_both_ends(self):
+        opens_the_hand_off(self)
         for action, minutes in [("check", 1), ("check", 120), ("hand-off", 1), ("hand-off", 30)]:
             files = {FLOW: HEAD + f'[actions.{action}]\nreplace = {{ step = "mine" }}\n',
                      **step("mine", {"step.toml": f'kind = "command"\nrun = "x"\nharness.minutes = {minutes}\n'})}

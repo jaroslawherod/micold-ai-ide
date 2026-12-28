@@ -61,7 +61,7 @@ fn framework() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow")
 }
 
-async fn stored(dir: &Path, task: &str) -> StoredTask {
+pub(super) async fn stored(dir: &Path, task: &str) -> StoredTask {
     let task = task.to_owned();
     read(dir, move |db| {
         let queue = SqlQueueStore::new(db, TenantId::default());
@@ -363,7 +363,7 @@ fn a_part_of_a_list_is_no_answer() {
 }
 
 /// The row of `task` that a subscribed client is sent next and that `is` so.
-async fn row_when(ws: &mut Ws, task: &str, is: impl Fn(&Value) -> bool) -> Value {
+pub(super) async fn row_when(ws: &mut Ws, task: &str, is: impl Fn(&Value) -> bool) -> Value {
     loop {
         for change in ws.changes().await {
             let (kind, row) = (&change["entity"]["type"], &change["entity"]["value"]);

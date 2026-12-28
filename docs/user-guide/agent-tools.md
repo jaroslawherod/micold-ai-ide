@@ -556,6 +556,7 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | `clear_task_first` | the coordinator, when you asked for it | Takes that mark away. Tasks that were put on hold for it stay on hold. |
 | `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when that phase is full or a question is open. |
 | `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
+| `report_not_ready` | the worker of a task | Says, before a plan is recorded, that the task does not say enough to be done, with 1 to 20 texts in `missing` (each at most 1 KiB, together 12 KiB): the task goes back to TODO, the worker's unit is closed and its session ends. A repeat gets the same answer. See [A task that is not ready](project-flows.md#a-task-that-is-not-ready). |
 
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
@@ -605,6 +606,7 @@ task that runs first; wait, as after `no_capacity`.
 | `resumed` | the worker | its task was on hold and goes on: since when, who held it, whether a turn was cut off, what changed meanwhile and what to do `next` |
 | `task_on_hold`, `task_resumed` | the coordinator | a user gave that order. A held task is not dead: it is not restarted, replaced or closed |
 | `task_first`, `task_first_removed` | the coordinator | a user marked a task to run first, with the tasks `held` for it, or took the mark away |
+| `not_ready` | the coordinator | a worker found that the task lacks what is `missing`: it is in TODO again and does not start by itself. Have the issue completed, then call `start_task`; for a task without an issue queue a new one |
 | `still_on_hold` | the coordinator | the first task is over or lost its mark, and these tasks are still on hold for it: ask the user whether they go on |
 
 A worker with a pod of its own starts in the background: `start_task` answers `starting` at once, and exactly one of these
@@ -634,7 +636,8 @@ several is told as `worker_unreachable` and `worker_back` too.
 After the loss of the coordinator's own pod, the first prompt of its new session lists the workers in pods of their own as running.
 
 A worker has none of the coordinator's tools
-(`worker_queue`), and a coordinator records no plan (`coordinator_record_plan`).
+(`worker_queue`), and a coordinator records no plan (`coordinator_record_plan`) and does not report a task as not
+ready (`coordinator_not_ready`).
 
 #### What a worker does now
 
@@ -798,7 +801,7 @@ refused `worker_queue`.
 |---|---|
 | `already_answered` | someone answered first; the message says who and what |
 | `question_closed` | the asker is gone, or the question was dismissed |
-| `too_large` | the subject is over 200 bytes or the body over 16 KiB |
+| `too_large` | the subject is over 200 bytes or the body over 16 KiB; the texts of `missing` are over 12 KiB together |
 | `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
 | `request_mismatch` | the `request_id` was used before with other content |
 | `not_found` | no such question, unit or coordinator |
@@ -816,7 +819,7 @@ refused `worker_queue`.
 | `held_dependency` | a task in `hold` is one that the first task comes after |
 | `checks_still_failed` | the reported pull request still has the failed checks it came back for; push a fix first |
 | `user_only` | only the user answers whether a worker goes on after its checks failed too often, on the coordinator's page under **Chat** or **Needs you** |
-| `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
+| `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to, for `report_not_ready` also when it has a plan already |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
 | `worker_queue` | a worker called a tool that only a coordinator has: one of the queue, of the diagnostics or of the worker settings |

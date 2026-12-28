@@ -31,6 +31,8 @@ COLUMNS = {
     "hand-off": "done",
 }
 NOT_SKIPPED = {"write-plan", "build", "open-pr", "on-red", "on-changes", "on-conflict", "hand-off"}
+# Until the hand-off runs as the flow says, the runtime's own text describes it: no entry on it would run.
+FIXED = frozenset({"hand-off"})
 PRESETS = ["light"]
 FLOWS = ["default"]
 
@@ -337,6 +339,8 @@ class _Project:
             if part not in action:
                 continue
             line, value = lines.of(*path, part), action[part]
+            if name in FIXED:
+                self.add(FLOW_FILE, line, name, f"{name} cannot be changed yet")
             if part == "replace":
                 value = [value]
             if not isinstance(value, list) or not all(isinstance(entry, dict) for entry in value):
@@ -703,7 +707,7 @@ class _Project:
             "commit": commit,
             "preset": PRESETS[0],
             "worker_prompt": worker_prompt,
-            "index": text.index(actions),
+            "index": text.index([action for action in actions if action["action"] not in FIXED]),
             "actions": actions,
             "agents": compact({step.agent_name: self.agent(step) for step in used if step.fresh_agent()}),
             "mcp": {frozen_server(name): self.servers[name] for name in servers},

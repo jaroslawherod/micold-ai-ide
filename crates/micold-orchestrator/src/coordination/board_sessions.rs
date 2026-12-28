@@ -28,7 +28,7 @@ use super::daemons::BoardHost;
 use super::holds::HoldNote;
 use super::merge_gate::carried_out;
 use super::messages::{unread_pointer, Pointer};
-use super::queue::{internal, QueueEnv};
+use super::queue::{had_earlier, internal, QueueEnv};
 use crate::coordination::board_store::Loaded;
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::task_flows_store::HandedFlow;
@@ -302,10 +302,16 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         .into_iter()
         .filter_map(|over| over.unit)
         .filter(|u| u.record.state == UnitState::Done && to_stop(u));
+    // One that a worker found not ready is open too, and has no decision (#3060 FR-013).
+    let earlier = units
+        .iter()
+        .filter(|u| u.record.state == UnitState::Done && to_stop(u))
+        .filter(|u| board.tasks.iter().any(|t| had_earlier(t, u)));
     // The driver of a worker's pod ends its session, after its last turn and before its check (#2915).
     let in_pods: BTreeSet<&str> = rows.iter().map(|row| row.unit.as_str()).collect();
     let closed: BTreeMap<&str, &StoredUnit> = decided
         .chain(unclosed(&board, &units))
+        .chain(earlier)
         .filter(|u| !in_pods.contains(u.record.id.as_str()))
         .map(|u| (u.record.id.as_str(), u))
         .collect();

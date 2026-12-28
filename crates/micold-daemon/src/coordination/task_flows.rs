@@ -269,7 +269,9 @@ impl TaskFlows for StoredFlows {
             project: launch.project.map(str::to_owned),
             task: Some(facts.task.clone()),
         };
-        let prompt = render_flow(&role, &flow.worker_prompt, &flow.index)
+        let program = self.plugin.join("bin/micold-flow");
+        let program = program.to_string_lossy();
+        let prompt = render_flow(&role, &program, &flow.worker_prompt, &flow.index)
             .map_err(|why| format!("the worker's instructions cannot be used: {why}"))?;
         let mut args = vec![
             "--plugin-dir".into(),

@@ -15,7 +15,7 @@ use micold_core::coordination::queue::{
     capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
 };
 use micold_core::coordination::task_flow::ContextIssue;
-use micold_core::coordination::unit::UnitState;
+use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
@@ -452,6 +452,45 @@ pub fn attempt_branch(task: &str, attempt: u32) -> String {
     }
 }
 
+/// Which start of `task` the branch `branch` is of: the attempt, and which start of that attempt, from 1.
+pub(super) fn start_of(branch: &str, task: &str) -> Option<(u32, u32)> {
+    let own = branch.strip_prefix(&*task_branch(task))?;
+    let (attempt, again) = match own.split_once("-r") {
+        Some((attempt, again)) => (attempt, Some(again)),
+        None => (own, None),
+    };
+    let attempt = match attempt.strip_prefix('-') {
+        Some(attempt) => attempt.parse().ok()?,
+        None => attempt.is_empty().then_some(1)?,
+    };
+    Some((attempt, again.map_or(Some(1), |n| n.parse().ok())?))
+}
+
+/// The branch of the next start of `task`: that of its attempt, or with a number behind it when a worker
+/// that found the task not ready has had it (#3060 FR-013), whose worktree may be there still.
+pub fn next_branch(task: &StoredTask, units: &[StoredUnit]) -> String {
+    let branch = attempt_branch(&task.task.id, task.attempt);
+    let had = units
+        .iter()
+        .filter(|u| u.record.project == task.task.project && u.record.state == UnitState::Done);
+    let last = had
+        .filter_map(|u| start_of(&u.record.worktree, &task.task.id))
+        .filter(|(attempt, _)| *attempt == task.attempt)
+        .map(|(_, again)| again)
+        .max();
+    last.map_or_else(|| branch.clone(), |last| format!("{branch}-r{}", last + 1))
+}
+
+/// Whether the closed `unit` worked on an earlier start of `task`: on an attempt that was sent back, or
+/// on one for which the task was not ready.
+pub(super) fn had_earlier(task: &StoredTask, unit: &StoredUnit) -> bool {
+    let record = &unit.record;
+    record.state == UnitState::Done
+        && record.project == task.task.project
+        && task.unit.as_deref() != Some(record.id.as_str())
+        && start_of(&record.worktree, &task.task.id).is_some_and(|(n, _)| n <= task.attempt)
+}
+
 /// Settle every item (FR-063): one whose unit ended ends, its dependents are BLOCKED when it is not
 /// done, and what waited for its place moves. The pointers to deliver.
 pub fn settle(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
@@ -578,6 +617,7 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
         .filter(|row| row.state == WorkerState::Starting)
         .filter_map(|row| row.task)
         .collect();
+    let units = env.units.units().map_err(internal)?;
     for t in env.queue.list(None).map_err(internal)? {
         if starting.contains(&t.task.id) {
             continue;
@@ -585,11 +625,12 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
         if !t.is_open() || t.place_in(Phase::Todo) || t.unit.is_some() {
             continue;
         }
-        match env
-            .units
-            .live_unit(&t.task.project, &attempt_branch(&t.task.id, t.attempt))
-            .map_err(internal)?
-        {
+        let is_its = |u: &&StoredUnit| {
+            u.record.state == UnitState::Running
+                && u.record.project == t.task.project
+                && start_of(&u.record.worktree, &t.task.id).is_some_and(|(n, _)| n == t.attempt)
+        };
+        match units.iter().find(is_its) {
             Some(unit) => env
                 .queue
                 .link_unit(&t.task.id, unit.record.id.as_str())
@@ -1403,6 +1444,27 @@ mod tests {
             session: session.map(str::to_owned),
             text: "read_inbox".to_owned(),
         }
+    }
+
+    /// #3060 FR-013: the branches of a task's starts, and what is none.
+    #[test]
+    fn a_branch_names_the_attempt_and_which_start_of_it() {
+        for (branch, start) in [
+            ("task-ab12", Some((1, 1))),
+            ("task-ab12-r2", Some((1, 2))),
+            ("task-ab12-3", Some((3, 1))),
+            ("task-ab12-3-r12", Some((3, 12))),
+            ("task-ab12-review", None),
+            ("task-ab123", None),
+            ("task-ab12-", None),
+            ("ab12", None),
+        ] {
+            assert_eq!(start_of(branch, "ab12-34"), start, "{branch}");
+        }
+        assert_eq!(
+            start_of(&attempt_branch("ab12-34", 2), "ab12-34"),
+            Some((2, 1))
+        );
     }
 
     #[test]

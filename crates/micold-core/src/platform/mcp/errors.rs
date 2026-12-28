@@ -356,6 +356,12 @@ pub const REFUSALS: &[Refusal] = &[
         "let the task's worker record its plan",
     ),
     row(
+        "coordinator_not_ready",
+        ErrorCategory::RefusedByPolicy,
+        "only the worker of a task says that the task is not ready (#3060)",
+        "cancel_task takes a task away; what is missing can be added to its issue",
+    ),
+    row(
         "empty_brief",
         ErrorCategory::InvalidInput,
         "the brief is blank",

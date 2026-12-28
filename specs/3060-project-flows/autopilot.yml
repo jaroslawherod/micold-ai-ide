@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "M3b, T059 to T065, then its reviews. No PR before M3c"
+next_step: "the reviews of M3b, round 1; then M3c, T066 to T069, and PR 2"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -63,7 +63,7 @@ milestones:
     tasks: T059-T065
     tier: full
     deliverable: "an issue that is not ready is back in To do"
-    state: running
+    state: in-review
   - id: M3c
     tasks: T066-T069
     tier: full
@@ -80,6 +80,49 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: T059-T065
+    unit: M3b
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify: orchestrator flow_worker, core role_prompt_contract"
+        status: run
+        result: "flow_worker 8 passed, role_prompt_contract 11 passed; reds and mutations in tdd/cycle-log.md"
+      - gate: "orchestrator lib, coordination"
+        status: run
+        result: "195 passed"
+      - gate: "orchestrator, the touched modules of its suite"
+        status: run
+        result: "flow_start, flow_worker, merge_gate, board, holds 196 passed; board_sessions, coordinator_calls, start_flow, worker_pods, queue, auto_start, ws_default_models 357 passed, 1 failed as before M3a (worker_pods, a close after a restart: 11 of 24 runs, 8 at a time)"
+      - gate: "daemon lib and mcp targets"
+        status: run
+        result: "lib task_flows, mcp and role 59; mcp_audit_log 13, mcp_binding_spawn 24, task_flows 6"
+      - gate: "core lib and main: role prompts, board, tools, errors, mcp, task_flow"
+        status: run
+        result: "164 and 158 passed"
+      - gate: "flow.test.sh"
+        status: run
+        result: "passed; micold-flow check on this repository finds no mistake"
+      - gate: "clippy, fmt, check-platform-imports, check-ci-paths"
+        status: run
+        result: "core, daemon, orchestrator, e2e, all targets, -D warnings: clean; fmt clean; no new import"
+      - gate: "documentation-set, agent-tools-parent-docs, check-doc-set-complete, check-user-guide-updated, ci-plan-select"
+        status: run
+        result: "passed; ci-plan was stopped after 280 s without a failure, no file of it changed"
+      - gate: "the store on Postgres"
+        status: excluded
+        reason: "no server here; store_task has two new COALESCE, which CI runs on Postgres on PR 2"
+      - gate: "tests of the whole workspace, the whole suite orchestrator"
+        status: excluded
+        reason: "rules/gate.md: a unit runs the touched parts, CI runs all"
+      - gate: "kind suites"
+        status: excluded
+        reason: "no cluster here; M3c has the case on kind, and CI runs them on PR 2"
+      - gate: "client-e2e, ui-review"
+        status: excluded
+        reason: "no file of the client changes; the card's text for not ready is M2b's"
   - id: T052-T058
     unit: M3a
     model: opus
@@ -727,6 +770,48 @@ decisions:
     answer: "Yes, documented: without it the branch could lower the limit and end a step that is within its time"
     by: agent-resolved
     evidence: "T005; contracts/runner.md, Long commands"
+  - id: D68
+    phase: milestones
+    question: "No attempt is counted when a task is not ready: which branch has the next start?"
+    answer: "The attempt's branch with -r2, -r3 behind it: on a shared daemon the worktree of the start before is there still, and a branch of it may be pushed. What looks for a worker of an attempt knows these names"
+    by: agent-resolved
+    evidence: "research.md R7; queue.rs start_of, next_branch"
+  - id: D69
+    phase: milestones
+    question: "Does the program's action done run before M4?"
+    answer: "No: worker.md keeps its Handoff section and says not to call at done, the index leaves hand-off out, and combine.py refuses an entry on it by one constant, FIXED, which M4a removes"
+    by: agent-resolved
+    evidence: "T061, T062"
+  - id: D70
+    phase: milestones
+    question: "The first message without its PLAN paragraph (R11): also for a project that replaces the worker's text?"
+    answer: "No: such a worker has no list of steps, so nobody else would tell it to record a plan. This repository is one, and its workers read what they read before (FR-019)"
+    by: agent-resolved
+    evidence: "start_task.rs first_prompt"
+  - id: D71
+    phase: milestones
+    question: "What if the answer to report_not_ready is lost?"
+    answer: "A repeat gets the same answer, found by the event it left, so the tool has no request_id as the contract had it"
+    by: agent-resolved
+    evidence: "contracts/runtime.md; report_not_ready.rs said_before"
+  - id: D72
+    phase: milestones
+    question: "How long can missing be?"
+    answer: "20 texts of 1 KiB, 12 KiB together as JSON: the event of the coordinator has 16 KiB"
+    by: agent-resolved
+    evidence: "report_not_ready.rs checked"
+  - id: D73
+    phase: milestones
+    question: "How does the worker's text name the program?"
+    answer: "{{micold-flow}}, filled with the full path in the seed. Only the runtime's text knows it; in a project's worker.md it stays an unknown placeholder"
+    by: agent-resolved
+    evidence: "T061; role_prompt.rs PROGRAM"
+  - id: D74
+    phase: milestones
+    question: "Up to when is a task not ready?"
+    answer: "Until a plan was recorded; on the fast path, which has no plan, until its worker reported a pull request or work. Later report_plan_invalid or a question fits"
+    by: agent-resolved
+    evidence: "FR-013; report_not_ready.rs not_begun"
 reviews:
   - review: Spec 3060
     round: 1
@@ -1125,6 +1210,6 @@ reviews:
     head: c1d07237f5f05e850ef299079702b253e5477e27
     verdict: CLEAN
 declined: []
-handover: "M1 is merged; M2a, M2b and M3a are on the branch, no PR, and their reviews are closed. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. For M3b: T061 names the full path of bin/micold-flow (the seed's plugin folder, StoredFlows::plugin) and D35; render_flow in role_prompt.rs has the worker's text, whose words M3b rewrites; the card already shows not_ready, which M3b fills (FR-013), and project-flows.md needs the row for an issue that is not ready. T060 and T066 extend flow_worker.rs: its helpers are by_flow, goes_on_in_a_new_pod and Launched. The intro of project-flows.md says that workers do not follow a flow yet: change it when M3b and M3c are done. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. person_since and task_hand_offs have columns and no code yet (M4). Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M1 is merged; M2a, M2b, M3a and M3b are on the branch, no PR; the reviews up to M3a are closed, those of M3b run. For M3c: T066 extends flow_worker.rs, whose helpers are by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), events, Launched (asks, walks) and, on a machine without pods, Rig with once_from and folder. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. For M4a: FIXED in combine.py, opens_the_hand_off in flow/tests/support.py, the mistake case hand-off-changed, the sentence on at done in worker.md, and the guide's text on hand-off go; Handoff goes from worker.md and the repository's file, not from worker_before_flows.md, and the contract test that keeps the two equal changes with it. person_since and task_hand_offs have columns and no code yet (M4). worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []
