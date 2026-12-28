@@ -32,7 +32,9 @@ use micold_core::platform::protocol::messages::{
 };
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::messages::{asks, event, pointer_again, store_event_for, store_quiet, MessageEnv};
+use super::messages::{
+    asks, event, pointer_again, store_event_for, store_quiet, turn_end_unseen, MessageEnv,
+};
 use super::outbox::Outbox;
 use super::worker_evidence::name_failure;
 use micold_core::coordination::unit_ladder::{
@@ -145,6 +147,8 @@ struct Asked {
 #[derive(Clone, Copy)]
 enum AskedResult {
     Told,
+    /// Seen to in another way: the idle notice comes as for any turn end.
+    PassedOver,
 }
 
 /// The event of the question under `key`. The question itself is not in it: an action is logged.
@@ -671,17 +675,21 @@ impl UnitSupervisor {
         unit: &StoredUnit,
         summary: &SessionSummary,
     ) -> ControlFlow<Option<UnitEvent>> {
-        let Some(question) = &summary.closing_question else {
+        let at_rest = !summary.paused_on_user
+            && summary.interrupted_at.is_none()
+            && summary.activity == ActivitySignal::AwaitingInput;
+        let Some(question) = summary.closing_question.as_ref().filter(|_| at_rest) else {
             return ControlFlow::Continue(());
         };
         let id = unit.record.id.as_str();
         let key = format!("{id}:question:{}", question.ended_at);
-        {
+        let (seen_at, unparked_at) = {
             let mut rows = self.rows();
             let row = rows.entry(id.to_owned()).or_default();
             match &row.asked {
                 Some(asked) if asked.key == key => match asked.result {
                     Some(AskedResult::Told) => return ControlFlow::Break(None),
+                    Some(AskedResult::PassedOver) => return ControlFlow::Continue(()),
                     None => {}
                 },
                 _ => {
@@ -694,13 +702,24 @@ impl UnitSupervisor {
                     row.spell_seen = None;
                 }
             }
-        }
+            (
+                row.asked.as_ref().map_or(env.now, |a| a.seen_at),
+                row.unparked_at,
+            )
+        };
         let event = question_event(key);
-        let told = self.tell_question(env, telling, unit, &event, &question.text);
-        ControlFlow::Break(told.map(|()| {
-            self.asked_result(id, AskedResult::Told);
-            event
-        }))
+        // The daemon's clock may be ahead of this one.
+        let end = question.ended_at.min(seen_at);
+        let unparked = unparked_at.is_some_and(|at| at > end);
+        let told = self.tell_question(env, telling, unit, &event, &question.text, (end, unparked));
+        let Some(result) = told else {
+            return ControlFlow::Break(None);
+        };
+        self.asked_result(id, result);
+        match result {
+            AskedResult::Told => ControlFlow::Break(Some(event)),
+            AskedResult::PassedOver => ControlFlow::Continue(()),
+        }
     }
 
     /// Stores the event of a question and parks its pointer; `None` when it has to be tried again.
@@ -711,13 +730,19 @@ impl UnitSupervisor {
         unit: &StoredUnit,
         event: &UnitEvent,
         text: &str,
-    ) -> Option<()> {
+        (end, unparked): (i64, bool),
+    ) -> Option<AskedResult> {
         let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
         if told_before(env, telling.outbox, &all, event)? {
-            return Some(());
+            return Some(AskedResult::Told);
+        }
+        let session = unit.session_id.as_deref();
+        if unparked || !turn_end_unseen(&all, unit.record.id.as_str(), session, end) {
+            return Some(AskedResult::PassedOver);
         }
         let about = (telling.about)(unit)?;
-        tell(env, telling.outbox, unit, event, &about, Some(text)).ok()
+        tell(env, telling.outbox, unit, event, &about, Some(text)).ok()?;
+        Some(AskedResult::Told)
     }
 
     fn asked_result(&self, unit: &str, result: AskedResult) {
@@ -1875,6 +1900,91 @@ mod tests {
         fn body_of(r: &Rig, n: usize) -> serde_json::Value {
             let body = r.messages.list_all().unwrap()[n].0.message.body.clone();
             serde_json::from_str(&body).unwrap()
+        }
+
+        #[test]
+        fn a_session_at_a_prompt_cut_off_or_in_a_turn_has_no_question_to_tell() {
+            type Of = fn(&mut SessionSummary);
+            let not_ended: [Of; 3] = [
+                |s| s.paused_on_user = true,
+                |s| s.interrupted_at = Some(100),
+                |s| s.activity = ActivitySignal::Working,
+            ];
+            for of in not_ended {
+                let r = at_work();
+                r.seen(100, |s| {
+                    asked(100)(s);
+                    of(s);
+                });
+                assert!(r.told().is_empty(), "{:?}", r.told());
+            }
+        }
+
+        #[test]
+        fn a_turn_end_that_was_seen_to_is_not_told_as_a_question() {
+            type Before = fn(&Rig, &str);
+            let seen_to: [(&str, Before); 4] = [
+                ("an open question", |r, _| {
+                    message(r, MessageKind::Question, None, 90);
+                }),
+                ("a message sent after the end", |r, session| {
+                    message(r, MessageKind::Event, Some(session.to_owned()), 101);
+                }),
+                ("a question dismissed after the end", |r, _| {
+                    let id = message(r, MessageKind::Question, None, 90);
+                    let patch = StatePatch {
+                        dismissed_at: Some(101),
+                        ..StatePatch::default()
+                    };
+                    r.messages.patch(&id, &patch).unwrap();
+                }),
+                ("unparked after the end", |r, _| {
+                    let unit = r.unit().record.id.to_string();
+                    r.sup.set_parked(&unit, true, 101);
+                    r.sup.set_parked(&unit, false, 102);
+                }),
+            ];
+            for (what, before) in seen_to {
+                let r = at_work();
+                let session = r.unit().session_id.unwrap();
+                before(&r, &session);
+                let stored = r.told().len();
+                r.seen(105, asked(100));
+                assert_eq!(r.told().len(), stored, "{what}");
+            }
+        }
+
+        #[test]
+        fn a_message_sent_before_the_turn_ended_does_not_hide_its_question() {
+            let r = at_work();
+            let session = r.unit().session_id;
+            message(&r, MessageKind::Event, session, 99);
+            r.seen(100, asked(100));
+            assert_eq!(r.told().last().map(String::as_str), Some(QUESTION_EVENT));
+        }
+
+        #[test]
+        fn a_message_after_the_first_look_counts_though_the_daemon_clock_is_ahead() {
+            let mut r = at_work();
+            let about = r.about.take();
+            r.seen(100, asked(1000));
+            let session = r.unit().session_id;
+            message(&r, MessageKind::Event, session, 101);
+            r.about = about;
+            r.seen(105, asked(1000));
+            assert_eq!(r.told().len(), 1, "{:?}", r.told());
+        }
+
+        #[test]
+        fn a_passed_over_turn_end_is_idle_and_so_is_a_later_one_without_a_question() {
+            let r = at_work();
+            let session = r.unit().session_id;
+            message(&r, MessageKind::Event, session, 101);
+            r.seen(105, asked(100));
+            r.seen(135, asked(100));
+            r.seen(200, idle(200));
+            r.seen(230, idle(200));
+            assert_eq!(r.told()[1..], [IDLE_EVENT, IDLE_EVENT]);
         }
 
         #[test]
