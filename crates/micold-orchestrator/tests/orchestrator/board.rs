@@ -3110,7 +3110,7 @@ fn run_task_first_without_room_changes_nothing_and_asks_whom_to_hold() {
 // A dead worker (#2904).
 
 /// `d1` as the exit watch saw it.
-fn d1(away: bool) -> Projects {
+fn d1_looks(away: bool) -> Projects {
     let mut looks = DaemonLooks::default();
     let set = if away {
         &mut looks.away
@@ -3146,7 +3146,7 @@ fn a_dead_worker_frees_its_place_after_fifteen_minutes_for_each_cause() {
                 BlockCause::WorkerFailed => ends(UnitState::Failed),
                 BlockCause::WorkerStopped => ends(UnitState::Stopped),
                 BlockCause::WorkspaceLost => seen.lost = Some([unit.clone()].into()),
-                _ => seen = d1(true),
+                _ => seen = d1_looks(true),
             }
             let before = format!("{:?}", w.units.units().unwrap());
             let (selection, running) = (["a".to_owned()], ["c1".to_owned()]);
@@ -3205,9 +3205,9 @@ fn a_shared_daemon_that_is_away_marks_its_item_and_the_time_goes_on_when_its_wor
     each(|mut w| {
         let task = w.add("a", "one", None);
         let unit = w.planned(&task);
-        advance(&w.env(), &d1(false)).unwrap();
+        advance(&w.env(), &d1_looks(false)).unwrap();
         assert!(w.blocks(&task).is_empty());
-        advance(&w.env(), &d1(true)).unwrap();
+        advance(&w.env(), &d1_looks(true)).unwrap();
         assert_eq!(w.blocks(&task), ["unreachable"]);
         assert!(w.events("item_blocked").is_empty());
         // Nothing is known of the daemon: the mark stays.
@@ -3217,11 +3217,11 @@ fn a_shared_daemon_that_is_away_marks_its_item_and_the_time_goes_on_when_its_wor
         w.units
             .set_state(&UnitId::new(&unit), UnitState::Stopped)
             .unwrap();
-        advance(&w.env(), &d1(true)).unwrap();
+        advance(&w.env(), &d1_looks(true)).unwrap();
         assert_eq!(w.blocks(&task), ["worker_stopped"]);
         assert_eq!(w.stored(&task).dead_since, Some(1_000));
         w.now = 1_900;
-        advance(&w.env(), &d1(true)).unwrap();
+        advance(&w.env(), &d1_looks(true)).unwrap();
         assert_eq!(slot(&w.stored(&task)), Slot::Released);
     });
 }
@@ -3239,7 +3239,7 @@ fn a_parked_worker_that_is_not_needed_is_not_marked_when_its_daemon_is_away() {
             .unwrap()
             .parking
             .at = Some(900);
-        let seen = d1(true);
+        let seen = d1_looks(true);
         let reads = Reads {
             units: &units,
             selections: &seen.selections,
@@ -3268,7 +3268,7 @@ fn a_released_item_that_is_resumed_after_a_hold_runs_unless_its_machine_or_works
                 BlockCause::WorkerFailed => w.units.set_state(&id, UnitState::Failed).unwrap(),
                 BlockCause::WorkerStopped => w.units.set_state(&id, UnitState::Stopped).unwrap(),
                 BlockCause::WorkspaceLost => seen.lost = Some([unit.clone()].into()),
-                _ => seen = d1(true),
+                _ => seen = d1_looks(true),
             }
             advance(&w.env(), &seen).unwrap();
             w.now = 1_900;
