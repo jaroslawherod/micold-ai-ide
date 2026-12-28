@@ -745,7 +745,9 @@ const TOOLS: &[Tool] = &[
         name: "get_session",
         description: "Describe one session of the project; a failed session includes its \
             failure_reason, and a session started by another session carries origin and \
-            origin_state (\"known\" or \"removed\").",
+            origin_state (\"known\" or \"removed\"). A coordinator also reads answers: for each of \
+            its answers to the worker, delivery is read (acknowledged), typed, queued, parked or \
+            undelivered.",
         properties: session_property,
         required: &["session"],
         read_only: true,
@@ -1201,7 +1203,9 @@ const TOOLS: &[Tool] = &[
         description: "Answer a worker's question (coordinators only). The first answer wins: \
             already_answered names who answered first and what. A question marked user_only in \
             your inbox is refused: only the user answers it, on your page in the Micold client, \
-            under Chat or Needs you.",
+            under Chat or Needs you. delivery says how the worker was told: typed, queued, parked \
+            (it goes on by itself unless on hold or waiting for room) or outstanding; get_session \
+            says whether it was read.",
         properties: || {
             json!({
                 "request_id": {"type": "string", "minLength": 1},
