@@ -33,7 +33,7 @@ pub(crate) const COLUMNS: &str =
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
      merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at, \
      on_hold_at, on_hold_by, on_hold_for, resumed_at, hold_note, first_order, first_by, first_at, \
-     orders, trouble, auto_fix";
+     orders, trouble, auto_fix, dead_since, slot_released";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,7 +342,7 @@ impl SqlQueueStore {
             auto_fix: AutoFix::parse(row.try_get("auto_fix")?),
             plan_invalid: row.try_get("plan_invalid")?,
             machine_wait: row.try_get::<i64, _>("machine_wait")? != 0,
-            dead_since: None,
+            dead_since: row.try_get("dead_since")?,
             attempt: u32::try_from(row.try_get::<i64, _>("attempt")?).unwrap_or(1),
             reject_note: row.try_get("reject_note")?,
             review: ReviewClock {

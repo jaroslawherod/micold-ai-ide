@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
 phase: milestones
-next_step: "M1 unit: implement T001-T035, several units by phase if needed (D8). No design PR: the one PR carries design and code; no merge without the user's explicit approval"
+next_step: "M1 unit part 4: T005 onward (D8). The one PR carries design and code; no merge without the user's explicit approval"
 prs: []
 milestones:
   - id: M1
@@ -66,7 +66,7 @@ tasks:
         status: excluded
         reason: "specs only, no code changed"
   - id: M1
-    unit: "Milestone M1 2904 part 3"
+    unit: "Milestone M1 2904"
     model: opus
     effort: high
     executes: unit
@@ -180,7 +180,20 @@ reviews:
     head: 953fdadeea1b3d41337485272aae0f3e461c5c07
     verdict: "CLEAN: 1 MINOR, fixed, prose only"
 declined: []
-handover: None.
+handover: >-
+  Part 3 finished phase 1 (T001-T004, ticked, green). Next: T005, then the rest in order; batches in tdd/test-list.md,
+  evidence in tdd/cycle-log.md (that is the test list: do not run speckit-tdd-plan). No PR yet; open it only after T035
+  and the reviews.
+  Notes that save reading. Core: absorb() in core/board.rs already has `now`; the release goes there after `open.blocks` is set
+  (Taken and Paused at DEAD_SECS; AfterHold with stopped or failed at once is T028), and it must clear dead_since on an ending.
+  take_slots reports Change::Slot only when the item held a slot; T005 also asks for it from Paused. apply_to already keeps dead_since
+  over a move, except to TODO; exchange() needs a held slot, so it leaves Released alone. Facts::unreachable is used only in
+  blocks(), returns.rs (one test) and facts_in in board_store.rs. The random runs are World in board/returns.rs: deaths and time go
+  into pending(), happen() and look(). Store: the taken-back slot is the `freed |=` line of change_beside in board_store.rs, which
+  today counts only holds; revive() and goes_on() are the resume; wants_session_again is there too.
+  Builds: CARGO_BUILD_JOBS=1, detached with hold.sh; the orchestrator test binary takes 2 to 5 minutes, so write a whole batch
+  of tests before a run, and do not edit sources while it compiles. a_large_board_settles_in_time misses its time limit on this loaded pod.
+  A new migration needs a seed v00NN.sql for both dialects (done for 0046). Postgres halves run only in CI.
 escalation: None.
 followups: []
 phase_times:

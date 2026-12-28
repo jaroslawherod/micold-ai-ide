@@ -2242,7 +2242,7 @@ fn since_when_a_worker_is_dead_and_the_release_outlive_a_restart() {
         }
         w.order(|loaded| {
             let item = loaded.board.items.iter_mut().find(|i| i.id == a).unwrap();
-            item.enter(Phase::Todo, NOW);
+            item.enter(Phase::Todo, 1_000);
         });
         let t = again.stored(&a);
         assert_eq!((slot(&t), t.dead_since), (Slot::Taken, None));
@@ -2272,8 +2272,8 @@ fn the_slot_of_a_row_is_one_of_five_and_every_other_row_is_refused() {
                              on_hold_by = '{{\"coordinator\":\"c1\"}}', resumed_at = {resumed}, \
                              slot_released = {released}"
                         );
-                        let done =
-                            handle.block_on(async { sqlx::query(&sql).execute(handle.pool()).await });
+                        let done = handle
+                            .block_on(async { sqlx::query(&sql).execute(handle.pool()).await });
                         done.unwrap().unwrap();
                         let read = w.queue.get(&a).ok().flatten().map(|t| slot(&t));
                         assert_eq!(read, want, "{row:?}");

@@ -513,6 +513,7 @@ impl Loaded {
                     t.place = item.state.clone();
                 }
                 t.bounces = item.bounces;
+                t.dead_since = item.dead_since.filter(|_| t.is_open());
                 if !t.on_hold() {
                     t.hold = None;
                 }
@@ -654,12 +655,19 @@ pub(crate) fn place(row: &AnyRow, blocks: BTreeSet<BlockCause>) -> Result<ItemSt
     };
     let holds = row.try_get::<i64, _>("holds_slot")? != 0;
     let on_hold: Option<i64> = row.try_get("on_hold_at")?;
-    let slot = match (holds, on_hold, row.try_get::<Option<i64>, _>("resumed_at")?) {
-        (true, None, None) => Slot::Taken,
-        (false, None, None) => Slot::Paused,
-        (false, Some(_), None) => Slot::OnHold,
-        (false, None, Some(since)) => Slot::AfterHold { since },
-        _ => return Err(bad("a task on hold with a slot, or resumed".into())),
+    let resumed: Option<i64> = row.try_get("resumed_at")?;
+    let released = row.try_get::<i64, _>("slot_released")? != 0;
+    let slot = match (holds, on_hold, resumed, released) {
+        (true, None, None, false) => Slot::Taken,
+        (false, None, None, false) => Slot::Paused,
+        (false, Some(_), None, false) => Slot::OnHold,
+        (false, None, Some(since), false) => Slot::AfterHold { since },
+        (false, None, None, true) => Slot::Released,
+        _ => {
+            return Err(bad(
+                "a task on hold, resumed or released with a slot, or two of them".into(),
+            ))
+        }
     };
     Ok(ItemState::Open(Open {
         phase: known(Phase::parse(&phase), "phase")?,
@@ -688,6 +696,7 @@ fn item_of(t: &StoredTask, quiet_until: Option<i64>) -> Item {
         first: t.first.as_ref().map(|f| FirstMark { order: f.order }),
         start,
         machine_wait: t.machine_wait,
+        dead_since: t.dead_since,
         ..Item::new(
             &t.task.id,
             &t.task.coordinator,
@@ -1629,7 +1638,7 @@ impl SqlQueueStore {
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
              auto_start_held = CASE WHEN $41 = 1 THEN 0 ELSE auto_start_held END, \
-             trouble = $42, auto_fix = $43 \
+             trouble = $42, auto_fix = $43, dead_since = $44, slot_released = $45 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1687,6 +1696,10 @@ impl SqlQueueStore {
             t.trouble == TroubleRecord::default(),
         )?)
         .bind((t.auto_fix != AutoFix::Default).then(|| t.auto_fix.as_str()))
+        .bind(t.dead_since)
+        .bind(i64::from(
+            matches!(&t.place, ItemState::Open(o) if o.slot == Slot::Released),
+        ))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {
