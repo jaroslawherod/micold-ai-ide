@@ -71,6 +71,12 @@ decisions:
     answer: "REST; every 40 s the newest runs and the runs in progress, at most 100 further requests an hour, failed runs first."
     by: agent-resolved
     evidence: "research.md R1 to R5, read live from this repository"
+  - id: D5
+    phase: plan
+    question: "300 requests an hour cannot also give 60 seconds in every case: which one gives way?"
+    answer: "The 60 seconds, late and never wrong, in the rare cases that the spec now names as accepted limits: more than about 50 ended main runs in an hour, a re-run under 40 seconds of an old run, a change of the default branch (5 minutes)."
+    by: agent-resolved
+    evidence: "spec FR-013 against FR-004; plan review round 1, F2 to F5; research.md R2 to R5, R9"
 reviews:
   - review: Spec review
     round: 1
@@ -91,10 +97,7 @@ reviews:
     head: d9c4059d2f4125de377adf4e4f139c95368c8ab8
     verdict: "CHANGES: 1 MAJOR, 2 MINOR, all fixed after the last round, the fixes not re-reviewed (round limit)"
 declined: []
-handover: |
-  Done: plan.md, research.md, data-model.md, contracts/events.md and quickstart.md are written and committed. The spec escalation is answered (D3). No review has run yet.
-  Next: read the five files once against spec.md, then the plan review (tasks/review.md with rubrics/plan.md, round 1, model opus; the reviewer reads spec.md again, as D3 says), fix, record the verdict, set next_step to "tasks unit", PLAN to done, and commit.
-  Open: no findings. Known corners that the plan states as limits: more than 100 extra requests in an hour (FR-013 against FR-004), a re-run under 40 s of one of several old failed runs (R4), a tag called as the default branch (R3). gh answers only when it is called from inside the worktree.
+handover: None.
 escalation: None.
 followups: []
 phase_times:

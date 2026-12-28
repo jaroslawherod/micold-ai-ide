@@ -4,7 +4,7 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
 
 ## R1: REST, not GraphQL
 
-- **Decision**: `GET /repos/{o}/{r}/actions/runs`, `/actions/runs/{id}` and `/actions/runs/{id}/jobs`, sent
+- **Decision**: `GET /repos/{o}/{r}/actions/runs`, `/actions/runs/{id}` and `/actions/runs/{id}/attempts/{n}/jobs`, sent
   through `GhRunner` and `HttpGh` with `--include`.
 - **Rationale**: they give the event, branch, attempt, number and result of a run and the result of each job.
   They need one permission that a fine-grained token can have: the answer's
@@ -19,14 +19,16 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
 - **Decision**: two lists every 40 seconds.
   1. `runs?branch={main}&per_page=30&exclude_pull_requests=true`, newest first. Further pages only while
      the page does not reach `read_to`, the creation time of the newest run at the last complete list.
+     At the first read and after a **gap** (the last complete list began more than one and a half cycles ago: a
+     start, an outage, no running coordinator) with `per_page=100`, back to the earlier of `read_to` and 24 hours ago.
   2. `runs?branch={main}&status=in_progress&per_page=100&exclude_pull_requests=true`.
 - **Rationale**: runs are listed by creation, and a re-run keeps its creation time, so the first list
   alone never shows a re-run of an older run. This is not rare: a `release` run created on 2026-09-13
   has attempt 4 waiting, started on 2026-12-23. The second list shows every such run while it
   runs, and is nearly empty (1 run at the time of reading). A run seen unfinished before (`live`) and in
   neither list as unfinished now has ended: when the first list does not show its result, it is read by its
-  id, once. When that answer says that it only waits, it is forgotten; it is in the second list
-  as soon as it runs.
+  id. When that answer says that it only waits, it stays in `live` as waiting, and R4 looks at it.
+- After a gap the longer list finds the runs of the last 24 hours that were started again and ended meanwhile.
 - 30 runs are about 480 KB (100 were 1.6 MB; `HttpGh` asks for no compression) and about 10 hours here.
 - 40 seconds leave 20 seconds for the requests of the cycle and the store.
 - **Alternatives**: *every unfinished run by its id in every cycle*: costs requests for as long as a run
@@ -44,6 +46,9 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
   definition in the spec asks without reading and understanding the workflow file.
 - **Alternative**: *parse the workflow files*: more requests, and the rules for `on:` in our code.
 - **Limit**: a tag with the name of the default branch cannot be told from the branch.
+- The default branch itself is read every 5 minutes. The answers of runs do not name it (their
+  `repository` has no `default_branch`). *Reading it before every event* was refused: one more request in the way
+  of each event, for a change that hardly ever happens; the delay is a limit in the spec.
 
 ## R4: The first read, and old failures
 
@@ -51,32 +56,36 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
   no run in it has a result, three requests (`event=push`, `schedule`, `workflow_dispatch`, each with
   `status=completed`, 30 runs) find the newest one with a result. After that a run counts when it was
   created at or after `since`, was taken before, or holds a broken job.
-- Each cycle also looks by its id at one run that holds a broken job and is on no list, the one looked
-  at longest ago; after a start of the process and after an outage at all of them. This finds a re-run that began
-  and ended between two cycles or during an outage.
+- **Looks**: every second cycle reads one run by its id, the one looked at longest ago of those that are on no
+  list and hold a broken job or were last seen waiting. After a gap all of them are read at once. This
+  finds a re-run that began and ended between two cycles or during an outage.
 - **Rationale**: FR-008, read as it stands: the newest run with a result is one run of the repository, not one for each workflow.
-- **Limit**: with several old failed runs, a re-run of one that took under 40 seconds is told up to 40 seconds later for each other one.
+- **Limit** (in the spec): with *n* such runs, a re-run of one that took under 40 seconds is told up to 80 seconds times *n* late.
+  A re-run under 40 seconds of an old run that holds no broken job and did not wait is not seen.
+- **Alternative**: *a look in every cycle*: 45 requests an hour more, which the reading of jobs needs.
 
 ## R5: Which jobs are read
 
-- **Decision**: `runs/{id}/jobs?filter=latest&per_page=100`, further pages by `total_count`. The jobs of
-  every failed run are read. The jobs of a passed run are read at once only when it is newer than a
-  run that holds a broken job of its workflow; the others are read in later cycles, while under 60 of
-  the 100 requests are used.
+- **Decision**: `runs/{id}/attempts/{n}/jobs?per_page=100` of the attempt whose result was taken, further pages by
+  `total_count`. The jobs of every failed run are read, the newest run first. The jobs of a passed run are read at once, the newest
+  run first, only while it is newer than the entry of a job of its workflow that is broken or told to a
+  coordinator; the others are read in later cycles, while under 35 of the 55 requests are used.
 - **Rationale**: a passed run says nothing about a job that it skipped, so its jobs must be known, but only a
-  broken job makes them urgent. A first read here has 10 failed runs and some 30 passed ones in 24 hours.
-- `filter=latest` also gives the jobs that a re-run of the failed ones did not run again: a run with 33 jobs
-  answered 33 for its attempt 2 and 66 with `filter=all`.
+  broken job, or a told one whose recovery must name the newest run, makes them urgent. A first read here has 10 failed runs and some 30 passed ones in 24 hours.
+- An attempt also gives the jobs that a re-run of the failed ones did not run again: run 52206040249 answers 33
+  jobs for its attempt 1 (1 failure, 1 cancelled) and 33 for its attempt 2 (all passed or skipped).
 - In a failed run `failure`, `timed_out` and `cancelled` are failed, `success` is passed, all else is no
   result. In a passed run all but `skipped` have passed. (Spec, *Job result*.)
-- **Alternative**: *read the jobs of every run at once*: simpler, but a first read of a busy repository would not be done in 60 seconds.
+- **Alternatives**: *`runs/{id}/jobs?filter=latest`*: answers for the newest attempt, so a run that was started again
+  before its jobs were read would look like a failed run without a failed job. *Read the jobs of every run at once*: simpler, but a first read of a busy repository would not be done in 60 seconds.
 
 ## R6: One document for each repository
 
 - **Decision**: one row for each repository with the state as JSON; what each coordinator was told is in it.
 - **Rationale**: the whole state is read and written together by one writer, nothing queries into it,
   and one row and the messages fit one transaction. That makes "stored and told" one step, so FR-007
-  needs no replay keys. `messages_store::insert_in` is there and `go_ahead_store.rs` uses it the same way.
+  needs no replay keys: `request_id` is a new UUID for each event, as two events can be about one run.
+  `messages_store::insert_in` is there and `go_ahead_store.rs` uses it the same way.
 - **Alternatives**: *tables for workflows, jobs and told jobs*: three tables and joins that nobody asks
   for. *Store the event first and note it later*, as the PR monitors do: after a stop in between, a
   main that recovered meanwhile would never be told as recovered.
@@ -94,3 +103,10 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
 
 - **Decision**: 20 jobs, the new ones first; each name and the workflow's name cut to 200 bytes with
   `messages::clipped`, which cuts between characters. The body stays under `MAX_BODY_BYTES` (16 KiB) as valid JSON.
+
+## R9: The request budget over a restart
+
+- **Decision**: the times of the requests are stored beside the state and saved before a request is sent.
+- **Rationale**: FR-013 has no exception for a restart, and a count that began anew could spend the share of an hour twice.
+- **Alternatives**: *a count in memory with some requests to spare*: does not hold for a restart after a large
+  first read. *GitHub's own `X-RateLimit-Remaining`*: counts what others do with the token too.

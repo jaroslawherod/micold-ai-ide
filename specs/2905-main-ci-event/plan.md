@@ -87,15 +87,17 @@ Every 40 seconds (`MICOLD_PR_POLL_SECS`, the variable of the PR poller, shortens
 scoped thread for each repository, so a slow one delays no other:
 
 1. Load the state. If there is none, or the default branch is another one than the state's, begin anew.
-   The default branch is read every 10 minutes and before the first list.
+   The default branch is read every 5 minutes and before the first list.
 2. Ask `state.next()` what to request, send it when the budget allows, hand the answer to `state.take()`,
    until nothing is needed. The order: the newest runs, page by page back to where the last complete
-   list began; the runs in progress; a run that vanished from both; whether an unknown workflow runs on
-   pushes; the jobs of runs with a result ([research.md](research.md) R2 to R5).
+   list began, or further after a gap; the runs in progress; a run that vanished from both; the look at an
+   old run; whether an unknown workflow runs on pushes; the jobs of failed runs, then of passed ones, the
+   newest first ([research.md](research.md) R2 to R5).
 3. For each coordinator to judge: `state.tell(coordinator)` compares the broken jobs of each *settled*
    workflow with its told jobs and answers the events. A workflow is settled when no unread run could
    change which of its jobs are broken ([data-model.md](data-model.md), *Settled*).
-4. Save the state and the events in one transaction, when anything changed. Then make the pointers
+4. Save the state and the events in one transaction, when anything changed; if a message cannot be
+   inserted, nothing is saved. Then make the pointers
    (`messages::pointers_of`) and deliver them with `coordinator_calls::deliver_or_park`, as the PR
    poller does (FR-011).
 
@@ -113,16 +115,19 @@ process stopped between the transaction and the pointer, gets it with `messages:
 |---|---|
 | newest runs, first page, every cycle | 90 |
 | runs in progress, every cycle | 90 |
-| the default branch, every 10 minutes | 6 |
-| everything else (further pages, single runs, jobs, workflow checks) | at most 100, counted over the last 60 minutes |
-| **Total** | **286** |
+| a look at an old run, every second cycle | 45 |
+| the default branch, every 5 minutes | 12 |
+| everything else (further pages, ended runs, all old runs after a gap, jobs, workflow checks) | at most 55, counted over the last 60 minutes |
+| **Total** | **292**, and at most 296 in any 60 minutes, as each distance can fit once more |
 
-The last row is `Budget`, a queue of the times of these requests, in memory for each repository. The 14
-requests to spare cover a restart, after which the count begins anew: what was read is in the store, so
-a restart reads nothing twice. Looks at old failed runs (R4) are made only while fewer than 60 of the 100 are used.
+`Budget` keeps the times in the store, saved before a request is sent, so that the distances and the count
+hold over a restart ([research.md](research.md) R9). After a restart the first cycle of a repository begins 40 seconds
+after its last one began. A token that is only proved sends the first request alone, 90 an hour. When it takes over, it
+goes on with the same `Budget`, as that belongs to the repository.
 
-**Accepted limit**: more than 100 such requests in an hour cannot be sent under FR-013. Then the workflows
-that still need one are judged later than 60 seconds, never wrongly. Failed runs come first.
+**Accepted limits** (spec, *Edge Cases*): more than 55 such requests in an hour cannot be sent under FR-013. Then the
+workflows that still need one are judged later than 60 seconds, never wrongly. The first read here needs about
+45. A look finds a very short re-run of an old run up to 80 seconds later for each such run.
 
 ### The events (FR-005, FR-006, FR-012)
 
@@ -142,7 +147,7 @@ that still need one are judged later than 60 seconds, never wrongly. Failed runs
 | FR-009 | *One cycle*, failed request | orchestrator (each `CiReason`, captured log) |
 | FR-010 | *Who watches what*; told by coordinator | orchestrator |
 | FR-011 | pointers as in `pr_watch::cycle` | orchestrator |
-| FR-013 | `Budget` | orchestrator (requests counted over a simulated hour) |
+| FR-013 | `Budget` | orchestrator (requests counted over a simulated hour, also with a restart after the 55 are used) |
 | FR-014 | only `reason_of` is moved | the tests of `pr_monitors.rs` and `merge_gate.rs`, unchanged |
 | FR-015 | user guide | the docs build in CI; review |
 
@@ -150,12 +155,14 @@ that still need one are judged later than 60 seconds, never wrongly. Failed runs
 
 - **Core unit** (`main_ci.rs`, `mod tests`): one test for each acceptance scenario and edge case that is
   a rule: job results of failed and passed runs, the nameless job, skipped jobs, an older run that ends
-  later, re-runs, cancelled runs, the first read and its 24 hours, a changed default branch, told jobs,
+  later, re-runs, attempt 1 failed and unread while attempt 2 is in progress, two passed runs between two reads
+  (the recovery names the newer), a waiting run off the lists, a gap, cancelled runs, the first read and its 24 hours, a changed default branch, told jobs,
   settled, 20 jobs with the new ones first, long and multi-byte names, parsing recorded answers.
 - **Orchestrator** (`crates/micold-orchestrator/tests/orchestrator/main_ci.rs`, new, in `main.rs`):
   `cycle_once` with a scripted `GhRunner` over a real store: two coordinators and a third without the
   project, a stopped one, two projects with one repository, two tokens of which one is refused,
-  restart by reopening the store, each failure reason, the budget. The store cases also on PostgreSQL
+  restart by reopening the store, two failure events about one run, a message that cannot be inserted, each
+  failure reason, the budget. The store cases also on PostgreSQL
   (`store_suite.rs` pattern).
 - **End to end** (`crates/micold-orchestrator/tests/main_ci.rs`, new target, the rig of
   `unreported_pr.rs`): orchestrator, linked daemon and fake GitHub over sockets. A run of main fails: one
