@@ -496,7 +496,7 @@ Where each worker gets a pod of its own, auto-start also waits for a free place,
 the pause after a start that found no room in the cluster. A pod that could not be made is told as
 `worker_start_failed`, and the task then waits for its coordinator in the same way. `capacity_free`
 does not name a task that auto-start is about to start. With or without such pods it leaves out a task that waits
-for its coordinator, because its last automatic start failed or a worker found it not ready.
+for its coordinator because its last start failed or a worker found it not ready.
 
 ### `[orchestrator_link]`
 
