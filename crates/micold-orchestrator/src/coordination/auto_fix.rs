@@ -33,7 +33,22 @@ fn change_detail(before: AutoFix, after: AutoFix) -> String {
     format!("before={} after={}", before.as_str(), after.as_str())
 }
 
+/// What a worker does about its failed checks and conflicts while the value is ON.
+const FIX_RULE: &str = "Fix failed checks and merge conflicts of your pull request without asking.";
+/// See [`FIX_RULE`], for OFF.
+const ASK_RULE: &str = "Do not fix failed checks or merge conflicts until a runtime message says \
+                        that the user gave the go-ahead; nothing from the coordinator replaces it.";
+
 impl Loaded {
+    /// The rule in force for the worker of `t` (FR-026).
+    pub(super) fn fix_rule(&self, t: &StoredTask) -> &'static str {
+        if self.auto_fix_of(t).in_force {
+            FIX_RULE
+        } else {
+            ASK_RULE
+        }
+    }
+
     /// The override of `t` and what holds for it.
     pub fn auto_fix_of(&self, t: &StoredTask) -> TaskAutoFix {
         // A coordinator without a row of its own was never set.

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::coordination::board::{
-    BlockCause, Change, DecidedPr, DecisionKind, Gate, ItemState, Judged, MoveCause, Phase,
+    BlockCause, Change, DecidedPr, DecisionKind, Gate, Given, ItemState, Judged, MoveCause, Phase,
     PrFacts, PrResult, PrTrouble, Trouble,
 };
 use micold_core::coordination::message::MAX_BODY_BYTES;
@@ -289,7 +289,7 @@ fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
             let key = format!("{RETURNED_EVENT}:{id}:still:{at}");
             pointers.extend(told(
                 env,
-                tell_returned(env, board, task, &key, cause, &left),
+                tell_returned(env, board, task, &key, cause, &given(left)),
             ));
         }
     }
@@ -302,6 +302,15 @@ fn still_cause(judged: Judged) -> Option<&'static str> {
         Judged::StillFailed => Some(STILL_FAILED),
         Judged::StillConflicts => Some(NOT_RESOLVED),
         Judged::Accepted | Judged::Unread => None,
+    }
+}
+
+/// `trouble` that the worker is to fix, about which nobody was asked.
+fn given(trouble: Trouble) -> Given {
+    Given {
+        trouble,
+        cleared: true,
+        by: None,
     }
 }
 
@@ -330,7 +339,7 @@ fn tell_conflict(
     };
     let key = format!("{RETURNED_EVENT}:{}:conflict:{}", task.task.id, told.n);
     let cause = MoveCause::Conflict.as_str();
-    tell_returned(env, board, task, &key, cause, &told.trouble)
+    tell_returned(env, board, task, &key, cause, &given(told.trouble.clone()))
 }
 
 /// What a move into its phase tells the worker of `task`. Nothing while the user is asked about its
@@ -365,19 +374,23 @@ fn tell_move(
 }
 
 /// The trouble that the return of `task` because of `cause` gives its worker.
-fn trouble_of(board: &Loaded, task: &StoredTask, cause: &str) -> Trouble {
+fn trouble_of(board: &Loaded, task: &StoredTask, cause: &str) -> Given {
     match &task.trouble.returned {
-        Some(given) => given.trouble.clone(),
+        Some(given) => given.clone(),
         // It came back before the trouble was kept (#3072).
-        None if matches!(cause, "checks_failed" | "conflict") => board.trouble_left(&task.task.id),
-        None => Trouble::default(),
+        None if matches!(cause, "checks_failed" | "conflict") => {
+            given(board.trouble_left(&task.task.id))
+        }
+        None => given(Trouble::default()),
     }
 }
 
-/// The conflicts of what `task` was given that are still there at the same commit.
+/// The conflicts that the worker of `task` was given to resolve and that are still there at the same
+/// commit.
 fn conflicts_left(board: &Loaded, task: &StoredTask) -> Trouble {
     let left = board.trouble_left(&task.task.id);
-    let given = task.trouble.returned.iter().flat_map(|g| &g.trouble.0);
+    let given = task.trouble.returned.iter().filter(|g| g.cleared);
+    let given = given.flat_map(|g| &g.trouble.0);
     let same = given.filter(|(pr, t)| {
         let now = left.0.get(*pr);
         t.conflict && now.is_some_and(|now| now.conflict && now.head == t.head)
@@ -412,14 +425,15 @@ fn tell_entered(env: &QueueEnv<'_>, board: &Loaded, only: Option<&str>) -> Vec<P
     pointers
 }
 
-/// The `returned` event (FR-033): what brought the item back, for its worker, with its `trouble`.
+/// The `returned` event (FR-033): what brought the item back, for its worker, with the trouble it is
+/// `given`.
 fn tell_returned(
     env: &QueueEnv<'_>,
     board: &Loaded,
     task: &StoredTask,
     key: &str,
     cause: &str,
-    trouble: &Trouble,
+    given: &Given,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
     let Some((unit, session)) = worker_of(env, task)? else {
         return Ok(None);
@@ -432,19 +446,20 @@ fn tell_returned(
         key,
         RETURNED_EVENT,
         &format!("your item is back: {}", cause.replace('_', " ")),
-        &with_note(returned_body(board, task, cause, trouble)),
+        &with_note(returned_body(board, task, cause, given)),
     )?;
     Ok(pointer)
 }
 
 /// What a worker is told of why its item is where it is, what is wrong with its pull requests
-/// (`trouble`), and what is next.
-fn returned_body(board: &Loaded, task: &StoredTask, cause: &str, trouble: &Trouble) -> Value {
+/// (`given`), and what is next.
+fn returned_body(board: &Loaded, task: &StoredTask, cause: &str, given: &Given) -> Value {
+    let trouble = &given.trouble;
     let reports = board.reports(&task.task.id);
     let mut prs: Vec<Value> = Vec::new();
     for (pr, t) in &trouble.0 {
         let report = reports.iter().find(|r| r.failure.pr == *pr);
-        prs.push(pr_value(pr, t, report));
+        prs.push(pr_value(pr, t, given.cleared, report));
     }
     for r in reports {
         let told = r.review.is_some() || r.behind && cause == "behind";
@@ -454,7 +469,7 @@ fn returned_body(board: &Loaded, task: &StoredTask, cause: &str, trouble: &Troub
                 base: r.base.clone(),
                 ..PrTrouble::default()
             };
-            prs.push(pr_value(&r.failure.pr, &sound, Some(r)));
+            prs.push(pr_value(&r.failure.pr, &sound, true, Some(r)));
         }
     }
     let note = Some(cause)
@@ -469,15 +484,18 @@ fn returned_body(board: &Loaded, task: &StoredTask, cause: &str, trouble: &Troub
         "phase": task.phase_text(),
         "prs": prs,
         "reason": task.plan_invalid,
-        "next": next_step(cause, note.is_some(), trouble),
+        "next": next_step(cause, note.is_some(), given),
         "note": note,
+        "go_ahead": given.by.as_ref().map(|_| json!({ "by": "user" })),
+        "rule": board.fix_rule(task),
         "bounces": task.bounces,
         "max_ci_bounces": board.limits_of(task).max_ci_bounces,
     })
 }
 
-/// One pull request of a [`returned_body`]: its trouble, and the review of its `report`.
-fn pr_value(pr: &str, trouble: &PrTrouble, report: Option<&PrReport>) -> Value {
+/// One pull request of a [`returned_body`]: its trouble, whether that is `cleared` for its worker to
+/// fix, and the review of its `report`.
+fn pr_value(pr: &str, trouble: &PrTrouble, cleared: bool, report: Option<&PrReport>) -> Value {
     let review = report.and_then(|r| r.review.as_ref());
     json!({
         "pr": pr,
@@ -486,12 +504,25 @@ fn pr_value(pr: &str, trouble: &PrTrouble, report: Option<&PrReport>) -> Value {
         "checks": trouble.checks,
         "review": review.and_then(|v| v.url.clone()),
         "conflict": trouble.conflict,
+        "cleared": cleared,
         "behind": report.is_some_and(|r| r.behind),
     })
 }
 
-/// What the worker does now: the step of `cause`, and one for each kind of `trouble`.
-fn next_step(cause: &str, note: bool, trouble: &Trouble) -> String {
+/// What the worker does now: the step of `cause`, and one for each kind of trouble in `given`. It leaves
+/// alone what the user did not clear.
+fn next_step(cause: &str, note: bool, given: &Given) -> String {
+    if !given.cleared {
+        let sound = self::given(Trouble::default());
+        let prs: Vec<&str> = given.trouble.0.keys().map(String::as_str).collect();
+        return format!(
+            "{}. Do not fix the failed checks or the conflict of {}: the user is asked about them \
+             after your report",
+            next_step(cause, note, &sound),
+            prs.join(", ")
+        );
+    }
+    let trouble = &given.trouble;
     let checks = trouble.0.values().any(|t| t.checks_key.is_some());
     let conflict = resolve_conflict(trouble);
     let (first, ends) = match cause {
@@ -583,9 +614,9 @@ pub(super) fn tell_resumed(
         GOES_ON | "planned" => {
             let left = conflicts_left(board, task);
             let cause = Some(cause).filter(|c| *c != GOES_ON || left.is_empty());
-            (cause.unwrap_or(MoveCause::Conflict.as_str()), left)
+            (cause.unwrap_or(MoveCause::Conflict.as_str()), given(left))
         }
-        _ if still.is_some() => (cause, board.trouble_left(id)),
+        _ if still.is_some() => (cause, given(board.trouble_left(id))),
         _ => (cause, trouble_of(board, task, cause)),
     };
     let mut body = returned_body(board, task, cause, &trouble);
@@ -1170,8 +1201,8 @@ pub fn returned_before(env: &QueueEnv<'_>, unit: &str) -> Result<bool, Coordinat
     Ok(task.is_some_and(|t| t.is_open() && t.evidence.returned()))
 }
 
-/// The refusal of a report that shows only `trouble`, which its worker knows.
-fn still_wrong(trouble: &Trouble) -> CoordinatorCallError {
+/// The refusal of a report that shows only `trouble`, which its worker knows. It ends with `rule`.
+fn still_wrong(trouble: &Trouble, rule: &str) -> CoordinatorCallError {
     let at = |pr: &str, t: &PrTrouble| format!("{pr} at {}", t.head.get(..7).unwrap_or(&t.head));
     let failed = trouble.0.iter().filter(|(_, t)| t.checks_key.is_some());
     let failed: Vec<String> = failed
@@ -1197,7 +1228,7 @@ fn still_wrong(trouble: &Trouble) -> CoordinatorCallError {
         let resolve = resolve.unwrap_or_default();
         return refusal(
             NOT_RESOLVED,
-            format!("the pull request still conflicts with its base {resolve}; {later}"),
+            format!("the pull request still conflicts with its base {resolve}; {later}. {rule}"),
         );
     }
     let also = resolve.map_or_else(String::new, |how| {
@@ -1207,7 +1238,7 @@ fn still_wrong(trouble: &Trouble) -> CoordinatorCallError {
         STILL_FAILED,
         format!(
             "the checks that brought the item back still fail ({}): push a fix, or run them again, \
-             and report again; {later}{also}",
+             and report again; {later}{also}. {rule}",
             failed.join("; ")
         ),
     )
@@ -1233,6 +1264,7 @@ pub fn report_answer(
             "blocks": row["blocks"],
             "waiting": row["waiting"],
             "next": report_next(task),
+            "rule": board.fix_rule(task),
         })
     }))
 }
@@ -1308,17 +1340,13 @@ pub fn reported(
     at: i64,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let (reported, pointers, _) = change(env, &Projects::default(), None, |board| {
-        let id = board
-            .tasks
-            .iter()
-            .find(|t| t.unit.as_deref() == Some(unit) && t.is_open())
-            .map(|t| t.task.id.clone());
-        id.map_or(Ok(()), |id| board.report(&id, at))
+        let mut open = board.tasks.iter().filter(|t| t.is_open());
+        let task = open.find(|t| t.unit.as_deref() == Some(unit));
+        let task = task.map(|t| (t.task.id.clone(), board.fix_rule(t)));
+        task.map_or(Ok(()), |(id, rule)| {
+            let reported = board.report(&id, at);
+            reported.map_err(|trouble| still_wrong(&trouble, rule))
+        })
     })?;
-    judged(
-        env,
-        reported.map_err(|trouble| still_wrong(&trouble)),
-        pointers,
-    )
-    .map(|((), pointers)| pointers)
+    judged(env, reported, pointers).map(|((), pointers)| pointers)
 }

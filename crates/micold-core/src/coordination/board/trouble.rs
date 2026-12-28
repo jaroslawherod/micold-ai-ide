@@ -342,6 +342,11 @@ impl TroubleRecord {
                 cleared: true,
                 by: None,
             });
+            if !given.cleared {
+                // The rest of it was not handed over: the next report is judged on it.
+                given.trouble = Trouble::default();
+                given.cleared = true;
+            }
             given.trouble.add_conflicts(&conflicts);
             return;
         }

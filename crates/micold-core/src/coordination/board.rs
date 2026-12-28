@@ -990,7 +990,7 @@ impl Evidence {
     }
 
     /// Whether these failed checks of `pr` already returned the item: same head, no newer run.
-    fn has_checks(&self, pr: &PrFacts) -> bool {
+    pub fn has_checks(&self, pr: &PrFacts) -> bool {
         self.of(pr)
             .and_then(|e| e.checks.get(&pr.head))
             .is_some_and(|held| pr.checks_key <= *held)
@@ -1008,7 +1008,8 @@ impl Evidence {
         self.of(pr).is_some_and(|e| e.reviews.contains(review))
     }
 
-    fn has_conflict(&self, pr: &PrFacts) -> bool {
+    /// Whether a conflict of the head of `pr` already reached the worker.
+    pub fn has_conflict(&self, pr: &PrFacts) -> bool {
         self.of(pr).is_some_and(|e| e.conflicts.contains(&pr.head))
     }
 

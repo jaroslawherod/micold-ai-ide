@@ -296,17 +296,22 @@ impl Loaded {
     }
 
     /// The failed checks and conflicts of the item `id` as they were read last. A conflict its worker
-    /// knows of counts while GitHub computes it anew.
+    /// knows of counts while GitHub computes it anew. While the user decides first (#3072), only what
+    /// was handed over before counts.
     pub fn trouble_left(&self, id: &str) -> Trouble {
+        let task = self.task(id);
+        let ask_first = task.is_some_and(|t| !self.auto_fix_of(t).in_force);
         // Not that of the facts: a step changes the evidence of the task alone.
-        let evidence = self.task(id).map(|t| &t.evidence);
-        let known = |pr: &PrFacts| {
-            let held = evidence.and_then(|e| e.0.get(&pr.key()));
-            held.is_some_and(|e| e.conflicts.contains(&pr.head))
-        };
+        let evidence = task.map(|t| &t.evidence);
         let one = |pr: PrFacts| {
-            let failed = pr.ci == Ci::Failing;
-            let conflict = pr.conflict || (pr.conflict_unknown && known(&pr));
+            let knows_checks = evidence.is_some_and(|e| e.has_checks(&pr));
+            let knows_conflict = evidence.is_some_and(|e| e.has_conflict(&pr));
+            let failed = pr.ci == Ci::Failing && (knows_checks || !ask_first);
+            let conflict = if ask_first || pr.conflict_unknown {
+                knows_conflict && (pr.conflict || pr.conflict_unknown)
+            } else {
+                pr.conflict
+            };
             let trouble = |pr: PrFacts| PrTrouble {
                 head: pr.head,
                 checks: if failed { pr.checks } else { vec![] },
