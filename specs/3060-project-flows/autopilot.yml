@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "Reviews A and B of M2b on 754cc27..2d50145, which holds the two minor fixes of M2a too; then M3a (T052). No PR before M3c"
+next_step: "Review A of M2b, round 2, on the fix 38444b33 alone; then M3a (T052). No PR before M3c"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -96,6 +96,12 @@ tasks:
       - gate: "Verify: Firefox and WebKit"
         status: excluded
         reason: "not installed here; client-e2e runs them in CI on PR 2"
+      - gate: after the fixes of round 1
+        status: run
+        result: "jest features/coordination and i18n 664, orchestrator flow_start 19, core flow 17, flow-refusal in Chromium 4, clippy of both crates, fmt, tsc, eslint: green"
+      - gate: a real orchestrator again after the fixes
+        status: excluded
+        reason: "only a timeout of that case changed"
       - gate: orchestrator flow_start and worker_tuning
         status: run
         result: "108 passed"
@@ -928,7 +934,25 @@ reviews:
     snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
     head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
     verdict: CLEAN
+  - review: Review A M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR (A-F1 to A-F6), all fixed in 38444b33"
+  - review: Review B M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: "MINOR-ONLY: 2 MINOR (B-F1 = A-F6, fixed; B-F2, the place of the pictures, in the handover)"
+  - review: Review A M2b
+    round: 2
+    scope: M2b
+    snapshot: "bb14144124a7f12564eed86cd3b5f689efc7fad2:38444b3309b7bb423194c304afe5b9f258cee663"
+    head: 38444b3309b7bb423194c304afe5b9f258cee663
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
-handover: "M2b is on the branch, no PR; its reviews A and B, round 1, are due on 754cc27..2d50145, and ui-review is CLEAN. M2a is reviewed: round 3 CLEAN, its two minor findings are fixed in 63a057e, part of M2b's diff. The text of PR 2 needs the pictures of the card (design/card.md; images are not committed). For M3a and M3b: T061 names the full path of bin/micold-flow and D35; the card already shows not_ready, which M3b fills (FR-013); project-flows.md says what the card says and needs the row for an issue that is not ready then. A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name (Stand::browser, dialRealOrchestrator). SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M2b is on the branch, no PR. Round 1: A CHANGES, B minor only, all fixed in 38444b33; round 2 of A is due on that commit alone; ui-review is CLEAN (since then two texts of the card and one more settings link changed, nothing of its layout). M2a is reviewed. The text of PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ has the built card ({en,pl}-{light,dark}-{1280,390}.png, taken after the fixes), and /mnt/project-files/3060-flows/m2b/annotated/ the pictures of T046 with the labels of design/card.md ({light,dark}-{1280,390}.png, drawn before the code: the words of b2 and a5 are older). For M3a and M3b: T061 names the full path of bin/micold-flow and D35; the card already shows not_ready, which M3b fills (FR-013); project-flows.md says what the card says and needs the row for an issue that is not ready then. A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name (Stand::browser, dialRealOrchestrator). SqlTaskFlowsStore::get reads the stored flow; person_since and task_hand_offs have columns and no code yet (M4). Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []
