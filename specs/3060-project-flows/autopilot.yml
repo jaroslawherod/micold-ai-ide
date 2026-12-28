@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "the reviews of M3b, round 1; then M3c, T066 to T069, and PR 2"
+next_step: "round 2 of review A of M3b, on the fix diff, prompt review-M3b-r2.md in the scratch folder; then M3c, T066 to T069, and PR 2"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -111,6 +111,9 @@ tasks:
       - gate: "documentation-set, agent-tools-parent-docs, check-doc-set-complete, check-user-guide-updated, ci-plan-select"
         status: run
         result: "passed; ci-plan was stopped after 280 s without a failure, no file of it changed"
+      - gate: "after the fixes of round 1"
+        status: run
+        result: "orchestrator lib coordination 197; of its suite board, queue, auto_start, flow_start, flow_worker, merge_gate, holds, coordinator_calls, worker_news 317 passed, 1 failed for a mistake of its test, then board and flow_worker 84 passed; core role_prompt_contract 12; flow 188; clippy of core and orchestrator, fmt, documentation-set, check-doc-set-complete clean"
       - gate: "the store on Postgres"
         status: excluded
         reason: "no server here; store_task has two new COALESCE, which CI runs on Postgres on PR 2"
@@ -812,6 +815,18 @@ decisions:
     answer: "Until a plan was recorded; on the fast path, which has no plan, until its worker reported a pull request or work. Later report_plan_invalid or a question fits"
     by: agent-resolved
     evidence: "FR-013; report_not_ready.rs not_begun"
+  - id: D75
+    phase: milestones
+    question: "What does a task on the fast path do when its worker reports that the plan does not hold?"
+    answer: "It plans as any other: the board has it in Plan until record_plan, so the runner gives the actions of Plan after an explicit at plan, and leaves them out again after it"
+    by: agent-resolved
+    evidence: "review A M3b round 1; contracts/runner.md; runner.py _without_plan"
+  - id: D76
+    phase: milestones
+    question: "This repository's .micold/prompts/worker.md has the section on what comes after the merge: does it go?"
+    answer: "It stays until T075: the hand-off does not run by the flow before M4a, and these workers read what they read before (FR-019)"
+    by: agent-resolved
+    evidence: "review B M3b round 1; T061, T075"
 reviews:
   - review: Spec 3060
     round: 1
@@ -1221,7 +1236,25 @@ reviews:
     snapshot: "155262149da34af950d510866fe45b78937c6cf7:6ec276d07408960563c7c0ca30304d907079d6b1"
     head: 6ec276d07408960563c7c0ca30304d907079d6b1
     verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M3b
+    round: 1
+    scope: M3b
+    snapshot: "155262149da34af950d510866fe45b78937c6cf7:6ec276d07408960563c7c0ca30304d907079d6b1"
+    head: 1835b9da77167c313734e77d3ad5948a60fd17ab
+    verdict: "CHANGES: 3 MAJOR, 1 MINOR (F1 to F4), all fixed"
+  - review: Review B M3b
+    round: 1
+    scope: M3b
+    snapshot: "155262149da34af950d510866fe45b78937c6cf7:6ec276d07408960563c7c0ca30304d907079d6b1"
+    head: 1835b9da77167c313734e77d3ad5948a60fd17ab
+    verdict: "MINOR-ONLY: 3 MINOR (F1 to F3), all fixed; F2 by decision D76"
+  - review: Review A M3b
+    round: 2
+    scope: M3b
+    snapshot: "df53527def44ab9b412d6fac65de83e6cd2aa749:1835b9da77167c313734e77d3ad5948a60fd17ab"
+    head: 1835b9da77167c313734e77d3ad5948a60fd17ab
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
-handover: "M1 is merged; M2a, M2b, M3a and M3b are on the branch, no PR; the reviews up to M3a are closed, those of M3b run. For M3c: T066 extends flow_worker.rs, whose helpers are by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), events, Launched (asks, walks) and, on a machine without pods, Rig with once_from and folder. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. For M4a: FIXED in combine.py, opens_the_hand_off in flow/tests/support.py, the mistake case hand-off-changed, the sentence on at done in worker.md, and the guide's text on hand-off go; Handoff goes from worker.md and the repository's file, not from worker_before_flows.md, and the contract test that keeps the two equal changes with it. person_since and task_hand_offs have columns and no code yet (M4). worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "M1 is merged; M2a, M2b, M3a and M3b are on the branch, no PR; the reviews up to M3a are closed, round 1 of M3b is fixed (A 3 MAJOR and 1 MINOR, B 3 MINOR, all of them), its round 2 is due for A alone, on the fix diff. For M3c: T066 extends flow_worker.rs, whose helpers are by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), events, Launched (asks, walks) and, on a machine without pods, Rig with once_from and folder. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. For M4a: FIXED in combine.py, opens_the_hand_off in flow/tests/support.py, the mistake case hand-off-changed, the sentence on at done in worker.md, and the guide's text on hand-off go; Handoff goes from worker.md and the repository's file, not from worker_before_flows.md, and the contract test that keeps the two equal changes with it. person_since and task_hand_offs have columns and no code yet (M4). worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
 escalation: None.
 followups: []
