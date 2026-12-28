@@ -1,0 +1,1 @@
+.micold/flow/steps/mine/step.toml:4: minutes must be a whole number from 1 to 30

@@ -1,0 +1,1 @@
+.mcp.json:3: "my tracker" is not the name of an MCP server

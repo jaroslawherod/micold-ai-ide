@@ -204,8 +204,34 @@ fn the_scan_actually_reads_the_release_workflow() {
         ids.iter().any(|id| id == "release-please") && ids.iter().any(|id| id == PUBLISH_ID),
         "parsed {ids:?} from release.yml — the scan is broken, not the workflow"
     );
-    // No job attaches an artifact since the desktop packages were retired (#1959); `unwaited`
-    // below then has nothing to hold, and starts holding the moment a job runs `gh release upload`.
+}
+
+/// #3060: `micold-flow.pyz` is the one asset of a release since the desktop packages were retired
+/// (#1959). Without this, a release whose job was dropped or renamed would publish with nothing
+/// for the projects that load the file, and `unwaited` would have nothing to hold.
+#[test]
+fn the_flow_file_is_attached_before_the_release_is_published() {
+    let source = workflow();
+    assert_eq!(artifact_jobs(&source), vec!["flow-file"]);
+    assert!(publish_needs(&source).contains(&"flow-file".to_string()));
+}
+
+/// The framework is released under the application's version (#3060, FR-027), so release-please
+/// has to raise the plugin's manifest together with `Cargo.toml`.
+#[test]
+fn release_please_raises_the_version_of_the_flow_framework() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release-please-config.json");
+    let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let config: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+    let wanted = serde_json::json!({
+        "type": "json",
+        "path": "flow/.claude-plugin/plugin.json",
+        "jsonpath": "$.version"
+    });
+    let files = config["packages"]["."]["extra-files"]
+        .as_array()
+        .expect("extra-files");
+    assert!(files.contains(&wanted), "no {wanted} in extra-files");
 }
 
 #[test]

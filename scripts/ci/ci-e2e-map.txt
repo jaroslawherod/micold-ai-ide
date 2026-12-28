@@ -116,6 +116,13 @@ deploy/hooks/crds.sh|core,provisioning,prod,policy,local
 deploy/hooks/cloudnative-pg-*|prod,local
 deploy/hooks/calico-*|policy
 packaging/orchestrator/Dockerfile|core,provisioning,prod,local
+# The flow framework (#3060) and the published daemon image, with what checks the one in the other: they need the
+# `e2e-images` job alone; a line needs a target, so they take the smallest.
+flow/*|core
+packaging/sandbox/*|core
+scripts/checks/flow-plugin-smoke.*|core
+crates/micold-e2e/src/sessions/fake_model.rs|core
+crates/micold-e2e/src/bin/micold-fake-model.rs|core
 scripts/e2e/e2e-kind.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,workers,workers2
 scripts/lib/kind-checks.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator,workers,workers2
 scripts/e2e/e2e-kind-common.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator,workers,workers2,prod,policy,compose,local

@@ -1,0 +1,3 @@
+.micold/prompts/worker.md:3: unknown placeholder {{owner}}
+.micold/prompts/worker.md:3: unknown placeholder {{lead}}
+.micold/prompts/worker.md:4: a placeholder is not closed

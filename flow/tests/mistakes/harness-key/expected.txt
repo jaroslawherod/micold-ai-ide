@@ -1,0 +1,3 @@
+.micold/flow/steps/mine/step.toml:3: a command cannot state rubric
+.micold/flow/steps/mine/step.toml:6: a command cannot state model
+.micold/flow/steps/mine/step.toml:7: a command cannot state tools

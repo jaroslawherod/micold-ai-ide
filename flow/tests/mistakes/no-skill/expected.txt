@@ -1,0 +1,2 @@
+.micold/flow/steps/mine/step.toml:2: skill "lint" does not exist
+.micold/flow/steps/mine/step.toml:5: skill "house-style" does not exist

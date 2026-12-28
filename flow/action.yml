@@ -1,0 +1,21 @@
+# The check of a project's flow in its CI (docs/user-guide/project-flows.md):
+#
+#   - uses: actions/checkout@v5
+#   - uses: jaroslawherod/micold-ai-ide/flow@micold-ai-ide-v<version>
+#
+# It runs what stands beside this file with the runner's own python3. `-I` keeps Python from loading a module of the
+# checkout, or of PYTHONPATH, in place of its own. scripts/tests/flow.test.sh runs each `run`, so it stays on one line.
+name: Check the Micold flow of a project
+description: Prints every mistake in the files under .micold/flow with file and line, and fails when there is one.
+inputs:
+  root:
+    description: A checkout of the project's harness repository.
+    default: "."
+runs:
+  using: composite
+  steps:
+    - name: Check the flow
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+      run: python3 -I "$GITHUB_ACTION_PATH/bin/micold-flow" check --root "$ROOT"

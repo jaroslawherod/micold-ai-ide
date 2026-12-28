@@ -17,6 +17,8 @@ use micold_daemon::sessions::supervisor::apply_session_base;
 use portable_pty::CommandBuilder;
 
 const PROBE: &str = "SECRET_PROBE_2175";
+/// Where the images keep the flow framework (#3060).
+const SEED: &str = "CLAUDE_CODE_PLUGIN_SEED_DIR";
 
 fn run_env(state: &DaemonState, dir: &Path) -> String {
     let mut cmd = Command::new("env");
@@ -33,12 +35,18 @@ fn run_env(state: &DaemonState, dir: &Path) -> String {
 fn the_daemons_variables_reach_a_setup_run_only_when_allowlisted() {
     // The only test of this file that touches the process environment.
     std::env::set_var(PROBE, "x-probe-value");
+    std::env::set_var(SEED, "/opt/micold-flow/seed");
     let dir = tempfile::tempdir().unwrap();
     let state = DaemonState::new(Catalog::ephemeral());
 
     let plain = run_env(&state, dir.path());
     assert!(!plain.contains(PROBE), "{plain}");
     assert!(plain.contains("PATH="), "the basics stay: {plain}");
+    let seed = format!("{SEED}=/opt/micold-flow/seed");
+    assert!(
+        plain.lines().any(|l| l == seed),
+        "a session finds the image's plugins: {plain}"
+    );
 
     let task = TaskId::new("t1");
     state
@@ -75,6 +83,7 @@ fn the_daemons_variables_reach_a_setup_run_only_when_allowlisted() {
     apply_session_base(&mut pty);
     assert!(pty.iter_full_env_as_str().all(|(k, _)| k != PROBE));
     assert!(pty.iter_full_env_as_str().any(|(k, _)| k == "PATH"));
+    assert!(pty.iter_full_env_as_str().any(|(k, _)| k == SEED));
     let mut structured = Command::new("env");
     apply_session_base(&mut structured);
     let out = structured.output().expect("env runs");
@@ -84,7 +93,9 @@ fn the_daemons_variables_reach_a_setup_run_only_when_allowlisted() {
         "the daemon's variable leaked: {text}"
     );
     assert!(text.lines().any(|l| l.starts_with("PATH=")), "{text}");
+    assert!(text.lines().any(|l| l == seed), "{text}");
     std::env::remove_var(PROBE);
+    std::env::remove_var(SEED);
 }
 
 /// #2996 (T085, FR-022): a confirmed variable of the project's workers reaches a session, behind what

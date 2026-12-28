@@ -24,8 +24,9 @@ name: release
 # twice: it writes `package.version` into every member (there is no literal `version` to replace)
 # and then into the virtual root (no `[package]` at all). `simple` makes no Cargo assumptions and
 # only touches CHANGELOG.md (its `version.txt` update is skipped because the file does not exist),
-# so the two `extra-files` entries do the version bump explicitly: `[workspace.package] version`
-# is the single source of truth, and the three local crates' entries in Cargo.lock follow it.
+# so the `extra-files` entries do the version bump explicitly: `[workspace.package] version`
+# is the single source of truth, and the local crates' entries in Cargo.lock, the chart and the
+# plugin of the flow framework (`flow/`, #3060) follow it.
 # `component` is pinned because the tag prefix used to be derived from the root crate's name,
 # which the workspace split removed — without it, tags would drift from `micold-ai-ide-vX.Y.Z`.
 #
@@ -144,8 +145,11 @@ jobs:
       - name: Build the daemon for this architecture
         run: cargo build --release -p micold-orchestrator --bin micold-daemon
 
-      - name: Stage the daemon beside the Containerfile
-        run: cp target/release/micold-daemon packaging/sandbox/micold-daemon
+      # #3060: the flow framework too, which the image holds from the same commit.
+      - name: Stage the daemon and the flow framework beside the Containerfile
+        run: |
+          cp target/release/micold-daemon packaging/sandbox/micold-daemon
+          cp -R flow packaging/sandbox/flow
 
       # `docker login` directly rather than docker/login-action: one fewer third-party action to
       # pin and trust for a command that is a single line.
@@ -385,13 +389,47 @@ jobs:
             cosign sign --yes "$repo@$digest"
           done
 
+  # The flow framework as one file, with which another project checks its flow files on a developer's machine and in its
+  # CI (#3060, docs/user-guide/project-flows.md). The one asset of a release; `publish` waits for it.
+  flow-file:
+    name: flow file
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    # Attaches the file to the draft release (contents).
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A published file cannot be corrected, so it is used once here, outside the checkout, and must carry the
+      # version of the tag.
+      - name: Pack the file and try it
+        env:
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          scripts/flow/pack.sh "$RUNNER_TEMP/flow"
+          cd "$(mktemp -d)"
+          python3 "$RUNNER_TEMP/flow/micold-flow.pyz" check
+          packed="$(unzip -p "$RUNNER_TEMP/flow/micold-flow.pyz" .claude-plugin/plugin.json | jq -r .version)"
+          if [ "micold-ai-ide-v$packed" != "$TAG_NAME" ]; then
+            echo "::error::micold-flow.pyz has version $packed, the tag is $TAG_NAME" >&2
+            exit 1
+          fi
+      - name: Attach it to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: gh release upload "$TAG_NAME" "$RUNNER_TEMP/flow/micold-flow.pyz" --clobber
+
   publish:
     name: publish release
     # Every job that attaches an artifact, with no exceptions -- a published release is immutable,
     # so a platform missing from this list is a platform whose download is missing permanently.
     # `crates/micold-core/tests/release_publishes_complete_sets.rs` reads the workflow and holds
     # this list equal to the set of jobs that run `gh release upload`.
-    needs: [release-please, image-manifest, chart-images-manifest]
+    needs: [release-please, image-manifest, chart-images-manifest, flow-file]
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
     # Only needs to flip the draft release to published (contents), which freezes it immutably

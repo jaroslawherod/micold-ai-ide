@@ -1,0 +1,6 @@
+framework = 1
+preset = "light"
+
+[actions.review]
+skip = "slow"
+replace = { run = "make" }

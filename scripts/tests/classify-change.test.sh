@@ -213,6 +213,7 @@ pkg_case() { # <name> <want> <path>
   run_pkg "$1" "$2" "$d" HEAD~1 HEAD
   rm -rf "$d"
 }
+pkg_case "flow framework (image input)"     true  flow/skills/run-flow/SKILL.md
 pkg_case "packaging file"                   true  packaging/sandbox/Containerfile
 pkg_case "workspace Cargo.toml"             true  Cargo.toml
 pkg_case "Cargo.lock"                       true  Cargo.lock
@@ -256,6 +257,7 @@ kube_case() { # <name> <want> <path>
 kube_case "chart template"               true  deploy/helm/micold/templates/deployment.yaml
 kube_case "chart values"                 true  deploy/helm/micold/values.yaml
 kube_case "orchestrator Dockerfile"      true  packaging/orchestrator/Dockerfile
+kube_case "flow framework (image input)" true flow/seed.sh
 kube_case "kind harness"                 true  scripts/e2e/e2e-kind.sh
 kube_case "pinned kube tools"            true  scripts/dev/install-kube-tools.sh
 kube_case "chart check"                  true  scripts/checks/chart-check.sh

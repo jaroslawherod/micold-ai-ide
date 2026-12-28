@@ -1,0 +1,6 @@
+framework = 1
+preset = "light"
+
+[actions.review]
+replace = { step = "reveiw" }
+after = [{ step = "micold-flow:revew" }]
