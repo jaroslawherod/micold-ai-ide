@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-srqe3q
 started: 2026-12-27
 phase: milestones
-next_step: "Review A of M1, round 3, the last counted one (prompt /tmp/scratch-daemons/review-A-M1-r3.md, sonnet, on the fix diff), then its verdict; after that M2 on this branch into PR #3085"
+next_step: "Milestone M2 (T022-T031) on this branch into PR #3085"
 prs:
   - pr: 3085
     purpose: "Design, M1, M2 and close, one PR (D23)"
@@ -22,12 +22,13 @@ milestones:
     tier: full
     deliverable: "A fresh install has a daemon with nobody adding one, a failed start is tried again, a daemon unseen for 30 days leaves the list"
     pr: 3085
-    state: in-review
+    state: done
   - id: M2
     tasks: T022-T031
     tier: full
     deliverable: "Settings has no Daemons section; with no online daemon the client says why"
-    state: queued
+    pr: 3085
+    state: running
 tasks:
   - id: spec
     unit: Spec unit
@@ -73,7 +74,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     pr: 3085
     gates:
       - gate: scoped-gate
@@ -91,6 +92,26 @@ tasks:
       - gate: duplication, mutants, sandbox and kind e2e
         status: excluded
         reason: "CI only; no kind or kubectl in the cloud session"
+  - id: M2
+    unit: Milestone M2 3074
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    pr: 3085
+    gates:
+      - gate: "client: tsc, eslint, Jest, Playwright of the touched specs"
+        status: run
+      - gate: ui-review
+        status: run
+      - gate: doc-set-complete and the scripts' suites that change
+        status: run
+      - gate: scoped-gate
+        status: excluded
+        reason: "no Rust code changes in M2"
+      - gate: "kind e2e (L26), duplication, visual baselines"
+        status: excluded
+        reason: "CI only; no kind in the cloud session"
 decisions:
   - id: D1
     phase: spec
@@ -315,10 +336,19 @@ reviews:
     snapshot: "a92de3b1c4a4704b93ff180ab8a07e640671aa9f:d633ea6c2433d03b8b3e4890bfddb5730e4a0a60"
     head: 57b79e251467337d856763039d00a03f40164817
     verdict: "CHANGES: 1 MAJOR (F1), 2 MINOR (F2, F3); all fixed in this head, round 3 due"
-declined: []
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "148407418dac78a6905d4dec05116ca437b88d0f:fbdcc800dc58288e7254de435ec52ff90654c0f6"
+    head: fbdcc800dc58288e7254de435ec52ff90654c0f6
+    verdict: "MINOR-ONLY: 1 MINOR, declined (a stop in the last store round-trips)"
+declined:
+  - milestone: M1
+    review: A
+    finding: "round 3: a person's stop that arrives in the few store round-trips after a failed start's last cancel check is answered OK but not recorded (MINOR)"
+    why: "a window of a few store round-trips; closing it needs the stop and the start's last write serialized"
 handover: |
-  M1 is done and pushed; review A rounds 1 and 2 (CHANGES, 6 and 3 findings) and review B round 1 (MINOR-ONLY, 2) are fixed and recorded. Next:
-  review A round 3 on the fix diff, prompt /tmp/scratch-daemons/review-A-M1-r3.md. CI was green on f89ee1aef; look at it for this head.
+  M1 is done, reviewed and pushed. M2 is under way.
   For the owner to weigh: the daemon made by itself takes the template's coordinator entry, 8Gi on the local stack, so a machine with
   room for one coordinator there runs it only when that daemon is stopped (docs/user-guide/web-client.md says so).
 escalation: None.
