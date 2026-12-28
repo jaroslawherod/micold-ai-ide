@@ -3303,6 +3303,11 @@ export type WaitCause =
        * The phase it waits to enter.
        */
       phase: Phase;
+      /**
+       * Where it stands among the items of its project that wait for IMPLEMENT, 1 first
+       * (#2903); none for another phase.
+       */
+      position?: number | null;
     }
   | {
       cause: "machine";
