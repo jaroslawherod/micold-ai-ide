@@ -130,6 +130,12 @@ reviews:
     snapshot: "919ac82ed04531eb17abf01f05635ced96e33037:04c5d17aadcfe5ff14ca1303dba476bfa692c6b9"
     head: 04c5d17aadcfe5ff14ca1303dba476bfa692c6b9
     verdict: "CHANGES: 3 MAJOR, 3 MINOR in one combined round (F1 role check of Users into M1, F2 ensure() after a failed reload, F3 split M2 into M2 and M3, F4 hiding stops only the retry, F5 docs line into T009, F6 test files named); all fixed in plan.md and tasks.md; the fixes were not re-reviewed, the orchestrator dispatched M1 with them"
+  - review: "Milestone review (A+B)"
+    round: 1
+    scope: M1
+    snapshot: "61d8e1e559ae469338954aa11cac29feec72fcf8:7fe5dcb3625a168df0fd8bc35fcdafad13cef1cb"
+    head: 7fe5dcb3625a168df0fd8bc35fcdafad13cef1cb
+    verdict: "pending: the orchestrator runs the reviewer"
 declined: []
 handover: None.
 escalation: None.
