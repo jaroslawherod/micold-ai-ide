@@ -87,11 +87,19 @@ fn a_launch_note_has_the_sizes_of_the_pieces_and_of_the_listed_tools() {
     let owner = Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, "");
     let prose = format!("{SECRET} you are a worker");
     let code = "{}();=<>[]".to_owned();
-    let pieces = [(owner.clone(), prose.clone()), (owner.clone(), code.clone())];
+    let pieces = [
+        (owner.clone(), prose.clone()),
+        (owner.clone(), code.clone()),
+    ];
     let dirs = Dirs::new();
     let note = dirs.take(&pieces, Some(ListScope::Structured));
     assert_eq!(
-        (note.at, note.conversation.as_str(), note.terminal, note.role.as_str()),
+        (
+            note.at,
+            note.conversation.as_str(),
+            note.terminal,
+            note.role.as_str()
+        ),
         (7, "c-1", false, "worker")
     );
     let piece = |text: &str| Piece {

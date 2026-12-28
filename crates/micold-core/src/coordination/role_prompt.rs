@@ -263,7 +263,10 @@ mod tests {
         let cases = [
             (None, vec![micold.clone()]),
             (Some("  "), vec![micold.clone()]),
-            (Some("Be terse in {{project}}.\n"), vec![micold.clone(), project.clone()]),
+            (
+                Some("Be terse in {{project}}.\n"),
+                vec![micold.clone(), project.clone()],
+            ),
             (Some(replace.as_str()), vec![project.clone()]),
             (Some(REPLACE_MARKER), vec![micold.clone()]),
         ];
@@ -286,7 +289,10 @@ mod tests {
             }
         }
         let alone = render_parts(None, &facts(), None, Some("be short")).unwrap();
-        assert_eq!(alone, vec![(confirmed, system_prompt(None, Some("be short")).unwrap())]);
+        assert_eq!(
+            alone,
+            vec![(confirmed, system_prompt(None, Some("be short")).unwrap())]
+        );
         assert_eq!(render_parts(None, &facts(), None, None).unwrap(), vec![]);
     }
 }
