@@ -555,6 +555,57 @@ async fn a_session_running_when_a_stateless_daemon_stopped_resumes_once_its_proj
     assert_eq!(*seen.lock().unwrap(), vec![SessionId(id)]);
 }
 
+/// #2996 (T084): a project that the orchestrator lists while the start-up script runs restores its
+/// sessions then; they are not shown as ended meanwhile, and the script is no reason to refuse a hold.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_restored_while_the_start_up_script_runs_shows_as_starting() {
+    use micold_core::platform::protocol::messages::HoldAnswer;
+    home();
+    let (repo, data) = (project(), tempfile::tempdir().unwrap());
+    let id = uuid::Uuid::from_u128(0x2996_0001);
+    seed_claude(repo.path(), id);
+    write_running_record(data.path(), repo.path(), id);
+    let state = std::sync::Arc::new(start(data.path(), repo.path()));
+    let shown = |state: &DaemonState| format!("{:?}", state.catalog_snapshot());
+    state.script_begins();
+    state.discover_external_sessions(repo.path());
+    assert!(
+        shown(&state).contains("lifecycle: Starting"),
+        "{}",
+        shown(&state)
+    );
+    assert_eq!(state.hold_turns(), HoldAnswer::Held);
+
+    let ending = std::sync::Arc::clone(&state);
+    let ended = tokio::task::spawn_blocking(move || {
+        ending.script_ended();
+        assert!(shown(&ending).contains("lifecycle: Starting"), "held");
+        ending.release_turns();
+        assert!(!shown(&ending).contains("lifecycle: Starting"));
+    });
+    ended.await.unwrap();
+}
+
+/// #2996 (review of M11, N1): who stops such a session does not want it to resume after the script.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restored_session_that_is_stopped_while_the_script_runs_is_not_starting() {
+    home();
+    let (repo, data) = (project(), tempfile::tempdir().unwrap());
+    let id = uuid::Uuid::from_u128(0x2996_0002);
+    seed_claude(repo.path(), id);
+    write_running_record(data.path(), repo.path(), id);
+    let state = std::sync::Arc::new(start(data.path(), repo.path()));
+    let shown = |state: &DaemonState| format!("{:?}", state.catalog_snapshot());
+    state.script_begins();
+    state.discover_external_sessions(repo.path());
+    assert!(shown(&state).contains("lifecycle: Starting"));
+    let stopping = std::sync::Arc::clone(&state);
+    let stopped = tokio::task::spawn_blocking(move || stopping.stop_session(SessionId(id)));
+    assert!(stopped.await.unwrap());
+    let after = shown(&state);
+    assert!(!after.contains("lifecycle: Starting"), "{after}");
+}
+
 #[tokio::test]
 async fn a_restored_running_session_with_no_conversation_is_left_down_and_says_why() {
     home();

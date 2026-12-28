@@ -5,7 +5,7 @@
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
 use crate::platform::client_api::worker_tuning::{
-    Cited, Mark, ProposalState, SettingView, SizeRange, Source,
+    Cited, Mark, ProposalState, ScriptRun, SettingView, SizeRange, Source,
 };
 use crate::platform::mcp::binding::BindingNotice;
 use crate::workspaces::unsaved::UnsavedWork;
@@ -3304,7 +3304,8 @@ pub struct WorkerProposal {
     pub id: String,
     /// The project's registry identity.
     pub project: String,
-    /// `memory`, `cpu`, `model` or `effort`.
+    /// `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
+    /// `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
     pub setting: String,
     /// The value in force when it was made; absent for the default of the CLI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3312,6 +3313,9 @@ pub struct WorkerProposal {
     /// The new value; absent to go back to the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_value: Option<String>,
+    /// The difference between the two, of a start-up script.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<FileDiff>,
     /// Why, in the coordinator's words: plain text.
     pub reason: String,
     /// The measurements it rests on, as they were then.
@@ -3324,6 +3328,9 @@ pub struct WorkerProposal {
     /// The new value of the open proposal whose place it took; `default` when that removed one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces_value: Option<String>,
+    /// The proposal whose place it took removed the value: `default` is then no value of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replaces_removal: bool,
     /// Whom it reaches; nobody once it is not open.
     pub affects: ProposalAffects,
     /// The coordinator that made it.
@@ -3340,9 +3347,11 @@ pub struct WorkerProposal {
 /// One setting of a project's workers as the client shows it (#2996 FR-031).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkerSettingRow {
-    /// `memory`, `cpu`, `model` or `effort`.
+    /// `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
+    /// `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
     pub setting: String,
-    /// The value that the next worker gets. `default`: the CLI's own; `unknown`: the cluster cannot
+    /// The value that the next worker gets. `default`: the CLI's own; `none`: no script or no
+    /// variable that a worker can get; `unknown`: the cluster cannot
     /// be read now; `unavailable`: this installation makes no pods for workers.
     pub value: String,
     /// Where it comes from; `cluster` when it was changed there. Absent when that is not known.
@@ -3357,17 +3366,21 @@ pub struct WorkerSettingRow {
     /// The administrator's limits, of a size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed: Option<SizeRange>,
+    /// How the script that is the value ran last, of the newest worker that has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptRun>,
 }
 
 impl From<SettingView> for WorkerSettingRow {
     fn from(view: SettingView) -> Self {
         Self {
-            setting: view.setting.to_owned(),
+            setting: view.setting,
             value: view.value,
             source: view.source,
             mark: view.mark,
-            because: view.because.map(str::to_owned),
+            because: view.because,
             allowed: view.allowed,
+            script: view.script,
         }
     }
 }
@@ -3378,7 +3391,8 @@ impl From<SettingView> for WorkerSettingRow {
 pub struct WorkerChangeRow {
     /// Its id.
     pub id: String,
-    /// `memory`, `cpu`, `model` or `effort`.
+    /// `memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`,
+    /// `skill:<name>`, `hook:<name>` or `mcp_server:<name>`.
     pub setting: String,
     /// The project's value before it; absent when it had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

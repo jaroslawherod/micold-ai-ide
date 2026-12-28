@@ -4183,6 +4183,7 @@ mod daemon_facts_wire_tests {
                 cores: 4,
                 git_author: false,
                 measured: Default::default(),
+                worker: Default::default(),
             },
         };
         let json = serde_json::to_string(&msg).unwrap();

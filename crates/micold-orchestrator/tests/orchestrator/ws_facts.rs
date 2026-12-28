@@ -44,6 +44,7 @@ fn figures(workers: u64, available_mib: u64) -> DaemonFacts {
         cores: 4,
         git_author: false,
         measured: Default::default(),
+        worker: Default::default(),
     }
 }
 
@@ -76,8 +77,9 @@ async fn view_when(probe: &FactsProbe, id: &str, ready: impl Fn(&FactsView) -> b
 /// orchestrator holds them.
 async fn reporting(api: &Api, probe: &FactsProbe, id: &str, facts: DaemonFacts) -> LinkedDaemon {
     let mut daemon = FakeDaemon::link(&api.orchestrator, &facts_announcement(id)).await;
-    daemon.send(ClientMsg::DaemonFacts { facts }).await;
-    view_when(probe, id, |v| v.facts == Some(facts)).await;
+    let sent = facts.clone();
+    daemon.send(ClientMsg::DaemonFacts { facts: sent }).await;
+    view_when(probe, id, |v| v.facts.as_ref() == Some(&facts)).await;
     daemon
 }
 
@@ -104,7 +106,7 @@ async fn a_real_daemons_facts_arrive_at_link_and_follow_a_session_start() {
         .await;
 
     let first = view_when(&probe, "real", |v| v.facts.is_some()).await;
-    let facts = first.facts.unwrap();
+    let facts = first.facts.clone().unwrap();
     assert_eq!((facts.live_workers, facts.live_coordinators), (0, 0));
     assert!(first.placeable, "a fresh report on a live link: {first:?}");
     #[cfg(target_os = "linux")]
@@ -123,7 +125,7 @@ async fn a_real_daemons_facts_arrive_at_link_and_follow_a_session_start() {
             .expect("a process starts");
     let _held = state.register_session(pty);
     let raised = view_when(&probe, "real", |v| {
-        v.facts.is_some_and(|f| f.live_workers == 1)
+        v.facts.as_ref().is_some_and(|f| f.live_workers == 1)
     })
     .await;
     assert!(raised.placeable);

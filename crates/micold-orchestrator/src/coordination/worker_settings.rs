@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::message::{StoredMessage, RUNTIME_SENDER};
-use micold_core::coordination::worker_settings_view::stands;
+use micold_core::coordination::worker_settings_view::{stands, Setting, NONE};
 use micold_core::coordination::worker_tuning::proposal::{
     applied, recheck, Proposal, ProposalState,
 };
@@ -20,6 +20,7 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use super::coordinator_calls::{deliver_or_park, internal};
 use super::worker_diagnostics::{blocking, project_settings, Cluster};
+use super::worker_evidence::value_hash;
 use super::worker_pods::WorkerPods;
 use super::worker_proposals::{CONFIRM_TRIES, KEEPS_CHANGING, OF_REMOVED, UNREADABLE};
 use super::worker_proposals_store::With;
@@ -70,6 +71,14 @@ impl SeenSettings {
     }
 }
 
+impl SeenSettings {
+    /// A worker of `project` said something of its settings: a window asks for them again.
+    pub(super) fn reported(&self, project: &str) {
+        let word = uuid::Uuid::new_v4().simple().to_string();
+        self.all().insert(project.to_owned(), word);
+    }
+}
+
 impl WorkerPods {
     /// End the open proposals for `project` that no longer hold by what the cluster has now
     /// (FR-016), and tell their coordinators; whether the cluster could be read. A store that fails
@@ -98,7 +107,14 @@ impl WorkerPods {
             let (Some(template), Some(seen)) = (cluster.template, cluster.values) else {
                 return Ok(false);
             };
+            let of = project.to_owned();
             let pointers = self.db(move |coordination| {
+                let script = seen.as_ref().map(|seen| &seen.spec);
+                let script = value_hash(&Setting::StartupScript, script);
+                let known = coordination
+                    .worker_evidence
+                    .script_is(&of, script.as_deref());
+                known.map_err(|error| error.to_string())?;
                 let mut told = Vec::new();
                 for proposal in &open {
                     let spec = seen.as_ref().map(|seen| &seen.spec);
@@ -184,7 +200,7 @@ impl WorkerPods {
         let name = coordination.worker_pods.settings_name(&write.project);
         let spec = applied(
             seen.map(|seen| &seen.spec),
-            write.setting,
+            &write.setting,
             write.new.value.as_deref(),
             write.new.above_limit.as_deref(),
             &write.change,
@@ -193,7 +209,7 @@ impl WorkerPods {
             project: write.project.clone(),
             ..spec
         };
-        match write_change(api, &name, seen, write.setting, &spec).await {
+        match write_change(api, &name, seen, &write.setting, &spec).await {
             Ok(()) => finished(coordination, write).await,
             Err(NotStored::Changed) => self.settled(coordination, write, Stored::Changed).await,
             Err(NotStored::Refused(why)) => {
@@ -227,7 +243,7 @@ impl WorkerPods {
         let api = &*self.hands.template.settings;
         let name = coordination.worker_pods.settings_name(&write.project);
         let object = (name.as_str(), write.project.as_str());
-        match settle_change(api, object, write.setting, &write.change).await {
+        match settle_change(api, object, &write.setting, &write.change).await {
             Ok(true) => finished(coordination, write).await,
             Ok(false) => given_up(coordination, write, otherwise).await,
             Err(error) => {
@@ -324,7 +340,11 @@ fn unknown(write: &Write, error: &CoordinatorCallError) -> Stored {
 
 /// Why a revert was made, for the list of changes.
 fn taken_back(write: &Write) -> String {
-    let named = |value: &Option<String>| value.clone().unwrap_or_else(|| "the default".to_owned());
+    let named = |value: &Option<String>| match (value, &write.setting) {
+        (None, setting) if setting.is_text() => NONE.to_owned(),
+        (None, _) => "the default".to_owned(),
+        (value, setting) => setting.in_words(value.as_deref()),
+    };
     let (from, to) = (named(&write.new.value), named(&write.old.value));
     format!("Takes back the change from {from} to {to}.")
 }
@@ -369,7 +389,7 @@ fn row_of_change(change: Change, cluster: &Cluster) -> WorkerChangeRow {
 fn is_in_force(change: &Change, spec: Option<&WorkerSettingsSpec>) -> bool {
     let wrote = change.new.value.as_deref();
     let wrote = wrote.map(|value| (value, change.new.above_limit.as_deref()));
-    stands(change.setting, spec, &change.id, wrote)
+    stands(&change.setting, spec, &change.id, wrote)
 }
 
 /// A page of the changes of a project, those before the change `before`, and whether there are
@@ -397,20 +417,25 @@ pub(crate) async fn view(
     before: Option<String>,
 ) -> Result<WorkerSettingsView, CoordinatorCallError> {
     let of = project.clone();
-    let (last, (changes, more_changes), proposals) = blocking(coordination, move |coordination| {
-        let rows = coordination.projects().rows.list().map_err(internal)?;
-        if rows.iter().all(|row| row.identity != of) {
-            return Err(no_such("project"));
-        }
-        let last = coordination
-            .worker_evidence
-            .last_changes(&of)
-            .map_err(internal)?;
-        let page = page(coordination, &of, before.as_deref())?;
-        Ok((last, page, coordination.open_proposals(&of)?))
-    })
-    .await?;
-    let (cluster, settings) = project_settings(coordination, &project, &last).await;
+    let ((last, reports), (changes, more_changes), proposals) =
+        blocking(coordination, move |coordination| {
+            let rows = coordination.projects().rows.list().map_err(internal)?;
+            if rows.iter().all(|row| row.identity != of) {
+                return Err(no_such("project"));
+            }
+            let last = coordination
+                .worker_evidence
+                .last_changes(&of)
+                .map_err(internal)?;
+            let page = page(coordination, &of, before.as_deref())?;
+            let reports = coordination
+                .worker_evidence
+                .reports(&of)
+                .map_err(internal)?;
+            Ok(((last, reports), page, coordination.open_proposals(&of)?))
+        })
+        .await?;
+    let (cluster, settings) = project_settings(coordination, &project, &last, &reports).await;
     Ok(WorkerSettingsView {
         project,
         settings: settings.into_iter().map(Into::into).collect(),
@@ -474,7 +499,7 @@ async fn try_revert(
     let write = Write {
         change: uuid::Uuid::new_v4().to_string(),
         project: change.project.clone(),
-        setting: change.setting,
+        setting: change.setting.clone(),
         proposal: None,
         reverts: Some(change.id.clone()),
         by: by.clone(),

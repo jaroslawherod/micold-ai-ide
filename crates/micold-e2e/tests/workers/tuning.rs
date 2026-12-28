@@ -137,7 +137,7 @@ fn t1_the_values_of_a_project_have_a_place_that_its_workers_refer_to() {
 }
 
 /// How long nothing may happen to a pod before it counts as left alone: well over the listener's 2 seconds between two looks.
-const LEFT_ALONE: Duration = Duration::from_secs(20);
+pub(crate) const LEFT_ALONE: Duration = Duration::from_secs(20);
 
 /// T019: a worker starts past its gate. A value written while it runs does not touch its pod, and the pod that Kubernetes makes
 /// after it has the value.

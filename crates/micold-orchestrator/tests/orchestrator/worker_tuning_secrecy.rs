@@ -2,7 +2,7 @@
 //! T078, SC-007), wherever it came in: in a reason, in the user's note or in what the worker wrote.
 
 use super::worker_tuning_changes::settings;
-use super::worker_tuning_proposals::{decline, memory, question, roomy};
+use super::worker_tuning_proposals::{decline, memory, question, roomy, text};
 use super::worker_tuning_write::listed_changes;
 use super::*;
 
@@ -41,6 +41,15 @@ async fn a_known_secret_is_in_no_diagnostics_message_proposal_audit_entry_or_log
         told.iter().any(|(event, _)| event == "worker_failed")
     })
     .await;
+
+    // A script or a variable that holds it is refused, not stored without it.
+    let script = format!("fetch {SECRET}");
+    for (setting, value) in [("startup_script", script.as_str()), ("env:CACHE", SECRET)] {
+        let refused = stand.call(&office, "propose_worker_setting", text(setting, value));
+        let refused = refused.await.unwrap_err();
+        assert_eq!(refused.code, "secret_refused", "{setting}");
+        assert!(!refused.message.contains(SECRET));
+    }
 
     // One proposal is declined with a note, one is confirmed.
     let mut ws = stand.api.client().await;

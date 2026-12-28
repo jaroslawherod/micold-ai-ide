@@ -5,7 +5,9 @@
 //! daemon's value. This module is pure; the spawns in the daemon call it so the terminal, the
 //! structured and the setup paths cannot drift.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::fleet::worker_report::{NotInEffect, NotInEffectCause};
 
 /// The variables every child gets from the daemon's environment, whatever the allowlist says.
 /// `LC_*` is added by [`is_basic`].
@@ -197,9 +199,37 @@ pub fn dropped_names(inherited: &[(String, String)], allowlist: &[String]) -> Ve
     names
 }
 
+/// The confirmed variables that the repository of the harness sets in its own `settings`, the text of
+/// its `.claude/settings.json` (#2996 FR-022): the CLI gives its tools the repository's value.
+#[must_use]
+pub fn set_by_repository(confirmed: &BTreeMap<String, String>, settings: &str) -> Vec<NotInEffect> {
+    let settings: serde_json::Value = serde_json::from_str(settings).unwrap_or_default();
+    let own = |name: &&String| settings["env"].get(name.as_str()).is_some();
+    let names = confirmed.keys().filter(own);
+    let of = |name: &String| NotInEffect {
+        setting: format!("env:{name}"),
+        because: NotInEffectCause::Repository,
+    };
+    names.map(of).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_confirmed_variable_that_the_repository_sets_is_not_in_effect() {
+        let confirmed: BTreeMap<String, String> =
+            ["A", "B"].map(|name| (name.into(), "1".into())).into();
+        let of = |settings| {
+            let all = set_by_repository(&confirmed, settings).into_iter();
+            all.map(|one| one.setting).collect::<Vec<_>>()
+        };
+        assert_eq!(of(r#"{"env": {"B": "2", "C": "3"}}"#), ["env:B"]);
+        for none in ["", "not json", "{}", r#"{"env": []}"#, r#"{"B": "2"}"#] {
+            assert_eq!(of(none), Vec::<String>::new(), "{none:?}");
+        }
+    }
 
     fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
         items
