@@ -35,6 +35,12 @@ type ChangeInput = Change extends infer C ? (C extends Change ? Omit<C, "seq"> :
 export type SignInOutcome = "signedIn" | AuthFailureReason;
 
 export interface MockControl {
+  /** The names of the orchestrator requests sent since the last look, in order; a subscription is none (#3109 FR-014). */
+  requestLog(): string[];
+  /** Holds back the answers of these orchestrator requests, by name, until `releaseRequests`; replaces the last hold's names (#3109 FR-014). */
+  holdRequests(names: readonly string[]): void;
+  /** Gives the answers held back, and holds none any more. */
+  releaseRequests(): void;
   /** Sets the provisioner kinds `listProvisioners` answers (default: kubernetes offered) (#1957). */
   setProvisionerKinds(kinds: ProvisionerKind[]): void;
   /** The next provisioned start ends `failed` at `step` with `cause` (once; `null` clears it) (#1957). */
@@ -2127,7 +2133,39 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
   };
 
+  // Each method in place, so a `jest.spyOn` over it still calls through to here.
+  let requests: string[] = [];
+  let held: ReadonlySet<string> = new Set();
+  let release: () => void = () => undefined;
+  let released = Promise.resolve();
+  const methods = api.orchestrator as unknown as Record<string, unknown>;
+  for (const [name, method] of Object.entries(methods)) {
+    if (typeof method !== "function") continue;
+    methods[name] = (...args: unknown[]) => {
+      const answer: unknown = method.apply(api.orchestrator, args);
+      if (!(answer instanceof Promise)) return answer;
+      requests.push(name);
+      if (!held.has(name)) return answer;
+      // A refusal is held too: it is the caller's once it is released.
+      answer.catch(() => undefined);
+      return released.then(() => answer);
+    };
+  }
+
   const control: MockControl = {
+    requestLog: () => {
+      const sent = requests;
+      requests = [];
+      return sent;
+    },
+    holdRequests: (names) => {
+      if (held.size === 0) released = new Promise((resolve) => (release = resolve));
+      held = new Set(names);
+    },
+    releaseRequests: () => {
+      held = new Set();
+      release();
+    },
     pushChange: (c) => pushBatch([c]),
     question: (requestId) => snap.questions?.find((q) => q.request_id === requestId),
     endTranscript: (session) => tell(session, { type: "closed" }),

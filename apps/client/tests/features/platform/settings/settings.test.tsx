@@ -8,7 +8,8 @@ import { Sidebar } from "../../../../src/features/platform/sidebar/Sidebar";
 import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { renderWithApi } from "../../../support/renderWithApi";
-import { openSettings } from "../../../support/settings";
+import { checkRead, expectFailed, expectLoading, holdFirst } from "../../../support/reads";
+import { openPanels, openSettings } from "../../../support/settings";
 
 jest.setTimeout(20_000);
 const flip = (el: Parameters<typeof fireEvent>[0], value: boolean) => act(async () => fireEvent(el, "valueChange", value));
@@ -155,7 +156,7 @@ describe("settings (#2061 M5d)", () => {
     const mock = createMockApi();
     jest.spyOn(mock.api.orchestrator, "getGithubTokens").mockRejectedValue(new ApiError("refused", "io_failed"));
     await openSettings(mock);
-    expect(screen.getAllByTestId("settings-github-load-failed")[0]).toHaveTextContent("Settings unavailable: The daemon refused: a file operation failed.");
+    expect(screen.getByTestId("settings-github-d1-failed")).toHaveTextContent(/GitHub token unavailable: The daemon refused: a file operation failed\.$/);
   });
 
   it("says so when a Jira token cannot be read", async () => {
@@ -163,7 +164,7 @@ describe("settings (#2061 M5d)", () => {
     await mock.api.orchestrator.updateSettings(daemonId("d1"), { jira: true });
     jest.spyOn(mock.api.orchestrator, "getJiraToken").mockRejectedValue(new ApiError("refused", "io_failed"));
     await openSettings(mock);
-    expect(screen.getAllByTestId("settings-jira-load-failed")[0]).toHaveTextContent("Settings unavailable: The daemon refused: a file operation failed.");
+    expect(screen.getAllByTestId(/^settings-jira-.*-failed$/)[0]).toHaveTextContent(/Jira API token for .+ unavailable: The daemon refused: a file operation failed\.$/);
   });
 
   it("re-derives an issue's branch when the mapping arrives late, unless the name was edited", async () => {
@@ -193,5 +194,38 @@ describe("settings (#2061 M5d)", () => {
     };
     expect(await run(false)).toBe("chore/42_login-crashes-on-an-empty-password");
     expect(await run(true)).toBe("mine");
+  });
+});
+
+// #3109 (FR-007, FR-008).
+describe("the wait for a daemon's own settings and its failure", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("show in place of the label mapping", async () => {
+    const first = () => within(screen.getByTestId("settings-integrations-d1"));
+    await checkRead({ section: "integrations", method: "getLabelMapping", note: "settings-labels-d1", name: "Branch type from issue label", ready: () => first().queryByRole("button", { name: "Save label mapping" }) });
+  });
+
+  it("show in place of the state of a Jira token, whose field stays with what was typed", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.updateSettings(daemonId("d1"), { jira: true });
+    const read = holdFirst(mock, "getJiraToken");
+    const { show } = await openPanels("integrations", mock);
+    const [id, name] = [projectId("d1-p1"), screen.getAllByLabelText(/^Jira API token for /)[0]!.props.accessibilityLabel as string];
+    expectLoading(`settings-jira-${id}`, name);
+    await act(async () => fireEvent.changeText(screen.getByLabelText(name), "typed"));
+    await read.fail();
+    expectFailed(`settings-jira-${id}`, name);
+    const asked = read.calls();
+    await show("account");
+    await show("integrations");
+    expect(read.calls()).toBe(asked + 1);
+    expect(screen.queryByTestId(/^settings-jira-.*-(loading|failed)$/)).toBeNull();
+    expect(screen.getByLabelText(name).props.value).toBe("typed");
+  });
+
+  it("show in place of the GitHub token's switch", async () => {
+    const ready = () => within(screen.getByTestId("settings-github-tokens-d1")).queryByRole("switch");
+    await checkRead({ section: "tokens", method: "getGithubTokens", note: "settings-github-d1", name: "GitHub token", ready });
   });
 });

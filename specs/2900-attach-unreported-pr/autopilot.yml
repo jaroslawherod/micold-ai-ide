@@ -1,0 +1,745 @@
+flow: feature
+issue: 2900
+slug: attach-unreported-pr
+input: "/speckit-autopilot 2900: A worker's open PR is attached to its task, or the worker is warned at turn end"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-e2e67d1e
+started: 2026-12-27
+phase: tasks
+next_step: "milestone M1: T001-T020, test-first; one PR with spec, plan, tasks and code; no design PR"
+prs: []
+milestones:
+  - id: M1
+    tasks: T001-T020
+    tier: full
+    deliverable: an unreported open pull request on a task's branch is monitored at the unfinished turn end and never moves the task; the worker of a ready one is told once to call report_pr
+    state: queued
+tasks:
+  - id: SPEC
+    unit: Spec 2900
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2900
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2900
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: run
+        result: check-doc-set-complete green
+decisions:
+  - id: D1
+    phase: spec
+    question: "Attach the unreported pull request, or warn the worker?"
+    answer: "Attach. The worker gets no new warning."
+    by: supervisor
+    evidence: "the plan recorded for the task and posted on issue #2900"
+  - id: D2
+    phase: spec
+    question: "When does a turn count as ended?"
+    answer: "At the moment the coordinator is told today that a worker ended its turn with its task unfinished: 30 s idle, nothing sent, no open question, the task needs its worker."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/unit_supervision.rs#UnitSupervisor::spell"
+  - id: D3
+    phase: spec
+    question: "Which branch is the task's branch?"
+    answer: "The one the runtime started the worker on; in the incident, PR #2887 had head task-a9589af7."
+    by: agent-resolved
+    evidence: "gh pr view 2887; UnitRecord.worktree in crates/micold-core/src/coordination/unit.rs"
+  - id: D4
+    phase: spec
+    question: "Is a pull request attached while the worker has a question open?"
+    answer: "No: attaching parks the session, and an answer reaches a parked worker only when its task comes back. It is tried at the next unfinished turn end."
+    by: agent-resolved
+    evidence: "docs/user-guide/agent-tools.md, the paragraph on report_pr and phases"
+  - id: D5
+    phase: spec
+    question: "Is a pull request looked up when the task has another open monitored one?"
+    answer: "No, also not in another repository of the task."
+    by: supervisor
+    evidence: "the plan recorded for the task: a lookup runs when its task has no open monitored PR"
+  - id: D6
+    phase: spec
+    question: "What happens to an unreported draft?"
+    answer: "It is monitored and linked, so get_pr answers, but not counted as reported: the task stays in IMPLEMENT. A narrower reading of the recorded plan for drafts only."
+    by: agent-resolved
+    evidence: "docs/user-guide/coordinators.md#Approval and merge: a project without approval makes a draft ready and merges it once green; spec review round 1, F1"
+  - id: D7
+    phase: spec
+    question: "May a ready, unreported pull request be merged after its attachment in a project without approval?"
+    answer: "Yes, by the project's own rule, as after a report."
+    by: agent-resolved
+    evidence: "the recorded plan: treat it like the worker's report_pr; docs/user-guide/coordinators.md#Approval and merge"
+  - id: D8
+    phase: clarify
+    question: "Run the clarify step?"
+    answer: "Skipped: the spec has no open marker."
+    by: supervisor
+    evidence: "the Plan unit's prompt; no NEEDS CLARIFICATION in spec.md"
+  - id: D9
+    phase: tasks
+    question: "Split M1 (21 tasks, likely over 800 changed lines)?"
+    answer: "No. US1 alone would attach where US2 and US3 forbid it, and the run asks for one PR."
+    by: agent-resolved
+    evidence: "tasks/milestones.md rules 3 and 6; the Tasks unit's scope"
+  - id: D10
+    phase: tasks
+    question: "May a ready, unreported pull request be attached as a report?"
+    answer: "No: \"attach a ready PR as monitor only. Never move the task or merge without report_pr. Rule 1 for drafts stands as you wrote it. #2900 also allows telling the worker at turn end that its PR is unreported: include that if it fits your plan, so the task does not sit in IMPLEMENT holding a place.\" Replaces D1 and D7; ends the reason of D4, whose rule stays; in D5 only a reported open pull request stops a lookup; what D6 says of drafts now holds for every one found."
+    by: user
+    evidence: "relayed verbatim by the coordinator on 2026-12-27"
+  - id: D11
+    phase: tasks
+    question: "What bounds the reminders to the worker?"
+    answer: "One per unit and pull request, whatever its head: once per head would wake a worker that pushes every turn again and again and hold the idle notice back each time. An ignored one leads to the idle notice."
+    by: agent-resolved
+    evidence: "research.md R6; the unique request id of a message, migrations/sqlite/0023_coordinator_messages.sql"
+  - id: D12
+    phase: tasks
+    question: "Is the worker reminded of a ready pull request while another repository's is a draft?"
+    answer: "Yes, of the ready one; the text asks for a report only when the work is finished."
+    by: agent-resolved
+    evidence: "D10: every ready one; research.md R10"
+reviews:
+  - review: Spec 2900
+    round: 1
+    scope: spec
+    snapshot: "830acf4f7efe89a1e18f702c30bebaeb3d07abda:fdfefef7ae6bc61529b4bfc1f638f5163c304e73"
+    head: c65f89e4da094c8fde8ab6fef8ace971063ca215
+    verdict: "CHANGES: F1 MAJOR, F2 to F4 MINOR; all 4 fixed, none declined"
+  - review: Spec 2900
+    round: 2
+    scope: spec
+    snapshot: "d04313527fb5190456aee5183bae046fab4c4bf3:1393ce64cf3671ba06092787fe395474611d8f41"
+    head: 388c5b9dfadc04801446ff3d214180ee404fdfee
+    verdict: "CHANGES: F1 MAJOR; fixed, none declined"
+  - review: Spec 2900
+    round: 3
+    scope: spec
+    snapshot: "ce106164e60fb9d1657e2afd8cb6301d7a84ef7f:9e7b313e5899b8473a19c8981d6e47194bd410b8"
+    head: 2f4a5619f7474b1d9a2f43168dd681edc19a3a4f
+    verdict: "CLEAN: F1 MINOR, fixed, prose only"
+  - review: Plan 2900
+    round: 1
+    scope: plan
+    snapshot: "0de78e97ee79d6eafbc6526087de6deb920f8d89:75f7642bdc6e4735fa1bfdd26b4522c771d3bcb2"
+    head: b06f01639063fc5a7292dea825c0a3028dfb56f6
+    verdict: "CHANGES: F1 MAJOR, F2 and F3 MINOR; all 3 fixed, none declined"
+  - review: Plan 2900
+    round: 2
+    scope: plan
+    snapshot: "0ecbf55d132526efb3477453886e4ce74c068af7:f34b5563e3b1ac0115c9eb39bb2503bc35954c8d"
+    head: 0b64b65cab231eae3eaa65f08b3b88d7b469e176
+    verdict: "CLEAN: F1 and F2 MINOR, both fixed, none declined"
+  - review: Tasks 2900
+    round: 1
+    scope: tasks
+    snapshot: "ab093097d2c19dcdcab9fdcd6109301ef97b61fd:79baad53e0e82837d4a3d5f6cd5bbcf495480dd9"
+    head: bdbdee74c7dbf0e265ad09b5b34796351f240de4
+    verdict: "CLEAN: F1 to F3 MINOR, all fixed, none declined; after speckit-analyze (1 CRITICAL, fixed)"
+  - review: Design revision 2900
+    round: 1
+    scope: design
+    snapshot: "f17ea4a64fc6f4a37b8132c9c672e551fa05aab9:76fa29828b3ac0cc5a823458d18305ecbba93b8d"
+    head: d79a5c85086b608039e7f1ca7858d47146242231
+    verdict: "CLEAN: F1 to F3 MINOR, all fixed, none declined"
+declined: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-27T17:37:55Z"
+    ended_at: "2026-12-27T17:43:34Z"
+    wall_seconds: 339
+  - phase: plan
+    kind: work
+    started_at: "2026-12-27T17:44:06Z"
+    ended_at: "2026-12-27T17:52:32Z"
+    wall_seconds: 506
+  - phase: design-revision
+    kind: work
+    started_at: "2026-12-27T17:56:55Z"
+    ended_at: "2026-12-27T18:04:32Z"
+    wall_seconds: 457
+handover: None.
+escalation: None.
+followups: []
+tokens:
+  - phase: Spec 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 36
+    cache_read: 1052221
+    cache_write: 164562
+    output: 9429
+    cost_eq: 481527
+    wall_s: 161323
+    tool_calls: 23
+    rebuilds: 1
+    review_rounds: -
+  - phase: Spec 2900
+    kind: unit
+    unit: "Spec 2900 [a14a70]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 32
+    cache_read: 1038924
+    cache_write: 132950
+    output: 24060
+    cost_eq: 390412
+    wall_s: 161652
+    tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: unit
+    unit: "Review Spec 2900 round 3 [a4c675]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 48847
+    cache_write: 24613
+    output: 2580
+    cost_eq: 48557
+    wall_s: 161645
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: unit
+    unit: "Review Spec 2900 [a4f3c8]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 229079
+    cache_write: 73763
+    output: 7713
+    cost_eq: 153689
+    wall_s: 161538
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: unit
+    unit: "Review Spec 2900 round 2 [a59963]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 49265
+    cache_write: 33257
+    output: 3037
+    cost_eq: 61689
+    wall_s: 161607
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 92
+    cache_read: 2418336
+    cache_write: 429145
+    output: 46819
+    cost_eq: 1135874
+    wall_s: 807765
+    tool_calls: 72
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: Spec 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 44
+    cache_read: 1268003
+    cache_write: 206713
+    output: 31773
+    cost_eq: 544101
+    wall_s: 323190
+    tool_calls: 40
+    rebuilds: 0
+    review_rounds: -
+  - phase: Spec 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 48
+    cache_read: 1150333
+    cache_write: 222432
+    output: 15046
+    cost_eq: 591773
+    wall_s: 484575
+    tool_calls: 32
+    rebuilds: 1
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 204810
+    cache_write: 4092
+    output: 1692
+    cost_eq: 37129
+    wall_s: 349
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Plan 2900 [a0b81d]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 1018326
+    cache_write: 189319
+    output: 24937
+    cost_eq: 463186
+    wall_s: 161893
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Spec 2900 [a14a70]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 132950
+    cache_write: 1320
+    output: 520
+    cost_eq: 17547
+    wall_s: 9
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 118
+    cache_read: 3774422
+    cache_write: 623876
+    output: 73968
+    cost_eq: 1653736
+    wall_s: 970016
+    tool_calls: 101
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: Plan 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 66
+    cache_read: 2419279
+    cache_write: 397352
+    output: 57230
+    cost_eq: 1024834
+    wall_s: 485092
+    tool_calls: 66
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 52
+    cache_read: 1355143
+    cache_write: 226524
+    output: 16738
+    cost_eq: 628902
+    wall_s: 484924
+    tool_calls: 35
+    rebuilds: 1
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 105254
+    cache_write: 2287
+    output: 543
+    cost_eq: 17818
+    wall_s: 230
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Plan 2900 [a0b81d]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 197069
+    cache_write: 449
+    output: 478
+    cost_eq: 22660
+    wall_s: 5
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Plan 2900 part 2 [a20f07]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 572309
+    cache_write: 75205
+    output: 15750
+    cost_eq: 230013
+    wall_s: 162190
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Review Plan 2900 [a7cb32]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 298831
+    cache_write: 119880
+    output: 11375
+    cost_eq: 236620
+    wall_s: 162023
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: unit
+    unit: "Review Plan 2900 round 2 [a960ed]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 164644
+    cache_write: 61336
+    output: 8207
+    cost_eq: 134181
+    wall_s: 162178
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 174
+    cache_read: 5112529
+    cache_write: 883033
+    output: 110321
+    cost_eq: 2295028
+    wall_s: 1456642
+    tool_calls: 148
+    rebuilds: 1
+    review_rounds: "5"
+  - phase: Plan 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 106
+    cache_read: 3487488
+    cache_write: 592886
+    output: 84833
+    cost_eq: 1514127
+    wall_s: 809310
+    tool_calls: 104
+    rebuilds: 0
+    review_rounds: -
+  - phase: Plan 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 68
+    cache_read: 1625041
+    cache_write: 290147
+    output: 25488
+    cost_eq: 780901
+    wall_s: 647332
+    tool_calls: 44
+    rebuilds: 1
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: self
+    input: 4
+    cache_read: 107541
+    cache_write: 1594
+    output: 575
+    cost_eq: 16822
+    wall_s: 301
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: "Plan 2900 part 2 [a20f07]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 4
+    cache_read: 167247
+    cache_write: 1502
+    output: 638
+    cost_eq: 21796
+    wall_s: 9
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: "general-purpose [a6e5db]"
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: unit
+    input: 14
+    cache_read: 298183
+    cache_write: 73388
+    output: 11524
+    cost_eq: 179187
+    wall_s: 162330
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: "Tasks 2900 [aaa97a]"
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: unit
+    input: 24
+    cache_read: 589941
+    cache_write: 82053
+    output: 14129
+    cost_eq: 232229
+    wall_s: 162453
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: unit
+    unit: "Review Tasks 2900 [ab9404]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 12
+    cache_read: 260332
+    cache_write: 97762
+    output: 8971
+    cost_eq: 193103
+    wall_s: 162438
+    tool_calls: 13
+    rebuilds: 1
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 232
+    cache_read: 6535773
+    cache_write: 1139332
+    output: 146158
+    cost_eq: 2938165
+    wall_s: 1944173
+    tool_calls: 188
+    rebuilds: 2
+    review_rounds: "6"
+  - phase: Tasks 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 122
+    cache_read: 3915067
+    cache_write: 692150
+    output: 94442
+    cost_eq: 1729026
+    wall_s: 971757
+    tool_calls: 119
+    rebuilds: 1
+    review_rounds: -
+  - phase: Tasks 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 110
+    cache_read: 2620706
+    cache_write: 447182
+    output: 51716
+    cost_eq: 1209139
+    wall_s: 972416
+    tool_calls: 69
+    rebuilds: 1
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: self
+    input: 6
+    cache_read: 219827
+    cache_write: 1946
+    output: 1406
+    cost_eq: 32910
+    wall_s: 264
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: unit
+    unit: "Tasks 2900 [aaa97a]"
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: unit
+    input: 2
+    cache_read: 82053
+    cache_write: 819
+    output: 386
+    cost_eq: 11161
+    wall_s: 5
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: unit
+    unit: "Review Design revision 2900 [ad4fcf]"
+    model_name: sonnet-5-6
+    effort_level: medium
+    executes: unit
+    input: 30
+    cache_read: 1279527
+    cache_write: 131387
+    output: 24939
+    cost_eq: 416911
+    wall_s: 162890
+    tool_calls: 37
+    rebuilds: 0
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: unit
+    unit: "Revise design 2900 [af2b16]"
+    model_name: opus-5-6
+    effort_level: medium
+    executes: unit
+    input: 24
+    cache_read: 878674
+    cache_write: 136607
+    output: 34246
+    cost_eq: 429880
+    wall_s: 162909
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 294
+    cache_read: 8995854
+    cache_write: 1410091
+    output: 207135
+    cost_eq: 3829027
+    wall_s: 2270241
+    tool_calls: 254
+    rebuilds: 2
+    review_rounds: "7"
+  - phase: Revise design 2900
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 146
+    cache_read: 4793741
+    cache_write: 828757
+    output: 128688
+    cost_eq: 2158906
+    wall_s: 1134666
+    tool_calls: 144
+    rebuilds: 1
+    review_rounds: -
+  - phase: Revise design 2900
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 148
+    cache_read: 4202113
+    cache_write: 581334
+    output: 78447
+    cost_eq: 1670121
+    wall_s: 1135575
+    tool_calls: 110
+    rebuilds: 1
+    review_rounds: -
