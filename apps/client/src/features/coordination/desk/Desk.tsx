@@ -13,6 +13,8 @@ import { preferences, usePreferences } from "../../../platform/preferences";
 import { DESK_MIN_PANE, DESK_SIDE_MIN_PANE, DESK_SIDE_WIDTH, DESK_WORKERS_MIN_HEIGHT, useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { EmptyState } from "../../../ui";
+import { useNoDaemon } from "../../fleet/noDaemon";
+import { NoDaemonNotice } from "../../fleet/NoDaemonNotice";
 import { AppShell } from "../../platform/shell/AppShell";
 import { RAIL_WIDTH } from "../../platform/shell/NavigationRail";
 import { useSessionActions } from "../../platform/shell/useSessionActions";
@@ -89,6 +91,7 @@ export function Desk() {
       <DeskNotifiers shown={coordinator} onOpenSession={openSession} />
       <AppShell {...shell} drawer={list}>
         <View testID="desk" style={{ flex: 1, minHeight: 0 }}>
+          <DeskNoDaemon />
           {coordinator ? (
             <Coordinator key={coordinator.id} coordinator={coordinator} address={address} />
           ) : coordinators && !awaited ? (
@@ -114,6 +117,17 @@ export function Desk() {
       {dialogs}
     </>
   );
+}
+
+/** Why nothing can run now, above whatever the desk shows (#3074). */
+function DeskNoDaemon() {
+  const t = useT();
+  const noDaemon = useNoDaemon();
+  return noDaemon ? (
+    <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
+      <NoDaemonNotice t={t} state={noDaemon} />
+    </View>
+  ) : null;
 }
 
 const NONE: CoordinatorView[] = [];

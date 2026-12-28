@@ -12,6 +12,7 @@ import type { SessionId } from "@micold/protocol";
 import { ShortcutSheet } from "../../src/features/platform/shell/ShortcutSheet";
 import { useShortcuts } from "../../src/platform/shortcuts";
 import { NewSessionHost } from "../../src/features/sessions/NewSessionHost";
+import { onlineDaemons } from "../../src/features/fleet/noDaemon";
 import { SettingsPage, sectionOf, type SettingsSectionId } from "../../src/features/platform/settings/SettingsPage";
 import { SnapshotProvider, useSnapshot } from "../../src/features/platform/sidebar/SnapshotProvider";
 import { usePickedWorktree } from "../../src/features/platform/sidebar/sidebarState";
@@ -39,7 +40,8 @@ function SettingsRoute() {
   const [sheet, setSheet] = useState(false);
   const [newSession, setNewSession] = useChangingState(false);
   const mayChange = useMayChange();
-  const online = useSnapshot((s) => s.snapshot)?.daemons.some((d) => d.status === "online") ?? false;
+  const snapshot = useSnapshot((s) => s.snapshot);
+  const online = snapshot !== null && onlineDaemons(snapshot).length > 0;
   const picked = usePickedWorktree((s) => s.location);
   useShortcuts({ sheet: () => setSheet(true), newSession: mayChange && online ? () => setNewSession(true) : undefined });
   const openSession = useCallback((id: SessionId) => router.push({ pathname: "/sessions", params: { session: id } } as never), [router]);

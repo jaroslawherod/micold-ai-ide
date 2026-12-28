@@ -19,6 +19,8 @@ import { spacing } from "../../../theme/tokens.generated";
 import { needsYouQuestions } from "../../coordination/child";
 import { projectLabel } from "../../coordination/coordinatorCauseKey";
 import { openCoordinator } from "../../coordination/desk/address";
+import { useNoDaemon } from "../../fleet/noDaemon";
+import { NoDaemonNotice } from "../../fleet/NoDaemonNotice";
 import { Notice } from "../sidebar/Sidebar";
 import { parallelCount } from "../../coordination/runs/runs";
 import { questionTitle } from "../../coordination/workerTuning";
@@ -75,6 +77,8 @@ export function Overview({
   );
   const board = snapshot ? triage(snapshot, connection, open) : undefined;
   const empty = board !== undefined && board.groups.length === 0;
+  // With nothing to show, why there is no daemon to work with comes before what could be added to it (#3074).
+  const noDaemon = useNoDaemon();
   const { filter, pick } = useSessionFilter();
   const shown = board ? filterTriage(board, filter, open) : undefined;
   // Coordinators' questions are listed under All and Needs you, and counted in neither.
@@ -121,7 +125,8 @@ export function Overview({
           {t("overview.offline", { count: board.offline })}
         </Text>
       ) : null}
-      {empty ? (
+      {empty && noDaemon ? <NoDaemonNotice t={t} state={noDaemon} /> : null}
+      {empty && !noDaemon ? (
         <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
           <Notice
             id={

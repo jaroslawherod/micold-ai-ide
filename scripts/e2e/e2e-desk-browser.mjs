@@ -3,7 +3,7 @@
 // two coordinators in the page, sees the defaults in the first one's header, that a reload keeps the second one
 // selected and that "All sessions" has a way back to it, sees each run with a composer that names it, and with the
 // status under the list and no strip (#3030), that the right column stays hidden after a reload, what the Workers
-// view says, that "All sessions" carries the status in its sidebar and no bar (#3069), and removes both in the page. The CI runner's memory holds one local
+// view says, that "All sessions" carries the status in its sidebar and no bar (#3069), that nothing on the desk or in Settings asks for a daemon (#3074), and removes both in the page. The CI runner's memory holds one local
 // coordinator pod at a time (8Gi each), so the second one runs after the first is removed. The defaults are set back
 // at the end: the rows after this one share the stack.
 // Usage: MICOLD_DESK_URL=<sign-in link> node e2e-desk-browser.mjs <timeout s>
@@ -108,6 +108,19 @@ async function workers() {
   await id("coordinator-tab-chat").click();
 }
 
+/** The daemons are the orchestrator's (#3074): with one linked nothing says that one is missing, Settings has no
+ * section for them, and the address the section had opens Settings at its first one. */
+async function noDaemons(name) {
+  await expect(page.locator('[data-testid^="no-daemon-"]')).toHaveCount(0);
+  await page.goto(new URL("/settings?section=daemons", page.url()).href);
+  await see(id("settings-body-account"));
+  await expect(id("settings-section-account")).toHaveAttribute("aria-current", "location");
+  await expect(id("settings-section-daemons")).toHaveCount(0);
+  await expect(id("settings-body-daemons")).toHaveCount(0);
+  await page.goBack();
+  await selected(name);
+}
+
 async function remove(name) {
   await id(`coordinator-row-${name}`).click();
   await selected(name);
@@ -132,6 +145,8 @@ try {
   // A running session names its model alone, "Opus" or the version its CLI reported, never "Default (Opus)".
   await details(() => expect(id("coordinator-choices")).toContainText("model Opus", { timeout: 30_000 }));
   say("the first coordinator runs on its default model and takes a goal, and the list says the status");
+  await noDaemons(NAMES[0]);
+  say("nothing on the desk or in Settings asks for a daemon");
   await create(NAMES[1]);
   await page.reload();
   await selected(NAMES[1]);

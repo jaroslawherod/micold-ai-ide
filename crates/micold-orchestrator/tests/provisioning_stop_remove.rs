@@ -237,7 +237,7 @@ fn a_confirmed_stop_removes_the_pod_and_keeps_the_volume() {
 fn a_start_after_a_stop_runs_the_enrolled_daemon_again_without_a_token() {
     let rig = rig();
     rig.running("d1");
-    rig.minter.enrolled("d1");
+    rig.minter.has_enrolled("d1");
     rig.probe.set("d1", Some(Vec::new()));
     assert!(matches!(
         rig.owner("d1", stop(&[])).unwrap(),

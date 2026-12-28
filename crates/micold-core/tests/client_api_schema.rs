@@ -53,6 +53,17 @@ fn a_location_has_an_optional_parent_id() {
     );
 }
 
+/// #3074 T005 (contracts/client-api.md): a provisioned row says that its daemon can never link again
+/// by an optional `lost`, which a row that does not leave out.
+#[test]
+fn a_provisioned_row_has_an_optional_lost() {
+    let value = schema::value();
+    let row = &value["definitions"]["ProvisionedSummary"];
+    assert_eq!(row["properties"]["lost"]["type"], "boolean", "{row}");
+    let required = row["required"].as_array().expect("required");
+    assert!(!required.iter().any(|r| r == "lost"), "optional: {row}");
+}
+
 /// #3001: a session's input and the interrupted mark are in the schema.
 #[test]
 fn the_schema_names_the_session_input_types_and_its_push() {

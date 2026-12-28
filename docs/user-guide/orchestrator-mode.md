@@ -40,7 +40,7 @@ A daemon that links to the orchestrator is listed with:
 | Field | Meaning |
 |---|---|
 | `id` | the daemon's stable id |
-| `kind` | `kubernetes`; an entry of a removed runtime keeps its old kind (`host`, `ssh`, `container`), which the web client shows as "runtime no longer supported" |
+| `kind` | `kubernetes`; an entry of a removed runtime keeps its old kind (`host`, `ssh`, `container`) |
 | `name` | its display name (the id when it has none) |
 | `protocol_version` | the protocol version it announced |
 | `capabilities` | what it says it can do |

@@ -62,6 +62,11 @@ impl LinkOutcomeSink {
         self.early().remove(daemon_id);
     }
 
+    /// Whether `daemon_id` linked while nobody waited for it; asked once per link (#3074 FR-013).
+    pub fn take_early(&self, daemon_id: &str) -> bool {
+        self.early().remove(daemon_id)
+    }
+
     fn early(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
         self.early.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -133,6 +138,11 @@ pub trait EnrollmentMinter: Send + Sync {
     /// cannot be told.
     fn expired<'a>(&'a self, _daemon_id: &'a str) -> BoxFuture<'a, bool> {
         Box::pin(async { false })
+    }
+    /// Whether `daemon_id` enrolled, also when it never linked (#3074 FR-027): its certificate is on
+    /// its volume, and an id enrolls once. `true` when that cannot be told.
+    fn enrolled<'a>(&'a self, _daemon_id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
     }
 }
 
@@ -230,6 +240,17 @@ impl EnrollmentMinter for ServiceMinter {
             if let Some(token_id) = self.take_minted(daemon_id) {
                 self.revoke(token_id).await;
             }
+        })
+    }
+
+    fn enrolled<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, bool> {
+        let service = Arc::clone(&self.service);
+        Box::pin(async move {
+            let Ok(id) = WireDaemonId::new(daemon_id) else {
+                return true;
+            };
+            let enrolled = tokio::task::spawn_blocking(move || service.enrolled(&id)).await;
+            !matches!(enrolled, Ok(Ok(None)))
         })
     }
 

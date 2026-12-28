@@ -522,6 +522,20 @@ impl Registry {
         (Forgotten::Removed, Some(self.snapshot()))
     }
 
+    /// Daemon `id` dialed with a valid identity at `wall_secs` and was refused: it is last seen then
+    /// (#3074, FR-017). Nothing else of its record changes, and a linked one is left to its link.
+    pub fn seen(&mut self, id: &WireDaemonId, wall_secs: u64) -> Option<Snapshot> {
+        if self.link_live(id) {
+            return None;
+        }
+        let record = self.records.get_mut(id)?;
+        if record.last_seen == wall_secs {
+            return None;
+        }
+        record.last_seen = wall_secs;
+        Some(self.snapshot())
+    }
+
     /// The confirmed `link` is being reset on purpose (#2061 M5g3a): its record turns `offline` at
     /// once and the id is free for the daemon's next link, which the daemon dials by itself.
     pub fn reset(&mut self, link: LinkToken) -> (LinkAction, Option<Snapshot>) {
