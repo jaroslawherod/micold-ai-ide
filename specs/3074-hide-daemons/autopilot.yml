@@ -372,8 +372,8 @@ reviews:
   - review: Review A
     round: 2
     scope: M2
-    snapshot: "448775d184a5c4f53506cca9a7a2db0a14041208:9af33b11201ece5d05cd69fb9b00d67e30dfcc56"
-    head: 9af33b11201ece5d05cd69fb9b00d67e30dfcc56
+    snapshot: "c1ae9d2bddfa30384808696a2178deba77bdc8e2:2fd243df425526e7bf2beab5bb67d077b4d1d43b"
+    head: 2fd243df425526e7bf2beab5bb67d077b4d1d43b
     verdict: pending
 declined:
   - milestone: M1
