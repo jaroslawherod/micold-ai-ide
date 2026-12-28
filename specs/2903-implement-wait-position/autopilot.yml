@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-a7a32059
 started: 2026-12-28
 phase: plan
-next_step: "clarify CLEAN after 2 rounds; plan unit. The whole feature ships as ONE pull request at the end; open none before, never merge it"
+next_step: "plan written, not reviewed: dispatch the plan review (rubric plan.md, round 1, opus), then tasks unit. The whole feature ships as ONE pull request at the end; open none before, never merge it"
 prs: []
 milestones: []
 tasks:
@@ -63,7 +63,7 @@ reviews:
     head: 149488532c86beb8cc3ba34f82be76c41678e9ff
     verdict: "CLEAN: 2 MINOR, both fixed"
 declined: []
-handover: None.
+handover: "Unit Plan 2903, over the context cap before the review. Done: branch-start, plan.md, research.md, data-model.md, contracts/, quickstart.md (ui-design ran; its rules are cited in plan.md). Next: tasks/review.md round 1 with rubrics/plan.md, model opus; take a fresh snapshot first. The review must also cover spec FR-010 and US1 scenario 6 (added at clarify, never reviewed): are they within issue #2903 (research R8). Then fix, record the verdict, set next_step to \"tasks unit\" and this section to None. Points for the reviewer to check hardest: implement_line's choice of ask (Step::Move or Step::Slot), the same-second exclusion of research R4, and the look in retry_parked (board_tick must stay unedited). Open findings: none. PR: none."
 escalation: None.
 followups: []
 phase_times:
