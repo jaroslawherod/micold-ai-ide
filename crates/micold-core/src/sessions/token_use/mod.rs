@@ -9,6 +9,7 @@ pub mod owner;
 pub mod record;
 pub mod split;
 pub mod transcript;
+pub mod turns;
 
 pub use kinds::Kinds;
 pub use owner::{Opener, Owner, Part, PartKind, Rule, Source, Thing};
@@ -51,6 +52,8 @@ pub struct ToolSize {
 pub struct Start {
     pub reported: BTreeMap<String, Kinds>,
     pub known: BTreeMap<String, Kinds>,
+    /// The entries of `Excess::given` before this one are no longer summed.
+    pub given: usize,
 }
 
 /// An excess that was given out.
@@ -73,6 +76,8 @@ pub struct Excess {
     /// The last request before the last reading.
     pub read_to: Option<String>,
     pub given: Vec<Given>,
+    /// The last requests at which a killed process was judged, so a replay does not judge again.
+    pub killed: Vec<String>,
 }
 
 /// Sizes of what one request added (contracts/analysis.md §8).
