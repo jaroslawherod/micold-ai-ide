@@ -54,7 +54,7 @@ upkeep user_daemon`, `cargo test -p micold-orchestrator --test provisioning_supe
 | Criterion | Test |
 |---|---|
 | FR-001 to FR-004, FR-026 | `apps/client/e2e/settings.spec.ts` (sections, the old address), `SettingsPage.test.tsx` |
-| FR-005 | the client API tests, which this change leaves as they are: `provisioning_client_api.rs`, `client_enroll_api.rs`, `client_api_vectors.rs` |
+| FR-005 | the client API tests, where no existing request case is changed (one vector is added and one mock follows a new signature): `provisioning_client_api.rs`, `client_enroll_api.rs`, `client_api_vectors.rs` |
 | FR-006, SC-002 | `apps/client/tests/i18n/catalog.test.ts`; the search over docs in quickstart §A |
 | FR-007 to FR-014, SC-005 | `fleet_upkeep.rs`, `orchestrator/upkeep.rs`, `provisioning_supervisor.rs` |
 | FR-015 | `noDaemon.test.tsx`, `noDaemonPlaces.test.tsx`, `apps/client/e2e/no-daemon.spec.ts` |
