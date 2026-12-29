@@ -25,8 +25,7 @@ by hand (`gate-hook.sh` denies it; the one exception is a cloud thread, [../rule
 ## A verdict belongs to one head
 
 A review verdict counts for the commit it covered. Every round is recorded with
-`scripts/autopilot/record-verdict.sh <ledger> <review> <round> <scope> <snapshot> <head> <verdict> [--files <f1,f2>]`
-(`--files`: [review-rounds.md](review-rounds.md), *After it returns*):
+`scripts/autopilot/record-verdict.sh <ledger> <review> <round> <scope> <snapshot> <head> <verdict> [--files <f1,f2>]` (`--files`: [review-rounds.md](review-rounds.md), *After it returns*):
 `scope` is a PR number, a milestone ID or `design`, `head` is `git rev-parse HEAD` with the review's
 fixes committed (before the ledger commit), `verdict` starts with `CLEAN`, `MINOR-ONLY`, `CHANGES`
 or `pending`. A `reviews` row has the fields `review`, `round`, `scope`, `head`, `snapshot`, `verdict`.
