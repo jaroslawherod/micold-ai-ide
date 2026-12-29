@@ -50,6 +50,7 @@
 - [The client API types and drift check](development/api-types.md)
 - [Authentication of the client API](development/auth.md)
 - [The web client](development/client.md)
+- [Token use: the files of the CLI](development/token-use.md)
 - [Autopilot token usage](development/autopilot-tokens.md)
 - [Autopilot evals](development/autopilot-evals.md)
 - [Orca agent communication](design/orca-agent-communication.md)

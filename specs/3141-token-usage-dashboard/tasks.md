@@ -95,10 +95,10 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 
 ## Phase 7: M1, proof with a browser and the real CLI
 
-- [ ] T060 [US1] `token_use_in_the_browser` in `token_use_e2e.rs` (ignored like `a_user_confirms_and_reverts_in_the_browser`), its case `real orchestrator` in `apps/client/e2e/token-use.spec.ts`, `testMatch` in `apps/client/playwright.real.config.ts`, a line in the task `client-e2e-real` of `mise.toml` and in `docs/development/client.md`: (a) to (c) read on the page after the release and the restart. Verify: green; the output goes into the ledger, since no CI job runs that task.
+- [x] T060 [US1] `token_use_in_the_browser` in `token_use_e2e.rs` (ignored like `a_user_confirms_and_reverts_in_the_browser`), its case `real orchestrator` in `apps/client/e2e/token-use.spec.ts`, `testMatch` in `apps/client/playwright.real.config.ts`, a line in the task `client-e2e-real` of `mise.toml` and in `docs/development/client.md`: (a) to (c) read on the page after the release and the restart. Verify: green; the output goes into the ledger, since no CI job runs that task.
 - [x] T061 Usage figures in a rule of the fake model: optional `usage` in `crates/micold-e2e/src/sessions/fake_model.rs`, test first there. Verify: `cargo test -p micold-e2e --lib fake_model`.
-- [ ] T062 `scripts/checks/token-use-smoke.sh <daemon image>` (plan.md *M1*, Smoke), with its own cases in new `scripts/tests/token-use-smoke.test.sh`, and its step beside both `flow-plugin-smoke.sh --images` steps in `.github/workflows/ci.yml`; its paths, and `crates/micold-core/src/sessions/token_use/`, in the `flow_images` rule of `classify`. Verify: the suite green; the smoke itself runs in CI.
-- [ ] T063 [P] `docs/development/token-use.md` with its `docs/SUMMARY.md` entry: the files of the CLI that are read, how to record new ones, what to do when the smoke check fails. Verify: as T059.
+- [x] T062 `scripts/checks/token-use-smoke.sh <daemon image>` (plan.md *M1*, Smoke), with its own cases in new `scripts/tests/token-use-smoke.test.sh`, and its step beside both `flow-plugin-smoke.sh --images` steps in `.github/workflows/ci.yml`; its paths, and `crates/micold-core/src/sessions/token_use/`, in the `flow_images` rule of `classify`. Verify: the suite green; the smoke itself runs in CI.
+- [x] T063 [P] `docs/development/token-use.md` with its `docs/SUMMARY.md` entry: the files of the CLI that are read, how to record new ones, what to do when the smoke check fails. Verify: as T059.
 
 **Checkpoint M1**: the figures of a task stay after its worker, its pod and a restart; parts and sources each sum to the total.
 
