@@ -16,12 +16,12 @@ next_step: "Tasks review, then the design PR, then M1"
 prs: []
 milestones:
   - id: M1
-    tasks: T001-T028
+    tasks: T001-T029
     tier: full
     deliverable: "a pull request report is refused while a required step is missing, and the card lists each step's result"
     state: queued
   - id: M2
-    tasks: T029-T035
+    tasks: T030-T036
     tier: full
     deliverable: "a project's settings show the combined flow, its layers and its mistakes"
     state: queued
