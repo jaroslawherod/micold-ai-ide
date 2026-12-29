@@ -2,20 +2,31 @@
 //! one look at a time. The taps say what happened; a look turns that and what the files gained
 //! into the analysis's inputs, notes the excess and hands the batches to the [`Outbox`].
 
-use std::collections::{BTreeMap, VecDeque};
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::Mutex;
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use micold_core::sessions::provider::claude_transcript;
 use micold_core::sessions::secret_mask::SecretMask;
-use micold_core::sessions::token_use::{Kinds, LaunchNote, UseBatch};
+use micold_core::sessions::token_use::context::Setup;
+use micold_core::sessions::token_use::{
+    analyze, in_order, Entry, EntryKind, Incomplete, Input, Kinds, LaunchNote, State, UseBatch,
+    UseRecord,
+};
 use tokio::sync::{mpsc, oneshot};
+use uuid::Uuid;
+
+use super::state::{Conversation, SessionFile};
+use super::transcripts::{borrowed, inputs, request_ids, Files};
 
 /// How long after a turn's end the look is taken.
 pub const AFTER_TURN: Duration = Duration::from_secs(1);
 /// How often the files are looked at.
 pub const INTERVAL: Duration = Duration::from_secs(10);
+/// The most requests and bytes of a batch (contracts/link.md).
+const BATCH_REQUESTS: usize = 100;
+const BATCH_BYTES: usize = 200 * 1024;
 
 /// What happened to a session. Times are Unix milliseconds.
 #[derive(Debug)]
@@ -62,24 +73,37 @@ pub struct Outbox {
     confirmed: Mutex<Vec<(String, Vec<String>)>>,
 }
 
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Outbox {
     pub fn push(&self, batch: UseBatch) {
-        todo!("{batch:?}")
+        lock(&self.queue).push_back(batch);
     }
 
     /// The batch that goes next; it stays until [`Self::confirm`].
     pub fn front(&self) -> Option<UseBatch> {
-        todo!()
+        lock(&self.queue).front().cloned()
     }
 
     /// The orchestrator stored the front batch.
     pub fn confirm(&self) {
-        todo!()
+        if let Some(batch) = lock(&self.queue).pop_front() {
+            let ids = batch.requests.into_iter().map(|r| r.id).collect();
+            lock(&self.confirmed).push((batch.session, ids));
+        }
     }
 
     /// How many requests wait.
     pub fn left(&self) -> u32 {
-        todo!()
+        let waiting: usize = lock(&self.queue).iter().map(|b| b.requests.len()).sum();
+        waiting as u32
+    }
+
+    /// Whether no batch waits, also none without a request.
+    pub fn is_empty(&self) -> bool {
+        lock(&self.queue).is_empty()
     }
 }
 
@@ -93,28 +117,475 @@ pub struct Setting {
     pub clock: Box<dyn Fn() -> i64 + Send>,
 }
 
+/// What happened to a conversation and no look has taken yet.
+#[derive(Debug)]
+enum Happened {
+    Launch(Box<LaunchNote>),
+    Reading {
+        at: i64,
+        usage: BTreeMap<String, Kinds>,
+    },
+    Idle(i64),
+    Gone(i64),
+}
+
+impl Happened {
+    fn input(&self) -> Input<'_> {
+        match self {
+            Self::Launch(note) => Input::Launch(note),
+            Self::Reading { at, usage } => Input::Reading {
+                at: *at,
+                usage: usage.clone(),
+            },
+            Self::Idle(at) => Input::Idle { at: *at },
+            Self::Gone(at) => Input::ProcessGone { at: *at },
+        }
+    }
+}
+
+/// One conversation as far as it is read.
+struct Live {
+    state: State,
+    files: Files,
+    launched: bool,
+    at_least: bool,
+    unreadable: bool,
+}
+
+#[derive(Default)]
+struct Session {
+    file: SessionFile,
+    /// The conversation it runs.
+    current: Option<String>,
+    live: HashMap<String, Live>,
+    happened: HashMap<String, Vec<Happened>>,
+    /// What the last batch said.
+    said: (bool, Option<Incomplete>),
+}
+
+impl Session {
+    fn happen(&mut self, what: Happened) {
+        if let Some(current) = &self.current {
+            self.happened.entry(current.clone()).or_default().push(what);
+        }
+    }
+}
+
 pub struct Collector {
     setting: Setting,
     outbox: Arc<Outbox>,
+    sessions: BTreeMap<String, Session>,
+}
+
+/// The conversation's file, where the CLI writes it.
+fn transcript(conversation: &Conversation) -> Option<PathBuf> {
+    let id = Uuid::parse_str(&conversation.id).ok()?;
+    Some(claude_transcript(
+        &conversation.config_dir,
+        &conversation.cwd,
+        id,
+    ))
+}
+
+/// Whether the file has no request yet, so no turn of it was closed before now.
+fn untouched(conversation: &Conversation) -> bool {
+    let mut ids = BTreeSet::new();
+    if let Some(path) = transcript(conversation) {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        request_ids(&lines, &mut ids);
+    }
+    ids.is_empty()
+}
+
+/// The text of each `.micold/flow/**/instructions.md`, with the name of its directory.
+fn flow_steps(cwd: &Path) -> Vec<(String, String)> {
+    fn walk(dir: &Path, depth: usize, into: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() && depth < 4 {
+                walk(&path, depth + 1, into);
+            } else if entry.file_name() == "instructions.md" {
+                let step = dir.file_name().unwrap_or_default().to_string_lossy();
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    into.push((step.into_owned(), text));
+                }
+            }
+        }
+    }
+    let mut all = Vec::new();
+    walk(&cwd.join(".micold/flow"), 0, &mut all);
+    all.sort();
+    all
+}
+
+/// The batches of what a look found, each within the limits.
+fn batches(
+    of: &UseBatch,
+    requests: Vec<UseRecord>,
+    entries: Vec<(EntryKind, Entry)>,
+) -> Vec<UseBatch> {
+    let size = |v: &dyn erased::Size| v.bytes();
+    let mut all = Vec::new();
+    let mut one = of.clone();
+    let mut bytes = 0;
+    let full = |one: &UseBatch, bytes: usize, more: usize| {
+        (!one.requests.is_empty() || !one.entries.is_empty()) && bytes + more > BATCH_BYTES
+    };
+    for request in requests {
+        let more = size(&request);
+        if full(&one, bytes, more) || one.requests.len() == BATCH_REQUESTS {
+            all.push(std::mem::replace(&mut one, of.clone()));
+            bytes = 0;
+        }
+        bytes += more;
+        one.requests.push(request);
+    }
+    for entry in entries {
+        let more = size(&entry);
+        if full(&one, bytes, more) {
+            all.push(std::mem::replace(&mut one, of.clone()));
+            bytes = 0;
+        }
+        bytes += more;
+        one.entries.push(entry);
+    }
+    all.push(one);
+    all
+}
+
+mod erased {
+    /// The bytes of a value as the link sends it.
+    pub trait Size {
+        fn bytes(&self) -> usize;
+    }
+
+    impl<T: serde::Serialize> Size for T {
+        fn bytes(&self) -> usize {
+            serde_json::to_vec(self).map_or(0, |v| v.len())
+        }
+    }
 }
 
 impl Collector {
     /// Takes up the sessions of an earlier run: none of their processes runs.
     pub fn new(setting: Setting, outbox: Arc<Outbox>) -> Self {
-        Self { setting, outbox }
+        let now = (setting.clock)();
+        let mut sessions = BTreeMap::new();
+        for id in SessionFile::sessions(&setting.dir) {
+            let file = SessionFile::load(&setting.dir, &id);
+            let mut session = Session {
+                current: file.conversations.last().map(|c| c.id.clone()),
+                said: (false, file.other_cli.then_some(Incomplete::OtherCli)),
+                ..Session::default()
+            };
+            for conversation in &file.conversations {
+                let mut all: Vec<Happened> = file
+                    .launches
+                    .iter()
+                    .filter(|note| note.conversation == conversation.id)
+                    .map(|note| Happened::Launch(Box::new(note.clone())))
+                    .collect();
+                all.push(Happened::Gone(now));
+                session.happened.insert(conversation.id.clone(), all);
+            }
+            session.file = file;
+            sessions.insert(id, session);
+        }
+        Self {
+            setting,
+            outbox,
+            sessions,
+        }
+    }
+
+    fn save(&self, session: &str) {
+        let Some(one) = self.sessions.get(session) else {
+            return;
+        };
+        if let Err(e) = one.file.save(&self.setting.dir, session) {
+            tracing::warn!(session, error = %e, "the token use state was not written");
+        }
+    }
+
+    /// Notes a conversation of `session`; an empty note of its excess while it has no closed turn.
+    fn conversation(&mut self, session: &str, new: Conversation) {
+        let one = self.sessions.entry(session.to_owned()).or_default();
+        one.current = Some(new.id.clone());
+        if !one.file.conversations.iter().any(|c| c.id == new.id) {
+            one.file.conversations.push(new.clone());
+        }
+        if !one.file.excess.contains_key(&new.id) && untouched(&new) {
+            one.file.excess.insert(new.id, Default::default());
+        }
     }
 
     pub fn tap(&mut self, tap: Tap) {
-        todo!("{tap:?} {:?}", self.setting.dir)
+        match tap {
+            Tap::Launch {
+                session,
+                note,
+                cwd,
+                config_dir,
+                project,
+            } => {
+                let new = Conversation {
+                    id: note.conversation.clone(),
+                    cwd,
+                    config_dir,
+                };
+                self.conversation(&session, new);
+                let one = self.sessions.entry(session.clone()).or_default();
+                one.file.terminal = note.terminal;
+                one.file.project = project;
+                one.file.launches.push((*note).clone());
+                one.happen(Happened::Launch(note));
+                self.save(&session);
+            }
+            Tap::OtherCli {
+                session,
+                terminal,
+                project,
+            } => {
+                let one = self.sessions.entry(session).or_default();
+                one.file.terminal = terminal;
+                one.file.project = project;
+                one.file.other_cli = true;
+            }
+            Tap::Conversation {
+                session,
+                conversation,
+            } => {
+                let now = (self.setting.clock)();
+                let Some(one) = self.sessions.get_mut(&session) else {
+                    return;
+                };
+                if one.current.as_ref() == Some(&conversation) {
+                    return;
+                }
+                let before = one
+                    .file
+                    .conversations
+                    .iter()
+                    .find(|c| Some(&c.id) == one.current.as_ref());
+                let (Some(before), Some(note)) = (before, one.file.launches.last()) else {
+                    return;
+                };
+                let new = Conversation {
+                    id: conversation.clone(),
+                    ..before.clone()
+                };
+                let note = LaunchNote {
+                    at: now,
+                    conversation,
+                    ..note.clone()
+                };
+                // `/clear` ends the old conversation's turn.
+                one.happen(Happened::Idle(now));
+                one.file.launches.push(note.clone());
+                self.conversation(&session, new);
+                if let Some(one) = self.sessions.get_mut(&session) {
+                    one.happen(Happened::Launch(Box::new(note)));
+                }
+                self.save(&session);
+            }
+            Tap::Reading { session, at, usage } => {
+                self.happen(&session, Happened::Reading { at, usage });
+            }
+            Tap::Idle { session, at } => self.happen(&session, Happened::Idle(at)),
+            Tap::Gone { session, at } => self.happen(&session, Happened::Gone(at)),
+            Tap::Drain { running, reply } => {
+                let now = (self.setting.clock)();
+                for (id, one) in &mut self.sessions {
+                    if !running.contains(id) {
+                        one.happen(Happened::Gone(now));
+                    }
+                }
+                self.look();
+                let _ = reply.send(());
+            }
+        }
+    }
+
+    fn happen(&mut self, session: &str, what: Happened) {
+        if let Some(one) = self.sessions.get_mut(session) {
+            one.happen(what);
+        }
+    }
+
+    /// The request ids of the other conversations whose files were made before `conversation`'s.
+    fn copied(&self, conversation: &Conversation) -> BTreeSet<String> {
+        let made = |c: &Conversation| std::fs::metadata(transcript(c)?).ok()?.modified().ok();
+        let own = made(conversation);
+        let mut ids = BTreeSet::new();
+        for one in self.sessions.values() {
+            for other in &one.file.conversations {
+                if other.id == conversation.id || own.is_none() || made(other) >= own {
+                    continue;
+                }
+                if let Some(path) = transcript(other) {
+                    let mut files = Files::new(path);
+                    for found in files.read() {
+                        request_ids(&found.lines, &mut ids);
+                    }
+                }
+            }
+        }
+        ids
+    }
+
+    fn live(&self, session: &Session, conversation: &Conversation) -> Option<Live> {
+        let path = transcript(conversation)?;
+        let first = session.file.conversations.first().map(|c| &c.id) == Some(&conversation.id);
+        let setup = Setup {
+            home: self.setting.home.clone(),
+            flow_steps: flow_steps(&conversation.cwd),
+            mask: (self.setting.mask)(),
+        };
+        let note = session.file.excess.get(&conversation.id).cloned();
+        Some(Live {
+            state: State::new(
+                &conversation.id,
+                note,
+                self.copied(conversation),
+                setup,
+                first,
+            ),
+            files: Files::new(path),
+            launched: false,
+            at_least: false,
+            unreadable: false,
+        })
     }
 
     /// Reads what is new and hands out what it gives.
     pub fn look(&mut self) {
-        todo!("{:?}", self.outbox)
+        for (session, ids) in std::mem::take(&mut *lock(&self.outbox.confirmed)) {
+            if let Some(one) = self.sessions.get_mut(&session) {
+                one.file.stored.extend(ids);
+                self.save(&session);
+            }
+        }
+        let all: Vec<String> = self.sessions.keys().cloned().collect();
+        for session in all {
+            self.look_at(&session);
+        }
+    }
+
+    fn look_at(&mut self, id: &str) {
+        let Some(mut session) = self.sessions.remove(id) else {
+            return;
+        };
+        let mut requests = Vec::new();
+        let mut entries: BTreeMap<(u8, String), (EntryKind, Entry)> = BTreeMap::new();
+        let mut noted = false;
+        for conversation in session.file.conversations.clone() {
+            let mut live = match session.live.remove(&conversation.id) {
+                Some(live) => live,
+                None => match self.live(&session, &conversation) {
+                    Some(live) => live,
+                    None => continue,
+                },
+            };
+            let happened = session
+                .happened
+                .remove(&conversation.id)
+                .unwrap_or_default();
+            let found = live.files.read();
+            let lines = borrowed(&found);
+            let mut all = inputs(&found, &lines);
+            all.extend(happened.iter().map(Happened::input));
+            let first_launch = !live.launched;
+            live.launched |= happened.iter().any(|h| matches!(h, Happened::Launch(_)));
+            let mut excess = None;
+            for input in in_order(first_launch, all) {
+                let out = analyze(&mut live.state, input);
+                requests.extend(out.requests);
+                for (kind, entry) in out.entries {
+                    entries.insert((kind as u8, entry.id.clone()), (kind, entry));
+                }
+                live.at_least = out.at_least;
+                live.unreadable = out.unreadable;
+                excess = Some(out.excess);
+            }
+            if let Some(excess) = excess {
+                let before = session.file.excess.get(&conversation.id);
+                if before != Some(&excess) && (before.is_some() || excess != Default::default()) {
+                    session.file.excess.insert(conversation.id.clone(), excess);
+                    noted = true;
+                }
+            }
+            session.live.insert(conversation.id.clone(), live);
+        }
+        // The excess is on disk before a record that holds it goes out.
+        if noted {
+            if let Err(e) = session.file.save(&self.setting.dir, id) {
+                tracing::warn!(session = id, error = %e, "the token use state was not written");
+            }
+        }
+        requests.retain(|r| !session.file.stored.contains(&r.id));
+        let at_least = session.live.values().any(|l| l.at_least);
+        let unreadable = session.live.values().any(|l| l.unreadable);
+        let incomplete = if session.file.other_cli {
+            Some(Incomplete::OtherCli)
+        } else {
+            unreadable.then_some(Incomplete::Unreadable)
+        };
+        let changed = (at_least, incomplete) != session.said;
+        if changed || !requests.is_empty() || !entries.is_empty() {
+            session.said = (at_least, incomplete);
+            let head = UseBatch {
+                n: 0,
+                sent_at: 0,
+                session: id.to_owned(),
+                terminal: session.file.terminal,
+                project: session.file.project.clone(),
+                requests: Vec::new(),
+                entries: Vec::new(),
+                at_least,
+                incomplete,
+            };
+            for batch in batches(&head, requests, entries.into_values().collect()) {
+                self.outbox.push(batch);
+            }
+            // Said once, also after a restart.
+            if session.file.other_cli {
+                if let Err(e) = session.file.save(&self.setting.dir, id) {
+                    tracing::warn!(session = id, error = %e, "the token use state was not written");
+                }
+            }
+        }
+        self.sessions.insert(id.to_owned(), session);
     }
 }
 
-/// The collector's one task.
-pub async fn run(collector: Collector, taps: mpsc::Receiver<Tap>, interval: Duration) {
-    todo!("{} {taps:?} {interval:?}", collector.outbox.left())
+/// The collector's one task: a look each `interval`, and [`AFTER_TURN`] after a turn's end, each
+/// on a blocking thread.
+pub async fn run(mut collector: Collector, mut taps: mpsc::Receiver<Tap>, interval: Duration) {
+    let mut next = tokio::time::Instant::now() + interval;
+    loop {
+        tokio::select! {
+            tap = taps.recv() => {
+                let Some(tap) = tap else { return };
+                if matches!(tap, Tap::Reading { .. } | Tap::Idle { .. } | Tap::Gone { .. }) {
+                    next = next.min(tokio::time::Instant::now() + AFTER_TURN);
+                }
+                let taken = tokio::task::spawn_blocking(move || {
+                    collector.tap(tap);
+                    collector
+                });
+                let Ok(taken) = taken.await else { return };
+                collector = taken;
+            }
+            () = tokio::time::sleep_until(next) => {
+                let looked = tokio::task::spawn_blocking(move || {
+                    collector.look();
+                    collector
+                });
+                let Ok(looked) = looked.await else { return };
+                collector = looked;
+                next = tokio::time::Instant::now() + interval;
+            }
+        }
+    }
 }

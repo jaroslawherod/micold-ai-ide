@@ -3,3 +3,4 @@
 pub mod collector;
 pub mod launch_note;
 pub mod state;
+pub mod transcripts;

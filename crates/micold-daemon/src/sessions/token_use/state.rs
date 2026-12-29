@@ -32,15 +32,34 @@ pub struct SessionFile {
 
 impl SessionFile {
     pub fn load(dir: &Path, session: &str) -> Self {
-        todo!("{dir:?} {session}")
+        std::fs::read(path(dir, session))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, dir: &Path, session: &str) -> std::io::Result<()> {
-        todo!("{dir:?} {session}")
+        std::fs::create_dir_all(dir)?;
+        let bytes = serde_json::to_vec(self)?;
+        let new = dir.join(format!("{session}.new"));
+        std::fs::write(&new, bytes)?;
+        std::fs::rename(new, path(dir, session))
     }
 
     /// The sessions that have a file in `dir`.
     pub fn sessions(dir: &Path) -> Vec<String> {
-        todo!("{dir:?}")
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        let mut all: Vec<String> = entries
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                Some(name.strip_suffix(".json")?.to_owned())
+            })
+            .collect();
+        all.sort();
+        all
     }
+}
+
+fn path(dir: &Path, session: &str) -> PathBuf {
+    dir.join(format!("{session}.json"))
 }

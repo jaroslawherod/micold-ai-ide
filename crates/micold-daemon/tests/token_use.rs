@@ -248,6 +248,8 @@ mod collector {
 
         /// A new collector over the same files, as after a restart.
         fn restart(&mut self) {
+            // Later than every line the test wrote.
+            self.clock.fetch_add(30_000, Ordering::SeqCst);
             self.outbox = Arc::new(Outbox::default());
             self.collector = Self::collector(self.root.path().into(), &self.clock, &self.outbox);
         }
@@ -464,6 +466,8 @@ mod collector {
             "not confirmed: sent again"
         );
 
+        // The next look puts the confirmation in the file.
+        stand.look();
         stand.restart();
         assert!(requests(&stand.look()).is_empty(), "confirmed: skipped");
     }
@@ -508,6 +512,7 @@ mod collector {
         let mut stand = Stand::new();
         stand.launch(1);
         stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        stand.clock.store(ms(4), Ordering::SeqCst);
         stand.collector.tap(Tap::Conversation {
             session: SESSION.into(),
             conversation: OTHER.into(),
