@@ -147,3 +147,16 @@ Untested criteria: none among the 22 scenarios; one clause of FR-008. Tests trac
 - The known open item: the ledger's `escalation` (review A F1), a run that a job's time limit ends as `cancelled`.
   It is with the user and is not a finding here.
 - `tasks.md` was not changed (`--no-tasks`): no remediation tasks were appended.
+
+## After the audit
+
+Written by the close unit, not by the auditor; the verdict above stays as it was given.
+
+- **Finding 2**: closed. `a_new_default_branch_begins_anew` (`orch-tests`) fails when `read_branch` keeps the old state.
+- **Finding 4**: closed for a cycle. `a_clock_that_was_set_back_does_not_stop_the_reading` fails without the
+  `last > now` of `due`. The guard of the same kind in the loop of `watch` (`watch:583-584`) still has no test.
+- **Finding 1** cannot be made good: a red run that was not made before the code cannot be added. The two routes of
+  the fake were unwired afterwards and one test failed (cycle 2). It alone keeps the verdict at FAIL.
+- **Finding 3** is open: the session of the end-to-end test has no process, so nothing can be typed into it. The
+  pointers go through `deliver_or_park`, as those of the other events do.
+- **Findings 5 to 11** are left as they are: they are about how the tests are built, not about a behavior without one.

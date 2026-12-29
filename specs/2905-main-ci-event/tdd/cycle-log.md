@@ -47,3 +47,9 @@ Append only. Newest last. Commands run through `scripts/dev/build-lock.sh`.
 - test: `a_workflow_whose_runs_have_titles_of_their_own_is_named_by_itself` now has a `path` with a ref behind it
 - red: `cargo test -p micold-core --lib coordination::main_ci`: `31 passed; 1 failed`, `left: "main"`, `right: "deploy.yml"`
 - green: `cargo test -p micold-core --lib coordination::`: `441 passed; 0 failed`
+
+## Cycle 8: findings 2 and 4 of the audit
+
+- test: `a_new_default_branch_begins_anew` and `a_clock_that_was_set_back_does_not_stop_the_reading` in `tests/orchestrator/main_ci.rs`; the code was there before them
+- red: by mutants. `due` without `last > now`: `23 passed; 1 failed` (the clock). `read_branch` that keeps the old state: the first form of the branch test passed all the same, since its new run also passed the job that was broken before; with a run that has only `lint`, `23 passed; 1 failed` (no recovery is told)
+- green: `cargo test -p micold-orchestrator --test orchestrator main_ci::`: `24 passed; 0 failed`
