@@ -70,7 +70,7 @@ tasks:
     gates:
       - gate: scoped-gate
         status: run
-        result: not run yet; T005: pr_monitors and merge_gate 59 passed, unchanged
+        result: "green (GATE_EXIT=0): core coordination 441; fmt, clippy (core, e2e, orchestrator) and mise run check; orchestrator lib 510 (2 ignored), main_ci 1, unreported_pr 3, filtered orchestrator tests 123 (1 ignored), fake_github 15. PostgreSQL not run locally"
       - gate: visual
         status: excluded
         reason: no client change

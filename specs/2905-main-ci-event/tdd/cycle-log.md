@@ -12,8 +12,8 @@ Append only. Newest last. Commands run through `scripts/dev/build-lock.sh`.
 ## Cycle 2: U2 (T006)
 
 - test: `crates/micold-e2e/src/trackers/fake_github_runs.rs` and `fake_github.rs`, 3 tests
-- red: none recorded: the tests and the fake were written together
-- green: FAKE_GREEN
+- red: none before the code: the tests and the fake were written together. Checked afterwards with the two routes of the fake unwired: `cargo test -p micold-e2e --lib fake_github`, `14 passed; 1 failed` (`scripted_runs_are_read_over_rest`)
+- green: the same command with the routes back, in the final gate, `15 passed; 0 failed`
 
 ## Cycle 3: U3 (T007, T008)
 
