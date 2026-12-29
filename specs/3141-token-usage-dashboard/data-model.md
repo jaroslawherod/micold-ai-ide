@@ -100,7 +100,7 @@ Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, i
 
 Commands stand in `n` and `g` only. A test builds this body and asserts the bound.
 
-`Entry` = `[id, request_id, began_at, label, context, tokens, requests, carried, weighted, extra]`; the label stands in it (it need not be in `n`), ids are at most 40 bytes; `extra` by kind: rebuild `cause, owner`, compaction `before, after, trigger`, agent `type, own total, returned, model`, read `reads`. Id: the tool call's (a read: that of its first), the request's, the record's or the agent's.
+`Entry` = `[id, request_id, began_at, label, context, tokens, requests, carried, weighted, extra]`; the label stands in it (it need not be in `n`), ids are at most 40 bytes; `extra` by kind: output the tool (its place in `n`; `*other*` when it is not there), rebuild `cause, owner`, compaction `before, after, trigger`, agent `type, own total, returned, model`, read `reads`. Id: the tool call's (a read: that of its first), the request's, the record's or the agent's.
 An entry replaces the stored one of its id when its `requests` is not smaller; it is never added.
 
 ## What is derived, not stored

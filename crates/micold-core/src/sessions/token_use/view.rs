@@ -2,8 +2,21 @@
 //! (contracts/client-api.md §1). Pure.
 
 use super::day::DayUse;
-use super::record::Incomplete;
-use crate::platform::client_api::token_use::{Nothing, Subject, TokenUseView};
+use super::kinds::Kinds;
+use super::owner::{Owner, Part, PartKind, Source, Thing};
+use super::record::{Entry, EntryKind, Extra, Incomplete, ToolUse};
+use crate::platform::client_api::token_use::{
+    EntryRow, Figures, IncompleteNote, ModelRow, Nothing, PartRow, RowPart, SourceItem, SourceRow,
+    Subject, SubjectKind, TokenUseView, ToolRow, UseRow,
+};
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+/// The entries of a list, and the sessions of a task, that a view names.
+const LISTED: usize = 20;
+const ROWS: usize = 500;
+/// Micold's own tools, whose outputs count as conversation.
+const MICOLD_TOOL: &str = "mcp__micold__";
 
 /// One session's record.
 #[derive(Debug, Clone, Default)]
@@ -12,6 +25,8 @@ pub struct SessionUse {
     pub name: Option<String>,
     /// Its first request, Unix ms.
     pub first_at: i64,
+    /// Its last request, Unix ms.
+    pub last_at: i64,
     /// Why it lacks something, and its last collected turn.
     pub incomplete: Option<(String, Option<i64>)>,
     pub at_least: bool,
@@ -40,7 +55,330 @@ pub fn reason(incomplete: Incomplete) -> &'static str {
 
 /// The view of `subject`.
 pub fn view(subject: SubjectUse) -> TokenUseView {
-    todo!("T048: {}", subject.sessions.len())
+    let mut all = Sum::default();
+    let mut rows = Vec::new();
+    let mut incomplete = Vec::new();
+    let mut outputs = Vec::new();
+    let mut reads = Vec::new();
+    let mut cut = Vec::new();
+    for session in &subject.sessions {
+        let mut own = Sum::default();
+        let (mut large, mut again) = (BTreeMap::new(), BTreeMap::new());
+        for day in &session.days {
+            own.add(day);
+            latest(&mut large, &day.outputs);
+            latest(&mut again, &day.reads);
+            cut.extend(day.cut.iter().copied());
+        }
+        outputs.extend(large.into_values().map(|e| entry_row(&session.id, e)));
+        reads.extend(again.into_values().map(|e| entry_row(&session.id, e)));
+        for day in &session.days {
+            all.add(day);
+        }
+        if let Some((reason, at)) = &session.incomplete {
+            incomplete.push(IncompleteNote {
+                session: session.id.clone(),
+                reason: reason.clone(),
+                at: *at,
+            });
+        }
+        if subject.subject.kind == SubjectKind::Task && !own.parts.is_empty() {
+            rows.push((
+                (session.last_at, session.first_at),
+                UseRow {
+                    id: session.id.clone(),
+                    name: session.name.clone(),
+                    started: session.first_at,
+                    figures: figures(&own.total, 0),
+                    parts: own
+                        .part_rows()
+                        .into_iter()
+                        .map(|p| RowPart {
+                            part: p.part,
+                            round: p.round,
+                            figures: p.figures,
+                        })
+                        .collect(),
+                },
+            ));
+        }
+    }
+    rows.sort_by_key(|(at, row)| (Reverse(*at), row.id.clone()));
+    let rows_left = rows.len().saturating_sub(ROWS) as u32;
+    let nothing = (all.total == Kinds::default()).then_some(subject.nothing_if_empty);
+    let micold_tool_outputs = all
+        .sources
+        .iter()
+        .filter(|(owner, _)| {
+            owner.part == PartKind::ToolOutputs && owner.name.starts_with(MICOLD_TOOL)
+        })
+        .map(|(_, kinds)| kinds.total())
+        .sum();
+    let (outputs, more_outputs) = largest(outputs, cut.contains(&EntryKind::Output));
+    let (reads, more_reads) = largest(reads, cut.contains(&EntryKind::Read));
+    TokenUseView {
+        name: subject.name,
+        removed: subject.removed,
+        nothing,
+        incomplete,
+        at_least: subject.sessions.iter().any(|s| s.at_least),
+        total: figures(&all.total, all.excess.total()),
+        subagents: figures(&all.subagents, 0),
+        parts: all.part_rows(),
+        sources: all.source_rows(),
+        micold_tool_outputs,
+        tools: all.tool_rows(),
+        outputs,
+        reads,
+        more_outputs,
+        more_reads,
+        rows: rows.into_iter().take(ROWS).map(|(_, row)| row).collect(),
+        rows_left,
+        subject: subject.subject,
+    }
+}
+
+/// The days of one or more sessions added up.
+#[derive(Default)]
+struct Sum {
+    total: Kinds,
+    excess: Kinds,
+    subagents: Kinds,
+    parts: BTreeMap<Part, BTreeMap<(String, Option<String>), Kinds>>,
+    turns: BTreeMap<Part, u64>,
+    sources: BTreeMap<Owner, Kinds>,
+    tools: BTreeMap<String, ToolUse>,
+}
+
+fn plus(sum: &mut Kinds, k: &Kinds) {
+    sum.input += k.input;
+    sum.write_5m += k.write_5m;
+    sum.write_1h += k.write_1h;
+    sum.read += k.read;
+    sum.output += k.output;
+}
+
+/// Thousandths to whole tokens, half up.
+fn whole(thousandths: u64) -> u64 {
+    (thousandths + 500) / 1_000
+}
+
+fn figures(k: &Kinds, split_estimated: u64) -> Figures {
+    Figures {
+        input: k.input,
+        written: k.write_5m + k.write_1h,
+        read: k.read,
+        output: k.output,
+        total: k.total(),
+        weighted: whole(k.weighted()),
+        split_estimated,
+    }
+}
+
+impl Sum {
+    fn add(&mut self, day: &DayUse) {
+        for (cell, used) in &day.parts {
+            plus(&mut self.total, &used.kinds);
+            let model = (cell.model.clone(), cell.effort.clone());
+            let row = self.parts.entry(cell.part).or_default();
+            plus(row.entry(model).or_default(), &used.kinds);
+        }
+        for (part, turns) in &day.turns {
+            *self.turns.entry(*part).or_default() += turns;
+        }
+        plus(&mut self.excess, &day.excess);
+        plus(&mut self.subagents, &day.subagents);
+        for (owner, used) in &day.sources {
+            plus(self.sources.entry(owner.clone()).or_default(), &used.kinds);
+        }
+        for (name, t) in &day.tools {
+            let sum = self.tools.entry(name.clone()).or_default();
+            sum.calls += t.calls;
+            sum.failed += t.failed;
+            sum.added += t.added;
+            sum.carried += t.carried;
+        }
+    }
+
+    fn part_rows(&self) -> Vec<PartRow> {
+        let mut rows: Vec<PartRow> = self
+            .parts
+            .iter()
+            .map(|(part, models)| {
+                let mut sum = Kinds::default();
+                models.values().for_each(|k| plus(&mut sum, k));
+                let mut models: Vec<ModelRow> = models
+                    .iter()
+                    .map(|((model, effort), k)| ModelRow {
+                        model: model.clone(),
+                        effort: effort.clone(),
+                        figures: figures(k, 0),
+                    })
+                    .collect();
+                models.sort_by_key(|m| Reverse(m.figures.total));
+                let (name, round) = part_name(*part);
+                PartRow {
+                    part: name.to_owned(),
+                    round,
+                    turns: self.turns.get(part).copied().unwrap_or_default(),
+                    figures: figures(&sum, 0),
+                    models,
+                }
+            })
+            .collect();
+        rows.sort_by_key(|r| Reverse(r.figures.total));
+        rows
+    }
+
+    fn source_rows(&self) -> Vec<SourceRow> {
+        let mut by_source: BTreeMap<Source, (Kinds, Vec<SourceItem>)> = BTreeMap::new();
+        for (owner, kinds) in &self.sources {
+            let row = by_source.entry(owner.source).or_default();
+            plus(&mut row.0, kinds);
+            row.1.push(SourceItem {
+                part: kind_name(owner.part).to_owned(),
+                thing: thing_name(owner.thing).to_owned(),
+                name: owner.name.clone(),
+                figures: figures(kinds, 0),
+                estimated: true,
+            });
+        }
+        let mut rows: Vec<SourceRow> = by_source
+            .into_iter()
+            .map(|(source, (kinds, mut items))| {
+                items.sort_by_key(|i| Reverse(i.figures.total));
+                SourceRow {
+                    source: source_name(source).to_owned(),
+                    figures: figures(&kinds, 0),
+                    items,
+                }
+            })
+            .collect();
+        rows.sort_by_key(|r| Reverse(r.figures.total));
+        rows
+    }
+
+    fn tool_rows(&self) -> Vec<ToolRow> {
+        let mut rows: Vec<ToolRow> = self
+            .tools
+            .iter()
+            .map(|(tool, t)| ToolRow {
+                tool: tool.clone(),
+                calls: t.calls,
+                failed: t.failed,
+                added: t.added,
+                carried: t.carried,
+                sum: t.added + t.carried,
+            })
+            .collect();
+        rows.sort_by_key(|r| Reverse(r.sum));
+        rows
+    }
+}
+
+/// An entry replaces that of its id from another day when its `requests` is not smaller.
+fn latest<'a>(by_id: &mut BTreeMap<&'a str, &'a Entry>, entries: &'a [Entry]) {
+    for entry in entries {
+        let held = by_id.entry(&entry.id).or_insert(entry);
+        if entry.requests >= held.requests {
+            *held = entry;
+        }
+    }
+}
+
+fn entry_row(session: &str, entry: &Entry) -> EntryRow {
+    let (tool, reads) = match &entry.extra {
+        Extra::Output { tool } => (tool.clone(), 0),
+        Extra::Read { reads } => ("Read".to_owned(), *reads as u32),
+        _ => (String::new(), 0),
+    };
+    EntryRow {
+        session: session.to_owned(),
+        tool,
+        label: entry.label.clone(),
+        at: entry.began_at,
+        tokens: entry.tokens,
+        requests: entry.requests,
+        carried: entry.carried,
+        weighted: whole(entry.weighted),
+        reads,
+    }
+}
+
+/// The largest rows, and whether there are others.
+fn largest(mut rows: Vec<EntryRow>, cut: bool) -> (Vec<EntryRow>, bool) {
+    rows.sort_by_key(|r| (Reverse(r.tokens), Reverse(r.weighted)));
+    let more = cut || rows.len() > LISTED;
+    rows.truncate(LISTED);
+    (rows, more)
+}
+
+fn part_name(part: Part) -> (&'static str, Option<u32>) {
+    let name = match part {
+        Part::Plan => "plan",
+        Part::Implementation => "implementation",
+        Part::Ci => "ci",
+        Part::CiFixes(round) => return ("ci_fixes", Some(round)),
+        Part::ReviewChanges => "review_changes",
+        Part::ConflictFixes => "conflict_fixes",
+        Part::ReviewAndShip => "review_and_ship",
+        Part::Other => "other",
+        Part::User => "user",
+        Part::WorkerQuestions => "worker_questions",
+        Part::WorkerReports => "worker_reports",
+        Part::ReturnedWork => "returned_work",
+        Part::OtherEvents => "other_events",
+        Part::Start => "start",
+        Part::Unknown => "unknown",
+        Part::None => "none",
+    };
+    (name, None)
+}
+
+fn source_name(source: Source) -> &'static str {
+    match source {
+        Source::Micold => "micold",
+        Source::Harness => "harness",
+        Source::ClaudeCode => "claude_code",
+        Source::Conversation => "conversation",
+    }
+}
+
+fn kind_name(kind: PartKind) -> &'static str {
+    match kind {
+        PartKind::RolePrompt => "role_prompt",
+        PartKind::Tool => "tool",
+        PartKind::FlowInstructions => "flow_instructions",
+        PartKind::FlowStep => "flow_step",
+        PartKind::RuntimeMessages => "runtime_messages",
+        PartKind::Instructions => "instructions",
+        PartKind::PromptExtension => "prompt_extension",
+        PartKind::AddedInstructions => "added_instructions",
+        PartKind::Skill => "skill",
+        PartKind::Agent => "agent",
+        PartKind::Hook => "hook",
+        PartKind::McpServer => "mcp_server",
+        PartKind::OwnInstructions => "own_instructions",
+        PartKind::UserConfiguration => "user_configuration",
+        PartKind::NotExplained => "not_explained",
+        PartKind::Messages => "messages",
+        PartKind::Answers => "answers",
+        PartKind::ToolOutputs => "tool_outputs",
+    }
+}
+
+fn thing_name(thing: Thing) -> &'static str {
+    match thing {
+        Thing::Tool => "tool",
+        Thing::Server => "server",
+        Thing::Skill => "skill",
+        Thing::Agent => "agent",
+        Thing::Hook => "hook",
+        Thing::File => "file",
+        Thing::Command => "command",
+        Thing::Step => "step",
+        Thing::Other => "other",
+    }
 }
 
 #[cfg(test)]

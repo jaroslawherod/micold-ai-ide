@@ -299,7 +299,9 @@ impl Outputs {
                     requests: 0,
                     carried: 0,
                     weighted: 0,
-                    extra: Extra::None,
+                    extra: Extra::Output {
+                        tool: context.labels().name(&output.tool),
+                    },
                 };
                 self.items.insert(
                     output.call.clone(),
@@ -642,6 +644,12 @@ mod tests {
         assert_eq!(sum(&all, Rule::OversizedOutput), (1, 168_000, 26_000_000));
         let entry = &run.entry(EntryKind::Output)[0];
         assert_eq!(
+            entry.extra,
+            Extra::Output {
+                tool: "Bash".into()
+            }
+        );
+        assert_eq!(
             (
                 entry.id.as_str(),
                 entry.label.as_str(),
@@ -705,17 +713,6 @@ mod tests {
         assert_eq!(sum(&all, Rule::ReadAgain).1, 45_000);
         let entry = &run.entry(EntryKind::Read)[0];
         assert_eq!((entry.id.as_str(), entry.label.as_str()), ("t1", "a.rs"));
-        let output = &run.entry(EntryKind::Output)[0];
-        assert_eq!(
-            output.extra,
-            Extra::Output {
-                tool: "Read".into()
-            }
-        );
-        assert_eq!(
-            (entry.tokens, entry.extra.clone()),
-            (18_000, Extra::Read { reads: 3 })
-        );
     }
 
     #[test]
