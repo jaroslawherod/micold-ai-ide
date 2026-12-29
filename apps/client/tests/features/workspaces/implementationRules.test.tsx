@@ -26,3 +26,25 @@ it("saves the rules, and keeps the draft when another window saved first", async
   expect(field().props.value).toBe("Mine.");
   expect((await mock.api.orchestrator.implementationRules(PROJECT)).text).toBe("Theirs.");
 });
+
+it("cancels a draft, and overwrites or reloads after a conflict", async () => {
+  const mock = createMockApi();
+  await openSettings(mock);
+  await type("Gone.");
+  await press(`rules-cancel-${PROJECT}`);
+  expect(field().props.value).toBe("");
+
+  await type("Mine.");
+  mock.control.setRules(PROJECT, "Theirs.");
+  await press(`rules-save-${PROJECT}`);
+  await press(`rules-conflict-${PROJECT}-overwrite`);
+  await press(`rules-conflict-${PROJECT}-confirm-confirm`);
+  expect((await mock.api.orchestrator.implementationRules(PROJECT)).text).toBe("Mine.");
+
+  await type("Again.");
+  mock.control.setRules(PROJECT, "Newest.");
+  await press(`rules-save-${PROJECT}`);
+  await press(`rules-conflict-${PROJECT}-reload`);
+  await press(`rules-conflict-${PROJECT}-confirm-confirm`);
+  expect(field().props.value).toBe("Newest.");
+});

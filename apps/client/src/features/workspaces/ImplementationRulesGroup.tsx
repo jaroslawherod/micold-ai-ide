@@ -69,6 +69,7 @@ export function ImplementationRulesGroup({ project, name }: { project: string; n
             <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: spacing.sm }}>
               <AppButton
                 label={t("common.cancel")}
+                testID={`rules-cancel-${project}`}
                 disabled={busy || draft === undefined}
                 onPress={() => {
                   setConflict(null);

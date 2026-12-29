@@ -67,3 +67,19 @@ it("says why the files cannot be read", async () => {
   await openDesk(mock, { id: ids.five!, view: "state" });
   expect(screen.getByTestId("state-files-failed")).toBeTruthy();
 });
+
+it("cancels a draft, reloads after a conflict, and goes back to the list", async () => {
+  const { mock, id } = await opened("six", "memory.md");
+  await type("mine");
+  await press("state-cancel");
+  expect(field().props.value).toBe("what I learned");
+  await type("mine");
+  mock.control.setStateFile(id, "memory.md", "newer");
+  await press("state-save");
+  await press("state-conflict-reload");
+  await press("state-conflict-confirm-confirm");
+  expect(field().props.value).toBe("newer");
+  expect(screen.queryByTestId("state-conflict")).toBeNull();
+  await press("state-back");
+  expect(screen.getByTestId("state-files")).toBeTruthy();
+});
