@@ -1,5 +1,7 @@
 //! The real `micold-daemon --config` process, for the suites that need it from outside.
+#![allow(dead_code)]
 
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
@@ -20,6 +22,12 @@ impl Drop for Daemon {
 /// A host daemon process on `dir` with `body` appended to a minimal `daemon.toml`, and the
 /// endpoint it serves clients on.
 pub fn start(dir: &Path, body: &str) -> (Daemon, Endpoint) {
+    start_with(dir, body, &[])
+}
+
+/// [`start`], with `env` in the daemon's environment: its `PATH`, which its sessions get too, or how
+/// much it logs.
+pub fn start_with(dir: &Path, body: &str, env: &[(&str, &OsStr)]) -> (Daemon, Endpoint) {
     let file = dir.join("daemon.toml");
     let text = format!(
         "schema = 1\n[daemon]\nname = \"Process Host\"\nid = \"proc\"\nkind = \"kubernetes\"\n\
@@ -35,6 +43,7 @@ pub fn start(dir: &Path, body: &str) -> (Daemon, Endpoint) {
         .env("XDG_DATA_HOME", dir.join("xdg-data"))
         .env("XDG_RUNTIME_DIR", dir.join("run"))
         .env("MICOLD_LOG", "warn")
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

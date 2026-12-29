@@ -638,8 +638,9 @@ pub struct OpError {
     pub full: Option<Value>,
     /// What the project misses (#2816), for an `access_missing`.
     pub access: Option<Box<crate::access::worker_access::AccessRefusal>>,
-    /// What the agent should do next, in place of the row's text (#3180).
-    pub next: Option<String>,
+    /// What the agent should do next, in place of the row's text (#3180). Boxed, for
+    /// an error that is returned everywhere stays small.
+    pub next: Option<Box<String>>,
 }
 
 impl OpError {
@@ -786,7 +787,7 @@ impl OpError {
 
     /// This failure with its own `next`, in place of its row's.
     pub fn with_next(mut self, next: String) -> Self {
-        self.next = Some(next);
+        self.next = Some(Box::new(next));
         self
     }
 
@@ -856,7 +857,7 @@ pub fn tool_failure(error: &OpError) -> Value {
         "category": error.category.as_str(),
         "code": row.code,
         "message": error.message,
-        "next": error.next.as_deref().unwrap_or(row.next),
+        "next": error.next.as_ref().map_or(row.next, |next| next.as_str()),
     });
     if let Some(confirmation) = error.confirmation {
         detail["confirmation"] =

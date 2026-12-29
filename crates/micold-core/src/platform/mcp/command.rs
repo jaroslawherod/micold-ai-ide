@@ -39,8 +39,8 @@ Exit status:
   1  a refusal or an error
   3  the user can still answer: repeat the call with the confirmation_id it names
 
-Example, the names of your sessions only:
-  micold call list_sessions | grep -o '\"name\":\"[^\"]*\"'
+Example, the labels of the sessions and nothing else:
+  micold call list_sessions | grep -o '\"label\":\"[^\"]*\"'
 ";
 
 /// What the agent of a bound session is told at its start (contracts/command.md *Text for the

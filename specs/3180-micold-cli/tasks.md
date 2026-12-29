@@ -97,14 +97,14 @@ None: no new crate, dependency or directory. New test files are wired by the tas
 
 ## Phase 7: End to end and documentation
 
-- [ ] T017 Write `crates/micold-orchestrator/tests/command_e2e.rs` (new `[[test]]` in `crates/micold-orchestrator/Cargo.toml`; set `PATH` through
+- [x] T017 Write `crates/micold-orchestrator/tests/command_e2e.rs` (new `[[test]]` in `crates/micold-orchestrator/Cargo.toml`; set `PATH` through
   `tests/support/daemon_process.rs`) as plan.md "Tests" says: the session's own stand-in process finds `micold` by name; list, call, role refusal, confirmed
   and unanswered deletion over `/api/ws`, MCP-only tool, unconnected session, each compared with the MCP call; credential search in `/proc/*/cmdline`,
   `environ`, outputs and daemon log (SC-005); SC-002 measured; `a_command_call_takes_at_most_half_a_second_longer` (SC-006)
-- [ ] T018 Write `crates/micold-orchestrator/tests/command_real_cli.rs` (new `[[test]]`; every test `#[ignore = "needs MICOLD_REAL_CLI_DIR"]`, panics without
+- [x] T018 Write `crates/micold-orchestrator/tests/command_real_cli.rs` (new `[[test]]`; every test `#[ignore = "needs MICOLD_REAL_CLI_DIR"]`, panics without
   it) with real `claude` and `copilot` against `micold_e2e::sessions::fake_model` (research R7), bare `micold` included, each with a control run without the permission; add the step
   to the `test-extras` job in `.github/workflows/ci.yml` (versions from the `ARG` lines of `packaging/sandbox/Containerfile`, command in plan.md)
-- [ ] T019 Add the section *From the shell: the `micold` command* to `docs/user-guide/agent-tools.md`: everything FR-018 and FR-014 name (with the shell rule
+- [x] T019 Add the section *From the shell: the `micold` command* to `docs/user-guide/agent-tools.md`: everything FR-018 and FR-014 name (with the shell rule
   that withholds the command, the heredoc case of research R5), the three codes in *Refusal codes*, a sentence in *Your configuration is left alone*, that the AI CLI's own shell limit can end a waiting command first; one sentence on the command's
   refusal where `docs/user-guide/daemon-configuration.md` describes `[coordinator] ask`
 

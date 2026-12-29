@@ -1247,7 +1247,7 @@ async fn each_launch_gets_the_additions_and_the_worktree_stays_clean() {
     let ran = async |count: usize| {
         for _ in 0..400 {
             let text = std::fs::read_to_string(&record).unwrap_or_default();
-            if text.matches("BE SHORT\t").count() == count {
+            if text.matches("BE SHORT").count() == count && text.ends_with('\n') {
                 return text;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -1264,7 +1264,7 @@ async fn each_launch_gets_the_additions_and_the_worktree_stays_clean() {
     for launch in [first.as_str(), &second[first.len()..]] {
         assert!(launch.contains(&given), "{launch}");
         assert!(
-            launch.contains("WORKER ROLE\n\n## Added instructions\n"),
+            launch.contains("WORKER ROLE\u{1f}\u{1f}## Added instructions\u{1f}"),
             "{launch}"
         );
         assert_eq!(launch.matches("--append-system-prompt").count(), 1);
@@ -1288,7 +1288,7 @@ async fn each_launch_gets_the_additions_and_the_worktree_stays_clean() {
     kill(&state, plain);
     let third = &third[second.len()..];
     assert!(
-        third.contains("--append-system-prompt\t## Added instructions\n"),
+        third.contains("--append-system-prompt\t## Added instructions\u{1f}"),
         "{third}"
     );
 }
