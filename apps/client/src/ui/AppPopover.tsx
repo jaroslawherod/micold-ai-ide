@@ -38,7 +38,7 @@ export function AppPopover({ label, subject, anchor, children, testID }: AppPopo
   const shown = useRef(subject);
   // Stable: Paper takes its resize listener away when this changes, and adds none again.
   const close = useCallback(() => setOpen(false), [setOpen]);
-  /** Where the anchor's top, foot and side edges are. */
+  /** Where the anchor's top, foot, left and right edges are. */
   const [at, setAt] = useState({ top: 0, foot: 0, start: 0, end: 0 });
   // Once open: Paper wraps the anchor, so the node from before the press is gone.
   useEffect(() => {
@@ -46,10 +46,11 @@ export function AppPopover({ label, subject, anchor, children, testID }: AppPopo
   }, [open, height, anchorRef]);
   const low = at.foot > height / 2;
   const room = Math.min(height * 0.7, (low ? at.top : height - at.foot) - 2 * spacing.sm);
-  // Paper starts the panel at its anchor's left edge. Only where it does not fit so, Paper ends it at the
-  // anchor's right edge: then it is no wider than the room left of that. Right to left, the anchor is on the left.
+  // Paper ends the panel where its anchor ends when it has no room to the right of the anchor's left edge: it is
+  // then no wider than the side that has more room. Paper counts the panel's 1px border on each side.
   const wide = Math.min(POPOVER_WIDTH, width - 2 * spacing.sm);
-  const panel = at.end > 0 && at.start + wide + spacing.sm > width ? Math.min(wide, at.end - spacing.sm) : wide;
+  const tight = at.end > 0 && at.start + wide > width - spacing.sm - 2;
+  const panel = tight ? Math.min(wide, Math.max(width - at.start, at.end) - spacing.sm - 2) : wide;
   useEffect(() => {
     if (shown.current !== subject) setOpen(false);
     shown.current = subject;
