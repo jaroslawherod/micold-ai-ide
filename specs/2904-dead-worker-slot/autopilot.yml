@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
 phase: milestones
-next_step: "PR 3165 is ready with clean reviews: wait for CI, triage red. T035 (look at the screen by hand) is open. No merge without the explicit approval of the user"
+next_step: "Answer the escalation (right-to-left AppPopover, broken on main), then push e5771d1ba with that fix or after merging main's, and wait for CI of PR 3165. CI bounce 2 of 3. T035 is open. No merge without the explicit approval of the user"
 prs:
   - pr: 3165
     purpose: "Milestone M1, design and code"
@@ -232,8 +232,9 @@ declined:
     finding: "TDD audit 7: assert_ne of the slot"
     why: "LOW; the test is about the mark, not about the room"
 handover: None.
-escalation: None.
-followups: []
+escalation: "Category 5, blocked by work outside my flow. Question: who fixes the right-to-left details panel that main broke, so that `web client e2e (firefox)` of PR 3165 can go green? Evidence: `default-models.spec.ts:153` 'right to left' fails on Firefox on both tries in job 162408080105 and again locally. Commit 5793d82ef (PR 3144) in main made AppPopover no wider than its anchor's right edge; right to left the anchor is near the left edge, so the panel is about one word wide and its lines leave the viewport. Main passed the test before it (run 52475570406); PR 3144 ran Chromium only, where the test passes. No file of PR 3165 is involved. A rerun cannot help. Options: (1) (Recommended) allow this flow to carry the small AppPopover fix in PR 3165: width from the larger room, `Math.max(at.end, width - at.start) - spacing.sm`, with `start: x` kept in `at`; tried locally on Firefox, 11 default-models and contextbar cases pass, not run on WebKit, then removed again. (2) A separate fix PR to main by its own flow, then merge main here; clean ownership, slower. (3) Merge past the red check; not advised. Paused: commit e5771d1ba (this flow's own Playwright fix) is committed and not pushed, as a push now would be a certain third red and would cancel the checks still running on c885c1741."
+followups:
+  - "AppPopover is about one word wide right to left at 390 px since 5793d82ef (PR 3144); not this flow's code, see escalation"
 phase_times:
   - phase: clarify
     kind: work
