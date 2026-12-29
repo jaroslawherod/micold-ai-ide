@@ -413,6 +413,42 @@ reviews:
     snapshot: "267d12fb3f8b2409dfb422e6e9c456756a3da832:f31486e1182b25391f9dec5e9d9dfe027e8edda8"
     head: f31486e1182b25391f9dec5e9d9dfe027e8edda8
     verdict: pending
+  - review: A
+    round: 3
+    scope: M1
+    snapshot: "3b22c0747b58df168d14c0b85f9f84b440ad7756:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: CLEAN
+  - review: B
+    round: 3
+    scope: M1
+    snapshot: "3b22c0747b58df168d14c0b85f9f84b440ad7756:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: CLEAN
+  - review: A
+    round: 3
+    scope: "3164"
+    snapshot: "3b22c0747b58df168d14c0b85f9f84b440ad7756:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: CLEAN
+  - review: B
+    round: 3
+    scope: "3164"
+    snapshot: "3b22c0747b58df168d14c0b85f9f84b440ad7756:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: CLEAN
+  - review: ui
+    round: 3
+    scope: M1
+    snapshot: "e6b2c2486206ca43ec6e1104f1959584234da9fe:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: "CLEAN (no client change since the UI review)"
+  - review: ui
+    round: 3
+    scope: "3164"
+    snapshot: "e6b2c2486206ca43ec6e1104f1959584234da9fe:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: "CLEAN (no client change since the UI review)"
 declined: []
 handover: None.
 escalation: None.
