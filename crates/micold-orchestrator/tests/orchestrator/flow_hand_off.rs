@@ -627,6 +627,20 @@ async fn a_worker_without_a_pod_gets_it_back_for_its_hand_off() {
     assert_eq!(stand.hand_off_events(&office).await, (vec![], vec![]));
 }
 
+/// FR-031: a worker that reads and reports nothing, whose pod came back for its hand-off, is asked twice and let
+/// go: what it was sent before, as that IMPLEMENT is open, does not hold its place for the whole time of a try.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_worker_that_got_its_pod_back_does_not_hold_it() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.merged_without_a_pod(&office, 694).await;
+    stand.is_asked(&row, 1).await;
+    until("its turn ended", async || !stand.in_turn(&row)).await;
+    stand.passes(40).await;
+    stand.is_asked(&row, 2).await;
+    stand.passes(40).await;
+    stand.is_gone(&row).await;
+}
+
 /// FR-031, over #2968 FR-009: a pod that does not come back has three attempts in each of the two tries. Then the
 /// hand-off is given up, told once, and nothing is left of the worker.
 #[tokio::test(flavor = "multi_thread")]
