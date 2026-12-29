@@ -64,6 +64,7 @@ mod github_parse;
 mod github_privacy;
 mod github_remote;
 mod github_search;
+mod hand_off;
 mod handshake;
 mod input_ordering;
 mod input_readiness;

@@ -308,6 +308,7 @@ const MESSAGE_TOOLS: &[&str] = &[
     "clear_task_first",
     "record_plan",
     "report_not_ready",
+    "report_hand_off",
     "report_plan_invalid",
     "report_pr",
     "watch_pr",

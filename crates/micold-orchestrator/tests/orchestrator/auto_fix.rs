@@ -316,7 +316,8 @@ fn the_answer_about_failed_checks_names_the_conflict_that_came_meanwhile() {
             now: w.now,
         };
         let asked = ["c1".to_owned()];
-        answer_question::by_user(&env, &asked, &request, "jo", Some("go on"), None).unwrap();
+        answer_question::by_user(&w.queue, &env, &asked, &request, "jo", Some("go on"), None)
+            .unwrap();
         w.advance();
         w.advance();
         let told = w.told(&task);

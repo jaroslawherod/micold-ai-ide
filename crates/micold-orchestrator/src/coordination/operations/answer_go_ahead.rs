@@ -7,7 +7,7 @@ use micold_core::coordination::message::{check_answer, AnswerRefusal};
 use micold_core::platform::client_api::messages::QuestionRow;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
-use crate::coordination::holds::stored;
+use crate::coordination::holds::{stored, takes_messages, Named};
 use crate::coordination::messages::{
     answer_refusal, answer_text, current_row, find_question, internal, refusal, Pointer,
 };
@@ -54,10 +54,14 @@ fn late(
     coordinator: &str,
     request_id: &str,
 ) -> Result<CoordinatorCallError, CoordinatorCallError> {
+    let queue = env.queue;
     let env = env.message_env();
     let (question, state) = find_question(&env, coordinator, request_id)?;
     let refused = check_answer(&state).err().unwrap_or(AnswerRefusal::Closed);
     if refused == AnswerRefusal::Closed {
+        if let Some(unit) = question.message.unit.as_deref() {
+            takes_messages(queue, Named::Unit(unit))?;
+        }
         return Ok(refusal(
             QUESTION_CLOSED,
             "what it asks about changed or is over",

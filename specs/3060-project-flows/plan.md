@@ -105,7 +105,7 @@ calls.
 
 ### 4. The hand-off (FR-028 to FR-035)
 
-`micold-core/src/coordination/hand_off.rs` decides, `board_sessions.rs` drives, `merge_gate::clear_away` and the
+`micold-core/src/coordination/hand_off.rs` decides, `coordination/hand_offs.rs` drives beside `board_sessions.rs`, `merge_gate::clear_away` and the
 pod driver wait for it (R8 to R10). The runtime reads the issue after the worker's report.
 
 ### 5. The card (FR-013, FR-022, FR-023)
