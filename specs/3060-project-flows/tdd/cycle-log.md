@@ -596,3 +596,17 @@ Test first: the commit "red tests for the review of the hand-off without a pod" 
 | F4: a person started the session anew, or ended it, since the look began | none: nothing in a test can come between the read and the write of one look | |
 
 - The first form of F3 asked whether the daemon is listed as online. It was still red: the link is listed for a while after its pod went. A pod that is away is not asked for that now.
+
+### M4, the kind jobs of PR 3188
+
+Test first: the commit "red tests for a hand-off held by a message from before it" has the two tests without the code.
+
+| Finding | Test | Red |
+|---|---|---|
+| W2: an event that was unread before the prompt held the hand-off of a silent worker, and its pod, for 30 minutes a try | `board_sessions::hand_off::only_what_came_after_the_prompt_keeps_an_ended_turn_open` | `one prompt: []` |
+| The same with a pod that came back | `flow_hand_off::a_silent_worker_that_got_its_pod_back_does_not_hold_it` | `it is asked for its hand-off: nothing within 20s` |
+
+- W2 and K3 (`board::an_approved_item_merges_once_…`) of before this feature expected that no worker runs once its task is merged. Its hand-off comes first now (FR-028, FR-030). The CLI of the cluster is signed out and reports nothing, so
+  the tests report as that worker, and expect after it what they expected before, in the same 60 s. `board::failed_checks_resume_…` failed for the worker that K3 had left.
+- F1 counted one comment on the issue. The orchestrator posts the plan there too (#2814 FR-022), so there are two: the test tells them apart by the mark of the plan and checks both.
+- Not run here: there is no cluster. The two orchestrator tests are green, and the kind cases compile.

@@ -460,7 +460,7 @@ fn a_question_to_the_coordinator_keeps_the_hand_off_open() {
 #[test]
 fn only_what_came_after_the_prompt_keeps_an_ended_turn_open() {
     each_hand(|mut h| {
-        let (task, _, session) = h.merged();
+        let (task, unit, session) = h.merged();
         h.types(&session, "the logo too").unwrap();
         h.acts();
         assert!(h.prompt(&session).contains("1 message, call `read_inbox`"));
@@ -469,8 +469,9 @@ fn only_what_came_after_the_prompt_keeps_an_ended_turn_open() {
         assert_eq!(h.at(&task), (Running, 2));
 
         h.w.now += 1;
-        h.types(&session, "and the title").unwrap();
-        h.w.fake.called();
+        h.w.question(&unit, &session);
+        h.answers("q1").unwrap();
+        assert_eq!(h.unread(&session), ["the logo too", "yes"]);
         h.w.now += 300;
         assert!(h.acts().is_empty());
         assert_eq!(h.at(&task), (Running, 2));

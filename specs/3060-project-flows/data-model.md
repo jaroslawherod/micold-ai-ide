@@ -95,6 +95,8 @@ In the rows, `tries < 2` is read after the count. So every state but the last tw
 ends within 2 hours, not counting the wait for room. That wait has no limit, as for any worker today.
 
 - A session that stands at a permission prompt or a question for the user is in its turn: no end of it, and nothing is typed.
+- A turn that ends while the worker waits for an answer, or has a message to read that came after the prompt, has not ended the
+  hand-off. What was unread before the prompt is named in it and does not count.
 - A look that fails for one hand-off, or finds another worker in its worktree, leaves the others alone, and its time runs on.
 - A hand-off that is over while its unit is parked and its session starts or runs sets `units.stop_due` and, as the moment of
   that start, `resume_started_at`: the session is stopped once it is idle, also one that comes up within 5 minutes (`LATE_SECS`).

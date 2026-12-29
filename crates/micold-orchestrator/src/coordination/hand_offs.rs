@@ -264,8 +264,8 @@ impl One<'_, '_> {
         self.saw(ended.map_or(Observation::Waits, Observation::Failed))
     }
 
-    /// Whether the worker waits for an answer, or has one to read: then the end of a turn is not that of
-    /// the hand-off.
+    /// Whether the worker waits for an answer, or something came for it since the prompt: then the end of a
+    /// turn is not that of the hand-off. The prompt named what was unread before.
     fn waits(&self, h: &Held<'_>) -> Result<bool, CoordinatorCallError> {
         let env = self.env.queue.message_env();
         let coordinator = &self.task.task.coordinator;
@@ -277,7 +277,14 @@ impl One<'_, '_> {
                 && s.dismissed_at.is_none()
                 && s.asker_gone_at.is_none()
         });
-        Ok(asks || unread_pointer(&env, coordinator, h.session)?.is_some())
+        let since = |at: i64| self.hand_off.prompted_at.is_none_or(|asked| at > asked);
+        let to_read = all.iter().any(|(m, s)| {
+            m.message.to_session.as_deref() == Some(h.session)
+                && since(m.created_at)
+                && s.acked_at.is_none()
+                && s.asker_gone_at.is_none()
+        });
+        Ok(asks || to_read)
     }
 
     /// The pod of its worker was given back while the task was open (#2968): it is asked for, and waited for as

@@ -1142,6 +1142,12 @@ decisions:
     answer: "In memory (HandOffLooks.asked): after a restart it is asked for once more, which costs three more attempts at most. A column would need a migration for that alone, and the time of the row cannot tell the tries apart"
     by: agent-resolved
     evidence: "hand_offs.rs HandOffLooks; cycle-log"
+  - id: D109
+    phase: milestones
+    question: "Which unread messages of a worker keep its hand-off open when its turn ends?"
+    answer: "Those that came after the prompt. The prompt names what was unread before, so a turn that leaves that unread is a try like any other; before, one unread event held the pod for both limits, an hour"
+    by: agent-resolved
+    evidence: "CI run 52544483465, workers::rows::w2; hand_offs.rs waits; board_sessions::hand_off::only_what_came_after_the_prompt_keeps_an_ended_turn_open"
 reviews:
   - review: Spec 3060
     round: 1

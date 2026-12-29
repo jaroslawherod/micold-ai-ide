@@ -28,6 +28,8 @@ const ACCEPTANCE: [&str; 2] = [
     "Words are counted at any white space",
     "The licences are listed",
 ];
+/// How the comment with the plan of a task begins (#2814 FR-022).
+const PLAN: &str = "<!-- micold-plan:";
 /// How long the worker may take from its brief until its pull request waits for the owner: some twenty calls of a tool.
 const WORKS: Duration = Duration::from_secs(300);
 /// A project in another language than Micold's, with a check, a reviewer and one more step of its own.
@@ -338,13 +340,15 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
     });
     let comments = api.fake_control("/__comments", None);
     let comments = comments.as_array().expect("comments").iter();
-    let of_issue: Vec<_> = comments
+    let of_issue = comments
         .filter(|c| c["repo"] == REPO && c["number"] == ISSUE)
-        .map(|c| c["body"].as_str().expect("a comment"))
-        .collect();
-    let [result] = of_issue[..] else {
-        panic!("one comment, not {of_issue:?}");
+        .map(|c| c["body"].as_str().expect("a comment"));
+    // The orchestrator posted the plan there when the worker handed it in.
+    let (plans, results): (Vec<_>, Vec<_>) = of_issue.partition(|c| c.starts_with(PLAN));
+    let ([plan], [result]) = (&plans[..], &results[..]) else {
+        panic!("the plan and one comment of the hand-off, not {plans:?} and {results:?}");
     };
+    assert!(plan.contains("Split at any white space."), "{plan}");
     for line in ACCEPTANCE {
         assert!(result.contains(&format!("- {line}: holds")), "{result}");
     }

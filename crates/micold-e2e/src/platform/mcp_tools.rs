@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::fleet::cluster::{http_post_within, Cluster};
+use crate::fleet::cluster::{http_post_within, Cluster, HttpReply};
 use crate::fleet::daemons::{self, DAEMONS};
 
 /// Runs `script` on the first daemon and returns its standard output.
@@ -136,6 +136,18 @@ impl Tools {
 
     /// `tools/call` `tool` with `arguments`; the whole result, an error or not.
     pub fn result(&self, tool: &str, arguments: Value) -> Value {
+        let reply = self.ask(tool, arguments).expect("the tool server");
+        assert_eq!(reply.status, 200, "{tool}: {reply:?}");
+        rpc_body(&reply.body)["result"].clone()
+    }
+
+    /// [`Self::result`], or `None` when the server does not answer the session, which may have ended.
+    pub fn try_result(&self, tool: &str, arguments: Value) -> Option<Value> {
+        let reply = self.ask(tool, arguments).ok()?;
+        (reply.status == 200).then(|| rpc_body(&reply.body)["result"].clone())
+    }
+
+    fn ask(&self, tool: &str, arguments: Value) -> std::io::Result<HttpReply> {
         let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
             "params":{"name":tool,"arguments":arguments}})
         .to_string();
@@ -144,16 +156,13 @@ impl Tools {
             ("Accept", "application/json, text/event-stream"),
             ("Authorization", bearer.as_str()),
         ];
-        let reply = http_post_within(
+        http_post_within(
             self.addr,
             &self.path,
             &headers,
             &body,
             Duration::from_secs(90),
         )
-        .expect("the tool server");
-        assert_eq!(reply.status, 200, "{tool}: {reply:?}");
-        rpc_body(&reply.body)["result"].clone()
     }
 }
 
