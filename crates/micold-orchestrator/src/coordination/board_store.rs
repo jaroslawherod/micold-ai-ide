@@ -247,6 +247,10 @@ impl Loaded {
             if !open.blocks.is_empty() {
                 return false;
             }
+            // It waits for its slot again once its worker is no longer dead (#2904).
+            if open.slot == Slot::Released {
+                open.slot = Slot::AfterHold { since: open.since };
+            }
         }
         if let Some(rooms) = &mut board.rooms {
             rooms.gone.insert(id.to_owned());
@@ -1395,7 +1399,10 @@ impl SqlQueueStore {
                     Some(_) => Machine::Answers,
                     None => stored.map_or(Machine::Unknown, |u| machine_of(u, reads.daemons)),
                 };
-                f.back = reads.back.is_some_and(|back| back.contains(unit));
+                // A pod that was given back returns once its task asks for it (#2968): without a mark
+                // its worker is not dead.
+                f.back = reads.back.is_some_and(|back| back.contains(unit))
+                    || pod.is_some_and(WorkerRecord::is_without_pod);
                 let lost = pod.is_some_and(|row| row.is_lost());
                 let lost = lost
                     || reads.lost.map_or_else(

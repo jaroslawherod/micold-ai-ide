@@ -19,6 +19,7 @@ use micold_core::coordination::pr_monitor::{
     CheckLink, Ci, CiReason, Mergeable, PrDetails, PrRead, PrState, Review, ReviewLink,
 };
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitId, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord, WorkerState};
 use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
@@ -2590,6 +2591,10 @@ impl World {
     }
 
     fn pod(&self, unit: &str, task: Option<&str>, state: WorkerState) {
+        self.pod_at(unit, task, state, PodAt::Present);
+    }
+
+    fn pod_at(&self, unit: &str, task: Option<&str>, state: WorkerState, pod: PodAt) {
         let start = Accepted {
             unit: unit.to_owned(),
             coordinator: "c1".to_owned(),
@@ -2603,6 +2608,7 @@ impl World {
         };
         let row = WorkerRecord {
             state,
+            pod,
             ..WorkerRecord::accepted(start, 200)
         };
         let store = SqlWorkerPodStore::new(self.db.clone(), TenantId::default());
@@ -3434,6 +3440,31 @@ fn a_released_item_that_is_resumed_after_a_hold_runs_unless_its_machine_or_works
             }
         });
     }
+}
+
+/// The pod that was given back returns once its task asks for it (#2968), so only a mark makes its
+/// worker dead: a released task waits for its place again.
+#[test]
+fn a_worker_whose_pod_was_given_back_is_dead_only_while_a_mark_says_so() {
+    each(|mut w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let id = UnitId::new(&unit);
+        w.pod_at(&unit, Some(&task), WorkerState::Running, PodAt::Away);
+        w.units.set_state(&id, UnitState::Failed).unwrap();
+        w.advance();
+        w.now = 1_900;
+        w.advance();
+        let t = w.stored(&task);
+        assert_eq!((slot(&t), t.dead_since), (Slot::Released, Some(1_000)));
+        w.units.set_state(&id, UnitState::Running).unwrap();
+        w.now = 1_950;
+        w.advance();
+        let t = w.stored(&task);
+        assert_eq!(t.dead_since, None);
+        assert_ne!(slot(&t), Slot::Released);
+        assert!(w.blocks(&task).is_empty());
+    });
 }
 
 #[test]
