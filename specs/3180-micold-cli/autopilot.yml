@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
 phase: spec
-next_step: "Act on spec review round 1 (tasks/review-rounds.md), record its verdict, then the clarify unit: one open marker, FR-014."
+next_step: "Dispatch spec review round 1 (/tmp/scratch-3180/spec-review-prompt.txt, opus, snapshot af1dbcae50b4de609e1bdf56b7869df893432963:6cb02c31c7535dd12c58f31e15c7076453ec4afd) and act on it (tasks/review-rounds.md), record its verdict, then the clarify unit: one open marker, FR-014."
 prs: []
 milestones: []
 tasks:
