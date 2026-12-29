@@ -235,7 +235,7 @@ exactly one merge was requested.
 19. **Given** an operator, **Then** they can ask for changes, reject and try a merge again, but approving an item and
     switching the approval off or on are refused; a viewer is refused all of them.
 20. **Given** an item merged on GitHub past Micold, **Then** it is marked "merged without approval" when the project requires
-    one, and is DONE without a mark when it does not.
+    one, and is DONE without a mark when it does not. (BUG-3155) Not while the part says that more follows (FR-039).
 21. **Given** an item in REVIEW/SHIP whose PRs are drafts, **When** the owner gives the first approval in Micold, **Then** the
     approval is recorded and the runtime marks each draft PR ready for review through GitHub; a PR that is already ready is
     left alone; **When** GitHub refuses or cannot be reached, **Then** the approval stays recorded, the item shows the failure
@@ -303,6 +303,8 @@ advances, while another project still shows `n/2`.
 
 **Empty and failure**
 
+- (BUG-3155) A task delivered in two pull requests, the first reported with `more_follows`: its merge brings the item back to
+  IMPLEMENT, and the merge of the second, reported without it, ends it (FR-039).
 - A worker finishes without a pull request (research): a `done` with outcome `succeeded` and no linked PR moves
   the item from PLAN or IMPLEMENT to DONE. There is nothing to merge, so no approval is asked.
 - A worker reports `done` with outcome `failed`, its unit ends `failed` or `stopped`, or recovery (#2812) gives up on
@@ -330,7 +332,8 @@ advances, while another project still shows `n/2`.
   for other commits is refused.
 - The orchestrator restarts between an approval and the merge: the merge happens once.
 - A person merges the PR on GitHub, past the board: the item becomes DONE and, when the project requires an approval, is
-  marked "merged without approval" and the user is told. Micold does not prevent this (see Out of scope).
+  marked "merged without approval" and the user is told. Micold does not prevent this (see Out of scope). (BUG-3155) With
+  more pull requests to follow it goes back to IMPLEMENT instead of DONE (FR-039).
 - A person closes the PR on GitHub: the item is marked BLOCKED with that cause; a replacement PR for the
   repository clears it.
 - A dependency returns from CI to IMPLEMENT: a dependent already started goes on; one still in TODO waits
@@ -395,11 +398,13 @@ keyboard and with a screen reader; no action depends on dragging.
   | REVIEW/SHIP | rejected | rejected with "close" |
   | TODO | cancelled | the user or the coordinator cancels it, or the coordinator is removed |
   | IMPLEMENT | PLAN | the worker or the coordinator reports the plan as invalid, with a reason |
-  | REVIEW/SHIP | DONE | merged by the runtime: approved, or in a project that requires no approval (FR-049) |
+  | REVIEW/SHIP | DONE | merged by the runtime: approved, or in a project that requires no approval (FR-049), and the part does not say that more follows (FR-039) |
+  | CI, REVIEW/SHIP | IMPLEMENT | the PRs of a part are merged and the part says that more follows (FR-039) |
   | PLAN, IMPLEMENT | DONE | `done` with outcome `succeeded` and no linked PR |
-  | any started phase | DONE | every PR of the item was merged on GitHub |
+  | any started phase | DONE | every PR of the current part, which has one, was merged on GitHub and the part does not say that more follows (FR-039) |
+  | any started phase | DONE | `done` with outcome `succeeded` and every PR of the item merged, also with none reported since the last part (FR-039) |
   | any started phase | failed | the coordinator closes the unit while a PR is unmerged, or without a succeeded `done` |
-  | any started phase | DONE or failed | the coordinator is removed: DONE when the latest `done` has outcome `succeeded`, also with an open PR; otherwise failed |
+  | any started phase | DONE or failed | the coordinator is removed: DONE when the latest `done` has outcome `succeeded` and still counts (FR-039), also with an open PR; otherwise failed |
 
 - **FR-007**: A worker MUST be able to report only events about its own item (plan, invalid plan, PRs, done,
   question) and MUST NOT name a phase to move to. A report that does not fit the item's phase, such as a PR while in
@@ -412,6 +417,43 @@ keyboard and with a screen reader; no action depends on dragging.
   leaves and the last entering the phase that the first leaves, the runtime MUST apply them together, so that items never
   wait for each other for ever. Every phase then keeps its count, so the chain is applied also when a phase is over its
   bound (a lowered limit, the upgrade) and never raises one further.
+
+- **FR-039** (BUG-3155): A worker MUST be able to say with `report_pr` (`more_follows`) that more pull requests of its task
+  follow the one it reports. A task whose worker never says so behaves as before.
+  - **The flag** says whether more follows the current part. It is kept with the task's pull requests, also across a
+    restart, and the latest word of the part decides: `more_follows` given, true or false, says so; the first report of a
+    pull request with it left out says that nothing follows, also when another one of the part had the flag; a repeated
+    report with it left out says nothing. `watch_pr`, and naming a pull request in `done`, say nothing. A `done` with
+    outcome `succeeded` says that nothing follows: it withdraws the flag, for the pull requests it names too. A later report
+    with the flag sets it again, and that earlier `done` then no longer counts for this task's end. A `done` with outcome
+    `failed` withdraws nothing.
+  - **A part** is the pull requests of the task that no earlier part held. It is over when the latest of every repository
+    in it is merged, as in FR-006 (an older one still open holds it as before). When the part then says that more follows,
+    the task does not end. This happens once for each merged pull request, also across restarts.
+  - **An earlier part's pull request** reported again with `report_pr`, or watched again with a coordinator's `watch_pr`,
+    changes nothing: no phase, no report, no flag. The `next` of `report_pr` says that it was merged and that the next
+    one is the one to report.
+  - **The task goes on.** An item in CI or REVIEW/SHIP returns to IMPLEMENT: a return of FR-014, so it waits, marked as
+    returning, when IMPLEMENT is full; no bounce. An item in IMPLEMENT or PLAN stays where it is. Its report is cleared, so it
+    goes to CI again only when a pull request is reported.
+  - **Its worker** is told by one durable message that names the merged pull requests and says that the task goes on: bring the
+    workspace up to the base branch and open the next pull request. It is resumed as in FR-032, with a new pod when it gave
+    its one up. The coordinator is told of the merge as of any other; a runtime merge's decision counts as carried out, not void.
+  - **A worker led by a flow** (#3060): the message's cause is `part_merged`, and the worker tells its flow with
+    `micold-flow returned merged`. That starts a new visit of Implement, with its checks, reviews and pull request, from
+    wherever the flow stands in Implement, a return or its report included; a flow that is planning goes on planning.
+  - **The end.** The task is DONE when the pull requests of a later part are merged and the part does not say that more follows, or when
+    its worker reports `done` with outcome `succeeded` and every pull request of it is merged (also with none reported since
+    the last part). A `done` while a later one is open leaves the end to its merge. Until then it is not DONE: a task `after`
+    it follows FR-019 as for any unfinished one, and no list reports its unit ready to close.
+  - **Merge and approval.** A part merged outside the runtime goes on in the same way; in a project that requires approval it
+    is marked and told as in FR-047. An approval covers only the commits it was given for, so each part needs its own; with
+    approval off each part merges by FR-049.
+  - **Hold** (#2956): a held task whose part merged stays on hold and does not end; nobody is told and no worker starts until it
+    is resumed; then it goes to IMPLEMENT and its worker reads the message.
+  - **Worker gone**: a failed or stopped worker leaves the item going on, marked BLOCKED as in FR-036. A coordinator that closes
+    the unit without a `done` that still counts ends it failed, and a coordinator's removal ends it as in the last row of
+    FR-006, which reads only a `done` that still counts: after a `done` and then a flagged report, the item ends failed.
 
 **Limits**
 
@@ -544,7 +586,7 @@ keyboard and with a screen reader; no action depends on dragging.
   (FR-018), read at the merge, the item is neither BLOCKED nor paused, and its dependency is DONE: with checks pending or
   unreadable, or with no checks while the project's setting does not count that as green, the merge waits and the item
   shows why (for no checks the coordinator gets one event after 10 minutes, as in FR-018); with a failed check the item
-  returns (FR-006). On success the item is DONE and its unit is closed without a further call.
+  returns (FR-006). On success the item is DONE and its unit is closed without a further call, unless FR-039 keeps the task going.
 - **FR-044**: (This holds whether the project's approval setting is on or off.) A conflict, or a branch the repository requires to be up to date and is not, MUST void the approval and
   return the item to IMPLEMENT with that cause. When a rule of GitHub does not allow the merge yet, for example a review by a
   second person is required, the item MUST stay in REVIEW/SHIP with its approval, show what GitHub waits for, and merge by
@@ -557,7 +599,7 @@ keyboard and with a screen reader; no action depends on dragging.
   stay. Time in which the item is paused for its dependency does not count.
 - **FR-047**: In a project that requires approval, an item merged by anything but the runtime MUST be marked "merged without
   approval" and the user and coordinator told once. A merge by the runtime under FR-049 is no such case: the item shows
-  "merged automatically" (setting off, GitHub requires no approval). In a project that requires none, a merge on GitHub ends the item as DONE without a mark.
+  "merged automatically" (setting off, GitHub requires no approval). In a project that requires none, a merge on GitHub ends the item as DONE without a mark, unless FR-039 keeps the task going.
 - **FR-048**: Every approval, request for changes, rejection and merge MUST be in the audit log with the user, the item,
   the commits and the time. A merge under FR-049 is recorded as Micold's, naming the setting; a change of the setting is
   recorded with the user.
@@ -622,7 +664,7 @@ keyboard and with a screen reader; no action depends on dragging.
 | FR-060: task states `queued`, `running`, `done`, `failed`, `cancelled`, `blocked` | The phases and endings of FR-001: `queued` is TODO, `running` is any started phase, `rejected` is new, and `blocked` is a mark in any phase. A task can name one issue (FR-020). |
 | FR-061, SC-010: `after` waits for `done` | It waits for CI; REVIEW/SHIP waits until it is ready and the merge until it is DONE (FR-017, FR-019). A dependency that ends without DONE also blocks a started dependent. |
 | FR-062: `no_capacity` when no machine slot | Also for a full phase or the global cap, named (FR-013). |
-| FR-026, FR-063, FR-076: a unit is done only on `close_unit` | A merge, or a succeeded `done` without PRs, closes the unit of an item. `close_unit` stays for the coordinator; with an unmerged PR the item ends failed. |
+| FR-026, FR-063, FR-076: a unit is done only on `close_unit` | A merge that ends the item (not one of FR-039), or a succeeded `done` without PRs, closes the unit of an item. `close_unit` stays for the coordinator; with an unmerged PR the item ends failed. |
 | FR-063: a task is `failed` when its unit ends `failed` or `stopped` without `close_unit` | The item keeps its phase and is BLOCKED (FR-036); it ends failed only on `close_unit`. Its dependents wait and are blocked only when it ends. |
 | FR-064: `set_task_after` is refused `task_running` on a running task | Allowed on a started item (FR-017); still refused on a finished one. |
 | FR-068: coordinator removal | Unchanged; it is the last row of FR-006. |
@@ -674,6 +716,8 @@ keyboard and with a screen reader; no action depends on dragging.
 - **SC-012** (BUG-2995): Within 60 seconds of an interrupted worker's session being back, its coordinator has exactly one message about it.
 - **SC-013** (BUG-2995): Within 60 seconds of each change of FR-038, counted from its end of turn, prompt, exit or bound, an idle
   coordinator that can be reached has begun a turn about it, with one message for the change.
+- **SC-014** (BUG-3155): In an end-to-end run of a task with two pull requests in a row, the board and `list_queue` show it
+  unfinished after the first merge and DONE after the second, also with the orchestrator restarted between them.
 
 ## Dependencies
 
@@ -819,3 +863,4 @@ _Generated by [Claude Code](https://claude.ai/code)_
 **Bugfix**: 2026-12-25 — [BUG-2995](bugs/BUG-2995.md) `list_queue` shows each worker's state; a worker that a restart cut off is marked and told once; every change of a worker that needs a reaction wakes the coordinator (US2 scenarios 8 and 9, FR-037, FR-038, SC-012, SC-013).
 
 **Bugfix**: 2026-12-28 — [BUG-2899](../2286-coordinator/bugs/BUG-2899.md) An answer resumes a worker parked in CI or REVIEW/SHIP (FR-030).
+**Bugfix**: 2026-12-29 — [BUG-3155](bugs/BUG-3155.md) A worker can say that more pull requests follow; such a merge brings the task back instead of ending it (FR-006, FR-039, FR-043, SC-014).
