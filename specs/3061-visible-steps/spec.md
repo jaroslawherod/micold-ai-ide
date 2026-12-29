@@ -20,14 +20,26 @@ It builds on #3060 (`specs/3060-project-flows/`) and #2900 (`specs/2900-attach-u
   `on-conflict` as long as the task did not come back for that reason. *Not reached* is a step the task still comes to.
 - **For a commit**: a result of a step of `check` or `review` holds for the commit that was there when it was found, and only
   when no worktree of the task had uncommitted files then.
-- **Used attempts**: the attempts #3060 counts toward its limit of three at one step: each failed one, and each passed one that
-  a later commit or file change made void.
+- **Used attempts**: the attempts #3060 counts toward its limit of three at one step; not all of them are failures.
 - **Required step**: a step that must have passed before a pull request report is accepted (FR-008).
 - **Refused report**: a pull request report that was not accepted because a required step is missing. It **stands** until FR-016
   ends it.
 - **Pull request report**: a call that makes the runtime take a pull request as the task's own and move the task on to
   CI, as #2900 defines *Report*. A pull request that is **only monitored** (#2900) is not reported.
 - **The pull request's commit**: the newest commit of the pull request on GitHub when the report is made.
+
+## Clarifications
+
+### Session 2026-12-29
+
+- Q: Are only the steps of `check` and `review` required for a pull request report, or also those of the other actions before
+  it? → A: Only those of `check` and `review`, the steps before and after them included (FR-008) _(agent-resolved:
+  specs/3060-project-flows/spec.md FR-008, "opened only after `check` and `review`"; issue #3061, Acceptance, "missing for its
+  commit": only these two are bound to a commit)_
+- Q: Is there a way past a required step that cannot pass, and who has it? → A: Nobody has one for a running task. The step
+  is tried again after the coordinator's answer, or the project's files are corrected and the work is started again (FR-009)
+  _(agent-resolved: issue #3061, Acceptance, which names no exception; specs/3060-project-flows/spec.md FR-005, a skip
+  stands in the project's files with a reason, and FR-009)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -78,6 +90,10 @@ reports its pull request. Read the answer, the column of the task and its card; 
 14. **Given** a task with a pull request in each of two repositories, one refused and standing, **When** the report of the other
     is accepted, **Then** the task stays in Implement, and the answer and the card name the refused one. **When** that one is
     accepted too, or closed, **Then** the task goes to CI without another report of the first.
+15. **Given** a review that cannot pass, **When** the coordinator has the pull request watched for the task, **Then** that call
+    is refused as the worker's report is, with the same steps named, and the task stays in Implement.
+16. **Given** a project's own step after `open-pr` that failed, and a check and a review that passed for the pull request's commit,
+    **When** the worker reports, **Then** the report is accepted, and the card shows that step as failed.
 
 ---
 
@@ -223,7 +239,7 @@ mistakes; compare with the `show` and `check` commands for the same commit.
   (#2900), and MUST NOT be merged or made ready for review because of the report. One that was accepted before MUST stay the
   task's own. While a refused report stands, a task in Implement MUST NOT go to CI, neither by the report of another pull
   request nor by one that was accepted earlier. Those reports MUST be kept and take effect when no refusal stands any more;
-  other tasks MUST NOT wait for this one meanwhile.
+  a held task MUST NOT block other tasks from taking a place in CI.
 - **FR-008**: Required steps MUST be all steps of the actions `check` and `review`, those before and after them included,
   except:
   - a step whose conditions the worker's flow found not to match for the pull request's commit;
@@ -233,12 +249,19 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 
   A step with conditions that the flow never came to for that commit MUST count as missing, since nobody has looked whether it
   applies.
-  [NEEDS CLARIFICATION: Are only the steps of check and review required, which are the ones bound to a commit, or also those of
-  the other actions before the report (build, write-plan, a project's own step around open-pr), which would have to have passed
-  in this visit for any commit?]
+  Steps of other actions, those a project puts around `open-pr` included, MUST NOT hold up a report. The card shows them
+  (FR-014).
 - **FR-009**: The rule MUST hold for the first report and for each later one, and for each call that counts as a pull request
-  report today. [NEEDS CLARIFICATION: Is there a way past a required step that cannot pass, and who has it: nobody, the
-  coordinator by its own watch call for the task, or the owner alone?]
+  report today.
+  That includes the coordinator's own call that has a pull request watched for the task. Nobody MUST be able to waive a
+  required step for a running task: not the worker, not the coordinator, and not a user in the client. For a step that cannot
+  pass, the refusal and the user guide MUST name what can be done:
+  - the worker asks its coordinator, as after three failed attempts (#3060 FR-009), and after the answer the step may be tried
+    again;
+  - when the step itself is wrong, it is corrected in the project's files, or its action skipped there with a reason. The tasks
+    started after that follow it; a running one keeps its own flow, so its unit is closed and its work queued again.
+
+  What a person can do on GitHub does not change.
 - **FR-010**: A step result that the worker had before it made the report MUST be taken into account, whichever of the two
   reaches the runtime first.
 - **FR-011**: When the pull request's commit cannot be read, the report MUST NOT be accepted; the answer MUST tell this apart
@@ -322,7 +345,7 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 
 - Proof against a worker that tells a wrong result. CI and the owner's approval stay the gates.
 - Editing the flow or its files in the client, and showing the text of a step's instructions, rubric or scripts there.
-- Running, repeating or skipping a step from the card.
+- Running, repeating or skipping a step from the card, and waiving a required step for a running task.
 - Pulling a task back from CI or review because of commits that came after an accepted report.
 - Requiring steps for a success report without a pull request.
 - A history of all earlier runs of a step; the card has the latest result and the used attempts.

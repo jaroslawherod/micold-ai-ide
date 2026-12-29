@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
-phase: spec
-next_step: "Dispatch the round 2 review of spec.md (scoped, sonnet; prompt in the return of this unit), act on it, then the clarify unit: the markers in FR-008 and FR-009"
+phase: plan
+next_step: "Plan unit: plan.md from the clarified spec"
 prs: []
 milestones: []
 tasks:
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -63,6 +63,18 @@ decisions:
     answer: "Those before and after a skipped action; the default step not when a replacing one passed for the commit (FR-008)"
     by: agent-resolved
     evidence: "specs/3060-project-flows/spec.md FR-002; flow/micold_flow/runner.py _does_not_apply"
+  - id: D7
+    phase: clarify
+    question: "Are only the steps of check and review required, or also those of the other actions before the report?"
+    answer: "Only those of check and review, the steps before and after them included (FR-008)"
+    by: agent-resolved
+    evidence: "specs/3060-project-flows/spec.md FR-008; issue #3061 Acceptance: missing for its commit"
+  - id: D8
+    phase: clarify
+    question: "Is there a way past a required step that cannot pass, and who has it?"
+    answer: "Nobody has one for a running task: try again after the coordinator's answer, or correct the project's files and queue the work again (FR-009)"
+    by: agent-resolved
+    evidence: "issue #3061 Acceptance names no exception; specs/3060-project-flows/spec.md FR-005 and FR-009; flow/micold_flow/runner.py answered"
 reviews:
   - review: Spec review
     round: 1
@@ -75,7 +87,7 @@ reviews:
     scope: design
     snapshot: "c42a1a6ae21d732137c069caacfaa7c320b129ba:b69d6bc18b1169bc583d358cc969de373e312d29"
     head: b69d6bc18b1169bc583d358cc969de373e312d29
-    verdict: "pending: reviewer not dispatched yet"
+    verdict: "CLEAN: 2 MINOR, both fixed in the clarify unit (used attempts, FR-007)"
 declined: []
 handover: None.
 escalation: None.
