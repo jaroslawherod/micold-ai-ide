@@ -8,6 +8,7 @@ use std::path::Path;
 
 use super::*;
 use crate::ws_support::Ws;
+use micold_daemon::coordination::state_area::StateArea;
 
 /// Texts that stand in the prompts, files, outputs and commands of the turns, and in no record.
 const MARKERS: [&str; 4] = [
@@ -35,7 +36,7 @@ fn attachment(id: &str, attachment: Value) -> Value {
 fn assistant(id: &str, content: Value, usage: [u64; 4]) -> Value {
     let [input, written, read, output] = usage;
     json!({"type": "assistant", "timestamp": "__NOW__", "sessionId": "__SESSION__",
-        "message": {"id": id, "model": "claude-sonnet-5", "role": "assistant", "content": content,
+        "message": {"id": format!("{id}___SESSION__"), "model": "claude-sonnet-5", "role": "assistant", "content": content,
             "usage": {"input_tokens": input, "cache_creation_input_tokens": written,
                 "cache_read_input_tokens": read, "output_tokens": output}}})
 }
@@ -213,18 +214,20 @@ async fn to_implementation(stand: &Stand, office: &Office, worker: &WorkerRecord
     stand.call(office, "answer_question", answer).await.unwrap();
 }
 
+/// Every `id` in what `read_inbox` answered.
+fn ids(value: &Value, found: &mut Vec<Value>) {
+    match value {
+        Value::Object(fields) => {
+            found.extend(fields.get("id").cloned());
+            fields.values().for_each(|v| ids(v, found));
+        }
+        Value::Array(items) => items.iter().for_each(|v| ids(v, found)),
+        _ => {}
+    }
+}
+
 /// The worker reads and acknowledges its inbox, so that the next message is told to it.
 async fn reads_inbox(stand: &Stand, worker: &WorkerRecord) {
-    fn ids(value: &Value, found: &mut Vec<Value>) {
-        match value {
-            Value::Object(fields) => {
-                found.extend(fields.get("id").cloned());
-                fields.values().for_each(|v| ids(v, found));
-            }
-            Value::Array(items) => items.iter().for_each(|v| ids(v, found)),
-            _ => {}
-        }
-    }
     let inbox = stand.worker_says(worker, "read_inbox", json!({})).await;
     let mut found = Vec::new();
     ids(&inbox.unwrap(), &mut found);
@@ -449,6 +452,326 @@ async fn removing_a_daemon_in_a_turn_keeps_that_turns_request() {
     let removed = ws.ask(remove).await;
     assert_eq!(removed["type"], "removed", "{removed}");
     view_of(&stand, &task, PLAN + IMPLEMENTATION).await;
+}
+
+/// What one plain turn of the coordinator's stand-in uses.
+const TURN: [u64; 4] = [10, 100, 1_000, 20];
+const PLAIN: u64 = 10 + 100 + 1_000 + 20;
+/// The first turn of a coordinator's session reads a long file: two requests.
+const READING: u64 = (10 + 100 + 20) + (10 + 8_000 + 1_100 + 20);
+
+/// The first turn of a coordinator's session: an instruction file of its state area, Micold's
+/// tools, its inbox and a long file.
+fn coordinator_first_turn() -> Vec<Value> {
+    let file = format!("zz-secret-file {}", "x".repeat(40_000));
+    let tools = json!([
+        {"name": "mcp__micold__read_inbox", "description": "d".repeat(600)},
+        {"name": "Read", "description": "d".repeat(600)},
+    ]);
+    vec![
+        user("u1", json!("__MESSAGE__")),
+        attachment(
+            "a1",
+            json!({"type": "instructions", "files": [{"path": "__CWD__/CLAUDE.md",
+                "type": "Project", "content": "c".repeat(3_000)}]}),
+        ),
+        assistant(
+            "msg_1a",
+            json!([
+                {"type": "tool_use", "id": "toolu_inbox", "name": "mcp__micold__read_inbox",
+                    "input": {}},
+                {"type": "tool_use", "id": "toolu_long", "name": "Read",
+                    "input": {"file_path": "__CWD__/memory.md"}},
+            ]),
+            [10, 100, 0, 20],
+        ),
+        attachment("a3", json!({"type": "prompt_snapshot", "tools": tools})),
+        user(
+            "u2",
+            json!([{"type": "tool_result", "tool_use_id": "toolu_inbox",
+                "content": "i".repeat(2_000)}]),
+        ),
+        user(
+            "u3",
+            json!([{"type": "tool_result", "tool_use_id": "toolu_long", "content": file}]),
+        ),
+        assistant(
+            "msg_1b",
+            json!([{"type": "text", "text": "read"}]),
+            [10, 8_000, 1_100, 20],
+        ),
+        result([20, 8_100, 1_100, 40]),
+    ]
+}
+
+/// The stand-in's script for one coordinator session: its first turn, then `more` plain turns.
+fn coordinator_script(turns: &Turns3, name: &str, more: u64) -> String {
+    let mut sum = [20, 8_100, 1_100, 40];
+    let mut files = vec![(format!("{name}1"), coordinator_first_turn())];
+    for n in 2..2 + more {
+        for (sum, used) in sum.iter_mut().zip(TURN) {
+            *sum += used;
+        }
+        let lines = vec![
+            user(&format!("u{n}0"), json!("__MESSAGE__")),
+            assistant(
+                &format!("msg_{n}"),
+                json!([{"type": "text", "text": "noted"}]),
+                TURN,
+            ),
+            result(sum),
+        ];
+        files.push((format!("{name}{n}"), lines));
+    }
+    let mut script = String::new();
+    for (name, lines) in files {
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        std::fs::write(turns.dir.path().join(&name), text).unwrap();
+        script.push_str(&format!("turn {}\n", turns.file(&name)));
+    }
+    script
+}
+
+/// The state area of `office`'s coordinator, where its CLI runs.
+fn area_of(stand: &Stand, office: &Office) -> std::path::PathBuf {
+    let home = stand.listener.home(&office.daemon).unwrap();
+    StateArea::at(&home.join("data"), &office.coordinator)
+        .unwrap()
+        .worktree()
+}
+
+/// The coordinator's session is ended, and its next one does `script`: that session's office.
+async fn next_session(stand: &Stand, office: &Office, script: &str) -> Office {
+    let area = area_of(stand, office);
+    until("the coordinator's CLI runs", async || {
+        area.join("pid-record").exists()
+    })
+    .await;
+    std::fs::write(area.join(".fake-stream"), script).unwrap();
+    let mut ws = stand.api.client().await;
+    let said = ws
+        .ask(
+            json!({"id": 1, "type": "end_session", "daemon": office.daemon,
+            "session": office.session}),
+        )
+        .await;
+    assert_eq!(said["type"], "ok", "{said}");
+    let mut new = None;
+    within("the coordinator has a new session", async {
+        loop {
+            let found = stand.office(&office.coordinator).await;
+            if found.session != office.session {
+                new = Some(found);
+                return;
+            }
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
+    new.unwrap()
+}
+
+/// The total of session `id` once it is `at_least`.
+async fn session_total(stand: &Stand, id: &str, at_least: u64) -> u64 {
+    let mut ws = stand.api.client().await;
+    let mut total = 0;
+    within(&format!("{at_least} tokens of {id}"), async {
+        loop {
+            let asked = json!({"id": 1, "type": "get_token_use",
+                "subject": {"kind": "session", "id": id}, "period": "all"});
+            total = ws.ask(asked).await["view"]["total"]["total"]
+                .as_u64()
+                .unwrap_or_default();
+            if total >= at_least {
+                return;
+            }
+            tokio::time::sleep(LOOK * 25).await;
+        }
+    })
+    .await;
+    total
+}
+
+/// The coordinator reads and acknowledges its inbox. A message acknowledged in the second a turn
+/// starts still counts as waiting then, so the next one comes a second later.
+async fn coordinator_reads_inbox(stand: &Stand, office: &Office) {
+    let inbox = stand.call(office, "read_inbox", json!({})).await.unwrap();
+    let mut found = Vec::new();
+    ids(&inbox, &mut found);
+    stand
+        .call(office, "read_inbox", json!({ "ack": found }))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+}
+
+/// The user writes to the coordinator.
+async fn user_writes(stand: &Stand, daemon: &str, session: &str, text: &str) {
+    let mut ws = stand.api.client().await;
+    let said = ws
+        .ask(json!({"id": 1, "type": "send_prompt", "daemon": daemon,
+            "session": session, "text": text}))
+        .await;
+    assert_eq!(said["type"], "ok", "{said}");
+}
+
+/// US4.1 to US4.4 and US4.7: a coordinator's total over a replaced session, what woke it, whose
+/// text fills it, its tool outputs and what its tasks cost stand after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinators_parts_sources_and_outputs() {
+    let turns = Turns3::new();
+    let (stand, office) = Stand::with_office_scripted(&turns.script()).await;
+
+    // Its first session: the briefing and a message of the user.
+    let script = coordinator_script(&turns, "a", 1);
+    let first = next_session(&stand, &office, &script).await;
+    session_total(&stand, &first.session, READING).await;
+    user_writes(&stand, &first.daemon, &first.session, "How far is it?").await;
+    session_total(&stand, &first.session, READING + PLAIN).await;
+
+    // It is replaced; its next one hands out a task and is woken by its worker.
+    let script = coordinator_script(&turns, "b", 8);
+    let office = next_session(&stand, &first, &script).await;
+    let mut total = session_total(&stand, &office.session, READING).await;
+    coordinator_reads_inbox(&stand, &office).await;
+
+    let (worker, task) = stand.briefed(&office).await;
+    view_of(&stand, &task, PLAN).await;
+    let says =
+        async |tool: &str, args: Value| stand.worker_says(&worker, tool, args).await.unwrap();
+    says("record_plan", json!({"plan": "do it"})).await;
+    says(
+        "ask_coordinator",
+        json!({"subject": "Which port?", "request_id": "q1"}),
+    )
+    .await;
+    total = session_total(&stand, &office.session, total + PLAIN).await;
+    stand
+        .call(
+            &office,
+            "answer_question",
+            json!({"request_id": "q1", "text": "Port 80."}),
+        )
+        .await
+        .unwrap();
+    coordinator_reads_inbox(&stand, &office).await;
+    view_of(&stand, &task, PLAN + IMPLEMENTATION).await;
+    reads_inbox(&stand, &worker).await;
+
+    commit(&stand, &worker, "one");
+    let red = json!({"checks": [{"name": "test", "conclusion": "FAILURE"}]});
+    stand.reports(&worker, 7, red).await;
+    total = session_total(&stand, &office.session, total + PLAIN).await;
+    coordinator_reads_inbox(&stand, &office).await;
+
+    commit(&stand, &worker, "two");
+    let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
+    stand.reports(&worker, 7, green).await;
+    let done = json!({"outcome": "succeeded", "prs": [{"number": 7}]});
+    says("report_done", done).await;
+    total = session_total(&stand, &office.session, total + PLAIN).await;
+    let second = total;
+    let of_task = view_of(&stand, &task, PLAN + IMPLEMENTATION + CI_FIXES).await;
+
+    let stand = stand.restart().await;
+    let mut ws = stand.api.client().await;
+    let view = token_use(&mut ws, "coordinator", &office.coordinator).await;
+    // US4.1: one total over both sessions, each listed with its own.
+    let own = |view: &Value, id: &str| row(view, "rows", "id", id)["figures"]["total"].clone();
+    assert_eq!(own(&view, &first.session), READING + PLAIN, "{view}");
+    assert!(
+        own(&view, &office.session).as_u64().unwrap() >= second,
+        "{view}"
+    );
+    let total = view["total"]["total"].as_u64().unwrap();
+    assert_eq!(
+        total,
+        READING + PLAIN + own(&view, &office.session).as_u64().unwrap()
+    );
+    for kind in ["input", "written", "read", "output", "weighted"] {
+        assert!(view["total"][kind].as_u64().unwrap() > 0, "{kind}: {view}");
+    }
+    // US4.2: each cause with its turns, and the parts add up.
+    for (part, turns) in [
+        ("start", 2),
+        ("user", 1),
+        ("worker_questions", 1),
+        ("returned_work", 1),
+        ("worker_reports", 1),
+    ] {
+        let found = row(&view, "parts", "part", part);
+        assert!(found["turns"].as_u64().unwrap() >= turns, "{part}: {view}");
+        assert!(found["figures"]["total"].as_u64().unwrap() > 0, "{view}");
+    }
+    assert_eq!(row(&view, "parts", "part", "start")["turns"], 2);
+    assert_eq!(row(&view, "parts", "part", "user")["turns"], 1);
+    assert_eq!(sum(&view["parts"]), total, "{view}");
+    // US4.3: whose text.
+    assert_eq!(sum(&view["sources"]), total, "{view}");
+    let micold = items(&view, "micold");
+    for part in ["role_prompt", "tool", "runtime_messages"] {
+        assert!(micold.contains(&part), "{part}: {view}");
+    }
+    assert!(items(&view, "harness").contains(&"instructions"), "{view}");
+    // US4.4: each tool, Micold's own included, and the largest outputs.
+    for tool in ["mcp__micold__read_inbox", "Read"] {
+        let found = row(&view, "tools", "tool", tool);
+        assert!(found["calls"].as_u64().unwrap() >= 2, "{view}");
+        assert!(found["sum"].as_u64().unwrap() > 0, "{view}");
+    }
+    assert_eq!(view["outputs"][0]["tool"], "Read", "{view}");
+    assert!(view["micold_tool_outputs"].as_u64().unwrap() > 0, "{view}");
+    // US4.7: the tasks it handed out stand beside, not in the total.
+    assert_eq!(view["beside"]["total"], of_task["total"]["total"], "{view}");
+    assert_eq!(
+        row(&view, "rows", "id", &task)["figures"]["total"],
+        of_task["total"]["total"]
+    );
+}
+
+/// US5.1, US5.2 and US5.4: a project is the sum of its tasks and of its sessions without a task;
+/// its coordinator's tokens stand beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_is_the_sum_of_its_rows() {
+    let turns = Turns3::new();
+    let (stand, office) = Stand::with_office_scripted(&turns.script()).await;
+    let script = coordinator_script(&turns, "a", 4);
+    let office = next_session(&stand, &office, &script).await;
+    session_total(&stand, &office.session, READING).await;
+
+    let (_, task) = stand.briefed(&office).await;
+    view_of(&stand, &task, PLAN).await;
+    let args = json!({"project": A, "branch": "feat/loose"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    stand
+        .until_row("the second worker runs", |w| {
+            w.task.is_none() && w.state == WorkerState::Running && w.briefed
+        })
+        .await;
+    let workers = stand.workers().await;
+    let loose = workers.iter().find(|w| w.task.is_none()).unwrap();
+    let daemon = loose.instance.clone().unwrap();
+    let loose = stand.session(loose).await;
+    user_writes(&stand, &daemon, &loose, "Look around.").await;
+    session_total(&stand, &loose, PLAN).await;
+
+    let stand = stand.restart().await;
+    let mut ws = stand.api.client().await;
+    let coordinator = token_use(&mut ws, "coordinator", &office.coordinator).await;
+    let view = token_use(&mut ws, "project", A).await;
+    let total = view["total"]["total"].as_u64().unwrap();
+    assert_eq!(total, 2 * PLAN, "{view}");
+    assert_eq!(sum(&view["rows"]), total, "{view}");
+    assert_eq!(sum(&view["parts"]), total, "{view}");
+    assert_eq!(sum(&view["sources"]), total, "{view}");
+    assert_eq!(row(&view, "rows", "id", &task)["kind"], "task");
+    assert_eq!(row(&view, "rows", "id", &loose)["kind"], "session");
+    assert_eq!(
+        row(&view, "parts", "part", "plan")["figures"]["total"],
+        PLAN
+    );
+    assert_eq!(view["beside"]["total"], coordinator["total"]["total"]);
+    assert_eq!(view["coordinators"][0]["id"], office.coordinator.as_str());
 }
 
 /// (a) to (c) of plan.md M1 read on the page in Chromium, after the release and the restart. It
