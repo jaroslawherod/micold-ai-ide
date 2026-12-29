@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
-phase: clarify
-next_step: "Dispatch the plan unit. FR-014 is provisional until jaro answers its question card: if the answer differs, change FR-014, its Clarifications row and D7 first."
+phase: plan
+next_step: "Plan review round 1: act on the findings, record the verdict, then the tasks unit. FR-014 is provisional until jaro answers its question card: if the answer differs, change FR-014, its Clarifications row, D7 and the plan's FR-014 paragraph first."
 prs: []
 milestones: []
 tasks:
@@ -32,6 +32,16 @@ tasks:
     effort: medium
     executes: unit
     state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 3180
+    model: opus
+    effort: high
+    executes: unit
+    state: running
     gates:
       - gate: local-gate
         status: excluded
@@ -91,6 +101,24 @@ decisions:
     answer: "Yes, the rule is unchanged"
     by: agent-resolved
     evidence: "crates/micold-core/src/coordination/coordinator_permissions.rs defaults"
+  - id: D10
+    phase: plan
+    question: "Where are MCP-only tools refused?"
+    answer: "In the server, on a second route POST /command that only the command uses"
+    by: agent-resolved
+    evidence: "FR-013 must hold for any command line; research.md R3"
+  - id: D11
+    phase: plan
+    question: "How is the agent told of the command?"
+    answer: "Claude Code: end of --append-system-prompt; Copilot: an instructions directory in COPILOT_CUSTOM_INSTRUCTIONS_DIRS. Not the MCP instructions"
+    by: agent-resolved
+    evidence: "measured with claude 2.1.358 and copilot 1.0.80; research.md R6"
+  - id: D12
+    phase: plan
+    question: "Is the real Copilot automated too?"
+    answer: "Yes: with its own model provider setting it runs offline against the fake model, so no signed-in Copilot is needed"
+    by: agent-resolved
+    evidence: "measured with copilot 1.0.80; research.md R7"
 reviews:
   - review: Spec 3180
     round: 1
