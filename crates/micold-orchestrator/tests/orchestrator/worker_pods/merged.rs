@@ -251,6 +251,7 @@ async fn paused_task_gives_its_place_and_returns_with_its_conversation() {
     until("its turn ended", async || !stand.in_turn(&row)).await;
     let (session, at) = (stand.session(&row).await, stand.worktree(&row));
     crate::ws_stateless_restart::leave_conversation(&at, session.parse().unwrap());
+    std::fs::write(at.join("draft"), "").unwrap();
     stand.makes_pull_request(&office, &row, &task, 8).await;
     github_says(&stand, 8, GREEN).await;
     until("it is paused", async || {
@@ -262,6 +263,7 @@ async fn paused_task_gives_its_place_and_returns_with_its_conversation() {
     assert_eq!(away.wanted_since, None);
     let (other, _) = stand.takes_the_place(&office, "third").await;
 
+    std::fs::remove_file(at.join("argv-record")).unwrap();
     github_says(&stand, 8, FAILED).await;
     let wanted = |w: &WorkerRecord| w.wanted_since.is_some();
     stand
@@ -271,6 +273,9 @@ async fn paused_task_gives_its_place_and_returns_with_its_conversation() {
     stand.is_back(&row).await;
     stand.phase_is(&office, &task, "implement").await;
     assert_eq!(stand.session(&row).await, session);
+    let argv = crate::structured::record(&at, "argv-record");
+    assert!(argv.contains("--resume"), "{argv}");
+    assert!(at.join("draft").exists());
 }
 
 /// US2.7: a worker with an unanswered question to the user keeps its pod.

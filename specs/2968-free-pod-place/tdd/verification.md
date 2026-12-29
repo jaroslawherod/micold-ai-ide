@@ -102,7 +102,7 @@ cluster and GitHub played. *kind* is `crates/micold-e2e/tests/workers/rows.rs`. 
 | US3.4 | `left_unsaved_is_put_away_again_after_ten_idle_minutes` |
 | US3.5 | `discard_needs_no_pod`; kind W3 |
 | #2956 US5.3, 5.7 | `resume_without_a_place_waits_and_spends_no_attempt` |
-| #2956 US5.5, 5.6 | `closed_on_hold_keeps_and_reports_the_work`, `a_task_that_ended_on_hold_has_its_session_started_again`, `clean_done_worker_…` (coordinator removed), `discard_needs_no_pod` (worktree deleted) |
+| #2956 US5.5, 5.6 | `closed_on_hold_keeps_and_reports_the_work`, `a_task_that_ended_on_hold_has_its_session_started_again`, `a_held_worker_goes_with_its_coordinator_after_its_loss_is_shown` (coordinator removed), `a_held_worker_of_a_deleted_worktree_stays_stopped_after_the_resume` (worktree deleted) |
 | FR-009 | `failed_come_back_keeps_the_files`, `third_failed_come_back_holds_neither_slot_nor_place`, `a_come_back_without_room_spends_no_attempt` |
 | FR-012, FR-013 | `workerPod.test.tsx`, `workerList.test.tsx`, `board.test.tsx`; `spec.ts` in three browsers |
 

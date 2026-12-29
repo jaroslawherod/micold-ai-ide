@@ -373,6 +373,30 @@ async fn closed_on_hold_keeps_and_reports_the_work() {
     }
 }
 
+/// #2956 US5.5: removing the coordinator of a held worker shows its unsaved work first, and then
+/// removes it with its files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_worker_goes_with_its_coordinator_after_its_loss_is_shown() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.briefed(&office).await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    stand.order("hold_task", &task).await;
+    stand.is_away(&row).await;
+    let mut ws = stand.api.client().await;
+    let mut remove = json!({"id":1,"type":"remove_coordinator","coordinator":office.coordinator,
+        "accept_loss":[]});
+    let shown = ws.ask(remove.clone()).await;
+    assert_eq!(shown["type"], "loss_confirmation", "{shown}");
+    assert!(shown["workers"][0]["unsaved"].to_string().contains("draft"));
+    assert!(at.join("draft").exists());
+    remove["accept_loss"] = json!([row.unit]);
+    let removed = ws.ask(remove).await;
+    assert_eq!(removed["type"], "coordinator_runtime", "{removed}");
+    stand.all_removed().await;
+    assert!(!at.exists());
+}
+
 /// US2.2, FR-004: the pod of a held worker that cannot be reached goes after the bound with what is
 /// unsaved unknown, which marks no task and clears a mark, told once.
 #[tokio::test(flavor = "multi_thread")]
