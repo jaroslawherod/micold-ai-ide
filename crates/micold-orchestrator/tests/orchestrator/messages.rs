@@ -827,6 +827,43 @@ mod service {
         assert_eq!(told().len(), 3);
     }
 
+    /// #2904 FR-018: what the board reads of the daemons: away past the bound, whoever works there and
+    /// however long its workers are kept; nothing of one that waits for its update.
+    #[test]
+    fn a_daemon_counts_as_away_after_three_minutes_and_not_while_it_waits_for_an_update() {
+        use micold_core::platform::client_api::messages::DaemonStatus;
+        let w = World::new();
+        let units = w.units.units().unwrap();
+        let mut watch = LostWatch::default();
+        watch.keep(sessions(&["d1"]));
+        let mut at = |status, units: &[_], now| {
+            let snapshot = seen(status);
+            watch.look(&snapshot, units, &Answers::new(), now);
+            let looks = watch.daemons(&snapshot, now);
+            (looks.online.contains("d1"), looks.away.contains("d1"))
+        };
+        let (offline, online) = (Some(DaemonStatus::Offline), Some(DaemonStatus::Online));
+        assert_eq!(at(online, &units, 0), (true, false));
+        // Also with no worker that is live there.
+        assert_eq!(at(offline, &[], 10), (false, false));
+        assert_eq!(at(offline, &units, 190), (false, false));
+        assert_eq!(at(offline, &units, 191), (false, true));
+        let updates = Some(DaemonStatus::NeedsUpdate);
+        assert_eq!(at(updates, &units, 192), (false, false));
+        assert_eq!(at(online, &units, 193), (true, false));
+        // Its record is gone, and with it what told that it is offline.
+        assert_eq!(at(None, &units, 200), (false, false));
+        assert_eq!(at(None, &units, 381), (false, true));
+        assert_eq!(at(None, &[], 382), (false, false));
+        let gone = seen(None);
+        watch.look(&gone, &units, &Answers::new(), 400);
+        watch.look(&gone, &units, &Answers::new(), 700);
+        let told = tell_away(&w.env(700), &watch, &gone, &units, &|_| false, &|_| {
+            panic!("nobody is told of a daemon without a record")
+        });
+        assert!(told.is_empty());
+    }
+
     /// #2995: a message whose pointer could not be made after it was stored gets it on the next look.
     #[test]
     fn a_worker_told_as_unreachable_without_a_pointer_gets_one() {

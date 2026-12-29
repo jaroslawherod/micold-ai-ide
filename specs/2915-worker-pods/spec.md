@@ -477,6 +477,8 @@ keyboard and with a screen reader.
   stays as it is and its pod and volume stay, however long. When the daemon is back, the conversation is resumed, the mark
   clears, the coordinator is told once, and no failed attempt is counted. An owner or operator MUST be able to discard the
   pod before that, with the confirmation of FR-019 for unknown content.
+  *Amended by #2904:* a worker on a daemon without a pod of its own is marked unreachable too, once that daemon is offline for longer
+  than 180 seconds (2904 FR-018).
 - **FR-025**: Losing, replacing or restarting a coordinator's pod MUST NOT stop, restart or release its workers' pods. The
   new session's briefing MUST list them as running, and their questions and reports MUST reach it.
 - **FR-026**: After an orchestrator restart, each running worker MUST have exactly one pod, and starts and releases that were
