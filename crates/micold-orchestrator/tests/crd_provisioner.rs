@@ -493,6 +493,27 @@ async fn what_keeps_a_placed_pod_down_is_the_cause_of_the_timeout() {
 }
 
 /// The coordinator template as the chart installs it, with storage `retention`.
+/// #2820: an instance rolls while its template change is applied, not while it waits its turn.
+#[tokio::test(start_paused = true)]
+async fn only_an_instance_being_updated_is_rolling() {
+    let rig = rig(true).await;
+    let _start = rig.start();
+    advance(3).await;
+    for (phase, reason, rolls) in [
+        (Phase::Ready, None, false),
+        (Phase::Updating, None, true),
+        (Phase::Updating, Some(Reason::ImagePull), true),
+        (Phase::Updating, Some(Reason::RolloutPending), false),
+    ] {
+        rig.status(phase, reason);
+        assert_eq!(
+            rig.provisioner.rolling(&row()).await,
+            Some(rolls),
+            "{phase:?} {reason:?}"
+        );
+    }
+}
+
 fn coordinator_template(
     retention: &str,
 ) -> micold_core::fleet::daemon_instance::DaemonTemplateSpec {

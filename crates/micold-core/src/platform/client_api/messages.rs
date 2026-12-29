@@ -3204,7 +3204,7 @@ impl CoordinatorCause {
             | "coordinator.pod.failed"
             | "coordinator.pod.no_template" => Self::StartFailed,
             "coordinator.pod.lost" => Self::Lost,
-            "coordinator.pod.listener_not_running" => Self::Waiting,
+            "coordinator.pod.listener_not_running" | "coordinator.pod.rollout" => Self::Waiting,
             "coordinator.pod.no_place" => Self::NoPlace,
             "coordinator.pod.unschedulable" => Self::NoNode,
             "coordinator.pod.quota_exceeded" => Self::Quota,

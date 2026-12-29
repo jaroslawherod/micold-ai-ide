@@ -13,9 +13,6 @@
 #       is in the orchestrator's backup within 30 s (get_coordinator_runtime.backup.head is the
 #       area's `git rev-parse state`).
 #   C5  a structured session started on c2's daemon: no new instance, one unit row of c2.
-#   C6  (runs last, after C9: the image change rolls every coordinator instance, #2806) the template image patched to a tag that does not exist; create_coordinator {c3,[]}: exactly
-#       3 instances over time, then `failed` (attempts 3); nothing of c3 left within 60 s; the image
-#       back; stop and remove of c2's daemon refused `coordinator_owned`.
 #   C7  c2's pod and claim deleted together: within the relink bound (150 s, deploy/environments/e2e/coordinator.yaml)
 #       plus a start, c2 `running` on a new instance, the old one gone, one instance; the briefing
 #       names P and the C5 unit and no daemon, and says the area was restored; from M5 the area is
@@ -27,6 +24,11 @@
 #       unit ends `stopped` within a minute and c2's children list shows it stopped.
 #   C8  the orchestrator restarted while c2 runs, c2's instances counted every 2 s: never more
 #       than one; `running` again.
+#   C6  (after C8, c2 running) the template image patched to a tag that does not exist, which rolls c2's
+#       instance too (#2820); create_coordinator {c3,[]}: exactly 3 instances over time, then `failed`
+#       (attempts 3); nothing of c3 left within 60 s. Held past the relink bound, c2 is still `running`
+#       on its daemon; with the image back its pod runs it again and it takes a session, with no attempt
+#       used and no manual start.
 #   C9  remove_coordinator c2: within 60 s no instance, pod, Secret or claim of c2; `removed`.
 #       Then the leak check.
 
@@ -144,7 +146,7 @@ co_child_state() {
 
 coordinator_steps() {
   local c2 d2 inst pod lim snap repo project location created units c3 seen name i d reply leak
-  local d7 briefing most count head backup committed note unit before before_log wd="" ws=""
+  local attempts patched back d7 briefing most count head backup committed note unit before before_log wd="" ws=""
 
   say "coordinator: C4 create c2 with P; its own daemon runs it"
   co_call "{\"id\": 63, \"type\": \"update_project\", \"project\": \"$co_project\", \"patch\": {\"default_branch\": \"master\"}}" >/dev/null ||
@@ -325,26 +327,12 @@ coordinator_steps() {
   [ "$(co_runtime "$c2" state)" = running ] || coord_fail "C8 c2 is $(co_runtime "$c2" state), not running"
   fi
 
-  d2="$(co_daemon_of "$c2")"
-  reply="$(co_call "{\"id\": 69, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$d2\", \"confirm_sessions\": []}")"
-  jq -e '.reason == "coordinator_owned"' >/dev/null <<<"$reply" || coord_fail "C9 stop of c2's daemon answered: $reply"
-  reply="$(co_call "{\"id\": 70, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$d2\", \"confirm\": true}")"
-  jq -e '.reason == "coordinator_owned"' >/dev/null <<<"$reply" || coord_fail "C9 remove of c2's daemon answered: $reply"
-
-  say "coordinator: C9 remove c2: nothing of it left within 60 s"
-  d="$(co_daemon_of "$c2")"
-  reply="$(co_call "{\"id\": 71, \"type\": \"remove_coordinator\", \"coordinator\": \"$c2\"}")"
-  jq -e '.runtime.state == "removed"' >/dev/null <<<"$reply" || coord_fail "C9 remove_coordinator answered: $reply"
-  for kind in daemoninstance pod secret pvc; do
-    e2e_wait_gone "$co_ns" "$kind" "micold.dev/daemon=${d:-none}" 30 || coord_fail "C9 a $kind of ${d:-none} is left"
-  done
-  [ -z "$(co_instances e2e-c2)" ] || coord_fail "C9 instances of c2 left: $(co_instances e2e-c2 | tr '\n' ' ')"
-  [ "$(co_runtime "$c2" state)" = removed ] || coord_fail "C9 c2 is $(co_runtime "$c2" state), not removed"
-
   if kind_step e2e-kind-coordinator.sh C6; then
-  # After C9 (#2806): the template image change rolls every instance of the template, so c2 would
-  # be interrupted and fail (follow-up); c2 is removed first.
-  say "coordinator: C6 a template image that never enrols: three instances, then failed"
+  say "coordinator: C6 a template image that never enrols: three instances, then failed; c2 is kept"
+  # #2820: the patch rolls c2's instance too.
+  d2="$(co_daemon_of "$c2")"
+  attempts="$(co_runtime "$c2" attempts)"
+  patched=$SECONDS
   cok patch daemontemplate default --type merge -p '{"spec":{"image":"micold-daemon:does-not-exist"}}' >/dev/null ||
     coord_fail "C6 patch the template image"
   c3="$(co_create e2e-c3 '[]')"
@@ -376,9 +364,51 @@ coordinator_steps() {
       done
     done
   fi
+  # Past the relink bound (150 s, deploy/environments/e2e/coordinator.yaml), when an unlinked daemon
+  # would have been taken for lost.
+  while [ $((SECONDS - patched)) -lt 210 ]; do sleep 5; done
+  [ "$(co_runtime "$c2" state)" = running ] && [ "$(co_daemon_of "$c2")" = "$d2" ] ||
+    coord_fail "C6 during the rollout c2 is $(co_runtime "$c2" state) on '$(co_daemon_of "$c2")', not running on $d2"
+  [ "$(co_runtime "$c2" cause)" = coordinator.pod.rollout ] ||
+    coord_fail "C6 during the rollout c2's cause is '$(co_runtime "$c2" cause)'"
   cok patch daemontemplate default --type merge -p "{\"spec\":{\"image\":\"$DAEMON_IMAGE\"}}" >/dev/null ||
     coord_fail "C6 restore the template image"
+  # Its pod runs the image again, its daemon is back, and the rollout's mark is gone: the session is
+  # there or was started again.
+  back=""
+  for i in $(seq 1 90); do
+    if [ "$(cok get pods -l "micold.dev/daemon=$d2" -o jsonpath='{.items[*].status.containerStatuses[?(@.name=="daemon")].ready}' 2>/dev/null)" = true ] &&
+      [ "$(co_daemon_status "$d2")" = online ] && [ "$(co_runtime "$c2" state)" = running ] &&
+      [ -z "$(co_runtime "$c2" cause)" ]; then
+      back=1
+      break
+    fi
+    sleep 2
+  done
+  [ -n "$back" ] ||
+    coord_fail "C6 c2 is $(co_runtime "$c2" state) ($(co_runtime "$c2" cause)), not running again after the image was restored"
+  [ "$(co_daemon_of "$c2")" = "$d2" ] || coord_fail "C6 c2 moved to '$(co_daemon_of "$c2")' from $d2"
+  [ "$(co_runtime "$c2" attempts)" = "$attempts" ] ||
+    coord_fail "C6 the rollout used an attempt of c2: $(co_runtime "$c2" attempts), was $attempts"
+  [ -n "$(co_runtime "$c2" session)" ] || coord_fail "C6 c2 has no session after the rollout"
   fi
+
+  d2="$(co_daemon_of "$c2")"
+  reply="$(co_call "{\"id\": 69, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$d2\", \"confirm_sessions\": []}")"
+  jq -e '.reason == "coordinator_owned"' >/dev/null <<<"$reply" || coord_fail "C9 stop of c2's daemon answered: $reply"
+  reply="$(co_call "{\"id\": 70, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$d2\", \"confirm\": true}")"
+  jq -e '.reason == "coordinator_owned"' >/dev/null <<<"$reply" || coord_fail "C9 remove of c2's daemon answered: $reply"
+
+  say "coordinator: C9 remove c2: nothing of it left within 60 s"
+  d="$(co_daemon_of "$c2")"
+  reply="$(co_call "{\"id\": 71, \"type\": \"remove_coordinator\", \"coordinator\": \"$c2\"}")"
+  jq -e '.runtime.state == "removed"' >/dev/null <<<"$reply" || coord_fail "C9 remove_coordinator answered: $reply"
+  for kind in daemoninstance pod secret pvc; do
+    e2e_wait_gone "$co_ns" "$kind" "micold.dev/daemon=${d:-none}" 30 || coord_fail "C9 a $kind of ${d:-none} is left"
+  done
+  [ -z "$(co_instances e2e-c2)" ] || coord_fail "C9 instances of c2 left: $(co_instances e2e-c2 | tr '\n' ' ')"
+  [ "$(co_runtime "$c2" state)" = removed ] || coord_fail "C9 c2 is $(co_runtime "$c2" state), not removed"
+
   leak="$(
     cok get daemoninstances,events -o yaml 2>/dev/null || true
     k -n "$ns" logs -l app.kubernetes.io/instance=micold --all-containers --tail=-1 2>/dev/null || true
