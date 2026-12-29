@@ -1067,23 +1067,27 @@ fn a_pod_comes_back_for_a_hand_off_without_a_slot_and_without_its_session() {
     };
     assert_eq!(run(&away, &hands_off(seen(1))).effects, [Effect::TakePlace]);
     let back = away.admitted(T0 + 2);
-    let up = Seen {
-        at_rest: true,
-        ..hands_off(linked(9, ENDED))
-    };
-    let there = run(&back, &up);
-    assert_eq!(
-        (there.record.pod, there.record.wanted_since),
-        (PodAt::Present, None)
-    );
-    assert_eq!(there.effects, []);
-    let theirs = Seen {
-        by_person: true,
-        ..up
-    };
-    let waits = run(&back, &theirs);
-    assert_eq!(waits.record.pod, PodAt::Resuming);
-    assert_eq!(waits.effects, [Effect::RestartSession]);
+    // Whether the board parked it or not.
+    for at_rest in [true, false] {
+        let up = Seen {
+            at_rest,
+            ..hands_off(linked(9, ENDED))
+        };
+        let there = run(&back, &up);
+        assert_eq!(
+            (there.record.pod, there.record.wanted_since),
+            (PodAt::Present, None),
+            "at rest: {at_rest}"
+        );
+        assert_eq!(there.effects, []);
+        let theirs = Seen {
+            by_person: true,
+            ..up
+        };
+        let waits = run(&back, &theirs);
+        assert_eq!(waits.record.pod, PodAt::Resuming);
+        assert_eq!(waits.effects, [Effect::RestartSession]);
+    }
 
     for by_hand in [false, true] {
         let worker = WorkerRecord {

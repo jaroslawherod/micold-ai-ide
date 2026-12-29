@@ -676,6 +676,33 @@ async fn a_persons_start_outlives_a_hand_off_that_ends_without_a_pod() {
     assert!(stand.kept_told(&office).await.is_empty());
 }
 
+/// FR-035: a restart of a session whose pod is away is refused, and what was refused makes the session nobody's.
+/// It takes nothing from a person who asked for the pod before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_restart_makes_a_session_without_a_pod_nobodys() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.places(2);
+    let takes_it = async || drop(stand.takes_the_place(&office, "two").await);
+    let row = stand.is_merged_later(&office, 693, takes_it).await;
+    stand.waits_for_its_pod(&row).await;
+    let session = stand.session(&row).await;
+    let again =
+        json!({"id": 1, "type": "restart_session", "daemon": row.instance, "session": session});
+    let refused = stand.web(again.clone()).await;
+    assert_eq!(refused["type"], "error", "{refused}");
+    assert_eq!(stand.unit(&row).await.person_since, None);
+
+    let start = json!({"id": 1, "type": "start_worker_session", "unit": row.unit});
+    let started = stand.web(start).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    let since = stand.unit(&row).await.person_since;
+    assert!(since.is_some());
+    stand.leaps(5).await;
+    let refused = stand.web(again).await;
+    assert_eq!(refused["type"], "error", "{refused}");
+    assert_eq!(stand.unit(&row).await.person_since, since);
+}
+
 /// FR-035: a person starts the session of a finished worker while what is unsaved in it is read for the last time:
 /// its pod does not go for what that read finds.
 #[tokio::test(flavor = "multi_thread")]
@@ -696,6 +723,7 @@ async fn a_session_that_a_person_starts_during_the_last_read_keeps_its_pod() {
     let started = stand.web(again).await;
     assert_eq!(started["type"], "ok", "{started}");
     slow.ends().await;
-    stand.some_looks().await;
+    let kept = |w: &WorkerRecord| w.state == WorkerState::Kept;
+    stand.row_that(&row.unit, "its pod is kept", kept).await;
     stand.stays_with_its_person(&row).await;
 }
