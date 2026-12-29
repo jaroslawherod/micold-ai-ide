@@ -416,6 +416,41 @@ async fn a_link_cut_in_a_turn_loses_and_repeats_nothing() {
     assert_eq!(view["total"]["total"], PLAN + IMPLEMENTATION, "{view}");
 }
 
+/// FR-003: removing a daemon in the middle of a turn stops its session first, so the request the
+/// turn holds back until it ends is handed over before the instance goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_daemon_in_a_turn_keeps_that_turns_request() {
+    let turns = Turns3::new();
+    let open: String = second_turn()[..2]
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect();
+    std::fs::write(turns.dir.path().join("t2a"), open).unwrap();
+    let script = format!(
+        "turn {}\nturn {}\nawait-file {}\n",
+        turns.file("t1"),
+        turns.file("t2a"),
+        turns.file("never"),
+    );
+    let (stand, office) = Stand::with_office_scripted(&script).await;
+    let (worker, task) = stand.briefed(&office).await;
+    view_of(&stand, &task, PLAN).await;
+    to_implementation(&stand, &office, &worker).await;
+    until("the turn runs", async || stand.in_turn(&worker)).await;
+    tokio::time::sleep(TOKEN_USE_LOOK + Duration::from_secs(2)).await;
+    let mut ws = stand.api.client().await;
+    let held = token_use(&mut ws, "task", &task).await;
+    assert_eq!(held["total"]["total"], PLAN, "{held}");
+
+    // A daemon that is a worker's goes with its worker; one left without goes as any other (FR-021).
+    run_sql(stand.dir(), "DELETE FROM worker_pods").await;
+    let daemon = worker.instance.clone().unwrap();
+    let remove = json!({"id":2,"type":"remove_provisioned_daemon","daemon":daemon,"confirm":true});
+    let removed = ws.ask(remove).await;
+    assert_eq!(removed["type"], "removed", "{removed}");
+    view_of(&stand, &task, PLAN + IMPLEMENTATION).await;
+}
+
 /// (a) to (c) of plan.md M1 read on the page in Chromium, after the release and the restart. It
 /// needs a browser and the web export `apps/client/dist-e2e`, so `mise run client-e2e-real` runs it.
 #[tokio::test(flavor = "multi_thread")]

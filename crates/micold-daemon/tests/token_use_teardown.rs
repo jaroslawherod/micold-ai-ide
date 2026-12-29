@@ -82,3 +82,29 @@ fn a_session_whose_cli_exits_is_gone() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// A stop is under way while the daemon still ends the session's processes, under its gate. The
+/// drain before a removal waits for it, so the turn the stop cuts is closed before the look.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drain_waits_for_a_stop_under_way() {
+    let project = tempfile::tempdir().unwrap();
+    fake_cli();
+    script(project.path(), "print hello\n");
+    let session = ai_session();
+    let id = session.id;
+    let state = service(project.path(), vec![session]);
+    let (handle, mut taps) = Handle::spied();
+    state.use_token_use(handle);
+    let stopping = state.session_gate(id).lock_owned().await;
+    let drained = tokio::spawn({
+        let state = Arc::clone(&state);
+        async move { state.drain_token_use(Duration::from_secs(10)).await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(taps.try_recv().is_err(), "looked while the stop runs");
+    drop(stopping);
+    let tap = tokio::time::timeout(Duration::from_secs(5), taps.recv()).await;
+    assert!(matches!(tap, Ok(Some(Tap::Drain { .. }))), "no look");
+    drop(tap);
+    drained.await.unwrap();
+}

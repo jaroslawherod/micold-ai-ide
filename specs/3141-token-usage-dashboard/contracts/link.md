@@ -68,7 +68,7 @@ a `done`: *Worker reports*; an `event` of type `returned`, `ci_failed` or `revie
 
 ## `ClientMsg::TokenUseDrain { req }`
 
-On the orchestrator's own conversation (`ORCHESTRATOR_ONLY` in `routing.rs`), as `CheckUnsavedWork`. The daemon treats every turn without a running process as closed, sends what is left, waits for the answers and answers `OperationResult::TokenUseDrained { left: u32 }`. Limit 30 s in all.
+On the orchestrator's own conversation (`ORCHESTRATOR_ONLY` in `routing.rs`), as `CheckUnsavedWork`. The daemon first waits for the session stops and starts under way (the orchestrator sends `SessionStop` for each running session before this, and the stop closes the turn once the processes have ended), then treats every turn without a running process as closed, sends what is left, waits for the answers and answers `OperationResult::TokenUseDrained { left: u32 }`. Limit 30 s in all.
 
 The orchestrator calls it, in one place `drain(daemon)`, before the instance is deleted: `WorkerPods::remove` (release, discard, an orphan, a failed start), `CoordinatorHooks` before `release_row` of a coordinator that is removed, and the removal of a provisioned daemon in `fleet/provisioning/service.rs`. Sessions are ended before it. At most once for an instance in one
 process. Not linked, no capability, `left > 0` or the time over: its sessions get `incomplete = 'lost'` with `last_at`, unless all of them were confirmed whole.

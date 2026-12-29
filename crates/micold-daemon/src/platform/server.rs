@@ -3129,13 +3129,7 @@ where
             ClientMsg::TokenUseDrain { req } => {
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
-                    let left = match state.token_use() {
-                        Some(token_use) => {
-                            let running = state.sessions_with_process();
-                            token_use.drain(running, DRAIN_WITHIN).await
-                        }
-                        None => 0,
-                    };
+                    let left = state.drain_token_use(DRAIN_WITHIN).await;
                     let result = OperationResult::TokenUseDrained { left };
                     state.send(id, DaemonMsg::OperationOk { req, result });
                 });

@@ -3160,6 +3160,26 @@ impl DaemonState {
         running.map(|(id, _)| id.0.to_string()).collect()
     }
 
+    /// Hands over what is left of the token use, in at most `within`, before the instance is
+    /// deleted (#3141, FR-003). Gives how many requests are left.
+    ///
+    /// The stops under way end first: a `SessionStop` queued for its session's gate before this
+    /// was asked, and the turn it cuts is closed only once its processes have ended.
+    pub async fn drain_token_use(&self, within: std::time::Duration) -> u32 {
+        let Some(token_use) = self.token_use() else {
+            return 0;
+        };
+        let until = tokio::time::Instant::now() + within;
+        let settled = async {
+            for gate in self.live.gates() {
+                drop(gate.lock_owned().await);
+            }
+        };
+        let _ = tokio::time::timeout_at(until, settled).await;
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        token_use.drain(self.sessions_with_process(), left).await
+    }
+
     /// A terminal session's turn ended (#3141).
     pub(crate) fn token_use_idle(&self, session: SessionId) {
         self.token_use_tap(|| Tap::Idle {
