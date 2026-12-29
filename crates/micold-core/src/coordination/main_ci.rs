@@ -1332,6 +1332,22 @@ mod tests {
     #[test]
     fn nothing_is_told_while_a_cancelled_run_is_not_read() {
         let mut hub = Hub::new();
+        hub.ended(1, 900, "success", GOOD);
+        hub.read();
+        hub.ended(2, 10, "cancelled", SLOW);
+        hub.ended(3, 0, "failure", LINT);
+        // Only the jobs of the failed run are read, and the cancelled one may have broken others.
+        let part = hub.read_part(3);
+        assert_eq!(hub.jobs_read(), [3]);
+        assert_eq!(hub.state.tell(&part, READER), []);
+        let events = hub.read();
+        assert_eq!(types(&events), ["main_ci_failed 3"]);
+        assert_eq!(jobs_of(&events[0]), ["+all", "+lint", "+slow"]);
+    }
+
+    #[test]
+    fn a_cancelled_run_that_broke_other_jobs_is_no_recovery() {
+        let mut hub = Hub::new();
         hub.ended(1, 900, "failure", LINT);
         hub.read();
         hub.ended(2, 0, "success", GOOD);

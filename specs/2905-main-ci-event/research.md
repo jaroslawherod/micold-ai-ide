@@ -60,6 +60,7 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
   list and hold a broken job or were last seen waiting. After a gap all of them are read at once. This
   finds a re-run that began and ended between two cycles or during an outage.
 - **Rationale**: FR-008, read as it stands: the newest run with a result is one run of the repository, not one for each workflow.
+- **Limit** (in the spec): the first read finds a run older than 24 hours, cancelled or not, only among the newest 30 ended runs of its kind.
 - **Limit** (in the spec): with *n* such runs, a re-run of one that took under 40 seconds is told up to 80 seconds times *n* late.
   A re-run under 40 seconds of an old run that holds no broken job and did not wait is not seen.
 - **Alternative**: *a look in every cycle*: 45 requests an hour more, which the reading of jobs needs.

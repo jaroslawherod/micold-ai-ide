@@ -65,3 +65,9 @@ Append only. Newest last. Commands run through `scripts/dev/build-lock.sh`.
 - test: `a_cancelled_run_with_a_failed_job_is_told_in_one_cycle` and `a_replaced_run_costs_one_request_once_and_hides_no_failure` in `tests/orchestrator/main_ci.rs`, and cancelled runs in `at_most_300_requests_are_sent_in_any_hour_also_over_a_restart`; the code was there before them (cycle 9)
 - red: by mutants, `cargo test -p micold-orchestrator --test orchestrator main_ci::`. A cancelled run that has no `Outcome`: `23 passed; 3 failed`, these three. A cancelled run that is not noted in `seen`: `25 passed; 1 failed`, `none is read again`
 - green: the same command, `26 passed; 0 failed`
+
+## Cycle 11: finding 1 of review A, round 3
+
+- test: `nothing_is_told_while_a_cancelled_run_is_not_read` in `core/main_ci.rs` now has a cancelled run that is older than a failed one whose jobs are read; before, it passed also without the behaviour. Its old form is `a_cancelled_run_that_broke_other_jobs_is_no_recovery`
+- red: by a mutant, `urgent` only for a failed run: `cargo test -p micold-core --lib coordination::main_ci`, `37 passed; 1 failed`, the event names `lint` alone
+- green: the same command, `38 passed; 0 failed`
