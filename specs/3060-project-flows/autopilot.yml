@@ -1717,8 +1717,14 @@ reviews:
     snapshot: "8ec9134e2:c49ea0949"
     head: d11b57c349e76d301ff150df641fced29e55dcf8
     verdict: "CHANGES: 2 MAJOR (F1, F2), 2 MINOR (F3, F4), all fixed; F4 without a test"
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "ee371ada8960a0e4efa9e97fd8ca42bc64bb8f6f:301d2ce6bd3692b58837726ae777f2111795fa49"
+    head: 301d2ce6bd3692b58837726ae777f2111795fa49
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
-handover: "None."
+handover: "The close diff is 301d2ce6b, not pushed, no PR. Next: act on the review of /tmp/close-3060/review-close.md (part 2 looks at 2edfa628d and cb0037ac3 on main, which no ledger review names), record its verdict, set phase done, then push and open the draft close PR with /tmp/close-3060/pr-body.md (fill in REVIEW)"
 escalation: None.
 followups:
   - "#3072: the worker's auto-fix rule is held only in memory, so a worker resumed before orders arrive can get 'fix without asking' though the user turned it off (crates/micold-daemon/src/platform/state.rs, flow_launch / held_fix_rules)."
