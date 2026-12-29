@@ -1293,6 +1293,25 @@ where
                 .task_tokens()
                 .upstreams()
                 .revoke(&upstream_name, &task_ids),
+            // #2679: the upstreams of a project, ahead of any start.
+            ClientMsg::ProjectUpstreams {
+                req,
+                project,
+                project_id,
+                upstreams,
+            } => {
+                state
+                    .task_tokens()
+                    .upstreams()
+                    .set_project(&project, &project_id, upstreams);
+                state.send(
+                    id,
+                    DaemonMsg::OperationOk {
+                        req,
+                        result: OperationResult::Ack,
+                    },
+                );
+            }
             ClientMsg::EndTask { task_id } => state.end_task_asked(&task_id),
             ClientMsg::EnvNoticeAck => state.acknowledge_env_notice(),
             // The answer carries `None` before the first sample, as "unavailable" (#2383).

@@ -2655,6 +2655,7 @@ impl InProcess {
                 "the registry was not reconciled with the daemon's projects"
             );
         }
+        self.push_upstreams(Some(daemon), None).await;
         true
     }
 
@@ -2963,6 +2964,75 @@ impl InProcess {
 
     /// Tell each daemon that holds upstream credential `name` for work in hand that it changed
     /// (#2175 M16, FR-042).
+    /// Send each daemon that keeps them the upstreams mapped to its projects (#2679): all of
+    /// `daemon`'s projects, or project `identity` on every daemon that has it. An empty set is
+    /// sent too, or a daemon whose link dropped would keep an unmapped upstream. The hand-over is
+    /// noted under an id of its own, so a change of a value reaches the daemon (FR-042).
+    pub(crate) async fn push_upstreams(&self, daemon: Option<&str>, identity: Option<&str>) {
+        let Some(services) = self.shared.services().cloned() else {
+            return;
+        };
+        let listing = services.clone();
+        let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || listing.projects.rows.list()).await
+        else {
+            return;
+        };
+        for row in rows {
+            if identity.is_some_and(|wanted| wanted != row.identity) {
+                continue;
+            }
+            for (on, path) in row.placements {
+                if daemon.is_some_and(|wanted| wanted != on)
+                    || !self.announced(&on, micold_core::coordination::work_order::CAP_PROJECT_UPSTREAMS)
+                {
+                    continue;
+                }
+                if let Err(error) = self.push_one(&services, &on, &row.identity, &path).await {
+                    tracing::warn!(daemon = %on, project = %row.identity, %error, "the project's upstreams were not handed to the daemon");
+                }
+            }
+        }
+    }
+
+    async fn push_one(
+        &self,
+        services: &Arc<crate::platform::runtime::Services>,
+        daemon: &str,
+        identity: &str,
+        path: &str,
+    ) -> Result<(), String> {
+        // As for a location order: a replacement waits for this hand-over to be noted (#2780).
+        let _no_change = self.shared.token_changes.read().await;
+        let (services, asked) = (services.clone(), identity.to_owned());
+        let grants = tokio::task::spawn_blocking(move || {
+            services.upstreams.grants_for("orchestrator", &asked)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        let project_id = format!("{daemon}:{identity}");
+        let names: Vec<String> = grants
+            .iter()
+            .map(|g| g.credential.name.as_str().to_owned())
+            .collect();
+        let msg = ClientMsg::ProjectUpstreams {
+            req: REQ,
+            project: path.into(),
+            project_id: project_id.clone(),
+            upstreams: grants,
+        };
+        let (mut conversation, _) = self.welcome(daemon).await.map_err(|e| e.message)?;
+        Self::operation(&mut conversation, &msg, LIST_DEADLINE)
+            .await
+            .map_err(|e| e.message)?;
+        // No location's id: it names no holding the daemon drops with a location.
+        let note = TaskId::new(format!("upstreams:{project_id}"));
+        self.shared
+            .handovers()
+            .record_upstreams(daemon, note, names);
+        Ok(())
+    }
+
     async fn tell_upstream_holders(&self, name: &str, value: Option<SecretToken>) {
         let changing = self.shared.token_changes.write().await;
         let mut sent = Vec::new();
@@ -4549,7 +4619,11 @@ impl LinkDirectory for InProcess {
     }
 
     fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
-        self.rehold_project(identity, true).boxed()
+        async move {
+            self.rehold_project(identity, true).await;
+            self.push_upstreams(None, Some(identity)).await;
+        }
+        .boxed()
     }
 
     fn fix_rule_changed(&self, change: FixRuleChange) -> BoxFuture<'_, ()> {

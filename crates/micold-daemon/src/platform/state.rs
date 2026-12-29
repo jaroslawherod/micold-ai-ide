@@ -3048,26 +3048,56 @@ impl DaemonState {
                 SessionKind::Terminal => mcp_binding::TOOL_TIMEOUT_MS,
             },
         )?;
-        let (plan, relay_skipped) = self.with_relay_servers(spec, support, plan);
+        let (plan, relay_skipped) = self.with_relay_servers(id, spec, support, plan, respawn);
         server
             .write_binding(id, plan.file_contents.as_bytes())
             .map_err(|e| SkipReason::WriteFailed(e.to_string()))?;
         Ok((plan.args, relay_skipped))
     }
 
-    /// `plan` with the relay entries of the task whose session runs in `spec.cwd` (#2175, FR-040):
+    /// The relay entries for session `id` in `cwd`, a location with no task (#2679): from the
+    /// upstreams the orchestrator sent ahead for its project. A `respawn` opens nothing new.
+    fn entries_without_task(
+        &self,
+        id: SessionId,
+        cwd: &Path,
+        respawn: bool,
+    ) -> Vec<crate::access::mcp_relay::RelayEntry> {
+        let found = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(id)
+            .map(|(project, s)| (project.to_path_buf(), s.location.clone()));
+        let Some((project, location)) = found else {
+            return Vec::new();
+        };
+        let dir = match &location {
+            SessionLocation::Default => "",
+            SessionLocation::Worktree(dir) => dir,
+        };
+        self.credentials
+            .tokens()
+            .upstreams()
+            .entries_ahead(&project, cwd, dir, !respawn)
+    }
+
+    /// `plan` with the relay entries of the task whose session runs in `spec.cwd` (#2175, FR-040),
+    /// or without one those of [`Self::entries_without_task`]:
     /// the relay address and per-upstream token only. A task with upstreams but no bound relay
     /// logs why, starts without them and returns the reason for the session's notice (#2630).
     fn with_relay_servers(
         &self,
+        id: SessionId,
         spec: &LaunchSpec,
         support: ToolServerSupport,
         plan: mcp_binding::BindingPlan,
+        respawn: bool,
     ) -> (mcp_binding::BindingPlan, Option<SkipReason>) {
-        let Some(task) = self.task_at(&spec.cwd) else {
-            return (plan, None);
+        let entries = match self.task_at(&spec.cwd) {
+            Some(task) => self.credentials.tokens().upstreams().entries_of(&task),
+            None => self.entries_without_task(id, &spec.cwd, respawn),
         };
-        let entries = self.credentials.tokens().upstreams().entries_of(&task);
         if entries.is_empty() {
             return (plan, None);
         }
@@ -3994,6 +4024,10 @@ impl DaemonState {
                 })
                 .collect()
         };
+        self.credentials
+            .tokens()
+            .upstreams()
+            .close_vacant(&occupied());
         self.credentials
             .end_vacant(occupied, |task| self.end_held(task));
     }

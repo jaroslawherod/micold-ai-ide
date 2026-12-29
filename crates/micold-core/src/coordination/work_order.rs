@@ -49,6 +49,10 @@ pub const CAP_CLAUDE_STATE: &str = "claude-state/1";
 /// over no `upstreams` and the client says per-project upstream credentials need a newer daemon.
 pub const CAP_MCP_RELAY: &str = "mcp-relay/1";
 
+/// The daemon's capability: it keeps the upstream credentials of its projects from
+/// `ProjectUpstreams` and gives them to sessions that start with no location order (#2679).
+pub const CAP_PROJECT_UPSTREAMS: &str = "project-upstreams/1";
+
 /// The daemon's capability: it reads `PermissionMode::Auto` on the wire and launches a structured
 /// session with `--permission-mode auto` (#2206, FR-011). The orchestrator sends no `Auto` to a
 /// daemon without it; an explicit Auto create or switch is refused with `daemon_needs_upgrade`.
