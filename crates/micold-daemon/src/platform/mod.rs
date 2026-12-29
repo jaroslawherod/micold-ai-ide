@@ -1,5 +1,7 @@
 //! Platform: the technical kernel every other domain uses: protocol, storage, configuration, process.
 
+/// The rootless package prefix of a session (#2597).
+pub mod apt_prefix;
 pub mod catalog;
 pub mod cli;
 pub mod config_check;
@@ -19,6 +21,8 @@ pub mod os;
 pub mod progress;
 pub mod ranked_lock;
 mod runtime;
+/// The executable scripts the daemon writes for its sessions.
+pub mod script_file;
 pub mod server;
 pub mod settings;
 pub mod singleton;

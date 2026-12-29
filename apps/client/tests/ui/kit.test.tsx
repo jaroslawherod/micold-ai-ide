@@ -8,7 +8,7 @@ import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
 import { ChoiceGroup } from "../../src/ui/ChoiceGroup";
-import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote } from "../../src/ui";
+import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, SwitchRow, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote } from "../../src/ui";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
 
@@ -134,6 +134,26 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(flat(screen.getByTestId("l"))).toMatchObject({ color: c.primary, textDecorationLine: "underline" });
       await act(async () => fireEvent.press(screen.getByRole("link", { name: "Docs" })));
       expect(onPress).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("SwitchRow", () => {
+    it("says its words, names the switch with them and takes a flip", async () => {
+      const flip = jest.fn();
+      await show(<SwitchRow label="Words" caption="More words" value onChange={flip} testID="s" />, scheme);
+      expect(screen.getByText("More words")).toBeTruthy();
+      expect(screen.getByTestId("s").props.accessibilityLabel).toBe("Words. More words");
+      await act(async () => void fireEvent(screen.getByTestId("s"), "valueChange", false));
+      expect(flip).toHaveBeenCalledWith(false);
+    });
+
+    it("takes a press on its words, which are a larger target than the switch, unless disabled", async () => {
+      const flip = jest.fn();
+      await show(<><SwitchRow label="Words" caption="More" value={false} onChange={flip} /><SwitchRow label="Still" caption="More" value={false} onChange={flip} disabled /></>, scheme);
+      await act(async () => void fireEvent.press(screen.getByText("Still")));
+      expect(flip).not.toHaveBeenCalled();
+      await act(async () => void fireEvent.press(screen.getByText("Words")));
+      expect(flip).toHaveBeenCalledWith(true);
     });
   });
 
@@ -470,6 +490,7 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
         {(["primary", "tonal", "text", "destructive"] as const).map((e) => <AppButton key={e} label={e} emphasis={e} onPress={jest.fn()} />)}
         {(["title", "heading", "body", "bodyStrong", "label", "caption", "code", "bodyLarge", "labelMedium"] as const).map((r) => <AppText key={r} role={r}>{`role ${r}`}</AppText>)}
         {(["neutral", "success", "warning", "error"] as const).map((t) => <AppPill key={t} tone={t} label={`pill ${t}`} />)}
+        <SwitchRow label="switch" caption="what it does" value={false} onChange={() => {}} />
         <AppText>plain <AppSpan bold>bold</AppSpan></AppText>
         <AppChip label="chip" onPress={jest.fn()} />
         <AppChip label="item" onClose={jest.fn()} closeLabel="Remove item" />
