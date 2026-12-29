@@ -38,6 +38,10 @@ export function TaskFeedbackBar({ task: id, review, pr }: { task: string; review
   const count = drafts(undefined) + requested;
   const text = note.trim();
   const nothing = text === "" && count === 0;
+  // Until the comments are read it is not known what there is to send; a note alone goes out when
+  // they cannot be read.
+  const loading = review.state.kind === "loading";
+  const off = busy || loading || nothing;
   // In CI the item is not in REVIEW/SHIP yet, and changes may still be asked for.
   const mayRequest = task.phase === "ci" ? !task.hold : mayDecide(task);
   const send = (requestChanges: boolean) => {
@@ -77,16 +81,16 @@ export function TaskFeedbackBar({ task: id, review, pr }: { task: string; review
       />
       <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: spacing.sm }}>
         {approvable ? <AppButton testID="task-feedback-approve" label={t("review.task.approve")} disabled={busy || approvalObstacle(isOwner, openPrs(snapshot, task)) !== null} onPress={() => setApproving(true)} /> : null}
-        {mayRequest ? <AppButton testID="task-feedback-changes" label={t("review.task.requestChanges")} disabled={busy || nothing} onPress={() => send(true)} /> : null}
-        <AppButton emphasis="primary" testID="task-feedback-send" label={t("review.task.send")} disabled={busy || nothing} onPress={() => send(false)} />
+        {mayRequest ? <AppButton testID="task-feedback-changes" label={t("review.task.requestChanges")} disabled={off} onPress={() => send(true)} /> : null}
+        <AppButton emphasis="primary" testID="task-feedback-send" label={t("review.task.send")} disabled={off} onPress={() => send(false)} />
       </View>
-      {nothing && !sent ? (
+      {nothing && !loading && !sent ? (
         <AppText role="caption" tone="muted" testID="task-feedback-empty">
           {t("review.task.empty")}
         </AppText>
       ) : null}
       {sent ? (
-        <AppText role="caption" tone="muted" accessibilityRole="alert" testID="task-feedback-sent">
+        <AppText live role="caption" tone="muted" testID="task-feedback-sent">
           {t(sent)}
         </AppText>
       ) : null}
@@ -95,7 +99,7 @@ export function TaskFeedbackBar({ task: id, review, pr }: { task: string; review
           {t(WORDS[failure] ?? failure)}
         </AppText>
       ) : null}
-      {approving ? <DecisionDialog task={task} ask="approve" onDismiss={() => setApproving(false)} /> : null}
+      {approving ? <DecisionDialog noReview task={task} ask="approve" onDismiss={() => setApproving(false)} /> : null}
     </View>
   );
 }

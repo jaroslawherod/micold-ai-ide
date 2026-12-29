@@ -40,7 +40,8 @@ const ENDS = [
 
 type End = (typeof ENDS)[number]["value"];
 
-export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow; ask: DecisionAsk; onDismiss(): void }) {
+/** `noReview`: opened from the task's review itself, which needs no way to it. */
+export function DecisionDialog({ task: opened, ask, onDismiss, noReview = false }: { task: TaskRow; ask: DecisionAsk; onDismiss(): void; noReview?: boolean }) {
   const t = useT();
   const { orchestrator } = useApi();
   const owner = useCallerRole() === "owner";
@@ -99,7 +100,7 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
           </AppText>
         );
       })}
-      {review ? <ReviewTaskIcon {...review} /> : null}
+      {review && !noReview ? <ReviewTaskIcon {...review} /> : null}
       {stale ? (
         <View style={{ gap: spacing.xs, alignItems: "flex-start" }}>
           <AppText role="caption" tone="danger" accessibilityRole="alert" testID="decision-stale">

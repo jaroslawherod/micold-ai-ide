@@ -19,7 +19,7 @@ import { projectLabel } from "./coordinatorCauseKey";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
 import { isOffered } from "./worker";
 import { PrChip, PrsList, findPr } from "./PrChip";
-import { ReviewTaskButton } from "../review/ReviewTaskButton";
+import { ReviewTaskButton, reviewTarget } from "../review/ReviewTaskButton";
 
 export interface ChildrenPaneProps {
   coordinator: string;
@@ -92,7 +92,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
             {c.last_activity > 0 ? new Date(c.last_activity * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : t("child.noActivity")}
           </AppText>
         ),
-        <View key="prs" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs }}>
+        c.prs.length > 0 || reviewTarget(snapshot, undefined, c.unit) ? <View key="prs" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs }}>
           {c.prs.map((pr) => (
             <PrChip
               key={`${pr.repository}#${pr.number}`}
@@ -105,7 +105,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
             />
           ))}
           <ReviewTaskButton unit={c.unit} />
-        </View>,
+        </View> : null,
       ],
     };
   };
