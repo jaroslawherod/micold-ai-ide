@@ -6,7 +6,7 @@
 //! targets, listed in `Cargo.toml`. `every_test_file_is_wired` fails for a file that is neither.
 
 #[cfg(unix)]
-#[allow(dead_code, clippy::duplicate_mod)]
+#[allow(clippy::duplicate_mod)]
 #[path = "support/conn.rs"]
 mod conn;
 #[path = "support/history.rs"]

@@ -383,7 +383,7 @@ mod collector {
         stand.clock.fetch_add(1_000, Ordering::SeqCst);
         stand.collector.look();
         let batch = stand.outbox.front().unwrap();
-        assert_eq!(inputs(&[batch.clone()]), [("a".into(), 130)]);
+        assert_eq!(inputs(std::slice::from_ref(&batch)), [("a".into(), 130)]);
         assert_eq!(batch.project.as_deref(), Some("local:/repo"));
         assert_eq!(batch.session, SESSION);
         assert_eq!(stand.file().excess[CONVERSATION].given.len(), 1);
@@ -660,7 +660,7 @@ mod check {
                     .as_object()
                     .unwrap()
                     .values()
-                    .flat_map(|v| figures(v))
+                    .flat_map(figures)
                     .sum();
                 assert_eq!(sum, expected.iter().sum::<u64>(), "{name} {by}");
             }

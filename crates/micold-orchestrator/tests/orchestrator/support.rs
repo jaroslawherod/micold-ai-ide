@@ -53,20 +53,38 @@ pub struct TestClock {
     base: Instant,
     offset_ms: AtomicU64,
     wall: AtomicU64,
+    /// Its wall is the system's time plus `wall`.
+    running: bool,
 }
 
 impl TestClock {
     pub fn new(wall: u64) -> Arc<Self> {
+        Self::of(wall, false)
+    }
+
+    /// A clock whose wall goes with the system's, plus what [`Self::advance`] added: for a stand
+    /// whose records also carry the system's time.
+    pub fn running() -> Arc<Self> {
+        Self::of(0, true)
+    }
+
+    fn of(wall: u64, running: bool) -> Arc<Self> {
         Arc::new(Self {
             base: Instant::now(),
             offset_ms: AtomicU64::new(0),
             wall: AtomicU64::new(wall),
+            running,
         })
     }
 
     /// The wall clock, in unix seconds.
     pub fn wall(&self) -> u64 {
-        self.wall.load(Ordering::SeqCst)
+        let set = self.wall.load(Ordering::SeqCst);
+        if !self.running {
+            return set;
+        }
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        set + since.map_or(0, |since| since.as_secs())
     }
 
     /// Move both clocks on.
@@ -82,7 +100,7 @@ impl Clock for TestClock {
         self.base + Duration::from_millis(self.offset_ms.load(Ordering::SeqCst))
     }
     fn wall_secs(&self) -> u64 {
-        self.wall.load(Ordering::SeqCst)
+        self.wall()
     }
 }
 

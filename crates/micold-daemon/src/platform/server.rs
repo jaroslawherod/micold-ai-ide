@@ -3064,7 +3064,7 @@ where
             // Before the instance is deleted, what is left is handed over (#3141, FR-003). Its
             // answers come back on the link, so it waits off this connection.
             ClientMsg::TokenUseDrain { req } => {
-                let state = Arc::clone(&state);
+                let state = Arc::clone(state);
                 tokio::spawn(async move {
                     let left = match state.token_use() {
                         Some(token_use) => {
