@@ -3833,10 +3833,38 @@ pub struct TaskRow {
     pub go_ahead: Option<Box<TaskGoAhead>>,
     /// What its worker last reported after the merge (#3159).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub handoff: Option<Box<crate::coordination::board::Handoff>>,
+    pub handoff: Option<Box<Handoff>>,
     /// It is done, and its worker gave no handoff report after the merge (#3159).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub handoff_missing: bool,
+}
+
+/// What the worker says of the task's issue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueAnswer {
+    /// The worker closed it: the task is complete.
+    Closed,
+    /// It stays open, or closing it is only recommended: `remaining` says why.
+    Open,
+    /// The task has no issue.
+    None,
+}
+
+/// The three answers of a handoff report, with what is left.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Handoff {
+    /// Whether all of its pull requests are merged.
+    pub prs_merged: bool,
+    /// Changes of the task's own scope that are still needed; they send it back to IMPLEMENT.
+    #[serde(default)]
+    pub changes_needed: Vec<String>,
+    /// The issue: closed, open or none.
+    pub issue: IssueAnswer,
+    /// What else is left: follow-up issues, why the issue stays open.
+    #[serde(default)]
+    pub remaining: Vec<String>,
 }
 
 /// A failing check and its page.

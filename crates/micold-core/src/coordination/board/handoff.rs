@@ -2,25 +2,12 @@
 //! is complete. Its answers, when a report contradicts what is known, and what a report says about
 //! the next step.
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+pub use crate::platform::client_api::messages::{Handoff, IssueAnswer};
 
 use super::{latest, Evidence, Facts, PrEvidence, PrState};
 
 /// The most entries of one list of a report.
 const MAX_ENTRIES: usize = 50;
-
-/// What the worker says of the task's issue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum IssueAnswer {
-    /// The worker closed it: the task is complete.
-    Closed,
-    /// It stays open, or closing it is only recommended: `remaining` says why.
-    Open,
-    /// The task has no issue.
-    None,
-}
 
 impl IssueAnswer {
     /// The text of the tool's argument.
@@ -31,22 +18,6 @@ impl IssueAnswer {
             Self::None => "none",
         }
     }
-}
-
-/// The three answers of a handoff report, with what is left.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Handoff {
-    /// Whether all of its pull requests are merged.
-    pub prs_merged: bool,
-    /// Changes of the task's own scope that are still needed; they send it back to IMPLEMENT.
-    #[serde(default)]
-    pub changes_needed: Vec<String>,
-    /// The issue: closed, open or none.
-    pub issue: IssueAnswer,
-    /// What else is left: follow-up issues, why the issue stays open.
-    #[serde(default)]
-    pub remaining: Vec<String>,
 }
 
 impl Handoff {
