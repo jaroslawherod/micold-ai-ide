@@ -92,11 +92,11 @@ pub fn reading_usage(model_usage: &Value) -> BTreeMap<String, Kinds> {
             let figure = |key| number(u, key).unwrap_or(0);
             let short = number(u, "cacheCreationEphemeral5mInputTokens");
             let long = number(u, "cacheCreationEphemeral1hInputTokens");
-            let (write_5m, write_1h) = if short.is_none() && long.is_none() {
-                (figure("cacheCreationInputTokens"), 0)
-            } else {
-                (short.unwrap_or(0), long.unwrap_or(0))
-            };
+            let (short, long) = (short.unwrap_or(0), long.unwrap_or(0));
+            let (write_5m, write_1h) = (
+                write_5m_of(figure("cacheCreationInputTokens"), short, long),
+                long,
+            );
             let kinds = Kinds {
                 input: figure("inputTokens"),
                 write_5m,
@@ -109,6 +109,12 @@ pub fn reading_usage(model_usage: &Value) -> BTreeMap<String, Kinds> {
         .collect()
 }
 
+/// The five-minute writes: the named ones and what `total` holds above both kinds. That is all of
+/// it without a breakdown, and also where the CLI writes both kinds as 0.
+fn write_5m_of(total: u64, short: u64, long: u64) -> u64 {
+    short + total.saturating_sub(short + long)
+}
+
 fn usage_of(usage: &Value) -> Option<Kinds> {
     let input = number(usage, "input_tokens")?;
     let output = number(usage, "output_tokens")?;
@@ -116,11 +122,9 @@ fn usage_of(usage: &Value) -> Option<Kinds> {
     let creation = usage.get("cache_creation");
     let short = creation.and_then(|c| number(c, "ephemeral_5m_input_tokens"));
     let long = creation.and_then(|c| number(c, "ephemeral_1h_input_tokens"));
-    let (write_5m, write_1h) = if short.is_none() && long.is_none() {
-        (number(usage, "cache_creation_input_tokens").unwrap_or(0), 0)
-    } else {
-        (short.unwrap_or(0), long.unwrap_or(0))
-    };
+    let (short, write_1h) = (short.unwrap_or(0), long.unwrap_or(0));
+    let total = number(usage, "cache_creation_input_tokens").unwrap_or(0);
+    let write_5m = write_5m_of(total, short, write_1h);
     Some(Kinds {
         input,
         write_5m,
@@ -408,6 +412,13 @@ mod tests {
         r.read(&record.to_string());
         let u = r.requests()[1].usage;
         assert_eq!((u.write_5m, u.write_1h), (7, 0));
+        // The CLI writes both kinds as 0 when the API names only their sum (seen by the smoke check).
+        let mut record: Value = serde_json::from_str(&answer("m3", 1, T0)).unwrap();
+        record["message"]["usage"]["cache_creation"] =
+            json!({"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 0});
+        r.read(&record.to_string());
+        let u = r.requests()[2].usage;
+        assert_eq!((u.write_5m, u.write_1h), (7, 0));
     }
 
     #[test]
@@ -523,7 +534,9 @@ mod tests {
             "new": {"inputTokens": 1, "outputTokens": 2, "cacheReadInputTokens": 3,
                 "cacheCreationInputTokens": 9, "cacheCreationEphemeral5mInputTokens": 4,
                 "cacheCreationEphemeral1hInputTokens": 5},
-            "old": {"inputTokens": 1, "outputTokens": 2, "cacheCreationInputTokens": 9}}});
+            "old": {"inputTokens": 1, "outputTokens": 2, "cacheCreationInputTokens": 9},
+            "zeros": {"cacheCreationInputTokens": 9, "cacheCreationEphemeral5mInputTokens": 0,
+                "cacheCreationEphemeral1hInputTokens": 0}}});
         let events = Reader::default().read(&line.to_string());
         let [Event::CostState(usage)] = &events[..] else {
             panic!("{events:?}");
@@ -537,5 +550,6 @@ mod tests {
         };
         assert_eq!(usage["new"], new);
         assert_eq!((usage["old"].write_5m, usage["old"].write_1h), (9, 0));
+        assert_eq!(usage["zeros"].write_5m, 9);
     }
 }
