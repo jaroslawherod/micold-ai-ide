@@ -2048,6 +2048,20 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
         return structuredClone(next);
       },
+      async withdrawApproval(task) {
+        if (!isOwner || role !== "owner") throw new ApiError("forbidden");
+        const row = (snap.tasks ?? []).find((t) => t.id === task);
+        if (!row) throw new ApiError("refused", "not_found");
+        const merged = (snap.prs ?? []).some((p) => row.unit != null && p.units?.includes(row.unit) && p.state === "merged");
+        if (row.decision?.kind !== "approve") throw new ApiError("refused", row.phase === "done" && merged ? "already_merged" : "not_approved");
+        if (row.decision.merging) throw new ApiError("refused", "merge_under_way");
+        if (merged) throw new ApiError("refused", "already_merged");
+        if ((snap.projectBoards ?? []).some((b) => b.project === row.project && !b.require_approval)) throw new ApiError("refused", "merges_without_approval");
+        const { decision: _decision, waiting: _waiting, ...rest } = row;
+        const next: TaskRow = { ...rest, waiting: { cause: "decision" } };
+        pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
+        return structuredClone(next);
+      },
       async retryMerge(task) {
         if (!isOwner) throw new ApiError("forbidden");
         const row = (snap.tasks ?? []).find((t) => t.id === task);

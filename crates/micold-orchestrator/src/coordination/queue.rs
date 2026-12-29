@@ -1458,6 +1458,26 @@ impl crate::coordination::service::CoordinationService {
         self.changed_by_user(task, decided)
     }
 
+    /// A user's `WithdrawApproval` of `task` (#3158); `user` is the user's id. The caller checked the
+    /// role. **Blocking.**
+    pub fn withdraw_as_user(
+        &self,
+        user: &str,
+        task: &str,
+    ) -> Result<
+        (
+            micold_core::platform::client_api::messages::TaskRow,
+            Option<Pointer>,
+        ),
+        CoordinatorCallError,
+    > {
+        let audit = |actor: &str, action: &str, item: &str, detail: &str| {
+            self.audit(actor, action, item, detail);
+        };
+        let withdrawn = super::merge_gate::withdraw(&self.queue_env(), &audit, task, user);
+        self.changed_by_user(task, withdrawn)
+    }
+
     /// A user's `RetryMerge` of `task` (#2814 FR-044). **Blocking.**
     pub fn retry_as_user(
         &self,

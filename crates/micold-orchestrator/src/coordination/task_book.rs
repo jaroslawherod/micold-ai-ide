@@ -302,6 +302,11 @@ impl TaskBook {
             .collect()
     }
 
+    /// The row of `daemon`'s task `task`, if the book holds one.
+    pub fn get(&self, daemon: &str, task: &TaskId) -> Option<TaskRow> {
+        self.lock().rows.get(&key(daemon, task)).cloned()
+    }
+
     /// The location tasks of the project `identity` on every daemon, in any state: a running one
     /// holds the token, a pending one starts a session with it, and an interrupted one (a restart
     /// listed it) may have sessions the restarted daemon resumed on its own (#2614).
