@@ -13,7 +13,10 @@ worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: tasks
 next_step: "design PR open; after its merge, milestone M1"
-prs: []
+prs:
+  - pr: 3222
+    purpose: design
+    state: open
 milestones:
   - id: M1
     tasks: T001-T020
