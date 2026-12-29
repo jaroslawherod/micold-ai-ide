@@ -185,4 +185,60 @@ describe("the mock's default models (#2992)", () => {
     const { api } = createMockApi();
     await expect(api.orchestrator.getTokenUse({ kind: "task", id: "none" }, "all")).rejects.toMatchObject({ code: "not_found" });
   });
+
+  const APP = "remote:github.com/acme-org/app";
+  const PERIODS = ["d7", "d30", "d90", "all"] as const;
+  const rowTotal = (rows: { kind: string; figures: { total: number } }[], kind: string) => sum(rows.filter((r) => r.kind === kind));
+
+  it("a project's token use has its tasks and sessions without one, for every period (#3141)", async () => {
+    const { api } = createMockApi();
+    let smaller = 0;
+    for (const period of PERIODS) {
+      const view = await api.orchestrator.getTokenUse({ kind: "project", id: APP }, period);
+      expect(view.name).toBe("app");
+      expect(sum(view.parts)).toBe(view.total.total);
+      expect(sum(view.sources)).toBe(view.total.total);
+      for (const s of view.sources) expect(sum(s.items)).toBe(s.figures.total);
+      expect(sum(view.rows)).toBe(view.total.total);
+      expect(view.rows.filter((r) => r.kind === "task").length).toBeGreaterThan(1);
+      expect(view.rows.filter((r) => r.kind === "session")[0]?.parts).toEqual([]);
+      expect(view.beside!.total).toBeGreaterThan(0);
+      expect(view.coordinators.map((c) => c.name === null || c.name === undefined)).toContain(true);
+      expect(view.total.total).toBeGreaterThan(smaller);
+      smaller = view.total.total;
+    }
+  });
+
+  it("a coordinator's token use has every part, its sessions, the tasks it handed out and the measurements (#3141)", async () => {
+    const { api } = createMockApi();
+    const { id } = await api.orchestrator.createCoordinator("release", [APP]);
+    const view = await api.orchestrator.getTokenUse({ kind: "coordinator", id }, "d30");
+    expect(view.name).toBe("release");
+    expect(new Set(view.parts.map((p) => p.part))).toEqual(new Set(["user", "worker_questions", "worker_reports", "returned_work", "other_events", "start"]));
+    expect(view.parts.every((p) => p.turns > 0)).toBe(true);
+    expect(sum(view.parts)).toBe(view.total.total);
+    expect(sum(view.sources)).toBe(view.total.total);
+    expect(rowTotal(view.rows, "session")).toBe(view.total.total);
+    expect(rowTotal(view.rows, "task")).toBe(view.beside!.total);
+    const m = view.measures;
+    expect(m.startup.some((s) => s.not_used)).toBe(true);
+    expect(m.peak!.tokens).toBeGreaterThan(0);
+    for (const list of [m.rebuilds, m.rebuild_causes, m.compactions, m.agents, m.failed]) expect(list.length).toBeGreaterThan(0);
+    expect(m.ci_rounds).toEqual([]);
+    const project = await api.orchestrator.getTokenUse({ kind: "project", id: APP }, "d30");
+    expect(project.measures.ci_rounds.map((r) => r.round)).toEqual([1, 2]);
+  });
+
+  it("a removed coordinator keeps its record (#3141)", async () => {
+    const { api } = createMockApi();
+    const view = await api.orchestrator.getTokenUse({ kind: "coordinator", id: "use-removed" }, "d30");
+    expect(view.removed).toBe(true);
+    expect(view.name ?? null).toBeNull();
+    expect(view.total.total).toBeGreaterThan(0);
+  });
+
+  it("a project or coordinator the mock does not have is refused (#3141)", async () => {
+    const { api } = createMockApi();
+    for (const kind of ["project", "coordinator"] as const) await expect(api.orchestrator.getTokenUse({ kind, id: "none" }, "d30")).rejects.toMatchObject({ code: "not_found" });
+  });
 });

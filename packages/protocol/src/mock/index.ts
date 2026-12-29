@@ -9,7 +9,7 @@ import { modelValues } from "../model";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockLargeDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
-import { MOCK_NOTHING, mockNothingSession, mockNothingView, mockTokenUse } from "./tokenUse";
+import { MOCK_NOTHING, MOCK_REMOVED_COORDINATOR, mockCoordinatorTokenUse, mockNothingSession, mockNothingView, mockProjectTokenUse, mockTokenUse } from "./tokenUse";
 
 /** How long the mock's start stays on each step (#1957), so a test can walk it with a timer. */
 export const MOCK_PROVISION_STEP_MS = 200;
@@ -1912,14 +1912,28 @@ export function createMockApi(): { api: Api; control: MockControl } {
         coordinatorOf(coordinator);
         return (snap.prs ?? []).filter((p) => p.coordinator === coordinator).map((p) => structuredClone(p));
       },
-      async getTokenUse(subject, _period) {
+      async getTokenUse(subject, period) {
         const nothing = subject.kind === "session" ? MOCK_NOTHING.find((n) => mockNothingSession(n) === subject.id) : undefined;
         if (nothing) return mockNothingView(subject, nothing);
+        const coordinatorName = (id: string) => (snap.coordinators ?? []).find((c) => c.id === id)?.name ?? null;
+        if (subject.kind === "project") {
+          const project = registry.find((p) => p.identity === subject.id);
+          if (!project) throw new ApiError("not_found");
+          const theirs = (snap.coordinators ?? []).filter((c) => c.projects.includes(subject.id)).map((c) => ({ id: c.id, name: c.name }));
+          return mockProjectTokenUse(subject, project.name, period, [...theirs, { id: MOCK_REMOVED_COORDINATOR, name: null }]);
+        }
+        if (subject.kind === "coordinator") {
+          const name = coordinatorName(subject.id);
+          if (name === null && subject.id !== MOCK_REMOVED_COORDINATOR) throw new ApiError("not_found");
+          return mockCoordinatorTokenUse(subject, name, period);
+        }
         // A worker's session, which its coordinator's children name, has figures too.
         const session = () => snap.sessions.find((x) => x.id === subject.id)?.name ?? (snap.children ?? []).find((c) => c.session === subject.id)?.session;
-        const name = subject.kind === "task" ? (snap.tasks ?? []).find((t) => t.id === subject.id)?.title : session();
+        const task = subject.kind === "task" ? (snap.tasks ?? []).find((t) => t.id === subject.id) : undefined;
+        const name = subject.kind === "task" ? task?.title : session();
         if (name === undefined) throw new ApiError("not_found");
-        return mockTokenUse(subject, name);
+        // The coordinator that handed the task out, also one that is gone.
+        return mockTokenUse(subject, name, task?.coordinator ? [{ id: task.coordinator, name: coordinatorName(task.coordinator) }] : []);
       },
       async getTaskPlan(task) {
         const plan = taskPlans.get(task);
