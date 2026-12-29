@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Draft
+**Status**: Closed 2026-12-29 — shipped in the one PR of #3180, with spec, plan, tasks and build
 
 **Input**: Issue #3180 "Let agents use Micold's tools from a `micold` command line". Its goal: "Agents reach Micold only through one MCP call at a
 time, so every result enters their context in full. An agent should also be able to run Micold's tools from a shell command, so it can filter, combine

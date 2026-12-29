@@ -11,15 +11,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
-phase: milestones
-next_step: "Round 1 of reviews A and B is fixed and pushed: round 2 of both, scoped to the fix diff, run by the coordinator; then the one PR for spec, plan, tasks and build."
+phase: done
+next_step: handoff
 prs: []
 milestones:
   - id: M1
     tasks: T001-T019
     tier: full
     deliverable: "An agent in a connected session lists, describes and calls Micold's tools with micold in its shell, under the same rules as over MCP"
-    state: running
+    state: done
 tasks:
   - id: SPEC
     unit: Spec 3180
@@ -72,7 +72,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: clippy-and-touched-tests
         status: run
@@ -81,6 +81,28 @@ tasks:
         status: run
         result: pass
       - gate: command-e2e-and-real-clis
+        status: run
+        result: pass
+      - gate: workspace-test-suite
+        status: excluded
+        reason: CI runs it
+  - id: CLOSE
+    unit: Close 3180
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: clippy-and-touched-tests
+        status: run
+        result: pass on the merge of main
+      - gate: command-e2e-and-real-clis
+        status: run
+        result: pass on the merge of main
+      - gate: doc-set-complete
+        status: run
+        result: pass
+      - gate: criteria-observables
         status: run
         result: pass
       - gate: workspace-test-suite
@@ -195,7 +217,7 @@ reviews:
     scope: design
     snapshot: "4e94db72d90e2b8563e6204819afec5306f897e8:0ee975c588919783c74c62ebe87dc4736b760ec3"
     head: 0ee975c588919783c74c62ebe87dc4736b760ec3
-    verdict: "CLEAN, 1 MINOR fixed: SC-003 names the Copilot run of FR-020 that may be skipped"
+    verdict: "CLEAN (1 MINOR fixed: SC-003 names the Copilot run of FR-020 that may be skipped)"
   - review: Plan 3180
     round: 1
     scope: design
@@ -256,6 +278,18 @@ reviews:
     snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
     head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
     verdict: pending
+  - review: Review A M1 3180
+    round: 2
+    scope: M1
+    snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: "CLEAN (1 MINOR, fixed in fb0ee3f6a, test only)"
+  - review: Review B M1 3180
+    round: 2
+    scope: M1
+    snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: "CLEAN (1 MINOR, fixed in fb0ee3f6a, test only)"
 declined: []
 handover: None.
 escalation: None.
@@ -282,3 +316,8 @@ phase_times:
     started_at: "2026-12-29T11:44:25Z"
     ended_at: "2026-12-29T13:49:09Z"
     wall_seconds: 7484
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-29T13:49:09Z"
+    ended_at: "2026-12-29T15:50:32Z"
+    wall_seconds: 7283
