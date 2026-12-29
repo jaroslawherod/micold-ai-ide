@@ -175,6 +175,8 @@ const PROJECT: &str = "remote:github.com/octo/repo";
 const FORK: &str = "remote:github.com/acme/suite";
 const GOOD: &[(&str, &str)] = &[("lint", "success"), ("e2e", "success")];
 const LINT: &[(&str, &str)] = &[("lint", "failure"), ("e2e", "success")];
+/// A job hit its time limit, so GitHub says that the run was cancelled, and the job that sums up failed.
+const SLOW: &[(&str, &str)] = &[("slow", "cancelled"), ("all", "failure")];
 
 /// One request GitHub got.
 #[derive(Debug, Clone)]
@@ -801,11 +803,11 @@ fn at_most_300_requests_are_sent_in_any_hour_also_over_a_restart() {
     for round in 0..200 {
         for _ in 0..3 {
             id += 1;
-            let failed = id % 4 == 0;
-            let (how, jobs) = if failed {
-                ("failure", LINT)
-            } else {
-                ("success", GOOD)
+            let (how, jobs) = match id % 8 {
+                0 | 4 => ("failure", LINT),
+                1 | 5 => ("cancelled", &[][..]),
+                2 => ("cancelled", SLOW),
+                _ => ("success", GOOD),
             };
             w.ended(id, 1, how, jobs);
         }
@@ -904,4 +906,52 @@ fn jobs_of_passed_runs_leave_requests_for_what_an_event_needs() {
     w.ended(62, 0, "success", GOOD);
     w.next_round();
     assert_eq!(others(&w), 1);
+}
+
+#[test]
+fn a_cancelled_run_with_a_failed_job_is_told_in_one_cycle() {
+    for (dialect, db, _keep) in dialect_handles() {
+        let mut w = World::over(db);
+        w.ended(1, 900, "success", GOOD);
+        w.round();
+        w.ended(2, 0, "cancelled", SLOW);
+        assert_eq!(w.next_round().len(), 1, "{dialect}");
+        let events = w.events("c1");
+        assert_eq!(events.len(), 1, "{dialect}: {events:?}");
+        assert_eq!(events[0]["type"], "main_ci_failed", "{dialect}");
+        assert_eq!(events[0]["run"]["number"], 2, "{dialect}");
+        let jobs = json!([{"name": "all", "new": true}, {"name": "slow", "new": true}]);
+        assert_eq!(events[0]["failed_jobs"], jobs, "{dialect}");
+    }
+}
+
+#[test]
+fn a_replaced_run_costs_one_request_once_and_hides_no_failure() {
+    let mut w = world();
+    // A day in which newer pushes replaced 30 runs, and one run failed in between.
+    for id in 1..=31 {
+        let (how, jobs) = match id {
+            15 => ("failure", LINT),
+            _ => ("cancelled", &[][..]),
+        };
+        w.ended(id, 80_000 - 2_000 * id as i64, how, jobs);
+    }
+    let jobs_read = |w: &World| -> Vec<String> {
+        let asked = w.asked().into_iter().filter(is_other);
+        asked.map(|a| a.path).collect()
+    };
+    assert_eq!(w.round().len(), 1);
+    let mut paths = jobs_read(&w);
+    assert_eq!(paths.len(), 31, "{paths:?}");
+    paths.sort();
+    paths.dedup();
+    assert_eq!(paths.len(), 31, "each of them once");
+    let events = w.events("c1");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["run"]["number"], 15);
+    w.next_round();
+    w.memory = Memory::default();
+    w.next_round();
+    assert_eq!(jobs_read(&w), [] as [String; 0], "none is read again");
+    assert_eq!(w.events("c1").len(), 1);
 }
