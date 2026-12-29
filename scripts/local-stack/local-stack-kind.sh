@@ -575,10 +575,10 @@ if [ "$reuse" = 1 ]; then
   install
   # Same tags as before: only a restart makes the pods run the images just loaded. The orchestrator first.
   "${KC[@]}" -n "$NS" rollout restart "deployment/$RELEASE-orchestrator" 9>&-
-  "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&-
+  "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&- || { diagnose; exit 1; }
   load_images daemon
   "${KC[@]}" -n "$NS" rollout restart deployment -l 'app.kubernetes.io/component!=orchestrator' 9>&-
-  "${KC[@]}" -n "$NS" rollout status deployment --timeout 5m
+  "${KC[@]}" -n "$NS" rollout status deployment --timeout 5m || { diagnose; exit 1; }
 else
   # A new cluster: the database and the orchestrator first, the newest dump restored when there is one.
   newest="$(ls -1 "$DATA"/dumps/app-*.dump 2>/dev/null | sort | tail -1 || true)"

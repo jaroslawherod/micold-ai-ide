@@ -47,6 +47,9 @@ case "$tool \$*" in
   "helm test"*) printf '%s\n' "\${STUB_CHECK:-ok: a daemon pod cannot reach 10.0.0.1:8080}"; cat "$tmp/notes"; exit "\${STUB_CHECK_RC:-0}" ;;
   "helmfile "*tier=app*) [ -z "\${STUB_HELM_FAIL:-}" ] || exit 1 ;;
   "docker inspect -f {{.State.Running}}"*) printf '%s\n' "\${STUB_RUNNING:-true}" ;;
+  # The new orchestrator never gets ready after its restart (#3161).
+  "kubectl"*"rollout status deployment/micold-orchestrator"*)
+    [ -z "\${STUB_ROLLOUT_FAIL:-}" ] || ! grep -q "rollout restart deployment/micold-orchestrator" "\$STUB_LOG" || exit 1 ;;
   "docker start "*) [ -z "\${STUB_START_FAIL:-}" ] || exit 1 ;;
   "kubectl"*" wait "*) [ -z "\${STUB_WAIT_FAIL:-}" ] || exit 1 ;;
   "docker inspect"*PortBindings*) printf '%b' "\${STUB_PORTS-30730/tcp=127.0.0.1:\$MICOLD_LOCAL_API_PORT\\n30731/tcp=127.0.0.1:\$MICOLD_LOCAL_WEB_PORT\\n}" ;;
@@ -254,6 +257,10 @@ run_fg "$tmp/reusefail" STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-loca
 rc=$?
 all "a failed upgrade never loads the new daemon image or restarts a workload (#3161)" '[ "$rc" = 1 ]' \
   'has "$tmp/reusefail" "micold-orchestrator:local"' '! grep -qE "^docker save .*micold-daemon" "$tmp/reusefail"' '! has "$tmp/reusefail" "rollout restart"'
+run_fg "$tmp/rolloutfail" STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$data" STUB_ROLLOUT_FAIL=1
+rc=$?
+all "an orchestrator that does not get ready keeps the new daemon image off the node and is diagnosed (#3161)" '[ "$rc" = 1 ]' \
+  '! grep -qE "^docker save .*micold-daemon" "$tmp/rolloutfail"' 'has "$tmp/rolloutfail" "-n micold describe pods"'
 run_stack "$tmp/edits" STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$data" \
   STUB_TEMPLATE_EDITS='{"daemonTemplates":{"default":{"maxInstances":7}}}'
 all "what the owner changed with kubectl edit is a value of the upgrade, and said (#3161)" '[ "$stack_rc" = 0 ]' \
@@ -272,6 +279,9 @@ live='{"items":[{"metadata":{"name":"default","managedFields":[
  {"metadata":{"name":"mine","managedFields":[{"manager":"kubectl-create","fieldsV1":{"f:spec":{"f:image":{}}}}]},"spec":{"image":"x"}}]}'
 want='{"daemonTemplates":{"default":{"maxInstances":3,"roles":{"coordinator":{"memory":{"requests":"4Gi"}},"worker":{"cpu":{"limits":"2","requests":"2"}}}}}}'
 all "the values hold the fields another manager than Helm owns, of the chart's templates only (#3161)" '[ "$(edits_of "$live")" = "$want" ]'
+no_limit="${live/\"limits\":\"8Gi\",/}"
+all "a limit removed beside an edited request stays removed (#3161)" \
+  '[ "$(edits_of "$no_limit")" = "${want/\"requests\":\"4Gi\"/\"requests\":\"4Gi\",\"limits\":null}" ]'
 all "an untouched template gives no values (#3161)" \
   '[ -z "$(edits_of "{\"items\":[{\"metadata\":{\"name\":\"default\",\"managedFields\":[{\"manager\":\"helm\"}]},\"spec\":{}}]}")" ]'
 

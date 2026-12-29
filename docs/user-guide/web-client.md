@@ -131,7 +131,9 @@ kubectl --context kind-micold-local -n micold edit daemontemplate default
 
 `mise run local-stack` keeps what you changed when it upgrades the stack: your values win over the
 ones of `deploy/environments/local/micold.yaml`. The changes are kept in the cluster, so
-`local-stack-down` and `local-stack-reset` discard them.
+`local-stack-down` and `local-stack-reset` discard them. A field that you remove is restored from
+`micold.yaml`, except a `limits` removed beside an edited request. If you edit `allowedSecrets`, a
+Claude sign-in saved later is not added to it.
 
 On a running stack the upgrade restarts the orchestrator first and loads the new daemon image only
 after it, so an upgrade that fails leaves the daemons on the old image. Fix what it reported and run

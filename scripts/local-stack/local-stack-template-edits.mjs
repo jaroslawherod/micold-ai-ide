@@ -30,6 +30,13 @@ for (const item of JSON.parse(readFileSync(0, "utf8")).items ?? []) {
     if (m.manager === "helm" || m.subresource) continue;
     merge(owned, item.spec, m.fieldsV1?.["f:spec"] ?? {});
   }
+  // A limit the owner removed while editing the request has no owner: without `null` here the chart's limit would
+  // come back under the edited request, which Kubernetes refuses when the request is higher.
+  for (const [role, resources] of Object.entries(owned.roles ?? {})) {
+    for (const [resource, value] of Object.entries(resources)) {
+      if (!("limits" in (item.spec.roles[role][resource] ?? {}))) value.limits = null;
+    }
+  }
   // The chart writes `workerLimits` into every template from one value of its own.
   const { workerLimits, ...template } = owned;
   if (workerLimits) Object.assign((values.workerLimits ??= {}), workerLimits);

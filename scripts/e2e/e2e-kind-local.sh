@@ -367,6 +367,8 @@ stop_stack
 stopped_node() {
   "$CONTAINER_RT" stop "$CLUSTER-control-plane" >/dev/null || return 1
   up || return 1
+  # A second upgrade, now that Helm holds the edited fields too (#3161).
+  [ "$(template_values)" = "7 7Gi 900m 900m 1Gi" ] || { say "a later upgrade did not keep the edited daemon template: $(template_values)" >&2; return 1; }
   grep -q "is stopped; starting it" "$LOG" || { say "the rerun did not start the stopped node" >&2; return 1; }
   probe restarted && marker_kept
 }
