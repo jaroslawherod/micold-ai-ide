@@ -3,6 +3,7 @@
 //! flow of its start, and only then its pod goes.
 
 use micold_core::coordination::unit::UnitState;
+use micold_core::sessions::session::SessionId;
 use micold_orchestrator::coordination::hand_offs_store::SqlHandOffsStore;
 
 use super::flow_start::{publish, FLOW, LIGHT};
@@ -274,4 +275,177 @@ async fn several_pull_requests_of_a_task_have_one_hand_off() {
     assert_eq!(told.matches("report_hand_off(").count(), 1, "{told}");
     stand.nothing_left(&office).await;
     assert_eq!(stand.hand_off_events(&office).await, (vec![], vec![]));
+}
+
+fn id_of(session: &str) -> SessionId {
+    SessionId::from_uuid(session.parse().unwrap())
+}
+
+impl Stand {
+    /// What the web client is answered.
+    async fn web(&self, ask: Value) -> Value {
+        self.api.client().await.ask(ask).await
+    }
+
+    /// The worker of `row` ends its hand-off, and its unit is closed.
+    async fn reports_the_end(&self, row: &WorkerRecord) {
+        let report = json!({"outcome": "finished", "body": "each line holds"});
+        let said = self.worker_says(row, "report_hand_off", report).await;
+        said.unwrap();
+        until("its unit is closed", async || {
+            self.unit(row).await.record.state == UnitState::Done
+        })
+        .await;
+    }
+
+    /// The pod of `row` is kept, with its session live and not parked, long after nothing ran in it.
+    async fn stays_with_its_person(&self, row: &WorkerRecord) {
+        for _ in 0..2 {
+            self.leaps(700).await;
+            self.passes(40).await;
+        }
+        let now = self
+            .workers()
+            .await
+            .into_iter()
+            .find(|w| w.unit == row.unit);
+        let now = now.expect("its pod is there");
+        assert_eq!((now.state, now.pod), (WorkerState::Kept, PodAt::Present));
+        let unit = self.unit(row).await;
+        assert!(unit.person_since.is_some() && !unit.is_parked(), "{unit:?}");
+        let state = self.state_of(now.instance.as_ref().unwrap());
+        assert!(state.structured_running(id_of(&unit.session_id.unwrap())));
+    }
+}
+
+/// US6.6 to US6.9, FR-033 to FR-035, SC-007: what is sent during the hand-off reaches the worker, and what
+/// it did not read is told. After it the coordinator and the user are told that the task is finished, also
+/// while a person has the session. That session is theirs: it and its pod stay until they end it.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_the_hand_off_a_message_is_refused_and_a_persons_session_runs_on() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let session = stand.session(&row).await;
+    let done = json!({"outcome": "succeeded", "body": "nothing to change"});
+    stand.worker_says(&row, "report_done", done).await.unwrap();
+    stand.is_asked(&row, 1).await;
+    until("its turn ended", async || !stand.in_turn(&row)).await;
+
+    let send = |text: &str| json!({"session": session, "text": text});
+    let sent = stand.call(&office, "send_session_input", send("and the logo"));
+    sent.await.unwrap();
+    until("it has the message", async || {
+        stdin_of(&stand, &row).contains("and the logo")
+    })
+    .await;
+    for request in ["q1", "q2"] {
+        let ask = json!({"request_id": request, "subject": "which blue?"});
+        stand
+            .worker_says(&row, "ask_coordinator", ask)
+            .await
+            .unwrap();
+    }
+    let answer = |request: &str| json!({"request_id": request, "text": "navy"});
+    let told = stand.call(&office, "answer_question", answer("q1")).await;
+    told.unwrap();
+    stand.reports_the_end(&row).await;
+    until("the unread answer is told", async || {
+        !events(stand.dir(), &office.coordinator, "answer_undelivered")
+            .await
+            .is_empty()
+    })
+    .await;
+    let unread = events(stand.dir(), &office.coordinator, "answer_undelivered").await;
+    let [unread] = &unread[..] else {
+        panic!("once: {unread:?}")
+    };
+    assert_eq!(
+        (&unread["request_id"], &unread["text"]),
+        (&json!("q1"), &json!("navy"))
+    );
+
+    let refuses = async || {
+        for (tool, args) in [
+            ("send_session_input", send("one more")),
+            ("answer_question", answer("q2")),
+        ] {
+            let refused = stand.call(&office, tool, args).await.unwrap_err();
+            assert_eq!(refused.code, "task_finished", "{tool}: {refused:?}");
+            assert!(refused.message.contains("new task"), "{refused:?}");
+        }
+        let ask = json!({"id": 1, "type": "answer_question", "request_id": "q2", "text": "navy"});
+        let refused = stand.web(ask).await;
+        assert_eq!(refused["reason"], "task_finished", "{refused}");
+    };
+    refuses().await;
+    until("the kept draft is told", async || {
+        stand.kept_told(&office).await.len() == 1
+    })
+    .await;
+
+    // The person brings the pod back to save the draft.
+    until("its files are kept without a pod", async || {
+        let rows = stand.workers().await;
+        rows.iter().any(|w| w.pod == PodAt::Away)
+    })
+    .await;
+    let start = json!({"id": 1, "type": "start_worker_session", "unit": row.unit});
+    let started = stand.web(start).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    stand.is_back(&row).await;
+    refuses().await;
+    assert_eq!(stand.task(&office, &task).await["phase"], "done");
+    stand.stays_with_its_person(&row).await;
+    std::fs::remove_file(at.join("draft")).unwrap();
+    stand.stays_with_its_person(&row).await;
+    let input = stdin_of(&stand, &row);
+    assert!(
+        !input.contains("one more") && !input.contains("navy"),
+        "{input}"
+    );
+
+    let stop = json!({"id": 1, "type": "stop_session", "daemon": row.instance, "session": session});
+    let stopped = stand.web(stop).await;
+    assert_eq!(stopped["type"], "ok", "{stopped}");
+    stand.passes(40).await;
+    stand.nothing_left(&office).await;
+}
+
+/// US6.8: a session that a person started again while the hand-off ran is not stopped when that is over, and
+/// its pod is kept without a word to the coordinator, for nothing in it is unsaved. It goes once the CLI
+/// has ended by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_started_by_hand_outlives_the_hand_off() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    let session = stand.session(&row).await;
+    let done = json!({"outcome": "succeeded", "body": "nothing to change"});
+    stand.worker_says(&row, "report_done", done).await.unwrap();
+    stand.is_asked(&row, 1).await;
+    until("its turn ended", async || !stand.in_turn(&row)).await;
+    let daemon = row.instance.clone().unwrap();
+    let again = json!({"id": 1, "type": "restart_session", "daemon": daemon, "session": session});
+    let started = stand.web(again).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    stand.reports_the_end(&row).await;
+    let kept = |w: &WorkerRecord| w.state == WorkerState::Kept;
+    stand.worker_when("its pod is kept", kept).await;
+    stand.stays_with_its_person(&row).await;
+    assert!(stand.kept_told(&office).await.is_empty());
+
+    // As when the CLI exits: nobody asked the runtime for it.
+    let state = stand.state_of(&daemon);
+    let ends = id_of(&session);
+    tokio::task::spawn_blocking(move || state.stop_session(ends))
+        .await
+        .unwrap();
+    // Once it is seen down, and still down for longer than a start may take.
+    until("its pod goes", async || {
+        stand.passes(70).await;
+        stand.workers().await.is_empty()
+    })
+    .await;
+    stand.nothing_left(&office).await;
 }

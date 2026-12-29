@@ -21,7 +21,11 @@ Both are added to the catalog, to `tools.rs` of the daemon, and to the worker's 
 | `task_finished` (FR-034) | `send_session_input`, `answer_question` and any other path that stores a message for a worker | The task is Done and its hand-off is over; make a new task for more work |
 
 Events in the coordinator's inbox: `start_refused` as today for auto-start, once for each reason;
-`not_ready` with what is missing; `issue_left_open` and `hand_off_given_up`, each once.
+`not_ready` with what is missing; `issue_left_open` and `hand_off_given_up`, each once. What was sent to a worker and is
+unread when its hand-off ends gives `answer_undelivered`, once each (SC-007).
+
+While the hand-off is open, `send_session_input` to a worker that is not running yet is stored for its next session and
+answers with `in_hand_off: true` and `next`.
 
 The prompt of the hand-off names the program as `"$MICOLD_FLOW_PROGRAM"`, which the daemon sets with the variables of
 [runner.md](runner.md): a project's own `worker.md` names no program. To such a worker it also brings `index`.

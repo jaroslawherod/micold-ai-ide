@@ -147,11 +147,11 @@ Merged only together with Phases 6 to 9.
 
 **Goal**: a late message is refused with a reason; a session a person started keeps running (#2947).
 
-- [ ] T078 [P] [US6] Write failing unit tests for `hand_off::message_to_finished` in `crates/micold-core/tests/hand_off.rs`
-- [ ] T079 [P] [US6] Write failing tests in `orch-tests/flow_hand_off.rs`: delivered while the hand-off is open; `task_finished` from `send_session_input`, `answer_question` and each other path that stores a message, nothing stored; a hand-started session keeps running and is not parked; a kept pod stays until the person ends the session, then goes once saved
-- [ ] T080 [US6] Implement `message_to_finished` and ask it in `orch/coordination/operations/send_session_input.rs`, `answer_question.rs` and every other path that stores a message for a worker (find them with `findReferences` on the message store)
-- [ ] T081 [US6] Set and clear `units.person_since` at the web entry point that starts and stops a session (`orch/coordination/web.rs`, `units_store.rs`), and let `worker_pods.rs` leave such a unit alone
-- [ ] T082 [US6] Say in `docs/user-guide/coordinators.md` when a message is refused and when the pod of a finished task is removed
+- [x] T078 [P] [US6] Write failing unit tests for `hand_off::message_to_finished` in `crates/micold-core/tests/hand_off.rs`
+- [x] T079 [P] [US6] Write failing tests in `orch-tests/flow_hand_off.rs`: delivered while the hand-off is open; `task_finished` from `send_session_input`, `answer_question` and each other path that stores a message, nothing stored; a hand-started session keeps running and is not parked; a kept pod stays until the person ends the session, then goes once saved
+- [x] T080 [US6] Implement `message_to_finished` and ask it in `orch/coordination/operations/send_session_input.rs`, `answer_question.rs` and every other path that stores a message for a worker (find them with `findReferences` on the message store)
+- [x] T081 [US6] Set and clear `units.person_since` at the web entry point that starts and stops a session (`orch/coordination/web.rs`, `units_store.rs`), and let `worker_pods.rs` leave such a unit alone
+- [x] T082 [US6] Say in `docs/user-guide/coordinators.md` when a message is refused and when the pod of a finished task is removed
 
 ## Dependencies and order
 

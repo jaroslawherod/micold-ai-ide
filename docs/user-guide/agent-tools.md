@@ -626,6 +626,7 @@ task that runs first; wait, as after `no_capacity`.
 | `not_ready` | the coordinator | a worker found that the task lacks what is `missing`: it is in TODO again and does not start by itself. Have the issue completed, then call `start_task`; for a task without an issue queue a new one |
 | `issue_left_open` | the coordinator | the hand-off of a task that is Done ended, and its `issue` is open, or could not be read (`unknown`): see to what is left, with a new task if it is work. Told once |
 | `hand_off_given_up` | the coordinator | the worker of a task that is Done did not finish its hand-off, with the `reason`: check the acceptance lines and close the issue yourself. Told once |
+| `answer_undelivered` | the coordinator | a worker did not read what was sent to it. Without a `text` it could not be told of your answer, which stays in its inbox: do as `next` says. With the `text` its task is **Done** and the hand-off is over: for more work, make a new task. Told once for each |
 | `still_on_hold` | the coordinator | the first task is over or lost its mark, and these tasks are still on hold for it: ask the user whether they go on |
 | `item_blocked` with `go_ahead` | the coordinator | a task waits for the user's go-ahead: tell the user that the question is under **Needs you**; only the user answers it. Told once while the task waits |
 | `go_ahead_ended` | the coordinator | that wait is over, with its `outcome`: `go_on`, `cleared`, `new_commit`, `setting_on`, `changes_requested` or `ended`. Nothing waits for the user there. **Leave it** does not end the wait and is not told |
@@ -804,7 +805,8 @@ You can answer a question from the web client too (the *Needs you* inbox). The f
 or the coordinator's, is the one stored; a later answer is refused `already_answered`, naming who
 answered and what. The question for a worker's go-ahead is yours alone, and takes **Go on** or
 **Leave it** only. An answer that arrives after the worker reported done goes to the coordinator as
-a *notice* rather than to the worker.
+a *notice* rather than to the worker, unless the worker still has the hand-off of its finished task to do. Once that
+is over the answer is refused `task_finished`.
 
 When a worker's session ends, or its coordinator is removed, its open questions close as *asker
 gone*: an answer is refused `question_closed`, and you can dismiss the question from the inbox.
@@ -851,7 +853,7 @@ refused `worker_queue`.
 | `unit_ended` | the worker's session is gone; start a new worker, or `close_unit` one that reported done |
 | `unit_unreachable` | the worker's machine does not answer now; try again later |
 | `unknown_task` | no such task in the coordinator's queue |
-| `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
+| `task_running`, `task_finished` | the task already started, or is done, failed or cancelled. From `send_session_input` and `answer_question`: the task of the worker is **Done** and its hand-off is over, so nobody would read the message, and nothing was stored; for more work, make a new task |
 | `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |
 | `on_hold`, `waits_for_room` | the user put the task on hold; it was resumed and waits for a free place |
 | `kept_for_first` | the free room is kept for a task that runs first |

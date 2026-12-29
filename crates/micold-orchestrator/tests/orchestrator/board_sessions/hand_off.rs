@@ -6,7 +6,8 @@ use micold_core::fleet::store::StoreError;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_orchestrator::coordination::hand_offs::{self, HandOffLooks, MAX_REPORT_BYTES};
 use micold_orchestrator::coordination::hand_offs_store::SqlHandOffsStore;
-use micold_orchestrator::coordination::operations::report_hand_off;
+use micold_orchestrator::coordination::operations::workers::Workers;
+use micold_orchestrator::coordination::operations::{report_hand_off, send_session_input};
 use HandOffState::{Due, Ended, GivenUp, Running};
 
 use super::*;
@@ -537,5 +538,231 @@ fn a_task_that_did_not_get_done_or_has_no_flow_has_no_hand_off() {
         h.w.now_read_as_merged(&monitor);
         assert_eq!(h.w.queue.get(&task).unwrap().unwrap().phase_text(), "done");
         assert_eq!(h.store.get(&task).unwrap(), None);
+    });
+}
+
+// A message after the hand-off (#3060 T079, FR-033, FR-034, SC-007).
+
+impl Hand {
+    /// The worker `unit`, which is done with its turn, reports; its session is stopped and its unit closed.
+    fn is_over(&mut self, unit: &str, session: &str) {
+        self.reports(unit, "each line holds").unwrap();
+        self.w.fake.state(session, SessionState::Idle);
+        assert_eq!(self.at_the_end(), [format!("stop {session}")]);
+        let id = self.w.unit(unit).record.id;
+        self.w.units.set_state(&id, UnitState::Done).unwrap();
+    }
+
+    fn count(&self) -> usize {
+        self.w.messages.list(C).unwrap().len()
+    }
+
+    /// The coordinator answers `request` of its worker.
+    fn answers(&self, request: &str) -> Result<(), CoordinatorCallError> {
+        let env = self.w.env();
+        answer_question::by_coordinator(&env, C, "coordinator", request, "yes").map(drop)
+    }
+
+    fn user_answers(&self, request: &str) -> Result<(), CoordinatorCallError> {
+        let (env, all) = (self.w.message_env(), [C.to_owned()]);
+        let queue = &self.w.queue;
+        answer_question::by_user(queue, &env, &all, request, "ann", Some("yes"), None).map(drop)
+    }
+
+    /// The coordinator types `text` for the worker with `session`.
+    fn types(&self, session: &str, text: &str) -> Result<Value, CoordinatorCallError> {
+        let lost = BTreeSet::new();
+        let workers = Workers {
+            units: &self.w.units,
+            projects: &[],
+            lost: &lost,
+            queue: Some(&self.w.queue),
+        };
+        let (handle, id) = (self.w.runtime.handle(), CoordinatorId::new(C));
+        let kept = Some(&self.w.messages as &dyn MessageStore);
+        send_session_input::run(
+            &self.w.fake,
+            handle,
+            workers,
+            kept,
+            &id,
+            session,
+            text,
+            self.w.now,
+        )
+    }
+
+    /// The bodies of what the worker with `session` has to read.
+    fn unread(&self, session: &str) -> Vec<String> {
+        let all = self.w.messages.list(C).unwrap().into_iter();
+        let mine = |m: &NewMessage| m.to_session.as_deref() == Some(session);
+        all.filter(|(m, s)| mine(&m.message) && s.acked_at.is_none())
+            .map(|(m, _)| m.message.body)
+            .collect()
+    }
+}
+
+/// US6.6: what is sent while the hand-off is open reaches the worker: typed when its session is live, and
+/// else with its prompt.
+#[test]
+fn a_message_reaches_a_worker_until_its_hand_off_is_over() {
+    each_hand(|mut h| {
+        let (_, unit, session) = h.merged();
+        let kept = h.types(&session, "the logo too").unwrap();
+        assert_eq!(kept["in_hand_off"], true, "{kept}");
+        assert_eq!(h.unread(&session), ["the logo too"]);
+        h.acts();
+        assert!(h.prompt(&session).contains("1 message, call `read_inbox`"));
+        h.types(&session, "and the title").unwrap();
+        assert_eq!(
+            h.w.fake.called(),
+            [format!("prompt {session}: and the title")]
+        );
+        h.w.question(&unit, &session);
+        h.answers("q1").unwrap();
+        assert_eq!(h.unread(&session), ["the logo too", "yes"]);
+    });
+    // Asked before it reported its task as done, and answered after: it still works, so it reads it.
+    each_hand(|h| {
+        let (task, unit) = h.w.implementing();
+        let session = format!("s-{task}");
+        h.w.question(&unit, &session);
+        h.w.says_done(&task, &unit, "succeeded");
+        assert_eq!(h.at(&task), (Due, 0));
+        h.user_answers("q1").unwrap();
+        assert_eq!(h.unread(&session), ["yes"]);
+    });
+}
+
+/// US6.7, FR-034: after it the sender is told that the task is finished, whoever sends it, and nothing is
+/// stored; so also while a person runs the session, and for a task without a hand-off.
+#[test]
+fn a_message_after_the_hand_off_is_refused_and_not_stored() {
+    for by_person in [false, true] {
+        each_hand(|mut h| {
+            let (task, unit, session) = h.merged();
+            h.acts();
+            h.prompt(&session);
+            h.w.question(&unit, &session);
+            h.is_over(&unit, &session);
+            if by_person {
+                let named = Named::Session(&session);
+                h.w.queue.person_starts(named, h.w.now).unwrap().unwrap();
+                h.w.fake.state(&session, SessionState::Idle);
+            }
+            let before = h.count();
+            let refused = [
+                h.types(&session, "one more").unwrap_err(),
+                h.answers("q1").unwrap_err(),
+                h.user_answers("q1").unwrap_err(),
+            ];
+            for refused in refused {
+                assert_eq!(refused.code, "task_finished", "{refused:?}");
+                assert!(refused.message.contains("new task"), "{refused:?}");
+            }
+            assert_eq!(h.count(), before, "nothing is stored");
+            assert!(h.w.fake.called().is_empty(), "and nothing is typed");
+            assert_eq!(h.w.queue.get(&task).unwrap().unwrap().phase_text(), "done");
+        });
+    }
+    each_hand(|mut h| {
+        h.w.hands_off = false;
+        let (task, unit) = h.w.implementing();
+        let session = format!("s-{task}");
+        h.w.question(&unit, &session);
+        h.w.says_done(&task, &unit, "succeeded");
+        let before = h.count();
+        assert_eq!(h.types(&session, "more").unwrap_err().code, "task_finished");
+        assert_eq!(h.answers("q1").unwrap_err().code, "task_finished");
+        assert_eq!(h.count(), before);
+    });
+    // One that failed or was cancelled is not finished: as before.
+    each_hand(|h| {
+        let (task, unit) = h.w.implementing();
+        let session = format!("s-{task}");
+        h.w.says_done(&task, &unit, "failed");
+        assert_eq!(h.types(&session, "why?").unwrap()["session"], session);
+    });
+}
+
+// The session of a finished task that a person runs (FR-035).
+
+/// US6.8: the runtime does not stop it, and it is parked no more; it is the person's until they end it or
+/// its CLI exits, and not when its daemon goes away for a while.
+#[test]
+fn a_session_that_a_person_started_after_the_end_runs_on() {
+    for exits in [false, true] {
+        each_hand(|mut h| {
+            let (_, unit, session) = h.merged();
+            h.acts();
+            h.prompt(&session);
+            h.is_over(&unit, &session);
+            assert!(h.w.unit(&unit).is_parked());
+            let started =
+                h.w.queue
+                    .person_starts(Named::Unit(&unit), h.w.now)
+                    .unwrap();
+            assert_eq!(started.unwrap().as_str(), unit);
+            // It takes a while to come up.
+            h.w.now += 30;
+            assert!(h.at_the_end().is_empty());
+            h.w.fake.state(&session, SessionState::Idle);
+            h.w.now += 100_000;
+            assert!(h.at_the_end().is_empty());
+            let now = h.w.unit(&unit);
+            assert!(!now.is_parked() && now.person_since.is_some());
+            let online = |h: &Hand, to| h.w.fake.snapshot.lock().unwrap().daemons[0].status = to;
+            online(&h, DaemonStatus::Offline);
+            h.at_the_end();
+            online(&h, DaemonStatus::Online);
+            h.w.now += 100;
+            assert!(h.at_the_end().is_empty());
+            assert!(h.w.unit(&unit).person_since.is_some());
+
+            if exits {
+                h.w.fake.state(&session, SessionState::Stopped);
+                h.at_the_end();
+                assert!(
+                    h.w.unit(&unit).person_since.is_some(),
+                    "a start may take so long"
+                );
+                h.w.now += 60;
+            } else {
+                h.w.queue.person_ended(&session).unwrap();
+            }
+            h.at_the_end();
+            assert_eq!(h.w.unit(&unit).person_since, None);
+            // The rule of today again: what somebody left running is stopped.
+            h.w.fake.state(&session, SessionState::Idle);
+            h.at_the_end();
+            assert!(h.w.unit(&unit).is_parked());
+        });
+    }
+}
+
+/// One that a person starts again while the hand-off runs goes on after it, and one that has work to do is
+/// nobody's but the board's.
+#[test]
+fn a_persons_session_outlives_the_hand_off_and_an_open_task_has_none() {
+    each_hand(|mut h| {
+        let (_, unit, session) = h.merged();
+        h.acts();
+        h.prompt(&session);
+        h.w.queue
+            .person_starts(Named::Session(&session), h.w.now)
+            .unwrap()
+            .unwrap();
+        h.reports(&unit, "each line holds").unwrap();
+        let id = h.w.unit(&unit).record.id;
+        h.w.units.set_state(&id, UnitState::Done).unwrap();
+        assert!(h.at_the_end().is_empty());
+        h.w.queue.person_ended(&session).unwrap();
+        assert_eq!(h.at_the_end(), [format!("stop {session}")]);
+    });
+    each_hand(|h| {
+        let (_, unit, session, _) = h.w.parked();
+        let named = Named::Session(&session);
+        assert_eq!(h.w.queue.person_starts(named, h.w.now).unwrap(), None);
+        assert!(h.w.unit(&unit).is_parked());
     });
 }

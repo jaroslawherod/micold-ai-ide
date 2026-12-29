@@ -59,6 +59,8 @@ pub struct Looks {
     lost: Mutex<BTreeSet<String>>,
     /// The sessions of the tasks on hold that were seen without a process (#2956).
     held: Mutex<BTreeSet<String>>,
+    /// Since when the session of a unit that a person runs is seen down (#3060).
+    left: Mutex<BTreeMap<String, i64>>,
 }
 
 /// What this look saw, for the next one.
@@ -185,9 +187,56 @@ fn owes_answer(
 }
 
 /// Whether the worker of a finished item is still to be stopped: not parked yet, or parked with the
-/// stop not seen to be made (#2886).
+/// stop not seen to be made (#2886). A session that a person runs there is theirs to end (#3060 FR-035).
 fn to_stop(unit: &StoredUnit) -> bool {
-    !unit.is_parked() || unit.parking.stop_due
+    unit.person_since.is_none() && (!unit.is_parked() || unit.parking.stop_due)
+}
+
+/// Lets go of the units whose session a person had (#3060 FR-035) and that ended: seen down for as long as
+/// a start may take, or with nothing left that could start it.
+fn persons_left(
+    env: &SessionsEnv<'_>,
+    persons: &[&StoredUnit],
+    rows: &[WorkerRecord],
+    snapshot: &Snapshot,
+) -> Result<(), CoordinatorCallError> {
+    let now = env.queue.now;
+    let mut down = env
+        .looks
+        .left
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    down.retain(|id, _| persons.iter().any(|u| u.record.id.as_str() == id));
+    for unit in persons {
+        let id = unit.record.id.as_str();
+        let session = unit.session_id.as_deref();
+        let shown = snapshot
+            .sessions
+            .iter()
+            .find(|s| Some(s.id.as_str()) == session);
+        let row = rows.iter().find(|row| row.unit == id);
+        let comes_back = row.is_some_and(|row| row.wanted_since.is_some());
+        let is_over = match (seen(snapshot, unit, shown), row) {
+            _ if comes_back => false,
+            (Seen::Down, _) => true,
+            // Its pod was given back, or it is gone with its daemon.
+            (Seen::Unknown, Some(row)) => row.is_without_pod(),
+            (Seen::Unknown, None) => !snapshot.daemons.iter().any(|d| d.id == unit.daemon),
+            (Seen::Live { .. } | Seen::Starting, _) => false,
+        };
+        if !is_over {
+            down.remove(id);
+            continue;
+        }
+        let first = *down.entry(id.to_owned()).or_insert(now);
+        let since = unit.person_since.filter(|_| now - first >= RESUME_SECS);
+        if let Some(since) = since {
+            let left = env.queue.queue.person_left(&unit.record.id, since);
+            left.map_err(internal)?;
+            tracing::info!(unit = id, "board: the session a person started is over");
+        }
+    }
+    Ok(())
 }
 
 /// The units whose worker is needed no more and was not stopped yet: those of the items that are
@@ -376,11 +425,14 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             let unread = h.wants && parking.brief_due;
             h.wants == h.unit.is_parked() || parking.go_on_due || unread
         });
+    let persons: Vec<&StoredUnit> = units.iter().filter(|u| u.person_since.is_some()).collect();
     let none = held.is_empty() && ended.is_empty() && closed.is_empty() && stops.is_empty();
+    let none = none && persons.is_empty();
     if none || !(due || queue.now % 10 < 2) {
         return Ok((pointers, false));
     }
     let snapshot = env.handle.block_on(env.directory.list());
+    persons_left(env, &persons, &rows, &snapshot)?;
     let (mut now, mut lost) = (Now::default(), BTreeSet::new());
     let (back, revived, unmarked) = started_again(env, &board, &ended, &snapshot, &mut now)?;
     pointers.extend(back);

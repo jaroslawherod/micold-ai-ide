@@ -313,7 +313,8 @@ fn give_back(record: &WorkerRecord, seen: &Seen) -> Stepped {
 }
 
 /// A finished worker with unsaved work whose pod is there: it is given back at once, or, once
-/// somebody runs its session, after no turn ran in it for a while (FR-001, FR-010).
+/// somebody runs its session, after no turn ran in it for a while (FR-001, FR-010). While that is a
+/// person's of a finished task it stays, whatever is saved and however long nothing runs (#3060 FR-035).
 pub(super) fn kept(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     if seen.instance == Some(InstanceSeen::Absent) {
         return lost(record);
@@ -321,8 +322,15 @@ pub(super) fn kept(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepp
     let lives = matches!(seen.session, Some(SessionSeen::InTurn | SessionSeen::Idle));
     match seen.linked {
         None => return Stepped::stay(record),
+        Some(false) if seen.by_person => {
+            return Stepped::stay(&WorkerRecord {
+                unlinked_since: record.unlinked_since.or(Some(seen.now)),
+                ..record.clone()
+            })
+        }
         Some(false) => return kept_offline(record, seen, bounds),
         // One that has just linked lists nothing yet, which tells nothing.
+        Some(true) if seen.by_person => {}
         Some(true) if !record.by_hand && seen.session.is_none() => {
             return kept_offline(record, seen, bounds)
         }
@@ -342,7 +350,7 @@ pub(super) fn kept(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepp
         unlinked_since: None,
         ..record.clone()
     };
-    let is_idle = !in_turn && seen.now.saturating_sub(active) >= bounds.idle;
+    let is_idle = !seen.by_person && !in_turn && seen.now.saturating_sub(active) >= bounds.idle;
     if is_idle {
         return match seen.session {
             Some(SessionSeen::Ended) => put_away(&record, seen),
@@ -424,6 +432,7 @@ fn checked_in_use(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Steppe
                 ..record.clone()
             };
             return match seen.session {
+                _ if seen.by_person => Stepped::stay(&saved),
                 Some(SessionSeen::Ended) => released(&saved, seen),
                 Some(SessionSeen::Idle) => Stepped::ask(&saved, Effect::EndSession),
                 Some(SessionSeen::InTurn) | None => Stepped::stay(&saved),

@@ -150,7 +150,8 @@ You have two ways on:
   to commit and push. When all places are taken, the row reads *Waits for room*: the next free place is
   kept for it, after a coordinator that waits and a task that [runs first](#put-a-task-on-hold-or-run-one-first). Once everything is saved, the worker is
   removed by itself. When you leave it with unsaved work and it does nothing for ten minutes, its pod is
-  given back again.
+  given back again. The worker of a task that is **Done** is yours from then on: see
+  [After the merge](#after-the-merge).
 - **Discard** shows the list once more and removes the files. It needs no pod and no place. This cannot be undone.
   When the work changed since you looked, you are asked again with the new list.
 
@@ -533,12 +534,25 @@ branch, comments them on the issue and closes it. The task takes no place meanwh
 its pod goes, once the hand-off is over. A project can change the steps, see
 [After the merge](project-flows.md#after-the-merge) in *Project flows*.
 
+**Messages.** Until the hand-off is over, what the coordinator sends the worker, and what the coordinator or you answer it, reaches it.
+After that nobody would read it, so it is refused at once with `task_finished`, and nothing is stored: for more
+work, make a new task. The task stays Done. This also holds for a task that had no hand-off, and while you have the
+worker's session open yourself. What the worker had not read when the hand-off ended is told to the coordinator, as
+`answer_undelivered`.
+
+**The pod.** It is removed when the hand-off is over and nothing in it is unsaved, as *Closing* above says. When you
+start the worker's session yourself, during the hand-off or after it, the session and its pod are yours: Micold neither stops
+the session nor removes the pod, however long nothing runs in it and also when everything is saved. It takes the
+place of a worker until then. When you stop or delete the session, or a minute after it ended by itself, the
+pod goes once everything in it is saved; with unsaved work its files are kept as before. **Discard** removes it at any time.
+
 The coordinator is told only when something is left:
 
 | Event | Means | What to do |
 |---|---|---|
 | `issue_left_open` | The hand-off ended and the issue is open, or could not be read for 10 minutes (`unknown` says why). It has the worker's `outcome` and `report`. A task without an issue sends it when its worker says that something is left | See to what is left, for more work with a new task, and close the issue once nothing is |
 | `hand_off_given_up` | The worker did not finish the hand-off, with the `reason`. The task stays Done | Check the acceptance lines yourself and close the issue, or make a new task |
+| `answer_undelivered` | The hand-off is over, and the worker did not confirm that it read this answer or message; `text` is what was sent | Make a new task when it asked for more work |
 
 ### Pull requests
 

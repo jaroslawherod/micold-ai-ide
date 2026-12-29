@@ -524,3 +524,26 @@ The fixes of the review findings, the same way for the Rust ones, and against th
 
 `a_coordinator_does_not_close_the_unit_of_a_task_that_is_done` (A1, B4) came after its text; the text before has none of the phrases that it
 looks for. `a_session_that_its_daemon_forgot_in_its_turn_is_replaced` came after its code and was not seen red.
+
+## M4b
+
+- T078: `message_to_finished` did not exist: `crates/micold-core/tests/hand_off.rs` did not compile (`E0432: no `message_to_finished`, `Message``). After the code its table passed.
+- T081, the pod: three tests of `crates/micold-core/tests/worker_place.rs` were red first (29 passed, 3 failed): a worker that is over got `EndSession` instead of `Check`, and a kept pod went `Suspending` instead of staying
+  `Present`. After the code 92 of core's `hand_off`, `worker_p…` and `worker_resize` passed.
+- T079 and the rest of T080 and T081 were not written test first: the paths that store a message came first, then their tests. What follows is red proof after the fact, with switches in the built code as for M4a. The same
+  build without a switch passed all of them.
+
+| Behaviour | Disabled | Test | Red |
+|---|---|---|---|
+| US6.6, FR-033 | refused while the hand-off is open | `flow_hand_off::after_the_hand_off_a_message_is_refused_…`; `board_sessions::hand_off::a_message_reaches_a_worker_…` | `Err: task_finished`, in both |
+| US6.6, a worker that is brought back | a message for it takes the usual way | `board_sessions::hand_off::a_message_reaches_a_worker_…` | `left: Null`, `right: true` for `in_hand_off` |
+| US6.7, US6.9, FR-034 | the refusal | `flow_hand_off::after_the_hand_off_…`; `board_sessions::hand_off::a_message_after_the_hand_off_is_refused_and_not_stored` | `left: "unit_ended"`, `right: "task_finished"`; the answer is stored |
+| SC-007 | `tell_unread` | `flow_hand_off::after_the_hand_off_…` | `the unread answer is told: nothing within 20s` |
+| US6.8, FR-035: who started it | `person_starts` in `web.rs`; `by_person` of the driver | `flow_hand_off::after_the_hand_off_…`, `a_session_started_by_hand_outlives_the_hand_off` | the pod is not `Present`; `its pod is kept: nothing within 20s` |
+| FR-035: idle, and all saved | the two rules of `worker_place.rs`, one each | both of `flow_hand_off` | the pod is away; its row is gone |
+| FR-035: the check of a worker that is over | the rule of `checking` | `flow_hand_off::a_session_started_by_hand_…` | `its pod is kept: nothing within 20s` |
+| FR-035: the board parks nobody's session, workers without a pod | `to_stop` | `board_sessions::hand_off::a_session_that_a_person_started_after_the_end_runs_on`, `a_persons_session_outlives_the_hand_off_…` | the unit is parked; a stop is made |
+| FR-035: then today's rule | `persons_left` | `flow_hand_off::a_session_started_by_hand_…`; `board_sessions::hand_off::a_session_that_a_person_started_after_the_end_runs_on` | `its pod goes: nothing within 20s`; `person_since` stays |
+
+- `flow_hand_off::a_session_started_by_hand_…` was red under load and green alone at first: its clock stood still while it waited, so the second look at the session that ended never came a minute after the first. The clock goes on in
+  the wait now; the module passed 4 of 4 after it.

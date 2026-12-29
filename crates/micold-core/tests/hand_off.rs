@@ -1,7 +1,8 @@
 //! The hand-off of a finished task (#3060, T070): each row of data-model.md, *Transitions*.
 
 use micold_core::coordination::hand_off::{
-    step, HandOff, HandOffOutcome, HandOffState, Observation, TRY_SECS,
+    message_to_finished, step, HandOff, HandOffOutcome, HandOffState, Message, Observation,
+    TRY_SECS,
 };
 use HandOffState::{Due, Ended, GivenUp, Running};
 use Observation::{Failed, Lost, NoRoom, Ready, Reported, Waits};
@@ -142,4 +143,22 @@ fn what_is_stored_is_read_again() {
         assert_eq!(HandOffOutcome::parse(outcome.as_str()), Some(outcome));
     }
     assert_eq!(HandOffState::parse("other"), None);
+}
+
+/// FR-033, FR-034: the worker of a finished task gets a message while its hand-off is open, and after it
+/// the sender is told that more work needs a new task; so also where there was no hand-off.
+#[test]
+fn a_message_to_a_finished_worker_is_delivered_until_its_hand_off_is_over() {
+    for state in [Due, Running] {
+        assert_eq!(message_to_finished(Some(state)), Message::Deliver);
+    }
+    for state in [Some(Ended), Some(GivenUp), None] {
+        let Message::Refuse(why) = message_to_finished(state) else {
+            panic!("{state:?} is refused")
+        };
+        assert!(
+            why.contains("finished") && why.contains("new task"),
+            "{why}"
+        );
+    }
 }

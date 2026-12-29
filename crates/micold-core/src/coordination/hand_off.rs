@@ -86,6 +86,28 @@ pub struct HandOff {
     pub note: Option<String>,
 }
 
+/// What becomes of a message for the worker of a finished task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Message {
+    /// It goes to the worker, whose hand-off is not over.
+    Deliver,
+    /// Nothing is stored or typed, and the sender reads why.
+    Refuse(&'static str),
+}
+
+/// What becomes of a message for the worker of a task that is Done, whose hand-off is in `state`; a task
+/// without one is over with its last turn (FR-033, FR-034). It does not ask who runs a session there.
+#[must_use]
+pub fn message_to_finished(state: Option<HandOffState>) -> Message {
+    match state {
+        Some(HandOffState::Due | HandOffState::Running) => Message::Deliver,
+        Some(HandOffState::Ended | HandOffState::GivenUp) | None => Message::Refuse(
+            "the task of this worker is finished, and nobody reads what you send it: for more work, \
+             make a new task",
+        ),
+    }
+}
+
 /// What a look at the worker found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Observation<'a> {

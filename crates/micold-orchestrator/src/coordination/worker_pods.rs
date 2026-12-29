@@ -617,11 +617,13 @@ impl WorkerPods {
                 let closed = unit.is_some_and(|u| u.record.state == UnitState::Done);
                 let at_rest =
                     unit.is_some_and(|u| u.is_parked() || u.record.state != UnitState::Running);
-                Ok((removed, closed, at_rest))
+                let by_person = unit.is_some_and(|u| u.person_since.is_some());
+                Ok((removed, closed, at_rest, by_person))
             })
             .await;
         match asked {
-            Ok((removed, closed, at_rest)) => {
+            Ok((removed, closed, at_rest, by_person)) => {
+                seen.by_person = by_person;
                 seen.coordinator_removed = removed;
                 seen.unit_closed = closed;
                 seen.at_rest = at_rest;
@@ -1911,6 +1913,7 @@ fn running_unit(row: &WorkerRecord, at: &StartedAs) -> StoredUnit {
         session_id: Some(at.session.clone()),
         workspace: None,
         parking: Default::default(),
+        person_since: None,
     }
 }
 

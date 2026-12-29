@@ -7,15 +7,18 @@ use std::sync::Arc;
 
 use micold_core::access::audit::{NewAuditEntry, MAX_DETAIL_BYTES};
 use micold_core::coordination::board::{Ending, MoveCause};
-use micold_core::coordination::unit::UnitState;
+use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{Ended, WorkerRecord, WorkerState};
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::classify::{changes_daemon, Changes};
-use micold_core::platform::client_api::messages::{ErrorCode, RequestBody, ServerBody, WorkerLoss};
+use micold_core::platform::client_api::messages::{
+    ErrorCode, RequestBody, ServerBody, Session, WorkerLoss,
+};
 use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why};
 
 use super::beside_store::Beside;
 use super::board::{change_beside, Projects};
+use super::board_sessions::{state_of, Seen};
 use super::coordinator_runtime::{blocking, internal};
 use super::daemons::{ListSessions, Provisioning, RestartSession};
 use super::holds::{guard, units_at, wakes, Named};
@@ -432,6 +435,60 @@ pub(crate) async fn refuse_on_hold(
                 _ => ApiError::new(ErrorCode::Internal, e.message),
             })
         })
+    })
+    .await
+}
+
+/// `request` of a person starts the session of a finished task's worker: it is theirs until they end it,
+/// so it is noted before it can be seen (#3060 FR-035). A start that comes to nothing lets go of it as a
+/// session that ended does.
+pub(crate) async fn person_starts(
+    coordination: &Arc<CoordinationService>,
+    directory: &dyn ListSessions,
+    request: &RequestBody,
+) -> Result<(), ApiError> {
+    let snapshot = match request {
+        RequestBody::RestartSession { .. } | RequestBody::StartWorkerSession { .. } => None,
+        RequestBody::SendReview { .. } => Some(directory.list().await),
+        _ => return Ok(()),
+    };
+    let (coordination, request) = (Arc::clone(coordination), request.clone());
+    blocking(move || {
+        let queue = &coordination.queue;
+        let start = |named| queue.person_starts(named, coordination.now());
+        match (wakes(&request), snapshot) {
+            (Some(Named::Location(at)), Some(snapshot)) => {
+                let units = coordination.units.units();
+                let units = units.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+                // One that runs already gets the review and was started by whoever did.
+                let is_down = |unit: &&StoredUnit| {
+                    let of_it = |s: &&Session| Some(s.id.as_str()) == unit.session_id.as_deref();
+                    let session = snapshot.sessions.iter().find(of_it);
+                    session.is_some_and(|s| state_of(s) == Seen::Down)
+                };
+                for unit in units_at(&snapshot, &units, at).filter(is_down) {
+                    start(Named::Unit(unit.record.id.as_str())).map_err(internal)?;
+                }
+            }
+            (Some(named), _) => {
+                start(named).map_err(internal)?;
+            }
+            (None, _) => {}
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// A person ended `session`: a finished worker's is no longer theirs, and its pod goes once all in it is
+/// saved (#3060 FR-035).
+pub(crate) async fn person_ended(
+    coordination: Arc<CoordinationService>,
+    session: String,
+) -> Result<(), ApiError> {
+    blocking(move || {
+        let ended = coordination.queue.person_ended(&session);
+        ended.map_err(internal)
     })
     .await
 }

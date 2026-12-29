@@ -1047,6 +1047,7 @@ mod tests {
             session_id: None,
             workspace: None,
             parking: Default::default(),
+            person_since: None,
         }
     }
 

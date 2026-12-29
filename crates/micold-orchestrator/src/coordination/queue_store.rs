@@ -9,11 +9,13 @@ use micold_core::access::worker_access::AccessRefusal;
 use micold_core::coordination::board::{
     AutoFix, BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock, Slot, TroubleRecord,
 };
+use micold_core::coordination::hand_off::HandOffState;
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::pr_monitor::CheckLink;
 use micold_core::coordination::queue::{
     enqueue_check, BlockedCause, Enqueue, EnqueueRefusal, Task, TaskState,
 };
+use micold_core::coordination::unit::UnitId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::flow_refusal::FlowRefusal;
@@ -258,14 +260,7 @@ impl SqlQueueStore {
         &self,
         named: super::holds::Named<'_>,
     ) -> Result<Option<(String, bool)>, StoreError> {
-        let (column, id) = match named {
-            super::holds::Named::Session(id) => ("session_id", id),
-            super::holds::Named::Unit(id) => ("id", id),
-            // Its unit is looked up before: what cannot be read is refused.
-            super::holds::Named::Location(_) => {
-                return Err(self.db.corrupt("a location was not read as its unit"))
-            }
-        };
+        let (column, id) = self.named_by(named)?;
         self.db.run(async {
             let sql = format!(
                 "SELECT t.id, t.on_hold_at FROM queue_tasks t \
@@ -280,6 +275,51 @@ impl SqlQueueStore {
                 .await?;
             Ok(row.map(|(task, held)| (task, held.is_some())))
         })
+    }
+
+    /// The column of `units` that `named` is in, and its value.
+    fn named_by<'n>(
+        &self,
+        named: super::holds::Named<'n>,
+    ) -> Result<(&'static str, &'n str), StoreError> {
+        match named {
+            super::holds::Named::Session(id) => Ok(("session_id", id)),
+            super::holds::Named::Unit(id) => Ok(("id", id)),
+            // Its unit is looked up before: what cannot be read is refused.
+            super::holds::Named::Location(_) => {
+                Err(self.db.corrupt("a location was not read as its unit"))
+            }
+        }
+    }
+
+    /// The unit of the worker `named` when its task is Done, and where the hand-off of that stands; none
+    /// for a task without one (#3060 FR-034).
+    pub(super) fn finished_worker(
+        &self,
+        named: super::holds::Named<'_>,
+    ) -> Result<Option<(UnitId, Option<HandOffState>)>, StoreError> {
+        let (column, id) = self.named_by(named)?;
+        let row: Option<(String, Option<String>)> = self.db.run(async {
+            let sql = format!(
+                "SELECT u.id, h.state FROM queue_tasks t \
+                 JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id \
+                 LEFT JOIN task_hand_offs h ON h.tenant_id = t.tenant_id AND h.task_id = t.id \
+                 WHERE t.tenant_id = $1 AND u.{column} = $2 AND t.phase = 'done'"
+            );
+            sqlx::query_as(&sql)
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .fetch_optional(self.db.pool())
+                .await
+        })?;
+        let Some((unit, state)) = row else {
+            return Ok(None);
+        };
+        let read = |text: String| {
+            let state = HandOffState::parse(&text);
+            state.ok_or_else(|| self.db.corrupt(format!("a hand-off is {text:?}")))
+        };
+        Ok(Some((UnitId::new(unit), state.map(read).transpose()?)))
     }
 
     /// Whether an open task is to run first (#2956). **Blocking.**

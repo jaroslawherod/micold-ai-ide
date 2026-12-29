@@ -103,7 +103,8 @@ Done once.
 ## Changed records
 
 - `MoveCause` (existing enum in `coordination/board.rs`): `NotReady`.
-- Unit record: `person_since: Option<i64>` (R10), and a column on `units`.
+- Unit record: `person_since: Option<i64>` (R10), and a column on `units`. Set when a person starts the session of a unit whose
+  task is Done; cleared when they end it, or once it is seen down for a minute.
 - `LaunchSpec` on the daemon: the digest of the task's flow, as text, when it has one.
 - Daemon files under `<data_dir>/task-flows/<task>/`: `<digest>.bundle.json` and `<digest>.context.json` (the two texts
   as they were stored), `<digest>/` (frozen, read-only, written anew from them at each launch), `<digest>.journal.json` and

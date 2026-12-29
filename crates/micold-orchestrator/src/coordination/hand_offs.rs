@@ -24,8 +24,9 @@ use super::board_sessions::{
     replace, seen, task_so_far, workspace_is_lost, Held, Seen, SessionsEnv, LISTED_TRIES,
     RESUME_SECS, RESUME_TRIES, STOP_SECS,
 };
-use super::messages::{close_questions_of, event, pointers_of, unread_pointer};
-use super::queue::{internal, QueueEnv};
+use super::messages::{close_questions_of, event, pointers_of, store_event_for, unread_pointer};
+use super::operations::send_session_input::SESSION_INPUT_EVENT;
+use super::queue::{internal, QueueEnv, ANSWER_UNDELIVERED_EVENT};
 use crate::coordination::board_store::Loaded;
 use crate::coordination::hand_offs_store::SqlHandOffsStore;
 use crate::coordination::queue_store::StoredTask;
@@ -466,11 +467,61 @@ fn settle_all(
         };
         if let Some(unit) = task.unit.as_deref() {
             close_questions_of(&env.message_env(), &task.task.coordinator, unit)?;
+            tell_unread(&env, &task, unit)?;
         }
         tell(&env, coordination, &id, message.as_ref())?;
         any = true;
     }
     Ok(any)
+}
+
+/// Tells the coordinator what was sent to the worker `unit` of `task` and is unread now that its hand-off
+/// is over: nobody reads it any more (SC-007).
+fn tell_unread(
+    env: &QueueEnv<'_>,
+    task: &StoredTask,
+    unit: &str,
+) -> Result<(), CoordinatorCallError> {
+    let menv = env.message_env();
+    let coordinator = &task.task.coordinator;
+    let all = menv.messages.list(coordinator).map_err(internal)?;
+    let is_sent = |m: &NewMessage| {
+        m.to_session.is_some()
+            && m.unit.as_deref() == Some(unit)
+            && (m.kind == MessageKind::Answer
+                || m.event_type.as_deref() == Some(SESSION_INPUT_EVENT))
+    };
+    for (sent, _) in all
+        .iter()
+        .filter(|(m, s)| is_sent(&m.message) && s.acked_at.is_none())
+    {
+        let asked = sent.message.reply_to.as_ref();
+        let question = all.iter().find(|(m, _)| Some(&m.id) == asked);
+        let body = json!({
+            "request_id": question.map(|(question, _)| &question.message.request_id),
+            "unit": unit,
+            "text": sent.message.body,
+            "delivery": "undelivered",
+            "next": "the task of this worker is finished, and it did not confirm that it read this: for \
+                     more work, make a new task",
+        });
+        let key = format!("unread_at_the_end:{}", sent.id);
+        let subject = format!("not read before the task was over: {}", task.task.title);
+        let kind = ANSWER_UNDELIVERED_EVENT;
+        let body = body.to_string();
+        let (_, pointer) = store_event_for(
+            &menv,
+            coordinator,
+            None,
+            Some(unit),
+            &key,
+            kind,
+            &subject,
+            &body,
+        )?;
+        env.outbox.park(env.now, pointer);
+    }
+    Ok(())
 }
 
 fn tell(

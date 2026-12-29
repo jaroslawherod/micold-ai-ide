@@ -643,3 +643,145 @@ fn a_pod_given_back_starts_no_session_by_itself() {
         }
     }
 }
+
+/// #3060 FR-035: the pod in which a person runs the session of a finished task.
+fn by_person(at: i64, session: Option<SessionSeen>) -> Seen {
+    Seen {
+        unit_closed: true,
+        by_person: true,
+        ..linked(at, session)
+    }
+}
+
+const LIVE: [SessionSeen; 2] = [SessionSeen::InTurn, SessionSeen::Idle];
+
+/// US6.9: it stays however long its session rests, also with nothing unsaved, and goes once the person
+/// has ended the session.
+#[test]
+fn a_kept_pod_stays_while_a_person_runs_its_session() {
+    for by_hand in [true, false] {
+        for session in LIVE {
+            let mut worker = WorkerRecord {
+                by_hand,
+                active_at: by_hand.then_some(T0),
+                ..row(WorkerState::Kept, PodAt::Present)
+            };
+            for (at, unsaved) in [
+                (601, UnsavedSeen::Left("new".into())),
+                (7_200, UnsavedSeen::Nothing),
+                (72_000, UnsavedSeen::Nothing),
+            ] {
+                let asked = run(&worker, &by_person(at, Some(session)));
+                assert_eq!(asked.effects, [Effect::Check], "{at}");
+                let read = Seen {
+                    unsaved: Some(unsaved),
+                    ..by_person(at, Some(session))
+                };
+                let stepped = run(&asked.record, &read);
+                assert_eq!((stepped.effects, stepped.change), (vec![], None), "{at}");
+                worker = stepped.record;
+                assert_eq!(
+                    (worker.state, worker.pod),
+                    (WorkerState::Kept, PodAt::Present)
+                );
+            }
+            // The person ended it: the last check counts, and the pod goes.
+            let asked = run(&worker, &linked(72_100, ENDED));
+            assert_eq!(asked.effects, [Effect::Check]);
+            let read = Seen {
+                unsaved: Some(UnsavedSeen::Nothing),
+                ..linked(72_100, ENDED)
+            };
+            let gone = run(&asked.record, &read).record;
+            assert_eq!(gone.state, WorkerState::Releasing);
+        }
+    }
+}
+
+/// A session that is only just being started, or a daemon that does not answer, ends nothing.
+#[test]
+fn a_persons_start_and_a_pod_out_of_reach_keep_the_pod() {
+    for by_hand in [true, false] {
+        let worker = WorkerRecord {
+            by_hand,
+            ..row(WorkerState::Kept, PodAt::Present)
+        };
+        for unsaved in [None, Some(UnsavedSeen::Nothing)] {
+            for seen in [
+                by_person(1, ENDED),
+                by_person(1, None),
+                by_person(5_000, ENDED),
+                Seen {
+                    by_person: true,
+                    ..offline(5_000)
+                },
+            ] {
+                let seen = Seen {
+                    unsaved: unsaved.clone(),
+                    ..seen
+                };
+                let mut worker = worker.clone();
+                worker.unlinked_since = (seen.linked == Some(false)).then_some(T0);
+                let stepped = run(&worker, &seen);
+                let at = (stepped.record.state, stepped.record.pod);
+                assert_eq!(at, (WorkerState::Kept, PodAt::Present), "{seen:?}");
+                let ends = stepped.effects.contains(&Effect::EndSession);
+                assert!(!ends, "{seen:?}");
+            }
+        }
+    }
+}
+
+/// US6.8: the unit is closed with its hand-off while a person has its session. The session is not ended;
+/// its pod is kept, with nothing said unless something is unsaved.
+#[test]
+fn a_worker_that_is_over_while_a_person_runs_its_session_is_kept() {
+    let told = Some(Change::Kept);
+    for session in LIVE {
+        for (unsaved, left, change) in [
+            (UnsavedSeen::Nothing, None, None),
+            (UnsavedSeen::Left("new".into()), Some("new"), told),
+        ] {
+            let running = row(WorkerState::Running, PodAt::Present);
+            let mut checking = run(&running, &by_person(1, Some(session))).record;
+            assert_eq!(checking.state, WorkerState::Checking);
+            // Longer than a last turn may go on.
+            let asked = run(&checking, &by_person(700, Some(session)));
+            assert_eq!(asked.effects, [Effect::Check]);
+            checking = asked.record;
+            let read = Seen {
+                unsaved: Some(unsaved),
+                ..by_person(700, Some(session))
+            };
+            let kept = run(&checking, &read);
+            assert_eq!(kept.record.state, WorkerState::Kept);
+            assert_eq!(
+                (kept.record.by_hand, kept.record.pod),
+                (true, PodAt::Present)
+            );
+            assert_eq!(kept.record.unsaved.as_deref(), left);
+            assert_eq!(kept.change, change);
+        }
+    }
+    // One that is only just being started is waited for.
+    let checking = WorkerRecord {
+        state: WorkerState::Checking,
+        ..row(WorkerState::Running, PodAt::Present)
+    };
+    for session in [ENDED, None] {
+        let read = Seen {
+            unsaved: Some(UnsavedSeen::Nothing),
+            ..by_person(700, session)
+        };
+        let stepped = run(&checking, &read);
+        assert_eq!(stepped.record.state, WorkerState::Checking);
+        assert!(!stepped.effects.contains(&Effect::EndSession));
+    }
+    // A deleted worktree takes the session with it.
+    let deleted = WorkerRecord {
+        over: Some(Over::Deleted),
+        ..checking
+    };
+    let ended = run(&deleted, &by_person(700, Some(SessionSeen::Idle)));
+    assert_eq!(ended.effects, [Effect::EndSession]);
+}

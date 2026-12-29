@@ -1269,6 +1269,7 @@ impl Connection {
                 let ended = self.directory.end_session(&daemon, &session).await;
                 record(&lifecycle, None, Outcome::of(&ended)).await;
                 ended.map_err(|e| Box::new(e.to_message(id)))?;
+                self.person_ended(session).await;
                 ServerBody::Ok
             }
             RequestBody::OpenTerminal {
@@ -1389,6 +1390,7 @@ impl Connection {
                 let halted = self.directory.halt_session(&daemon, &session).await;
                 record(&lifecycle, None, Outcome::of(&halted)).await;
                 halted.map_err(|e| Box::new(e.to_message(id)))?;
+                self.person_ended(session).await;
                 ServerBody::Ok
             }
             RequestBody::EditQueued {
@@ -2559,6 +2561,13 @@ impl Connection {
                 ))
             })?;
         stored_answer(id, done)
+    }
+
+    /// The user stopped or deleted `session`, which may be one they started in a finished worker.
+    async fn person_ended(&self, session: String) {
+        if let Some(coordinating) = Arc::clone(&self.directory).coordinating() {
+            coordinating.ended(session).await;
+        }
     }
 
     /// The coordinators' operations, or the refusal where there are none.
