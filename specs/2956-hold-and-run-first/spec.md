@@ -169,7 +169,7 @@ both. Resume it: it enters IMPLEMENT and its worker reads one message with the f
 7. **Given** a held task in REVIEW/SHIP that was approved, **Then** nothing merges; **When** it is resumed with the same commits,
    **Then** the approval still holds and it merges as before the hold; with a new commit the approval is void as today.
 8. **Given** a held task, **When** somebody merges its last open pull request on GitHub, **Then** the task ends as merged on GitHub,
-   as today, and the hold ends with it.
+   as today, and the hold ends with it. (BUG-3155) Not when #2814 FR-039 keeps the task going: it stays on hold.
 
 ---
 
@@ -337,7 +337,7 @@ phone width, by keyboard and with a screen reader.
 - **FR-009**: A question of a held task's worker MUST stay answerable. The answer, and every message to the worker, MUST be kept
   and read by the worker exactly once after the resume. An agent that sends a message MUST be told that the task is on hold.
 - **FR-010**: A held task MUST end, without being resumed first, when it is cancelled in TODO, its unit is closed, its coordinator
-  is removed, all its pull requests are merged on GitHub, or a user rejects it, each with the result it has today. Rejected
+  is removed, all its pull requests are merged on GitHub (unless #2814 FR-039 keeps the task going, BUG-3155), or a user rejects it, each with the result it has today. Rejected
   "back to TODO" it stays on hold there. Approving a held task and asking for changes to it MUST be refused with the cause that
   it is on hold; an approval given before stays valid by the existing rules.
 
@@ -613,3 +613,5 @@ A user running several tasks in a coordinator cannot stop one without losing it,
 - effort:default
 - area:coordinator
 ````
+
+**Bugfix**: 2026-12-29 — [BUG-3155](../2814-kanban-phase-capacity/bugs/BUG-3155.md) A merge that #2814 FR-039 takes as a part does not end a held task (US scenario 8, FR-010).

@@ -296,7 +296,8 @@ bounce limit. `board_sessions.rs` compares it with the snapshot:
 
 BUG-3155: a merged part (FR-039) returns the item with a cause of its own, as the same durable `returned` event; in
 IMPLEMENT or PLAN there is no move and only the event. The merged pull requests are kept with the item's evidence, so one
-merge does this once, also across a restart.
+merge does this once, also across a restart. The cause is `part_merged`; a flow-led worker answers it with
+`micold-flow returned merged`, which the runner of #3060 gets for this.
 
 A bounce that reaches `max_ci_bounces` stores one question of the item, already escalated, that only a user can answer.
 The answer resets the count, clears the mark and is what the worker reads.
@@ -375,8 +376,8 @@ The feed row `ProjectBoard` carries the effective values, so a change shows in o
 
 ### The board (M1)
 
-BUG-3155: the ending "every pull request merged" reads only those of the current part and holds while one says that more
-follow (`pr_monitor_units`, a new column). The client has no change: it shows the phase it is sent.
+BUG-3155: the ending "every pull request merged" reads only those of the current part and holds while the part says that more
+follows (`pr_monitor_units`, a new column). The client has no change: it shows the phase it is sent.
 
 `boardOf(snapshot, project)` builds the columns from the `Task` rows of the feed and the `ProjectBoard` row. It is the
 only place in the client that counts, by `holds_slot`; items paused for a dependency are a second number in the header. On

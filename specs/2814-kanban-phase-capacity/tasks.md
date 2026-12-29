@@ -167,16 +167,22 @@ Root cause and files: [bugs/BUG-3155.md](bugs/BUG-3155.md). Tests first.
   `crates/micold-orchestrator/tests/orchestrator/worker_pods/merged.rs` (two in a row with the pod given up and back, an
   orchestrator restart between, a merge outside the runtime with approval required and off, a held task, `done` succeeded after
   the first part, a unit closed without it); rule tables in `crates/micold-core/src/coordination/board/tests.rs` (several
-  repositories, older open one, flag kept, withdrawn and set again, IMPLEMENT full, PLAN)
+  repositories, older open one, flag kept, withdrawn and set again, IMPLEMENT full, PLAN; repository A flagged and then B
+  first reported without the flag, #7 flagged and then #8 without it, both end on merge; `report_pr` of an earlier part's
+  pull request changes nothing; `done` succeeded, then a flagged report, then the coordinator removed: failed)
 - [ ] T081 [US3] (BUG-3155) `more_follows` of `report_pr` (tool schema in `crates/micold-core/src/platform/mcp/tools.rs`,
   `pr_watch.rs`, `operations/report_pr.rs`), stored in `pr_monitor_units` by a new migration for both databases
   (`pr_monitors_store.rs`), withdrawn by a succeeded `done` (`operations/report_done.rs`, `coordinator_calls.rs`)
 - [ ] T082 [US3] (BUG-3155) The rules of FR-039 in `crates/micold-core/src/coordination/board.rs` and `board_store.rs`: the
   parts, no end while the flag holds, the return and its cause, once per merge, the decision carried out and not void
 - [ ] T083 [US3] (BUG-3155) The message to the worker (`returned`, `next` of `report_pr`) in
-  `crates/micold-orchestrator/src/coordination/board.rs`, also for a held task on resume; `ready_to_close` in `pr_watch.rs`
+  `crates/micold-orchestrator/src/coordination/board.rs` (cause `part_merged`), also for a held task on resume;
+  `ready_to_close` in `pr_watch.rs`; `returned merged` in `flow/micold_flow/runner.py` and `cli.py`, test first in
+  `flow/tests/runner`, the `wait: report the pull request` answer naming it, `flow/skills/run-flow/SKILL.md` and
+  `specs/3060-project-flows/contracts/runner.md`
 - [ ] T084 [P] [US3] (BUG-3155) Tell workers to use the flag: `.micold/prompts/worker.md`,
-  `crates/micold-core/prompts/worker.md` (also the `cause` table) and `worker_before_flows.md`. Verify:
+  `crates/micold-core/prompts/worker.md` (also the `cause` table: `part_merged` is `{{micold-flow}} returned merged`),
+  `worker_before_flows.md` and the guidance on `more_follows` in `flow/steps/open-pr`. Verify:
   `cargo test -p micold-core --test role_prompt_contract`
 - [ ] T085 [P] [US3] (BUG-3155) `contracts/mcp-tools.md`, `data-model.md`, `docs/user-guide/agent-tools.md`
 

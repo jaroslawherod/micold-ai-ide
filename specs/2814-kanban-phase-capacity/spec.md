@@ -235,7 +235,7 @@ exactly one merge was requested.
 19. **Given** an operator, **Then** they can ask for changes, reject and try a merge again, but approving an item and
     switching the approval off or on are refused; a viewer is refused all of them.
 20. **Given** an item merged on GitHub past Micold, **Then** it is marked "merged without approval" when the project requires
-    one, and is DONE without a mark when it does not. (BUG-3155) Not while a merged one says that more follow (FR-039).
+    one, and is DONE without a mark when it does not. (BUG-3155) Not while the part says that more follows (FR-039).
 21. **Given** an item in REVIEW/SHIP whose PRs are drafts, **When** the owner gives the first approval in Micold, **Then** the
     approval is recorded and the runtime marks each draft PR ready for review through GitHub; a PR that is already ready is
     left alone; **When** GitHub refuses or cannot be reached, **Then** the approval stays recorded, the item shows the failure
@@ -398,12 +398,13 @@ keyboard and with a screen reader; no action depends on dragging.
   | REVIEW/SHIP | rejected | rejected with "close" |
   | TODO | cancelled | the user or the coordinator cancels it, or the coordinator is removed |
   | IMPLEMENT | PLAN | the worker or the coordinator reports the plan as invalid, with a reason |
-  | REVIEW/SHIP | DONE | merged by the runtime: approved, or in a project that requires no approval (FR-049), and no merged PR of the part says that more follow (FR-039) |
-  | CI, REVIEW/SHIP | IMPLEMENT | the PRs of a part are merged and one of them says that more follow (FR-039) |
+  | REVIEW/SHIP | DONE | merged by the runtime: approved, or in a project that requires no approval (FR-049), and the part does not say that more follows (FR-039) |
+  | CI, REVIEW/SHIP | IMPLEMENT | the PRs of a part are merged and the part says that more follows (FR-039) |
   | PLAN, IMPLEMENT | DONE | `done` with outcome `succeeded` and no linked PR |
-  | any started phase | DONE | every PR of the item was merged on GitHub and none says that more follow (FR-039) |
+  | any started phase | DONE | every PR of the current part, which has one, was merged on GitHub and the part does not say that more follows (FR-039) |
+  | any started phase | DONE | `done` with outcome `succeeded` and every PR of the item merged, also with none reported since the last part (FR-039) |
   | any started phase | failed | the coordinator closes the unit while a PR is unmerged, or without a succeeded `done` |
-  | any started phase | DONE or failed | the coordinator is removed: DONE when the latest `done` has outcome `succeeded`, also with an open PR; otherwise failed |
+  | any started phase | DONE or failed | the coordinator is removed: DONE when the latest `done` has outcome `succeeded` and still counts (FR-039), also with an open PR; otherwise failed |
 
 - **FR-007**: A worker MUST be able to report only events about its own item (plan, invalid plan, PRs, done,
   question) and MUST NOT name a phase to move to. A report that does not fit the item's phase, such as a PR while in
@@ -419,21 +420,28 @@ keyboard and with a screen reader; no action depends on dragging.
 
 - **FR-039** (BUG-3155): A worker MUST be able to say with `report_pr` (`more_follows`) that more pull requests of its task
   follow the one it reports. A task whose worker never says so behaves as before.
-  - **The flag** is kept with that pull request of the task, also across a restart. Reporting the same one again keeps it
-    when `more_follows` is left out, sets it when true and withdraws it when false. `watch_pr`, and naming a pull request in
-    `done`, never set it. A `done` with outcome `succeeded` says that nothing follows: it withdraws the flag from every pull
-    request of the task, those it names included. A later report with the flag sets it again, and that earlier `done` then
-    no longer counts for this task's end. A `done` with outcome `failed` withdraws nothing.
+  - **The flag** says whether more follows the current part. It is kept with the task's pull requests, also across a
+    restart, and the latest word of the part decides: `more_follows` given, true or false, says so; the first report of a
+    pull request with it left out says that nothing follows, also when another one of the part had the flag; a repeated
+    report with it left out says nothing. `watch_pr`, and naming a pull request in `done`, say nothing. A `done` with
+    outcome `succeeded` says that nothing follows: it withdraws the flag, for the pull requests it names too. A later report
+    with the flag sets it again, and that earlier `done` then no longer counts for this task's end. A `done` with outcome
+    `failed` withdraws nothing.
   - **A part** is the pull requests of the task that no earlier part held. It is over when the latest of every repository
-    in it is merged, as in FR-006 (an older one still open holds it as before). When a merged one has the flag, the task does
-    not end. This happens once for each merged pull request, also across restarts.
+    in it is merged, as in FR-006 (an older one still open holds it as before). When the part then says that more follows,
+    the task does not end. This happens once for each merged pull request, also across restarts.
+  - **An earlier part's pull request** reported again with `report_pr` changes nothing: no phase, no report, no flag. The
+    answer's `next` says that it was merged and that the next one is the one to report.
   - **The task goes on.** An item in CI or REVIEW/SHIP returns to IMPLEMENT: a return of FR-014, so it waits, marked as
     returning, when IMPLEMENT is full; no bounce. An item in IMPLEMENT or PLAN stays where it is. Its report is cleared, so it
     goes to CI again only when a pull request is reported.
   - **Its worker** is told by one durable message that names the merged pull requests and says that the task goes on: bring the
     workspace up to the base branch and open the next pull request. It is resumed as in FR-032, with a new pod when it gave
     its one up. The coordinator is told of the merge as of any other; a runtime merge's decision counts as carried out, not void.
-  - **The end.** The task is DONE when the pull requests of a later part are merged and none of them has the flag, or when
+  - **A worker led by a flow** (#3060): the message's cause is `part_merged`, and the worker tells its flow with
+    `micold-flow returned merged`. That starts a new visit of Implement, with its checks, reviews and pull request, from
+    wherever the flow stands in Implement, a return or its report included; a flow that is planning goes on planning.
+  - **The end.** The task is DONE when the pull requests of a later part are merged and the part does not say that more follows, or when
     its worker reports `done` with outcome `succeeded` and every pull request of it is merged (also with none reported since
     the last part). A `done` while a later one is open leaves the end to its merge. Until then it is not DONE: a task `after`
     it follows FR-019 as for any unfinished one, and no list reports its unit ready to close.
@@ -444,7 +452,7 @@ keyboard and with a screen reader; no action depends on dragging.
     is resumed; then it goes to IMPLEMENT and its worker reads the message.
   - **Worker gone**: a failed or stopped worker leaves the item going on, marked BLOCKED as in FR-036. A coordinator that closes
     the unit without a `done` that still counts ends it failed, and a coordinator's removal ends it as in the last row of
-    FR-006.
+    FR-006, which reads only a `done` that still counts: after a `done` and then a flagged report, the item ends failed.
 
 **Limits**
 

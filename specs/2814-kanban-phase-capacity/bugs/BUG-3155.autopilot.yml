@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-1vfsfv
 started: 2026-12-29
 phase: bugfix
-next_step: "Review the bug patch (rubrics/bug.md), then milestone M7"
+next_step: "Re-review the bug patch (round 2, scoped), then milestone M7"
 prs: []
 milestones:
   - id: M7
@@ -48,6 +48,12 @@ decisions:
     answer: "Bugfix: the coordinator chose the flow and the design, and the fix is six tasks. FR-039 is new behaviour, which rubrics/bug.md would send to the feature flow"
     by: agent-resolved
     evidence: "issue #3155 labels flow:bugfix; unit prompt"
+  - id: D3
+    phase: bugfix
+    question: Which flag holds when a part has several pull requests?
+    answer: "The latest word of the part: more_follows given, or a first report without it; a repeated report without it says nothing (review F2)"
+    by: agent-resolved
+    evidence: "findings r1 F2; spec.md FR-039"
 reviews:
   - review: Review bug patch
     round: 1
