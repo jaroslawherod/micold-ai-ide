@@ -246,6 +246,11 @@ pub trait Provisioner: Send + Sync {
     fn reinstate<'a>(&'a self, _daemon: &'a ProvisionedRow) -> BoxFuture<'a, Result<bool, String>> {
         Box::pin(async { Ok(false) })
     }
+    /// Whether a template change is replacing what runs `daemon`, on the same volume (#2820);
+    /// `None` when the target cannot be asked. A target with no templates never does.
+    fn rolling<'a>(&'a self, _daemon: &'a ProvisionedRow) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async { Some(false) })
+    }
     /// What the target holds now.
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState>;
     /// Whether `daemon` may be running there: not when nothing is there, or when it is being taken

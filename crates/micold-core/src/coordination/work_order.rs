@@ -49,6 +49,10 @@ pub const CAP_CLAUDE_STATE: &str = "claude-state/1";
 /// over no `upstreams` and the client says per-project upstream credentials need a newer daemon.
 pub const CAP_MCP_RELAY: &str = "mcp-relay/1";
 
+/// The daemon's capability: it keeps the upstream credentials of its projects from a
+/// [`WorkOrderKind::Upstreams`] order and gives them to sessions that start with no location order (#2679).
+pub const CAP_PROJECT_UPSTREAMS: &str = "project-upstreams/1";
+
 /// The daemon's capability: it reads `PermissionMode::Auto` on the wire and launches a structured
 /// session with `--permission-mode auto` (#2206, FR-011). The orchestrator sends no `Auto` to a
 /// daemon without it; an explicit Auto create or switch is refused with `daemon_needs_upgrade`.
@@ -240,6 +244,12 @@ pub enum WorkOrderKind {
     /// names its worktree, empty for the project's checkout; no branch and no git work. The task
     /// lives until `EndTask`, which the orchestrator sends when the last session there ends.
     Location,
+    /// Keep every upstream mapped to the project, ahead of any session start (#2679): `upstreams`
+    /// is the whole set, replacing the one sent before (empty clears it), and `task_id` is the
+    /// orchestrator's id of the project (`<daemon>:<identity>`), which names its locations' tasks.
+    /// No task is held until a session starts in a location with none. Sent only to a daemon that
+    /// announced [`CAP_PROJECT_UPSTREAMS`]; answered with `Ack`.
+    Upstreams,
 }
 
 /// A project's token for one task (FR-008): its name (never secret), the value and how long the
@@ -399,6 +409,33 @@ impl WorkOrder {
     pub fn with_token(mut self, token: HandedToken) -> Self {
         self.token = Some(token);
         self
+    }
+
+    /// A [`WorkOrderKind::Upstreams`] order.
+    pub fn upstreams_ahead(
+        project_id: &str,
+        identity: &str,
+        upstreams: Vec<crate::access::upstream_credentials::UpstreamGrant>,
+    ) -> Self {
+        Self {
+            task_id: TaskId::new(project_id),
+            kind: WorkOrderKind::Upstreams,
+            project_identity: identity.to_owned(),
+            repository_url: None,
+            branch: String::new(),
+            dir_name: String::new(),
+            mode: CreateMode::default(),
+            issue: None,
+            git_identity: None,
+            session: None,
+            token: None,
+            env_allowlist: Vec::new(),
+            upstreams,
+            jira: None,
+            tracker: None,
+            for_another_project: false,
+            auto_fix: None,
+        }
     }
 
     /// This order with the upstream credentials the daemon relays for the session (#2175 M16,

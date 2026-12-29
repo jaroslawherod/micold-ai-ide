@@ -23,7 +23,7 @@ import { BREAKPOINT } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
+import { approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRetry, mayWithdraw, movesOf, openPrs, PHASE_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
 import { workerHref } from "./desk/address";
@@ -78,9 +78,11 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const deciding = mayDecide(task);
   const rejecting = mayDecide(task, true);
   const retrying = mayRetry(task);
+  // Only an owner takes back what only an owner gives; where the project merges alone it would stop nothing.
+  const withdrawable = isOwner && mayWithdraw(task) && snapshot?.projectBoards?.find((b) => b.project === task.project)?.require_approval !== false;
   // Every action of the card, in its one menu (3069 FR-205); what it is in stays on the card.
   const items: OverflowMenuItem[] = [];
-  const action = (name: "plan" | "open" | "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, disabled: boolean, onPress: () => void, destructive = false) =>
+  const action = (name: "plan" | "open" | "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "withdraw" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, disabled: boolean, onPress: () => void, destructive = false) =>
     items.push({ id: `task-${name}-${id}`, label: t(label), disabled: busy || disabled, destructive, onPress });
   if (task.plan) action("plan", "board.plan", false, () => run(() => orchestrator.getTaskPlan(id), setPlan));
   if (child?.session) items.push({ id: `task-open-${id}`, label: t("board.worker"), onPress: () => onOpenChild(child) });
@@ -99,6 +101,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
       }
       action("reject", "board.reject.short", false, () => onDecide(task, "reject"), true);
     }
+    if (withdrawable) action("withdraw", "board.withdraw.short", false, () => run(() => orchestrator.withdrawApproval(id), () => {}));
     if (retrying) action("retry", "board.retry.short", false, () => run(() => orchestrator.retryMerge(id), () => {}));
   }
   if (mayChange && !isEnded(task)) {

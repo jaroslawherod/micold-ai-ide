@@ -4,6 +4,8 @@
 //! `after_key` (or last), so a row whose place changed is removed and upserted again. A change of a
 //! session's state or a daemon's status alone is sent as the small kind.
 
+use std::collections::HashSet;
+
 use super::messages::{
     ChangeKind, ChildRow, CoordinatorView, Daemon, Entity, EntityRef, Location, PrRow, Project,
     ProjectBoard, ProjectRepositories, ProvisionedSummary, QuestionRow, Session, Snapshot, TaskRow,
@@ -200,6 +202,13 @@ impl Row for WorkerSettingsMark {
     }
 }
 
+/// The first row of each id, in order. The client keys rows by id, so a later one is the same row
+/// again; counted twice it took the diff past the end of what the client holds (#3150).
+fn first_of_each<T: Row>(rows: &[T]) -> Vec<&T> {
+    let mut seen = HashSet::new();
+    rows.iter().filter(|r| seen.insert(r.id())).collect()
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -207,6 +216,7 @@ fn list<T: Row>(
     removes: &mut Vec<ChangeKind>,
     upserts: &mut Vec<ChangeKind>,
 ) {
+    let (old, new) = (first_of_each(old), first_of_each(new));
     let in_new = |id: &str| new.iter().any(|n| n.id() == id);
     let remove = |id: &str| ChangeKind::Remove {
         entity: T::reference(id.to_owned()),
@@ -215,15 +225,19 @@ fn list<T: Row>(
         removes.push(remove(gone.id()));
     }
     // What the client holds, kept in step with what is emitted.
-    let mut held: Vec<T> = old.iter().filter(|o| in_new(o.id())).cloned().collect();
+    let mut held: Vec<T> = old
+        .iter()
+        .filter(|o| in_new(o.id()))
+        .map(|o| (*o).clone())
+        .collect();
     for (at, row) in new.iter().enumerate() {
         if held.get(at).is_some_and(|h| h.id() == row.id()) {
-            if held[at] != *row {
+            if held[at] != **row {
                 upserts.push(row.small(&held[at]).unwrap_or_else(|| ChangeKind::Upsert {
-                    entity: Box::new(row.clone().entity()),
+                    entity: Box::new((*row).clone().entity()),
                     after_key: None,
                 }));
-                held[at] = row.clone();
+                held[at] = (*row).clone();
             }
             continue;
         }
@@ -234,12 +248,12 @@ fn list<T: Row>(
                 upserts.push(remove(before.id()));
             }
             if held.first().is_some_and(|h| h.id() == row.id()) {
-                if held[0] != *row {
+                if held[0] != **row {
                     upserts.push(ChangeKind::Upsert {
-                        entity: Box::new(row.clone().entity()),
+                        entity: Box::new((*row).clone().entity()),
                         after_key: None,
                     });
-                    held[0] = row.clone();
+                    held[0] = (*row).clone();
                 }
                 continue;
             }
@@ -248,10 +262,10 @@ fn list<T: Row>(
             held.remove(found);
         }
         upserts.push(ChangeKind::Upsert {
-            entity: Box::new(row.clone().entity()),
+            entity: Box::new((*row).clone().entity()),
             after_key: (at > 0).then(|| new[at - 1].id().to_owned()),
         });
-        held.insert(at, row.clone());
+        held.insert(at, (*row).clone());
     }
 }
 

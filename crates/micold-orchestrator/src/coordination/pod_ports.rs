@@ -248,6 +248,12 @@ impl PodHands {
         )
     }
 
+    /// Whether a template change is replacing the pod of `id` (#2820); `None` when that cannot be
+    /// told.
+    pub(super) async fn rolling(&self, id: &str) -> Option<bool> {
+        self.provisioning().ok()?.supervisor().rolling(id).await
+    }
+
     /// Whether daemon `id` is linked; `None` when the directory cannot be read, which tells
     /// nothing (review A M3 F5).
     pub(super) async fn linked(&self, id: &str) -> Option<bool> {

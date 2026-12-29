@@ -8,12 +8,16 @@
 //! appends what changed meanwhile and a resume across the gap stays exact. The epoch is random
 //! per process: a resume against another orchestrator process resyncs.
 
+use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use micold_core::platform::client_api::diff::diff;
 use micold_core::platform::client_api::log::{ChangeLog, Since};
-use micold_core::platform::client_api::messages::{Change, Position, ResyncReason, Snapshot};
+use micold_core::platform::client_api::messages::{
+    Change, ChangeKind, Position, ResyncReason, Snapshot,
+};
 use tokio::sync::broadcast;
 
 use crate::fleet::directory::LinkDirectory;
@@ -26,6 +30,9 @@ pub const POLL: Duration = Duration::from_secs(1);
 /// The batches a subscriber may fall behind before it reads the log instead.
 pub const BACKLOG: usize = 256;
 
+/// The longest one pass may list before it is given up and the next one tries again.
+const PASS_DEADLINE: Duration = Duration::from_secs(30);
+
 /// The feed.
 pub struct Feed {
     directory: Arc<dyn LinkDirectory>,
@@ -34,7 +41,8 @@ pub struct Feed {
     /// Held for a whole pass, so passes finish in the order they list and an older list never
     /// replaces a newer snapshot.
     passing: tokio::sync::Mutex<()>,
-    batches: broadcast::Sender<Vec<Change>>,
+    backlog: usize,
+    diff: fn(&Snapshot, &Snapshot) -> Vec<ChangeKind>,
 }
 
 struct Inner {
@@ -42,6 +50,7 @@ struct Inner {
     snapshot: Option<Snapshot>,
     subscribers: usize,
     polling: bool,
+    batches: broadcast::Sender<Vec<Change>>,
 }
 
 /// A subscriber's place in the feed: new batches arrive on `batches`. Dropping it unsubscribes.
@@ -89,9 +98,11 @@ impl Feed {
                 snapshot: None,
                 subscribers: 0,
                 polling: false,
+                batches: broadcast::channel(backlog.max(1)).0,
             }),
             passing: tokio::sync::Mutex::new(()),
-            batches: broadcast::channel(backlog.max(1)).0,
+            backlog: backlog.max(1),
+            diff,
         })
     }
 
@@ -145,7 +156,7 @@ impl Feed {
         // Under the lock that appends: the receiver sees exactly the batches after this position.
         let subscription = Subscription {
             feed: Arc::clone(self),
-            batches: self.batches.subscribe(),
+            batches: inner.batches.subscribe(),
         };
         inner.subscribers += 1;
         if !inner.polling {
@@ -165,21 +176,48 @@ impl Feed {
         }
     }
 
-    /// List once, and append and broadcast what changed since the last list.
+    /// List once, and append and broadcast what changed since the last list. A list that panics or
+    /// takes too long is logged and leaves the snapshot for the next pass (#3150): the poller must
+    /// outlive it, or every later subscriber gets the same old snapshot until a restart.
     async fn pass(&self) {
         let _passing = self.passing.lock().await;
-        let new = self.directory.list().await;
+        let listed = AssertUnwindSafe(self.directory.list()).catch_unwind();
+        let new = match tokio::time::timeout(PASS_DEADLINE, listed).await {
+            Ok(Ok(new)) => new,
+            Ok(Err(_)) => {
+                tracing::error!("the feed's list panicked; the last snapshot stays");
+                return;
+            }
+            Err(_) => {
+                tracing::error!("the feed's list did not finish; the last snapshot stays");
+                return;
+            }
+        };
         let pushed = self.directory.pushed();
         let mut inner = self.lock();
-        let mut kinds = match &inner.snapshot {
-            Some(old) => diff(old, &new),
-            None => Vec::new(),
+        // Who subscribed before the first list succeeded holds an empty snapshot: diff from that.
+        let empty = Snapshot::default();
+        let held = inner.snapshot.as_ref();
+        let diffed = match held.or((inner.subscribers > 0).then_some(&empty)) {
+            Some(old) => std::panic::catch_unwind(AssertUnwindSafe(|| (self.diff)(old, &new))),
+            None => Ok(Vec::new()),
         };
-        kinds.extend(pushed);
-        if !kinds.is_empty() {
-            let changes = inner.log.append(kinds);
-            // No receiver is not an error: the log keeps the changes for a resume.
-            let _ = self.batches.send(changes);
+        match diffed {
+            Ok(mut kinds) => {
+                kinds.extend(pushed);
+                if !kinds.is_empty() {
+                    let changes = inner.log.append(kinds);
+                    // No receiver is not an error: the log keeps the changes for a resume.
+                    let _ = inner.batches.send(changes);
+                }
+            }
+            Err(_) => {
+                // No changes lead from `old` to `new`: a new epoch and a closed channel make
+                // every client reconnect and take the snapshot whole.
+                tracing::error!("the feed's diff panicked; its clients start again");
+                inner.log = ChangeLog::new(random_epoch());
+                inner.batches = broadcast::channel(self.backlog).0;
+            }
         }
         inner.snapshot = Some(new);
     }
@@ -266,5 +304,101 @@ mod tests {
         });
         let snapshot = feed.lock().snapshot.clone().unwrap();
         assert_eq!(snapshot.daemons[0].id, "new");
+    }
+
+    /// What one list of a [`Script`] does; past the script, it answers `new`.
+    enum Step {
+        Answer(&'static str),
+        Panic,
+        Hang,
+    }
+
+    struct Script(Mutex<std::collections::VecDeque<Step>>);
+
+    impl Script {
+        fn feed(steps: impl IntoIterator<Item = Step>) -> Arc<Feed> {
+            let script = Self(Mutex::new(steps.into_iter().collect()));
+            Feed::new(Arc::new(script), POLL, BACKLOG)
+        }
+    }
+
+    impl LinkDirectory for Script {
+        fn list(&self) -> BoxFuture<'_, Snapshot> {
+            let step = self.0.lock().unwrap().pop_front();
+            async move {
+                match step {
+                    Some(Step::Answer(id)) => snapshot(id),
+                    Some(Step::Panic) => panic!("a list that panics"),
+                    Some(Step::Hang) => std::future::pending().await,
+                    None => snapshot("new"),
+                }
+            }
+            .boxed()
+        }
+
+        fn read_session<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: &'a str,
+            _: bool,
+        ) -> BoxFuture<'a, Result<Vec<ContentEntry>, ApiError>> {
+            async { Ok(Vec::new()) }.boxed()
+        }
+
+        fn changed(&self) -> BoxFuture<'_, ()> {
+            std::future::pending().boxed()
+        }
+    }
+
+    /// What a subscriber that arrives now is shown.
+    async fn shown(feed: &Arc<Feed>) -> String {
+        match feed.subscribe(None).await {
+            Subscribed::Snapshot(_, snapshot) => snapshot.daemons[0].id.clone(),
+            _ => panic!("expected a snapshot"),
+        }
+    }
+
+    /// #3150: a pass that panicked or never ended stopped the poller for good while it still counted
+    /// as running, so every later subscriber got the same old snapshot until a restart.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_pass_does_not_freeze_the_feed() {
+        for failure in [Step::Panic, Step::Hang] {
+            let feed = Script::feed([Step::Answer("old"), failure]);
+            let _first = feed.subscribe(None).await;
+            tokio::time::sleep(PASS_DEADLINE * 2).await;
+            assert_eq!(shown(&feed).await, "new");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_subscribed_before_the_first_list_succeeded_is_sent_its_rows() {
+        let feed = Script::feed([Step::Panic]);
+        let Subscribed::Snapshot(mut first, empty) = feed.subscribe(None).await else {
+            panic!("expected a snapshot");
+        };
+        assert!(empty.daemons.is_empty());
+        let sent = tokio::time::timeout(PASS_DEADLINE, first.batches.recv()).await;
+        assert_eq!(sent.expect("sent").expect("open").len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_diff_that_panics_ends_the_subscriptions_and_takes_the_new_list() {
+        let feed = Script::feed([Step::Answer("old")]);
+        let feed = {
+            let mut feed = Arc::into_inner(feed).unwrap();
+            feed.diff = |_, _| panic!("a diff that panics");
+            Arc::new(feed)
+        };
+        let Subscribed::Snapshot(mut first, old) = feed.subscribe(None).await else {
+            panic!("expected a snapshot");
+        };
+        tokio::time::sleep(POLL * 3).await;
+        assert!(matches!(
+            first.batches.try_recv(),
+            Err(broadcast::error::TryRecvError::Closed)
+        ));
+        assert_ne!(feed.epoch(), old.epoch);
+        assert_eq!(shown(&feed).await, "new");
     }
 }

@@ -304,6 +304,12 @@ decisions:
     answer: "Records, owners, kinds and the launch note are in micold_core::platform::token_use (re-exported by sessions::token_use); the daemon's handle, taps and outbox are in platform/token_use.rs, and sessions/token_use fills them; no baseline entry. A launch is noted only where a collector is set"
     by: agent-resolved
     evidence: "scripts/checks/check-platform-imports.py; docs/development/session-operations.md"
+  - id: CI-3164-1
+    phase: milestones
+    question: "PR #3164 CI failed worker_pods::done::the_first_task_goes_before_a_come_back on afc608a7a: ours?"
+    answer: "Not attributed to this PR; root cause not found. origin/main took protocol 140 (#2679), so this PR takes 141"
+    by: agent-resolved
+    evidence: "test and come-back ordering code unchanged by the PR; drain 2 ms in that test; 0 failures in 30 serial, 96 parallel, 64 loaded, 228 jittered runs and 20 after the merge; worker_pods+token_use 294/0 merged. Other worker_pods flakes (a_kept_pod_is_discarded..., away::a_kept_pod_whose_volume...) also fail on origin/main"
 reviews:
   - review: spec
     round: 1

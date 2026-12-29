@@ -7,11 +7,15 @@ import { View } from "react-native";
 import type { QuestionRow, TaskRow } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
 import { useDraft } from "../../../platform/drafts";
+import { useApi } from "../../../platform/api/ApiProvider";
+import { useCallerRole } from "../../../platform/api/useMayChange";
+import { useRequest } from "../../../platform/api/useRequest";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppButton, AppCard, AppText } from "../../../ui";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { AllowNotifications } from "../../sessions/attention/AllowNotifications";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
+import { mayWithdraw } from "../board";
 import { QuestionCard } from "../QuestionCard";
 import { useItemText } from "../useItemText";
 import { needsYouItems, workerTitle, type WaitingItem } from "./derive";
@@ -116,7 +120,11 @@ export function NeedsYou({ coordinator, focus, onOpenBoard }: { coordinator: str
 /** An item that waits in review longer than its project allows (#2814 FR-046). It is decided on the Board. */
 function OverdueCard({ task, onOpenBoard }: { task: TaskRow; onOpenBoard(): void }) {
   const t = useT();
-  const { wait, error } = useItemText()(task);
+  const { wait, decision, error } = useItemText()(task);
+  const { orchestrator } = useApi();
+  const isOwner = useCallerRole() === "owner";
+  const merges = useSnapshot((s) => s.snapshot?.projectBoards?.find((b) => b.project === task.project)?.require_approval !== false);
+  const { busy, failure, run } = useRequest();
   return (
     <View testID={`needs-you-review-${task.id}`} role="group" accessibilityLabel={task.title}>
       <AppCard padding="sm">
@@ -128,13 +136,24 @@ function OverdueCard({ task, onOpenBoard }: { task: TaskRow; onOpenBoard(): void
             </AppText>
             <RelativeTime at={task.phase_since * 1000} />
           </View>
+          {decision ? <AppText role="caption" tone="muted">{decision}</AppText> : null}
           {wait ? <AppText>{wait}</AppText> : null}
           {error ? (
             <AppText role="caption" tone="danger">
               {error}
             </AppText>
           ) : null}
-          <AppButton emphasis="tonal" label={t("desk.overdue.board")} accessibilityLabel={t("desk.overdue.boardOf", { title: task.title })} testID={`needs-you-board-${task.id}`} onPress={onOpenBoard} />
+          {failure ? (
+            <AppText accessibilityRole="alert" role="caption" tone="danger" testID={`needs-you-failure-${task.id}`}>
+              {t(failure)}
+            </AppText>
+          ) : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            {isOwner && merges && mayWithdraw(task) ? (
+              <AppButton emphasis="text" loading={busy} label={t("board.withdraw.short")} accessibilityLabel={t("board.withdraw.of", { title: task.title })} testID={`needs-you-withdraw-${task.id}`} onPress={() => run(() => orchestrator.withdrawApproval(task.id), () => {})} />
+            ) : null}
+            <AppButton emphasis="tonal" label={t("desk.overdue.board")} accessibilityLabel={t("desk.overdue.boardOf", { title: task.title })} testID={`needs-you-board-${task.id}`} onPress={onOpenBoard} />
+          </View>
         </View>
       </AppCard>
     </View>

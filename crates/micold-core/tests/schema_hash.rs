@@ -409,9 +409,10 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 137 → 138 for #2901's closing question of a turn (`SessionSummary.closing_question`).
 /// 138 → 139 for #3060's flow of a task (`ClientMsg::PutTaskFlow`, `{SessionCreate,
 /// WorkspaceProvision}.flow`, `OperationResult::TaskFlowStored`, `SessionSummary.flow_missing`).
-/// 139 → 140 for #3141's token use (`ClientMsg::{TokenUse, TokenUseDrain}`,
+/// 139 → 140 for #2679's upstreams ahead of a start (`WorkOrderKind::Upstreams`).
+/// 140 → 141 for #3141's token use (`ClientMsg::{TokenUse, TokenUseDrain}`,
 /// `DaemonMsg::TokenUseStored`, `OperationResult::TokenUseDrained`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 140;
+const FEATURE_026_PROTOCOL_VERSION: u32 = 141;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

@@ -1,6 +1,6 @@
 # Contract: daemon to orchestrator
 
-Protocol 139 → 140, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97. Two capabilities in `crates/micold-core/src/coordination/work_order.rs`: the orchestrator lists `token-use/1` in its verdict (`ORCHESTRATOR_CAPABILITIES`), a daemon announces `token-use-drain/1`. Neither side sends a message to one that does not know it.
+Protocol 140 → 141, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97. Two capabilities in `crates/micold-core/src/coordination/work_order.rs`: the orchestrator lists `token-use/1` in its verdict (`ORCHESTRATOR_CAPABILITIES`), a daemon announces `token-use-drain/1`. Neither side sends a message to one that does not know it.
 
 ## `ClientMsg::TokenUse { batch }`, pushed on the link
 
