@@ -18,7 +18,9 @@ export interface ReviewTaskButtonProps {
   onOpen?(): void;
 }
 
-export function ReviewTaskButton({ task, unit, onOpen }: ReviewTaskButtonProps) {
+/** What the button of `task`, or of the task of `unit`, does; null where there is none. For a place in
+ * a dialog, which renders outside the providers and so takes the button's parts from outside it. */
+export function useReviewTask({ task, unit, onOpen }: ReviewTaskButtonProps) {
   const t = useT();
   const router = useRouter();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -26,16 +28,21 @@ export function ReviewTaskButton({ task, unit, onOpen }: ReviewTaskButtonProps) 
   if (!row?.session || NOT_REVIEWED.includes(row.phase)) return null;
   const location = snapshot?.sessions.find((s) => s.id === row.session)?.locationId;
   if (!location) return null;
-  return (
-    <IconAction
-      icon="file-compare"
-      label={t("review.task.open")}
-      plain
-      testID={`review-task-${row.id}`}
-      onPress={() => {
-        onOpen?.();
-        router.push({ pathname: "/sessions", params: { changes: location, task: row.id } } as never);
-      }}
-    />
-  );
+  return {
+    label: t("review.task.open"),
+    testID: `review-task-${row.id}`,
+    onPress: () => {
+      onOpen?.();
+      router.push({ pathname: "/sessions", params: { changes: location, task: row.id } } as never);
+    },
+  };
+}
+
+export type ReviewTaskAction = NonNullable<ReturnType<typeof useReviewTask>>;
+
+export const ReviewTaskIcon = (action: ReviewTaskAction) => <IconAction icon="file-compare" plain {...action} />;
+
+export function ReviewTaskButton(props: ReviewTaskButtonProps) {
+  const action = useReviewTask(props);
+  return action ? <ReviewTaskIcon {...action} /> : null;
 }

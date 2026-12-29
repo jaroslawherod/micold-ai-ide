@@ -17,7 +17,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
-import { ReviewTaskButton } from "../review/ReviewTaskButton";
+import { ReviewTaskIcon, useReviewTask } from "../review/ReviewTaskButton";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { approvalObstacle, headsOf, mayDecide, NOTE_MAX_BYTES, openPrs } from "./board";
 import { prLabel } from "./child";
@@ -47,6 +47,7 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
   const { busy, failure, run } = useRequest();
   const snapshot = useSnapshot((s) => s.snapshot);
   const textOf = useItemText();
+  const review = useReviewTask({ task: opened.id, onOpen: onDismiss });
   const task = snapshot?.tasks?.find((x) => x.id === opened.id);
   const live = task ? openPrs(snapshot, task) : [];
   const [shown, setShown] = useState(live);
@@ -98,7 +99,7 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
           </AppText>
         );
       })}
-      <ReviewTaskButton task={opened.id} onOpen={onDismiss} />
+      {review ? <ReviewTaskIcon {...review} /> : null}
       {stale ? (
         <View style={{ gap: spacing.xs, alignItems: "flex-start" }}>
           <AppText role="caption" tone="danger" accessibilityRole="alert" testID="decision-stale">
