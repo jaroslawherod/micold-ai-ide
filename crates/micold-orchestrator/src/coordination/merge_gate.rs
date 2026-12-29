@@ -209,8 +209,8 @@ fn withdraw_in(board: &mut Loaded, id: &str, now: i64) -> Result<String, Coordin
         .decision(id)
         .filter(|d| d.decision.kind == DecisionKind::Approve);
     let Some(d) = approval else {
-        let pulls = board.pulls(id);
-        if done && pulls.iter().any(|pr| pr.state == PrState::Merged) {
+        // A done task keeps the approval it was merged under; its pull requests are read no more.
+        if done && board.decisions(id).any(|d| d.decision.kind.merges()) {
             return Err(merged());
         }
         return Err(refusal(
