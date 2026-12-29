@@ -11,15 +11,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
-phase: tasks
-next_step: "Tasks review round 2, then M1 (the design ships in its PR)"
+phase: milestones
+next_step: "M1: phase 2 of tasks.md (T001-T004)"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T029
     tier: full
     deliverable: "a pull request report is refused while a required step is missing, and the card lists each step's result"
-    state: queued
+    state: running
   - id: M2
     tasks: T030-T036
     tier: full
@@ -183,18 +183,6 @@ reviews:
     snapshot: "ed3c5db3df96ede2c4d726941d5b0f0cb90dd7ef:5a828a39e4f5e5bfe94aac1084ed9dcc5fc7c596"
     head: a70699bf6e7b8798a1a9ff4425fd928544821b0b
     verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
-  - review: Tasks review
-    round: 2
-    scope: design
-    snapshot: "780eb8f92aba3f629b0f205ed4e4756784699a77:a70699bf6e7b8798a1a9ff4425fd928544821b0b"
-    head: a70699bf6e7b8798a1a9ff4425fd928544821b0b
-    verdict: pending
-  - review: Tasks review
-    round: 2
-    scope: design
-    snapshot: "780eb8f92aba3f629b0f205ed4e4756784699a77:a70699bf6e7b8798a1a9ff4425fd928544821b0b"
-    head: a70699bf6e7b8798a1a9ff4425fd928544821b0b
-    verdict: pending
 declined: []
 handover: None.
 escalation: None.
