@@ -77,7 +77,8 @@ pub fn main() {
     // `token-use-check <conversation.jsonl> [--sizes]` (#3141): prints what the analysis makes of
     // a recorded conversation and exits. It reads the files alone: no runtime, log or singleton.
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("token-use-check")) {
-        std::process::exit(token_use_check(std::env::args_os().skip(2).collect()));
+        let rest: Vec<std::ffi::OsString> = std::env::args_os().skip(2).collect();
+        std::process::exit(crate::platform::runtime::token_use_check(&rest));
     }
     if args.next().as_deref() == Some(std::ffi::OsStr::new("gh-token")) {
         let rest: Vec<std::ffi::OsString> = args.collect();
@@ -100,25 +101,6 @@ pub fn main() {
         append_to_log(&line);
         eprintln!("{line}");
         std::process::exit(fatal.code);
-    }
-}
-
-/// The `token-use-check` subcommand: the exit code.
-fn token_use_check(args: Vec<std::ffi::OsString>) -> i32 {
-    let sizes = args.iter().any(|a| a == "--sizes");
-    let Some(file) = args.iter().find(|a| *a != "--sizes") else {
-        eprintln!("usage: micold-daemon token-use-check <conversation.jsonl> [--sizes]");
-        return 2;
-    };
-    match crate::sessions::token_use::check::check(file.as_ref(), sizes) {
-        Ok(out) => {
-            println!("{out}");
-            0
-        }
-        Err(e) => {
-            eprintln!("micold-daemon: token-use-check: {e}");
-            1
-        }
     }
 }
 

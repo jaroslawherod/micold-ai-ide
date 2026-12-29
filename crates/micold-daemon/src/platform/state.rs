@@ -14,7 +14,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use crate::sessions::token_use::collector::{unix_ms, Handle as TokenUse, Tap};
 use micold_core::platform::mcp::binding::{
     self as mcp_binding, BindingNotice, ConfigLocations, SkipReason,
 };
@@ -25,6 +24,7 @@ use micold_core::platform::protocol::messages::{
     HoldAnswer, SessionProcess, SessionSummary, TerminalRef, TurnPhase, WindowView, WireLifecycle,
     WorktreeSnapshot, WorktreeStatus,
 };
+use micold_core::platform::token_use::{LaunchNote, Owner};
 use micold_core::sessions::attention::Turn;
 use micold_core::sessions::cli_reason::{AttemptDir, Place, SpawnEnv};
 use micold_core::sessions::input::{InputOutcome, InputReceiver};
@@ -41,8 +41,6 @@ use micold_core::sessions::structured::input::{
 use micold_core::sessions::structured::model::ModelChoice;
 use micold_core::sessions::structured::UserMessageRefusal;
 use micold_core::sessions::terminal::{LaunchMode, LaunchSpec};
-use micold_core::sessions::token_use::transcript::reading_usage;
-use micold_core::sessions::token_use::{LaunchNote, Owner};
 use micold_core::workspaces::git::GitCli;
 use micold_core::workspaces::worktree::{self, Worktree};
 use tokio::sync::mpsc;
@@ -50,6 +48,7 @@ use uuid::Uuid;
 
 use crate::platform::ranked_lock::{ranks, RankedGuard, RankedMutex};
 use crate::platform::task_flows::{FlowLaunch, FlowNames, LaunchParts, TaskFlows};
+use crate::platform::token_use::{unix_ms, Handle as TokenUse, Launch, Tap};
 use crate::sessions::activity::{turn_change, Activity, ActivityEvent, HookKind};
 
 use crate::access::task_credentials::{TaskCredentials, TaskOrder};
@@ -1061,6 +1060,7 @@ const FILES_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What a structured session's event says to the token use collector (#3141).
 fn token_use_of(
+    token_use: &TokenUse,
     id: SessionId,
     event: &micold_core::sessions::structured::StructuredEvent,
 ) -> Option<Tap> {
@@ -1070,7 +1070,7 @@ fn token_use_of(
     Some(match event {
         StructuredEvent::Result { raw, .. } => {
             let line: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
-            let usage = reading_usage(&line["modelUsage"]);
+            let usage = token_use.usage(&line["modelUsage"]);
             Tap::Reading { session, at, usage }
         }
         StructuredEvent::TurnEndedWithoutResult => Tap::Gone { session, at },
@@ -2884,13 +2884,7 @@ impl DaemonState {
         Vec<(Owner, String)>,
     ) {
         let role = self.role_of_launch(id, &spec.cwd);
-        let mut pieces = match of_flow {
-            Some(mut pieces) => {
-                micold_core::coordination::role_prompt::push_added(&mut pieces, added);
-                pieces
-            }
-            None => self.role_prompt_of(id, spec, role, added),
-        };
+        let mut pieces = self.role_prompt_of(id, spec, role, added, of_flow);
         // The CLI gets the prompt without its last line ends (`provider::system_prompt`).
         if let Some((_, last)) = pieces.last_mut() {
             last.truncate(last.trim_end().len());
@@ -3008,8 +3002,14 @@ impl DaemonState {
         spec: &LaunchSpec,
         role: Option<micold_core::workspaces::depth::Role>,
         added: Option<&str>,
+        of_flow: Option<Vec<(Owner, String)>>,
     ) -> Vec<(Owner, String)> {
         use micold_core::coordination::role_prompt::{self, RoleFacts};
+        // The flow's instructions are the role prompt, whole.
+        if let Some(mut pieces) = of_flow {
+            role_prompt::push_added(&mut pieces, added);
+            return pieces;
+        }
         let shipped = |facts: &RoleFacts, role| {
             role_prompt::render_parts(role, facts, None, added)
                 .expect("the shipped templates render")
@@ -3054,7 +3054,9 @@ impl DaemonState {
         role: Option<micold_core::workspaces::depth::Role>,
         pieces: &[(Owner, String)],
     ) {
-        use crate::sessions::token_use::launch_note;
+        let Some(token_use) = self.token_use() else {
+            return;
+        };
         let locations = claude_locations(spec);
         let user = locations
             .claude_config_dir
@@ -3074,11 +3076,11 @@ impl DaemonState {
         let at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as i64);
-        let note = launch_note::take(&launch_note::Launch {
+        let note = token_use.note(&Launch {
             at,
             conversation: &conversation.to_string(),
             terminal: kind != SessionKind::Structured,
-            role,
+            role: role.map_or("", |role| role.as_str()),
             pieces,
             tools,
             cwd: &spec.cwd,
@@ -3104,28 +3106,12 @@ impl DaemonState {
             .insert(id, note);
     }
 
-    /// Starts collecting token use in `<data_dir>/token-use` (#3141). Once per daemon.
-    pub fn start_token_use(&self, data_dir: &Path, interval: std::time::Duration) {
-        use crate::sessions::token_use::collector::{unix_ms, Setting};
-        let secrets = Arc::clone(&self.secrets);
-        let home = directories::UserDirs::new()
-            .map(|dirs| dirs.home_dir().to_string_lossy().into_owned())
-            .unwrap_or_default();
-        self.token_use.get_or_init(|| {
-            TokenUse::start(
-                Setting {
-                    dir: data_dir.join("token-use"),
-                    home,
-                    mask: Box::new(move || (*secrets.mask()).clone()),
-                    clock: Box::new(unix_ms),
-                },
-                interval,
-            )
-        });
+    /// What the secret mask is made of.
+    pub(crate) fn secrets_handle(&self) -> Arc<crate::access::secrets::Secrets> {
+        Arc::clone(&self.secrets)
     }
 
-    /// [`Self::start_token_use`] with a handle of the caller's, for tests.
-    #[doc(hidden)]
+    /// Collects token use through `handle`. Once per daemon.
     pub fn use_token_use(&self, handle: TokenUse) {
         let _ = self.token_use.set(handle);
     }
@@ -9322,7 +9308,7 @@ impl DaemonState {
                 _ => {}
             }
             if let Some(token_use) = &token_use {
-                if let Some(tap) = token_use_of(id, &event) {
+                if let Some(tap) = token_use_of(token_use, id, &event) {
                     token_use.tap(tap);
                 }
             }

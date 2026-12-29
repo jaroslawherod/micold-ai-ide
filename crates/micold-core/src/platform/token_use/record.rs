@@ -135,3 +135,87 @@ pub enum Extra {
         reads: u64,
     },
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::platform::token_use::{PartKind, Source, Thing};
+
+    /// A batch with every field set.
+    pub(crate) fn full_batch() -> UseBatch {
+        let kinds = Kinds {
+            input: 1,
+            write_5m: 2,
+            write_1h: 3,
+            read: 4,
+            output: 5,
+        };
+        let owner = Owner::new(Source::Micold, PartKind::Tool, Thing::Tool, "report_pr");
+        let entry = Entry {
+            id: "toolu_1".into(),
+            request_id: "msg_1".into(),
+            began_at: 7,
+            label: "git log".into(),
+            context: 1,
+            tokens: 10,
+            requests: 2,
+            carried: 20,
+            weighted: 30,
+            extra: Extra::Compaction {
+                before: 9,
+                after: 3,
+                trigger: "manual".into(),
+            },
+        };
+        UseBatch {
+            n: 1,
+            sent_at: 2,
+            session: "s".into(),
+            terminal: false,
+            project: Some("p".into()),
+            requests: vec![UseRecord {
+                id: "msg_1".into(),
+                at: 7,
+                opener: Opener::Pointer,
+                turn_at: 6,
+                starts_turn: true,
+                subagent: false,
+                model: "claude-sonnet-5".into(),
+                effort: Some("high".into()),
+                kinds,
+                excess: Kinds::default(),
+                context: 10,
+                sources: vec![(owner.clone(), kinds)],
+                startup: vec![(owner.clone(), 4)],
+                used: vec![owner.clone()],
+                tools: vec![(
+                    "Bash".into(),
+                    ToolUse {
+                        calls: 1,
+                        ..Default::default()
+                    },
+                )],
+                savings: vec![Saving {
+                    rule: Rule::OversizedOutput,
+                    key: "git log".into(),
+                    owner,
+                    id: "toolu_1".into(),
+                    began_at: 7,
+                    cases: 1,
+                    tokens: 100,
+                    weighted: 200,
+                }],
+            }],
+            entries: vec![(EntryKind::Compaction, entry)],
+            at_least: true,
+            incomplete: Some(Incomplete::Unreadable),
+        }
+    }
+
+    #[test]
+    fn a_full_batch_survives_a_json_round_trip() {
+        let batch = full_batch();
+        let text = serde_json::to_string(&batch).unwrap();
+        assert_eq!(serde_json::from_str::<UseBatch>(&text).unwrap(), batch);
+    }
+}

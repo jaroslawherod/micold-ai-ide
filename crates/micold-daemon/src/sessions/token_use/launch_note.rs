@@ -4,38 +4,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use micold_core::workspaces::depth::Role;
-
-use crate::platform::task_flows::FlowNames;
+pub use crate::platform::token_use::Launch;
 use crate::sessions::additions::{json_of, markdown_in, servers_of, skills_in, PLUGIN};
 use micold_core::platform::mcp::jsonrpc::{ListScope, SERVER_NAME};
 use micold_core::platform::mcp::tools as catalog;
 use micold_core::sessions::token_use::estimate::is_code;
-use micold_core::sessions::token_use::{LaunchNote, Owner, Piece, Source, ToolSize};
-
-/// One launch, as `ai_cli_extra` makes it.
-#[derive(Debug, Clone, Copy)]
-pub struct Launch<'a> {
-    /// Unix milliseconds.
-    pub at: i64,
-    pub conversation: &'a str,
-    pub terminal: bool,
-    pub role: Option<Role>,
-    /// The system prompt, in the pieces of `role_prompt::render_parts`.
-    pub pieces: &'a [(Owner, String)],
-    /// What the tool server lists for the session; none when it is not bound.
-    pub tools: Option<ListScope>,
-    pub cwd: &'a Path,
-    /// The worktrees of the other repositories.
-    pub others: &'a [PathBuf],
-    /// The plugin directory of the project's additions, when one was laid out.
-    pub plugin: Option<&'a Path>,
-    /// What the task's flow passes by name, for its worker.
-    pub flow: Option<&'a FlowNames>,
-    /// The user's config directory of the CLI, and its `.claude.json`.
-    pub user: Option<&'a Path>,
-    pub user_file: Option<&'a Path>,
-}
+use micold_core::sessions::token_use::{LaunchNote, Piece, Source, ToolSize};
 
 /// The note of `launch`.
 #[must_use]
@@ -45,16 +19,11 @@ pub fn take(launch: &Launch<'_>) -> LaunchNote {
         bytes: text.len() as u64,
         code: is_code(text),
     });
-    let role = match launch.role {
-        Some(Role::Coordinator) => "coordinator",
-        Some(Role::Worker) => "worker",
-        None => "",
-    };
     LaunchNote {
         at: launch.at,
         conversation: launch.conversation.to_owned(),
         terminal: launch.terminal,
-        role: role.to_owned(),
+        role: launch.role.to_owned(),
         pieces: pieces.collect(),
         tools: launch.tools.map(tools).unwrap_or_default(),
         servers: servers(launch),

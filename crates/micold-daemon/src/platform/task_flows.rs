@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use micold_core::platform::protocol::messages::TaskFlowRef;
-use micold_core::sessions::token_use::{Owner, Source};
+use micold_core::platform::token_use::{Owner, Source};
 
 /// A launch of a worker's session.
 #[derive(Debug, Clone, Copy)]

@@ -364,7 +364,7 @@ pub async fn run() -> io::Result<()> {
         runtime::keep_task_flows(&state, &dir);
         // Token use goes to an orchestrator alone (#3141).
         if orchestrated {
-            state.start_token_use(&dir, crate::sessions::token_use::collector::INTERVAL);
+            runtime::keep_token_use(&state, &dir);
         }
         state.set_pasted_data_dir(dir);
         // #2460 FR-019: each coordinator state area commits its changes again after a restart.

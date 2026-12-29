@@ -1402,7 +1402,7 @@ pub enum ClientMsg {
     /// it.
     TokenUse {
         /// The records; their `n` names the batch in the answer.
-        batch: crate::sessions::token_use::UseBatch,
+        batch: crate::platform::token_use::UseBatch,
     },
     /// The orchestrator asks for all the token use a daemon has not sent, before the instance is
     /// deleted (#3141). Sent only to a daemon announcing `token-use-drain/1`. Answered
@@ -4471,7 +4471,7 @@ mod token_use_message_tests {
             let json = serde_json::to_string(value).unwrap();
             assert_eq!(&serde_json::from_str::<T>(&json).unwrap(), value);
         }
-        let batch = crate::sessions::token_use::tests::full_batch();
+        let batch = crate::platform::token_use::record::tests::full_batch();
         both_wires(&ClientMsg::TokenUse { batch });
         both_wires(&ClientMsg::TokenUseDrain { req: 3 });
         both_wires(&DaemonMsg::TokenUseStored { n: 4, stored: true });

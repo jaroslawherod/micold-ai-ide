@@ -4,16 +4,16 @@
 pub mod context;
 pub mod day;
 pub mod estimate;
-pub mod kinds;
 pub mod labels;
 pub mod outputs;
-pub mod owner;
 pub mod part;
-pub mod record;
 pub mod split;
 pub mod transcript;
 pub mod turns;
 pub mod view;
+
+pub use crate::platform::token_use::{kinds, owner, record};
+pub use crate::platform::token_use::{LaunchNote, Piece, ToolSize};
 
 pub use kinds::Kinds;
 pub use owner::{Opener, Owner, Part, PartKind, Rule, Source, Thing};
@@ -25,35 +25,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use transcript::{time_ms, Event, Reader, Request};
 use turns::{Seen, Sent, Turns};
-
-/// What a launch passed to the CLI: names and sizes, no text (data-model.md *State of the daemon*).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LaunchNote {
-    pub at: i64,
-    pub conversation: String,
-    pub terminal: bool,
-    pub role: String,
-    pub pieces: Vec<Piece>,
-    pub tools: Vec<ToolSize>,
-    pub servers: BTreeMap<String, Source>,
-    pub skills: BTreeMap<String, Source>,
-    pub agents: BTreeMap<String, Source>,
-    pub hooks: BTreeMap<String, Source>,
-}
-
-/// One piece of the system prompt the launch passed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Piece {
-    pub owner: Owner,
-    pub bytes: u64,
-    pub code: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ToolSize {
-    pub name: String,
-    pub bytes: u64,
-}
 
 /// The reported and the known figures of a reading that is the start (contracts/analysis.md §5).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -745,87 +716,4 @@ pub fn in_order<'a>(first_launch: bool, inputs: Vec<Input<'a>>) -> Vec<Input<'a>
     }
     out.extend(events.map(|(_, e)| e));
     out
-}
-
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    /// A batch with every field set.
-    pub(crate) fn full_batch() -> UseBatch {
-        let kinds = Kinds {
-            input: 1,
-            write_5m: 2,
-            write_1h: 3,
-            read: 4,
-            output: 5,
-        };
-        let owner = Owner::new(Source::Micold, PartKind::Tool, Thing::Tool, "report_pr");
-        let entry = Entry {
-            id: "toolu_1".into(),
-            request_id: "msg_1".into(),
-            began_at: 7,
-            label: "git log".into(),
-            context: 1,
-            tokens: 10,
-            requests: 2,
-            carried: 20,
-            weighted: 30,
-            extra: Extra::Compaction {
-                before: 9,
-                after: 3,
-                trigger: "manual".into(),
-            },
-        };
-        UseBatch {
-            n: 1,
-            sent_at: 2,
-            session: "s".into(),
-            terminal: false,
-            project: Some("p".into()),
-            requests: vec![UseRecord {
-                id: "msg_1".into(),
-                at: 7,
-                opener: Opener::Pointer,
-                turn_at: 6,
-                starts_turn: true,
-                subagent: false,
-                model: "claude-sonnet-5".into(),
-                effort: Some("high".into()),
-                kinds,
-                excess: Kinds::default(),
-                context: 10,
-                sources: vec![(owner.clone(), kinds)],
-                startup: vec![(owner.clone(), 4)],
-                used: vec![owner.clone()],
-                tools: vec![(
-                    "Bash".into(),
-                    ToolUse {
-                        calls: 1,
-                        ..Default::default()
-                    },
-                )],
-                savings: vec![Saving {
-                    rule: Rule::OversizedOutput,
-                    key: "git log".into(),
-                    owner,
-                    id: "toolu_1".into(),
-                    began_at: 7,
-                    cases: 1,
-                    tokens: 100,
-                    weighted: 200,
-                }],
-            }],
-            entries: vec![(EntryKind::Compaction, entry)],
-            at_least: true,
-            incomplete: Some(Incomplete::Unreadable),
-        }
-    }
-
-    #[test]
-    fn a_full_batch_survives_a_json_round_trip() {
-        let batch = full_batch();
-        let text = serde_json::to_string(&batch).unwrap();
-        assert_eq!(serde_json::from_str::<UseBatch>(&text).unwrap(), batch);
-    }
 }

@@ -298,6 +298,12 @@ decisions:
     answer: "The page with the lost note instead of an empty state; the released-worker test counts the worker's own session too"
     by: agent-resolved
     evidence: "a_lost_session_without_a_request_is_said_to_be_lost; a_released_workers_daemon_is_drained_first"
+  - id: D57
+    phase: milestones
+    question: "CI: platform/ imports no domain. Where do the token-use types and calls go?"
+    answer: "Records, owners, kinds and the launch note are in micold_core::platform::token_use (re-exported by sessions::token_use); the daemon's handle, taps and outbox are in platform/token_use.rs, and sessions/token_use fills them; no baseline entry. A launch is noted only where a collector is set"
+    by: agent-resolved
+    evidence: "scripts/checks/check-platform-imports.py; docs/development/session-operations.md"
 reviews:
   - review: spec
     round: 1

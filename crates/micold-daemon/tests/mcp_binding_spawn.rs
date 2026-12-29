@@ -903,6 +903,9 @@ async fn a_coordinator_session_starts_with_its_role_prompt_before_the_binding() 
         coordinator_standing(),
     )]);
     serve_tool_server(&state, sandbox.binding_dir()).await;
+    // #3141: a launch is noted when somebody collects token use.
+    let (token_use, _taps) = micold_daemon::sessions::token_use::collector::Handle::spied();
+    state.use_token_use(token_use);
 
     state.start_session(id, LaunchMode::Fresh).unwrap();
     let args = sandbox.launch(AiCli::ClaudeCode, 0).await;

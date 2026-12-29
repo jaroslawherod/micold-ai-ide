@@ -79,3 +79,22 @@ pub fn check(file: &Path, sizes: bool) -> std::io::Result<Value> {
         "median_difference": median_difference(&steps),
     }))
 }
+
+/// The `token-use-check` subcommand: the exit code.
+pub fn main(args: &[std::ffi::OsString]) -> i32 {
+    let sizes = args.iter().any(|a| a == "--sizes");
+    let Some(file) = args.iter().find(|a| *a != "--sizes") else {
+        eprintln!("usage: micold-daemon token-use-check <conversation.jsonl> [--sizes]");
+        return 2;
+    };
+    match check(file.as_ref(), sizes) {
+        Ok(out) => {
+            println!("{out}");
+            0
+        }
+        Err(e) => {
+            eprintln!("micold-daemon: token-use-check: {e}");
+            1
+        }
+    }
+}

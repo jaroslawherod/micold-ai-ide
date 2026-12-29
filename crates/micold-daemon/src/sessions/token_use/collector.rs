@@ -2,23 +2,28 @@
 //! one look at a time. The taps say what happened; a look turns that and what the files gained
 //! into the analysis's inputs, notes the excess and hands the batches to the [`Outbox`].
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use micold_core::sessions::provider::claude_transcript;
 use micold_core::sessions::secret_mask::SecretMask;
 use micold_core::sessions::token_use::context::Setup;
+use micold_core::sessions::token_use::transcript::reading_usage;
 use micold_core::sessions::token_use::{
     analyze, in_order, Entry, EntryKind, Incomplete, Input, Kinds, LaunchNote, State, UseBatch,
     UseRecord,
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use super::launch_note;
 use super::state::{Conversation, SessionFile};
 use super::transcripts::{borrowed, inputs, request_ids, Files};
+use crate::platform::state::DaemonState;
+use crate::platform::token_use::{lock, Reads};
+pub use crate::platform::token_use::{unix_ms, Handle, Outbox, Tap};
 
 /// How long after a turn's end the look is taken.
 pub const AFTER_TURN: Duration = Duration::from_secs(1);
@@ -28,113 +33,14 @@ pub const INTERVAL: Duration = Duration::from_secs(10);
 const BATCH_REQUESTS: usize = 100;
 const BATCH_BYTES: usize = 200 * 1024;
 
-/// The time now, Unix milliseconds.
-#[must_use]
-pub fn unix_ms() -> i64 {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    since.map_or(0, |since| since.as_millis() as i64)
-}
-
-/// What happened to a session. Times are Unix milliseconds.
-#[derive(Debug)]
-pub enum Tap {
-    Launch {
-        session: String,
-        note: Box<LaunchNote>,
-        cwd: PathBuf,
-        config_dir: PathBuf,
-        project: Option<String>,
-    },
-    /// A session of another CLI than Claude Code.
-    OtherCli {
-        session: String,
-        terminal: bool,
-        project: Option<String>,
-    },
-    /// The CLI says which conversation it runs (`init`, `SessionStart`).
-    Conversation {
-        session: String,
-        conversation: String,
-    },
-    /// A `result` arrived with its `modelUsage`.
-    Reading {
-        session: String,
-        at: i64,
-        usage: BTreeMap<String, Kinds>,
-    },
-    /// A terminal session's turn ended.
-    Idle { session: String, at: i64 },
-    /// The process is gone.
-    Gone { session: String, at: i64 },
-    /// Turns without a running process are closed; answered when the look is taken.
-    Drain {
-        running: Vec<String>,
-        reply: oneshot::Sender<()>,
-    },
-}
-
-/// The batches that wait for the orchestrator, oldest first.
-#[derive(Debug, Default)]
-pub struct Outbox {
-    queue: Mutex<VecDeque<UseBatch>>,
-    confirmed: Mutex<Vec<(String, Vec<String>)>>,
-    added: tokio::sync::Notify,
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-impl Outbox {
-    pub fn push(&self, batch: UseBatch) {
-        lock(&self.queue).push_back(batch);
-        self.added.notify_one();
-    }
-
-    /// The front batch, once there is one.
-    pub async fn next(&self) -> UseBatch {
-        loop {
-            if let Some(batch) = self.front() {
-                return batch;
-            }
-            self.added.notified().await;
-        }
-    }
-
-    /// The batch that goes next; it stays until [`Self::confirm`].
-    pub fn front(&self) -> Option<UseBatch> {
-        lock(&self.queue).front().cloned()
-    }
-
-    /// The orchestrator stored the front batch.
-    pub fn confirm(&self) {
-        if let Some(batch) = lock(&self.queue).pop_front() {
-            let ids = batch.requests.into_iter().map(|r| r.id).collect();
-            lock(&self.confirmed).push((batch.session, ids));
-        }
-    }
-
-    /// How many requests wait.
-    pub fn left(&self) -> u32 {
-        let waiting: usize = lock(&self.queue).iter().map(|b| b.requests.len()).sum();
-        waiting as u32
-    }
-
-    /// Whether no batch waits, also none without a request.
-    pub fn is_empty(&self) -> bool {
-        lock(&self.queue).is_empty()
-    }
-}
-
 /// How many taps may wait; a tap that finds no room is dropped, never waited for (FR-004).
 const TAPS: usize = 1024;
 
-/// The way to the collector's task.
-#[derive(Debug, Clone)]
-pub struct Handle {
-    taps: mpsc::Sender<Tap>,
-    outbox: Arc<Outbox>,
-}
+/// What the daemon's handle asks of the analysis.
+const READS: Reads = Reads {
+    usage: reading_usage,
+    note: launch_note::take,
+};
 
 impl Handle {
     /// Starts the collector's task.
@@ -150,7 +56,7 @@ impl Handle {
                 run(collector, taken, interval).await;
             }
         });
-        Self { taps, outbox }
+        Self::new(taps, outbox, READS)
     }
 
     /// A handle whose taps are the caller's to read, for tests of what the daemon says.
@@ -158,38 +64,24 @@ impl Handle {
     #[must_use]
     pub fn spied() -> (Self, mpsc::Receiver<Tap>) {
         let (taps, taken) = mpsc::channel(TAPS);
-        let outbox = Arc::default();
-        (Self { taps, outbox }, taken)
+        (Self::new(taps, Arc::default(), READS), taken)
     }
+}
 
-    /// Says what happened. It never waits.
-    pub fn tap(&self, tap: Tap) {
-        if self.taps.try_send(tap).is_err() {
-            tracing::debug!("a token use tap was dropped");
-        }
-    }
-
-    /// Closes the turns of the sessions that are not `running`, and waits until what there is to
-    /// send is confirmed, at most `limit` in all. Gives how many requests are left.
-    pub async fn drain(&self, running: Vec<String>, limit: Duration) -> u32 {
-        let until = tokio::time::Instant::now() + limit;
-        let (reply, looked) = oneshot::channel();
-        let drain = Tap::Drain { running, reply };
-        let taken = async {
-            if self.taps.send(drain).await.is_err() || looked.await.is_err() {
-                return;
-            }
-            while !self.outbox.is_empty() {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
+impl DaemonState {
+    /// Starts collecting token use in `<data_dir>/token-use` (#3141). Once per daemon.
+    pub fn start_token_use(&self, data_dir: &Path, interval: Duration) {
+        let secrets = self.secrets_handle();
+        let home = directories::UserDirs::new()
+            .map(|dirs| dirs.home_dir().to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let setting = Setting {
+            dir: data_dir.join("token-use"),
+            home,
+            mask: Box::new(move || (*secrets.mask()).clone()),
+            clock: Box::new(unix_ms),
         };
-        let _ = tokio::time::timeout_at(until, taken).await;
-        self.outbox.left()
-    }
-
-    #[must_use]
-    pub fn outbox(&self) -> &Arc<Outbox> {
-        &self.outbox
+        self.use_token_use(Handle::start(setting, interval));
     }
 }
 

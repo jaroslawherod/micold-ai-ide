@@ -5,7 +5,6 @@ use std::path::Path;
 use micold_core::platform::mcp::jsonrpc::ListScope;
 use micold_core::sessions::token_use::estimate::is_code;
 use micold_core::sessions::token_use::{LaunchNote, Owner, PartKind, Piece, Source, Thing};
-use micold_core::workspaces::depth::Role;
 use micold_daemon::platform::task_flows::FlowNames;
 use micold_daemon::sessions::token_use::launch_note::{take, Launch};
 
@@ -80,7 +79,7 @@ impl Dirs {
             at: 7,
             conversation: "c-1",
             terminal: false,
-            role: Some(Role::Worker),
+            role: "worker",
             pieces,
             tools,
             cwd: &at.join("repo"),
