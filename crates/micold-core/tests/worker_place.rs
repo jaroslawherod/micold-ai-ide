@@ -1,7 +1,7 @@
 //! #2968 T003, T017, T035: a finished worker gives its pod back, stays without one, and comes back on its
 //! files (data-model.md *Transitions of `pod`*, FR-001 to FR-003, FR-008 to FR-011).
 
-use micold_core::coordination::worker_place::PodAt;
+use micold_core::coordination::worker_place::{still_quiet_on_hold, PodAt};
 use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, CloneSeen, Effect, Ended, Failure, InstanceSeen, Over, Seen,
     SessionSeen, StartStep, Stepped, TaskSeen, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
@@ -727,6 +727,19 @@ fn a_session_left_idle_beside_that_of_a_held_worker_is_ended_first() {
     );
     let gone = read(&at_work(), &held(SessionSeen::Ended), UnsavedSeen::Nothing);
     assert_eq!(gone.record.pod, PodAt::Suspending);
+}
+
+/// FR-004: it is not ended when the task was resumed, or a turn began, since the look that asked for it.
+#[test]
+fn a_session_of_a_worker_that_was_resumed_meanwhile_is_not_ended() {
+    let still = |task, session| still_quiet_on_hold(&asked_of(task, linked(5, session)));
+    assert!(still(TaskSeen::OnHold, Some(SessionSeen::Idle)));
+    for task in [TaskSeen::Wants, TaskSeen::Parked, TaskSeen::Other] {
+        assert!(!still(task, Some(SessionSeen::Idle)), "{task:?}");
+    }
+    for session in [None, Some(SessionSeen::InTurn), Some(SessionSeen::Ended)] {
+        assert!(!still(TaskSeen::OnHold, session), "{session:?}");
+    }
 }
 
 /// FR-004: one that cannot be reached goes after the bound, marks nobody, and clears a mark once.

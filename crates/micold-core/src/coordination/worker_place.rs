@@ -408,6 +408,12 @@ pub(super) fn without_work(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) 
     }
 }
 
+/// Whether [`Effect::EndSession`] of a held worker still holds, as its task and its sessions were read `again`
+/// since: one that was resumed in between, or got a turn, goes on in its session.
+pub fn still_quiet_on_hold(again: &Seen) -> bool {
+    again.task == Some(TaskSeen::OnHold) && again.session == Some(SessionSeen::Idle)
+}
+
 /// A user runs the session of a parked worker: its pod stays until no turn ran in it for a while
 /// (FR-010).
 fn in_use(
