@@ -854,6 +854,34 @@ pub enum ClientMsg {
         pr: Option<PrSend>,
     },
 
+    /// The prompt that [`ClientMsg::ReviewSend`] would type for the entry's drafts, and their ids,
+    /// changing nothing (#3178). Answered [`OperationResult::ReviewRendered`], empty with no draft.
+    /// Sent only to a daemon announcing `review-render/1`.
+    ReviewRender {
+        /// Correlation id.
+        req: u64,
+        /// The project.
+        project: PathBuf,
+        /// The worktree directory name; `""` is the Default entry.
+        worktree_dir: String,
+        /// The pull request to render the drafts of; `None` renders the working tree's.
+        pr: Option<PrSend>,
+    },
+    /// Mark the drafts `ids` of the entry sent (#3178), after what [`ClientMsg::ReviewRender`]
+    /// rendered of them reached the worker. An id that is no draft is left as it is. Answered
+    /// `OperationOk(Ack)` and pushed as [`DaemonMsg::ReviewChanged`]. Sent only to a daemon
+    /// announcing `review-render/1`.
+    ReviewMarkSent {
+        /// Correlation id.
+        req: u64,
+        /// The project.
+        project: PathBuf,
+        /// The worktree directory name; `""` is the Default entry.
+        worktree_dir: String,
+        /// The drafts that were delivered.
+        ids: Vec<CommentId>,
+    },
+
     // --- AI CLIs ---
     /// Ask which AI CLIs exist **where sessions run** (feature 027, FR-023c).
     ///
@@ -3020,6 +3048,13 @@ pub enum OperationResult {
     BranchList {
         /// Every branch, ordered and annotated with any block reason.
         candidates: Vec<BranchCandidate>,
+    },
+    /// The answer to [`ClientMsg::ReviewRender`] (#3178).
+    ReviewRendered {
+        /// The prompt, empty with no draft.
+        text: String,
+        /// The drafts it was built from.
+        ids: Vec<CommentId>,
     },
     /// An entry's review comments were delivered to `session` (feature 482, W8).
     ReviewSent {

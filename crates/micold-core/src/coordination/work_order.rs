@@ -129,6 +129,11 @@ pub const CAP_WORKER_HOLD: &str = "worker-hold/1";
 /// not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_TASK_FLOW: &str = "task-flow/1";
 
+/// A daemon that renders an entry's draft comments without sending them, and marks them sent
+/// afterwards (#3178): the orchestrator sends `ReviewRender` and `ReviewMarkSent` only to one that
+/// announced it. Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_REVIEW_RENDER: &str = "review-render/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,
@@ -939,6 +944,7 @@ mod tests {
         assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_UNSAVED_WORK));
         assert_eq!(CAP_WORKER_HOLD, "worker-hold/1");
         assert_eq!(CAP_TASK_FLOW, "task-flow/1");
+        assert_eq!(CAP_REVIEW_RENDER, "review-render/1");
         assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_TASK_FLOW));
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_WORKER_HOLD));
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_CALL));

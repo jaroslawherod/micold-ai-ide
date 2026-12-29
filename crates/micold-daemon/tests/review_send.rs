@@ -1649,3 +1649,103 @@ async fn rm5_a_delivered_send_leaves_the_reviewed_marks() {
         "the send left the mark (RM5)"
     );
 }
+
+// #3178: feedback renders the drafts without sending them, and marks them sent afterwards.
+
+async fn render(
+    client: &mut Client,
+    req: u64,
+    project: &Path,
+    dir: &str,
+    pr: Option<micold_core::platform::protocol::messages::PrSend>,
+) -> (
+    Result<OperationResult, (ErrorKind, String)>,
+    Vec<Pushed>,
+) {
+    let msg = ClientMsg::ReviewRender {
+        req,
+        project: project.to_path_buf(),
+        worktree_dir: dir.into(),
+        pr,
+    };
+    request(client, req, msg).await
+}
+
+async fn mark_sent(
+    client: &mut Client,
+    req: u64,
+    project: &Path,
+    ids: Vec<micold_core::review::comment::CommentId>,
+) -> (
+    Result<OperationResult, (ErrorKind, String)>,
+    Vec<Pushed>,
+) {
+    let msg = ClientMsg::ReviewMarkSent {
+        req,
+        project: project.to_path_buf(),
+        worktree_dir: "wt".into(),
+        ids,
+    };
+    request(client, req, msg).await
+}
+
+#[tokio::test]
+async fn a_render_leaves_the_drafts_and_marking_them_sent_touches_only_those() {
+    let s = Sandbox::new().await;
+    let project = s.project();
+    s.start(sid(1), false).await;
+    let mut client = connect(&s.state).await;
+    let empty = render(&mut client, 1, &project, "wt", None).await.0;
+    assert_eq!(
+        empty,
+        Ok(OperationResult::ReviewRendered {
+            text: String::new(),
+            ids: Vec::new()
+        })
+    );
+    add(&mut client, 2, &project, "wt", "a.rs", 1, &["one"], "First.").await;
+    let comments = add(&mut client, 3, &project, "wt", "b.rs", 1, &["two"], "Second.").await;
+    let ids: Vec<_> = comments.iter().map(|c| c.id).collect();
+
+    let (rendered, pushed) = render(&mut client, 4, &project, "wt", None).await;
+    let Ok(OperationResult::ReviewRendered { text, ids: of }) = rendered else {
+        panic!("rendered: {rendered:?}");
+    };
+    assert_eq!(of, ids);
+    assert_eq!(text, prompt::build(EntryKind::Worktree, &comments, &[]));
+    assert!(pushed.is_empty(), "nothing changed: {pushed:?}");
+    assert_eq!(s.typed(sid(1)), "", "nothing was typed");
+
+    let (marked, pushed) = mark_sent(&mut client, 5, &project, vec![ids[0]]).await;
+    assert_eq!(marked, Ok(OperationResult::Ack));
+    let (_, now, sending) = pushed.last().expect("pushed").clone();
+    assert!(!sending);
+    assert!(matches!(now[0].state, CommentState::Sent { .. }), "{now:?}");
+    assert_eq!(now[1].state, CommentState::Draft);
+
+    let (again, _) = render(&mut client, 6, &project, "wt", None).await;
+    let Ok(OperationResult::ReviewRendered { ids: left, .. }) = again else {
+        panic!("rendered: {again:?}");
+    };
+    assert_eq!(left, [ids[1]], "a sent one is not rendered again");
+}
+
+#[tokio::test]
+async fn a_pull_requests_render_is_its_batch_and_an_unknown_worktree_is_refused() {
+    let s = Sandbox::new().await;
+    let project = s.project();
+    let head = "1".repeat(40);
+    let mut client = connect(&s.state).await;
+    add_pr(&mut client, 1, &project, "wt", 5, "feat/x", &head, "a.rs", "Of the PR.").await;
+    add(&mut client, 2, &project, "wt", "b.rs", 1, &["two"], "Of the tree.").await;
+    let pr = Some(pr_send(5, "feat/x", &head));
+    let (rendered, _) = render(&mut client, 3, &project, "wt", pr).await;
+    let Ok(OperationResult::ReviewRendered { text, ids }) = rendered else {
+        panic!("rendered: {rendered:?}");
+    };
+    assert_eq!(ids.len(), 1);
+    assert!(text.contains("pull request #5") && text.contains("Of the PR."), "{text}");
+    assert!(!text.contains("Of the tree."), "{text}");
+    let (unknown, _) = render(&mut client, 4, &project, "nope", None).await;
+    assert_eq!(unknown.map_err(|(kind, _)| kind), Err(ErrorKind::NotFound));
+}

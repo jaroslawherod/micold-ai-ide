@@ -83,6 +83,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_SESSION_PICKS,
     // It keeps its sessions from working while the orchestrator decides about its pod (#2996).
     micold_core::coordination::work_order::CAP_WORKER_HOLD,
+    // It renders draft comments without sending them, and marks them sent (#3178).
+    micold_core::coordination::work_order::CAP_REVIEW_RENDER,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state

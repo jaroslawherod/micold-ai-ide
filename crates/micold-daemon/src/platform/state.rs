@@ -5572,6 +5572,41 @@ impl DaemonState {
         }
     }
 
+    /// The prompt [`Self::review_send`] would type for entry `worktree_dir`'s drafts, and their
+    /// ids (#3178).
+    pub async fn review_render(
+        &self,
+        project: &Path,
+        worktree_dir: &str,
+        pr: Option<&micold_core::platform::protocol::messages::PrSend>,
+    ) -> Result<
+        micold_core::platform::protocol::messages::OperationResult,
+        crate::review::comments::Refusal,
+    > {
+        let _ = (project, worktree_dir, pr);
+        Err(crate::review::comments::Refusal::new(
+            micold_core::platform::protocol::messages::ErrorKind::Internal,
+            "not implemented",
+        ))
+    }
+
+    /// Mark the drafts `ids` of entry `worktree_dir` sent (#3178).
+    pub fn review_mark_sent(
+        &self,
+        project: &Path,
+        worktree_dir: &str,
+        ids: &[micold_core::review::comment::CommentId],
+    ) -> Result<
+        micold_core::platform::protocol::messages::OperationResult,
+        crate::review::comments::Refusal,
+    > {
+        let _ = (project, worktree_dir, ids);
+        Err(crate::review::comments::Refusal::new(
+            micold_core::platform::protocol::messages::ErrorKind::Internal,
+            "not implemented",
+        ))
+    }
+
     /// A pull request's send as the wire carries it, checked (W20): the rules of W18 for the
     /// number, head branch and `current_head` (stored lower-cased), and no pull request for the
     /// Default entry. The title stays as sent; `build_pr` flattens it.
