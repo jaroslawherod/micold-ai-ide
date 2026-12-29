@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-nq64er
 started: 2026-12-27
-phase: close
-next_step: "round 2 of the close review, then the close PR"
+phase: done
+next_step: "merge the close PR, then the handoff"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -1734,9 +1734,9 @@ reviews:
     scope: close
     snapshot: "32689d0603c98a70a0e592cb8eb82cb455f57fb0:dcf274a84f9fc1b6d883921a21f064eb6bef45da"
     head: dcf274a84f9fc1b6d883921a21f064eb6bef45da
-    verdict: "pending: reviewer not dispatched yet"
+    verdict: CLEAN
 declined: []
-handover: "The close diff (301d2ce6b plus the review fixes dcf274a84) is not pushed, no PR. Next: round 2 of the review of the close, prompt /tmp/close-3060/review-close-2.md; on CLEAN record it, set phase done, push and open the draft PR with /tmp/close-3060/pr-body.md (fill in REVIEW), title #3060: M1: Other projects can use the flow."
+handover: "None."
 escalation: None.
 followups:
   - "#3072: the worker's auto-fix rule is held only in memory, so a worker resumed before orders arrive can get 'fix without asking' though the user turned it off (crates/micold-daemon/src/platform/state.rs, flow_launch / held_fix_rules)."
