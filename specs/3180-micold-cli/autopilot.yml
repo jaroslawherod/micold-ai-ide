@@ -290,6 +290,12 @@ reviews:
     snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
     head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
     verdict: "CLEAN (1 MINOR, fixed in fb0ee3f6a, test only)"
+  - review: close
+    round: 1
+    scope: M1
+    snapshot: "e2a13eae7390b54bd14e42d8afc64555db453972:2c7bb56393942e518f4430424bc1908343b65de0"
+    head: 616f30207c419ebf6a9d2e8321b44770c61212a4
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
