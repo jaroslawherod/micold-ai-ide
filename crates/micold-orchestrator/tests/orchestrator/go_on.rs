@@ -257,7 +257,7 @@ fn a_session_that_was_away_for_long_is_told_once_it_is_back() {
         r.frees(&first, &next);
         assert_eq!(r.seconds(1_300), NONE);
         r.reachable(&next.session, true);
-        assert_eq!(r.seconds(3), [next.session.clone()]);
+        assert_eq!(r.seconds(3), [next.session.as_str()]);
     });
 }
 
@@ -269,7 +269,7 @@ fn an_earlier_message_keeps_no_go_on_line_back() {
         assert!(r.earlier(&next).is_some(), "its line was typed");
         r.state(&next.session, SessionState::Working);
         r.frees(&first, &next);
-        assert_eq!(r.seconds(3), [next.session.clone()]);
+        assert_eq!(r.seconds(3), [next.session.as_str()]);
         assert_eq!(r.seconds(100), NONE, "it is in a turn");
     });
 }
@@ -283,7 +283,7 @@ fn a_parked_worker_that_rests_after_its_resume_is_told_once_more() {
         assert_eq!(r.seconds(5), NONE, "typing would start its session");
         assert_eq!(r.board_looks().len(), 1, "it is resumed");
         assert_eq!(r.seconds(29), NONE);
-        assert_eq!(r.seconds(31), [next.session.clone()]);
+        assert_eq!(r.seconds(31), [next.session.as_str()]);
         assert_eq!(r.seconds(700), NONE);
     });
 }
@@ -297,7 +297,7 @@ fn a_parked_worker_with_an_earlier_line_is_told_at_its_resume_and_once_more() {
         r.frees(&first, &next);
         assert_eq!(r.seconds(5), NONE);
         assert_eq!(r.board_looks().len(), 1);
-        assert_eq!(r.seconds(60), [next.session.clone()]);
+        assert_eq!(r.seconds(60), [next.session.as_str()]);
         assert_eq!(r.seconds(700), NONE);
     });
 }
@@ -308,14 +308,14 @@ fn a_restart_before_the_line_is_made_good() {
         let (first, next) = r.line();
         r.frees(&first, &next);
         r.restart();
-        assert_eq!(r.seconds(3), [next.session.clone()]);
+        assert_eq!(r.seconds(3), [next.session.as_str()]);
 
         // Also when the crash was between the event and its line.
         r.no_line(&next);
         r.w.outbox = Outbox::default();
         r.go_ons = GoOns::default();
         assert_eq!(r.second(), NONE, "its line may be made just now");
-        assert_eq!(r.second(), [next.session.clone()]);
+        assert_eq!(r.second(), [next.session.as_str()]);
         assert_eq!(r.go_on_events(&next).len(), 1);
     });
 }
@@ -325,9 +325,9 @@ fn a_restart_after_the_line_tells_a_worker_that_did_not_read() {
     each(|mut r| {
         let (first, next) = r.line();
         r.frees(&first, &next);
-        assert_eq!(r.seconds(3), [next.session.clone()]);
+        assert_eq!(r.seconds(3), [next.session.as_str()]);
         r.restart();
-        assert_eq!(r.seconds(3), [next.session.clone()]);
+        assert_eq!(r.seconds(3), [next.session.as_str()]);
         r.reads(&next);
         r.restart();
         assert_eq!(r.seconds(100), NONE);
@@ -340,12 +340,12 @@ fn a_session_that_restarted_after_its_line_is_told_again() {
     each(|mut r| {
         let (first, next) = r.line();
         r.frees(&first, &next);
-        assert_eq!(r.seconds(1), [next.session.clone()]);
+        assert_eq!(r.seconds(1), [next.session.as_str()]);
         r.state(&next.session, SessionState::Stopped);
         assert_eq!(r.seconds(50), NONE);
         r.state(&next.session, SessionState::Idle);
         assert_eq!(r.seconds(30), NONE);
-        assert_eq!(r.seconds(30), [next.session.clone()]);
+        assert_eq!(r.seconds(30), [next.session.as_str()]);
     });
 }
 
@@ -354,12 +354,12 @@ fn no_third_line_is_sent_over_a_line_that_was_given_up() {
     each(|mut r| {
         let (first, next) = r.line();
         r.frees(&first, &next);
-        assert_eq!(r.seconds(1), [next.session.clone()]);
+        assert_eq!(r.seconds(1), [next.session.as_str()]);
         // Its second line cannot be typed for longer than the outbox keeps one.
         *r.w.fake.deaf.lock().unwrap() = true;
         assert_eq!(r.seconds(1_300), NONE);
         *r.w.fake.deaf.lock().unwrap() = false;
-        assert_eq!(r.seconds(3), [next.session.clone()]);
+        assert_eq!(r.seconds(3), [next.session.as_str()]);
         assert_eq!(r.seconds(1_300), NONE);
     });
 }
@@ -374,7 +374,7 @@ fn a_line_that_waits_for_the_session_is_shared() {
         assert_eq!(r.seconds(5), NONE);
         r.reachable(&next.session, true);
         r.state(&next.session, SessionState::Working);
-        assert_eq!(r.seconds(100), [next.session.clone()], "one for both");
+        assert_eq!(r.seconds(100), [next.session.as_str()], "one for both");
     });
 }
 
@@ -383,7 +383,7 @@ fn only_a_worker_that_rests_for_a_while_is_told_again() {
     each(|mut r| {
         let (first, next) = r.line();
         r.frees(&first, &next);
-        assert_eq!(r.seconds(1), [next.session.clone()]);
+        assert_eq!(r.seconds(1), [next.session.as_str()]);
         let s = next.session.as_str();
         r.state(s, SessionState::Working);
         assert_eq!(r.seconds(100), NONE, "in a turn");
@@ -406,7 +406,7 @@ fn only_a_worker_that_rests_for_a_while_is_told_again() {
         r.reachable(s, false);
         assert_eq!(r.seconds(100), NONE, "unknown");
         idle(&mut r);
-        assert_eq!(r.seconds(2), [next.session.clone()]);
+        assert_eq!(r.seconds(2), [next.session.as_str()]);
     });
 }
 
@@ -435,7 +435,7 @@ fn a_task_that_implements_no_more_is_told_nothing() {
         each(|mut r| {
             let (first, next) = r.line();
             r.frees(&first, &next);
-            assert_eq!(r.seconds(1), [next.session.clone()]);
+            assert_eq!(r.seconds(1), [next.session.as_str()]);
             leave(&r, &next);
             // What they tell of themselves is not the go-on line.
             r.w.outbox = Outbox::default();
@@ -450,7 +450,7 @@ fn a_task_that_moves_with_its_plan_gets_todays_line_only() {
         let worker = r.planning();
         r.keep(record_plan(&r.w.env(), &worker.unit, "p").unwrap().1);
         assert!(r.is_in(&worker, Phase::Implement));
-        assert_eq!(r.seconds(200), [worker.session.clone()]);
+        assert_eq!(r.seconds(200), [worker.session.as_str()]);
         r.no_line(&worker);
         assert_eq!(r.seconds(200), NONE);
     });
@@ -498,9 +498,9 @@ fn a_worker_in_the_turn_of_its_plan_is_told_again_once_it_rests() {
         let (first, next) = r.line();
         r.state(&next.session, SessionState::Working);
         r.frees(&first, &next);
-        assert_eq!(r.seconds(60), [next.session.clone()]);
+        assert_eq!(r.seconds(60), [next.session.as_str()]);
         r.state(&next.session, SessionState::Idle);
-        assert_eq!(r.seconds(60), [next.session.clone()]);
+        assert_eq!(r.seconds(60), [next.session.as_str()]);
         assert_eq!(r.seconds(700), NONE);
     });
 }
