@@ -255,7 +255,14 @@ fn stdin_of(stand: &Stand, row: &WorkerRecord) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn several_pull_requests_of_a_task_have_one_hand_off() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let (row, task) = stand.with_pull_request(&office).await;
+    let (row, task) = stand.at_work(&office).await;
+    // Its files outlive its pod, which goes while the task waits for a merge.
+    let at = stand.worktree(&row);
+    let asked = || {
+        let told = crate::structured::stdin_lines(&at).join("\n");
+        told.matches("report_hand_off(").count()
+    };
+    stand.makes_pull_request(&office, &row, &task, 7).await;
     let second = json!({"number": 8});
     stand.worker_says(&row, "report_pr", second).await.unwrap();
     stand.github_reads_fail();
@@ -270,11 +277,13 @@ async fn several_pull_requests_of_a_task_have_one_hand_off() {
     stand.sql(merged(7)).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_ne!(stand.task(&office, &task).await["phase"], "done");
-    assert!(!stdin_of(&stand, &row).contains("report_hand_off("));
+    assert_eq!(asked(), 0);
     stand.sql(merged(8)).await;
+    // Looked at before it reports: after that its pod goes with its files.
+    stand.is_asked(&row, 1).await;
+    stand.some_looks().await;
+    assert_eq!(asked(), 1);
     stand.hands_off(&row).await;
-    let told = stdin_of(&stand, &row);
-    assert_eq!(told.matches("report_hand_off(").count(), 1, "{told}");
     stand.nothing_left(&office).await;
     assert_eq!(stand.hand_off_events(&office).await, (vec![], vec![]));
 }
