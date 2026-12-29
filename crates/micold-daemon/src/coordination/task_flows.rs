@@ -272,7 +272,7 @@ impl TaskFlows for StoredFlows {
             auto_fix: launch.auto_fix,
         };
         let program = self.plugin.join("bin/micold-flow");
-        let program = program.to_string_lossy();
+        let program = program.to_string_lossy().into_owned();
         let pieces = render_flow_parts(&role, &program, &flow.worker_prompt, &flow.index)
             .map_err(|why| format!("the worker's instructions cannot be used: {why}"))?;
         let mut args = vec![
@@ -304,6 +304,8 @@ impl TaskFlows for StoredFlows {
             .collect();
         let path = |path: PathBuf| path.to_string_lossy().into_owned();
         let env = [
+            // For a worker whose own instructions name no program: the prompt of its hand-off does.
+            ("MICOLD_FLOW_PROGRAM", program),
             ("MICOLD_FLOW_DIR", path(frozen)),
             ("MICOLD_FLOW_CONTEXT", path(files.of("context.json"))),
             ("MICOLD_FLOW_JOURNAL", path(files.of("journal.json"))),

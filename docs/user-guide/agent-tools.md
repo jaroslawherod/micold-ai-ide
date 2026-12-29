@@ -534,7 +534,7 @@ session and of the orchestrator, and each one is read once.
 | `read_inbox` | both | Returns what has not been acknowledged yet, oldest first: answers and events for a worker; questions, dones, events and notices for the coordinator. Pass the ids you handled in `ack`. |
 | `answer_question` | the coordinator | Answers a question with `text` or one of its `option`s. |
 | `escalate_question` | the coordinator | Flags a question for you; the coordinator may still answer it. |
-| `close_unit` | the coordinator | Ends a worker's unit: its state becomes `done`. One that is still starting is cancelled. The place of the worker is free once nothing in it is unsaved. `lost` in the answer says that its workspace was gone, with what was not pushed. The runtime closes the unit of a queued task that is done by itself. `session` is the worker's session, or the `unit` that `list_queue` shows, also when the worker stopped or its worktree was deleted. When the unit belongs to a queued task that is over by then, a worker session that still runs is stopped once its turn ends. |
+| `close_unit` | the coordinator | Ends a worker's unit: its state becomes `done`. One that is still starting is cancelled. The place of the worker is free once nothing in it is unsaved. `lost` in the answer says that its workspace was gone, with what was not pushed. The runtime closes the unit of a queued task that is done by itself, once its hand-off is over; a call before that cancels the hand-off. `session` is the worker's session, or the `unit` that `list_queue` shows, also when the worker stopped or its worktree was deleted. When the unit belongs to a queued task that is over by then, a worker session that still runs is stopped once its turn ends. |
 
 A worker that calls a coordinator's tool, or a coordinator that calls `ask_coordinator` or
 `report_done`, is refused (`worker_answer`, `coordinator_ask`).
@@ -560,6 +560,7 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when something holds it. What that is stands in `waiting` (for a place in IMPLEMENT with the `position` in the line), `blocks` (an open question, for example) and `on_hold`, as in `list_queue`. `next` says it in words, with what to do now. |
 | `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 | `report_not_ready` | the worker of a task | Says, before a plan is recorded, that the task does not say enough to be done, with 1 to 20 texts in `missing` (each at most 1 KiB, together 12 KiB): the task goes back to TODO, the worker's unit is closed and its session ends. A repeat gets the same answer. See [A task that is not ready](project-flows.md#a-task-that-is-not-ready). |
+| `report_hand_off` | the worker of a finished task | Reports the hand-off that the runtime asked for once the task is Done: `outcome` is `finished` or `left`, and `body` (at most 8 KiB) says how each acceptance line was checked and what is left. The runtime then reads the issue itself and closes the unit. A repeat gets the same answer. See [After the merge](project-flows.md#after-the-merge). |
 
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
@@ -637,6 +638,9 @@ task that runs first; wait, as after `no_capacity`.
 | `task_on_hold`, `task_resumed` | the coordinator | a user gave that order. A held task is not dead: it is not restarted, replaced or closed |
 | `task_first`, `task_first_removed` | the coordinator | a user marked a task to run first, with the tasks `held` for it, or took the mark away |
 | `not_ready` | the coordinator | a worker found that the task lacks what is `missing`: it is in TODO again and does not start by itself. Have the issue completed, then call `start_task`; for a task without an issue queue a new one |
+| `issue_left_open` | the coordinator | the hand-off of a task that is Done ended, and its `issue` is open, or could not be read (`unknown`): see to what is left, with a new task if it is work. Told once |
+| `hand_off_given_up` | the coordinator | the worker of a task that is Done did not finish its hand-off, with the `reason`: check the acceptance lines and close the issue yourself. Told once |
+| `answer_undelivered` | the coordinator | a worker did not read what was sent to it. Without a `text` it could not be told of your answer, which stays in its inbox: do as `next` says. With the `text` its task is **Done** and the hand-off is over: for more work, make a new task. Told once for each |
 | `still_on_hold` | the coordinator | the first task is over or lost its mark, and these tasks are still on hold for it: ask the user whether they go on |
 | `item_blocked` with `go_ahead` | the coordinator | a task waits for the user's go-ahead: tell the user that the question is under **Needs you**; only the user answers it. Told once while the task waits |
 | `go_ahead_ended` | the coordinator | that wait is over, with its `outcome`: `go_on`, `cleared`, `new_commit`, `setting_on`, `changes_requested` or `ended`. Nothing waits for the user there. **Leave it** does not end the wait and is not told |
@@ -815,7 +819,8 @@ You can answer a question from the web client too (the *Needs you* inbox). The f
 or the coordinator's, is the one stored; a later answer is refused `already_answered`, naming who
 answered and what. The question for a worker's go-ahead is yours alone, and takes **Go on** or
 **Leave it** only. An answer that arrives after the worker reported done goes to the coordinator as
-a *notice* rather than to the worker.
+a *notice* rather than to the worker, unless the worker still has the hand-off of its finished task to do. Once that
+is over the answer is refused `task_finished`.
 
 When a worker's session ends, or its coordinator is removed, its open questions close as *asker
 gone*: an answer is refused `question_closed`, and you can dismiss the question from the inbox.
@@ -859,10 +864,10 @@ refused `worker_queue`.
 | `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
 | `request_mismatch` | the `request_id` was used before with other content |
 | `not_found` | no such question, unit or coordinator |
-| `unit_ended` | the worker's session is gone; start a new worker, or `close_unit` one that reported done |
+| `unit_ended` | the worker's session is gone; start a new worker, or `close_unit` one that reported done, unless its task is Done: the runtime closes that one |
 | `unit_unreachable` | the worker's machine does not answer now; try again later |
 | `unknown_task` | no such task in the coordinator's queue |
-| `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
+| `task_running`, `task_finished` | the task already started, or is done, failed or cancelled. From `send_session_input` and `answer_question`: the task of the worker is **Done** and its hand-off is over, so nobody would read the message, and nothing was stored; for more work, make a new task |
 | `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |
 | `on_hold`, `waits_for_room` | the user put the task on hold; it was resumed and waits for a free place |
 | `kept_for_first` | the free room is kept for a task that runs first |
@@ -875,6 +880,7 @@ refused `worker_queue`.
 | `conflict_not_resolved` | the reported pull request still conflicts with its base, and nothing new was pushed; merge the base branch into yours (no rebase, no force push), resolve the conflict and push first |
 | `user_only` | only the user answers whether a worker goes on after its checks failed too often, or may fix failed checks or a conflict, on the coordinator's page under **Chat** or **Needs you** |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to, for `report_not_ready` also when it has a plan already |
+| `no_hand_off` | the runtime did not ask this worker for a hand-off, or it is over |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
 | `worker_queue` | a worker called a tool that only a coordinator has: one of the queue, of the diagnostics or of the worker settings |

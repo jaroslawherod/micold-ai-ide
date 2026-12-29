@@ -31,12 +31,10 @@ tool exists, every argument exists, every required argument is named, and a work
 coordinator-only tool (and the other way round). Changing a tool's schema without its prompt fails
 that test. It checks this repository's own `.micold/prompts/worker.md` in the same way.
 
-The worker prompt's `## Handoff` section (what to do before `report_done`: verify acceptance on
-`main`, close the issue, drop `in-progress`, post the Tokens line, file follow-ups, and never end a turn
-with a background job running) is also pinned by that test; a per-project `.micold/prompts/worker.md`
-override replaces it, so keep the section when overriding. Until the runtime runs the action `hand-off`,
-this section is all that describes it: the list of the flow's steps leaves it out, and a project's
-`flow.toml` cannot change it.
+What a worker does after the merge is the action `hand-off` of its flow. The prompt of that turn is typed by the runtime
+(`crates/micold-orchestrator/src/coordination/hand_offs.rs`), also to a worker whose project replaces the instructions; the section
+*After the merge* of the worker prompt only prepares for it. The prompt for a task without a stored flow
+(`worker_before_flows.md`) keeps its `## Handoff` section, which the same test pins.
 
 ## Delivery
 
