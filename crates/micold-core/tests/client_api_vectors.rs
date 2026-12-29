@@ -495,8 +495,11 @@ fn the_token_use_frames_print_back_as_written() {
     let view = json!({"subject": {"kind": "session", "id": "s1"}, "name": null, "removed": false,
         "nothing": null, "incomplete": [], "at_least": false, "total": figures,
         "subagents": figures, "parts": [], "sources": [], "micold_tool_outputs": 0, "tools": [],
-        "outputs": [], "reads": [], "more_outputs": false, "more_reads": false, "rows": [],
-        "rows_left": 0});
+        "outputs": [], "reads": [], "more_outputs": false, "more_reads": false,
+        "measures": {"startup": [], "peak": null, "rebuilds": [], "rebuild_causes": [],
+            "compactions": [], "agents": [], "failed": [], "ci_rounds": [],
+            "more_rebuilds": false, "more_compactions": false, "more_agents": false},
+        "rows": [], "rows_left": 0, "beside": null, "coordinators": []});
     let answer = json!({"id": 1, "type": "token_use", "view": view});
     let parsed: ServerMessage = serde_json::from_value(answer.clone()).expect("an answer");
     assert_eq!(serde_json::to_value(parsed).unwrap(), answer);

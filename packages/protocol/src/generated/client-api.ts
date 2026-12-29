@@ -7074,9 +7074,133 @@ export interface IncompleteNote {
  */
 export interface Measures {
   /**
+   * The 20 largest subagent runs.
+   */
+  agents: AgentRow2[];
+  /**
+   * A task's or project's CI fix rounds.
+   */
+  ci_rounds: CiRoundRow[];
+  /**
+   * The 20 latest compactions.
+   */
+  compactions: CompactionRow[];
+  /**
+   * The tools with failed calls, the most tokens first.
+   */
+  failed: FailedRow[];
+  /**
+   * `agents` is not all.
+   */
+  more_agents: boolean;
+  /**
+   * `compactions` is not all.
+   */
+  more_compactions: boolean;
+  /**
+   * `rebuilds` is not all.
+   */
+  more_rebuilds: boolean;
+  /**
    * The largest context; `None` without a request.
    */
   peak?: PeakRow | null;
+  /**
+   * All kept rebuilds by cause, the largest first.
+   */
+  rebuild_causes: CauseRow[];
+  /**
+   * The 20 largest rebuilds.
+   */
+  rebuilds: RebuildRow[];
+  /**
+   * The startup parts, largest first.
+   */
+  startup: StartupRow[];
+}
+/**
+ * A subagent's run.
+ */
+export interface AgentRow2 {
+  /**
+   * Its type.
+   */
+  agent_type: string;
+  /**
+   * When it began, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * Its model.
+   */
+  model: string;
+  /**
+   * The size of what it returned.
+   */
+  returned: number;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * The tokens of its own requests.
+   */
+  total: number;
+}
+/**
+ * The tokens of one round of CI fixes.
+ */
+export interface CiRoundRow {
+  /**
+   * Its tokens.
+   */
+  figures: Figures;
+  /**
+   * From 1.
+   */
+  round: number;
+}
+/**
+ * A compaction of a context.
+ */
+export interface CompactionRow {
+  /**
+   * The context's tokens after it.
+   */
+  after: number;
+  /**
+   * When, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * The context's tokens before it.
+   */
+  before: number;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * What started it.
+   */
+  trigger: string;
+}
+/**
+ * The failed calls of one tool.
+ */
+export interface FailedRow {
+  /**
+   * Its failed calls.
+   */
+  failed: number;
+  /**
+   * The tokens their outputs added and cost to carry.
+   */
+  tokens: number;
+  /**
+   * The tool.
+   */
+  tool: string;
 }
 /**
  * The largest context of the subject's sessions.
@@ -7088,6 +7212,77 @@ export interface PeakRow {
   at: number;
   /**
    * Its tokens.
+   */
+  tokens: number;
+}
+/**
+ * The rebuilds of one cause among those listed and kept.
+ */
+export interface CauseRow {
+  /**
+   * As in [`RebuildRow`].
+   */
+  cause: string;
+  /**
+   * How many.
+   */
+  count: number;
+  /**
+   * Their tokens.
+   */
+  tokens: number;
+}
+/**
+ * A cache that was written again.
+ */
+export interface RebuildRow {
+  /**
+   * When, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * `compaction`, `changed`, `pause` or `unknown`.
+   */
+  cause: string;
+  /**
+   * `micold` or `harness`.
+   */
+  owner: string;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * The tokens written again.
+   */
+  tokens: number;
+}
+/**
+ * One named part of what a context started with.
+ */
+export interface StartupRow {
+  /**
+   * As in [`SourceItem`].
+   */
+  name: string;
+  /**
+   * A tool, server, skill or agent that no session of the view used.
+   */
+  not_used: boolean;
+  /**
+   * As in [`SourceItem`].
+   */
+  part: string;
+  /**
+   * As in [`SourceRow`].
+   */
+  source: string;
+  /**
+   * As in [`SourceItem`].
+   */
+  thing: string;
+  /**
+   * Its tokens at the start, of all contexts.
    */
   tokens: number;
 }

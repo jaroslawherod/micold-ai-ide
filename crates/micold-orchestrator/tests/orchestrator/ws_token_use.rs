@@ -9,7 +9,8 @@ use micold_core::access::auth::Role;
 use micold_core::platform::settings::JsonFileSettingsStore;
 use micold_core::sessions::token_use::transcript::reading_usage;
 use micold_core::sessions::token_use::{
-    Incomplete, Kinds, LaunchNote, Opener, Owner, PartKind, Source, Thing, UseBatch, UseRecord,
+    Incomplete, Kinds, LaunchNote, Opener, Owner, PartKind, Source, Thing, ToolUse, UseBatch,
+    UseRecord,
 };
 use micold_core::workspaces::store::JsonFileStore;
 use micold_daemon::platform::catalog::Catalog;
@@ -496,4 +497,36 @@ async fn a_removed_project_and_coordinator_keep_their_figures() {
     assert_eq!(again["view"]["removed"], false, "{again}");
     assert_eq!(again["view"]["name"], "Acme again");
     assert_eq!(again["view"]["total"]["total"], 45);
+}
+
+/// US6, US4.5: the measurements come with the view, also of a coordinator.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_view_has_its_measurements() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let dir = api.orchestrator.dir.path();
+    coordinating(dir, "c1", "release", "c-first").await;
+    let mut request = record("m1", 100);
+    let tool = Owner::new(Source::Micold, PartKind::Tool, Thing::Tool, "report_pr");
+    request.startup = vec![(tool, 70)];
+    request.tools = vec![(
+        "Bash".to_owned(),
+        ToolUse {
+            calls: 2,
+            failed: 1,
+            failed_tokens: 9,
+            ..ToolUse::default()
+        },
+    )];
+    store(dir, "d-c", "c-first", vec![request]).await;
+    let mut ws = api.client().await;
+    let said = view(&mut ws, "coordinator", "c1").await;
+    let measures = &said["view"]["measures"];
+    assert_eq!(measures["startup"][0]["name"], "report_pr", "{said}");
+    assert_eq!(measures["startup"][0]["not_used"], true);
+    assert_eq!(measures["peak"]["tokens"], 100);
+    assert_eq!(
+        measures["failed"],
+        json!([{"tool": "Bash", "failed": 1, "tokens": 9}])
+    );
+    assert_eq!(measures["ci_rounds"], json!([]));
 }

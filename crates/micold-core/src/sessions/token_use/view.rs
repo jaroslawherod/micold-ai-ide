@@ -6,9 +6,9 @@ use super::kinds::Kinds;
 use super::owner::{Owner, Part, PartKind, Source, Thing};
 use super::record::{Entry, EntryKind, Extra, Incomplete, ToolUse};
 use crate::platform::client_api::token_use::{
-    CoordinatorLink, EntryRow, Figures, IncompleteNote, Measures, ModelRow, Nothing, PartRow,
-    PeakRow, Period, RowPart, SourceItem, SourceRow, Subject, SubjectKind, TokenUseView, ToolRow,
-    UseRow,
+    AgentRow, CauseRow, CiRoundRow, CompactionRow, CoordinatorLink, EntryRow, FailedRow, Figures,
+    IncompleteNote, Measures, ModelRow, Nothing, PartRow, PeakRow, Period, RebuildRow, RowPart,
+    SourceItem, SourceRow, StartupRow, Subject, SubjectKind, TokenUseView, ToolRow, UseRow,
 };
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -76,20 +76,24 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
     let mut outputs = Vec::new();
     let mut reads = Vec::new();
     let mut cut = Vec::new();
+    let mut measured = Measured::default();
     for session in &subject.sessions {
         let mut own = Sum::default();
         let (mut large, mut again) = (BTreeMap::new(), BTreeMap::new());
+        let mut lists = Lists::default();
         for (_, day) in session.days.iter().filter(|(on, _)| *on >= first) {
             own.add(day);
             all.add(day);
             latest(&mut large, &day.outputs);
             latest(&mut again, &day.reads);
+            lists.add(day);
             cut.extend(day.cut.iter().copied());
             let (tokens, at) = day.peak;
             if tokens > peak.map_or(0, |p| p.tokens) {
                 peak = Some(PeakRow { tokens, at });
             }
         }
+        measured.add(&session.id, lists);
         outputs.extend(large.into_values().map(|e| entry_row(&session.id, e)));
         reads.extend(again.into_values().map(|e| entry_row(&session.id, e)));
         if let Some((reason, at)) = &session.incomplete {
@@ -160,10 +164,7 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         reads,
         more_outputs,
         more_reads,
-        measures: Measures {
-            peak,
-            ..Measures::default()
-        },
+        measures: measured.measures(&all, peak, &cut, kind),
         rows,
         rows_left,
         beside: (beside != Kinds::default()).then(|| figures(&beside, 0)),
@@ -257,6 +258,183 @@ impl Rows {
     }
 }
 
+/// One session's lists, an entry of two days once.
+#[derive(Default)]
+struct Lists<'a> {
+    rebuilds: BTreeMap<&'a str, &'a Entry>,
+    compactions: BTreeMap<&'a str, &'a Entry>,
+    agents: BTreeMap<&'a str, &'a Entry>,
+}
+
+impl<'a> Lists<'a> {
+    fn add(&mut self, day: &'a DayUse) {
+        latest(&mut self.rebuilds, &day.rebuilds);
+        latest(&mut self.compactions, &day.compactions);
+        latest(&mut self.agents, &day.agents);
+    }
+}
+
+/// The lists of all sessions.
+#[derive(Default)]
+struct Measured {
+    rebuilds: Vec<RebuildRow>,
+    compactions: Vec<CompactionRow>,
+    agents: Vec<AgentRow>,
+}
+
+impl Measured {
+    fn add(&mut self, session: &str, lists: Lists) {
+        for entry in lists.rebuilds.values() {
+            if let Extra::Rebuild { cause, owner } = &entry.extra {
+                self.rebuilds.push(RebuildRow {
+                    session: session.to_owned(),
+                    at: entry.began_at,
+                    tokens: entry.tokens,
+                    cause: cause.clone(),
+                    owner: owner.clone(),
+                });
+            }
+        }
+        for entry in lists.compactions.values() {
+            if let Extra::Compaction {
+                before,
+                after,
+                trigger,
+            } = &entry.extra
+            {
+                self.compactions.push(CompactionRow {
+                    session: session.to_owned(),
+                    at: entry.began_at,
+                    before: *before,
+                    after: *after,
+                    trigger: trigger.clone(),
+                });
+            }
+        }
+        for entry in lists.agents.values() {
+            if let Extra::Agent {
+                agent_type,
+                own_total,
+                returned,
+                model,
+            } = &entry.extra
+            {
+                self.agents.push(AgentRow {
+                    session: session.to_owned(),
+                    at: entry.began_at,
+                    agent_type: agent_type.clone(),
+                    model: model.clone(),
+                    total: *own_total,
+                    returned: *returned,
+                });
+            }
+        }
+    }
+
+    /// The measurements of the view whose days `all` adds up; `cut` names the lists of a day
+    /// that lost entries.
+    fn measures(
+        mut self,
+        all: &Sum,
+        peak: Option<PeakRow>,
+        cut: &[EntryKind],
+        kind: SubjectKind,
+    ) -> Measures {
+        let mut causes: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+        for row in &self.rebuilds {
+            let sum = causes.entry(&row.cause).or_default();
+            sum.0 += 1;
+            sum.1 += row.tokens;
+        }
+        let mut rebuild_causes: Vec<CauseRow> = causes
+            .into_iter()
+            .map(|(cause, (count, tokens))| CauseRow {
+                cause: cause.to_owned(),
+                count,
+                tokens,
+            })
+            .collect();
+        rebuild_causes.sort_by_key(|c| Reverse(c.tokens));
+        self.rebuilds.sort_by_key(|r| (Reverse(r.tokens), r.at));
+        self.compactions.sort_by_key(|c| Reverse(c.at));
+        self.agents.sort_by_key(|a| (Reverse(a.total), a.at));
+        let more_rebuilds = capped(&mut self.rebuilds, cut.contains(&EntryKind::Rebuild));
+        let more_compactions = capped(&mut self.compactions, cut.contains(&EntryKind::Compaction));
+        let more_agents = capped(&mut self.agents, cut.contains(&EntryKind::Agent));
+
+        let mut startup: Vec<StartupRow> = all
+            .startup
+            .iter()
+            .filter(|(_, (tokens, _))| *tokens > 0)
+            .map(|(owner, (tokens, uses))| StartupRow {
+                source: source_name(owner.source).to_owned(),
+                part: kind_name(owner.part).to_owned(),
+                thing: thing_name(owner.thing).to_owned(),
+                name: owner.name.clone(),
+                tokens: *tokens,
+                // Only of what can be seen to be used (FR-016): never of instructions.
+                not_used: *uses == 0
+                    && matches!(
+                        owner.thing,
+                        Thing::Tool | Thing::Server | Thing::Skill | Thing::Agent
+                    ),
+            })
+            .collect();
+        startup.sort_by_key(|r| Reverse(r.tokens));
+
+        let mut failed: Vec<FailedRow> = all
+            .tools
+            .iter()
+            .filter(|(_, t)| t.failed > 0)
+            .map(|(tool, t)| FailedRow {
+                tool: tool.clone(),
+                failed: t.failed,
+                tokens: t.failed_tokens,
+            })
+            .collect();
+        failed.sort_by_key(|r| Reverse(r.tokens));
+
+        let ci_rounds = match kind {
+            SubjectKind::Coordinator => Vec::new(),
+            _ => all
+                .parts
+                .iter()
+                .filter_map(|(part, models)| {
+                    let Part::CiFixes(round) = *part else {
+                        return None;
+                    };
+                    let mut sum = Kinds::default();
+                    models.values().for_each(|k| plus(&mut sum, k));
+                    Some(CiRoundRow {
+                        round,
+                        figures: figures(&sum, 0),
+                    })
+                })
+                .collect(),
+        };
+        Measures {
+            startup,
+            peak,
+            rebuilds: self.rebuilds,
+            rebuild_causes,
+            compactions: self.compactions,
+            agents: self.agents,
+            failed,
+            ci_rounds,
+            more_rebuilds,
+            more_compactions,
+            more_agents,
+        }
+    }
+}
+
+/// Keeps the [`LISTED`] first of `rows`; whether there are others.
+fn capped<T>(rows: &mut Vec<T>, cut: bool) -> bool {
+    let more = cut || rows.len() > LISTED;
+    rows.truncate(LISTED);
+    more
+}
+
 /// The days of one or more sessions added up.
 #[derive(Default)]
 struct Sum {
@@ -266,6 +444,8 @@ struct Sum {
     parts: BTreeMap<Part, BTreeMap<(String, Option<String>), Kinds>>,
     turns: BTreeMap<Part, u64>,
     sources: BTreeMap<Owner, Kinds>,
+    /// What each part was at the start of a context, and how often it was used.
+    startup: BTreeMap<Owner, (u64, u64)>,
     tools: BTreeMap<String, ToolUse>,
 }
 
@@ -319,7 +499,13 @@ impl Sum {
         plus(&mut self.excess, &day.excess);
         plus(&mut self.subagents, &day.subagents);
         for (owner, used) in &day.sources {
-            plus(self.sources.entry(owner.clone()).or_default(), &used.kinds);
+            // A part that was only used has no tokens of its own.
+            if used.kinds != Kinds::default() {
+                plus(self.sources.entry(owner.clone()).or_default(), &used.kinds);
+            }
+            let start = self.startup.entry(owner.clone()).or_default();
+            start.0 += used.startup;
+            start.1 += used.uses;
         }
         for (name, t) in &day.tools {
             let sum = self.tools.entry(name.clone()).or_default();
@@ -327,6 +513,7 @@ impl Sum {
             sum.failed += t.failed;
             sum.added += t.added;
             sum.carried += t.carried;
+            sum.failed_tokens += t.failed_tokens;
         }
     }
 
@@ -1072,10 +1259,6 @@ mod tests {
         let view = view(kind_of(SubjectKind::Project, Period::All, sessions));
         assert_eq!((view.rows.len(), view.rows_left), (500, 1));
     }
-
-    use crate::platform::client_api::token_use::{
-        AgentRow, CauseRow, CiRoundRow, CompactionRow, FailedRow, RebuildRow,
-    };
 
     fn listed(id: &str, at: i64, tokens: u64, extra: Extra) -> Entry {
         Entry {

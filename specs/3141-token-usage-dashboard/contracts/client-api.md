@@ -20,7 +20,11 @@ pub struct TokenUseView {
   pub tools: Vec<ToolRow>,               // tool, calls, failed, added, carried, sum
   pub outputs: Vec<EntryRow>, pub reads: Vec<EntryRow>,                      // the 20 largest
   pub more_outputs: bool, pub more_reads: bool,  // the list is not all
-  pub measures: Measures,                // startup [{source, part, thing, name, tokens, not_used}], peak, rebuilds, compactions, agents, failed, ci_rounds
+  pub measures: Measures,                // startup [{source, part, thing, name, tokens, not_used}], peak {tokens, at},
+                                         // rebuilds [{session, at, tokens, cause, owner}] and rebuild_causes [{cause, count, tokens}],
+                                         // compactions [{session, at, before, after, trigger}], agents [{session, at, agent_type, model, total, returned}],
+                                         // failed [{tool, failed, tokens}], ci_rounds [{round, figures}] (none for a coordinator),
+                                         // more_rebuilds, more_compactions, more_agents: the 20 largest (compactions: latest) are listed
   pub suggestions: Vec<SuggestionRow>, pub done: Vec<DoneRow>, pub not_useful: Vec<SuggestionRow>,
   pub rows: Vec<UseRow>, pub rows_left: u32,   // a project's tasks and sessions without a task; a coordinator's sessions and the tasks it handed out; sessions of a task
   pub beside: Option<Figures>,           // project: its coordinators'; coordinator: the tasks it handed out
