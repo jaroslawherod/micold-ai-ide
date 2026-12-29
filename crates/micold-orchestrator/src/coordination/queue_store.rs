@@ -7,6 +7,7 @@ use std::sync::{Arc, RwLock};
 
 use micold_core::access::worker_access::AccessRefusal;
 use micold_core::coordination::board::{
+    Handoff,
     AutoFix, BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock, Slot, TroubleRecord,
 };
 use micold_core::coordination::kanban::KanbanDefaults;
@@ -35,7 +36,16 @@ pub(crate) const COLUMNS: &str =
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
      merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at, \
      on_hold_at, on_hold_by, on_hold_for, resumed_at, hold_note, first_order, first_by, first_at, \
-     orders, trouble, auto_fix, flow_refusal";
+     orders, trouble, auto_fix, flow_refusal, handoff";
+
+/// A handoff report and the phase its item was in when it was given.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandoffGiven {
+    /// The phase.
+    pub phase: Phase,
+    /// The report.
+    pub report: Handoff,
+}
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +129,8 @@ pub struct StoredTask {
     pub hold_note: Option<HoldNote>,
     /// Its mark that it runs first.
     pub first: Option<First>,
+    /// The handoff report its worker last gave (#3159).
+    pub handoff: Option<HandoffGiven>,
     /// How many holds, resumes and changes of the mark it had.
     pub orders: i64,
 }
@@ -388,6 +400,10 @@ impl SqlQueueStore {
                 None => None,
             },
             orders: row.try_get("orders")?,
+            // A record of what a worker said: one that does not parse is none.
+            handoff: row
+                .try_get::<Option<String>, _>("handoff")?
+                .and_then(|text| serde_json::from_str(&text).ok()),
         };
         stored.derive_state();
         Ok(stored)

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
+    Handoff,
     absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, observe, settle,
     wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark,
     Given, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
@@ -28,7 +29,8 @@ use super::beside_store::{Beside, LastStart, Wrote};
 use super::decisions_store::StoredDecision;
 use super::go_ahead_store::GivenAnswer;
 use super::messages::BOUNCE_QUESTION;
-use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::queue_store::{
+    HandoffGiven,Failure, SqlQueueStore, StoredTask, COLUMNS};
 use super::task_flows_store::FixedFlow;
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
@@ -341,6 +343,17 @@ impl Loaded {
     /// Records that the pull requests of the item `id` were reported at `at` (Unix milliseconds).
     /// Refused with what is still wrong when the reads made since show only what its worker knows
     /// (FR-018); the item keeps the report it had.
+    /// Keeps the handoff report of the worker of the open item `id`, given in the phase it is in.
+    pub fn hand_off(&mut self, id: &str, report: Handoff) {
+        let Some(phase) = self.board.item(id).and_then(Item::phase) else {
+            return;
+        };
+        self.facts.entry(id.to_owned()).or_default().handoff = Some(report.clone());
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.handoff = Some(HandoffGiven { phase, report });
+        }
+    }
+
     pub fn report(&mut self, id: &str, at: i64) -> Result<(), Trouble> {
         let held = self.facts.get(id).and_then(|f| f.reported_at);
         self.set_reported(id, Some(at));
@@ -519,7 +532,13 @@ impl Loaded {
                     t.trouble.clone_from(&seen.record);
                 }
                 found.insert(id.clone(), (seen.evidence.clone(), seen.given.clone()));
-                changes.extend(absorb(&mut self.board, id, &seen, reads.now));
+                let change = absorb(&mut self.board, id, &seen, reads.now);
+                // HANDOFF is entered at once, not by `settle` (#3159).
+                if let Some(Change::Moved { to, cause, .. }) = &change {
+                    let (evidence, given) = found.remove(id).unwrap_or_default();
+                    self.moved(id, *to, *cause, evidence, given);
+                }
+                changes.extend(change);
             }
         }
         let settled = settle(&mut self.board, reads.now);
@@ -598,6 +617,10 @@ impl Loaded {
             return;
         }
         t.evidence.add(evidence);
+        // Each HANDOFF asks anew.
+        if to == Phase::Handoff {
+            t.handoff = None;
+        }
         // The user knows of what it went on for (#3072 FR-020).
         if cause == MoveCause::ChecksFailed && counted {
             t.failure_log.extend(failing);
@@ -827,6 +850,7 @@ pub(crate) async fn lock_board_in(
 fn starts_anew(t: &mut StoredTask) {
     t.evidence = Evidence::default();
     (t.reported_at, t.unit, t.hold_note) = (None, None, None);
+    t.handoff = None;
 }
 
 /// Whether `t`, which was `old`, goes on after a hold; one that ended leaves its worker alone.
@@ -1299,6 +1323,11 @@ impl SqlQueueStore {
                 approval_off: approval_off.contains(&t.task.project),
                 reported_at: t.reported_at,
                 evidence: t.evidence.clone(),
+                handoff: t
+                    .handoff
+                    .as_ref()
+                    .filter(|given| t.place_in(given.phase))
+                    .map(|given| given.report.clone()),
                 trouble: t.trouble.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
                 no_unit: t.unit.is_none(),
@@ -1764,7 +1793,8 @@ impl SqlQueueStore {
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
              auto_start_held = COALESCE($41, auto_start_held), \
              trouble = $42, auto_fix = $43, \
-             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END \
+             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END, \
+             handoff = $45 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1827,6 +1857,7 @@ impl SqlQueueStore {
                 .as_ref()
                 .filter(|_| t.flow_refusal != old.flow_refusal),
         )?)
+        .bind(some_json(t.handoff.as_ref())?)
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

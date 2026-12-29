@@ -354,7 +354,10 @@ impl Loaded {
         if item.is_none_or(|i| i.phase() == Some(Phase::ReviewShip)) {
             return;
         }
-        let done = item.is_some_and(|i| i.state == ItemState::Ended(Ending::Done));
+        // Merged: in HANDOFF or done, so an approval was carried out.
+        let done = item.is_some_and(|i| {
+            i.state == ItemState::Ended(Ending::Done) || cause == MoveCause::Merged
+        });
         self.edit_decision(id, |d| {
             if d.decision.kind.merges() && !done {
                 d.void = Some((now, cause));

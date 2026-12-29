@@ -4,6 +4,7 @@
 //! [`UnitStore`], so the rules are tested on the in-memory stores; the caller delivers the
 //! returned [`Pointer`]s (data-model.md, *Pointer rule*).
 
+use micold_core::coordination::board::Handoff;
 use micold_core::coordination::child_state::{
     child_state, on_session_end, ChildFacts, ChildState, LatestDone,
 };
@@ -1220,6 +1221,19 @@ pub(crate) fn clipped(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
+/// The `handoff` argument of `report_done` (#3159).
+fn handoff_of(args: &Value) -> Result<Option<Handoff>, CoordinatorCallError> {
+    match args.get("handoff") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone()).map(Some).map_err(|error| {
+            refusal(
+                "invalid_argument",
+                format!("handoff must be {{prs_merged, changes_needed, issue, remaining}}: {error}"),
+            )
+        }),
+    }
+}
+
 fn prs_of(unit: &StoredUnit, args: &Value) -> Result<Vec<PrRef>, CoordinatorCallError> {
     let Some(list) = args.get("prs") else {
         return Ok(vec![]);
@@ -1312,9 +1326,10 @@ pub fn serve(
                 outcome,
                 body: str_arg(&args, "body").unwrap_or_default(),
                 prs: prs_of(unit, &args)?,
+                handoff: handoff_of(&args)?,
             };
-            let (stored, pointer) = report_done::run(queue, unit, session, report)?;
-            Ok((json!({ "id": stored.id }), pointer.into_iter().collect()))
+            let (stored, pointers) = report_done::run(queue, unit, session, report)?;
+            Ok((json!({ "id": stored.id }), pointers))
         }
         (PARENT_INPUT, Caller::Worker { unit, session }) => {
             let text = required(&args, "text")?;

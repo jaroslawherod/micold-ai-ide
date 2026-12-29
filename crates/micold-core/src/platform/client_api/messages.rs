@@ -3695,7 +3695,9 @@ pub enum TaskPhase {
     Ci,
     /// Green; waits for a review and its merge.
     ReviewShip,
-    /// Merged, or done without a pull request.
+    /// Merged; its worker says whether the task is complete (#3159).
+    Handoff,
+    /// Merged and handed off, or done without a pull request.
     Done,
     /// Its worker failed or stopped, or it was closed without its work being merged.
     Failed,
@@ -3829,6 +3831,12 @@ pub struct TaskRow {
     /// It waits for the user's go-ahead to fix failed checks or a conflict (#3072).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub go_ahead: Option<Box<TaskGoAhead>>,
+    /// What its worker last reported after the merge (#3159).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<Box<crate::coordination::board::Handoff>>,
+    /// It is done, and its worker gave no handoff report after the merge (#3159).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub handoff_missing: bool,
 }
 
 /// A failing check and its page.

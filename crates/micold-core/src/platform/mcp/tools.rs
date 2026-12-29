@@ -1166,7 +1166,10 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "report_done",
         description: "Report your unit's outcome to your coordinator (workers only), with the \
-            pull requests you opened. The unit stays running until the coordinator closes it.",
+            pull requests you opened. After your pull requests merged your task is in HANDOFF: \
+            handoff then says whether the task is complete, and is required, as it is when you \
+            report success without a pull request. The unit stays running until the coordinator \
+            closes it.",
         properties: || {
             json!({
                 "outcome": {"type": "string", "enum": ["succeeded", "failed"]},
@@ -1174,6 +1177,19 @@ const TOOLS: &[Tool] = &[
                     "repository": {"type": "string"}, "number": {"type": "integer", "minimum": 1}},
                     "required": ["number"]},
                     "description": "repository is required when the project has several."},
+                "handoff": {"type": "object", "properties": {
+                    "prs_merged": {"type": "boolean",
+                        "description": "Whether all pull requests of the task are merged."},
+                    "changes_needed": {"type": "array", "items": {"type": "string"},
+                        "description": "Changes of the task's own scope still needed: they return \
+                            the task to IMPLEMENT. Empty when there is none."},
+                    "issue": {"type": "string", "enum": ["closed", "open", "none"],
+                        "description": "closed: you closed it; open: it stays open or you only \
+                            recommend closing it (say why in remaining); none: no issue."},
+                    "remaining": {"type": "array", "items": {"type": "string"},
+                        "description": "What else is left, such as follow-up issues."}},
+                    "required": ["prs_merged", "issue"],
+                    "additionalProperties": false},
                 "body": {"type": "string", "description": "What was done."},
                 "request_id": {"type": "string", "description": "Your own id, for replay."},
             })

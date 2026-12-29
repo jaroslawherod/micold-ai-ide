@@ -404,6 +404,7 @@ mod board_scenarios {
                 TaskPhase::Failed => 6,
                 TaskPhase::Cancelled => 7,
                 TaskPhase::Rejected => 8,
+                TaskPhase::Handoff => 9,
             });
             blocks.extend(row.blocks.iter().map(|b| match b.cause {
                 BlockCause::Question => 0,
@@ -435,7 +436,7 @@ mod board_scenarios {
                 WaitCause::OnHoldDependency => 12,
             }));
         }
-        assert_eq!(phases, (0..=8).collect(), "phases");
+        assert_eq!(phases, (0..=9).collect(), "phases");
         assert_eq!(blocks, (0..=11).collect(), "causes of a block");
         assert_eq!(waits, (0..=12).collect(), "causes of a wait");
     }
