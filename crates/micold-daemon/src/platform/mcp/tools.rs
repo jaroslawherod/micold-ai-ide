@@ -213,8 +213,11 @@ pub async fn call(
         }
         (result, _) => result,
     };
+    // A coordinator is no worker of a task: it reads today's answer (#2903 FR-007).
     let result = match (result, &task_from) {
-        (Ok(who), Some(gateway)) => Ok(with_task(gateway.as_ref(), caller, who).await),
+        (Ok(who), Some(gateway)) if !is_coordinator(&state, caller).await => {
+            Ok(with_task(gateway.as_ref(), caller, who).await)
+        }
         (result, _) => result,
     };
     if let Some(mut object) = audited {
@@ -412,17 +415,8 @@ async fn coordinator_route(
         if let Err(error) = parse_tool_call(name, arguments) {
             return Some(Err(error));
         }
-    } else {
-        let st = Arc::clone(state);
-        let is_coordinator = blocking(move || {
-            let (who, _) = resolve_caller(&st, caller)?;
-            Ok(who.role == micold_core::workspaces::depth::Role::Coordinator)
-        })
-        .await
-        .unwrap_or(false);
-        if !is_coordinator {
-            return None;
-        }
+    } else if !is_coordinator(state, caller).await {
+        return None;
     }
     let done = gateway
         .coordinator_call(caller.0.to_string(), name.to_owned(), arguments.to_string())
@@ -442,6 +436,17 @@ async fn coordinator_route(
             .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
         Err(error) => Err(refused_call(error)),
     })
+}
+
+/// Whether `caller` is stored here as a coordinator; no when that cannot be read.
+async fn is_coordinator(state: &Arc<DaemonState>, caller: SessionId) -> bool {
+    let st = Arc::clone(state);
+    blocking(move || {
+        let (who, _) = resolve_caller(&st, caller)?;
+        Ok(who.role == micold_core::workspaces::depth::Role::Coordinator)
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// How long `whoami` waits for the caller's task.

@@ -184,6 +184,22 @@ async fn whoami_says_that_the_task_is_not_known_when_it_cannot_be_read() {
     }
 }
 
+/// #2903 FR-007: a coordinator is known here to be no worker, so nothing is asked and an orchestrator
+/// that cannot answer changes nothing.
+#[tokio::test]
+async fn whoami_of_a_coordinator_is_not_asked_of_the_orchestrator() {
+    let mut coordinator = session(sid(4), None, TerminalMode::AiCli, AiCli::ClaudeCode);
+    let standing = serde_json::from_value(json!({"role": "coordinator", "depth": 1}));
+    coordinator.standing = Some(standing.unwrap());
+    let f = fixture_with(vec![coordinator]).await;
+    let today = f.ok(sid(4), "whoami", json!({})).await;
+    let refused = CoordinatorCallError::new("internal", "the store cannot be read");
+    let orchestrator = Answers::with(Err(refused));
+    f.state.set_peer_gateway(Some(orchestrator.clone()));
+    assert_eq!(f.ok(sid(4), "whoami", json!({})).await, today);
+    assert!(orchestrator.asked.lock().unwrap().is_empty());
+}
+
 /// #2903: the daemon's own question is no tool, so an agent can neither see nor call it.
 #[tokio::test]
 async fn the_question_for_the_task_is_no_tool_of_an_agent() {
