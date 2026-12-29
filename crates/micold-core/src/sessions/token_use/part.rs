@@ -28,7 +28,7 @@ pub struct Message {
 /// The part of a task's request at `t_ms`: that of the last move not after it.
 pub fn task_part(moves: &[Move], t_ms: i64) -> Part {
     let until = || moves.iter().filter(|m| m.at_ms <= t_ms);
-    let Some(last) = until().last() else {
+    let Some(last) = until().next_back() else {
         return Part::Other;
     };
     match last.to_phase.as_str() {
