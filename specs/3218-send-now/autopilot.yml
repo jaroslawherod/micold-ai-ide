@@ -11,18 +11,19 @@ model: opus
 supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
-phase: tasks
-next_step: "design PR open; after its merge, milestone M1"
+phase: milestones
+next_step: "milestone M1: T005 (T001 to T004 are done, not pushed)"
 prs:
   - pr: 3222
     purpose: design
-    state: open
+    state: merged
+    sha: 08c3b26e0
 milestones:
   - id: M1
     tasks: T001-T020
     tier: full
     deliverable: "send_now on /api/ws delivers waiting messages at the worker's next pause, once; an unconfirmed one comes back on hold and marked. Kept whole above the split threshold: the daemon announces send-now/1, so a part without US4 would let a later client lose messages"
-    state: queued
+    state: handover
   - id: M2
     tasks: T021-T031
     tier: full
@@ -60,6 +61,25 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: specification only, no code
+  - id: M1
+    unit: "Milestone M1 3218"
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "pending"
+      - gate: api-types.sh --check
+        status: run
+        result: "pending"
+      - gate: client-e2e
+        status: excluded
+        reason: "nothing visible changes in M1"
+      - gate: sandbox and kind suites
+        status: excluded
+        reason: "on demand only (#2475)"
 decisions:
   - id: D1
     phase: spec
@@ -171,7 +191,28 @@ reviews:
     head: 3ec89cb13467141757c4d58f05a62f11fe94ad9f
     verdict: "MINOR-ONLY: 2 MINOR, fixed, prose only; scoped round approved with the escalation's answer (option A)"
 declined: []
-handover: None.
+handover: |
+  T001 to T004 are done and committed, not pushed; no PR. Next: T005. T012 was done before.
+  T011 is partly in the code because the workspace had to compile: QueueChange::SendNow in ws.rs and
+  directory.rs (capability check, needs_turn_end, held -> session_held), holds::wakes, handed in input_of.
+  Its tests (T010) are not written; CAP_SEND_NOW is not announced yet, so nothing reaches a daemon.
+  Daemon: DaemonState::input_message sends `handed: None` and server.rs has no arm for ClientMsg::SendNow
+  (T009). `is_slash_command` (user_message.rs) and `parse_receipt` (receipt.rs) exist for T005 and T009;
+  every write already carries a new uuid (StructuredSession::write_user_message).
+  Tools: cargo only through `mise exec --`; core integration tests are one target: `cargo test -p
+  micold-core --test main -- <module>`. `pnpm install` is done in this worktree.
+  Where the code is: state.rs from `fn input_message` to `fn ask_interrupt` (about 430 lines) is every
+  lock section that ends with pump_locked; server.rs answer_queue_change; structured.rs struct Emit,
+  write_user_message, write_interrupt, read_events. Read those ranges only.
+  Lock order: state, then queues, then turn; the reader takes emit, then turn, and reports to the state
+  after both are released (as on_turn_end does). So a receipt is handled in read_events under emit
+  (TurnState drops the written entry, its UserSent note is emitted) and then reported by a callback
+  beside on_turn_end, which runs SessionInput::received, the step and the broadcast.
+  pump_locked returns one Delivery; the step can return several hand-overs, so deliver() and
+  delivery_failed() need a list, and turn_closed must treat a turn that opened by itself after a result
+  as "working" (follow_turn reads the turn idle, so it already does).
+  Not read yet: content.rs around line 57 (UserSent clears stop_asked, T019), tests/support/structured.rs
+  (fake_stream_cli), ws_turn_queue.rs (pattern for ws_send_now.rs).
 escalation: None.
 followups: []
 phase_times:
@@ -185,6 +226,11 @@ phase_times:
     started_at: "2026-12-29T19:33:03Z"
     ended_at: "2026-12-29T19:51:45Z"
     wall_seconds: 1122
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-29T19:51:45Z"
+    ended_at: "2026-12-29T20:34:20Z"
+    wall_seconds: 2555
 tokens:
   - phase: clarify
     kind: unit
@@ -604,5 +650,140 @@ tokens:
     cost_eq: 1843145
     wall_s: 14119
     tool_calls: 128
+    rebuilds: 4
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 38
+    cache_read: 1419839
+    cache_write: 9786
+    output: 3817
+    cost_eq: 180678
+    wall_s: 2634
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Milestone M1 3218 [a08b7f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 38
+    cache_read: 2628755
+    cache_write: 234238
+    output: 32721
+    cost_eq: 719316
+    wall_s: 4688
+    tool_calls: 50
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Scoped review 3218 turn-opener state [a6a0c5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 189330
+    cache_write: 43457
+    output: 6402
+    cost_eq: 105276
+    wall_s: 117
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 3218 [a6b26a]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 382605
+    cache_write: 4555
+    output: 1293
+    cost_eq: 50426
+    wall_s: 15
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 3218 part 2 [aaffbf]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 40
+    cache_read: 1230181
+    cache_write: 88397
+    output: 14942
+    cost_eq: 308264
+    wall_s: 2316
+    tool_calls: 19
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 492
+    cache_read: 14939899
+    cache_write: 1832801
+    output: 303855
+    cost_eq: 5368948
+    wall_s: 29976
+    tool_calls: 375
+    rebuilds: 8
+    review_rounds: "9"
+  - phase: tasks
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 24
+    cache_read: 409946
+    cache_write: 57654
+    output: 10809
+    cost_eq: 167131
+    wall_s: 55
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 166
+    cache_read: 6720483
+    cache_write: 1004943
+    output: 157127
+    cost_eq: 2714028
+    wall_s: 10720
+    tool_calls: 189
+    rebuilds: 4
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 302
+    cache_read: 7809470
+    cache_write: 770204
+    output: 135919
+    cost_eq: 2487789
+    wall_s: 19201
+    tool_calls: 174
     rebuilds: 4
     review_rounds: -

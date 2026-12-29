@@ -2322,6 +2322,40 @@
           "type": "object"
         },
         {
+          "description": "Hand messages that wait to the agent at its next pause, in the queue's order; answered `ok`,\nalso for one that was sent now before. Refused `queue_gone`, `needs_turn_end`, `session_held`,\n`not_running` or `send_now_outdated` (#3218).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "entries": {
+              "description": "The entries, from the session's input; at least one.",
+              "items": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "send_now",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "entries"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The whole input of a pending permission prompt, whose preview may be cut; answered\n`permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).",
           "properties": {
             "daemon": {
@@ -7554,6 +7588,58 @@
       ],
       "type": "object"
     },
+    "HandedView": {
+      "description": "One message sent now that the agent has not received (#3218): not editable, not removable.",
+      "properties": {
+        "id": {
+          "description": "The entry it was in the queue.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pictures": {
+          "description": "Its pictures, in order, without their bytes.",
+          "items": {
+            "$ref": "#/definitions/QueuedPicture"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "Its whole text.",
+          "type": "string"
+        },
+        "when": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HandedWhen"
+            }
+          ],
+          "description": "When the agent receives it."
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "pictures",
+        "when"
+      ],
+      "type": "object"
+    },
+    "HandedWhen": {
+      "description": "When the agent receives a message sent now.",
+      "oneOf": [
+        {
+          "const": "next_pause",
+          "description": "At its next pause between commands, in this turn.",
+          "type": "string"
+        },
+        {
+          "const": "turn_end",
+          "description": "After this turn.",
+          "type": "string"
+        }
+      ]
+    },
     "HeldToken": {
       "description": "One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a\nvalue.",
       "properties": {
@@ -10278,6 +10364,10 @@
     "QueuedView": {
       "description": "One message that waits.",
       "properties": {
+        "between_turns": {
+          "description": "The agent takes it only between turns: `send_now` refuses it during one (#3218).",
+          "type": "boolean"
+        },
         "id": {
           "description": "The entry, as the queue requests name it.",
           "format": "uint64",
@@ -10294,6 +10384,10 @@
         "text": {
           "description": "Its whole text.",
           "type": "string"
+        },
+        "unsure": {
+          "description": "It was sent now, and the agent may not have received it (#3218).",
+          "type": "boolean"
         }
       },
       "required": [
@@ -13851,6 +13945,16 @@
     "SessionInputView": {
       "description": "What a structured session's windows show of its input.",
       "properties": {
+        "handed": {
+          "description": "The messages sent now that the agent has not received, in the order it receives them. Absent\nfrom a daemon that does not know `send_now`, which is then not offered (#3218).",
+          "items": {
+            "$ref": "#/definitions/HandedView"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "hold": {
           "description": "The daemon holds the queue: none of it is sent until it is released.",
           "type": "boolean"

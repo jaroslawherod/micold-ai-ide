@@ -410,7 +410,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 138 → 139 for #3060's flow of a task (`ClientMsg::PutTaskFlow`, `{SessionCreate,
 /// WorkspaceProvision}.flow`, `OperationResult::TaskFlowStored`, `SessionSummary.flow_missing`).
 /// 139 → 140 for #2679's upstreams ahead of a start (`WorkOrderKind::Upstreams`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 140;
+/// 140 → 141 for #3218's send now (`ClientMsg::SendNow`, `StructuredInput.handed`,
+/// `QueuedSummary.unsure`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 141;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -578,6 +580,25 @@ fn the_area_restore_messages_are_in_the_hashed_source() {
         assert!(
             messages.contains(anchor),
             "`{anchor}` is not in messages.rs, so version 120's hash does not cover the area restore"
+        );
+    }
+}
+
+#[test]
+fn the_send_now_messages_are_in_the_hashed_source() {
+    // #3218 (version 141, contracts/client-api.md *Daemon wire*).
+    let (messages, _grid, _envelope, _routing) = read_protocol_source();
+    let messages = canonicalize(&messages);
+    for anchor in [
+        "SendNow {",
+        "entries: Vec<QueueEntryId>,",
+        "handed: Option<Vec<HandedSummary>>,",
+        "pub enum HandOverTime {",
+        "unsure: bool,",
+    ] {
+        assert!(
+            messages.contains(anchor),
+            "`{anchor}` is not in messages.rs, so version 141's hash does not cover send now"
         );
     }
 }

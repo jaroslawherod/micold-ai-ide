@@ -6,6 +6,7 @@ use std::fmt;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::Serialize;
+use uuid::Uuid;
 
 use super::attachment::ImageAttachment;
 
@@ -80,16 +81,24 @@ impl fmt::Display for UserMessageRefusal {
     }
 }
 
+/// Whether the agent takes `text` only between turns (#3218 FR-008, research R6): its first character
+/// after white space is `/`, with pictures or not. The CLI holds such a message back until the turn
+/// ends, or, with a picture, takes it as plain text.
+pub fn is_slash_command(text: &str) -> bool {
+    text.trim_start().starts_with('/')
+}
+
 /// The stream-json line that delivers `text` and `images` as one user message, newline included
 /// (contracts/claude-input.md): a text block when the text is not blank, then each picture as a
-/// base64 image block, in order. With no pictures it is #938's line, byte for byte. The text goes
-/// through `serde_json` escaping, so lines, quotes and non-ASCII text arrive unchanged.
-pub fn encode_user_message(text: &str, images: &[ImageAttachment]) -> String {
+/// base64 image block, in order. `uuid` names the message in the CLI's receipts, and the CLI drops a
+/// line whose `uuid` it has seen, so every write needs a new one (#3218, S-1, S-13). The text goes through `serde_json` escaping, so lines, quotes and non-ASCII text arrive unchanged.
+pub fn encode_user_message(text: &str, images: &[ImageAttachment], uuid: Uuid) -> String {
     // Typed rather than `json!`, so the keys keep the contract's order (a `serde_json::Map` sorts).
     #[derive(Serialize)]
     struct Line<'a> {
         r#type: &'static str,
         message: Message<'a>,
+        uuid: Uuid,
     }
     #[derive(Serialize)]
     struct Message<'a> {
@@ -125,6 +134,7 @@ pub fn encode_user_message(text: &str, images: &[ImageAttachment]) -> String {
             role: "user",
             content,
         },
+        uuid,
     };
     // Serializing plain strings into JSON cannot fail.
     let mut line = serde_json::to_string(&line).unwrap_or_default();
@@ -136,6 +146,8 @@ pub fn encode_user_message(text: &str, images: &[ImageAttachment]) -> String {
 mod tests {
     use super::*;
     use crate::sessions::structured::attachment::admit;
+
+    const ID: Uuid = Uuid::from_u128(0x4000_8000_0000_0000_0001);
 
     #[test]
     fn every_refusal_has_a_user_sentence() {
@@ -156,8 +168,8 @@ mod tests {
     #[test]
     fn a_message_is_exactly_one_stream_json_user_line() {
         assert_eq!(
-            encode_user_message("hi", &[]),
-            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n"
+            encode_user_message("hi", &[], ID),
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},\"uuid\":\"00000000-0000-4000-8000-000000000001\"}\n"
         );
     }
 
@@ -168,7 +180,7 @@ mod tests {
             "say \"hi\" \\ back",
             "zażółć 🦀 日本",
         ] {
-            let line = encode_user_message(text, &[]);
+            let line = encode_user_message(text, &[], ID);
             assert!(line.ends_with('\n'));
             assert_eq!(line.matches('\n').count(), 1, "one line: {line:?}");
             let value: serde_json::Value = serde_json::from_str(&line).expect("json");
@@ -184,13 +196,13 @@ mod tests {
     fn pictures_follow_the_text_in_attach_order_as_base64_image_blocks() {
         let png = picture("a.png", b"\x89PNG\r\n\x1a\nIHDR");
         let gif = picture("b.gif", b"GIF89a!");
-        let line = encode_user_message("look", &[png, gif]);
+        let line = encode_user_message("look", &[png, gif], ID);
         assert_eq!(
             line,
             "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[\
              {\"type\":\"text\",\"text\":\"look\"},\
              {\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgpJSERS\"}},\
-             {\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/gif\",\"data\":\"R0lGODlhIQ==\"}}]}}\n"
+             {\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/gif\",\"data\":\"R0lGODlhIQ==\"}}]},\"uuid\":\"00000000-0000-4000-8000-000000000001\"}\n"
         );
     }
 
@@ -198,12 +210,15 @@ mod tests {
     fn blank_text_with_pictures_has_no_text_block() {
         let png = picture("a.png", b"\x89PNG\r\n\x1a\n");
         for text in ["", " \n\t"] {
-            let line = encode_user_message(text, std::slice::from_ref(&png));
+            let line = encode_user_message(text, std::slice::from_ref(&png), ID);
             let value: serde_json::Value = serde_json::from_str(&line).expect("json");
             let content = value["message"]["content"].as_array().expect("content");
             assert_eq!(content.len(), 1, "{line}");
             assert_eq!(content[0]["type"], "image");
-            assert!(line.ends_with("}]}}\n") && line.matches('\n').count() == 1);
+            assert!(
+                line.ends_with("}]},\"uuid\":\"00000000-0000-4000-8000-000000000001\"}\n")
+                    && line.matches('\n').count() == 1
+            );
         }
     }
 }

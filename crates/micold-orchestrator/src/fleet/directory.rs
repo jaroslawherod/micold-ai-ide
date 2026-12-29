@@ -1348,6 +1348,8 @@ fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
     match detail.as_deref() {
         Some("gone") => "queue_gone".into(),
         Some("pictures_changed") => "queue_pictures_changed".into(),
+        Some("needs_turn_end") => "needs_turn_end".into(),
+        Some("held") => "session_held".into(),
         _ => prompt_refusal(kind, detail),
     }
 }
@@ -1356,7 +1358,10 @@ fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
 fn queue_deadline(change: &QueueChange) -> std::time::Duration {
     match change {
         QueueChange::Take(_) => CREATE_DEADLINE,
-        QueueChange::Edit { .. } | QueueChange::Remove(_) | QueueChange::Release => LIST_DEADLINE,
+        QueueChange::Edit { .. }
+        | QueueChange::Remove(_)
+        | QueueChange::Release
+        | QueueChange::SendNow(_) => LIST_DEADLINE,
     }
 }
 
@@ -2502,6 +2507,14 @@ impl InProcess {
                 "the daemon is too old to edit a message with pictures",
             ));
         }
+        if matches!(change, QueueChange::SendNow(_))
+            && !self.announced(daemon, micold_core::coordination::work_order::CAP_SEND_NOW)
+        {
+            return Err(ApiError::refused(
+                "send_now_outdated",
+                "the daemon is too old to send a waiting message now",
+            ));
+        }
         let deadline = queue_deadline(&change);
         let (mut conversation, session) = self.session_on(daemon, session, true).await?;
         let request = match change {
@@ -2529,6 +2542,11 @@ impl InProcess {
                 entry: QueueEntryId(entry),
             },
             QueueChange::Release => ClientMsg::QueueRelease { req: REQ, session },
+            QueueChange::SendNow(entries) => ClientMsg::SendNow {
+                req: REQ,
+                session,
+                entries: entries.into_iter().map(QueueEntryId).collect(),
+            },
         };
         let done = Self::operation_with(&mut conversation, &request, deadline, queue_refusal).await;
         let done = done.map_err(unanswered)?;

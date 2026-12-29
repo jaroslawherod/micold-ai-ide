@@ -950,9 +950,9 @@ impl StructuredSession {
                 .map(|image| image.name().to_owned())
                 .collect(),
         });
-        let line = self
-            .backend
-            .encode_user_message(&message.text, &message.images);
+        let line =
+            self.backend
+                .encode_user_message(&message.text, &message.images, uuid::Uuid::new_v4());
         let written = {
             let mut stdin = lock(&self.stdin);
             // A model chosen during the turn before goes first (#943 FR-015), then the effort

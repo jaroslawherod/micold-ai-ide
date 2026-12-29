@@ -178,6 +178,7 @@ async fn input_until(
                 phase,
                 hold,
                 queue,
+                ..
             }) = client.next().await.expect("stream open").unwrap()
             {
                 if session == id && done(&phase, hold, &queue) {

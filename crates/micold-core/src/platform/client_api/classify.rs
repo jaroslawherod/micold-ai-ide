@@ -51,6 +51,7 @@ pub const KINDS: &[&str] = &[
     "remove_queued",
     "take_queued",
     "release_queue",
+    "send_now",
     "read_permission_input",
     "answer_permission",
     "answer_confirmation",
@@ -254,6 +255,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RemoveQueued { .. }
         | RequestBody::TakeQueued { .. }
         | RequestBody::ReleaseQueue { .. }
+        | RequestBody::SendNow { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
@@ -418,6 +420,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::RemoveQueued { .. }
         | RequestBody::TakeQueued { .. }
         | RequestBody::ReleaseQueue { .. }
+        | RequestBody::SendNow { .. }
         | RequestBody::ReadPermissionInput { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
@@ -535,6 +538,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "remove_queued" | "take_queued" => r#","daemon":"d","session":"s","entry":1"#,
         "read_permission_input" => r#","daemon":"d","session":"s","prompt":1"#,
         "stop_session" | "release_queue" => r#","daemon":"d","session":"s""#,
+        "send_now" => r#","daemon":"d","session":"s","entries":[1]"#,
         "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
         "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
         "set_model" => r#","daemon":"d","session":"s","model":"opus""#,
@@ -1018,6 +1022,7 @@ mod tests {
             "remove_queued",
             "take_queued",
             "release_queue",
+            "send_now",
         ] {
             assert!(KINDS.contains(&kind), "{kind} is a known request kind");
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");

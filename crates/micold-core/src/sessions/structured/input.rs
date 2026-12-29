@@ -45,6 +45,7 @@ impl From<&QueuedMessage> for QueuedSummary {
             id: queued.id,
             text: queued.message.text.clone(),
             attachments: queued.message.images.iter().map(Into::into).collect(),
+            unsure: false,
         }
     }
 }

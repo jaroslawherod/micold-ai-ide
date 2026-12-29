@@ -1010,6 +1010,18 @@ pub enum ClientMsg {
         /// Target session.
         session: SessionId,
     },
+    /// **Send now** (#3218): hand `entries` of the queue to the agent at its next pause, in the
+    /// queue's order whatever order they are named in. Answered `OperationOk(Ack)`, also for an entry
+    /// that was sent now before; else `OperationError` with the `detail` `gone`, `needs_turn_end`,
+    /// `held` or `not_running`. Sent only to a daemon announcing `send-now/1`.
+    SendNow {
+        /// Correlation id.
+        req: u64,
+        /// Target session.
+        session: SessionId,
+        /// The entries, at least one.
+        entries: Vec<QueueEntryId>,
+    },
 
     // --- Setup (feature 1289, contract C1) ---
     /// Replace this daemon's in-memory setup command for `project` (`None` clears it). `project`
@@ -1932,6 +1944,10 @@ pub enum DaemonMsg {
         hold: bool,
         /// The queued messages, in delivery order.
         queue: Vec<QueuedSummary>,
+        /// The messages sent now that the agent has not received, in the order it receives them
+        /// (#3218). `None` from a daemon that does not know **Send now**.
+        #[serde(default)]
+        handed: Option<Vec<HandedSummary>>,
     },
     // --- Setup (feature 1289, contract C2) ---
     /// A location's setup run changed state, to every client. `run: None` when the record went away.
@@ -2100,6 +2116,32 @@ pub struct QueuedSummary {
     pub text: String,
     /// Its pictures, in order.
     pub attachments: Vec<AttachmentMeta>,
+    /// It was sent now, and whether the agent received it is not known (#3218 FR-017).
+    #[serde(default)]
+    pub unsure: bool,
+}
+
+/// What every window is shown of a message sent now and not received yet (#3218), as
+/// [`QueuedSummary`] is of one that waits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedSummary {
+    /// The entry it was in the queue.
+    pub id: QueueEntryId,
+    /// Its whole text.
+    pub text: String,
+    /// Its pictures, in order.
+    pub attachments: Vec<AttachmentMeta>,
+    /// When the agent receives it.
+    pub when: HandOverTime,
+}
+
+/// When the agent receives a message sent now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HandOverTime {
+    /// At its next pause between commands, in this turn.
+    NextPause,
+    /// After this turn: it is not given to the agent during it.
+    TurnEnd,
 }
 
 /// A picture format the CLI accepts.

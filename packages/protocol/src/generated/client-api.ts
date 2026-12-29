@@ -521,6 +521,23 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The entries, from the session's input; at least one.
+       *
+       * @minItems 1
+       */
+      entries: [number, ...number[]];
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "send_now";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The prompt's id, from `permission_requested`.
        */
       prompt: number;
@@ -3579,6 +3596,10 @@ export type CommandKindName = "skill" | "custom" | "built_in" | "app";
  */
 export type TerminalReason = "config" | "mcp" | "agents" | "login" | "logout" | "cli";
 /**
+ * When the agent receives a message sent now.
+ */
+export type HandedWhen = "next_pause" | "turn_end";
+/**
  * Where a session's turn stands.
  */
 export type TurnView =
@@ -6339,6 +6360,11 @@ export interface SessionCommand {
  */
 export interface SessionInputView {
   /**
+   * The messages sent now that the agent has not received, in the order it receives them. Absent
+   * from a daemon that does not know `send_now`, which is then not offered (#3218).
+   */
+  handed?: HandedView[] | null;
+  /**
    * The daemon holds the queue: none of it is sent until it is released.
    */
   hold: boolean;
@@ -6352,11 +6378,11 @@ export interface SessionInputView {
   turn: TurnView;
 }
 /**
- * One message that waits.
+ * One message sent now that the agent has not received (#3218): not editable, not removable.
  */
-export interface QueuedView {
+export interface HandedView {
   /**
-   * The entry, as the queue requests name it.
+   * The entry it was in the queue.
    */
   id: number;
   /**
@@ -6367,6 +6393,10 @@ export interface QueuedView {
    * Its whole text.
    */
   text: string;
+  /**
+   * When the agent receives it.
+   */
+  when: HandedWhen;
 }
 /**
  * A picture of a message that waits.
@@ -6380,6 +6410,31 @@ export interface QueuedPicture {
    * Its size in bytes.
    */
   size: number;
+}
+/**
+ * One message that waits.
+ */
+export interface QueuedView {
+  /**
+   * The agent takes it only between turns: `send_now` refuses it during one (#3218).
+   */
+  between_turns?: boolean;
+  /**
+   * The entry, as the queue requests name it.
+   */
+  id: number;
+  /**
+   * Its pictures, in order, without their bytes.
+   */
+  pictures: QueuedPicture[];
+  /**
+   * Its whole text.
+   */
+  text: string;
+  /**
+   * It was sent now, and the agent may not have received it (#3218).
+   */
+  unsure?: boolean;
 }
 /**
  * One model the agent reported it accepts. No effort support: the effort chip has its own.

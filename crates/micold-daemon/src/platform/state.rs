@@ -11173,6 +11173,8 @@ impl DaemonState {
             phase,
             hold,
             queue,
+            // `None` until the daemon hands messages over (#3218 T009).
+            handed: None,
         })
     }
 

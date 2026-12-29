@@ -190,6 +190,7 @@ impl Window {
                 phase,
                 hold,
                 queue,
+                ..
             }) => self.inputs.entry(session).or_default().push(Seen {
                 phase,
                 hold,
@@ -313,6 +314,17 @@ fn delivered(dir: &Path) -> Vec<String> {
             first["text"].as_str().unwrap_or_default().to_owned()
         })
         .collect()
+}
+
+/// A user message's line without its `uuid`, which every write makes anew (#3218).
+fn without_uuid(line: &str) -> serde_json::Value {
+    let mut line: serde_json::Value = serde_json::from_str(line).expect("json");
+    let uuid = line.as_object_mut().and_then(|line| line.remove("uuid"));
+    assert!(
+        uuid.is_some_and(|uuid| uuid.is_string()),
+        "a user message has a uuid"
+    );
+    line
 }
 
 /// Wait, within 10 s, until the stand-in in `dir` has read `expected`, and nothing else.
@@ -461,8 +473,8 @@ async fn a_send_to_an_idle_session_is_one_line_equal_to_its_encoding() {
         };
         assert_eq!(lines.len(), n + 1, "one line per send");
         assert_eq!(
-            format!("{}\n", lines[n]),
-            encode_user_message(text, images),
+            without_uuid(&lines[n]),
+            without_uuid(&encode_user_message(text, images, uuid::Uuid::nil())),
             "the line is the message's encoding"
         );
         // Its turn's result, so the next send finds the session idle again.
@@ -743,8 +755,8 @@ async fn a_busy_send_is_queued_and_each_result_delivers_one() {
     end_turn(project.path(), 2);
     delivered_is(project.path(), &["m1", "q1", "q2"]).await;
     assert_eq!(
-        format!("{}\n", stdin_lines(project.path())[2]),
-        encode_user_message("q2", &[picture]),
+        without_uuid(&stdin_lines(project.path())[2]),
+        without_uuid(&encode_user_message("q2", &[picture], uuid::Uuid::nil())),
         "the queued picture goes out with its image block"
     );
     two.sees(id, "the queue empty", |s| s.queue.is_empty() && s.busy())

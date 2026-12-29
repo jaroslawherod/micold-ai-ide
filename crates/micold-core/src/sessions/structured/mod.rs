@@ -17,6 +17,7 @@ pub mod model;
 mod parse;
 pub mod permission;
 pub mod plain;
+mod receipt;
 mod saved;
 mod saved_queue;
 mod turn;
@@ -33,7 +34,8 @@ pub use input::{
 };
 pub use lines::LineSplitter;
 pub use parse::{pair_tool_calls, parse_line};
+pub use receipt::{parse_receipt, Receipt, ReceiptState};
 pub use saved::{decode_events, encode_events, EVENTS_FORMAT_VERSION, MAX_EVENTS_FILE_BYTES};
 pub use saved_queue::{decode_queue, encode_queue, MAX_QUEUE_FILE_BYTES, QUEUE_FORMAT_VERSION};
 pub use turn::{InterruptAsk, InterruptOutcome, Turn, TurnEnded, TurnId, TurnState};
-pub use user_message::{encode_user_message, UserMessageRefusal};
+pub use user_message::{encode_user_message, is_slash_command, UserMessageRefusal};
