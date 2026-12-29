@@ -56,7 +56,8 @@ FROM docker.io/library/node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08
 # The libraries Playwright's headless Chromium (`chromium_headless_shell`, the client e2e's browser) fails to load
 # without (#2596): each package and the .so that required it. Nothing speculative: no firefox or webkit libraries.
 # The one font is there because the terminal and code block e2e tests fail without a system font. A Playwright
-# upgrade that needs another one adds it here (packaging/sandbox/Containerfile holds the same list).
+# upgrade that needs another one adds it here. Only this image has them, not packaging/sandbox/Containerfile
+# (the released trixie image), where libgbm1 alone brings mesa and LLVM, about 225 MiB (owner, #2596).
 #   libglib2.0-0            libglib-2.0.so.0, libgobject-2.0.so.0, libgio-2.0.so.0
 #   libnspr4                libnspr4.so
 #   libnss3                 libnss3.so, libnssutil3.so

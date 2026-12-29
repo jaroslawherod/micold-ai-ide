@@ -31,29 +31,6 @@ FROM docker.io/library/node:24-trixie-slim AS runtime-base
 # 027's whole path-identity decision (research R2) exists because it does.
 # `tzdata` is what makes the `TZ` the launcher passes (feature 041, research R11) mean anything: without
 # it the zone is unknown and the "session restarted at" line of a saved history shows UTC.
-#
-# The libraries Playwright's headless Chromium (`chromium_headless_shell`, the client e2e's browser) fails to load
-# without (#2596): each package and the .so that required it. Nothing speculative: no firefox or webkit libraries.
-# The one font is there because the terminal and code block e2e tests fail without a system font. A Playwright
-# upgrade that needs another one adds it here (packaging/orchestrator/Dockerfile's `daemon` stage holds the same list).
-#   libglib2.0-0t64         libglib-2.0.so.0, libgobject-2.0.so.0, libgio-2.0.so.0
-#   libnspr4                libnspr4.so
-#   libnss3                 libnss3.so, libnssutil3.so
-#   libatk1.0-0t64          libatk-1.0.so.0
-#   libatk-bridge2.0-0t64   libatk-bridge-2.0.so.0
-#   libatspi2.0-0t64        libatspi.so.0
-#   libdbus-1-3             libdbus-1.so.3
-#   libx11-6                libX11.so.6
-#   libxcomposite1          libXcomposite.so.1
-#   libxdamage1             libXdamage.so.1
-#   libxext6                libXext.so.6
-#   libxfixes3              libXfixes.so.3
-#   libxrandr2              libXrandr.so.2
-#   libgbm1                 libgbm.so.1
-#   libxcb1                 libxcb.so.1
-#   libxkbcommon0           libxkbcommon.so.0
-#   libasound2t64           libasound.so.2
-#   fonts-liberation        no .so: e2e/terminal*.spec.ts, e2e/markdown.spec.ts
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates \
@@ -67,24 +44,6 @@ RUN apt-get update \
       jq \
       python3 \
       curl \
-      libglib2.0-0t64 \
-      libnspr4 \
-      libnss3 \
-      libatk1.0-0t64 \
-      libatk-bridge2.0-0t64 \
-      libatspi2.0-0t64 \
-      libdbus-1-3 \
-      libx11-6 \
-      libxcomposite1 \
-      libxdamage1 \
-      libxext6 \
-      libxfixes3 \
-      libxrandr2 \
-      libgbm1 \
-      libxcb1 \
-      libxkbcommon0 \
-      libasound2t64 \
-      fonts-liberation \
  && rm -rf /var/lib/apt/lists/*
 
 # The executables scripts/checks/image-binaries.list names for the `daemon` image (#2126, FR-020, SC-009):
