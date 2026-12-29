@@ -10,6 +10,7 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use crate::coordination::board::check_report;
 use crate::coordination::holds::worker_may_act;
 use crate::coordination::messages::{store, Pointer};
+use crate::coordination::pr_watch::internal;
 use crate::coordination::queue::QueueEnv;
 
 /// What is reported.
@@ -47,7 +48,13 @@ pub fn run(
         prs: report.prs,
         event_type: None,
     };
-    store(&env.message_env(), done)
+    let stored = store(&env.message_env(), done)?;
+    // FR-039: success says that nothing follows.
+    if report.outcome == Outcome::Succeeded {
+        let unit = unit.record.id.as_str();
+        env.queue.said_follows(unit, None).map_err(internal)?;
+    }
+    Ok(stored)
 }
 
 /// The pull requests that the stored report `id` of `unit` names: what is linked once it is told.

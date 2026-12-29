@@ -133,6 +133,8 @@ pub enum MoveCause {
     Green,
     /// Every pull request of it was merged.
     Merged,
+    /// Every pull request of it was merged, and its worker said that more follow (FR-039).
+    PartMerged,
     /// Its worker reported success without a pull request.
     DoneWithoutPr,
     /// The coordinator closed its unit.
@@ -165,7 +167,7 @@ pub enum MoveCause {
 
 impl MoveCause {
     /// Every cause.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Started,
         Self::FastPath,
         Self::StartFailed,
@@ -177,6 +179,7 @@ impl MoveCause {
         Self::Reported,
         Self::Green,
         Self::Merged,
+        Self::PartMerged,
         Self::DoneWithoutPr,
         Self::Closed,
         Self::SessionEnded,
@@ -201,6 +204,7 @@ impl MoveCause {
                 | Self::ChangesRequested
                 | Self::Conflict
                 | Self::PlanInvalid
+                | Self::PartMerged
                 | Self::NewHead
                 | Self::Behind
                 | Self::RejectedToTodo
@@ -221,6 +225,7 @@ impl MoveCause {
             Self::Reported => "reported",
             Self::Green => "green",
             Self::Merged => "merged",
+            Self::PartMerged => "part_merged",
             Self::DoneWithoutPr => "done_without_pr",
             Self::Closed => "closed",
             Self::SessionEnded => "session_ended",
@@ -968,6 +973,57 @@ pub struct PrEvidence {
     /// The head it was last reported with, when a read of it judged the report.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported: Option<String>,
+    /// It merged with an earlier part of the task, after which more followed: the rules read it no
+    /// more (FR-039). It returns nothing by itself.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub part: bool,
+}
+
+/// What a task's worker said about the pull requests that follow, and the last part that merged
+/// (FR-039). The default is a task whose worker never said anything.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Follow {
+    /// More pull requests follow the current part.
+    pub more: bool,
+    /// The worker said that more follows after its latest successful `done`, which counts no more.
+    pub done_void: bool,
+    /// How many parts merged with more to follow.
+    pub parts: u32,
+    /// When the last of them was handed back, Unix seconds.
+    pub part_at: i64,
+    /// Its pull requests, by [`PrFacts::key`]; none once the message after a resume told of them, or
+    /// the worker reported one of the next part.
+    pub merged: Vec<String>,
+    /// The pull requests the worker itself reported, by [`PrFacts::key`].
+    pub reported: BTreeSet<String>,
+}
+
+impl Follow {
+    /// The worker says with a report whether more follows.
+    pub fn say(&mut self, more: bool) {
+        self.more = more;
+        self.done_void |= more;
+    }
+
+    /// The worker reports success: nothing follows.
+    pub fn done(&mut self) {
+        (self.more, self.done_void) = (false, false);
+    }
+
+    /// The worker reported the pull request `key`: it knows of every part that merged before.
+    pub fn report(&mut self, key: &str) {
+        self.reported.insert(key.to_owned());
+        self.merged.clear();
+    }
+
+    /// The part of `merged` is over, and the task goes on.
+    pub fn hand(&mut self, merged: &[String], now: i64) {
+        self.more = false;
+        self.parts += 1;
+        self.part_at = now;
+        self.merged = merged.to_vec();
+    }
 }
 
 /// The `return_evidence` of an item, by [`PrFacts::key`].
@@ -992,6 +1048,7 @@ impl Evidence {
             if new.reported.is_some() {
                 held.reported = new.reported;
             }
+            held.part |= new.part;
         }
     }
 
@@ -1014,6 +1071,25 @@ impl Evidence {
                 && e.behind.is_empty()
                 && e.refused_merges.is_empty())
         })
+    }
+
+    /// Whether the pull request `key` merged with an earlier part (FR-039).
+    pub fn in_earlier_part(&self, key: &str) -> bool {
+        self.0.get(key).is_some_and(|e| e.part)
+    }
+
+    /// Whether some part of the task merged with more to follow.
+    pub fn any_part(&self) -> bool {
+        self.0.values().any(|e| e.part)
+    }
+
+    /// The entries that put the pull requests `keys` into an earlier part.
+    pub fn earlier_part(keys: &[String]) -> Self {
+        let entry = || PrEvidence {
+            part: true,
+            ..PrEvidence::default()
+        };
+        Self(keys.iter().map(|key| (key.clone(), entry())).collect())
     }
 
     fn of(&self, pr: &PrFacts) -> Option<&PrEvidence> {
@@ -1123,6 +1199,8 @@ pub struct Facts {
     pub plan_invalid: bool,
     /// What already returned it.
     pub evidence: Evidence,
+    /// Its worker said that more pull requests follow the current part (FR-039).
+    pub more_follows: bool,
     /// What is remembered of its failed checks and conflicts.
     pub trouble: TroubleRecord,
     /// The user decides before its worker fixes failed checks or a conflict: the auto-fix value in
@@ -1270,6 +1348,8 @@ pub struct Observation {
     pub hold_ended: Option<HoldEnd>,
     /// [`Facts::back`].
     pub back: bool,
+    /// The pull requests of the part that is over with this look, with more to follow (FR-039).
+    pub part: Vec<String>,
 }
 
 /// How a report of an item that returned stands (FR-018).
@@ -1301,11 +1381,7 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
             .then_some((Ending::Cancelled, MoveCause::CoordinatorRemoved));
     }
     let latest = latest(&facts.prs);
-    // An older pull request still open holds the item back, unless the runtime merged the newer.
-    let all_merged = latest.iter().all(|pr| pr.state == PrState::Merged)
-        && (facts.prs.iter().all(|pr| pr.state != PrState::Open)
-            || latest.iter().all(|pr| facts.merged_by_runtime(pr)));
-    if !latest.is_empty() && all_merged {
+    if all_merged(facts) {
         return Some((Ending::Done, MoveCause::Merged));
     }
     if open.phase == Phase::ReviewShip
@@ -1328,10 +1404,49 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
         Worker::Closed => Some((by_outcome, MoveCause::Closed)),
         // A worker that failed or was stopped is a mark, no end; its success before that counts.
         Worker::Running | Worker::Failed | Worker::Stopped | Worker::WorkspaceLost => {
-            (succeeded && latest.is_empty() && matches!(open.phase, Phase::Plan | Phase::Implement))
-                .then_some((Ending::Done, MoveCause::DoneWithoutPr))
+            // With every part merged, it may still wait for room in IMPLEMENT (FR-039).
+            let parts = facts.evidence.any_part();
+            let working = matches!(open.phase, Phase::Plan | Phase::Implement);
+            let cause = if parts {
+                MoveCause::Merged
+            } else {
+                MoveCause::DoneWithoutPr
+            };
+            (succeeded && latest.is_empty() && (working || parts)).then_some((Ending::Done, cause))
         }
     }
+}
+
+/// Whether there are pull requests and the latest of every repository is merged. An older one still
+/// open holds the item back, unless the runtime merged the newer.
+fn all_merged(facts: &Facts) -> bool {
+    let latest = latest(&facts.prs);
+    !latest.is_empty()
+        && latest.iter().all(|pr| pr.state == PrState::Merged)
+        && (facts.prs.iter().all(|pr| pr.state != PrState::Open)
+            || latest.iter().all(|pr| facts.merged_by_runtime(pr)))
+}
+
+/// The facts the rules read, without the pull requests of earlier parts; and those of a part that is
+/// over now with more to follow, which is read no more either (FR-039). A user's rejection goes
+/// before that.
+fn current_part(open: &Open, facts: &Facts) -> (Facts, Vec<String>) {
+    let mut current = facts.clone();
+    current
+        .prs
+        .retain(|pr| !facts.evidence.in_earlier_part(&pr.key()));
+    let rejected = matches!(
+        facts.decision().map(|d| d.kind),
+        Some(DecisionKind::RejectClose | DecisionKind::RejectTodo)
+    );
+    if open.phase == Phase::Todo || !current.more_follows || rejected || !all_merged(&current) {
+        return (current, Vec::new());
+    }
+    let part: Vec<String> = current.prs.iter().map(PrFacts::key).collect();
+    current.prs.clear();
+    (current.reported_at, current.more_follows) = (None, false);
+    current.evidence.add(Evidence::earlier_part(&part));
+    (current, part)
 }
 
 /// Why `item` is BLOCKED (FR-036).
@@ -1541,6 +1656,13 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
     let open = item.open()?;
     let built_in = Limits::default();
     let limits = board.limits.get(&item.project).unwrap_or(&built_in);
+    let merging = facts.decision().is_some_and(|d| d.merging);
+    // Nothing is handed back while a merge is under way.
+    let (current, part) = match merging {
+        true => (facts.clone(), Vec::new()),
+        false => current_part(open, facts),
+    };
+    let facts = &current;
     let checks = checks(facts, limits);
     let passed = checks == Checks::Green
         && latest(&facts.prs)
@@ -1552,7 +1674,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         .decision()
         .filter(|_| open.phase == Phase::ReviewShip)
         .map(|d| d.kind);
-    if facts.decision().is_some_and(|d| d.merging) {
+    if merging {
         // Whatever arrives now is stored and applies once the result of the merge is read.
         return Some(Observation {
             ending: None,
@@ -1570,12 +1692,16 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
             forget: cleared(facts),
             hold_ended: None,
             back: facts.back,
+            part,
         });
     }
     // A held item is only looked at: nobody asked for its end, and its approval stands until it is
     // resumed (#2956 FR-008, FR-010).
     let held = open.on_hold();
-    let without_pr = |e: &(Ending, MoveCause)| e.1 == MoveCause::DoneWithoutPr;
+    // A held item does not end for the word of a `done` alone (#2956 FR-008).
+    let without_pr = |e: &(Ending, MoveCause)| {
+        matches!(e.1, MoveCause::DoneWithoutPr | MoveCause::Merged) && facts.prs.is_empty()
+    };
     let ending = ending(open, facts).filter(|e| !(held && without_pr(e)));
     // A new commit in REVIEW/SHIP goes first: its checks and reviews are judged in CI.
     let changes = decided == Some(DecisionKind::Changes);
@@ -1599,6 +1725,10 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         }
         _ => Given::default(),
     };
+    // In CI or REVIEW/SHIP with every pull request in an earlier part: it goes back (FR-039).
+    let part_over = matches!(open.phase, Phase::Ci | Phase::ReviewShip)
+        && facts.prs.is_empty()
+        && facts.evidence.any_part();
     if ending.is_some() || !matches!(open.phase, Phase::Ci | Phase::ReviewShip) || new_head {
         record.hold = None;
     }
@@ -1612,6 +1742,9 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         }
     });
     let want = match open.phase {
+        _ if part_over && decided != Some(DecisionKind::RejectTodo) => {
+            Some((Phase::Implement, MoveCause::PartMerged))
+        }
         _ if changes => {
             if given.cleared {
                 evidence = given.trouble.evidence();
@@ -1670,7 +1803,11 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         passed,
         evidence,
         judged,
-        void: approval.and(want).map(|(_, cause)| cause),
+        // An approval whose commits are merged is carried out, not void.
+        void: approval
+            .and(want)
+            .map(|(_, cause)| cause)
+            .filter(|cause| *cause != MoveCause::PartMerged),
         uncounted: given.by.is_some(),
         given,
         record,
@@ -1678,6 +1815,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         forget: cleared(facts),
         hold_ended,
         back: facts.back,
+        part,
     })
 }
 
@@ -1726,7 +1864,9 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
     let reported = seen.want == Some((Phase::Ci, MoveCause::Reported));
     let checked = matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip));
     let held = item.open().is_some_and(Open::on_hold);
-    let green = !held && (checked && seen.checks == Checks::Green || reported && seen.passed);
+    // A part that merged passed too (FR-039).
+    let green = !seen.part.is_empty()
+        || !held && (checked && seen.checks == Checks::Green || reported && seen.passed);
     if green {
         item.bounces = 0;
     }

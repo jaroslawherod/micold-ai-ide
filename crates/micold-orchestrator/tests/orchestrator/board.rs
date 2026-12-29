@@ -18,7 +18,7 @@ use micold_core::coordination::message::{
 use micold_core::coordination::pr_monitor::{
     CheckLink, Ci, CiReason, Mergeable, PrDetails, PrRead, PrState, Review, ReviewLink,
 };
-use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitId, UnitState};
+use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord, WorkerState};
 use micold_core::fleet::facts::DaemonFacts;
@@ -3346,6 +3346,22 @@ fn the_waiting_item_enters_when_a_dead_worker_frees_its_place_after_a_restart_to
         let told = again.events("phase_open");
         let session = format!("s-{second}");
         assert_eq!(told.last().unwrap().0.as_deref(), Some(session.as_str()));
+    });
+}
+
+#[test]
+fn a_worker_is_parked_only_while_its_item_needs_no_session() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = UnitId::new(&w.planned(&task));
+        let units = w.units.units().unwrap();
+        let parked = || w.units.units().unwrap().iter().any(StoredUnit::is_parked);
+        // The look that asks for it is older than the return of the item.
+        assert!(!w.queue.park(&units, &task, &unit, w.now).unwrap());
+        assert!(!parked());
+        w.call("c1", "hold_task", json!({"task": task})).unwrap();
+        assert!(w.queue.park(&units, &task, &unit, w.now).unwrap());
+        assert!(parked());
     });
 }
 

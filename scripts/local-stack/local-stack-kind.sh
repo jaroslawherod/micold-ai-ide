@@ -286,7 +286,7 @@ db_answers() {
 }
 
 if [ "$CMD" != up ]; then
-  if [ "$CMD" = down ] && kind get clusters 9>&- 2>/dev/null | grep -qx "$CLUSTER"; then
+  if [ "$CMD" = down ] && grep -qx "$CLUSTER" <<<"$(kind get clusters 9>&- 2>/dev/null)"; then
     use_mounted_data || exit 1
     if [ -e "$DATA_REQ/.restore-failed" ]; then
       say "the last restore failed, so the database in cluster $CLUSTER is half restored: not dumping it (the dumps in $DATA_REQ/dumps are untouched)"
@@ -390,11 +390,13 @@ check_ports() {
 publishes_ports() {
   local bindings
   bindings="$("$CONTAINER_RT" inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{$p}}={{.HostIp}}:{{.HostPort}}{{"\n"}}{{end}}{{end}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)"
-  printf '%s\n' "$bindings" | grep -qxF "30730/tcp=127.0.0.1:$API_PORT" && printf '%s\n' "$bindings" | grep -qxF "30731/tcp=127.0.0.1:$WEB_PORT"
+  grep -qxF "30730/tcp=127.0.0.1:$API_PORT" <<<"$bindings" && grep -qxF "30731/tcp=127.0.0.1:$WEB_PORT" <<<"$bindings"
 }
 
 reuse=0
-if kind get clusters | grep -qx "$CLUSTER"; then
+# #3099: here-strings, not pipes: `grep -q` leaves at its first match, the writer then dies of the broken pipe, and
+# pipefail reads that as "no match".
+if grep -qx "$CLUSTER" <<<"$(kind get clusters)"; then
   if [ -e "$DATA/.restore-failed" ]; then
     say "the restore into cluster $CLUSTER failed earlier and its database is half restored; run mise run local-stack-down (it deletes the cluster without dumping it), then rerun" >&2
     exit 1
@@ -404,7 +406,7 @@ if kind get clusters | grep -qx "$CLUSTER"; then
   # A cluster from before #2071, or one made for another MICOLD_LOCAL_DATA_DIR, would run without
   # this data (FR-009).
   mounts="$(data_mounts)"
-  if ! printf '%s\n' "$mounts" | grep -qxF "$NODE_DATA=$DATA"; then
+  if ! grep -qxF "$NODE_DATA=$DATA" <<<"$mounts"; then
     say "cluster $CLUSTER has no data mount for $DATA; run mise run local-stack-down, then rerun" >&2
     exit 1
   fi
@@ -470,7 +472,7 @@ load_images() {
   node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 9>&- 2>/dev/null || true)"
   for name in "$@"; do
     img="micold-$name"
-    if ! printf '%s\n' "$node_images" | grep -Eq "^docker.io/library/$img[[:space:]]+local[[:space:]]"; then
+    if ! grep -Eq "^docker.io/library/$img[[:space:]]+local[[:space:]]" <<<"$node_images"; then
       say "the node has no docker.io/library/$img:local after kind load; it holds:" >&2
       printf '%s\n' "$node_images" | grep -i micold >&2 || say "  (no micold images)" >&2
       kind_node_image_evidence "$CLUSTER" "docker.io/library/$img:local" 9>&- >&2

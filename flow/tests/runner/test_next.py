@@ -75,6 +75,26 @@ after = [{ run = "echo 6" }]
         stand.call("at", "todo")
         self.assertEqual(stand.passes()[0], ["ready/1", "build/1", "review/1", "open-pr/1"])
 
+    def test_a_part_of_the_task_merged_and_more_follows(self):
+        whole = ["build/1", "review/1", "open-pr/1"]
+        stand = Stand(self)
+        stand.to("build/1")
+        self.assertEqual(stand.passes()[0], whole)
+        self.assertIn("returned merged", stand.call("next")[1])
+        self.assertIn("returned: merged", stand.call("returned", "merged")[1])
+        self.assertEqual(stand.passes()[0], whole)
+        # From a return, and from its report, too.
+        stand.call("returned", "red")
+        stand.call("returned", "merged")
+        self.assertEqual(stand.passes()[0], whole)
+
+    def test_a_merged_part_while_the_flow_plans(self):
+        stand = Stand(self)
+        stand.to("build/1")
+        stand.call("at", "plan")
+        stand.call("returned", "merged")
+        self.assertEqual(stand.next(), "write-plan/1")
+
     def test_the_column_where_the_flow_is_changes_nothing(self):
         stand = Stand(self)
         stand.to("review/1")
@@ -260,6 +280,22 @@ before = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen", paths
             stand.passes()
             self.assertEqual((stand.root / "seen").read_text(encoding="utf-8").split(), [base, head])
             stand.call("returned", "red")
+
+    def test_a_done_step_sees_the_paths_of_every_part(self):
+        opens_the_hand_off(self)
+        stand = Stand(self, flow('[actions.hand-off]\nbefore = [{ run = "echo $MICOLD_FLOW_BASE > ../../seen", paths = ["one.txt"] }]\n'))
+        base = stand.head()
+        stand.to("build/1")
+        stand.commit("one.txt")
+        stand.passes()
+        git(stand.work, "update-ref", "refs/remotes/origin/main", "HEAD")
+        stand.call("returned", "merged")
+        stand.commit("two.txt")
+        stand.passes()
+        git(stand.work, "update-ref", "refs/remotes/origin/main", "HEAD")
+        stand.call("at", "done")
+        self.assertIn("hand-off/1", stand.passes()[0])
+        self.assertEqual((stand.root / "seen").read_text(encoding="utf-8").split(), [base])
 
     def test_the_flow_after_the_journal_was_lost(self):
         stand = Stand(self, flow(self.CHOSEN, ("choose", PROMPT)))
