@@ -158,7 +158,33 @@ Root cause, decision and files: [bugs/BUG-2995.md](bugs/BUG-2995.md). Tests firs
 
 **Bugfix**: 2026-12-25 — BUG-2995 Updated from bugfix patch
 
+## Phase 8: BUG-3155 (the first of several pull requests ends the task)
+
+Root cause and files: [bugs/BUG-3155.md](bugs/BUG-3155.md). Tests first.
+
+- [ ] T080 [US3] (BUG-3155) Regression tests, red on main: the end-to-end journey of two pull requests in a row (SC-014) in
+  `crates/micold-e2e/tests/coordinator/board.rs` with its line, twin and fault in `scripts/ci/ci-kind-checks.txt`; journeys in
+  `crates/micold-orchestrator/tests/orchestrator/worker_pods/merged.rs` (two in a row with the pod given up and back, an
+  orchestrator restart between, a merge outside the runtime with approval required and off, a held task, `done` succeeded after
+  the first part, a unit closed without it); rule tables in `crates/micold-core/src/coordination/board/tests.rs` (several
+  repositories, older open one, flag kept, withdrawn and set again, IMPLEMENT full, PLAN)
+- [ ] T081 [US3] (BUG-3155) `more_follows` of `report_pr` (tool schema in `crates/micold-core/src/platform/mcp/tools.rs`,
+  `pr_watch.rs`, `operations/report_pr.rs`), stored in `pr_monitor_units` by a new migration for both databases
+  (`pr_monitors_store.rs`), withdrawn by a succeeded `done` (`operations/report_done.rs`, `coordinator_calls.rs`)
+- [ ] T082 [US3] (BUG-3155) The rules of FR-039 in `crates/micold-core/src/coordination/board.rs` and `board_store.rs`: the
+  parts, no end while the flag holds, the return and its cause, once per merge, the decision carried out and not void
+- [ ] T083 [US3] (BUG-3155) The message to the worker (`returned`, `next` of `report_pr`) in
+  `crates/micold-orchestrator/src/coordination/board.rs`, also for a held task on resume; `ready_to_close` in `pr_watch.rs`
+- [ ] T084 [P] [US3] (BUG-3155) Tell workers to use the flag: `.micold/prompts/worker.md`,
+  `crates/micold-core/prompts/worker.md` (also the `cause` table) and `worker_before_flows.md`. Verify:
+  `cargo test -p micold-core --test role_prompt_contract`
+- [ ] T085 [P] [US3] (BUG-3155) `contracts/mcp-tools.md`, `data-model.md`, `docs/user-guide/agent-tools.md`
+
+**Bugfix**: 2026-12-29 — BUG-3155 Updated from bugfix patch
+
 ## Dependencies & Execution Order
+
+- BUG-3155: T080 before T081 → T082 → T083; T084 and T085 last.
 
 - BUG-2936: T057 and T058 before T059 → T060 → T061; T062 → T063; T064 last.
 - BUG-2995: T067 and T068 before T069 → T070 → T077 → T071 → T078 → T079 → T072 → T073 → T074; T075 and T076 last.
@@ -237,4 +263,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: US2 scenarios 8 and 9; FR-037, FR-038, SC-012, SC-013
 - **Verify**: `cargo test -p micold-orchestrator --test orchestrator worker_pods::away`, the same with `ws_coordinator_runtime`; the tests of `micold-core` and `micold-daemon`; the `workers` shard of `kube-e2e` (W5, W9)
 - **Depends on**: M5
+- **Tier**: full
+
+### M7 — BUG-3155: a task with several pull requests ends after the last
+
+- **Tasks**: T080–T085
+- **Deliverable**: a worker says that more pull requests follow; their merge brings the task back, tells the worker and ends it only after the last
+- **Satisfies**: FR-006, FR-039, SC-014
+- **Verify**: `cargo test -p micold-core coordination::board`; `cargo test -p micold-orchestrator --test orchestrator worker_pods::merged`; the `coordinator` shard of `kube-e2e`
+- **Depends on**: M6
 - **Tier**: full

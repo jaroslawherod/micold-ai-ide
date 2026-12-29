@@ -1,0 +1,55 @@
+# schema: ledger
+flow: bugfix
+issue: 3155
+slug: multi-pr-task
+input: "#3155 A task that ships several pull requests is marked done after the first one merges"
+labels:
+  - "bug"
+  - "flow:bugfix"
+  - "area:coordinator"
+effort: default
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-1vfsfv
+started: 2026-12-29
+phase: bugfix
+next_step: "Review the bug patch (rubrics/bug.md), then milestone M7"
+prs: []
+milestones:
+  - id: M7
+    tasks: T080-T085
+    tier: full
+    deliverable: a worker says that more pull requests follow, and the task ends only after the last one merges
+    state: queued
+tasks:
+  - id: Bugfix 3155
+    unit: Bugfix 3155
+    model: sonnet
+    effort: default
+    executes: unit
+    state: running
+    gates:
+      - gate: "reproduction on a481046 (cargo test -p micold-orchestrator --test orchestrator repro_3155)"
+        status: run
+        result: "red as reported: phase done, expected implement"
+      - gate: speckit-bugfix-verify
+        status: run
+        result: "BUG patched and traceable; FR-047, US4.20, edge case, superseded table and plan sections contradicted or were missing, all fixed"
+decisions:
+  - id: D1
+    phase: bugfix
+    question: How does the runtime learn that more pull requests follow, and when does the task end?
+    answer: "report_pr more_follows; a later unflagged merge or a succeeded done with all merged ends it (the coordinator's decided design); edge cases in FR-039"
+    by: agent-resolved
+    evidence: "unit prompt, decided design; spec.md FR-039"
+  - id: D2
+    phase: bugfix
+    question: Bugfix or feature?
+    answer: "Bugfix: the coordinator chose the flow and the design, and the fix is six tasks. FR-039 is new behaviour, which rubrics/bug.md would send to the feature flow"
+    by: agent-resolved
+    evidence: "issue #3155 labels flow:bugfix; unit prompt"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
