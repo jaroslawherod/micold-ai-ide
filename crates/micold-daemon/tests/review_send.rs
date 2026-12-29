@@ -1658,10 +1658,7 @@ async fn render(
     project: &Path,
     dir: &str,
     pr: Option<micold_core::platform::protocol::messages::PrSend>,
-) -> (
-    Result<OperationResult, (ErrorKind, String)>,
-    Vec<Pushed>,
-) {
+) -> (Result<OperationResult, (ErrorKind, String)>, Vec<Pushed>) {
     let msg = ClientMsg::ReviewRender {
         req,
         project: project.to_path_buf(),
@@ -1676,10 +1673,7 @@ async fn mark_sent(
     req: u64,
     project: &Path,
     ids: Vec<micold_core::review::comment::CommentId>,
-) -> (
-    Result<OperationResult, (ErrorKind, String)>,
-    Vec<Pushed>,
-) {
+) -> (Result<OperationResult, (ErrorKind, String)>, Vec<Pushed>) {
     let msg = ClientMsg::ReviewMarkSent {
         req,
         project: project.to_path_buf(),
@@ -1703,8 +1697,28 @@ async fn a_render_leaves_the_drafts_and_marking_them_sent_touches_only_those() {
             ids: Vec::new()
         })
     );
-    add(&mut client, 2, &project, "wt", "a.rs", 1, &["one"], "First.").await;
-    let comments = add(&mut client, 3, &project, "wt", "b.rs", 1, &["two"], "Second.").await;
+    add(
+        &mut client,
+        2,
+        &project,
+        "wt",
+        "a.rs",
+        1,
+        &["one"],
+        "First.",
+    )
+    .await;
+    let comments = add(
+        &mut client,
+        3,
+        &project,
+        "wt",
+        "b.rs",
+        1,
+        &["two"],
+        "Second.",
+    )
+    .await;
     let ids: Vec<_> = comments.iter().map(|c| c.id).collect();
 
     let (rendered, pushed) = render(&mut client, 4, &project, "wt", None).await;
@@ -1736,15 +1750,39 @@ async fn a_pull_requests_render_is_its_batch_and_an_unknown_worktree_is_refused(
     let project = s.project();
     let head = "1".repeat(40);
     let mut client = connect(&s.state).await;
-    add_pr(&mut client, 1, &project, "wt", 5, "feat/x", &head, "a.rs", "Of the PR.").await;
-    add(&mut client, 2, &project, "wt", "b.rs", 1, &["two"], "Of the tree.").await;
+    add_pr(
+        &mut client,
+        1,
+        &project,
+        "wt",
+        5,
+        "feat/x",
+        &head,
+        "a.rs",
+        "Of the PR.",
+    )
+    .await;
+    add(
+        &mut client,
+        2,
+        &project,
+        "wt",
+        "b.rs",
+        1,
+        &["two"],
+        "Of the tree.",
+    )
+    .await;
     let pr = Some(pr_send(5, "feat/x", &head));
     let (rendered, _) = render(&mut client, 3, &project, "wt", pr).await;
     let Ok(OperationResult::ReviewRendered { text, ids }) = rendered else {
         panic!("rendered: {rendered:?}");
     };
     assert_eq!(ids.len(), 1);
-    assert!(text.contains("pull request #5") && text.contains("Of the PR."), "{text}");
+    assert!(
+        text.contains("pull request #5") && text.contains("Of the PR."),
+        "{text}"
+    );
     assert!(!text.contains("Of the tree."), "{text}");
     let (unknown, _) = render(&mut client, 4, &project, "nope", None).await;
     assert_eq!(unknown.map_err(|(kind, _)| kind), Err(ErrorKind::NotFound));

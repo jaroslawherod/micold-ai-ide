@@ -281,6 +281,48 @@ impl Reviews {
         Ok((snapshot, msg))
     }
 
+    /// What [`Self::begin_send`] would deliver of entry `dir`, opening no send (#3178).
+    pub fn preview_send(
+        &mut self,
+        catalog: &Catalog,
+        project: &Path,
+        dir: &str,
+        kind: EntryKind,
+        scope: (Scope, Option<&PrContext>),
+        outdated: &[CommentId],
+    ) -> Result<SendSnapshot, Refusal> {
+        let mut review = self
+            .project(catalog, project)
+            .get(dir)
+            .ok_or(ReviewError::NothingPending)?
+            .clone();
+        Ok(review.begin_send(kind, scope.0, scope.1, outdated)?)
+    }
+
+    /// Mark entry `dir`'s Drafts `ids` sent at `at` and write the file (#3178): the `ReviewChanged`
+    /// to push, `None` when none of them was a Draft. They were delivered, so a failed write is only
+    /// logged, as in [`Self::finish_send`].
+    pub fn mark_sent(
+        &mut self,
+        catalog: &Catalog,
+        project: &Path,
+        dir: &str,
+        ids: &[CommentId],
+        at: u64,
+    ) -> Option<DaemonMsg> {
+        let entries = self.project(catalog, project);
+        let review = entries.get_mut(dir)?;
+        if !review.mark_sent(ids, at) {
+            return None;
+        }
+        let msg = changed(project, dir, review);
+        let file = file_with(entries, dir, &entries[dir]);
+        if let Err(err) = catalog.save_reviews(project, &file) {
+            tracing::warn!(project = %project.display(), entry = dir, %err, "sent review comments not written");
+        }
+        Some(msg)
+    }
+
     /// Close entry `dir`'s send as delivered (W8): the snapshot's comments become `Sent { at }`
     /// and the project's review file is written. The prompt was typed, so a failed write is
     /// logged and memory keeps them sent: marking them pending again would send them twice
