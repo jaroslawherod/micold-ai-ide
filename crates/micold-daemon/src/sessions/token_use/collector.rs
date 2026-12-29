@@ -28,6 +28,13 @@ pub const INTERVAL: Duration = Duration::from_secs(10);
 const BATCH_REQUESTS: usize = 100;
 const BATCH_BYTES: usize = 200 * 1024;
 
+/// The time now, Unix milliseconds.
+#[must_use]
+pub fn unix_ms() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |since| since.as_millis() as i64)
+}
+
 /// What happened to a session. Times are Unix milliseconds.
 #[derive(Debug)]
 pub enum Tap {
@@ -121,12 +128,24 @@ impl Handle {
     /// Starts the collector's task.
     #[must_use]
     pub fn start(setting: Setting, interval: Duration) -> Self {
-        todo!("{:?} {interval:?} {TAPS}", setting.dir)
+        let outbox = Arc::new(Outbox::default());
+        let (taps, taken) = mpsc::channel(TAPS);
+        let collector_outbox = Arc::clone(&outbox);
+        tokio::spawn(async move {
+            let made =
+                tokio::task::spawn_blocking(move || Collector::new(setting, collector_outbox));
+            if let Ok(collector) = made.await {
+                run(collector, taken, interval).await;
+            }
+        });
+        Self { taps, outbox }
     }
 
     /// Says what happened. It never waits.
     pub fn tap(&self, tap: Tap) {
-        todo!("{tap:?} {:?}", self.taps)
+        if self.taps.try_send(tap).is_err() {
+            tracing::debug!("a token use tap was dropped");
+        }
     }
 
     #[must_use]
@@ -420,7 +439,12 @@ impl Collector {
             Tap::Reading { session, at, usage } => {
                 self.happen(&session, Happened::Reading { at, usage });
             }
-            Tap::Idle { session, at } => self.happen(&session, Happened::Idle(at)),
+            // A structured session's turn ends with its `result`.
+            Tap::Idle { session, at } => {
+                if self.sessions.get(&session).is_some_and(|s| s.file.terminal) {
+                    self.happen(&session, Happened::Idle(at));
+                }
+            }
             Tap::Gone { session, at } => self.happen(&session, Happened::Gone(at)),
             Tap::Drain { running, reply } => {
                 let now = (self.setting.clock)();

@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use crate::sessions::token_use::collector::{unix_ms, Handle as TokenUse, Tap};
 use micold_core::platform::mcp::binding::{
     self as mcp_binding, BindingNotice, ConfigLocations, SkipReason,
 };
@@ -39,6 +40,7 @@ use micold_core::sessions::structured::input::{
 use micold_core::sessions::structured::model::ModelChoice;
 use micold_core::sessions::structured::UserMessageRefusal;
 use micold_core::sessions::terminal::{LaunchMode, LaunchSpec};
+use micold_core::sessions::token_use::transcript::reading_usage;
 use micold_core::sessions::token_use::{LaunchNote, Owner};
 use micold_core::workspaces::git::GitCli;
 use micold_core::workspaces::worktree::{self, Worktree};
@@ -198,6 +200,8 @@ pub struct DaemonState {
     workspace_sessions: Mutex<std::collections::HashMap<SessionId, Vec<PathBuf>>>,
     /// What the last launch of each session passed (#3141).
     launch_notes: Mutex<std::collections::HashMap<SessionId, LaunchNote>>,
+    /// The token use collector (#3141); unset on a daemon that has no orchestrator.
+    token_use: std::sync::OnceLock<TokenUse>,
     /// The tool server (feature 034), set once at startup by `server::run`. Absent for tests that do
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
@@ -1045,6 +1049,29 @@ const CODEX_HOME_VAR: &str = "CODEX_HOME";
 /// How long after a turn's end its files are searched for tokens once more (#2816).
 const FILES_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// What a structured session's event says to the token use collector (#3141).
+fn token_use_of(
+    id: SessionId,
+    event: &micold_core::sessions::structured::StructuredEvent,
+) -> Option<Tap> {
+    use micold_core::sessions::structured::StructuredEvent;
+    let session = id.0.to_string();
+    let at = unix_ms();
+    Some(match event {
+        StructuredEvent::Result { raw, .. } => {
+            let line: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
+            let usage = reading_usage(&line["modelUsage"]);
+            Tap::Reading { session, at, usage }
+        }
+        StructuredEvent::TurnEndedWithoutResult => Tap::Gone { session, at },
+        StructuredEvent::Init { session_id, .. } => Tap::Conversation {
+            session,
+            conversation: session_id.clone(),
+        },
+        _ => return None,
+    })
+}
+
 /// Home and `CLAUDE_CONFIG_DIR` as a session launched with `spec` sees them.
 fn claude_locations(spec: &LaunchSpec) -> ConfigLocations {
     ConfigLocations {
@@ -1396,6 +1423,7 @@ impl DaemonState {
             guards: Mutex::new(HashMap::new()),
             workspace_sessions: Mutex::new(std::collections::HashMap::new()),
             launch_notes: Mutex::new(std::collections::HashMap::new()),
+            token_use: std::sync::OnceLock::new(),
             tool_server: std::sync::OnceLock::new(),
             relay: std::sync::OnceLock::new(),
             first_prompt_bound: Mutex::new(FIRST_PROMPT_BOUND),
@@ -2650,6 +2678,12 @@ impl DaemonState {
                 _ => ListScope::Terminal,
             });
             self.take_launch_note(id, spec, kind, plugin_dir.as_deref(), tools, role, &pieces);
+        } else {
+            self.token_use_tap(|| Tap::OtherCli {
+                session: id.0.to_string(),
+                terminal: kind != SessionKind::Structured,
+                project: self.project_identity_of(id),
+            });
         }
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
@@ -2862,10 +2896,67 @@ impl DaemonState {
             user: user.as_deref(),
             user_file: locations.claude_json().as_deref(),
         });
+        self.token_use_tap(|| Tap::Launch {
+            session: id.0.to_string(),
+            note: Box::new(note.clone()),
+            cwd: spec.cwd.clone(),
+            config_dir: user.unwrap_or_default(),
+            project: self.project_identity_of(id),
+        });
         self.launch_notes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id, note);
+    }
+
+    /// Starts collecting token use in `<data_dir>/token-use` (#3141). Once per daemon.
+    pub fn start_token_use(&self, data_dir: &Path, interval: std::time::Duration) {
+        use crate::sessions::token_use::collector::{unix_ms, Setting};
+        let secrets = Arc::clone(&self.secrets);
+        let home = directories::UserDirs::new()
+            .map(|dirs| dirs.home_dir().to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.token_use.get_or_init(|| {
+            TokenUse::start(
+                Setting {
+                    dir: data_dir.join("token-use"),
+                    home,
+                    mask: Box::new(move || (*secrets.mask()).clone()),
+                    clock: Box::new(unix_ms),
+                },
+                interval,
+            )
+        });
+    }
+
+    /// The collector's handle, when this daemon collects token use.
+    pub fn token_use(&self) -> Option<&TokenUse> {
+        self.token_use.get()
+    }
+
+    /// Tells the collector what happened to a session, if there is one. It never waits.
+    fn token_use_tap(&self, tap: impl FnOnce() -> Tap) {
+        if let Some(token_use) = self.token_use() {
+            token_use.tap(tap());
+        }
+    }
+
+    /// The identity of the project that holds `id`, as the daemon lists it.
+    fn project_identity_of(&self, id: SessionId) -> Option<String> {
+        let catalog = self.catalog_snapshot();
+        let project = catalog
+            .projects
+            .into_iter()
+            .find(|p| p.sessions.iter().any(|s| s.id == id))?;
+        Some(project.identity.as_str().to_owned())
+    }
+
+    /// A terminal session's turn ended (#3141).
+    pub(crate) fn token_use_idle(&self, session: SessionId) {
+        self.token_use_tap(|| Tap::Idle {
+            session: session.0.to_string(),
+            at: unix_ms(),
+        });
     }
 
     /// The note of `id`'s last launch (#3141).
@@ -4336,6 +4427,10 @@ impl DaemonState {
     /// recorded one. Not on the wire.
     /// `true` when the recorded conversation changed.
     pub fn follow_reported_conversation(&self, session: SessionId, handle: uuid::Uuid) -> bool {
+        self.token_use_tap(|| Tap::Conversation {
+            session: session.0.to_string(),
+            conversation: handle.to_string(),
+        });
         match self.lock().catalog.set_conversation(session, handle) {
             Ok(changed) => changed,
             Err(err) => {
@@ -8879,6 +8974,8 @@ impl DaemonState {
         let secrets = Arc::clone(&self.secrets);
         let mut masking = micold_core::sessions::secret_mask::EventMask::default();
         let compactions = Arc::clone(&self.lock().compactions);
+        let token_use = self.token_use().cloned();
+        let token_use_end = token_use.clone();
         let on_event = move |event: micold_core::sessions::structured::StructuredEvent| {
             use micold_core::sessions::structured::StructuredEvent;
             if let Some(usage) = assistant_usage(&event) {
@@ -8952,6 +9049,11 @@ impl DaemonState {
                 }
                 _ => {}
             }
+            if let Some(token_use) = &token_use {
+                if let Some(tap) = token_use_of(id, &event) {
+                    token_use.tap(tap);
+                }
+            }
             let turn_ended = matches!(
                 event,
                 StructuredEvent::Result { .. } | StructuredEvent::TurnEndedWithoutResult
@@ -8966,6 +9068,12 @@ impl DaemonState {
             }
         };
         let on_end = move || {
+            if let Some(token_use) = &token_use_end {
+                token_use.tap(Tap::Gone {
+                    session: id.0.to_string(),
+                    at: unix_ms(),
+                });
+            }
             process_ends.end(
                 id,
                 micold_core::platform::protocol::messages::WithdrawReason::ProcessEnded,
@@ -9530,6 +9638,10 @@ impl DaemonState {
     /// mode has no primary at all, so the old signature returned nothing for it.
     pub fn remove_session(&self, session: SessionId) -> Vec<Arc<PtySession>> {
         self.call_off_start(session);
+        self.token_use_tap(|| Tap::Gone {
+            session: session.0.to_string(),
+            at: unix_ms(),
+        });
         let removed = {
             let mut inner = self.lock();
             // The grants of a session that is gone are not kept (feature 039).

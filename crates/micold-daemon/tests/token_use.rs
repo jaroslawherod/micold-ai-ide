@@ -602,3 +602,103 @@ mod collector {
         assert!(woken.elapsed() >= Duration::from_millis(900), "after 1 s");
     }
 }
+
+/// T031: `token-use-check`.
+mod check {
+    use std::path::{Path, PathBuf};
+
+    use micold_core::sessions::token_use::estimate::median_difference;
+    use micold_core::sessions::token_use::Step;
+    use micold_daemon::sessions::token_use::check::check;
+    use serde_json::{json, Value};
+
+    /// A copy of a recorded conversation alone, with the subagents when they are its own.
+    fn alone(name: &str, subagents: bool) -> (tempfile::TempDir, PathBuf) {
+        let from =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-core/tests/fixtures/transcripts");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(name);
+        std::fs::copy(from.join(name), &file).unwrap();
+        if subagents {
+            std::fs::create_dir(dir.path().join("subagents")).unwrap();
+            for entry in std::fs::read_dir(from.join("subagents")).unwrap() {
+                let entry = entry.unwrap();
+                let to = dir.path().join("subagents").join(entry.file_name());
+                std::fs::copy(entry.path(), to).unwrap();
+            }
+        }
+        (dir, file)
+    }
+
+    fn figures(totals: &Value) -> [u64; 4] {
+        let of = |key: &str| totals[key].as_u64().unwrap();
+        [
+            of("input"),
+            of("write_5m") + of("write_1h"),
+            of("read"),
+            of("output"),
+        ]
+    }
+
+    #[test]
+    fn the_totals_of_the_recorded_conversations_are_those_of_their_readme() {
+        for (name, subagents, expected) in [
+            ("compact.jsonl", false, [12, 1200, 90051, 4012]),
+            ("fork.jsonl", false, [6, 1300, 45505, 2013]),
+            ("tool-reference.jsonl", false, [6, 300, 45359, 2003]),
+            (
+                "tools-subagent-resume.jsonl",
+                true,
+                [18 + 6, 2700 + 900, 151233 + 24006, 6027 + 2009],
+            ),
+        ] {
+            let (_dir, file) = alone(name, subagents);
+            let out = check(&file, false).unwrap();
+            assert_eq!(figures(&out["totals"]), expected, "{name}");
+            for by in ["sources", "parts"] {
+                let sum: u64 = out[by]
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .flat_map(|v| figures(v))
+                    .sum();
+                assert_eq!(sum, expected.iter().sum::<u64>(), "{name} {by}");
+            }
+
+            let sizes = check(&file, true).unwrap();
+            assert_eq!(sizes["v"], 1);
+            let steps: Vec<Step> = serde_json::from_value(sizes["steps"].clone()).unwrap();
+            assert!(!steps.is_empty());
+            assert_eq!(out["median_difference"], json!(median_difference(&steps)));
+        }
+    }
+
+    #[test]
+    fn no_text_of_the_file_is_in_either_output() {
+        const MARK: &str = "MARKER-7f3a";
+        let at = "2026-12-29T10:00:00.000Z";
+        let usage = json!({"input_tokens": 500, "output_tokens": 20});
+        let lines = [
+            json!({"type": "user", "timestamp": at, "cwd": "/repo", "message": {"content": MARK}}),
+            json!({"type": "attachment", "timestamp": at, "attachment": {"type": "instructions",
+                "files": [{"path": "/repo/a.md", "type": "Project", "content": MARK}]}}),
+            json!({"type": "assistant", "timestamp": at, "message": {"id": "a", "model": "m",
+                "usage": usage, "content": [{"type": "text", "text": MARK},
+                {"type": "tool_use", "id": "t", "name": "Bash",
+                    "input": {"command": format!("cat {MARK}")}}]}}),
+            json!({"type": "user", "timestamp": at, "message": {"content":
+                [{"type": "tool_result", "tool_use_id": "t", "content": MARK}]}}),
+            json!({"type": "assistant", "timestamp": at, "message": {"id": "b", "model": "m",
+                "usage": {"input_tokens": 700, "output_tokens": 5},
+                "content": [{"type": "text", "text": MARK}]}}),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("c.jsonl");
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&file, text).unwrap();
+        for sizes in [false, true] {
+            let out = check(&file, sizes).unwrap().to_string();
+            assert!(!out.contains(MARK), "{out}");
+        }
+    }
+}

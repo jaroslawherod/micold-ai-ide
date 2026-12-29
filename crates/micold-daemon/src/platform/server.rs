@@ -361,6 +361,10 @@ pub async fn run() -> io::Result<()> {
     // left behind goes now, before any session starts (FR-014).
     if let Some(dir) = micold_core::platform::paths::data_dir() {
         state.init_env_notice(&dir);
+        // Token use goes to an orchestrator alone (#3141).
+        if orchestrated {
+            state.start_token_use(&dir, crate::sessions::token_use::collector::INTERVAL);
+        }
         state.set_pasted_data_dir(dir);
         // #2460 FR-019: each coordinator state area commits its changes again after a restart.
         let watching = Arc::clone(&state);
