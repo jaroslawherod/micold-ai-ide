@@ -15766,6 +15766,15 @@
                 }
               ],
               "description": "The phase it waits to enter."
+            },
+            "position": {
+              "description": "Where it stands among the items of its project that wait for IMPLEMENT, 1 first\n(#2903); none for another phase.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           },
           "required": [

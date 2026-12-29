@@ -72,11 +72,14 @@ export function useItemText(): (task: TaskRow) => ItemText {
   return (task) => {
     const { waiting, decision } = task;
     const after = task.after ? titleOf(task.after) : "";
+    // The position is one part of the same text (#2903 FR-005); without one the wait reads as before.
     const wait = !waiting
       ? null
       : waiting.cause === "github_unreadable"
         ? t(ciReasonKey(waiting.reason))
-        : t(waiting.cause === "dependency" && !task.holds_slot ? "board.wait.pausedDependency" : WAIT_KEY[waiting.cause], {
+        : waiting.cause === "phase" && waiting.position != null
+          ? t("board.wait.phasePosition", { phase: t(PHASE_KEY[waiting.phase]), position: waiting.position })
+          : t(waiting.cause === "dependency" && !task.holds_slot ? "board.wait.pausedDependency" : WAIT_KEY[waiting.cause], {
             title: after,
             phase: waiting.cause === "phase" ? t(PHASE_KEY[waiting.phase]) : "",
           });

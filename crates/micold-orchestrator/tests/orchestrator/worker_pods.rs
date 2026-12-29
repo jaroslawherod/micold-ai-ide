@@ -69,7 +69,7 @@ mod done;
 #[path = "flow_refusal_e2e.rs"]
 mod flow_refusal_e2e;
 #[path = "flow_start.rs"]
-mod flow_start;
+pub(crate) mod flow_start;
 #[path = "flow_worker.rs"]
 mod flow_worker;
 mod hold;

@@ -1,5 +1,6 @@
 //! The board's tables (#2814): starts, observations, moves, slots and endings.
 
+use super::room::tests::{machine, with_pool};
 use super::*;
 
 pub(super) const A: &str = "remote:github.com/acme/a";
@@ -594,7 +595,8 @@ fn a_ready_item_enters_a_phase_below_its_limit_only() {
     assert_eq!(
         wait_cause(&board, &board.items[0], Checks::NotReported),
         Some(WaitCause::Phase {
-            phase: Phase::Implement
+            phase: Phase::Implement,
+            position: Some(1),
         })
     );
     board.items.pop();
@@ -770,7 +772,8 @@ fn a_chain_over_two_projects_is_paused_together() {
     assert_eq!(
         wait_cause(&board, &board.items[0], Checks::Green),
         Some(WaitCause::Phase {
-            phase: Phase::ReviewShip
+            phase: Phase::ReviewShip,
+            position: None,
         })
     );
     board.items[2] = ended("t1", Ending::Done);
@@ -868,6 +871,183 @@ fn what_is_full_is_read_back_from_the_refusals_text() {
     }
     assert_eq!(Full::read("every daemon is full (2/2)"), None);
     assert_eq!(Full::read("no daemon has room"), None);
+}
+
+// The position in the wait for IMPLEMENT (#2903 FR-001, FR-003).
+
+/// The items of `project` that wait for IMPLEMENT, by position: 1..=k without gap or repeat.
+fn line<'a>(board: &'a Board, project: &str) -> Vec<&'a str> {
+    let mut line = BTreeMap::new();
+    for item in board.items.iter().filter(|i| i.project == project) {
+        let cause = wait_cause(board, item, Checks::NotReported);
+        if let Some(WaitCause::Phase {
+            phase: Phase::Implement,
+            position,
+        }) = cause
+        {
+            let position = position.expect(&item.id);
+            assert_eq!(line.insert(position, item.id.as_str()), None, "{position}");
+        }
+    }
+    let count = u32::try_from(line.len()).unwrap();
+    assert!(line.keys().copied().eq(1..=count), "{line:?}");
+    line.into_values().collect()
+}
+
+/// One more place in IMPLEMENT of `project` goes to the item at position 1.
+fn the_next_place_goes_to_the_first(board: &Board, project: &str) {
+    let first = line(board, project)[0].to_owned();
+    let mut freed = board.clone();
+    freed.limits.get_mut(project).unwrap().implement += 1;
+    settle(&mut freed, NOW);
+    let open = freed.item(&first).unwrap().open().unwrap();
+    assert_eq!((open.phase, open.holds_slot()), (Phase::Implement, true));
+    assert_eq!(line(&freed, project), line(board, project)[1..]);
+}
+
+fn planned(id: &str, since: i64) -> Item {
+    item(id, Phase::Plan).wants(Phase::Implement, since)
+}
+
+fn returned(id: &str, since: i64) -> Item {
+    let mut item = item(id, Phase::Ci).wants(Phase::Implement, since);
+    if let Some(want) = &mut item.open_mut().unwrap().want {
+        want.cause = MoveCause::ChecksFailed;
+    }
+    item
+}
+
+/// A board on which IMPLEMENT is full, and no overflow is left for a return.
+fn full(items: Vec<Item>) -> Board {
+    let holder = item("full", Phase::Implement).at(90);
+    let mut board = tight([vec![holder], items].concat(), 20);
+    for limits in board.limits.values_mut() {
+        limits.return_overflow = 0;
+    }
+    assert_eq!(settle(&mut board, NOW), []);
+    board
+}
+
+#[test]
+fn the_line_for_implement_is_in_the_order_in_which_places_are_given() {
+    let mut board = full(vec![
+        planned("late", 9).at(1),
+        planned("early", 3).of("c2", A).at(7),
+        item("resumed", Phase::Implement).slot(Slot::AfterHold { since: 8 }),
+        returned("return", 8),
+        planned("first", 9).first(1),
+    ]);
+    board = with_pool(board, &machine(), 5, &["full"]);
+    let order = ["first", "return", "resumed", "early", "late"];
+    assert_eq!(line(&board, A), order);
+    for from in 0..order.len() {
+        assert_eq!(line(&board, A), order[from..]);
+        the_next_place_goes_to_the_first(&board, A);
+        board.items.retain(|i| i.id != order[from]);
+    }
+}
+
+#[test]
+fn what_does_not_wait_for_implement_has_no_position_and_is_not_counted() {
+    let mut held = planned("held", 1);
+    held.open_mut().unwrap().slot = Slot::OnHold;
+    let board = full(vec![
+        planned("blocked", 1).blocked(BlockCause::Question),
+        held,
+        item("todo", Phase::Todo),
+        item("plan", Phase::Plan),
+        planned("dependent", 1).after("plan").slotless(),
+        planned("waits", 5),
+    ]);
+    assert_eq!(line(&board, A), ["waits"]);
+    the_next_place_goes_to_the_first(&board, A);
+}
+
+#[test]
+fn a_task_that_waits_for_its_machine_only_has_no_position() {
+    let back = item("resumed", Phase::Implement).slot(Slot::AfterHold { since: 3 });
+    let mut board = with_pool(full(vec![back, planned("waits", 5)]), &machine(), 0, &[]);
+    assert_eq!(line(&board, A), ["resumed", "waits"], "IMPLEMENT is full");
+    board.limits.get_mut(A).unwrap().implement = 2;
+    let cause = wait_cause(&board, &board.items[1], Checks::NotReported);
+    assert_eq!(cause, Some(WaitCause::Machine));
+    assert_eq!(line(&board, A), ["waits"]);
+}
+
+#[test]
+fn a_paused_task_in_plan_that_is_ready_for_implement_stands_with_its_move() {
+    let board = full(vec![
+        item("plan", Phase::Plan),
+        planned("early", 3).at(1),
+        planned("paused", 5).slotless().at(2),
+        planned("late", 7).at(3),
+    ]);
+    assert_eq!(line(&board, A), ["early", "paused", "late"]);
+    the_next_place_goes_to_the_first(&board, A);
+}
+
+#[test]
+fn a_task_that_also_lacks_the_limit_over_all_projects_keeps_its_position() {
+    let back = item("resumed", Phase::Implement).slot(Slot::AfterHold { since: 3 });
+    let mut board = full(vec![back, planned("behind", 5)]);
+    board.global_cap = 2;
+    assert_eq!(line(&board, A), ["resumed", "behind"]);
+    board.limits.get_mut(A).unwrap().implement = 2;
+    settle(&mut board, NOW);
+    assert_eq!(phases(&board)[2], ("behind", Phase::Implement, true));
+    assert_eq!(line(&board, A), ["resumed"]);
+}
+
+#[test]
+fn a_place_kept_for_a_first_task_leaves_the_positions_of_the_others() {
+    let first = item("first", Phase::Implement)
+        .slot(Slot::AfterHold { since: 9 })
+        .first(1);
+    let mut board = full(vec![first, planned("early", 3), planned("late", 5).at(1)]);
+    board = with_pool(board, &machine(), 0, &["full"]);
+    let kept = |board: &Board| {
+        line(board, A)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kept(&board), ["first", "early", "late"]);
+    board.limits.get_mut(A).unwrap().implement = 2;
+    assert_eq!(settle(&mut board, NOW), [], "the free place is kept");
+    assert_eq!(
+        kept(&board),
+        ["early", "late"],
+        "the first lacks its machine"
+    );
+}
+
+#[test]
+fn a_blocked_task_that_returns_has_no_position_and_is_placed_first() {
+    let blocked = returned("blocked", 9).blocked(BlockCause::Question);
+    let mut board = full(vec![planned("waits", 5), blocked]);
+    assert_eq!(line(&board, A), ["waits"]);
+    board.limits.get_mut(A).unwrap().implement = 2;
+    settle(&mut board, NOW);
+    assert_eq!(phases(&board)[2].1, Phase::Implement);
+    assert_eq!(line(&board, A), ["waits"]);
+}
+
+#[test]
+fn coordinators_share_the_line_of_a_project_and_projects_have_their_own() {
+    let mut board = full(vec![
+        planned("a1", 5).at(1),
+        planned("a2", 1).at(2),
+        planned("b1", 3).of("c2", A).at(9),
+        item("other", Phase::Implement).of("c1", B),
+        planned("p1", 8).of("c1", B),
+        planned("p2", 4).of("c2", B),
+    ]);
+    assert_eq!(line(&board, A), ["b1", "a1", "a2"]);
+    assert_eq!(line(&board, B), ["p2", "p1"]);
+    the_next_place_goes_to_the_first(&board, A);
+    the_next_place_goes_to_the_first(&board, B);
+    board.items.retain(|i| i.id != "a1");
+    assert_eq!(line(&board, A), ["a2", "b1"], "the longest waiting first");
 }
 
 // A task with several pull requests (#2814 FR-039).
