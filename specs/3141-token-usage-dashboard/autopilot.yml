@@ -194,6 +194,18 @@ decisions:
     answer: "Start.given (from which `given` sums count) and Excess.killed (where Killed was judged) are noted too (data-model.md updated)"
     by: agent-resolved
     evidence: "analysis.md §5: the same records come again after a restart"
+  - id: D45
+    phase: implement
+    question: "What does the daemon keep of what was confirmed? A record does not name its subagent's file."
+    answer: "The request ids (data-model.md updated)"
+    by: agent-resolved
+    evidence: "UseRecord has subagent: bool only"
+  - id: D46
+    phase: implement
+    question: "token-use-check must give the README's sums, which leave out what only cost-state counts"
+    answer: "It drops cost-state lines (analysis.md §8 updated)"
+    by: agent-resolved
+    evidence: "compact.jsonl: the reported figures hold the compaction's own request"
 reviews:
   - review: spec
     round: 1
@@ -245,13 +257,13 @@ reviews:
     verdict: "CLEAN (same review, bound to the PR)"
 declined: []
 handover: |
-  M1 core analysis: T001-T018 done; core token_use tests green, clippy clean.
-  Next in the main worktree: merge of the side parts (T019-T026, T032, T033, T036-T039), then the rest of M1.
-  API: sessions::token_use::{State::new(conversation, Option<Excess> note, copied ids, context::Setup, first),
-  in_order(first_launch, inputs), analyze(&mut state, Input) -> Output{requests, entries, steps, excess, at_least,
-  unreadable}}. One State per conversation; its Launch goes to it before its lines. The daemon keeps Output.excess
-  (Excess has Start.given and `killed`) and passes it back as the note; None only for a conversation without one.
-  The MIT notice names "the context-scope authors": its LICENSE could not be fetched from this session.
+  M1: T001-T039 (but see tasks.md), T043, T045 done; T042 daemon side done (tests in daemon tests/token_use.rs
+  `drain`), its orchestrator side and T040, T041, T044, T047-T050 are with the side-worktree unit (not ticked here).
+  Next: merge that side part, then T046 (e2e), T051-T063.
+  Daemon: DaemonState::start_token_use (orchestrated only) -> collector::Handle{tap, outbox, drain}; files in
+  sessions/token_use/{collector,state,transcripts,check}.rs; sender fleet/orchestrator_link/token_use.rs.
+  E2e stand: Stand::with_office_now(turns), TestClock::running(); stand-in directive `transcript <file>`
+  (__SESSION__, __NOW__ filled; `result` lines to stdout; end the script with `exit 0` outside on-message).
 escalation: None.
 followups: []
 phase_times:
