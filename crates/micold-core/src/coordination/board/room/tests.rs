@@ -845,6 +845,14 @@ fn an_item_without_a_pod_moves_on_without_one_when_its_worker_has_no_work() {
             "{case:?}"
         );
     }
+    // A paused one whose next phase is full takes its slot here: its work here is done.
+    let done = item("a", Phase::Implement).slot(Slot::Paused);
+    let next = item("full", Phase::Ci).at(2);
+    let mut board = without_pods(vec![done.wants(Phase::Ci, 1), next], 0);
+    rooms(&mut board).gone.remove("full");
+    board.limits.values_mut().for_each(|l| l.ci = 1);
+    let here = (Phase::Implement, Slot::Taken, false, false);
+    assert_eq!(settled(&mut board, "a"), here);
     // The failure that reaches the limit asks the user, not the worker.
     let mut last = returns(item("a", Phase::Ci), Phase::Implement, 1);
     last.bounces = Limits::default().max_ci_bounces - 1;

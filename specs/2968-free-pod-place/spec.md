@@ -4,7 +4,8 @@
 
 **Created**: 2026-12-27
 
-**Status**: Draft
+**Status**: Closed 2026-12-29 — shipped in PRs #3082 (design), #3108, #3153 and the close PR (most tests came after their code, and no one test
+has a hold during which the certificate expires, see tdd/verification.md)
 
 **Input**: Issue #2968 "Free the pod place of a held or finished worker, and bring it back on its files", verbatim in
 [Input](#input-issue-2968-verbatim). jaro, 2026-12-27: "when the worker is on hold/paused then his slot should become free" and
