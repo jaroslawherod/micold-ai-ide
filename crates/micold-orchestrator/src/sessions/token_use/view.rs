@@ -172,7 +172,7 @@ enum By {
     /// The coordinator's own.
     Coordinator,
     /// Those of the tasks a coordinator handed out.
-    HandedBy,
+    Handed,
 }
 
 impl By {
@@ -182,7 +182,7 @@ impl By {
             By::Session => "s.session_id = $2",
             By::Project => "s.project = $2 AND s.coordinator_id IS NULL",
             By::Coordinator => "s.coordinator_id = $2",
-            By::HandedBy => "s.handed_by = $2 AND s.coordinator_id IS NULL",
+            By::Handed => "s.handed_by = $2 AND s.coordinator_id IS NULL",
         }
     }
 }
@@ -378,7 +378,7 @@ async fn read(
         SubjectKind::Coordinator => {
             (found.name, found.known) = coordinator_name(conn, tenant, id).await?;
             found.sessions = sessions(conn, tenant, By::Coordinator, id, &mut tasks).await?;
-            found.beside = sessions(conn, tenant, By::HandedBy, id, &mut tasks).await?;
+            found.beside = sessions(conn, tenant, By::Handed, id, &mut tasks).await?;
         }
     }
     found.tasks = tasks;

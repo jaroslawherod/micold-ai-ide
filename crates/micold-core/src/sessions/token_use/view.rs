@@ -1294,7 +1294,7 @@ mod tests {
                 Source::Harness,
                 PartKind::Instructions,
                 Thing::File,
-                "CLAUDE.md",
+                "rules.md",
                 100,
             ),
             (
@@ -1348,7 +1348,7 @@ mod tests {
                 ("docs", "harness", 400),
                 ("ui", "harness", 300),
                 ("unit", "harness", 200),
-                ("CLAUDE.md", "harness", 100),
+                ("rules.md", "harness", 100),
                 ("own", "claude_code", 50),
             ]
         );
