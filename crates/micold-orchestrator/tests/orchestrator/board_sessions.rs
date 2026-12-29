@@ -2483,7 +2483,7 @@ fn a_worker_whose_shared_daemon_answers_again_gets_its_place_back() {
 #[test]
 fn a_failed_worker_that_was_restarted_unseen_is_taken_back() {
     each(|w| {
-        for by_its_daemon in [false, true] {
+        for told_by in ["a look", "its daemon", "its session"] {
             let (task, unit) = w.implementing();
             let session = format!("s-{task}");
             w.units
@@ -2491,20 +2491,24 @@ fn a_failed_worker_that_was_restarted_unseen_is_taken_back() {
                 .unwrap();
             advance(&w.env(), &Projects::default()).unwrap();
             w.queue.note_daemon_restarted("another").unwrap();
+            w.queue.note_session_restarted("another", &session).unwrap();
+            w.queue.note_session_restarted("d1", "another").unwrap();
             w.look();
             w.look();
             assert_eq!(w.unit(&unit).record.state, UnitState::Failed);
-            if by_its_daemon {
-                w.queue.note_daemon_restarted("d1").unwrap();
-            } else {
-                w.fake.process(&session, ProcessState::Starting);
-                w.look();
-                w.fake.process(&session, ProcessState::Up);
+            match told_by {
+                "its daemon" => w.queue.note_daemon_restarted("d1").unwrap(),
+                "its session" => w.queue.note_session_restarted("d1", &session).unwrap(),
+                _ => {
+                    w.fake.process(&session, ProcessState::Starting);
+                    w.look();
+                    w.fake.process(&session, ProcessState::Up);
+                }
             }
             w.look();
             w.look();
             assert_eq!(w.unit(&unit).record.state, UnitState::Running);
-            assert!(w.blocks(&task).is_empty(), "{by_its_daemon}");
+            assert!(w.blocks(&task).is_empty(), "{told_by}");
             assert_eq!(w.dead_since(&task), None);
             w.units
                 .set_state(&UnitId::new(&unit), UnitState::Done)

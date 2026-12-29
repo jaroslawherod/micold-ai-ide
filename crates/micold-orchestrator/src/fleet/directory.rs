@@ -839,7 +839,33 @@ impl RestartHost for InProcess {
         })
         .map_err(missing)?;
         // `ok` promises the daemon read it.
-        read_so_far(link).await
+        read_so_far(link).await?;
+        self.note_restarted(link.daemon().to_string(), session)
+            .await;
+        Ok(())
+    }
+}
+
+impl InProcess {
+    /// Notes for a failed worker that `session` was started again: no watch on its daemon need be open
+    /// to be told of it (#2904).
+    async fn note_restarted(&self, daemon: String, session: SessionId) {
+        let Some(services) = self.shared.services().cloned() else {
+            return;
+        };
+        let session = session.0.to_string();
+        let noted = tokio::task::spawn_blocking(move || {
+            let noted = services
+                .coordination
+                .queue
+                .note_session_restarted(&daemon, &session);
+            if let Err(error) = noted {
+                tracing::warn!(daemon, session, %error, "the restart of a session was not noted for its worker");
+            }
+        });
+        if let Err(error) = noted.await {
+            tracing::warn!(%error, "the restart of a session was not noted for its worker");
+        }
     }
 }
 

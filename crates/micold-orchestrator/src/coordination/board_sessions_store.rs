@@ -140,18 +140,29 @@ impl SqlQueueStore {
         } else {
             "UPDATE units SET seen_down = 0 WHERE tenant_id = $1 AND id = $2 AND seen_down = 1"
         };
-        let r = self.on_unit(unit, sql, None);
-        eprintln!("DBG set_seen_down {unit} {down} {r:?}");
-        r
+        self.on_unit(unit, sql, None)
     }
 
     /// Notes that `daemon` is back as another process, with which every session it had went: each of its
     /// failed units that is live again was started again (#2904).
     pub fn note_daemon_restarted(&self, daemon: &str) -> Result<(), StoreError> {
+        self.note_failed_restarted(daemon, None)
+    }
+
+    /// Notes that `daemon` was asked to start `session` again, and to end it first when it was live: a
+    /// failed unit of it that is live again was started again, whether or not the daemon was watched
+    /// then (#2904).
+    pub fn note_session_restarted(&self, daemon: &str, session: &str) -> Result<(), StoreError> {
+        self.note_failed_restarted(daemon, Some(session))
+    }
+
+    fn note_failed_restarted(&self, daemon: &str, session: Option<&str>) -> Result<(), StoreError> {
         let sql = "UPDATE units SET seen_down = 1 WHERE tenant_id = $1 AND daemon_id = $2 \
-                   AND state = 'failed' AND seen_down = 0";
+                   AND state = 'failed' AND seen_down = 0 \
+                   AND session_id = COALESCE($3, session_id)";
         self.db.run(async {
             let query = sqlx::query(sql).bind(self.tenant()).bind(daemon.to_owned());
+            let query = query.bind(session.map(str::to_owned));
             query.execute(self.db.pool()).await
         })?;
         Ok(())

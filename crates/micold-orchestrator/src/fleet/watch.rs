@@ -424,10 +424,8 @@ async fn run(
                 delay = next_delay(delay, Duration::ZERO);
             }
             Ok(conversation) => {
-                eprintln!("DBG watch open {daemon}");
                 let opened = Instant::now();
                 read(conversation, &seen, &changed, &shared, daemon.as_str()).await;
-                eprintln!("DBG watch closed {daemon}");
                 settle(&seen, &changed, Phase::Down);
                 let lived = opened.elapsed();
                 if lived >= HEALTHY {
@@ -514,7 +512,6 @@ async fn read(
     daemon: &str,
 ) {
     while let Ok(msg) = conversation.recv().await {
-        eprintln!("DBG watch got {}", format!("{msg:?}").chars().take(30).collect::<String>());
         if matches!(
             msg,
             DaemonMsg::ConfirmationRequested { .. } | DaemonMsg::ConfirmationWithdrawn { .. }

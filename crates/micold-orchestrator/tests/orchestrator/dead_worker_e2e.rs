@@ -96,11 +96,18 @@ async fn a_failed_worker_restarted_on_its_daemon_unseen_loses_its_mark() {
         .gives_its_place_up(&office, &task, "worker_failed")
         .await;
 
+    let state = stand.state_of(row.instance.as_ref().unwrap());
+    // The clock leapt over the time in which the orchestrator opens its watch on the daemon.
+    // A client that stays is that watch; a single ask is over by then.
+    until("its daemon is watched", async || {
+        let there = state.client_count() > 0;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        there && state.client_count() > 0
+    })
+    .await;
     // The sessions are looked at in the first two of every ten seconds of the clock, which stands.
     let past = u64::try_from(stand.now() % 10).unwrap();
     stand.later((14 - past) % 10);
-    let state = stand.state_of(row.instance.as_ref().unwrap());
-    eprintln!("DBG test stops");
     assert!(ops::stop_session(&state, session).await.unwrap());
     let started = ops::start_session(&state, session, LaunchMode::Resume, Additional::No);
     assert!(started.await.unwrap());

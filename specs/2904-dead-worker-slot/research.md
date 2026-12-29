@@ -54,7 +54,8 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
   than `Running`, and (c) when a daemon links with another `boot_id` than before: `fleet/link.rs` already gets `restarted` from
   `TaskBook::observe_restart`, and then marks every failed unit of that daemon (new `note_daemon_restarted` in
   `orch/board_sessions_store.rs`, one `UPDATE`). `watched_daemons` in `micold-orchestrator/src/fleet/directory.rs` keeps a watch on the daemon of a failed unit too, not only
-  on that of a running one.
+  on that of a running one. And (d) by the orchestrator's own restart of a session (`InProcess::relaunch`, for the card, the session's menu
+  and the board): the new `note_session_restarted` marks the failed unit of that session, once its daemon has read the stop and the start.
 - **Rationale**: `fleet/watch.rs` hands every `CatalogChanged` and `SessionChanged` of a daemon to `observe`, and a daemon announces each start with
   such a push (`begin_start`, then `broadcast_catalog`). So (b) sees a restart whoever ordered it: a client, a coordinator, or a session's
   `stop_session` and `start_session`, which its daemon carries out without the orchestrator. (c) is for the restart of
@@ -62,7 +63,9 @@ Paths are under `crates/`. `core` is `micold-core/src/coordination`, `orch` is `
   in the first summary, and neither a look nor (b) sees them down. No process outlives its daemon, so another `boot_id` proves that each was.
   `TaskBook` keeps the new `boot_id` before the `UPDATE`, so the link retries an `UPDATE` that fails. If the orchestrator dies between the two, the
   mark stays until the worker is restarted once more (**Restart worker** is on its card); this is accepted.
-- **Rejected**: a note at the orchestrator's own restart and stop requests (it misses the session tools that run in the daemon);
+  (d) is for a restart while no watch is open: one is opened within 5 seconds and again after each lost link, and a push before that is told
+  to nobody. A failed worker restarted by the daemon's own session tools in that gap keeps its mark until the next restart; this is accepted too.
+- **Rejected**: a note at the orchestrator's own restart requests alone (it misses the session tools that run in the daemon);
   taking back every failed worker that is live (spec, *Runs again*: a worker marked failed while live stays failed).
 
 ## R6. Shared daemons (FR-018)
