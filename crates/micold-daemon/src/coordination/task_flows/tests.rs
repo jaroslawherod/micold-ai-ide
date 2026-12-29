@@ -132,6 +132,30 @@ fn a_worker_starts_on_the_frozen_flow_alone() {
 }
 
 #[test]
+fn a_launch_names_the_flows_skills_and_agents_with_whose_they_are() {
+    use micold_core::sessions::token_use::Source;
+    let (bundle, context) = (example("1/bundle.json"), example("1/context.json"));
+    let parts = Kept::of(&bundle, &context).launch().unwrap();
+    // The flow's skills are files of the project's repository.
+    let skills = ["task-flow:house-style", "task-flow:licences"];
+    let skills = skills.map(|name| (name.to_owned(), Source::Harness));
+    assert_eq!(parts.names.skills, BTreeMap::from(skills));
+    // `flow-review` runs the review step that the project replaces.
+    let agent = |source| BTreeMap::from([("flow-review".to_owned(), source)]);
+    assert_eq!(parts.names.agents, agent(Source::Harness));
+
+    let default = changed(&bundle, |flow| {
+        for action in flow["actions"].as_array_mut().unwrap() {
+            for step in action["steps"].as_array_mut().unwrap() {
+                step["layer"] = json!("preset");
+            }
+        }
+    });
+    let parts = Kept::of(&default, &context).launch().unwrap();
+    assert_eq!(parts.names.agents, agent(Source::Micold));
+}
+
+#[test]
 fn a_session_over_several_repositories_names_each() {
     let kept = Kept::of(&example("1/bundle.json"), &example("1/context.json"));
     let worktrees = [

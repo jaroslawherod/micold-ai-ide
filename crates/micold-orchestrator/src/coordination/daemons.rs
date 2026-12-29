@@ -169,6 +169,9 @@ pub trait WorkerDaemon: Send + Sync {
         saved: Vec<String>,
     ) -> BoxFuture<'a, UnsavedWork>;
 
+    /// Before the instance of `daemon` is deleted: its token use is asked for (#3141 FR-003).
+    fn drain_token_use<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, ()>;
+
     /// Ask it to run no turn and to begin none (#2996 R5): `None` for one that did not announce
     /// `worker-hold/1`.
     fn hold_worker<'a>(&'a self, daemon: &'a str) -> Answer<'a, Option<HoldAnswer>>;

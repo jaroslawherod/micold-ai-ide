@@ -86,6 +86,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "A file the test writes into a temporary harness worktree and reads back from the \
          workspace root it provisions; never this repository's CLAUDE.md (#2778 FR-090).",
     ),
+    (
+        "crates/micold-core/src/sessions/token_use/context.rs",
+        "CLAUDE.md",
+        "A label the analysis is expected to give an instruction file named in a transcript made \
+         up by the test; the analysis reads no file (#3141, contracts/analysis.md head).",
+    ),
 ];
 
 /// This file, which is exempt from its own scan.

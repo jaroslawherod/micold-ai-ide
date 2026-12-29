@@ -682,6 +682,12 @@ pub fn resolve_on_path(command: &str, path: &OsStr) -> Option<PathBuf> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ClaudeProvider;
 
+/// Where Claude Code writes the conversation `id` of a session in `cwd` (#3141). Pure, no I/O.
+#[must_use]
+pub fn claude_transcript(config_dir: &Path, cwd: &Path, id: Uuid) -> PathBuf {
+    ClaudeProvider.transcript_path(config_dir, cwd, id)
+}
+
 impl ClaudeProvider {
     /// Environment variable overriding the default `~/.claude` config directory.
     const CONFIG_DIR_ENV: &'static str = "CLAUDE_CONFIG_DIR";

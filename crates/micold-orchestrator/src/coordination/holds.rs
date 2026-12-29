@@ -799,6 +799,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
         | RequestBody::GetPlanUsage { .. }
+        | RequestBody::GetTokenUse { .. }
         | RequestBody::RefreshClaudeState { .. }
         | RequestBody::RenderPromptTemplate { .. }
         | RequestBody::UpdateSettings { .. }

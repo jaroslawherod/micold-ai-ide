@@ -52,6 +52,16 @@ pub enum Role {
     Worker,
 }
 
+impl Role {
+    /// The word it is stored as.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Coordinator => "coordinator",
+            Role::Worker => "worker",
+        }
+    }
+}
+
 /// What was stored at creation: a role and a depth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Standing {

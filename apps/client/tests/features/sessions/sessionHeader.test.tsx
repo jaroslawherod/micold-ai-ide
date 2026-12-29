@@ -11,6 +11,8 @@ import { localeStore } from "../../../src/i18n/localeStore";
 import { WithBar } from "../../support/bar";
 import { renderWithApi } from "../../support/renderWithApi";
 
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
+
 async function open(kind: "terminal" | "structured") {
   const mock = createMockApi();
   const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === kind)!;

@@ -11,6 +11,8 @@ import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
 import { WithBar } from "../../support/bar";
 
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
+
 describe("SessionContent", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
   const first = async (api: ReturnType<typeof createMockApi>) => (await api.api.orchestrator.getSnapshot()).sessions[0]!.id;
