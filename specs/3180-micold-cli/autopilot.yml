@@ -222,13 +222,13 @@ reviews:
     verdict: "CLEAN (3 MINOR fixed)"
   - review: Review A M1 3180
     round: 1
-    scope: code
+    scope: M1
     snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
     head: dcd87ae89be889a75aa84ebe9edde28f3ac6fea8
     verdict: pending
   - review: Review B M1 3180
     round: 1
-    scope: code
+    scope: M1
     snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
     head: dcd87ae89be889a75aa84ebe9edde28f3ac6fea8
     verdict: pending
