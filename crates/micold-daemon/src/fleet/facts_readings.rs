@@ -46,7 +46,9 @@ pub fn gate(state: &DaemonState) -> StartGate {
 pub fn readings(state: &DaemonState) -> Readings {
     readings_with_load(
         state,
-        std::fs::read_to_string("/proc/loadavg").ok().as_deref(),
+        std::fs::read_to_string(state.loadavg_path())
+            .ok()
+            .as_deref(),
     )
 }
 
