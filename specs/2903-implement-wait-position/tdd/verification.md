@@ -120,7 +120,7 @@ The verdict above is the audit's and stays: the order of the commits cannot chan
 | --- | --- |
 | 1 | fixed: `go_on_e2e.rs` asserts 60 s from the close of the first worker to the turn of the next |
 | 2 | fixed: `go_on_e2e.rs` has two waiters; a second window gets position 1 for the last one within 5 s |
-| 3 | declined: `cancel_task` refuses a started task (`task_running`), so a task in IMPLEMENT leaves by the end of its unit, which the tests cover |
+| 3 | declined: `cancel_task` refuses a started task (`task_running`), so IMPLEMENT has no cancel case; end, hold and report are covered, a plan reported invalid has no go-on case |
 | 4 | declined: the real delivery runs in `queue.rs` and `go_on_e2e.rs`; the copy lets the other cases move the clock |
 | 5 | fixed: exactly one line for the next worker |
 | 6 | fixed: removed |
