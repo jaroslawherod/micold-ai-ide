@@ -134,6 +134,7 @@ registry sync and of user project add/remove/rename.
 `coordinator.pod.failed`, `coordinator.pod.not_enrolled`, `coordinator.pod.listener_not_running`,
 `coordinator.pod.retention_keep`, `coordinator.pod.quota_exceeded`, `coordinator.pod.unschedulable`,
 `coordinator.pod.no_template`, `coordinator.pod.lost`, `coordinator.pod.session_ended`,
+`coordinator.pod.rollout` (#2820: a `running` coordinator whose pod a template change replaces),
 `coordinator.pod.owned` (the refusal of FR-015), `coordinator.state.<state>` for each state. On the backup only
 (`CoordinatorRuntimeView.backup.cause`, API values with no new web text in this cut): `coordinator.backup.over_cap`
 (M4), `coordinator.backup.restore_failed` (M5).
