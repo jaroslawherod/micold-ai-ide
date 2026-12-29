@@ -1,7 +1,7 @@
 """Forwards a Unix socket to the fake GitHub (#2816, research R11).
 
 `gh` calls https://api.github.com for a github.com origin. Its `http_unix_socket` setting sends
-every request to a socket instead, in plain HTTP. The `access` suite runs this in a daemon
+every request to a socket instead, in plain HTTP. `gh.rs` beside this runs it in a daemon
 container: gh_forward.py <socket> <host> <port>
 """
 

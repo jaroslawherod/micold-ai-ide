@@ -187,6 +187,8 @@ pub struct Loaded {
     /// What a person's orders tell and leave in the audit log, stored with them (#2956).
     pub(super) told: Vec<NewMessage>,
     pub(super) audited: Vec<NewAuditEntry>,
+    /// The tasks that are Done and whose hand-off still needs its worker (#3060 FR-030).
+    pub(super) handing_off: BTreeSet<String>,
     /// The user's answer about the trouble of an item, stored with what it changes (#3072).
     pub(super) answered: Option<GivenAnswer>,
     /// How the wait of an item for the user's go-ahead ended in this step, by task.
@@ -205,11 +207,17 @@ impl Loaded {
         self.tasks.iter().find(|t| t.task.id == id)
     }
 
-    /// Whether the item `id` needs a live session of its worker (FR-030).
+    /// Whether the item `id` needs a live session of its worker (FR-030): one that is Done does for its
+    /// hand-off.
     pub fn wants_session(&self, id: &str) -> bool {
-        self.board
-            .item(id)
-            .is_some_and(|i| wants_session(i, self.judged(id)))
+        let open = |i| wants_session(i, self.judged(id));
+        self.hands_off(id) || self.board.item(id).is_some_and(open)
+    }
+
+    /// Whether the hand-off of the task `id` still needs its worker, so that its unit is not closed
+    /// (#3060 FR-030).
+    pub fn hands_off(&self, id: &str) -> bool {
+        self.handing_off.contains(id)
     }
 
     /// [`Self::wants_session`] of a board that was only read, whose reports nobody has judged yet: one that GitHub
@@ -1172,6 +1180,7 @@ impl SqlQueueStore {
         }
         let approval_off = self.approval_off_in(&mut *conn).await?;
         let auto_fix = self.auto_fix_in(&mut *conn).await?;
+        let handing_off = super::hand_offs_store::open_in(&mut *conn, &self.tenant()).await?;
         let (mut facts, reports) = self
             .facts_in(&mut *conn, &tasks, &plans, &approval_off, reads)
             .await?;
@@ -1224,6 +1233,7 @@ impl SqlQueueStore {
             workers: workers.unwrap_or_default(),
             approval_off,
             auto_fix,
+            handing_off,
             let_go,
             block_since,
             board: Board {
@@ -1541,6 +1551,15 @@ impl SqlQueueStore {
             }
             facts.insert(t.task.id.clone(), f);
         }
+        // A session that takes over the hand-off of one that is Done is told of them (#3060).
+        let is_done = |t: &&StoredTask| t.place == ItemState::Ended(Ending::Done);
+        for t in tasks.iter().filter(is_done) {
+            let read = t.unit.as_ref().and_then(|unit| reports.remove(unit));
+            if let Some(read) = read {
+                let read = read.into_values().map(|(_, r)| r).collect();
+                of_task.insert(t.task.id.clone(), read);
+            }
+        }
         Ok((facts, of_task))
     }
 
@@ -1767,6 +1786,9 @@ impl SqlQueueStore {
             if let Some((task, flow)) = loaded.flow_write.take() {
                 super::task_flows_store::write_in(&mut tx, &tenant, &task, flow, reads.now).await?;
             }
+            let begun =
+                super::hand_offs_store::begin_in(&mut tx, &tenant, &changes, reads.now).await?;
+            loaded.handing_off.extend(begun);
             done.moves = self.store_moves(&mut tx, changes, reads.now).await?;
             // A place in a phase opened, or a dependency got far enough (FR-016). A start that
             // failed gives back a place another coordinator may have been refused meanwhile; one

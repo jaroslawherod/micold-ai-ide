@@ -5,7 +5,7 @@ use micold_core::coordination::unit::{StoredUnit, UnitId};
 use micold_core::fleet::store::StoreError;
 use sqlx::Row;
 
-use crate::coordination::holds::{HoldNote, Told};
+use crate::coordination::holds::{HoldNote, Named, Told};
 use crate::coordination::queue_store::SqlQueueStore;
 
 impl SqlQueueStore {
@@ -105,6 +105,14 @@ impl SqlQueueStore {
         self.on_unit(unit, &sql, Some(now))
     }
 
+    /// The parked `unit` is needed no more while its session runs or starts: its stop is due, and a start
+    /// may still come up for a while after `now` (#3060 FR-030).
+    pub fn stop_later(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
+        let sql = "UPDATE units SET stop_due = 1, resume_started_at = $3 \
+                   WHERE tenant_id = $1 AND id = $2 AND parked_at IS NOT NULL";
+        self.on_unit(unit, sql, Some(now))
+    }
+
     /// The due stop of `unit` showed: its session is down.
     pub fn clear_stop_due(&self, unit: &UnitId) -> Result<bool, StoreError> {
         let sql = "UPDATE units SET stop_due = 0 WHERE tenant_id = $1 AND id = $2 AND stop_due = 1";
@@ -120,6 +128,37 @@ impl SqlQueueStore {
              WHERE tenant_id = $1 AND id = $2 AND parked_at IS NOT NULL",
             None,
         )
+    }
+
+    /// A person starts the session of the worker `named` at `now`, whose task is Done: it is theirs until
+    /// they end it, and is parked no more (#3060 FR-035). The unit; none when its task is not Done.
+    pub fn person_starts(&self, named: Named<'_>, now: i64) -> Result<Option<UnitId>, StoreError> {
+        let Some((unit, _)) = self.finished_worker(named)? else {
+            return Ok(None);
+        };
+        let sql =
+            "UPDATE units SET person_since = $3, parked_at = NULL, resume_started_at = NULL, \
+                   resume_failures = 0, stop_due = 0 WHERE tenant_id = $1 AND id = $2";
+        self.on_unit(&unit, sql, Some(now))?;
+        Ok(Some(unit))
+    }
+
+    /// The session of `unit` that a person started at `since` is over.
+    pub(super) fn person_left(&self, unit: &UnitId, since: i64) -> Result<bool, StoreError> {
+        let sql = "UPDATE units SET person_since = NULL \
+                   WHERE tenant_id = $1 AND id = $2 AND person_since = $3";
+        self.on_unit(unit, sql, Some(since))
+    }
+
+    /// A person ended `session`, which they had started when its task was finished.
+    pub fn person_ended(&self, session: &str) -> Result<(), StoreError> {
+        self.db.run(async {
+            let sql = "UPDATE units SET person_since = NULL \
+                       WHERE tenant_id = $1 AND session_id = $2 AND person_since IS NOT NULL";
+            let query = sqlx::query(sql).bind(self.tenant());
+            let query = query.bind(session.to_owned());
+            query.execute(self.db.pool()).await.map(|_| ())
+        })
     }
 
     /// Marks `unit` as to be told to go on (`due`), or notes that it was told (#2884).

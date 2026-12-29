@@ -21,8 +21,8 @@ use serde_json::{json, Value};
 
 use crate::harness::restart_orchestrator;
 use crate::rig::{
-    assert_no_daemon_names, bindings, decide, end_workers, merges, ready_on_both, refusal, start,
-    Reviewed, Running, REPO,
+    assert_no_daemon_names, bindings, decide, end_workers, hands_off, merges, ready_on_both,
+    refusal, start, Reviewed, Running, REPO,
 };
 use crate::support::{claude_sessions_lock, map_project, ok, token_id, tools_in, Api, IDENTITY};
 
@@ -421,9 +421,9 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
         "yes",
         "the worktree stays: {worktree}"
     );
-    assert_eq!(
-        bindings(&cluster),
-        others,
+    // A worker an earlier case left may still be stopping, so `others` can only shrink.
+    assert!(
+        bindings(&cluster).is_subset(&others),
         "no worker runs while its item is in CI"
     );
 
@@ -513,7 +513,10 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
             "{question}"
         );
     }
-    assert_eq!(bindings(&cluster), others, "no worker runs while it waits");
+    assert!(
+        bindings(&cluster).is_subset(&others),
+        "no worker runs while it waits"
+    );
     let refused = coordinator.tools.result(
         "answer_question",
         json!({"request_id": question["request_id"], "text": "go on"}),
@@ -613,7 +616,8 @@ impl Drop for ApprovalOn<'_> {
 /// #2814 M3 (T042, K3, US4): the runtime merges what the owner approved over the API, once and with
 /// no agent; a draft is made ready first; requested changes reach the resumed worker; a rejection
 /// closes the pull request; a rule of GitHub holds the merge until it is met, also over a restart of
-/// the orchestrator; and a project without the approval merges by itself.
+/// the orchestrator; and a project without the approval merges by itself. After each merge the worker has
+/// its hand-off (#3060 FR-028), and none runs once that is reported.
 #[test]
 fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
     let Some(cluster) = cluster_or_skip("coordinator::board") else {
@@ -643,12 +647,12 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
         api.until(
             &format!("no worker runs {when}"),
             PARKED_OR_BACK_WITHIN,
-            || (bindings(&cluster) == others).then_some(()),
+            || bindings(&cluster).is_subset(&others).then_some(()),
         );
     };
 
     // Nothing merges before the approval, nor for other commits; then the draft is made ready and
-    // merged once, and no worker runs for it.
+    // merged once, and no worker runs for it after its hand-off.
     let first = reviewed(&cluster, &api, &coordinator, ("draft", issue), true);
     let waiting = row(&api, &coordinator.made.id, &first.task);
     assert_eq!(waiting["waiting"]["cause"], "decision", "{waiting}");
@@ -660,7 +664,9 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
         approved["task"]["decision"]["kind"], "approve",
         "{approved}"
     );
+    let new = || bindings(&cluster).into_iter().find(|b| !others.contains(b));
     merged(&api, &first);
+    hands_off(&api, new);
     // It was approved before its worker was parked: that one is stopped all the same (FR-030).
     quiet("after the merge");
 
@@ -707,6 +713,7 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
     require_approval(&api, false);
     let fourth = reviewed(&cluster, &api, &coordinator, ("alone", issue + 6), false);
     merged(&api, &fourth);
+    hands_off(&api, new);
     quiet("after the automatic merge");
     let done = row(&api, &coordinator.made.id, &fourth.task);
     assert_eq!(done["decision"]["kind"], "auto", "{done}");
@@ -739,6 +746,7 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
         (row(&again, &coordinator_id, &second.task)["phase"] == "done").then_some(())
     });
     assert_eq!(merges(&again, second.pr), 1, "one merge request");
+    hands_off(&again, new);
     let removed = again
         .connect()
         .ask(json!({"type":"remove_coordinator","coordinator":coordinator_id}));

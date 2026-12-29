@@ -1794,7 +1794,7 @@ impl crate::coordination::service::CoordinationService {
                 },
             )
         } else {
-            answer_question::by_user(&env, &ids, request_id, name, text, option)
+            answer_question::by_user(&self.queue, &env, &ids, request_id, name, text, option)
         };
         self.messages_changed();
         done

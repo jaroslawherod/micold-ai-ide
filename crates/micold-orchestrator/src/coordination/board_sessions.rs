@@ -42,14 +42,18 @@ use crate::fleet::directory::{ApiError, CreateOptions};
 use crate::fleet::link_start::{root_name, unit_key, WorkspaceAsk};
 
 /// How long a claimed resume may take, in seconds: then it counts as failed.
-const RESUME_SECS: i64 = 60;
+pub(super) const RESUME_SECS: i64 = 60;
 /// The failed resumes after which the session is replaced.
-const RESUME_TRIES: u32 = 3;
+pub(super) const RESUME_TRIES: u32 = 3;
 /// How many more failed claims a create whose answer was lost waits for its session to be listed,
 /// before another is made.
-const LISTED_TRIES: u32 = 3;
+pub(super) const LISTED_TRIES: u32 = 3;
 /// How long a stop may take to show, in seconds: then the session is taken as running.
 pub(super) const STOP_SECS: i64 = 30;
+
+/// How long the session of a unit that was needed no more while it started may still come up, in seconds: it
+/// is stopped then (#3060 FR-030).
+pub(super) const LATE_SECS: i64 = 5 * 60;
 
 /// What the last look at the sessions saw: a session is parked or back, and a workspace lost, only
 /// when two looks agree. A CLI that fails a second into its start is seen up at most once.
@@ -62,6 +66,9 @@ pub struct Looks {
     held: Mutex<BTreeSet<String>>,
     /// The units that were dead and whose session was seen live (#2904).
     back: Mutex<BTreeSet<String>>,
+    /// The session of a unit that a person runs (#3060) and that is seen down: when they started it, and
+    /// since when it is down.
+    left: Mutex<BTreeMap<String, (i64, i64)>>,
 }
 
 /// What this look saw, for the next one.
@@ -117,16 +124,16 @@ pub fn needed_units(env: &QueueEnv<'_>) -> Result<BTreeSet<String>, CoordinatorC
     Ok(needed.filter_map(|t| t.unit.clone()).collect())
 }
 
-/// An open item with the worker it has.
-struct Held<'a> {
-    task: &'a StoredTask,
-    unit: &'a StoredUnit,
-    session: &'a str,
-    wants: bool,
+/// An item with the worker it has.
+pub(super) struct Held<'a> {
+    pub(super) task: &'a StoredTask,
+    pub(super) unit: &'a StoredUnit,
+    pub(super) session: &'a str,
+    pub(super) wants: bool,
     /// It has an answer to read, and nothing else to do (#2899).
-    owes: bool,
+    pub(super) owes: bool,
     /// The pod of its own that its worker has.
-    pod: Option<&'a WorkerRecord>,
+    pub(super) pod: Option<&'a WorkerRecord>,
 }
 
 /// The open items whose worker failed or was stopped, with its unit and session.
@@ -197,23 +204,84 @@ fn pod_for_answer(env: &QueueEnv<'_>, row: &WorkerRecord) -> Result<(), Coordina
     if row.pod != PodAt::Away || row.wanted_since.is_some() {
         return Ok(());
     }
+    // A row that changed meanwhile is for the next look.
+    asks_for_pod(env, row)?;
+    Ok(())
+}
+
+/// Asks the driver of `row`'s worker to bring its pod back, with three new attempts. Not when the row changed
+/// meanwhile.
+pub(super) fn asks_for_pod(
+    env: &QueueEnv<'_>,
+    row: &WorkerRecord,
+) -> Result<bool, CoordinatorCallError> {
     let beside = Beside {
         pods: vec![PodWrite::put(row, row.wanted_by_hand(env.now))],
         ..Beside::default()
     };
-    // A row that changed meanwhile is for the next look.
-    change_beside(env, &Projects::default(), None, &beside, None, |_| ())?;
-    Ok(())
+    let asked = change_beside(env, &Projects::default(), None, &beside, None, |_| ())?;
+    Ok(asked.is_some())
 }
 
 /// Whether the worker of a finished item is still to be stopped: not parked yet, or parked with the
-/// stop not seen to be made (#2886).
+/// stop not seen to be made (#2886). A session that a person runs there is theirs to end (#3060 FR-035).
 fn to_stop(unit: &StoredUnit) -> bool {
-    !unit.is_parked() || unit.parking.stop_due
+    unit.person_since.is_none() && (!unit.is_parked() || unit.parking.stop_due)
+}
+
+/// Lets go of the units whose session a person had (#3060 FR-035) and that ended: seen down for as long as
+/// a start may take, or with nothing left that could start it.
+fn persons_left(
+    env: &SessionsEnv<'_>,
+    persons: &[&StoredUnit],
+    rows: &[WorkerRecord],
+    snapshot: &Snapshot,
+) -> Result<(), CoordinatorCallError> {
+    let now = env.queue.now;
+    let mut down = env
+        .looks
+        .left
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    down.retain(|id, _| persons.iter().any(|u| u.record.id.as_str() == id));
+    for unit in persons {
+        let id = unit.record.id.as_str();
+        let session = unit.session_id.as_deref();
+        let shown = snapshot
+            .sessions
+            .iter()
+            .find(|s| Some(s.id.as_str()) == session);
+        let row = rows.iter().find(|row| row.unit == id);
+        let comes_back = row.is_some_and(|row| row.wanted_since.is_some());
+        let is_over = match (seen(snapshot, unit, shown), row) {
+            _ if comes_back => false,
+            (Seen::Down, _) => true,
+            // Its pod was given back, or it is gone with its daemon.
+            (Seen::Unknown, Some(row)) => row.is_without_pod(),
+            (Seen::Unknown, None) => !snapshot.daemons.iter().any(|d| d.id == unit.daemon),
+            (Seen::Live { .. } | Seen::Starting, _) => false,
+        };
+        let Some(since) = unit.person_since.filter(|_| is_over) else {
+            down.remove(id);
+            continue;
+        };
+        let seen = down.entry(id.to_owned()).or_insert((since, now));
+        if seen.0 != since {
+            // It was started anew.
+            *seen = (since, now);
+        }
+        if now - seen.1 >= RESUME_SECS {
+            let left = env.queue.queue.person_left(&unit.record.id, since);
+            left.map_err(internal)?;
+            down.remove(id);
+            tracing::info!(unit = id, "board: the session a person started is over");
+        }
+    }
+    Ok(())
 }
 
 /// The units whose worker is needed no more and was not stopped yet: those of the items that are
-/// DONE, and of every item that ended once its coordinator, or the runtime, closed the unit.
+/// DONE and handed off, and of every item that ended once its coordinator, or the runtime, closed the unit.
 fn unclosed<'a>(
     board: &'a Loaded,
     units: &'a [StoredUnit],
@@ -224,7 +292,9 @@ fn unclosed<'a>(
         let unit = units.iter().find(|u| u.record.id.as_str() == id)?;
         let stops = match unit.record.state {
             UnitState::Done => true,
-            UnitState::Running => t.place == ItemState::Ended(Ending::Done),
+            UnitState::Running => {
+                t.place == ItemState::Ended(Ending::Done) && !board.hands_off(&t.task.id)
+            }
             UnitState::Failed | UnitState::Stopped => false,
         };
         (stops && to_stop(unit)).then_some(unit)
@@ -298,7 +368,11 @@ pub(super) fn location_of<'s>(
 }
 
 /// Whether the workspace of `unit` is gone from its daemon, which answers.
-fn is_lost(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) -> bool {
+pub(super) fn workspace_is_lost(
+    snapshot: &Snapshot,
+    unit: &StoredUnit,
+    session: Option<&Session>,
+) -> bool {
     let at = location_of(snapshot, unit, session);
     match at {
         Some(location) => location.status == LocationStatus::Missing,
@@ -393,11 +467,14 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             let unread = h.wants && parking.brief_due;
             h.wants == h.unit.is_parked() || (h.wants && parking.go_on_due) || unread
         });
+    let persons: Vec<&StoredUnit> = units.iter().filter(|u| u.person_since.is_some()).collect();
     let none = held.is_empty() && ended.is_empty() && closed.is_empty() && stops.is_empty();
+    let none = none && persons.is_empty();
     if none || !(due || queue.now % 10 < 2) {
         return Ok((pointers, false));
     }
     let snapshot = env.handle.block_on(env.directory.list());
+    persons_left(env, &persons, &rows, &snapshot)?;
     let (mut now, mut lost) = (Now::default(), BTreeSet::new());
     let (told, mut again, unmarked) = started_again(env, &board, &ended, &snapshot, &mut now)?;
     pointers.extend(told);
@@ -434,7 +511,7 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             }
             continue;
         }
-        if is_lost(&snapshot, h.unit, session) {
+        if workspace_is_lost(&snapshot, h.unit, session) {
             // A mark needs no second look: this process may have started after it was set.
             if twice(&env.looks.lost, &mut now.lost, id) || marked {
                 lost.insert(id.to_owned());
@@ -757,6 +834,8 @@ fn stop_closed(
             Seen::Live { idle: true } if twice(&env.looks.idle, &mut now.idle, session) => {
                 stop = Some(session);
             }
+            // `SqlQueueStore::stop_later`: it was starting when it was needed no more.
+            Seen::Down if unit.parking.stop_due && started(unit, queue.now) => return Ok(()),
             Seen::Down => {}
             Seen::Live { .. } | Seen::Starting | Seen::Unknown => return Ok(()),
         }
@@ -787,6 +866,12 @@ fn stop_closed(
         "board: worker of an item that is over stopped"
     );
     Ok(())
+}
+
+/// Whether a start of the session of `unit` was asked for so lately that it may still come up.
+fn started(unit: &StoredUnit, now: i64) -> bool {
+    let claimed = unit.parking.resume_started_at;
+    claimed.is_some_and(|at| now - at < LATE_SECS)
 }
 
 /// Tells the live worker of `unit` to go on; the stored mark that it is due goes once the send
@@ -918,7 +1003,7 @@ fn bring_back(
 
 /// Starts a new session in the workspace of `h`'s unit, for the claim this run holds, and makes it
 /// the unit's; its messages move to it with the store. It gets its brief when it is live.
-fn replace(
+pub(super) fn replace(
     env: &SessionsEnv<'_>,
     h: &Held<'_>,
     snapshot: &Snapshot,
@@ -1124,8 +1209,8 @@ fn go_on(task: &StoredTask) -> String {
     )
 }
 
-/// The first prompt of a session that takes over a task: the brief, the plan and where the rest is.
-fn first_words(task: &StoredTask, plan: Option<&str>, board: &Loaded) -> String {
+/// What a session that takes over a task reads first: the brief, the plan and the pull requests.
+pub(super) fn task_so_far(task: &StoredTask, plan: Option<&str>, board: &Loaded) -> String {
     let mut text = task.brief.clone();
     if let Some(plan) = plan {
         text.push_str("\n\nThe recorded plan:\n\n");
@@ -1139,6 +1224,12 @@ fn first_words(task: &StoredTask, plan: Option<&str>, board: &Loaded) -> String 
     if !prs.is_empty() {
         text.push_str(&format!("\n\nIts pull requests: {}.", prs.join(", ")));
     }
+    text
+}
+
+/// The first prompt of a session that takes over a task: [`task_so_far`] and where the rest is.
+fn first_words(task: &StoredTask, plan: Option<&str>, board: &Loaded) -> String {
+    let mut text = task_so_far(task, plan, board);
     text.push_str(&format!(
         "\n\n(You take over this task from an earlier session that worked in this directory: look at \
          what is there first. The task is in {}. Call the MCP tool `read_inbox`: it says why the \

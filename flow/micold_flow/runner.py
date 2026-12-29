@@ -28,7 +28,7 @@ MINUTE = 60
 LEEWAY = 30
 # How long a command may take to end after it was told to.
 GRACE = 5
-NOT_FOR_COMMANDS = ("MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
+NOT_FOR_COMMANDS = ("MICOLD_FLOW_PROGRAM", "MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
 STOP = "stop: ask your coordinator"
 
 clock = time.time
@@ -277,12 +277,12 @@ class _Runner:
         return (f"failed: {step['id']}\n{reason[0].upper()}{reason[1:]}. {left} of {MOST_ATTEMPTS} attempts left. "
                 f"Correct the cause, commit, and call `{self.program} next`.{output}")
 
-    def _stop(self, action, step, reason, output="", failed=True):
+    def _stop(self, action, step, reason, output="", failed=True, late=False):
         self.journal["current"] = None
         if failed and action["action"] in CHECKED:
             self.journal["corrected"] = True
         self._note(action, step, "stopped", reason)
-        self.journal["stop"] = {"id": step["id"], "reason": reason + output}
+        self.journal["stop"] = {"id": step["id"], "reason": reason + output, "late": late}
         self._go_on()
 
     def _go_on(self):
@@ -305,7 +305,7 @@ class _Runner:
 
     def _in_time(self, action, step):
         if clock() - self.journal["current"]["since"] > step["minutes"] * MINUTE:
-            self._stop(action, step, f"it took longer than its limit of {step['minutes']} minutes")
+            self._stop(action, step, f"it took longer than its limit of {step['minutes']} minutes", late=True)
 
     def _unchanged(self, step):
         """A step whose files are not those the task was started with is not run."""
@@ -428,7 +428,7 @@ class _Runner:
     def _end_of_stage(self):
         column = self.journal["column"]
         if column == "done":
-            return "action done: hand-off\nThe flow is at its end. Report the hand-off, as your instructions say."
+            return "action done: hand-off\nThe flow is at its end. Report the hand-off with report_hand_off, as you were told."
         if column in ("todo", "plan") and not self._without_plan():
             return (f"wait: hand in the plan\nHand it in as your instructions say, unless you did. When you may go on, call `{self.program} at implement` "
                     f"and then `{self.program} next`.")
@@ -559,6 +559,12 @@ class _Runner:
             if journal["column"] != column:
                 self._settle()
                 self._visit(column)
+            elif column == "done":
+                # The worker is asked for its hand-off once more: the step in hand has its time again, also one that was too late.
+                if journal["stop"] and journal["stop"].get("late"):
+                    journal["current"], journal["stop"] = self._given(journal["stop"]["id"]), None
+                elif journal["current"]:
+                    journal["current"]["since"] = clock()
             journal["planning"] = column == "plan"
             return 0, f"at: {column}\n{self._then_next(column != 'todo')}"
 

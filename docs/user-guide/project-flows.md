@@ -6,7 +6,7 @@ check, review, open the pull request, and so on. What happens in an action is a 
 
 This page describes the project's files and the commands that check them; an example from the first file to the first task is
 [further below](#a-flow-of-your-own-from-the-first-file-to-the-first-task). Every start of a task reads and checks these files, see
-[When a task starts](#when-a-task-starts), and its worker works by them. One action, `hand-off`, cannot be changed yet.
+[When a task starts](#when-a-task-starts), and its worker works by them.
 
 ## The actions
 
@@ -20,8 +20,7 @@ This page describes the project's files and the commands that check them; an exa
 
 A project cannot add an action or a column. For each action it can put steps **before** and **after** it, **replace** it, or
 **skip** it with a reason. `write-plan`, `build`, `open-pr`, `on-red`, `on-changes`, `on-conflict` and `hand-off` can be replaced but not
-skipped. `hand-off` is the exception for now: its own steps are not run yet, so a worker does what the table below says for it by the
-instructions that Micold gives it, and `flow.toml` cannot change it.
+skipped.
 
 The light preset does this:
 
@@ -35,7 +34,7 @@ The light preset does this:
 | `on-red` | Decide whether the code, a flaky test or CI is at fault, then act |
 | `on-changes` | Answer each comment of the review |
 | `on-conflict` | Merge the branch that the pull request goes into |
-| `hand-off` | Check the acceptance lines on the default branch, file follow-ups, close the issue |
+| `hand-off` | Check the acceptance lines on the default branch, comment the result, file follow-ups, close the issue. See [After the merge](#after-the-merge) |
 
 `choose-flow`, `prepare`, `review-plan` and `check` do nothing until the project says what they do.
 
@@ -126,8 +125,9 @@ Write commit messages in English. The tests of this project need the variable `T
 ```
 
 **Replacing.** The first line is `<!-- micold: replace -->`. The rest of the file takes the place of Micold's instructions, and with
-them of every action: the worker gets no list of steps, and there can be no `flow.toml` beside it. The text has to say all that a worker
-needs, the tools it calls (`record_plan`, `report_pr`, `report_done`, …) and what it does after the merge included:
+them of every action but `hand-off`: the worker gets no list of steps, and there can be no `flow.toml` beside it. The text has to say all
+that a worker needs up to the merge, the tools it calls (`record_plan`, `report_pr`, `report_done`, …) included. What comes
+[after the merge](#after-the-merge) it need not say: the prompt of the hand-off does.
 
 ```markdown
 <!-- micold: replace -->
@@ -264,6 +264,38 @@ again.
 | `MICOLD_FLOW_BASE`, `MICOLD_FLOW_HEAD` | the commit where the branch left the default branch, and the current one; in Done, those from before the merge |
 | `MICOLD_FLOW_STEP` | the folder of the step, or empty for a `run` entry |
 | `MICOLD_FLOW_REPOS` | a JSON list with `label`, `path`, `base` and `head` of each repository of the task |
+
+## After the merge
+
+A task is Done once its last pull request is merged, by Micold or by somebody on GitHub, or once its worker reported success for a task
+without one. Its worker then gets one more turn, in the same conversation where that is still possible, and runs the steps of `hand-off`:
+those before it, the default step or the one that replaces it, and those after it. The steps are those of the task's start, also when
+the merged pull request changed the files of the flow. A task that was rejected, cancelled or ended as failed has no hand-off, and
+neither has one that started before Micold ran flows.
+
+The default step takes each acceptance line of the issue, checks it on the default branch, comments the results on the issue and
+files an issue for each line that does not hold. It closes the issue when every line holds and nothing else is left in it. A step
+that replaces it takes over all of this:
+
+```toml
+[actions.hand-off]
+replace = { step = "announce" }
+after = [{ run = "make sweep" }]
+```
+
+Whatever ran, Micold reads the issue afterwards. When it is open, the coordinator gets the event `issue_left_open` with the worker's
+report. A step that leaves the issue open on purpose therefore tells the coordinator of each task.
+
+**While it runs** the task is in **Done**. It takes no place in a column, and the tasks that come after it can start. A worker's pod
+that was given back while the task waited comes back for it, and stays until the hand-off is over; then the unit is closed as before. A message for the worker reaches it until then and is refused
+afterwards, and a session that you start yourself is yours: see
+[After the merge](coordinators.md#after-the-merge) in *Coordinators*.
+
+**When it does not end.** A try has 30 minutes, first for the worker to be free and then for the turn; the wait for room on its machine
+does not count. When the session does not start, the turn ends without a report or the time is over, Micold tries once more, with a new
+session in the same workspace if the old one did not come up. After that the hand-off is given up: the task stays Done, the worker is
+closed, and the coordinator gets the event `hand_off_given_up` with the reason. It is given up at once when the coordinator closes the
+worker, or when its workspace is gone.
 
 ## What a branch can change
 
@@ -457,7 +489,6 @@ To change the flow later, change the files and merge again. The tasks that run k
 | `… is not the name of a tool`, `a skill`, `an MCP server` or `a variable` | One name for each entry. Tools and variables begin with a letter or `_`; a skill has at most 64 letters, digits, `.`, `_` and `-` and does not begin with `.` or `-`, a server only letters, digits, `_` and `-` |
 | `… does not exist` | The step, file or skill is not in the repository |
 | `reaches outside the step's folder` | Copy the file into the folder. Links, `..` and absolute paths are refused |
-| `hand-off cannot be changed yet` | Take the entries of `hand-off` out of `flow.toml`; a later release runs them |
 | `… cannot be skipped`, `skip needs a reason`, `replace and skip contradict each other` | See [The actions](#the-actions) |
 | `a … cannot state …` | That kind of step does not know this key; see the table of kinds |
 | `a review cannot have the editing tool …` | Take the tool out: a reviewer changes nothing |
