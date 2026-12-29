@@ -136,6 +136,7 @@ reviews:
     round: 1
     scope: design
     snapshot: "20efed90909d336877ff833573f279c24297ee30:7380322c6985cec15a26362d8db8543b4d50abe4"
+    head: 7380322c6985cec15a26362d8db8543b4d50abe4
     verdict: pending
 declined: []
 handover: None.
