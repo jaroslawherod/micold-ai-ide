@@ -197,6 +197,8 @@ pub enum PodCause {
     Lost,
     /// Its session ended (milestone 3).
     SessionEnded,
+    /// A template change is replacing its pod (#2820): nothing is counted, and it stays `running`.
+    Rollout,
 }
 
 text_enum!(PodCause {
@@ -210,6 +212,7 @@ text_enum!(PodCause {
     NoTemplate => "coordinator.pod.no_template",
     Lost => "coordinator.pod.lost",
     SessionEnded => "coordinator.pod.session_ended",
+    Rollout => "coordinator.pod.rollout",
 });
 
 impl PodCause {
@@ -291,6 +294,10 @@ pub struct Observation {
     /// Whether the instance's daemon is linked now; `None` when that could not be told (a store
     /// or directory read failed): nothing is decided on it.
     pub linked: Option<bool>,
+    /// Of a `running` coordinator: whether a template change is rolling out to its instance, so its
+    /// pod is being replaced on the same volume (#2820). `None` when that could not be told. Read only
+    /// where it decides something; `Some(false)` otherwise.
+    pub rolling: Option<bool>,
     /// Of a `running` coordinator whose daemon is not linked: whether its certificate has expired, so
     /// it cannot link until it is let back in (#3064).
     pub expired: bool,
@@ -515,7 +522,22 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
     let Some(linked) = seen.linked else {
         return (record.clone(), Vec::new());
     };
+    let rolled = record.cause.as_deref() == Some(PodCause::Rollout.key());
     if !linked {
+        match seen.rolling {
+            None => return (record.clone(), Vec::new()),
+            // Its pod is being replaced on the same volume (#2820): not a loss, however long the new
+            // image takes. `unlinked_since` moves along, so the relink bound runs from the rollout's end.
+            Some(true) => {
+                let held = PodRecord {
+                    unlinked_since: Some(now),
+                    updated_at: now,
+                    ..record.waiting(PodCause::Rollout, None)
+                };
+                return (held, Vec::new());
+            }
+            Some(false) => {}
+        }
         // Its volume is not given up for the expiry: the bound runs from when it could link again. The
         // record is not changed otherwise while it is away, so `updated_at` says since when: told
         // once, as that passes the bound.
@@ -563,7 +585,22 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
     } else {
         record.clone()
     };
+    // The old pod may still be linked when its session ends under a rollout.
+    let rolling = seen.rolling == Some(true);
+    let marked = if rolling && seen.session_listed == Some(false) {
+        relinked.waiting(PodCause::Rollout, None)
+    } else {
+        relinked.clone()
+    };
     match &seen.answer {
+        // The session a rollout ended (#2820): neither a failure nor a fresh start.
+        Some(SessionAnswer::Started(session)) if rolled || rolling => {
+            let kept = PodRecord {
+                running_since: record.running_since,
+                ..running_on(record, session, now)
+            };
+            (kept, Vec::new())
+        }
         // The session ended with a restart of its kept daemon: not a failed attempt, or a few restarts
         // of the stack in a row would retire the instance with its volume (BUG-2829).
         Some(SessionAnswer::Started(session))
@@ -607,12 +644,22 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
         // The daemon relinked without the area: its volume is new (R9, D10).
         Some(SessionAnswer::AreaMissing) => lost(record, now, bounds, Some(instance)),
         None if seen.session_listed == Some(false) => (
-            relinked,
+            marked,
             vec![Effect::StartSession {
                 briefing: BriefingKind::AfterSessionEnd,
                 require_existing_area: true,
             }],
         ),
+        // The session outlived the rollout, or there was nothing to restart.
+        None if rolled && seen.session_listed == Some(true) && seen.rolling == Some(false) => {
+            let over = PodRecord {
+                cause: None,
+                cause_detail: None,
+                updated_at: now,
+                ..relinked
+            };
+            (over, Vec::new())
+        }
         None => (relinked, Vec::new()),
     }
 }
@@ -697,6 +744,7 @@ mod tests {
             place: Some(true),
             instance,
             linked: Some(false),
+            rolling: Some(false),
             expired: false,
             session_listed: None,
             answer: None,
@@ -1047,6 +1095,98 @@ mod tests {
 
     fn down(now: i64) -> Observation {
         seen(TemplateSeen::NotRead, Some(InstanceSeen::Running), now)
+    }
+
+    fn rolling(observed: Observation) -> Observation {
+        Observation {
+            rolling: Some(true),
+            ..observed
+        }
+    }
+
+    /// #2820: a template rollout replaces the pod on the same volume. However long the new image
+    /// takes, the instance is kept and nothing is counted; the relink bound runs from its end.
+    #[test]
+    fn a_daemon_unlinked_by_a_rollout_is_not_lost_until_the_bound_after_it() {
+        let (first, effects) = run(&running(2), &rolling(down(NOW + 10)));
+        assert!(effects.is_empty());
+        assert_eq!(first.cause.as_deref(), Some("coordinator.pod.rollout"));
+        let (held, effects) = run(&first, &rolling(down(NOW + 3_600)));
+        assert!(effects.is_empty());
+        assert_eq!(
+            (held.state, held.attempts, held.unlinked_since),
+            (PodState::Running, 2, Some(NOW + 3_600))
+        );
+        let (kept, effects) = run(&held, &down(NOW + 3_600 + 179));
+        assert!(effects.is_empty());
+        let (lost, effects) = run(&kept, &down(NOW + 3_600 + 181));
+        assert_eq!(effects, vec![Effect::Retire("d1".into())]);
+        assert_eq!(lost.cause.as_deref(), Some("coordinator.pod.lost"));
+    }
+
+    #[test]
+    fn an_unlinked_daemon_whose_rollout_cannot_be_told_is_left_as_it_is() {
+        let record = PodRecord {
+            unlinked_since: Some(NOW),
+            ..running(2)
+        };
+        let unknown = Observation {
+            rolling: None,
+            ..down(NOW + 3_600)
+        };
+        assert_eq!(run(&record, &unknown), (record.clone(), vec![]));
+    }
+
+    #[test]
+    fn the_session_restarted_after_a_rollout_spends_no_attempt() {
+        let (marked, _) = run(&running(2), &rolling(down(NOW + 10)));
+        let (restart, effects) = run(&marked, &up(Some(false), None, NOW + 60));
+        assert_eq!(
+            effects,
+            vec![Effect::StartSession {
+                briefing: BriefingKind::AfterSessionEnd,
+                require_existing_area: true,
+            }]
+        );
+        let started = up(
+            Some(false),
+            Some(SessionAnswer::Started("s2".into())),
+            NOW + 60,
+        );
+        let (next, effects) = run(&restart, &started);
+        assert!(effects.is_empty());
+        assert_eq!(
+            (next.state, next.attempts, next.session.as_deref()),
+            (PodState::Running, 2, Some("s2"))
+        );
+        assert_eq!(
+            (next.cause, next.running_since, next.unlinked_since),
+            (None, Some(NOW), None),
+            "the mark is gone and the time it ran stays"
+        );
+    }
+
+    /// The old pod is still linked when its session ends under the rollout.
+    #[test]
+    fn a_session_that_ends_under_a_rollout_while_linked_spends_no_attempt() {
+        let ended = rolling(up(
+            Some(false),
+            Some(SessionAnswer::Started("s2".into())),
+            NOW + 10,
+        ));
+        let (next, effects) = run(&running(2), &ended);
+        assert!(effects.is_empty());
+        assert_eq!((next.state, next.attempts), (PodState::Running, 2));
+    }
+
+    #[test]
+    fn the_rollout_mark_stays_while_it_runs_and_goes_when_the_session_is_still_there() {
+        let (marked, _) = run(&running(0), &rolling(down(NOW + 10)));
+        let (still, _) = run(&marked, &rolling(up(Some(true), None, NOW + 20)));
+        assert_eq!(still.cause.as_deref(), Some("coordinator.pod.rollout"));
+        let (over, effects) = run(&still, &up(Some(true), None, NOW + 30));
+        assert!(effects.is_empty());
+        assert_eq!((over.cause, over.unlinked_since), (None, None));
     }
 
     #[test]

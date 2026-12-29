@@ -794,6 +794,20 @@ impl Supervisor {
             .unwrap_or(TargetState::Unknown)
     }
 
+    /// [`Provisioner::rolling`] of daemon `id`, within the time a target has to answer: `false` for
+    /// no such row, `None` when that cannot be told.
+    pub async fn rolling(&self, id: &str) -> Option<bool> {
+        let row = match self.row(id).await {
+            Ok(row) => row,
+            Err(Refusal::Unknown) => return Some(false),
+            Err(_) => return None,
+        };
+        let provisioner = self.0.provisioner(row.kind).ok()?;
+        tokio::time::timeout(TARGET_DEADLINE, provisioner.rolling(&row))
+            .await
+            .unwrap_or(None)
+    }
+
     async fn reinstate_once(&self, id: &str) -> Result<bool, String> {
         let row = match self.row(id).await {
             Ok(row) => row,
