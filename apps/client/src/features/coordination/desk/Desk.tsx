@@ -33,6 +33,7 @@ import { ItemArea } from "./ItemArea";
 import { NeedsYou, type QuestionFocus } from "./NeedsYou";
 import { ReadOnly } from "./ReadOnly";
 import { StartFailure } from "./StartFailure";
+import { StateView } from "../state/StateView";
 import { QueueList } from "./QueueList";
 import { createdHere, lastShown, rememberShown, resolveSelection } from "./selection";
 import { useCoordinatorActions } from "./useCoordinatorActions";
@@ -142,13 +143,14 @@ function usePaneWidth(): number {
 
 type Layout = "phone" | "compact" | "full";
 
-/** Which views a layout has: the full desk shows them all at the side or in a tab, compact has tabs for two. */
-const VIEWS: Record<Layout, readonly DeskViewId[]> = { phone: DESK_VIEWS, compact: ["needs", "queue"], full: [] };
+/** Which views a layout has: the full desk shows them all at the side or in a tab but `state`, compact has tabs for two. */
+const VIEWS: Record<Layout, readonly DeskViewId[]> = { phone: DESK_VIEWS, compact: ["needs", "queue", "state"], full: ["state"] };
 const VIEW: Record<DeskViewId, { label: MessageId; icon: string }> = {
   needs: { label: "coordinator.page.needsYou", icon: "bell-outline" },
   board: { label: "needsYou.tabs.board", icon: "view-column-outline" },
   workers: { label: "needsYou.tabs.children", icon: "account-group-outline" },
   queue: { label: "desk.queue.title", icon: "format-list-numbered" },
+  state: { label: "state.title", icon: "file-document-outline" },
 };
 
 function useDeskLayout(): Layout {
@@ -214,6 +216,9 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const chat = !worker && !view && (phone || tab === "chat");
   const centre = worker ? (
     <WorkerTranscript key={worker.unit} worker={worker} />
+  ) : view === "state" ? (
+    // Not in a `DeskView`: its list and its file scroll each on its own.
+    <StateView coordinator={c.id} file={address.file} onOpen={address.openFile} onBack={address.closeFile} />
   ) : view ? (
     <DeskView key={view} title={t(VIEW[view].label)}>
       {{ needs, board, workers, queue }[view]}

@@ -1218,7 +1218,7 @@ pub enum RequestBody {
         coordinator: String,
     },
     /// One file of a coordinator's state area (#3160); answered `state_file`. Refused as
-    /// `list_state_files`, and `file_missing` or `invalid_path`.
+    /// `list_state_files`, and `file_missing` or `invalid_area_path`.
     ReadStateFile {
         /// The coordinator's id.
         coordinator: String,

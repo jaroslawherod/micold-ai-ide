@@ -20,6 +20,7 @@ import { ProjectMcpGroup } from "./ProjectMcpGroup";
 import { ProjectPromptGroup } from "../sessions/ProjectPromptGroup";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { ProjectSettingsEditor } from "./ProjectSettingsEditor";
+import { ImplementationRulesGroup } from "./ImplementationRulesGroup";
 import { WorkerSettingsGroup } from "./WorkerSettingsGroup";
 import { useGroupSave } from "./useGroupSave";
 
@@ -79,6 +80,9 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
         </SettingsCard>
         <SettingsCard testID={group("workers")} {...named(t("workerSettings.title"))} description={t("workerSettings.hint")}>
           <WorkerSettingsGroup project={id} />
+        </SettingsCard>
+        <SettingsCard testID={group("rules")} {...named(t("rules.title"))} description={t("rules.hint")}>
+          <ImplementationRulesGroup project={id} name={p.name} />
         </SettingsCard>
         <SettingsCard testID={group("mcp")} {...named(t("settings.project.mcp.title"))} description={t("settings.project.mcp.hint")}>
           <ProjectMcpGroup project={p} />

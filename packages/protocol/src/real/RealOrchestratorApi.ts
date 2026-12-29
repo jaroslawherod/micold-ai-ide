@@ -21,6 +21,10 @@ import {
   type QuestionAnswer,
   type QuestionRow,
   type RevertOutcome,
+  type AreaFile,
+  type StateFileContent,
+  type StateFileWrite,
+  type ImplementationRules,
   type WorkerSettingsView,
   type CoordinatorView,
   type ProjectWarning,
@@ -1290,6 +1294,36 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "revert_worker_change", change });
     if (reply.type !== "worker_change_reverted") throw new ApiError("internal");
     return reply.outcome;
+  }
+
+  async listStateFiles(coordinator: string): Promise<AreaFile[]> {
+    const reply = await this.request({ type: "list_state_files", coordinator });
+    if (reply.type !== "state_files") throw new ApiError("internal");
+    return reply.files;
+  }
+
+  async readStateFile(coordinator: string, path: string): Promise<StateFileContent> {
+    const reply = await this.request({ type: "read_state_file", coordinator, path });
+    if (reply.type !== "state_file") throw new ApiError("internal");
+    return { version: reply.version, editable: reply.editable, ...(reply.content === undefined || reply.content === null ? {} : { content: reply.content }) };
+  }
+
+  async writeStateFile(coordinator: string, path: string, content: string, base?: string): Promise<StateFileWrite> {
+    const reply = await this.request({ type: "write_state_file", coordinator, path, content, ...(base === undefined ? {} : { base }) });
+    if (reply.type !== "state_file_written") throw new ApiError("internal");
+    return reply.outcome;
+  }
+
+  async implementationRules(project: string): Promise<ImplementationRules> {
+    const reply = await this.request({ type: "get_implementation_rules", project });
+    if (reply.type !== "implementation_rules") throw new ApiError("internal");
+    return reply.rules;
+  }
+
+  async setImplementationRules(project: string, text: string, base: string): Promise<{ saved: boolean; rules: ImplementationRules }> {
+    const reply = await this.request({ type: "set_implementation_rules", project, text, base });
+    if (reply.type !== "implementation_rules_saved") throw new ApiError("internal");
+    return { saved: reply.saved, rules: reply.rules };
   }
 
   private async questionRow(ask: Record<string, unknown>): Promise<QuestionRow> {

@@ -2970,7 +2970,7 @@ where
                                 detail: Some(if kind == ErrorKind::NotFound {
                                     e.to_string()
                                 } else {
-                                    "invalid_path".into()
+                                    "invalid_area_path".into()
                                 }),
                             },
                         );
