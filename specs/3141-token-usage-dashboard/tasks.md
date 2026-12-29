@@ -110,7 +110,7 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 - [x] T067 [US5] `TU/view.rs` and the view types: `project` and `coordinator` as subjects, `period`, `rows`, `beside`. Verify: T066 green.
 - [x] T068 [US4] Failing tests in `ws_token_use.rs`: a project and a coordinator; both removed, and a project added again; names of removed ones; a session without a task under its project; a coordinator with two sessions; a viewer may read. Verify: red.
 - [x] T069 [US4] Their selection and names in `crates/micold-orchestrator/src/sessions/token_use/{store,view}.rs`. Verify: T068 and T065 green.
-- [ ] T070 [US5] SC-005 in `token_use_store.rs`: 500 tasks with 1,500 days, and one coordinator with 90 full days: a view under 2 s in a release build; the bound of the debug test is set from that run and noted beside it. If it is missed, say so before adding a cache. Verify: both figures in the ledger.
+- [x] T070 [US5] SC-005 in `token_use_store.rs`: 500 tasks with 1,500 days, and one coordinator with 90 full days: a view under 2 s in a release build; the bound of the debug test is set from that run and noted beside it. If it is missed, say so before adding a cache. Verify: both figures in the ledger.
 
 ## Phase 9: M2, measurements (US6, US4.5)
 
