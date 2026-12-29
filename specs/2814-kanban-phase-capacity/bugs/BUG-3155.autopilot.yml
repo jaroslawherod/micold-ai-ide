@@ -60,12 +60,6 @@ reviews:
     scope: M7
     snapshot: "24246692feac529a24a5e7ce4b3038afe8abfc3f:02af0e8cb7bfd968a6ec381980111ed206a8b661"
     head: 02af0e8cb7bfd968a6ec381980111ed206a8b661
-    verdict: "pending: prompt at /tmp/bug3155-review/prompt.md"
-  - review: Review bug patch
-    round: 1
-    scope: M7
-    snapshot: "24246692feac529a24a5e7ce4b3038afe8abfc3f:02af0e8cb7bfd968a6ec381980111ed206a8b661"
-    head: 02af0e8cb7bfd968a6ec381980111ed206a8b661
     verdict: "CHANGES (6 findings, all fixed in ef01542)"
   - review: Review bug patch
     round: 2
