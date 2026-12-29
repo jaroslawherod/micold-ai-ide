@@ -4,13 +4,13 @@
 # Usage: verdict-guard.sh <pr>        (run it from a clone of the repository)
 # Reads the PR's head fresh from GitHub, finds the ledger of the PR's head branch and allows only
 # when every required review's latest row is approved for that head, for a head that differs only
-# in ledger files, or (carry-forward) for a head with the same patch-ids over the same touched
-# paths, recorded as a `verdict carried H -> P` PR comment, once per (H,P). Writes no file in the
+# in ledger files, or (carry-forward) for a head with the same net diff against the base (a replay or
+# a conflict-free merge of main), recorded as a `verdict carried H -> P` PR comment, once per (H,P). Writes no file in the
 # repository and never pushes.
 #
 # Last line, and exit code:
 #   ALLOWED <pr> <head>                                                        0
-#   CARRIED <pr> <H> <P>                                                       0  an approved verdict carried over a clean replay
+#   CARRIED <pr> <H> <P>                                                       0  an approved verdict carried over a replay or clean main merge
 #   UNGUARDED <pr> no ledger                                                   0  no flow ledger names the branch
 #   VERDICT-REFUSED <pr> reviewed <H|none> current <P|unknown> re-review: <why> 7
 set -uo pipefail

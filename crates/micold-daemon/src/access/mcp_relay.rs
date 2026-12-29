@@ -10,9 +10,10 @@
 //! channel that the connection task writes to the socket, so a slow client back-pressures the reader
 //! and an event stream is not buffered. The idle limit is a receive timeout on that channel.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -20,7 +21,7 @@ use micold_core::access::scoped_credential::SecretToken;
 use micold_core::access::upstream_credentials::{
     relay_path, UpstreamCredential, UpstreamGrant, UpstreamName, RELAY_SCHEME,
 };
-use micold_core::coordination::work_order::TaskId;
+use micold_core::coordination::work_order::{TaskId, LEASE_SECS};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, Semaphore};
@@ -82,6 +83,38 @@ struct Inner {
     streams: HashMap<TaskId, Arc<Semaphore>>,
 }
 
+/// The mapped upstreams of one project, sent ahead of any session start (#2679). No relay token
+/// exists for them until a session starts.
+struct ProjectSet {
+    /// The orchestrator's `<daemon>:<identity>`.
+    id: String,
+    grants: Vec<UpstreamGrant>,
+    lease_until: Instant,
+}
+
+impl ProjectSet {
+    fn identity(&self) -> &str {
+        self.id
+            .split_once(':')
+            .map_or(&self.id, |(_, identity)| identity)
+    }
+}
+
+/// A holding the daemon opened from a [`ProjectSet`] for a location with no task.
+struct Opened {
+    task: TaskId,
+    project: PathBuf,
+}
+
+/// [`ProjectSet`]s by project path, and the holdings opened from them by location directory.
+#[derive(Default)]
+struct Ahead {
+    sets: HashMap<PathBuf, ProjectSet>,
+    opened: HashMap<PathBuf, Opened>,
+}
+
+const SET_LEASE: Duration = Duration::from_secs(LEASE_SECS);
+
 /// The upstream credentials a daemon holds for its tasks: memory only (FR-039).
 #[derive(Default)]
 pub struct UpstreamHoldings {
@@ -89,6 +122,8 @@ pub struct UpstreamHoldings {
     /// Every `(task, project, upstream name)` ever held, in order: what a test reads to see what
     /// an order handed over. Names only, never a value.
     handed: Mutex<Vec<(TaskId, String, String)>>,
+    /// Locked before `inner`, never after it.
+    ahead: Mutex<Ahead>,
 }
 
 /// What a presented token resolves to.
@@ -174,6 +209,84 @@ impl UpstreamHoldings {
         entries
     }
 
+    fn ahead(&self) -> MutexGuard<'_, Ahead> {
+        self.ahead.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keep `grants` as the upstreams of the project at `project`, known to the orchestrator as
+    /// `id`, replacing the set kept before; the holdings opened from it follow (a kept upstream
+    /// keeps its relay token, an unmapped one's is refused). An empty set forgets the project.
+    pub fn set_project(&self, project: &Path, id: &str, grants: Vec<UpstreamGrant>) {
+        let mut ahead = self.ahead();
+        let set = ProjectSet {
+            id: id.to_owned(),
+            grants,
+            lease_until: Instant::now() + SET_LEASE,
+        };
+        for opened in ahead.opened.values().filter(|o| o.project == project) {
+            self.hold(&opened.task, set.identity(), &set.grants, SET_LEASE);
+        }
+        if set.grants.is_empty() {
+            ahead.opened.retain(|_, o| o.project != project);
+            ahead.sets.remove(project);
+        } else {
+            ahead.sets.insert(project.to_path_buf(), set);
+        }
+    }
+
+    /// The names in the set kept for the project at `project`: for a test to see a
+    /// `WorkOrderKind::Upstreams` order land.
+    pub fn names_ahead(&self, project: &Path) -> Vec<String> {
+        let ahead = self.ahead();
+        let grants = ahead.sets.get(project).into_iter().flat_map(|s| &s.grants);
+        grants.map(|g| g.credential.name.to_string()).collect()
+    }
+
+    /// The entries for the location `dir` (at `cwd`) of the project at `project`, which has no
+    /// task: its holding, under the id the location's task would have, is opened from the
+    /// project's set on the first ask. `open` false only reads what was opened before (a crash
+    /// respawn keeps what the session started with). Empty for a project with no set, or one
+    /// whose lease ran out.
+    pub fn entries_ahead(
+        &self,
+        project: &Path,
+        cwd: &Path,
+        dir: &str,
+        open: bool,
+    ) -> Vec<RelayEntry> {
+        let mut ahead = self.ahead();
+        if let Some(opened) = ahead.opened.get(cwd) {
+            return self.entries_of(&opened.task);
+        }
+        let Some(set) = ahead.sets.get(project) else {
+            return Vec::new();
+        };
+        if !open || Instant::now() > set.lease_until {
+            return Vec::new();
+        }
+        let task = TaskId::for_location(&format!("{}#{dir}", set.id));
+        let entries = self.hold(&task, set.identity(), &set.grants, SET_LEASE);
+        ahead.opened.insert(
+            cwd.to_path_buf(),
+            Opened {
+                task,
+                project: project.to_path_buf(),
+            },
+        );
+        entries
+    }
+
+    /// End the holdings opened for locations that are no longer `occupied` (FR-012).
+    pub fn close_vacant(&self, occupied: &HashSet<PathBuf>) {
+        self.ahead().opened.retain(|cwd, opened| {
+            let keep = occupied.contains(cwd);
+            if !keep {
+                self.end(&opened.task);
+            }
+            keep
+        });
+    }
+
     /// Every `(task, project, upstream name)` this daemon was handed, oldest first.
     pub fn handed(&self) -> Vec<(TaskId, String, String)> {
         self.handed
@@ -208,7 +321,15 @@ impl UpstreamHoldings {
     /// Replace the value of upstream `name` for each of `tasks` that holds it (FR-042); a call in
     /// flight keeps the value it started with.
     pub fn update(&self, name: &str, value: &SecretToken, tasks: &[TaskId]) {
-        self.each(name, tasks, |held| {
+        let mut ahead = self.ahead();
+        for grant in ahead.sets.values_mut().flat_map(|set| &mut set.grants) {
+            if grant.credential.name.as_str() == name {
+                grant.value = value.clone();
+            }
+        }
+        let opened = ahead.opened.values().map(|o| &o.task);
+        let tasks: Vec<TaskId> = opened.chain(tasks).cloned().collect();
+        self.each(name, &tasks, |held| {
             held.value = Some(Arc::new(value.clone()));
             held.lease_until = Instant::now() + held.lease;
         });
@@ -216,7 +337,13 @@ impl UpstreamHoldings {
 
     /// Drop the value of upstream `name` for `tasks`: the next call fails naming it.
     pub fn revoke(&self, name: &str, tasks: &[TaskId]) {
-        self.each(name, tasks, |held| held.value = None);
+        let mut ahead = self.ahead();
+        for set in ahead.sets.values_mut() {
+            set.grants.retain(|g| g.credential.name.as_str() != name);
+        }
+        let opened = ahead.opened.values().map(|o| &o.task);
+        let tasks: Vec<TaskId> = opened.chain(tasks).cloned().collect();
+        self.each(name, &tasks, |held| held.value = None);
     }
 
     fn each(&self, name: &str, tasks: &[TaskId], mut change: impl FnMut(&mut Held)) {
@@ -241,6 +368,9 @@ impl UpstreamHoldings {
     /// Renew every lease: the orchestrator is heard from.
     pub fn renew(&self) {
         let now = Instant::now();
+        for set in self.ahead().sets.values_mut() {
+            set.lease_until = now + SET_LEASE;
+        }
         for held in self.lock().by_token.values_mut() {
             held.lease_until = now + held.lease;
         }

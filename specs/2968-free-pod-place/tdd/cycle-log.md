@@ -256,3 +256,13 @@ within 20s`).
 - red: `workerList.test.tsx` `shows a held worker without a pod as on hold, ...`, `workerPod.test.tsx` `shows the worker of an open task without a pod
   in the user's group, ...` and `derive.test.ts` `counts a worker of an open task without a pod by what it does`: 3 failed, 35 passed
 - green: 38 passed
+
+## Close (2026-12-29): tests only
+
+- A read of unsaved work whose pod goes ends by its bound alone, and the stand gave every test 600 s since review round 2 of M2. Red:
+  `a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work` in 14 of 29 runs (`a server message arrives: nothing within 20s`, at the
+  first **Discard**), `a_kept_pod_whose_volume_is_gone_is_released_in_silence` once. Green: the bounds in use, but for the two tests that
+  hold a read back; 0 of 19 runs failed, and 5 of them took the 8 s longer.
+- `failed_checks_bring_it_back_before_a_new_start` passed when a new start left no place to a come-back; it asks for that start until the worker
+  has its place now, and fails then (`Ok(... "starting")` for `Err("no_capacity")`), 2 of 2 runs.
+- Six assertions in `worker_place.rs`, `places.rs` and `board/room/tests.rs` for faults that no test met: `verification.md`, findings 2 to 7.

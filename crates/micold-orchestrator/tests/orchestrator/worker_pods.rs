@@ -108,8 +108,9 @@ const A: &str = "remote:github.com/acme/a";
 
 /// How often the played listener and the provisioner look.
 const LOOK: Duration = Duration::from_millis(20);
-/// How long what is unsaved may take to be read: longer than any test, so that one that holds the read back
-/// ([`hold::SlowRead`]) decides when it ends.
+/// How long what is unsaved may take to be read in a test that holds the read back ([`hold::SlowRead`]): longer
+/// than any test, so that it decides when that ends. Every other test has the bounds in use, as a read of a daemon
+/// that goes meanwhile ends by them alone.
 const UNSAVED_WAIT: Duration = Duration::from_secs(600);
 
 /// What the played listener does with an instance.
@@ -189,13 +190,13 @@ struct PlayedListener {
     minter: Arc<FakeMinter>,
     /// How long the provisioner waits for a daemon, or for room for a worker's.
     enrol: Duration,
-    /// How long what is unsaved may take to be read.
-    unsaved_wait: Duration,
+    /// How long what is unsaved may take to be read, when not as long as usual.
+    unsaved_wait: Option<Duration>,
 }
 
 impl PlayedListener {
     /// A listener that runs every instance of the orchestrator on `socket`.
-    async fn start(socket: PathBuf, enrol: Duration, unsaved_wait: Duration) -> Arc<Self> {
+    async fn start(socket: PathBuf, enrol: Duration, unsaved_wait: Option<Duration>) -> Arc<Self> {
         let lease = Arc::new(MemoryLease::default());
         lease
             .put(&LeaseRecord {
@@ -413,7 +414,9 @@ impl PlayedListener {
         state.set_config(crate::mcp::host_config(&room));
         super::support::keeps_flows(&state, &data);
         state.set_pasted_data_dir(data);
-        state.set_unsaved_deadline(self.unsaved_wait);
+        if let Some(wait) = self.unsaved_wait {
+            state.set_unsaved_deadline(wait);
+        }
         state.recover_clones(None, Some(&clones));
         state.with_clones(|clones, _| {
             clones.set_base(self.base.lock().unwrap().clone());
@@ -540,11 +543,11 @@ impl Stand {
 
     /// [`Self::start`] with `enrol` as the bound of a start.
     async fn start_with(enrol: Duration) -> Self {
-        Self::start_as(enrol, UNSAVED_WAIT).await
+        Self::start_reading(enrol, None).await
     }
 
-    /// [`Self::start_with`], where what is unsaved is read for `unsaved_wait` at most.
-    async fn start_as(enrol: Duration, unsaved_wait: Duration) -> Self {
+    /// [`Self::start_with`], where what is unsaved may take `unsaved_wait` to be read.
+    async fn start_reading(enrol: Duration, unsaved_wait: Option<Duration>) -> Self {
         let dir = Arc::new(tempfile::tempdir().unwrap());
         let socket = dir.path().join("orchestrator.sock");
         let listener = PlayedListener::start(socket, enrol, unsaved_wait).await;
@@ -590,7 +593,7 @@ impl Stand {
         let options = ApiOptions {
             pod_poll: LOOK,
             upkeep_poll: LOOK,
-            unsaved_wait: Some(listener.unsaved_wait),
+            unsaved_wait: listener.unsaved_wait,
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
             github_api: listener.github.base.clone(),

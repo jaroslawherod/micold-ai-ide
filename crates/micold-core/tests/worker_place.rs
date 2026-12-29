@@ -155,6 +155,13 @@ fn a_kept_worker_whose_daemon_is_away_or_silent_goes_after_a_minute_with_what_wa
         ..kept
     };
     assert_eq!(run(&unread, &offline(60)).effects, [Effect::Check]);
+    // A daemon that answers again meanwhile is looked at anew: its files are not removed on that.
+    let nothing = Seen {
+        unsaved: Some(UnsavedSeen::Nothing),
+        ..offline(60)
+    };
+    let stays = run(&unread, &nothing);
+    assert_eq!((stays.record, stays.effects), (unread.clone(), vec![]));
     let why = Seen {
         unsaved: Some(UnsavedSeen::Unknown("offline".into())),
         ..offline(60)
@@ -269,6 +276,14 @@ fn a_wanted_worker_takes_its_place_and_is_back_once_its_session_runs() {
         PodAt::Resuming,
         "not over before its session runs"
     );
+    // Also while the board has no work for it: a user asked for its session.
+    let at_rest = Seen {
+        at_rest: true,
+        ..linked(20, ENDED)
+    };
+    let rests = run(&placed, &at_rest);
+    assert_eq!(rests.effects, [Effect::RestartSession]);
+    assert_eq!(rests.record.pod, PodAt::Resuming);
     let here = run(&up.record, &linked(30, Some(SessionSeen::InTurn))).record;
     assert_eq!(here.pod, PodAt::Present);
     assert_eq!(
@@ -277,6 +292,8 @@ fn a_wanted_worker_takes_its_place_and_is_back_once_its_session_runs() {
     );
     assert_eq!(here.active_at, Some(T0 + 30));
     assert_eq!(here.away_since, None);
+    let read = (here.unsaved.as_deref(), here.checked_at);
+    assert_eq!(read, (Some("old"), Some(T0)), "it is over, and still shown");
 }
 
 #[test]
@@ -924,6 +941,9 @@ fn a_worker_without_work_that_is_away_goes_after_the_bound() {
         assert_eq!(away.unlinked_since, Some(T0));
         let waits = run(&away, &asked_of(task, offline(179)));
         assert!(waits.effects.is_empty() && waits.record.pod == PodAt::Present);
+        // A daemon that answers again meanwhile is looked at anew.
+        let nothing = read(&away, &asked_of(task, offline(180)), UnsavedSeen::Nothing);
+        assert_eq!((nothing.record, nothing.effects), (away.clone(), vec![]));
         let unknown = || UnsavedSeen::Unknown("offline".into());
         let gone = read(&away, &asked_of(task, offline(180)), unknown());
         assert_eq!((gone.record.pod, gone.change), (PodAt::Suspending, None));
@@ -1015,6 +1035,8 @@ fn the_come_back_of_an_open_worker_is_the_boards_or_a_users() {
     };
     let there = run(&back, &up).record;
     assert_eq!((there.pod, there.wanted_since), (PodAt::Present, None));
+    let read = (there.unsaved, there.checked_at);
+    assert_eq!(read, (None, None), "what was read before says nothing now");
 
     let no_room = Failure::NoRoom(WorkerCause::NoNode, None);
     let full = run(

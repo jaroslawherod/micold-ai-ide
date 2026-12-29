@@ -153,6 +153,14 @@ impl Stand {
         Self::start_with(enrol).await.clean().await
     }
 
+    /// [`Stand::with_clean_office`] whose workers' turns end and where a test can hold the read of what is
+    /// unsaved back ([`super::hold::SlowRead`]).
+    pub(super) async fn with_slow_reads() -> (Self, Office) {
+        let enrol = CrdBounds::default().enrol;
+        let stand = Self::start_reading(enrol, Some(UNSAVED_WAIT)).await;
+        stand.clean().await
+    }
+
     /// The stand with an [`Office`] as in [`Self::clean_with`].
     pub(super) async fn clean(self) -> (Self, Office) {
         let (stand, office) = self.furnished().await;
@@ -188,6 +196,19 @@ impl Stand {
         until("its session is up", async || !self.in_turn(row)).await;
         self.some_looks().await;
         back
+    }
+
+    /// The next place that comes free goes to the pod of `row`: until it has that, `task` is not started.
+    pub(super) async fn goes_before(&self, office: &Office, row: &WorkerRecord, task: &str) {
+        until("it has the next place", async || {
+            let start = json!({"task": task});
+            let refused = self.call(office, "start_task", start).await;
+            assert_eq!(refused.map_err(|e| e.code), Err("no_capacity".to_owned()));
+            let rows = self.workers().await;
+            let of_unit = rows.iter().find(|w| w.unit == row.unit).unwrap();
+            of_unit.pod != PodAt::Away
+        })
+        .await;
     }
 
     /// A worker on `branch` whose unit is done and that left the file `draft`, without its pod.
@@ -448,7 +469,8 @@ async fn start_session_brings_the_pod_back_on_the_files() {
     let session = stand.session(&row).await;
     // The volume still has what its first start was given.
     std::fs::remove_file(at.join("argv-record")).unwrap();
-    // Longer than the certificate of its daemon lasts.
+    // Longer than a certificate lasts, by the clock alone: the links of the stand have no TLS. That a daemon with an
+    // expired one links again is in `orchestrator_tls/returning.rs`.
     stand.leaps(40 * 24 * 3600).await;
     let started = start_session(&stand, &row.unit).await;
     assert_eq!(started["type"], "ok", "{started}");
@@ -511,6 +533,7 @@ async fn start_session_without_a_place_waits_for_room() {
     let refused = stand.call(&office, "start_task", start).await.unwrap_err();
     assert_eq!(refused.code, "no_capacity", "{refused:?}");
     stand.listener.lingers(false);
+    stand.goes_before(&office, &row, &task).await;
     stand.is_back(&row).await;
     assert_eq!(stand.workers().await.len(), 1);
     assert_eq!(stand.pods_of_workers(&office).len(), 1);

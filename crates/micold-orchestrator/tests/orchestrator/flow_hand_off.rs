@@ -521,7 +521,7 @@ async fn a_session_out_of_reach_that_its_person_ends_gives_its_pod_back() {
     for ends in ["stop_session", "end_session"] {
         // A check that has begun waits for the daemon first, as long as it may take.
         let (enrol, unsaved_wait) = (CrdBounds::default().enrol, Duration::from_secs(3));
-        let stand = Stand::start_as(enrol, unsaved_wait).await;
+        let stand = Stand::start_reading(enrol, Some(unsaved_wait)).await;
         let (stand, office) = stand.clean().await;
         let (row, session) = stand.with_a_person(&office).await;
         let daemon = row.instance.clone().unwrap();
@@ -707,7 +707,7 @@ async fn a_refused_restart_makes_a_session_without_a_pod_nobodys() {
 /// its pod does not go for what that read finds.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_that_a_person_starts_during_the_last_read_keeps_its_pod() {
-    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (stand, office) = Stand::with_slow_reads().await;
     let (row, _) = stand.at_work(&office).await;
     let session = stand.session(&row).await;
     let done = json!({"outcome": "succeeded", "body": "nothing to change"});
