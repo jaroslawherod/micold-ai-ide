@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-a7a32059
 started: 2026-12-28
 phase: milestones
-next_step: "milestone M1 from T004 (see handover). The whole feature ships as ONE pull request at the end; open none before, never merge it"
+next_step: "milestone M1 from T004, US2 is done (see handover). The whole feature ships as ONE pull request at the end; open none before, never merge it"
 prs: []
 milestones:
   - id: M1
@@ -141,18 +141,30 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  Done, committed, green: T001, T002, T003, T022 (core position, generated types, vectors, mock). No pull request; the
-  scope says a later close unit opens it.
-  Next: T004 (first failing tests of go_on.rs), then T005, T021, T006-T010, US2 (T011-T013), US3 (T014-T019), T020,
-  then tasks/verify.md (scoped gate, reviews A, B and ui-review). Skip branch-start only if origin/main did not move.
-  Tools: PATH needs $HOME/.cargo/bin and $HOME/.local/share/mise/shims; the pnpm dependencies are installed. Protocol
-  tests: in apps/client, pnpm exec jest --selectProjects protocol mockBoardContract.
+  Done, committed: T001-T003, T022, T011-T013 (client tests, tsc, eslint green). origin/main is merged (a48104619); only
+  .specify/feature.json was in conflict. No pull request; the scope says a later close unit opens it.
+  Next: T004, T005, T021, T006-T010, then US3 (T014-T019), T020, then tasks/verify.md (scoped gate, reviews A, B, ui-review).
+  No code of US1 is written yet. Design, so that the files need not be read again (all in crates/micold-orchestrator):
+  - Tests: go_on.rs beside tests/orchestrator/board_sessions.rs; make World, each, Fake and the helpers used pub(super) there.
+    World has now, outbox, fake, runtime; w.implementing() gives (task, unit); w.starting() + w.link() + record_plan with
+    queue.set_kanban(KanbanDefaults with limits.implement = 1, plan = 3) gives a waiting one. Session is s-{task}. World.change
+    and World.call drop the pointers they make: call serve("cancel_task") or advance() and keep them. World.look() twice parks an
+    idle worker that is not wanted; looks() brings back. Deliver in the test as deliver_parked does: outbox.take_parked(now), then
+    type each whose session is reachable and not parked, else outbox.park(since, pointer).
+    Restart = new Outbox and GoOns, then queue::boot. See red with a stub look that does nothing.
+  - go_on.rs: pub fn look(env: &QueueEnv, go_ons: &GoOns, snapshot: &dyn Fn() -> Snapshot), so that the external tests reach it (pub mod);
+    a pub(super) wrapper takes CoordinationService, directory, handle and lists the sessions only when there are rows.
+    One test in queue.rs beside a_parked_pointer_is_retried_without_waiting_for_the_capacity_watch shows that retry_parked calls it.
+  - unread_go_ons(parked: bool): the look asks false, bring_back asks true to mark only the current event of its session (an old
+    unread phase_open must stay unmarked, else it holds back lines of other messages). Join messages, message_state, units, queue_tasks,
+    board_moves; CAST(b.seq AS TEXT) in the key works in both dialects; phase = 'implement', on_hold_at IS NULL, units.parked_at,
+    units.session_id = messages.to_session, units.state = 'running'; seq = MAX(seq) of the task, cause planned. Read hold_note
+    as JSON and drop the row when HoldNote::covers_move(seq) (pub(super) in holds.rs; told None covers every move).
+  - The at-once note: in record_plan, done.moves has (seq, Change::Moved { item, to: Implement, .. }) of the own change.
+  - Quiet test: Look::of in coordinator_wakes.rs (Seen::Live { idle: true } and not paused_on_user); an unknown session is not quiet.
+  - bring_back: mark after send_prompt answered Ok, before unpark_unit, for the brief too.
   There is no tdd/test-list.md, so the tdd.run hook has nothing to run: the loop follows the test tasks of tasks.md.
-  Red seen for T001: 9 position tests failed with position None before implement_line existed.
-  Found while reading: retry_parked (queue.rs) runs deliver_parked in one spawn_blocking, the look goes before it there.
-  Outbox::holds(coordinator, session) and outbox::outstanding are there for the look. In bring_back
-  (board_sessions.rs) the mark goes between the sent words and unpark_unit. Look::of in coordinator_wakes.rs holds the
-  test for "in no turn and at no prompt" (quiet) and gives away for an unknown session.
+  Tools: PATH needs $HOME/.cargo/bin and $HOME/.local/share/mise/shims; the LSP tool is not there; the pnpm dependencies are installed.
   Open findings: none.
 escalation: None.
 followups: []
