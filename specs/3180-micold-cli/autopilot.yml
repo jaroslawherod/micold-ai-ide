@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
 phase: milestones
-next_step: "M1 in work: tasks T001-T019 in order; then scoped checks, reviews A and B (run by the coordinator), one PR for spec, plan, tasks and build."
+next_step: "M1 built (T001-T019) and pushed: reviews A and B of the diff, run by the coordinator; then the one PR for spec, plan, tasks and build."
 prs: []
 milestones:
   - id: M1
@@ -76,10 +76,13 @@ tasks:
     gates:
       - gate: clippy-and-touched-tests
         status: run
-        result: pending
+        result: pass
       - gate: doc-set-complete
         status: run
-        result: pending
+        result: pass
+      - gate: command-e2e-and-real-clis
+        status: run
+        result: pass
       - gate: workspace-test-suite
         status: excluded
         reason: CI runs it
