@@ -81,7 +81,7 @@ function Content({ view, periodic, sort, onSort, onOpen }: { view: TokenUseView;
       <SourcesCard sources={view.sources} total={view.total.total} micoldOutputs={view.micold_tool_outputs} coordinator={kind === "coordinator"} />
       <ToolsCard tools={view.tools} outputs={view.outputs} reads={view.reads} moreOutputs={view.more_outputs} moreReads={view.more_reads} periodic={periodic} />
       <MeasuresCard measures={view.measures} periodic={periodic} coordinator={kind === "coordinator"} />
-      {kind === "session" ? null : <UseList of={kind} rows={view.rows} left={view.rows_left} sort={sort} onSort={onSort} onOpen={onOpen} handedOutRef={handedOut} />}
+      {kind === "session" ? null : <UseList of={kind} rows={view.rows} unlisted={view.rows_left} sort={sort} onSort={onSort} onOpen={onOpen} handedOutRef={handedOut} />}
     </>
   );
 }

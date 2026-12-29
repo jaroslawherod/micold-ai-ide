@@ -116,7 +116,7 @@ describe("Token use: a task and a session", () => {
 });
 
 it("the period and the list have their words in both catalogues", () => {
-  for (const key of ["tokenUse.period.d7", "tokenUse.period.all", "tokenUse.tasksAndSessions", "tokenUse.withoutTask", "tokenUse.showThem", "tokenUse.entryLine", "tokenUse.measures"]) {
+  for (const key of ["tokenUse.period.week", "tokenUse.period.all", "tokenUse.tasksAndSessions", "tokenUse.withoutTask", "tokenUse.showThem", "tokenUse.entryLine", "tokenUse.measures"]) {
     expect(Object.keys(en)).toContain(key);
     expect(Object.keys(pl)).toContain(key);
   }

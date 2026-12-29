@@ -3,14 +3,15 @@ import type { Period } from "@micold/protocol";
 import React from "react";
 import { SelectField } from "../../../ui/SelectField";
 import { useT } from "../../../i18n/IntlProvider";
-import { wireMessage } from "./format";
+import type { MessageId } from "../../../i18n/catalog";
 
-export const PERIODS: readonly Period[] = ["d7", "d30", "d90", "all"];
+const NAMES: Record<Period, MessageId> = { d7: "tokenUse.period.week", d30: "tokenUse.period.month", d90: "tokenUse.period.quarter", all: "tokenUse.period.all" };
+const PERIODS = Object.keys(NAMES) as Period[];
 
 /** The period of an address: 30 days unless it names another. */
 export const periodOf = (value: string | undefined): Period => PERIODS.find((p) => p === value) ?? "d30";
 
 export function PeriodField({ period, onPeriod }: { period: Period; onPeriod(period: Period): void }) {
   const t = useT();
-  return <SelectField testID="token-use-period" label={t("tokenUse.period")} value={period} onChange={onPeriod} options={PERIODS.map((value) => ({ value, label: t(wireMessage("period", value)) }))} />;
+  return <SelectField testID="token-use-period" label={t("tokenUse.period")} value={period} onChange={onPeriod} options={PERIODS.map((value) => ({ value, label: t(NAMES[value]) }))} />;
 }

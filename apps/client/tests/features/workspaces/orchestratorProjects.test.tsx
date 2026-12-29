@@ -13,6 +13,7 @@ import { renderWithApi } from "../../support/renderWithApi";
 import { openPanels, openSettings as openSections } from "../../support/settings";
 
 jest.setTimeout(20_000);
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
 const type = (label: string, text: string) => act(async () => fireEvent.changeText(screen.getByLabelText(label), text));
 const APP = "remote:github.com/acme-org/app";

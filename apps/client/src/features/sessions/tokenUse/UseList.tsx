@@ -28,7 +28,7 @@ export interface UseListProps {
   of: SubjectKind;
   rows: readonly UseRow[];
   /** Rows the view left out. */
-  left: number;
+  unlisted: number;
   /** `total`, `started` or a part. */
   sort: string;
   onSort(sort: string): void;
@@ -37,7 +37,7 @@ export interface UseListProps {
   handedOutRef?: Ref<React.ComponentRef<typeof View>>;
 }
 
-export function UseList({ of, rows, left, sort, onSort, onOpen, handedOutRef }: UseListProps) {
+export function UseList({ of, rows, unlisted, sort, onSort, onOpen, handedOutRef }: UseListProps) {
   const { t } = useTranslator();
   const coordinator = of === "coordinator";
   const title = t(of === "project" ? "tokenUse.tasksAndSessions" : "tokenUse.sessions");
@@ -55,9 +55,9 @@ export function UseList({ of, rows, left, sort, onSort, onOpen, handedOutRef }: 
           <Rows {...table} label={t("tokenUse.handedOut")} rows={rows.filter((r) => r.kind === "task")} empty={t("tokenUse.noHandedOut")} sortID="token-use-sort-tasks" />
         </View>
       ) : null}
-      {left > 0 ? (
+      {unlisted > 0 ? (
         <AppText role="caption" tone="muted">
-          {t("tokenUse.rowsLeft", { count: left })}
+          {t("tokenUse.rowsLeft", { count: unlisted })}
         </AppText>
       ) : null}
     </Section>
