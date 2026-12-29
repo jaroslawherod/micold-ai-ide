@@ -356,6 +356,8 @@ struct Inner {
     compactions: Arc<Mutex<HashMap<SessionId, u32>>>,
     /// What each session did last and the tool calls it waits for, for the stuck rule (#3157).
     stream_activity: crate::sessions::stream_activity::StreamActivity,
+    /// Since when a session has been working with its activity not pushed (#3157).
+    activity_pushed: Option<micold_core::platform::clock::Uptime>,
     /// The model each session's CLI last reported (#2811).
     reported_models: HashMap<SessionId, String>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
@@ -1447,6 +1449,7 @@ impl DaemonState {
                     context_tokens: Arc::default(),
                     compactions: Arc::default(),
                     stream_activity: Default::default(),
+                    activity_pushed: None,
                     reported_models: HashMap::new(),
                     mode_switching: HashMap::new(),
                     resumed: std::collections::HashSet::new(),
@@ -4935,6 +4938,26 @@ impl DaemonState {
             }
         }
         snapshot
+    }
+
+    /// Whether the catalog is to be pushed for the activity times alone (#3157): once in `every`
+    /// while a session works. No change announces that a tool call or an agent run goes on, and the
+    /// orchestrator reads the summary it holds against its own clock.
+    pub fn activity_refresh_due(&self, every: std::time::Duration) -> bool {
+        let mut inner = self.lock();
+        let working = inner
+            .live
+            .lock()
+            .values()
+            .any(|live| *live.activity.signal() == ActivitySignal::Working);
+        let now = micold_core::platform::clock::now();
+        let since = inner.activity_pushed.filter(|_| working);
+        let due = since.is_some_and(|at| now.saturating_sub(at) >= every);
+        inner.activity_pushed = match since {
+            Some(at) if !due => Some(at),
+            _ => working.then_some(now),
+        };
+        due
     }
 
     fn overlay_live_summaries(inner: &Inner, summaries: &mut [SessionSummary]) {

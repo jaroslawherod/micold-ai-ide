@@ -410,7 +410,12 @@ async fn a_long_silent_tool_call_keeps_the_session_active_until_its_result() {
         micold_daemon::platform::state::unix_secs() - at
     };
 
+    // Nothing changes during the call, so the activity is pushed on a clock of its own.
+    let every = Duration::from_secs(1);
+    assert!(!state.activity_refresh_due(every), "the clock only starts");
     let during = silence().await;
+    assert!(state.activity_refresh_due(every));
+    assert!(!state.activity_refresh_due(every), "once in that time");
     assert!(during <= 1, "silent for {during} s during a tool call");
     std::fs::write(project.path().join("answer"), "").unwrap();
     let _ = events_until(&mut client, id, |got| {
