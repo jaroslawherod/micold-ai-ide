@@ -1430,6 +1430,34 @@ pub struct InProcess {
     task: Option<String>,
 }
 
+/// Ask `daemon` for the rest of its token use before its instance is deleted (#3141 FR-003).
+pub(crate) async fn drain_token_use(shared: &Arc<Shared>, daemon: &str) {
+    if let Some(services) = shared.services() {
+        let ask = ask_drain(shared, daemon);
+        services.token_use.drain(daemon, ask).await;
+    }
+}
+
+/// How many requests `daemon` could not hand over; `None` when it cannot be asked.
+async fn ask_drain(shared: &Arc<Shared>, daemon: &str) -> Option<u32> {
+    use micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
+    let record = shared.registry().list();
+    let record = record.into_iter().find(|r| r.id.to_string() == daemon)?;
+    let asked = record.capabilities.iter().any(|c| c == CAP_TOKEN_USE_DRAIN);
+    if record.health != Health::Online || !asked {
+        return None;
+    }
+    let mut conversation = Conversation::open(shared, &record.id).ok()?;
+    within(LIST_DEADLINE, conversation.welcome()).await.ok()?;
+    let request = ClientMsg::TokenUseDrain { req: REQ };
+    let limit = crate::sessions::token_use::DRAIN_LIMIT;
+    let reason = |kind, _| refusal_reason(kind);
+    match InProcess::operation_with(&mut conversation, &request, limit, reason).await {
+        Ok(OperationResult::TokenUseDrained { left }) => Some(left),
+        _ => None,
+    }
+}
+
 impl InProcess {
     /// The directory over `shared`.
     pub fn new(shared: Arc<Shared>) -> Self {

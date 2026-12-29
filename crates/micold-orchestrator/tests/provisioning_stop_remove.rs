@@ -353,7 +353,11 @@ fn a_confirmed_remove_drains_the_daemon_first() {
         at.lock().unwrap().push((daemon.to_owned(), pods));
     });
     rig.owner("d1", remove(false)).unwrap();
-    assert_eq!(*seen.lock().unwrap(), [], "nothing is asked before the confirmation");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [],
+        "nothing is asked before the confirmation"
+    );
     rig.owner("d1", remove(true)).unwrap();
     assert_eq!(*seen.lock().unwrap(), [("d1".to_owned(), 1)]);
 }

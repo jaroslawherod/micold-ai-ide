@@ -624,6 +624,9 @@ impl ProvisioningService {
                 unsaved: None,
             });
         }
+        if let Some(probe) = self.probe.get() {
+            probe.drain_token_use(&daemon).await;
+        }
         let leftovers = self.supervisor.remove(&daemon).await?;
         if !leftovers.is_empty() {
             let (audit, actor, target, names, now) = (

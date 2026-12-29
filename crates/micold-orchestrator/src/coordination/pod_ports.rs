@@ -278,6 +278,9 @@ impl PodHands {
         let Ok(provisioning) = self.provisioning() else {
             return false;
         };
+        if let Ok(directory) = self.directory() {
+            directory.drain_token_use(id).await;
+        }
         let supervisor = provisioning.supervisor();
         // A start the task is taking under the removal is cancelled once it shows; the row is
         // removed once nothing runs on it.

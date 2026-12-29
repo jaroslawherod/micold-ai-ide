@@ -257,13 +257,18 @@ reviews:
     verdict: "CLEAN (same review, bound to the PR)"
 declined: []
 handover: |
-  M1: T001-T039 (but see tasks.md), T043, T045 done; T042 daemon side done (tests in daemon tests/token_use.rs
-  `drain`), its orchestrator side and T040, T041, T044, T047-T050 are with the side-worktree unit (not ticked here).
-  Next: merge that side part, then T046 (e2e), T051-T063.
-  Daemon: DaemonState::start_token_use (orchestrated only) -> collector::Handle{tap, outbox, drain}; files in
-  sessions/token_use/{collector,state,transcripts,check}.rs; sender fleet/orchestrator_link/token_use.rs.
-  E2e stand: Stand::with_office_now(turns), TestClock::running(); stand-in directive `transcript <file>`
-  (__SESSION__, __NOW__ filled; `result` lines to stdout; end the script with `exit 0` outside on-message).
+  M1: T001-T045 done (tick T040/T041 etc. as in tasks.md). Next: T046 (e2e), then T047-T063.
+  T044: drain in sessions/token_use/drain.rs (TokenUse::drain), asked by fleet/directory.rs drain_token_use;
+  callers PodHands::release_row (covers worker and coordinator) and provisioning remove via
+  DaemonProbe::drain_token_use. No separate coordinator_pods test: same function as the worker's (done.rs).
+  Run clippy -p micold-orchestrator --all-targets (not yet run). Test builds of orch take 5+ min: nohup + wait.
+  T046 notes: worker_pods.rs Stand::with_office_now; seeded() script is on-message only, so add a variant that
+  scripts `await-stdin` then `transcript <file>` (result lines go to stdout); module by #[path] at
+  worker_pods.rs ~line 75.
+  T050 leads: `store` returns Touched, dropped in fleet/link.rs store_token_use; feed only diffs snapshots, so
+  add ChangeKind::TokenUse plus a LinkDirectory method for pushed changes that Feed::pass appends;
+  DayUse::from_json reads token_use_days.
+  Daemon: DaemonState::start_token_use (orchestrated only) -> collector::Handle{tap, outbox, drain}.
 escalation: None.
 followups: []
 phase_times:

@@ -19,7 +19,41 @@ impl TokenUse {
     where
         F: Future<Output = Option<u32>> + Send,
     {
-        todo!()
+        let asked = Arc::clone(
+            self.asked
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(daemon.to_owned())
+                .or_default(),
+        );
+        asked
+            .get_or_init(|| async {
+                let left = tokio::time::timeout(DRAIN_LIMIT, ask).await;
+                if left.ok().flatten() != Some(0) {
+                    self.lost(daemon).await;
+                }
+            })
+            .await;
+    }
+
+    /// Mark the sessions of `daemon` that are whole as far as is known.
+    async fn lost(&self, daemon: &str) {
+        let (db, id) = (Arc::clone(&self.db), daemon.to_owned());
+        let marked = tokio::task::spawn_blocking(move || {
+            db.run(async {
+                sqlx::query(
+                    "UPDATE token_use_sessions SET incomplete = 'lost', incomplete_at = last_at \
+                     WHERE daemon_id = $1 AND incomplete IS NULL",
+                )
+                .bind(id)
+                .execute(db.pool())
+                .await
+            })
+        })
+        .await;
+        if !matches!(marked, Ok(Ok(_))) {
+            tracing::warn!(daemon, "the lost token use of a daemon was not noted");
+        }
     }
 }
 
