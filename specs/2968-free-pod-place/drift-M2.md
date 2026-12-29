@@ -15,6 +15,8 @@ Files that no task names:
 | `crates/micold-orchestrator/tests/orchestrator/board.rs`, `worker_pods.rs`, `worker_pods/merged.rs` | T049: what the pool counts for a held worker; T041 to T046: the tests of tasks with a pull request, and helpers of the stand. |
 | `apps/client/src/features/coordination/{worker.ts,BoardItem.tsx,ChildrenPane.tsx}` | T054: what the row and the board say of a worker of an open task; the text that a held worker's pod keeps its place is gone. |
 | `apps/client/tests/features/coordination/board.test.tsx`, `apps/client/e2e/coordinator-workers.spec.ts` | T054: the text that is gone, and the row in a real browser. |
+| `packages/protocol/schema/client-api.schema.json` | T049: generated again, as the doc comment of `Outside::KeptPods` changed. |
+| `crates/micold-e2e/tests/workers/rows.rs` | Review round 1, A F4: the kind row W2 asserted that a worker keeps its pod in REVIEW/SHIP; it now waits until the pod is gone and the claim stays. |
 | `packages/protocol/src/mock/index.ts` | T054: the mock starts the session of an open worker without a pod too. |
 
 Paths of a task that did not change:
@@ -29,7 +31,7 @@ Paths of a task that did not change:
 Names of tests that differ from tasks.md: T039 is `a_starting_worker_keeps_its_slot_without_a_free_place` beside the unchanged tests of a hold
 that ends a start; T043 `waiting_for_checks_frees_the_place` is the first part of `failed_checks_bring_it_back_before_a_new_start`, and the merge
 part of the old test is `a_merge_on_github_removes_the_files_of_a_worker_without_a_pod`; T044 `changes_or_conflict_bring_it_back` is the second
-part of `green_checks_take_a_review_slot_without_a_pod`, with a conflict; T046 `start_session_on_a_parked_task_runs_then_goes_idle`.
+part of `green_checks_take_a_review_slot_without_a_pod`, with a conflict (requested changes: `an_item_without_a_pod_gets_slot_and_place_together` in core); T046 `start_session_on_a_parked_task_runs_then_goes_idle`.
 
 Added with the merge of `main` (#3126, BUG-2899): an answer resumes a worker that is parked in CI or REVIEW/SHIP for one turn. Such a worker has
 no pod now, so the board asks for it as **Start session** does (`pod_for_answer` in `board_sessions.rs`), and the pod goes again after the turn.

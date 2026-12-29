@@ -113,7 +113,7 @@ Run one test with `scripts/dev/build-lock.sh cargo test -p <crate> <name>`.
 
 ## Phase 6: Polish
 
-- [x] T056 Run quickstart §B and fill its result into the M2 PR body (`specs/2968-free-pod-place/quickstart.md`)
+- [x] T056 Run quickstart §B and fill its result into the M2 PR body (`specs/2968-free-pod-place/quickstart.md`). Done as a visual pass on the mock (Chromium, wide and 390 px, `en` and `pl`); by hand on a cluster: not done, none was at hand
 
 ## Dependencies and order
 

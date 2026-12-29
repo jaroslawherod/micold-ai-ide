@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-w82vdb
 started: 2026-12-27
 phase: milestones
-next_step: "M2: reviews A, B and UI of round 1 (prompts in /tmp/scratch-2968), then the orchestrator opens the PR and waits for CI."
+next_step: "M2: re-reviews A and B, round 2 (prompts review2-A and review2-B in /tmp/scratch-2968), then the orchestrator opens the PR and waits for CI."
 prs:
   - pr: 3082
     purpose: design (merged as d3e6bfa52)
@@ -262,7 +262,26 @@ reviews:
     snapshot: "f6e23ba2245d60547e73a27c0c652686d95eb83e:fd8646dfa0a1d1d19340ffc39b8e8fabe6cf715a"
     head: fd8646dfa0a1d1d19340ffc39b8e8fabe6cf715a
     verdict: "CLEAN: F1-F2 minor are followups"
-declined: []
+  - review: code-review
+    round: 1
+    scope: M2
+    snapshot: "a6bd05a5a5dfb20dd79a4744ef5ff22525ce26b6:c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e"
+    head: c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e
+    verdict: "CHANGES: F1-F4 major, F5 minor; all fixed"
+  - review: conformance
+    round: 1
+    scope: M2
+    snapshot: "a6bd05a5a5dfb20dd79a4744ef5ff22525ce26b6:c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e"
+    head: c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e
+    verdict: "CHANGES: F1 blocker, F2-F3 major, F4-F5 minor; F1, F2, F4, F5 fixed, F3 cannot be redone and is a known limit"
+  - review: ui-review
+    round: 1
+    scope: M2
+    snapshot: "a6bd05a5a5dfb20dd79a4744ef5ff22525ce26b6:c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e"
+    head: c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e
+    verdict: "CLEAN: F1 minor fixed"
+declined:
+  - "M2 round 1 B F3 (tests of the rules, the board and the driver were not written first): cannot be redone; in the PR body under Known limits. The fixes of round 1 were test-first"
 handover: None.
 escalation: None.
 followups:

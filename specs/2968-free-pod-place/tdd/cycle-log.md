@@ -195,3 +195,27 @@ gave slot and place up again.
 - red with the old code put back: `desk/derive.test.ts` `counts a worker of an open task without a pod by what it does`, and the caption of a held
   worker in `workerPod.test.tsx` (UI review F1): 3 failed, 209 passed with the one above
 - green: 711 tests of coordination and i18n
+
+### A worker that gets work while its unsaved work is read (review A F1)
+
+The read is held back by a FIFO in the place of `info/exclude`, which `git status` opens.
+
+- red: `a_worker_resumed_while_its_work_is_read_keeps_its_pod` (hold, resume) and `checks_that_fail_while_its_work_is_read_keep_its_pod`
+  (parked in CI, failed checks): both `left: Suspending, right: Present`
+- green: what the task asks for and what the session does are read again after the check, and the transaction that starts the giving back is refused
+  when the task is not on hold and asks for a session, or its unit is not parked (`rests_in`)
+- `checks_that_fail_while_its_pod_goes_bring_it_back_after_that` (review B F4) passed at once: it guards what was there
+
+### A held worker with a second idle session (review A F2)
+
+- red: core `a_session_left_idle_beside_that_of_a_held_worker_is_ended_first` (no effect instead of `EndSession`), end to end
+  `a_held_worker_with_a_second_idle_session_gives_its_pod_back` (`its pod is given back: nothing within 20s`)
+- green: an idle session of a held worker is ended
+
+### Requested changes (review B F5)
+
+`an_item_without_a_pod_gets_slot_and_place_together` has the return for requested changes beside that for a conflict; it passed at once.
+
+### Kind row W2 (review A F4)
+
+The assertion that the pod stays in REVIEW/SHIP was wrong since M2. Compiled only: no cluster here, CI's full set runs it.
