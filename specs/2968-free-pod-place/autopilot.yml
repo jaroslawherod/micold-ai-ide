@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-w82vdb
 started: 2026-12-27
 phase: milestones
-next_step: "M2: re-reviews A and B, round 2 (prompts review2-A and review2-B in /tmp/scratch-2968), then the orchestrator opens the PR and waits for CI."
+next_step: "M2: re-reviews A and B, round 3 (one prompt, /tmp/scratch-2968/review3-prompt.txt; the last counted round), then the orchestrator opens the PR and waits for CI."
 prs:
   - pr: 3082
     purpose: design (merged as d3e6bfa52)
@@ -107,6 +107,9 @@ tasks:
       - gate: fix-round-1
         status: run
         result: "after the fixes of review round 1 and the merge of #3060: micold-core board and worker_place passed; micold-orchestrator --test orchestrator with worker_pods, board, board_sessions, auto_fix, flow_worker, holds and unit_supervision: 441 passed on SQLite, 3 ignored; clippy -D warnings of the three crates and fmt clean; 711 Jest tests of coordination and i18n, typecheck, lint. PostgreSQL not run again"
+      - gate: fix-round-2
+        status: run
+        result: "after the fixes of review round 2, on SQLite: --test orchestrator worker_pods:: twice in a row, 256 passed each, 2 ignored; board, holds, auto_fix, flow_worker and unit_supervision 208 passed; micold-core board and worker_place, micold-daemon unsaved_work passed; clippy -D warnings of the four crates and fmt clean; 712 Jest tests of coordination and i18n, typecheck, lint. PostgreSQL and Playwright not run again; no separate ui-review of the mark for a held worker, round 3 looks at it"
       - gate: quickstart-b
         status: run
         result: "visual pass on the mock in Chromium, 1280 and 390 px, en and pl, items 1 to 4: 4 runs passed, 40 screenshots; by hand on a cluster: not done, none at hand"
@@ -286,11 +289,23 @@ reviews:
     snapshot: "a6bd05a5a5dfb20dd79a4744ef5ff22525ce26b6:c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e"
     head: c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e
     verdict: "CLEAN: F1 minor fixed"
+  - review: code-review
+    round: 2
+    scope: M2
+    snapshot: "f99b0abbfbbe117b23748ad0fa23bdcf63fba71b:2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb"
+    head: 2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb
+    verdict: "CHANGES: F1 major, F2 minor; both fixed"
+  - review: conformance
+    round: 2
+    scope: M2
+    snapshot: "f99b0abbfbbe117b23748ad0fa23bdcf63fba71b:2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb"
+    head: 2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb
+    verdict: "CHANGES: F1-F2 major, F3-F4 minor; all fixed"
 declined:
   - milestone: M2
     review: B
     finding: "Round 1 F3 (MAJOR): the tests of the rules, the board and the driver were not written first"
-    why: "It cannot be redone; it is in the PR body under Known limits. The fixes of round 1 were test-first"
+    why: "It cannot be redone; it is in the PR body under Known limits. Of the fixes of round 1, those of review A F1, F2, F3 and F5 were red first; two client tests came after the fix and were run against the old code; those of B F4 and F5 guard what was there; kind row W2 was compiled only"
 handover: None.
 escalation: None.
 followups:

@@ -186,7 +186,11 @@ gave slot and place up again.
 - fault: the board does not ask for the pod (`pod_for_answer` returns at once): `an_answer_brings_a_parked_worker_back_for_its_turn` fails
 - green with it
 
-## Review round 1 (2026-12-29): fixes, each with its test run red first
+## Review round 1 (2026-12-29): fixes
+
+Red first: both tests of A F1, both of A F2, and `workerList.test.tsx` and `board.test.tsx` of A F3 and F5. Written after the fix and red with the
+old code put back: `derive.test.ts` and the caption in `workerPod.test.tsx`. Guards that passed at once: those of B F4 and B F5. Compiled only: kind
+row W2.
 
 ### Client: a worker without a pod is not "waiting on you" (review A F3), and what a BLOCKED task says (A F5)
 
@@ -219,3 +223,36 @@ The read is held back by a FIFO in the place of `info/exclude`, which `git statu
 ### Kind row W2 (review A F4)
 
 The assertion that the pod stays in REVIEW/SHIP was wrong since M2. Compiled only: no cluster here, CI's full set runs it.
+
+## Review round 2 (2026-12-29): fixes
+
+### A returned worker whose new report is not read yet (review A F1)
+
+- red: `a_returned_worker_whose_report_is_not_read_yet_gives_its_pod_back` (`its pod is given back: nothing within 20s`)
+- green: `rests_in` judges the report as the driver's look does (`wants_session_as_read` in `board_store.rs`, which `wants_session_in` uses too)
+
+### A session that is ended after its task was resumed (review A F2)
+
+- red: core `a_session_of_a_worker_that_was_resumed_meanwhile_is_not_ended`, with a rule that always says yes, which is what the driver did
+- green: task and sessions are read again before `EndSession` of a held worker (`still_quiet_on_hold`). The window between the look and the order
+  has no end-to-end test: nothing in the stand can hold it open
+
+### Tests that raced the bound of the read (review B F1)
+
+The bound of 7 and 8 seconds ran while the test waited, and a test that was late found no read any more. `SlowRead` now waits until the read is
+under way (`git status` stops at two files, one after the other), and in the stand nothing gives up on a read (`UNSAVED_WAIT`). `github_says` now
+also ends the runtime's own reads of the pull request: every 20 seconds of real time they wrote over what the test says, and in a slow full run
+`failed_checks_bring_it_back_before_a_new_start` and `green_checks_take_a_review_slot_without_a_pod` failed with it (`its pod is back: nothing
+within 20s`).
+
+- red with a bound of 100 ms put back: both `..._is_read_...` tests (`what is unsaved is read: nothing within 20s`)
+- red with the code of before round 1 (nothing read again, `rests_in` always yes): both (`left: Suspending, right: Present`)
+- a first form of the helper let the read go on when it looked whether it had begun; `checks_that_fail_while_its_work_is_read_keep_its_pod` failed
+  with it in 9 of 10 runs, also in a full run, and was right: the pod had gone before the checks failed
+- green: the full `worker_pods::` run twice in a row, 256 passed each
+
+### A held worker is not "working" (review B F4)
+
+- red: `workerList.test.tsx` `shows a held worker without a pod as on hold, ...`, `workerPod.test.tsx` `shows the worker of an open task without a pod
+  in the user's group, ...` and `derive.test.ts` `counts a worker of an open task without a pod by what it does`: 3 failed, 35 passed
+- green: 38 passed

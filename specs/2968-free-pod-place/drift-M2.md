@@ -14,6 +14,10 @@ Files that no task names:
 | `crates/micold-orchestrator/src/coordination/board.rs` | T052: the message that the task is BLOCKED says why the worker did not come back. |
 | `crates/micold-orchestrator/tests/orchestrator/board.rs`, `worker_pods.rs`, `worker_pods/merged.rs` | T049: what the pool counts for a held worker; T041 to T046: the tests of tasks with a pull request, and helpers of the stand. |
 | `apps/client/src/features/coordination/{worker.ts,BoardItem.tsx,ChildrenPane.tsx}` | T054: what the row and the board say of a worker of an open task; the text that a held worker's pod keeps its place is gone. |
+| `apps/client/src/features/coordination/child.ts` | Review round 1, A F3: an open worker without a pod does not wait on the user; round 2, B F4: a held one is shown as on hold, not as working. |
+| `apps/client/src/features/coordination/desk/{derive.ts,WorkerList.tsx}` | Round 2, B F4: the same in the list and the summary of the desk. |
+| `apps/client/tests/features/coordination/desk/{derive.test.ts,workerList.test.tsx}` | The tests of both. |
+| `crates/micold-daemon/src/{platform/state.rs,platform/server.rs,workspaces/unsaved_work.rs}`, `crates/micold-orchestrator/src/fleet/directory.rs`, `fleet/directory/for_coordination.rs`, `platform/{runtime.rs,ws.rs}` | Round 2, B F1: how long what is unsaved may take to be read can be set, so that a test that holds the read back does not race the bound. The values in use are the same: 7, 8 and 20 seconds. |
 | `apps/client/tests/features/coordination/board.test.tsx`, `apps/client/e2e/coordinator-workers.spec.ts` | T054: the text that is gone, and the row in a real browser. |
 | `packages/protocol/schema/client-api.schema.json` | T049: generated again, as the doc comment of `Outside::KeptPods` changed. |
 | `crates/micold-e2e/tests/workers/rows.rs` | Review round 1, A F4: the kind row W2 asserted that a worker keeps its pod in REVIEW/SHIP; it now waits until the pod is gone and the claim stays. |
