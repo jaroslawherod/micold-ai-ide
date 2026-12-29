@@ -42,9 +42,9 @@ async fn closing_a_done_worker_with_a_merged_pr_frees_its_place() {
     assert!(stand.kept_told(&office).await.is_empty());
 }
 
-/// What GitHub says of pull request `number` from now on.
+/// What GitHub says of pull request `number` from now on. The runtime reads it no more: every 20 seconds of real
+/// time it would write over it what the played GitHub has, which is nothing.
 async fn github_says(stand: &Stand, number: u64, facts: &str) {
-    // The first read of the runtime would write over it what the played GitHub has, which is nothing.
     until("the pull request was read", async || {
         let prs = |db| SqlPrStore::new(db, TenantId::default()).list(None).unwrap();
         let read_once = |m: &Monitor| m.number == number && m.read_at > 0;
@@ -53,7 +53,7 @@ async fn github_says(stand: &Stand, number: u64, facts: &str) {
     .await;
     let sql = format!(
         "UPDATE pr_monitors SET {facts}, read_at = created_at + 1, facts_at = 9999999999999, \
-         version = version + 1 WHERE number = {number}"
+         version = version + 1, ended_at = 1 WHERE number = {number}"
     );
     stand.sql(Box::leak(sql.into_boxed_str())).await;
 }
