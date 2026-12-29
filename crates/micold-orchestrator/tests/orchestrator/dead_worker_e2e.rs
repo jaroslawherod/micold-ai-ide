@@ -100,6 +100,7 @@ async fn a_failed_worker_restarted_on_its_daemon_unseen_loses_its_mark() {
     let past = u64::try_from(stand.now() % 10).unwrap();
     stand.later((14 - past) % 10);
     let state = stand.state_of(row.instance.as_ref().unwrap());
+    eprintln!("DBG test stops");
     assert!(ops::stop_session(&state, session).await.unwrap());
     let started = ops::start_session(&state, session, LaunchMode::Resume, Additional::No);
     assert!(started.await.unwrap());

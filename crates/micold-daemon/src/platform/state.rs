@@ -5775,6 +5775,7 @@ impl DaemonState {
     /// Push a full `CatalogChanged` snapshot to every connected client (FR-011; idempotent).
     pub fn broadcast_catalog(&self) {
         let catalog = Self::snapshot_locked(&self.lock());
+        eprintln!("DBG broadcast clients={} {:?}", self.lock().clients.len(), catalog.projects.iter().flat_map(|p| &p.sessions).map(|s| &s.lifecycle).collect::<Vec<_>>());
         self.broadcast(DaemonMsg::CatalogChanged { catalog });
     }
 

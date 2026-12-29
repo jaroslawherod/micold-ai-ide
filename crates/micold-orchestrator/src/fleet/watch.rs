@@ -514,6 +514,7 @@ async fn read(
     daemon: &str,
 ) {
     while let Ok(msg) = conversation.recv().await {
+        eprintln!("DBG watch got {}", format!("{msg:?}").chars().take(30).collect::<String>());
         if matches!(
             msg,
             DaemonMsg::ConfirmationRequested { .. } | DaemonMsg::ConfirmationWithdrawn { .. }
