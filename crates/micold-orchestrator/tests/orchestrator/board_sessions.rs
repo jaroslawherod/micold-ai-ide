@@ -2553,6 +2553,24 @@ impl World {
         self.fake.called();
     }
 
+    /// What `cause` says of the worker `unit` is so, or is over.
+    fn there(&self, cause: BlockCause, unit: &str, there: bool) {
+        if cause == BlockCause::WorkspaceLost {
+            let status = [LocationStatus::Missing, LocationStatus::Clean][usize::from(there)];
+            self.fake.snapshot.lock().unwrap().locations[0].status = status;
+            return;
+        }
+        let state = ["unreachable", "running"][usize::from(there)];
+        let sql = "UPDATE worker_pods SET state = $1, pod = 'present' WHERE unit_id = $2";
+        let done = self.runtime.block_on(
+            sqlx::query(sql)
+                .bind(state)
+                .bind(unit.to_owned())
+                .execute(self.db.pool()),
+        );
+        assert_eq!(done.unwrap().rows_affected(), 1);
+    }
+
     fn dead_since(&self, task: &str) -> Option<i64> {
         self.queue.get(task).unwrap().unwrap().dead_since
     }
@@ -2675,13 +2693,68 @@ fn a_worker_whose_shared_daemon_answers_again_gets_its_place_back() {
     });
 }
 
+/// Of the four causes these two have no other test of the whole way back (SC-002, US2 scenarios 3 and 9).
+#[test]
+fn a_released_worker_whose_workspace_or_pod_is_back_gets_its_place_back() {
+    for cause in [BlockCause::WorkspaceLost, BlockCause::Unreachable] {
+        each(|mut w| {
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            if cause == BlockCause::Unreachable {
+                w.in_pod(&task, &unit, SessionPicks::default());
+            }
+            w.there(cause, &unit, false);
+            w.look();
+            w.look();
+            advance(&w.env(), &Projects::default()).unwrap();
+            assert_eq!(w.blocks(&task), [cause].into());
+            assert_eq!(w.dead_since(&task), Some(w.now));
+            w.now += 900;
+            advance(&w.env(), &Projects::default()).unwrap();
+            assert_eq!(w.slot(&task), Slot::Released, "{cause:?}");
+            w.fake.called();
+            w.there(cause, &unit, true);
+            w.look();
+            advance(&w.env(), &Projects::default()).unwrap();
+            assert!(w.blocks(&task).is_empty(), "{cause:?}: one look");
+            w.look();
+            w.tick(5);
+            assert_eq!(
+                (w.slot(&task), w.dead_since(&task)),
+                (Slot::Taken, None),
+                "{cause:?}"
+            );
+            assert_eq!(w.after(4, "prompt", &session), 1, "{cause:?}");
+        });
+    }
+}
+
+/// The go-on that it is still owed is of the work that the move ended.
+#[test]
+fn a_move_of_a_worker_that_waits_for_its_place_takes_its_go_on_back() {
+    each(|mut w| {
+        w.saw(5, 0);
+        w.only_one_implements();
+        let (task, unit) = w.implementing();
+        w.die(&task, &unit, UnitState::Stopped);
+        w.implementing();
+        w.fake.state(&format!("s-{task}"), SessionState::Working);
+        w.look();
+        w.look();
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: w.now });
+        assert!(w.unit(&unit).parking.go_on_due);
+        w.decide(&task, &unit, DecisionKind::RejectTodo);
+        assert!(!w.unit(&unit).parking.go_on_due);
+    });
+}
+
 /// Its host started again: the session is down, and the worker reported `done` before, so its exit
 /// alone ends nothing.
 #[test]
 fn a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marked() {
     each(|mut w| {
         w.saw(5, 0);
-        for returned in [false, true] {
+        for (returned, forgotten) in [(false, false), (true, false), (false, true)] {
             let (task, unit) = w.implementing();
             let session = format!("s-{task}");
             let caller = Caller::Worker {
@@ -2705,6 +2778,10 @@ fn a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marke
             advance(&w.env(), &d1_looks(true)).unwrap();
             assert_eq!(w.slot(&task), Slot::Released);
             w.fake.state(&session, SessionState::Stopped);
+            if forgotten {
+                let mut snapshot = w.fake.snapshot.lock().unwrap();
+                snapshot.sessions.retain(|s| s.id != session);
+            }
             advance(&w.env(), &d1_looks(false)).unwrap();
             assert!(w.blocks(&task).is_empty());
             let needed = needed_units(&w.env()).unwrap();
