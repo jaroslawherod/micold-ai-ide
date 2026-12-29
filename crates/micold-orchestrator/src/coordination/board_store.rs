@@ -226,6 +226,15 @@ impl Loaded {
                 .is_some_and(|f| f.prs.iter().any(|p| p.state == PrState::Open))
     }
 
+    /// [`Self::wants_session`] as if its worker was not dead, also once the item gave its slot up
+    /// (#2904). One that waits for room needs none until it has it.
+    pub fn needs_worker(&self, id: &str) -> bool {
+        self.board.item(id).is_some_and(|item| {
+            let waits = |o: &Open| matches!(o.slot, Slot::AfterHold { .. });
+            !item.open().is_some_and(waits) && needs_worker(item, self.judged(id))
+        })
+    }
+
     /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again: then its
     /// workspace is there too, and every mark of the worker goes.
     pub fn wants_session_again(&self, id: &str) -> bool {
@@ -1158,7 +1167,7 @@ impl SqlQueueStore {
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE units SET state = 'running', parked_at = $3, resume_started_at = NULL, \
-             resume_failures = 0, replace_known = NULL \
+             resume_failures = 0, replace_known = NULL, seen_down = 0 \
              WHERE tenant_id = $1 AND id = $2 AND state IN ('failed', 'stopped') \
              AND NOT EXISTS (SELECT 1 FROM units o WHERE o.tenant_id = units.tenant_id \
              AND o.project = units.project AND o.worktree = units.worktree AND o.state = 'running') \

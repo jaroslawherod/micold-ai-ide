@@ -2688,6 +2688,72 @@ fn a_worker_whose_shared_daemon_answers_again_gets_its_place_back() {
     });
 }
 
+/// Its host started again: the session is down, and the worker reported `done` before, so its exit
+/// alone ends nothing.
+#[test]
+fn a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marked() {
+    each(|mut w| {
+        w.saw(5, 0);
+        let d1 = |away: bool| {
+            let mut looks = DaemonLooks::default();
+            let set = if away {
+                &mut looks.away
+            } else {
+                &mut looks.online
+            };
+            set.insert("d1".to_owned());
+            Projects {
+                daemons: Some(looks),
+                ..Projects::default()
+            }
+        };
+        for returned in [false, true] {
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            let caller = Caller::Worker {
+                unit: Box::new(w.unit(&unit)),
+                session: session.clone(),
+            };
+            let done = json!({"outcome": "succeeded", "prs": [{"number": 12}]});
+            serve_message(&w.env(), &caller, "report_done", &done.to_string()).unwrap();
+            let monitor = w.report(&unit);
+            if returned {
+                w.look();
+                w.look();
+                w.read(&monitor, "h1", Ci::Failing);
+                w.look();
+                w.looks();
+            }
+            advance(&w.env(), &d1(true)).unwrap();
+            assert_eq!(w.blocks(&task), [BlockCause::Unreachable].into());
+            w.now += 900;
+            advance(&w.env(), &d1(true)).unwrap();
+            assert_eq!(w.slot(&task), Slot::Released);
+            w.fake.state(&session, SessionState::Stopped);
+            advance(&w.env(), &d1(false)).unwrap();
+            assert!(w.blocks(&task).is_empty());
+            let needed = needed_units(&w.env()).unwrap();
+            assert_eq!(needed.contains(&unit), returned);
+            settle_exited(&w.message_env(), &[session], &needed).unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+            w.look();
+            w.look();
+            w.tick(5);
+            if returned {
+                assert_eq!(w.blocks(&task), [BlockCause::WorkerStopped].into());
+                assert_eq!(w.slot(&task), Slot::Released);
+            } else {
+                assert!(w.unit(&unit).is_parked());
+                assert_eq!((w.slot(&task), w.dead_since(&task)), (Slot::Taken, None));
+            }
+            w.units
+                .set_state(&UnitId::new(&unit), UnitState::Done)
+                .unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+        }
+    });
+}
+
 #[test]
 fn a_failed_worker_that_was_restarted_unseen_is_taken_back() {
     each(|w| {

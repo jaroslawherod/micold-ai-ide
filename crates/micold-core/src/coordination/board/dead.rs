@@ -450,6 +450,29 @@ fn a_shared_machine_marks_the_item_that_is_or_could_be_at_work() {
     }
 }
 
+/// Its report waits for GitHub, so nobody needs its parked worker, whatever machine that is on.
+#[test]
+fn a_parked_worker_whose_report_was_not_read_is_not_marked_for_its_machine() {
+    let mut facts = reported(vec![pr("web", 1, PrState::Open, Ci::Passing)]);
+    facts.machine = Machine::Away { parked: true };
+    facts.reported_at = Some(50);
+    facts.prs[0].facts_at = 1;
+    let none = Facts {
+        prs: vec![],
+        ..facts.clone()
+    };
+    for (facts, judged, marks) in [
+        (facts, Judged::Unread, false),
+        (none, Judged::Accepted, true),
+    ] {
+        let board = tight(vec![item("t", Phase::Implement)], 8);
+        let seen = observe(&board, &board.items[0], &facts).unwrap();
+        assert_eq!(seen.judged, judged);
+        let has = seen.blocks.contains(&BlockCause::Unreachable);
+        assert_eq!(has, marks, "{judged:?}");
+    }
+}
+
 #[test]
 fn another_cause_of_a_dead_worker_takes_the_place_of_a_shared_machine() {
     let board = tight(vec![item("t", Phase::Ci).blocked(MARKS[3])], 8);
