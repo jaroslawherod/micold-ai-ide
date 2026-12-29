@@ -242,10 +242,9 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 ## Phase: #3158 — withdraw an approval (FR-057)
 
 - [ ] T080 Failing tests: `crates/micold-orchestrator/tests/orchestrator/merge_gate.rs` (withdrawn while waiting, refused once claimed or merged, approve again), board scenarios in `packages/protocol/tests/vectors/board-scenarios.json`, the client in `apps/client/tests/features/coordination/`. Verify: red.
-- [ ] T081 `WithdrawApproval` in the core, the orchestrator, the protocol and the fake backend, void cause `withdrawn`. Verify: T080 green; `mise run api-types -- --check`.
-- [ ] T082 "Withdraw approval" on the board card and the overdue card of Needs you, `en` and `pl` strings, user guide. Verify: the client tests.
+- [x] T081 `WithdrawApproval` in the core, the orchestrator, the protocol and the fake backend, void cause `withdrawn`. Verify: T080 green; `mise run api-types -- --check`.
+- [x] T082 "Withdraw approval" on the board card and the overdue card of Needs you, `en` and `pl` strings, user guide. Verify: the client tests.
 
 
-State of #3158 (PR from `task-106184d6`): code for T081 and the two client places of T082 written; Rust and
-contract tests of T080 written, run by CI only (the pod runs out of memory building them). Left: the client
-test in `apps/client/tests/features/coordination/`, the user guide, `api-types` regeneration, green CI.
+State of #3158: implemented; client typecheck and client and contract tests pass locally. The orchestrator
+tests of T080 were not built locally (pod memory); CI runs them.

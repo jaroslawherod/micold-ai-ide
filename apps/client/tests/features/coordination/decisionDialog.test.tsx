@@ -69,6 +69,26 @@ describe("deciding about an item (#2814 US4, FR-041)", () => {
     for (const action of ["approve", "changes", "reject"]) expect(screen.queryByTestId(`task-${action}-a`)).toBeNull();
   });
 
+  it("takes the owner's approval back while the item waits, and offers it to nobody else (#3158)", async () => {
+    const { mock, item, push, pr, press, stored } = await mounted();
+    await push(item("a", { decision: { kind: "approve", by: "you", at: 7, merging: false }, waiting: { cause: "checks" } }));
+    await pr("a");
+    await openTaskMenu("a");
+    expect(screen.getByTestId("task-withdraw-a")).toBeTruthy();
+    await press("task-withdraw-a");
+    expect((await stored("a")).decision).toBeUndefined();
+    expect(screen.queryByTestId("task-decision-a")).toBeNull();
+
+    await push(item("a", { decision: { kind: "approve", by: "you", at: 7, merging: true } }));
+    await openTaskMenu("a");
+    expect(screen.queryByTestId("task-withdraw-a")).toBeNull();
+
+    await act(async () => mock.control.setRole("operator"));
+    await push(item("b", { decision: { kind: "approve", by: "you", at: 7, merging: false } }));
+    await openTaskMenu("b");
+    expect(screen.queryByTestId("task-withdraw-b")).toBeNull();
+  });
+
   it("does not send commits that nobody looked at: a new one stops it until it is shown", async () => {
     const { item, push, pr, press, decide } = await mounted();
     await push(item("a"));

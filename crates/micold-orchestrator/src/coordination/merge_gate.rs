@@ -205,13 +205,18 @@ fn withdraw_in(board: &mut Loaded, id: &str, now: i64) -> Result<String, Coordin
             "a pull request of the task is merged already: its approval cannot be withdrawn",
         )
     };
-    let approval = board.decision(id).filter(|d| d.decision.kind == DecisionKind::Approve);
+    let approval = board
+        .decision(id)
+        .filter(|d| d.decision.kind == DecisionKind::Approve);
     let Some(d) = approval else {
         let pulls = board.pulls(id);
         if done && pulls.iter().any(|pr| pr.state == PrState::Merged) {
             return Err(merged());
         }
-        return Err(refusal("not_approved", "the task has no approval to withdraw"));
+        return Err(refusal(
+            "not_approved",
+            "the task has no approval to withdraw",
+        ));
     };
     if d.merging.is_some() {
         return Err(refusal(
