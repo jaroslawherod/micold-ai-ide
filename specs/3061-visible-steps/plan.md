@@ -125,7 +125,8 @@ another project: they go on as today. For the others, in this order, the first t
 No row stored is never a reason to accept. A verdict has no other source than these seven rules.
 
 **Accept**: today's way. `board::reported` gets the accepted pull requests with their commits; in its transaction, and only when it does not
-refuse by today's rule, it stores that they were accepted, with the commits that were read, and deletes their refusals.
+refuse by today's rule, it stores that they were accepted, with the commits that were read, and deletes their refusals. That same `board::change` judges with these acceptances already counted: an older
+refusal that a newer one of them ends (*The end of a refusal*) does not hold that look and is not named in `next`.
 
 **Refuse**: the read of rule 3 says first whose the pull request is. It is the task's when its head branch is the task's (`branches` of the unit, as
 in `monitor_unreported.rs`) or when it has a link of the unit that is not only monitored.

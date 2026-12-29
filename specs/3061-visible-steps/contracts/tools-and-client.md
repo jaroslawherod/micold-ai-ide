@@ -29,7 +29,7 @@ another commit, …*, *did not apply for another commit, …*, *passed with unco
 | Surface | Change |
 |---|---|
 | `report_pr` of another pull request, accepted while a refusal stands | `next` names the refused pull request and its missing steps, and says that the task goes to CI once that one is accepted or closed |
-| `report_done` | `pr_link` of each pull request: `linked` and `not_linked` as today (also for one that another coordinator watches), or `refused` with `missing` (the lines above). `next` says that the success is stored and the task goes on once the refused ones are accepted with `report_pr` or closed. A commit or steps that cannot be read refuse the whole call before anything is stored, so no entry is ever unread |
+| `report_done` | `pr_link` of each pull request: `linked` and `not_linked` as today (also for one that another coordinator watches), or `refused` with `missing` (the lines above). For an entry whose refusal stands, `next` says that the success is stored and the task goes on once it is accepted with `report_pr` or closed; every other refused entry carries its "holds up nothing" reason instead. A commit or steps that cannot be read refuse the whole call before anything is stored, so no entry is ever unread |
 | `unreported_pr` | `next` names the missing steps when the report of this pull request was refused; the request id is unchanged |
 | `worker_idle` | the body says which pull request was refused and names the missing steps; the request id is unchanged |
 | `list_queue` | the item has `refused_reports`, as in the client |
