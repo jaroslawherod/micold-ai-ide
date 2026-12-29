@@ -1,0 +1,49 @@
+flow: feature
+issue: 3061
+slug: visible-steps
+input: "Spec unit for issue #3061 (parent epic #3059), with speckit-autopilot. Issue title and body: M2: The owner sees each step\n\n## Goal\nThe owner can see which steps of a task ran, for which commit, and what a project's flow combines to.\n\n## Scope\n- In: step reports, the card, and the project settings view\n- Out: proof against a worker that reports wrongly; CI and the owner's approval stay the gates\n- Overlaps #2900 (a pull request attached to its task): do that first or include it\n\n## Acceptance\n- The card lists the task's steps and the result of each\n- A pull request report is refused while a required step is missing for its commit, and the message names the step\n- Project settings show the combined flow, the layer each step comes from, and any error in the files\n- Tests: an end-to-end test where a skipped review holds the task in Implement and names the missing step\n\n## Depends\n- 3060\n\nParent: #3059"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:autopilot"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-2xqk4c
+started: 2026-12-29
+phase: spec
+next_step: "Act on the round 1 review of spec.md, then the clarify unit: the markers in FR-008 and FR-009"
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 3061
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates: []
+decisions:
+  - id: D1
+    phase: spec
+    question: "Is #2900 done first or included?"
+    answer: "Done: merged as PR #3073. The spec builds on its only monitored pull request"
+    by: agent-resolved
+    evidence: "specs/2900-attach-unreported-pr/spec.md#Terms"
+  - id: D2
+    phase: spec
+    question: "What happens to tasks whose workers follow a replacing worker.md, or run an older release?"
+    answer: "They have no required steps; their reports are accepted as today (FR-012)"
+    by: agent-resolved
+    evidence: "specs/3060-project-flows/spec.md FR-017, Edge Cases (Upgrade)"
+  - id: D3
+    phase: spec
+    question: "What when GitHub does not tell the pull request's commit at a report?"
+    answer: "The report is not accepted, with a reason of its own that says to report again (FR-011)"
+    by: agent-resolved
+    evidence: "issue #3061 Acceptance: refused while a required step is missing for its commit"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
