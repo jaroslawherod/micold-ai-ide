@@ -481,6 +481,32 @@ fn default_models_frames_print_back_as_written() {
     prints_back(snapshot, serde_json::to_value(parsed).unwrap());
 }
 
+/// #3141 T049: `get_token_use`, its answer and the `token_use` change print back as written.
+#[test]
+fn the_token_use_frames_print_back_as_written() {
+    use micold_core::platform::client_api::messages::{ClientRequest, ServerMessage};
+    let request = json!({"id": 1, "type": "get_token_use",
+        "subject": {"kind": "task", "id": "t1"}, "period": "all"});
+    let parsed: ClientRequest = serde_json::from_value(request.clone()).expect("a request");
+    assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+
+    let figures = json!({"input": 1, "written": 2, "read": 3, "output": 4, "total": 10,
+        "weighted": 25, "split_estimated": 0});
+    let view = json!({"subject": {"kind": "session", "id": "s1"}, "name": null, "removed": false,
+        "nothing": null, "incomplete": [], "at_least": false, "total": figures,
+        "subagents": figures, "parts": [], "sources": [], "micold_tool_outputs": 0, "tools": [],
+        "outputs": [], "reads": [], "more_outputs": false, "more_reads": false, "rows": [],
+        "rows_left": 0});
+    let answer = json!({"id": 1, "type": "token_use", "view": view});
+    let parsed: ServerMessage = serde_json::from_value(answer.clone()).expect("an answer");
+    assert_eq!(serde_json::to_value(parsed).unwrap(), answer);
+
+    let changes = json!({"type": "changes", "epoch": 1, "changes": [
+        {"seq": 1, "kind": "token_use", "session": "s1", "task": "t1", "project": "p1"}]});
+    let parsed: ServerMessage = serde_json::from_value(changes.clone()).expect("the changes");
+    assert_eq!(serde_json::to_value(parsed).unwrap(), changes);
+}
+
 /// #3074 T005: an older client reads a row as before, and one without `lost` is not lost.
 #[test]
 fn a_provisioned_row_leaves_lost_out_when_it_is_not() {

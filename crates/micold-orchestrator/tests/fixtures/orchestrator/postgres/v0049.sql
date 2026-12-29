@@ -1,4 +1,4 @@
--- Schema version 49 seed (#2905): version 48's rows, with what is known of CI on the default branch of a repository.
+-- Schema version 49 seed (#3141): version 48's rows, a move's time in milliseconds and a row of token use.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -48,7 +48,7 @@ INSERT INTO capacity_versions VALUES ('default',1);
 INSERT INTO pr_monitors VALUES ('default','7d6c5b4a-3928-4170-8f6e-5d4c3b2a1908','c1','remote:github.com/acme-org/tool','tool',12,'open','failing',NULL,'["build"]','none','0123456789abcdef','https://github.com/acme-org/tool/pull/12','0123456789abcdef',2,NULL,130,130,130000,'[{"name":"build","url":"https://ci.example.org/1"}]','2026-12-01T10:00:00Z',NULL,'mergeable','blocked',0,0,NULL,0);
 INSERT INTO pr_monitor_units VALUES ('default','7d6c5b4a-3928-4170-8f6e-5d4c3b2a1908','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f',1,1);
 INSERT INTO board_versions VALUES ('default',1);
-INSERT INTO board_moves VALUES ('default',1,'5c4b3a29-1807-4f6e-9d5c-4b3a29180700','plan','todo','start_failed',129);
+INSERT INTO board_moves VALUES ('default',1,'5c4b3a29-1807-4f6e-9d5c-4b3a29180700','plan','todo','start_failed',129,129000);
 INSERT INTO task_blocks VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','project_unselected',NULL,129);
 INSERT INTO task_plans VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','Read the form, then fix it',1,129,'77',1,NULL,NULL,NULL);
 INSERT INTO issue_approvals VALUES ('default','c1','s1','acme-org/tool',134);
@@ -82,4 +82,7 @@ UPDATE queue_tasks SET flow_refusal = '{"kind":"unreadable","reason":"no_answer"
 INSERT INTO task_hand_offs VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','due',0,145,NULL,NULL,NULL,0);
 UPDATE units SET person_since = 146;
 UPDATE queue_tasks SET follow = '{"more":true,"done_void":true,"parts":1,"part_at":147,"merged":["tool#11"]}';
-INSERT INTO main_ci (tenant_id, repository, state, requests) VALUES ('default', 'octo/repo', '{"branch":"main","since":"2026-12-27T10:00:00Z","read_to":"2026-12-28T09:00:00Z","listed_at":1798452000,"ci":{"7":true},"live":{},"seen":{"1":{"attempt":1,"created_at":"2026-12-28T09:00:00Z"}},"unread":[],"workflows":{"7":{"name":"CI","jobs":{"lint":{"run":{"id":1,"attempt":1,"workflow":7,"number":4,"commit":"abc","url":"https://github.com/octo/repo/actions/runs/1","created_at":"2026-12-28T09:00:00Z"},"failed":true}}}},"told":{"c1":{"7":["lint"]}}}', '{"cycle":1798452000,"branch":1798452000,"look":0,"other":[1798452001]}');
+INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, first_at, last_at) VALUES ('default','s1','d1',150000,151000);
+INSERT INTO token_use_days VALUES ('default','s1',0,'{"v":1}');
+INSERT INTO token_use_requests VALUES ('default','msg_1','s1');
+INSERT INTO token_use_marks VALUES ('default','project','p1','never_used','tool','done',0,'u1',152);

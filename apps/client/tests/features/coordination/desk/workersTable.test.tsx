@@ -6,6 +6,7 @@ import { localeStore } from "../../../../src/i18n/localeStore";
 import { childRow, openDesk, press, PROJECT, push, taskRow, withCoordinators } from "./support";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
+const { routerCalls } = require("../../../support/mockRouter");
 const mockWindow = { width: 1440, height: 900, scale: 1, fontScale: 1 };
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => mockWindow }));
 
@@ -102,4 +103,14 @@ it("titles the view with a heading", async () => {
   expect(title.props.role).toBe("heading");
   // The bar already says Workers: the view's title has the Board's size, titleMedium.
   expect(StyleSheet.flatten(title.props.style)).toMatchObject({ fontSize: 16 });
+});
+
+it("offers a worker's token use in its row's menu, on a phone too", async () => {
+  mockWindow.width = 390;
+  const { mock, ids } = await withCoordinators("alpha");
+  await openDesk(mock, { id: ids.alpha!, view: "workers" });
+  await push(mock, { type: "task", value: taskRow(ids.alpha!, "t1", { title: "Fix the parser", unit: "u1" }) }, { type: "child", value: childRow(ids.alpha!, "u1") });
+  await press("child-menu-u1");
+  await press("child-tokens-u1");
+  expect(routerCalls.push).toHaveBeenCalledWith({ pathname: "/token-use", params: { of: "task", id: "t1" } });
 });

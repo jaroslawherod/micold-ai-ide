@@ -1,0 +1,738 @@
+//! From the days of the sessions of a task or a session to what a client reads
+//! (contracts/client-api.md §1). Pure.
+
+use super::day::DayUse;
+use super::kinds::Kinds;
+use super::owner::{Owner, Part, PartKind, Source, Thing};
+use super::record::{Entry, EntryKind, Extra, Incomplete, ToolUse};
+use crate::platform::client_api::token_use::{
+    EntryRow, Figures, IncompleteNote, ModelRow, Nothing, PartRow, RowPart, SourceItem, SourceRow,
+    Subject, SubjectKind, TokenUseView, ToolRow, UseRow,
+};
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+/// The entries of a list, and the sessions of a task, that a view names.
+const LISTED: usize = 20;
+const ROWS: usize = 500;
+/// Micold's own tools, whose outputs count as conversation.
+const MICOLD_TOOL: &str = "mcp__micold__";
+
+/// One session's record.
+#[derive(Debug, Clone, Default)]
+pub struct SessionUse {
+    pub id: String,
+    pub name: Option<String>,
+    /// Its first request, Unix ms.
+    pub first_at: i64,
+    /// Its last request, Unix ms.
+    pub last_at: i64,
+    /// Why it lacks something, and its last collected turn.
+    pub incomplete: Option<(String, Option<i64>)>,
+    pub at_least: bool,
+    /// Its days, merged or not.
+    pub days: Vec<DayUse>,
+}
+
+/// What a view is made of.
+#[derive(Debug, Clone)]
+pub struct SubjectUse {
+    pub subject: Subject,
+    pub name: Option<String>,
+    pub removed: bool,
+    /// Said when no session has a request.
+    pub nothing_if_empty: Nothing,
+    pub sessions: Vec<SessionUse>,
+}
+
+/// The reason of `incomplete` as a client reads it.
+pub fn reason(incomplete: Incomplete) -> &'static str {
+    match incomplete {
+        Incomplete::Unreadable => "unreadable",
+        Incomplete::OtherCli => "other_cli",
+    }
+}
+
+/// The view of `subject`.
+pub fn view(subject: SubjectUse) -> TokenUseView {
+    let mut all = Sum::default();
+    let mut rows = Vec::new();
+    let mut incomplete = Vec::new();
+    let mut outputs = Vec::new();
+    let mut reads = Vec::new();
+    let mut cut = Vec::new();
+    for session in &subject.sessions {
+        let mut own = Sum::default();
+        let (mut large, mut again) = (BTreeMap::new(), BTreeMap::new());
+        for day in &session.days {
+            own.add(day);
+            latest(&mut large, &day.outputs);
+            latest(&mut again, &day.reads);
+            cut.extend(day.cut.iter().copied());
+        }
+        outputs.extend(large.into_values().map(|e| entry_row(&session.id, e)));
+        reads.extend(again.into_values().map(|e| entry_row(&session.id, e)));
+        for day in &session.days {
+            all.add(day);
+        }
+        if let Some((reason, at)) = &session.incomplete {
+            incomplete.push(IncompleteNote {
+                session: session.id.clone(),
+                reason: reason.clone(),
+                at: *at,
+            });
+        }
+        if subject.subject.kind == SubjectKind::Task && !own.parts.is_empty() {
+            rows.push((
+                (session.last_at, session.first_at),
+                UseRow {
+                    id: session.id.clone(),
+                    name: session.name.clone(),
+                    started: session.first_at,
+                    figures: figures(&own.total, 0),
+                    parts: own
+                        .part_rows()
+                        .into_iter()
+                        .map(|p| RowPart {
+                            part: p.part,
+                            round: p.round,
+                            figures: p.figures,
+                        })
+                        .collect(),
+                },
+            ));
+        }
+    }
+    rows.sort_by_key(|(at, row)| (Reverse(*at), row.id.clone()));
+    let rows_left = rows.len().saturating_sub(ROWS) as u32;
+    // A loss is said on the page itself, also when nothing of the session was ever stored.
+    let lost = incomplete.iter().any(|note| note.reason == "lost");
+    let nothing = (all.total == Kinds::default() && !lost).then_some(subject.nothing_if_empty);
+    let micold_tool_outputs = all
+        .sources
+        .iter()
+        .filter(|(owner, _)| {
+            owner.part == PartKind::ToolOutputs && owner.name.starts_with(MICOLD_TOOL)
+        })
+        .map(|(_, kinds)| kinds.total())
+        .sum();
+    let (outputs, more_outputs) = largest(outputs, cut.contains(&EntryKind::Output));
+    let (reads, more_reads) = largest(reads, cut.contains(&EntryKind::Read));
+    TokenUseView {
+        name: subject.name,
+        removed: subject.removed,
+        nothing,
+        incomplete,
+        at_least: subject.sessions.iter().any(|s| s.at_least),
+        total: figures(&all.total, all.excess.total()),
+        subagents: figures(&all.subagents, 0),
+        parts: all.part_rows(),
+        sources: all.source_rows(),
+        micold_tool_outputs,
+        tools: all.tool_rows(),
+        outputs,
+        reads,
+        more_outputs,
+        more_reads,
+        rows: rows.into_iter().take(ROWS).map(|(_, row)| row).collect(),
+        rows_left,
+        subject: subject.subject,
+    }
+}
+
+/// The days of one or more sessions added up.
+#[derive(Default)]
+struct Sum {
+    total: Kinds,
+    excess: Kinds,
+    subagents: Kinds,
+    parts: BTreeMap<Part, BTreeMap<(String, Option<String>), Kinds>>,
+    turns: BTreeMap<Part, u64>,
+    sources: BTreeMap<Owner, Kinds>,
+    tools: BTreeMap<String, ToolUse>,
+}
+
+fn plus(sum: &mut Kinds, k: &Kinds) {
+    sum.input += k.input;
+    sum.write_5m += k.write_5m;
+    sum.write_1h += k.write_1h;
+    sum.read += k.read;
+    sum.output += k.output;
+}
+
+/// Thousandths to whole tokens, half up.
+fn whole(thousandths: u64) -> u64 {
+    (thousandths + 500) / 1_000
+}
+
+fn figures(k: &Kinds, split_estimated: u64) -> Figures {
+    Figures {
+        input: k.input,
+        written: k.write_5m + k.write_1h,
+        read: k.read,
+        output: k.output,
+        total: k.total(),
+        weighted: whole(k.weighted()),
+        split_estimated,
+    }
+}
+
+impl Sum {
+    fn add(&mut self, day: &DayUse) {
+        for (cell, used) in &day.parts {
+            plus(&mut self.total, &used.kinds);
+            let model = (cell.model.clone(), cell.effort.clone());
+            let row = self.parts.entry(cell.part).or_default();
+            plus(row.entry(model).or_default(), &used.kinds);
+        }
+        for (part, turns) in &day.turns {
+            *self.turns.entry(*part).or_default() += turns;
+        }
+        plus(&mut self.excess, &day.excess);
+        plus(&mut self.subagents, &day.subagents);
+        for (owner, used) in &day.sources {
+            plus(self.sources.entry(owner.clone()).or_default(), &used.kinds);
+        }
+        for (name, t) in &day.tools {
+            let sum = self.tools.entry(name.clone()).or_default();
+            sum.calls += t.calls;
+            sum.failed += t.failed;
+            sum.added += t.added;
+            sum.carried += t.carried;
+        }
+    }
+
+    fn part_rows(&self) -> Vec<PartRow> {
+        let mut rows: Vec<PartRow> = self
+            .parts
+            .iter()
+            .map(|(part, models)| {
+                let mut sum = Kinds::default();
+                models.values().for_each(|k| plus(&mut sum, k));
+                let mut models: Vec<ModelRow> = models
+                    .iter()
+                    .map(|((model, effort), k)| ModelRow {
+                        model: model.clone(),
+                        effort: effort.clone(),
+                        figures: figures(k, 0),
+                    })
+                    .collect();
+                models.sort_by_key(|m| Reverse(m.figures.total));
+                let (name, round) = part_name(*part);
+                PartRow {
+                    part: name.to_owned(),
+                    round,
+                    turns: self.turns.get(part).copied().unwrap_or_default(),
+                    figures: figures(&sum, 0),
+                    models,
+                }
+            })
+            .collect();
+        rows.sort_by_key(|r| Reverse(r.figures.total));
+        rows
+    }
+
+    fn source_rows(&self) -> Vec<SourceRow> {
+        let mut by_source: BTreeMap<Source, (Kinds, Vec<SourceItem>)> = BTreeMap::new();
+        for (owner, kinds) in &self.sources {
+            let row = by_source.entry(owner.source).or_default();
+            plus(&mut row.0, kinds);
+            row.1.push(SourceItem {
+                part: kind_name(owner.part).to_owned(),
+                thing: thing_name(owner.thing).to_owned(),
+                name: owner.name.clone(),
+                figures: figures(kinds, 0),
+                estimated: true,
+            });
+        }
+        let mut rows: Vec<SourceRow> = by_source
+            .into_iter()
+            .map(|(source, (kinds, mut items))| {
+                items.sort_by_key(|i| Reverse(i.figures.total));
+                SourceRow {
+                    source: source_name(source).to_owned(),
+                    figures: figures(&kinds, 0),
+                    items,
+                }
+            })
+            .collect();
+        rows.sort_by_key(|r| Reverse(r.figures.total));
+        rows
+    }
+
+    fn tool_rows(&self) -> Vec<ToolRow> {
+        let mut rows: Vec<ToolRow> = self
+            .tools
+            .iter()
+            .map(|(tool, t)| ToolRow {
+                tool: tool.clone(),
+                calls: t.calls,
+                failed: t.failed,
+                added: t.added,
+                carried: t.carried,
+                sum: t.added + t.carried,
+            })
+            .collect();
+        rows.sort_by_key(|r| Reverse(r.sum));
+        rows
+    }
+}
+
+/// An entry replaces that of its id from another day when its `requests` is not smaller.
+fn latest<'a>(by_id: &mut BTreeMap<&'a str, &'a Entry>, entries: &'a [Entry]) {
+    for entry in entries {
+        let held = by_id.entry(&entry.id).or_insert(entry);
+        if entry.requests >= held.requests {
+            *held = entry;
+        }
+    }
+}
+
+fn entry_row(session: &str, entry: &Entry) -> EntryRow {
+    let (tool, reads) = match &entry.extra {
+        Extra::Output { tool } => (tool.clone(), 0),
+        Extra::Read { reads } => ("Read".to_owned(), *reads as u32),
+        _ => (String::new(), 0),
+    };
+    EntryRow {
+        session: session.to_owned(),
+        tool,
+        label: entry.label.clone(),
+        at: entry.began_at,
+        tokens: entry.tokens,
+        requests: entry.requests,
+        carried: entry.carried,
+        weighted: whole(entry.weighted),
+        reads,
+    }
+}
+
+/// The largest rows, and whether there are others.
+fn largest(mut rows: Vec<EntryRow>, cut: bool) -> (Vec<EntryRow>, bool) {
+    rows.sort_by_key(|r| (Reverse(r.tokens), Reverse(r.weighted)));
+    let more = cut || rows.len() > LISTED;
+    rows.truncate(LISTED);
+    (rows, more)
+}
+
+fn part_name(part: Part) -> (&'static str, Option<u32>) {
+    let name = match part {
+        Part::Plan => "plan",
+        Part::Implementation => "implementation",
+        Part::Ci => "ci",
+        Part::CiFixes(round) => return ("ci_fixes", Some(round)),
+        Part::ReviewChanges => "review_changes",
+        Part::ConflictFixes => "conflict_fixes",
+        Part::ReviewAndShip => "review_and_ship",
+        Part::Other => "other",
+        Part::User => "user",
+        Part::WorkerQuestions => "worker_questions",
+        Part::WorkerReports => "worker_reports",
+        Part::ReturnedWork => "returned_work",
+        Part::OtherEvents => "other_events",
+        Part::Start => "start",
+        Part::Unknown => "unknown",
+        Part::None => "none",
+    };
+    (name, None)
+}
+
+fn source_name(source: Source) -> &'static str {
+    match source {
+        Source::Micold => "micold",
+        Source::Harness => "harness",
+        Source::ClaudeCode => "claude_code",
+        Source::Conversation => "conversation",
+    }
+}
+
+fn kind_name(kind: PartKind) -> &'static str {
+    match kind {
+        PartKind::RolePrompt => "role_prompt",
+        PartKind::Tool => "tool",
+        PartKind::FlowInstructions => "flow_instructions",
+        PartKind::FlowStep => "flow_step",
+        PartKind::RuntimeMessages => "runtime_messages",
+        PartKind::Instructions => "instructions",
+        PartKind::PromptExtension => "prompt_extension",
+        PartKind::AddedInstructions => "added_instructions",
+        PartKind::Skill => "skill",
+        PartKind::Agent => "agent",
+        PartKind::Hook => "hook",
+        PartKind::McpServer => "mcp_server",
+        PartKind::OwnInstructions => "own_instructions",
+        PartKind::UserConfiguration => "user_configuration",
+        PartKind::NotExplained => "not_explained",
+        PartKind::Messages => "messages",
+        PartKind::Answers => "answers",
+        PartKind::ToolOutputs => "tool_outputs",
+    }
+}
+
+fn thing_name(thing: Thing) -> &'static str {
+    match thing {
+        Thing::Tool => "tool",
+        Thing::Server => "server",
+        Thing::Skill => "skill",
+        Thing::Agent => "agent",
+        Thing::Hook => "hook",
+        Thing::File => "file",
+        Thing::Command => "command",
+        Thing::Step => "step",
+        Thing::Other => "other",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::client_api::token_use::{Figures, SubjectKind};
+    use crate::sessions::token_use::day::{Cell, CellUse, SourceUse, OTHER};
+    use crate::sessions::token_use::{
+        Entry, EntryKind, Extra, Kinds, Owner, Part, PartKind, Source, Thing, ToolUse,
+    };
+
+    fn kinds(input: u64, w5: u64, read: u64, output: u64) -> Kinds {
+        Kinds {
+            input,
+            write_5m: w5,
+            write_1h: 0,
+            read,
+            output,
+        }
+    }
+
+    fn cell(part: Part, model: &str, effort: Option<&str>) -> Cell {
+        Cell {
+            part,
+            model: model.into(),
+            effort: effort.map(Into::into),
+        }
+    }
+
+    fn requests(kinds: Kinds) -> CellUse {
+        CellUse { kinds, requests: 1 }
+    }
+
+    fn owner(source: Source, part: PartKind, thing: Thing, name: &str) -> Owner {
+        Owner::new(source, part, thing, name)
+    }
+
+    fn source(kinds: Kinds) -> SourceUse {
+        SourceUse {
+            kinds,
+            ..SourceUse::default()
+        }
+    }
+
+    fn entry(id: &str, label: &str, tool: &str, tokens: u64) -> Entry {
+        Entry {
+            id: id.into(),
+            request_id: "r".into(),
+            began_at: 5,
+            label: label.into(),
+            context: 0,
+            tokens,
+            requests: 2,
+            carried: tokens * 2,
+            weighted: tokens * 1_000 + 500,
+            extra: Extra::Output { tool: tool.into() },
+        }
+    }
+
+    fn session(id: &str, first_at: i64, day: DayUse) -> SessionUse {
+        SessionUse {
+            id: id.into(),
+            first_at,
+            days: vec![day],
+            ..SessionUse::default()
+        }
+    }
+
+    fn subject(sessions: Vec<SessionUse>) -> SubjectUse {
+        SubjectUse {
+            subject: Subject {
+                kind: SubjectKind::Task,
+                id: "t1".into(),
+            },
+            name: Some("one".into()),
+            removed: false,
+            nothing_if_empty: Nothing::NotYet,
+            sessions,
+        }
+    }
+
+    /// A day with a plan request and a CI fix of a subagent.
+    fn day() -> DayUse {
+        let mut day = DayUse::default();
+        let (plan, fix) = (kinds(10, 100, 0, 5), kinds(1, 0, 200, 2));
+        day.parts
+            .insert(cell(Part::Plan, "m1", Some("high")), requests(plan));
+        day.parts
+            .insert(cell(Part::CiFixes(2), "m2", None), requests(fix));
+        day.turns.insert(Part::Plan, 1);
+        day.subagents = fix;
+        day.sources.insert(
+            owner(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
+            source(plan),
+        );
+        day.sources.insert(
+            owner(
+                Source::Conversation,
+                PartKind::ToolOutputs,
+                Thing::Tool,
+                "Read",
+            ),
+            source(fix),
+        );
+        day
+    }
+
+    fn total(figures: &Figures) -> u64 {
+        figures.total
+    }
+
+    #[test]
+    fn the_total_is_the_sum_of_the_cells_and_parts_and_sources_add_up_to_it() {
+        let view = view(subject(vec![session("s1", 9, day())]));
+        assert_eq!(total(&view.total), 318);
+        assert_eq!(
+            (view.total.input, view.total.written, view.total.read),
+            (11, 100, 200)
+        );
+        assert_eq!(view.total.output, 7);
+        assert_eq!(view.parts.iter().map(|p| p.figures.total).sum::<u64>(), 318);
+        assert_eq!(
+            view.sources.iter().map(|s| s.figures.total).sum::<u64>(),
+            318
+        );
+        assert_eq!(total(&view.subagents), 203);
+        assert_eq!(view.nothing, None);
+    }
+
+    #[test]
+    fn a_part_has_its_round_turns_and_models_and_comes_sorted_by_total() {
+        let view = view(subject(vec![session("s1", 9, day())]));
+        let parts: Vec<_> = view
+            .parts
+            .iter()
+            .map(|p| (p.part.as_str(), p.round, p.turns, p.figures.total))
+            .collect();
+        assert_eq!(
+            parts,
+            [("ci_fixes", Some(2), 0, 203), ("plan", None, 1, 115)]
+        );
+        let model = &view.parts[1].models[0];
+        assert_eq!(
+            (model.model.as_str(), model.effort.as_deref()),
+            ("m1", Some("high"))
+        );
+    }
+
+    #[test]
+    fn each_source_has_its_items_marked_estimated() {
+        let view = view(subject(vec![session("s1", 9, day())]));
+        let names: Vec<_> = view.sources.iter().map(|s| s.source.as_str()).collect();
+        assert_eq!(names, ["conversation", "micold"]);
+        let item = &view.sources[0].items[0];
+        assert_eq!(
+            (item.part.as_str(), item.thing.as_str(), item.name.as_str()),
+            ("tool_outputs", "tool", "Read")
+        );
+        assert!(item.estimated);
+        assert_eq!(view.sources[1].items[0].part, "role_prompt");
+    }
+
+    #[test]
+    fn weighted_is_summed_in_thousandths_and_rounded_once() {
+        let one = |id: &str| {
+            let mut day = DayUse::default();
+            // 3 tokens read weigh 0.3 tokens.
+            day.parts
+                .insert(cell(Part::Plan, id, None), requests(kinds(0, 0, 3, 0)));
+            session(id, 1, day)
+        };
+        let view = view(subject(vec![one("a"), one("b")]));
+        assert_eq!(view.total.weighted, 1, "0.6 rounds to 1, not 0 + 0");
+    }
+
+    #[test]
+    fn micold_tool_outputs_are_named_beside_micold_and_not_in_it() {
+        let mut d = day();
+        d.sources.insert(
+            owner(
+                Source::Conversation,
+                PartKind::ToolOutputs,
+                Thing::Tool,
+                "mcp__micold__read_inbox",
+            ),
+            source(kinds(7, 0, 0, 0)),
+        );
+        let view = view(subject(vec![session("s1", 9, d)]));
+        assert_eq!(view.micold_tool_outputs, 7);
+    }
+
+    #[test]
+    fn the_tools_and_entries_of_all_sessions_are_merged_and_sorted() {
+        let mut a = day();
+        a.tools.insert(
+            "Read".into(),
+            ToolUse {
+                calls: 1,
+                added: 10,
+                carried: 20,
+                ..ToolUse::default()
+            },
+        );
+        a.outputs.push(entry("t1", "a.rs", "Read", 10));
+        let mut b = DayUse::default();
+        b.tools.insert(
+            "Read".into(),
+            ToolUse {
+                calls: 2,
+                failed: 1,
+                added: 5,
+                ..ToolUse::default()
+            },
+        );
+        b.tools.insert(
+            "Bash".into(),
+            ToolUse {
+                calls: 1,
+                added: 100,
+                ..ToolUse::default()
+            },
+        );
+        b.outputs.push(entry("t2", "git log", "Bash", 50));
+        let mut read = entry("t3", "a.rs", "Read", 3);
+        read.extra = Extra::Read { reads: 3 };
+        b.reads.push(read);
+        let view = view(subject(vec![session("s1", 9, a), session("s2", 20, b)]));
+        let tools: Vec<_> = view
+            .tools
+            .iter()
+            .map(|t| (t.tool.as_str(), t.calls, t.failed, t.sum))
+            .collect();
+        assert_eq!(tools, [("Bash", 1, 0, 100), ("Read", 3, 1, 35)]);
+        let largest = &view.outputs[0];
+        assert_eq!(
+            (
+                largest.session.as_str(),
+                largest.tool.as_str(),
+                largest.label.as_str()
+            ),
+            ("s2", "Bash", "git log")
+        );
+        assert_eq!(largest.weighted, 51, "50,500 thousandths round half up");
+        assert_eq!(view.outputs.len(), 2);
+        assert_eq!(
+            (view.reads[0].tool.as_str(), view.reads[0].reads),
+            ("Read", 3)
+        );
+        assert!(!view.more_outputs);
+    }
+
+    #[test]
+    fn twenty_outputs_are_shown_and_more_says_so() {
+        let mut d = day();
+        for n in 0..21 {
+            d.outputs.push(entry(&format!("t{n}"), "x", "Read", n));
+        }
+        let many = view(subject(vec![session("s1", 9, d)]));
+        assert_eq!((many.outputs.len(), many.more_outputs), (20, true));
+        let mut cut = day();
+        cut.cut.push(EntryKind::Read);
+        assert!(view(subject(vec![session("s1", 9, cut)])).more_reads);
+    }
+
+    #[test]
+    fn a_task_has_a_row_for_each_session_newest_first_that_add_up() {
+        let view = view(subject(vec![
+            session("s1", 9, day()),
+            session("s2", 20, day()),
+        ]));
+        let ids: Vec<_> = view
+            .rows
+            .iter()
+            .map(|r| (r.id.as_str(), r.started))
+            .collect();
+        assert_eq!(ids, [("s2", 20), ("s1", 9)]);
+        assert_eq!(view.rows.iter().map(|r| r.figures.total).sum::<u64>(), 636);
+        assert_eq!(view.rows[0].parts.len(), 2);
+        assert_eq!(view.rows_left, 0);
+    }
+
+    #[test]
+    fn a_session_has_no_rows() {
+        let mut of = subject(vec![session("s1", 9, day())]);
+        of.subject.kind = SubjectKind::Session;
+        assert_eq!(view(of).rows, []);
+    }
+
+    #[test]
+    fn over_500_sessions_are_counted_as_left() {
+        let sessions = (0..501)
+            .map(|n| session(&format!("s{n}"), n, DayUse::default()))
+            .collect::<Vec<_>>();
+        let mut sessions = sessions;
+        for s in &mut sessions {
+            s.days = vec![day()];
+        }
+        let view = view(subject(sessions));
+        assert_eq!((view.rows.len(), view.rows_left), (500, 1));
+    }
+
+    #[test]
+    fn what_is_missing_and_that_figures_are_lower_bounds_is_said() {
+        let mut lost = session("s1", 9, day());
+        lost.incomplete = Some(("lost".into(), Some(8)));
+        lost.at_least = true;
+        let view = view(subject(vec![lost]));
+        assert!(view.at_least);
+        let note = &view.incomplete[0];
+        assert_eq!(
+            (note.session.as_str(), note.reason.as_str(), note.at),
+            ("s1", "lost", Some(8))
+        );
+    }
+
+    #[test]
+    fn without_a_request_it_says_why_there_is_nothing() {
+        let view = view(subject(vec![session("s1", 9, DayUse::default())]));
+        assert_eq!(view.nothing, Some(Nothing::NotYet));
+        assert_eq!(view.total, Figures::default());
+        assert_eq!(view.rows, []);
+    }
+
+    /// A worker lost in its first turn: the page says so, not that nothing was recorded yet.
+    #[test]
+    fn a_lost_session_without_a_request_is_said_to_be_lost() {
+        let mut lost = session("s1", 9, DayUse::default());
+        lost.incomplete = Some(("lost".into(), Some(9)));
+        let view = view(subject(vec![lost]));
+        assert_eq!(view.nothing, None);
+        assert_eq!(view.incomplete.len(), 1);
+    }
+
+    #[test]
+    fn a_folded_name_shows_as_other() {
+        let mut d = day();
+        d.sources.insert(
+            owner(Source::Harness, PartKind::Instructions, Thing::File, OTHER),
+            source(kinds(1, 0, 0, 0)),
+        );
+        let view = view(subject(vec![session("s1", 9, d)]));
+        assert!(view
+            .sources
+            .iter()
+            .any(|s| s.items.iter().any(|i| i.name == OTHER)));
+    }
+
+    #[test]
+    fn excess_is_marked_as_an_estimated_split() {
+        let mut d = day();
+        d.excess = kinds(4, 0, 0, 0);
+        let view = view(subject(vec![session("s1", 9, d)]));
+        assert_eq!(view.total.split_estimated, 4);
+    }
+}

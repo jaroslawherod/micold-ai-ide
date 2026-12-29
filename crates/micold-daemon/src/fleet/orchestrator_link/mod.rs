@@ -30,6 +30,7 @@ pub mod facts;
 pub mod renew;
 pub mod resend;
 pub mod tls;
+pub mod token_use;
 pub mod virtual_conn;
 
 use dial::Handshake;
@@ -85,6 +86,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_SESSION_PICKS,
     // It keeps its sessions from working while the orchestrator decides about its pod (#2996).
     micold_core::coordination::work_order::CAP_WORKER_HOLD,
+    // It hands its token use over before its instance is deleted (#3141).
+    micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
@@ -674,6 +677,7 @@ impl Link {
                 let facts = micold_core::coordination::work_order::takes_daemon_facts(&listed)
                     .then_some(self.timing);
                 let backup = area_backup::enabled(&listed, area_backup::BackupTiming::default());
+                let token_use = token_use::enabled(&listed);
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
@@ -687,7 +691,11 @@ impl Link {
                     self.bound,
                     self.cert.clone(),
                     peer,
-                    dial::Pushes { facts, backup },
+                    dial::Pushes {
+                        facts,
+                        backup,
+                        token_use,
+                    },
                 )
                 .await;
                 if let Err(e) = &ended {

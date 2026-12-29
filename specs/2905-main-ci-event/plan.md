@@ -21,7 +21,7 @@ One milestone, one pull request for spec and code. No client change, no new depe
 
 **Primary Dependencies**: `serde_json`, `sqlx`, `tokio`, `ureq` (through `HttpGh`); all in the workspace today
 
-**Storage**: the orchestrator's store, PostgreSQL or SQLite; one new table, migration `0049_main_ci.sql`
+**Storage**: the orchestrator's store, PostgreSQL or SQLite; one new table, migration `0050_main_ci.sql`
 in `crates/micold-orchestrator/migrations/{sqlite,postgres}/` (the next free number at the merge)
 
 **Testing**: `cargo test`: unit tests in `micold-core`; `crates/micold-orchestrator/tests/orchestrator/`

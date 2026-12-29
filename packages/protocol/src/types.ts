@@ -191,7 +191,9 @@ export type Change =
   | { seq: number; kind: "daemon-status"; daemonId: DaemonId; status: DaemonStatus }
   | { seq: number; kind: "upsert"; entity: Entity; afterKey?: string }
   | { seq: number; kind: "remove"; entity: EntityRef }
-  | { seq: number; kind: "default-models"; defaultModels: DefaultModels };
+  | { seq: number; kind: "default-models"; defaultModels: DefaultModels }
+  /** Token use was stored for a session (#3141): a view it touches is stale. In no snapshot. */
+  | { seq: number; kind: "token-use"; session: string; task?: string; project?: string; coordinator?: string; handedBy?: string };
 
 /** Exhaustiveness guard for a `switch` over a literal union. */
 export function assertNever(value: never): never {

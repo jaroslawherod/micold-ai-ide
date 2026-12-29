@@ -65,7 +65,7 @@ pub struct CoordinationService {
     pub(crate) go_ons: crate::coordination::go_on::GoOns,
     /// The PR monitors (#2778 M6, migration 0025).
     pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
-    /// CI on the default branches of the coordinators' repositories (#2905, migration 0049).
+    /// CI on the default branches of the coordinators' repositories (#2905, migration 0050).
     pub(crate) main_ci: crate::coordination::main_ci_store::SqlMainCiStore,
     /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
     pub(crate) issue_writes: crate::trackers::issue_writes_store::SqlIssueWriteStore,
