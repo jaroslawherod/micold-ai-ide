@@ -64,3 +64,17 @@ Append only. Newest last.
   `third_failed_come_back_holds_neither_slot_nor_place`, which failed after the merge
 - `a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marked` and
   `a_parked_worker_whose_report_was_not_read_is_not_marked_for_its_machine`: written with the fixes
+- red of both, over the sources before the fixes (975fe6b74): the first failed at its `needed_units` assertion, the second with
+  `left: true right: false: Unread`
+
+## B9 (T024) and B11 (T031): the way back end to end, and restarts that fail
+
+- test: `dead_worker_e2e.rs` and `a_restart_that_fails_or_is_refused_leaves_the_worker_dead` in `board_sessions.rs`
+- red: **not observed**, or not recorded by the unit that wrote them (0d90a8d30). Recorded as test-after
+
+## The findings of review A round 2, review B and the TDD audit
+
+- `a_released_worker_whose_workspace_or_pod_is_back_gets_its_place_back`, `a_move_of_a_worker_that_waits_for_its_place_takes_its_go_on_back`:
+  added after the code, for gaps review B found
+- a session its daemon forgot, in `a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marked`: red **not observed**
+- the Playwright test is refused once before each restart, so a press that does nothing leaves the reason on the card

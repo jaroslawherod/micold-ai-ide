@@ -714,7 +714,10 @@ fn leave(
         Seen::Down => false,
         Seen::Live { idle: false } | Seen::Starting | Seen::Unknown => return Ok(()),
     };
-    let ended = at == Seen::Down && session.is_some() && !h.unit.is_parked();
+    // One that gave its slot up gets it back only as one that is parked, also when its daemon came
+    // back without the session (#2904).
+    let known = session.is_some() || h.task.released();
+    let ended = at == Seen::Down && known && !h.unit.is_parked();
     if !(stop || ended)
         || !queue
             .queue

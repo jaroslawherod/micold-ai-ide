@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
 phase: milestones
-next_step: "M1 unit part 17: clippy, targeted tests, re-review of A, review B, TDD verify, on draft PR 3165. The one PR carries design and code; no merge without the user's explicit approval"
+next_step: "M1 unit part 18: see handover; PR 3165 is a draft; no merge without the user's explicit approval"
 prs:
   - pr: 3165
     purpose: "Milestone M1, design and code"
@@ -187,9 +187,33 @@ reviews:
     scope: M1
     snapshot: "65725ceea5a7ed75e6f3ee86ccc13ce9b3cc03fa:975fe6b74314e5f3a411a0f59cd307d3792c4413"
     head: 975fe6b74314e5f3a411a0f59cd307d3792c4413
-    verdict: "CHANGES: 2 MAJOR, 1 MINOR, fixes under test"
-declined: []
-handover: "Orchestrator handover (2026-12-29, its context full). DONE: spec, plan, tasks; all tasks ticked but T035 (ui-review static CLEAN, nobody looked at the screen). Parts 14-16 fixed the restart bug, a pod-given-back case and review A findings (commits 975fe6b74, 3381695d6, 303fb2937 and the wip after it). LEFT: (1) run the orchestrator tests 'a_released_worker_that_is_down' and 'given_back' (a run was in flight, result unread), core coordination::board, cargo fmt --check, clippy core+orchestrator; (2) confirm review A findings are all closed (review A ran, record not verified), review B, TDD verify; (3) open the ONE draft PR (title ends (#2904), body Refs #2904), then report_pr. PR body must state: offline shared daemon and workspace_lost also release the slot (beyond the recorded plan comment); tasks without an observed red phase; accepted gap: a failed worker restarted by the daemon's own session tools while no watch is open keeps its mark until the next restart; Playwright test first runs in CI; no by-hand UI look. Never merge without the user's approval."
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, all fixed"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "0b61d91d00d732b86451a09d1ac380d44c7f7572:7b05d55b2c3223bc7428626ea521eb25c7307771"
+    head: 7b05d55b2c3223bc7428626ea521eb25c7307771
+    verdict: "CLEAN: 1 MINOR, fixed, fix under test"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "0b61d91d00d732b86451a09d1ac380d44c7f7572:7b05d55b2c3223bc7428626ea521eb25c7307771"
+    head: 7b05d55b2c3223bc7428626ea521eb25c7307771
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR, fixes under test"
+declined:
+  - milestone: M1
+    review: TDD verify
+    finding: "TDD audit 4: an older test calls queue.change instead of advance"
+    why: "the units of that file are not in the database that a resume writes; board_sessions.rs covers the way through advance"
+  - milestone: M1
+    review: TDD verify
+    finding: "TDD audit 6: dead since is not asserted over unreachable to stopped in the orchestrator"
+    why: "the rule is in the core and tested there for every cause (dead_since_is_the_first_mark_and_stays_over_another_and_a_moment_without)"
+  - milestone: M1
+    review: TDD verify
+    finding: "TDD audit 7: assert_ne of the slot"
+    why: "LOW; the test is about the mark, not about the room"
+handover: "Part 17 (2026-12-29). Draft PR 3165 is open (full-ci, visual-update) and reported with report_pr. a481f4fa9 had reverted the production fixes of review A (a red-phase script checked the old sources out); 7b05d55b2 put them back, both reds were observed. Review A round 2: CLEAN, its MINOR (leave parks a released worker whose session the daemon forgot) is in the last commit. Review B: 1 MAJOR (no test of the way back of workspace_lost and of a pod), tests added, NOT YET RUN. TDD verify: FAIL only for 6 of 11 batches without an observed red (cannot be repaired, stated in the PR); its other findings are answered with tests or declined below. NEXT: (1) /tmp/redgreen.sh (pid 189574, log /tmp/rg.log) still runs GREEN and then clippy of core and orchestrator; let it finish, or kill that pid and run your own. Then run the orchestrator filters board_sessions:: and board:: and core coordination::board, fix the new tests if their set-up is wrong (a_released_worker_whose_workspace_or_pod_is_back, a_move_of_a_worker_that_waits, the third case of a_released_worker_that_is_down, die() that now asserts no call). (2) tsc and eslint of apps/client/e2e/coordinator-board.spec.ts (changed). (3) review B round 2 (sonnet, fix diff from its snapshot), record verdicts with record-verdict.sh. (4) red CI on 3165, above all the e2e jobs with the new Playwright test. (5) update the PR body: reviews, TDD verdict, B9 and B11 also without an observed red, checks; merge origin/main if behind; put the scoped-gate result in the ledger. Do not mark ready before (3); never merge or enable auto-merge."
 escalation: None.
 followups: []
 phase_times:

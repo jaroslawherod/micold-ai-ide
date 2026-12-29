@@ -2547,10 +2547,13 @@ impl World {
         self.units.set_state(&UnitId::new(unit), state).unwrap();
         advance(&self.env(), &Projects::default()).unwrap();
         self.look();
+        self.fake.called();
         self.now += 900;
         advance(&self.env(), &Projects::default()).unwrap();
         assert_eq!(self.slot(task), Slot::Released);
-        self.fake.called();
+        self.look();
+        // The release leaves the session as it is (FR-007).
+        assert_eq!(self.fake.called(), Vec::<String>::new());
     }
 
     /// What `cause` says of the worker `unit` is so, or is over.
@@ -2890,6 +2893,10 @@ fn a_restart_that_fails_or_is_refused_leaves_the_worker_dead() {
                 is(w)
             };
             assert_eq!(refusal(&w, Named::Unit(&unit)), None);
+            if state == UnitState::Failed {
+                // The restart ends this one, and brings none up.
+                w.fake.state(&session, SessionState::Idle);
+            }
             let again = w.fake.restart_session("d1", &session);
             w.runtime.block_on(again).unwrap();
             assert_eq!(looked(&w), before, "it did not come up");

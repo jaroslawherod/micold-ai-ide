@@ -105,7 +105,7 @@ test("a dead worker is restarted from its card, by pointer and by keyboard, on a
   await open(page);
   const worker = { unit: "u1", coordinator: "coord-1", project: BOARD_PROJECT, session: "s1", state: "stopped", last_activity: 1, prs: [], ready_to_close: false, workspace: [] };
   await pushChange(page, { kind: "upsert", entity: { type: "child", value: worker } });
-  const dies = () => pushChange(page, boardTask("a", "implement", 0, { unit: "u1", holds_slot: false, slot_released: true, blocks: [{ cause: "worker_stopped" }] }));
+  const dies = (unit = "u1") => pushChange(page, boardTask("a", "implement", 0, { unit, holds_slot: false, slot_released: true, blocks: [{ cause: "worker_stopped" }] }));
   // The mark goes with the look that finds the session running, which the feed tells.
   const comesBack = async () => {
     await expect(page.getByTestId("task-restarting-a")).toHaveCount(0);
@@ -126,11 +126,15 @@ test("a dead worker is restarted from its card, by pointer and by keyboard, on a
     await expect(page.getByTestId(`${boardColumn("implement")}-released`)).toHaveText("1 without a place");
     const card = await new AxeBuilder({ page }).include('[data-testid="task-a"]').withRules(["color-contrast"]).analyze();
     expect(card.violations.map((v) => v.id)).toEqual([]);
-    await (await taskAction(page, "a", "restart")).click();
-    await comesBack();
-    await dies();
-    await enterTaskAction(page, "a", "restart");
-    await comesBack();
+    for (const press of [async () => (await taskAction(page, "a", "restart")).click(), () => enterTaskAction(page, "a", "restart")]) {
+      // Refused for a worker that is not there: only a next restart that goes through takes the reason away.
+      await dies("gone");
+      await press();
+      await expect(page.getByTestId("task-restart-failure-a")).toBeVisible();
+      await dies();
+      await press();
+      await comesBack();
+    }
   }
 });
 
