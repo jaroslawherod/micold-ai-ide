@@ -717,6 +717,7 @@ where
                 relist_placed(Arc::clone(&shared), daemon.clone(), reheld.ordered.clone()).await;
                 drop(reheld);
             }
+            rehold_owed_upstreams(Arc::clone(&shared), daemon.clone()).await;
             follow_catalog(Arc::clone(&shared), daemon.clone(), restarted).await;
             let services = shared.services().cloned();
             let directory = super::directory::InProcess::new(shared).with_services(services);
@@ -790,6 +791,10 @@ where
                 if std::mem::take(&mut expired) {
                     // Silent, not gone: its routes never left this link (#1730).
                     hub.unpark(daemon);
+                    tokio::spawn(rehold_owed_upstreams(
+                        Arc::clone(shared),
+                        daemon.as_str().to_owned(),
+                    ));
                 }
                 let (answered, snapshot, health_changed) = shared.registry().answered_noting(
                     link,
@@ -941,6 +946,15 @@ where
             }
         }
     }
+}
+
+/// Send `daemon`, whose link returned, the upstream holdings changed while it was away (#2680).
+async fn rehold_owed_upstreams(shared: Arc<Shared>, daemon: String) {
+    let services = shared.services().cloned();
+    super::directory::InProcess::new(shared)
+        .with_services(services)
+        .rehold_owed_upstreams(&daemon)
+        .await;
 }
 
 /// A daemon that restarted and holds no project (it keeps no catalog, #2126 M9, FR-023) is given
