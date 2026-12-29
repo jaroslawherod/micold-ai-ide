@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
 phase: milestones
-next_step: "Answer the escalation (right-to-left AppPopover, broken on main), then push e5771d1ba with that fix or after merging main's, and wait for CI of PR 3165. CI bounce 2 of 3. T035 is open. No merge without the explicit approval of the user"
+next_step: "Wait for CI of PR 3165 on the merge of main. On head 089afff23 no mutant survived: `mutants` 2/4 and 3/4 and `build + test` each stopped on one worker_pods test that ran out of its 20 s (see followups), so the mutants of 2/4 and 3/4 were never tested. T035 is open. No merge without the explicit approval of the user"
 prs:
   - pr: 3165
     purpose: "Milestone M1, design and code"
@@ -232,9 +232,11 @@ declined:
     finding: "TDD audit 7: assert_ne of the slot"
     why: "LOW; the test is about the mark, not about the room"
 handover: None.
-escalation: "Category 5, blocked by work outside my flow. Question: who fixes the right-to-left details panel that main broke, so that `web client e2e (firefox)` of PR 3165 can go green? Evidence: `default-models.spec.ts:153` 'right to left' fails on Firefox on both tries in job 162408080105 and again locally. Commit 5793d82ef (PR 3144) in main made AppPopover no wider than its anchor's right edge; right to left the anchor is near the left edge, so the panel is about one word wide and its lines leave the viewport. Main passed the test before it (run 52475570406); PR 3144 ran Chromium only, where the test passes. No file of PR 3165 is involved. A rerun cannot help. Options: (1) (Recommended) allow this flow to carry the small AppPopover fix in PR 3165: width from the larger room, `Math.max(at.end, width - at.start) - spacing.sm`, with `start: x` kept in `at`; tried locally on Firefox, 11 default-models and contextbar cases pass, not run on WebKit, then removed again. (2) A separate fix PR to main by its own flow, then merge main here; clean ownership, slower. (3) Merge past the red check; not advised. Paused: commit e5771d1ba (this flow's own Playwright fix) is committed and not pushed, as a push now would be a certain third red and would cancel the checks still running on c885c1741."
+escalation: None.
 followups:
-  - "AppPopover is about one word wide right to left at 390 px since 5793d82ef (PR 3144); not this flow's code, see escalation"
+  - "AppPopover was about one word wide right to left at 390 px since 5793d82ef (PR 3144); fixed in PR 3165 (089afff23), approved by the coordinator"
+  - "Flaky, not fixed here: worker_pods::done::the_first_task_goes_before_a_come_back (mutants 2/4 of run 52503984722) failed with the same end state in run 52498258386 of another PR. The put-away worker gets the free place before the first task"
+  - "Seen once each on 089afff23, cause unknown: worker_pods::away::a_kept_pod_whose_volume_is_gone_is_released_in_silence (build + test) and worker_pods::a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work (mutants 3/4). All three passed 60 of 60 locally each, 12 at a time, on the merge bd079eea0. Issue 3121 is about another test of that file"
 phase_times:
   - phase: clarify
     kind: work
