@@ -51,7 +51,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   its 24 hours, the newest run with a result by each of the three events; further pages to `read_to` and after
   a gap; runs in progress, a run that vanished from both lists, a deleted run (404); older run ending later;
   re-runs and attempt 1 unread while attempt 2 runs; looks at old runs; settled; a changed default branch; no
-  event for passed, waiting, running or cancelled runs or a pull request's run; two workflows give two events;
+  event for passed, waiting or running runs or a pull request's run; two workflows give two events;
   the body of `main_ci_failed` with 20 jobs, `more_failed_jobs`, long and multi-byte names
   within `MAX_BODY_BYTES`, and `meaning`; every event here is for a coordinator not yet told; failed runs' jobs are
   requested first, newest first, and a passed run's jobs are urgent only for a broken or told job (R5)
@@ -106,7 +106,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 **Independent Test**: after a failure event, let a newer run or the re-run pass and read the inbox.
 
 - [X] T018 [US3] Core tests in `core/main_ci.rs` (FR-003): newer run passes; the re-run passes; another
-  workflow, a waiting, running or cancelled run give none; an older passed run with the failed one re-running
+  workflow, a waiting or running run, or one cancelled without a failed job give none; an older passed run with the failed one re-running
   gives none; a broken job skipped gives none, then one; the nameless job; two passed runs between two reads
   name the newer; never told gives none; a later failure after a recovery is told again; body of
   `main_ci_recovered` with `meaning`
@@ -121,9 +121,23 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 - [x] T022 Run `quickstart.md` section A; `mise run check`, `cargo fmt --check` and the clippy of the touched
   crates pass
 
+## Phase 7: Cancelled runs (the user's answer to the escalation of review A, ledger D6)
+
+**Goal**: a job of main that hits its time limit is told, though GitHub ends its run as cancelled.
+
+- [X] T023 Core tests in `core/main_ci.rs` (FR-008, SC-004; US1 scenarios 4 and 9, US3 scenario 3): a cancelled run
+  with a failed or timed-out job is told, with its cancelled jobs; one without such a job, or without jobs, changes
+  nothing and its jobs are read once; a cancelled attempt keeps an earlier one that is not read yet; nothing is told while
+  a cancelled run is unread; the first read without a run that passed or failed takes the cancelled ones after the newest that did
+- [X] T024 `Outcome` in place of `Unread::failed` in `core/main_ci.rs`, as `data-model.md` and `research.md` R4 and R5 say, so that T023 passes
+- [ ] T025 Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` (FR-004, FR-013): a cancelled run with a failed job is told in
+  one cycle over the store; each replaced run costs one request, once, over a restart too, and with a day of them the
+  failure is still told; the hour of at most 300 requests has cancelled runs in it
+- [X] T026 The user guide says it (`docs/user-guide/agent-tools.md`, FR-015)
+
 ## Dependencies & Execution Order
 
-Phase 1, then 2, then US1, US2, US3 in that order (all three work in `core/main_ci.rs`), then 6.
+Phase 1, then 2, then US1, US2, US3 in that order (all three work in `core/main_ci.rs`), then 6 and 7.
 T002, T005 and T006 can run in parallel. Within a story the tests come first. T021 is the only other task that
 can run beside code.
 
@@ -144,7 +158,7 @@ and its PR carries the spec and the code.
 
 ### M1 — Events for CI on main 🎯 MVP
 
-- **Tasks**: T001–T022
+- **Tasks**: T001–T026
 - **Deliverable**: a failed CI run on main puts one `main_ci_failed` into the coordinator's inbox, and the pass
   that makes main well puts one `main_ci_recovered` there.
 - **Satisfies**: US1, US2, US3 acceptance scenarios; FR-001 to FR-015

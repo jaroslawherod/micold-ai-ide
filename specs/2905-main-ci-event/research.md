@@ -53,8 +53,8 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
 ## R4: The first read, and old failures
 
 - **Decision**: at the first read `since` is 24 hours before, and the first list is read back to it. When
-  no run in it has a result, three requests (`event=push`, `schedule`, `workflow_dispatch`, each with
-  `status=completed`, 30 runs) find the newest one with a result. After that a run counts when it was
+  no run in it passed or failed without being cancelled, three requests (`event=push`, `schedule`, `workflow_dispatch`, each with
+  `status=completed`, 30 runs) find the newest one that did, and the cancelled ones after it, whose jobs then tell (R5). After that a run counts when it was
   created at or after `since`, was taken before, or holds a broken job.
 - **Looks**: every second cycle reads one run by its id, the one looked at longest ago of those that are on no
   list and hold a broken job or were last seen waiting. After a gap all of them are read at once. This
@@ -67,11 +67,17 @@ The answers of GitHub below were read on 2026-12-28 from this repository with th
 ## R5: Which jobs are read
 
 - **Decision**: `runs/{id}/attempts/{n}/jobs?per_page=100` of the attempt whose result was taken, further pages by
-  `total_count`. The jobs of every failed run are read, the newest run first. The jobs of a passed run are read at once, the newest
-  run first, only while it is newer than the entry of a job of its workflow that is broken or told to a
+  `total_count`. The jobs of every failed run are read, the newest run first. Then come, the newest run first, the jobs of every
+  cancelled run, which counts as failed when a job in it is `failure` or `timed_out`, and those of a passed run, only while it is newer than the entry of a job of its workflow that is broken or told to a
   coordinator; the others are read in later cycles, while under 35 of the 55 requests are used.
 - **Rationale**: a passed run says nothing about a job that it skipped, so its jobs must be known, but only a
   broken job, or a told one whose recovery must name the newest run, makes them urgent. A first read here has 10 failed runs and some 30 passed ones in 24 hours.
+- **Cancelled runs** (decided by the user, ledger D6): GitHub ends a job at its `timeout-minutes`, and so the run, as `cancelled`.
+  Of the 60 newest cancelled CI runs here, 7 ran jobs, each with `ci complete` = `failure`; the other 53 were replaced
+  while they waited and answer `{"total_count":0,"jobs":[]}`. The list does not tell the two apart, so each costs one request, once
+  for each attempt: some 20 a day here. One that is not read yet holds the events of its workflow back, since it can break a job
+  that an event would call well. *The annotations of the cancelled jobs* would tell a time limit from a stop by hand, but cost one
+  request more for each and depend on the wording of GitHub's message.
 - An attempt also gives the jobs that a re-run of the failed ones did not run again: run 52206040249 answers 33
   jobs for its attempt 1 (1 failure, 1 cancelled) and 33 for its attempt 2 (all passed or skipped).
 - In a failed run `failure`, `timed_out` and `cancelled` are failed, `success` is passed, all else is no

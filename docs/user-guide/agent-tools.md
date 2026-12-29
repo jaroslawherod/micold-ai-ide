@@ -784,6 +784,10 @@ change through `read_inbox`; a worker gets none.
 | `main_ci_failed` | a workflow fails on the default branch. It names the `workflow` (by its file as long as its runs do not give its name: when it sets `run-name`, or when all of them were scheduled or started by hand), the `run` with its number and page, the `commit` and up to 20 `failed_jobs`, with the number of the others in `more_failed_jobs`. A job with `new: true` is one you were not told of before; a job whose `name` is `null` stands for a run that failed without a failed job, as one that could not start. `already_failing` says that you were told before that this workflow fails |
 | `main_ci_recovered` | each job of the workflow that was failing has passed since, in the `run` named or an earlier one. A later failure is told again |
 
+A run that GitHub shows as cancelled counts as failed when one of its jobs failed or timed out, and its cancelled jobs
+are among the `failed_jobs`. So a job that hits its time limit is told when the workflow has a job that fails for it, such as a
+summary job that always runs; so is a run that somebody stops by hand while such a job fails.
+
 The runtime starts no fix: the coordinator looks at the run and decides. An event comes within about a
 minute of the end of the run.
 
@@ -793,7 +797,7 @@ No event comes for:
   orchestrator starts again. A job that newly breaks is told with one more `main_ci_failed`. When
   another branch becomes the default branch, the runtime begins anew within about 5 minutes, and a failure that is
   still there is told once more;
-- a run that waits, is in progress, was cancelled or was skipped. A run that passes without having run the
+- a run that waits, is in progress, was skipped, or was cancelled without a failed job, as one that a newer push replaced. A run that passes without having run the
   broken job is no recovery;
 - a workflow that does not run on pushes, such as a nightly one of its own, and runs of pull requests;
 - a failure that was over before the coordinator was told of it;

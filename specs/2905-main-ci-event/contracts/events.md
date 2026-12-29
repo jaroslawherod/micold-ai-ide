@@ -24,7 +24,7 @@ Subject: `main_ci_failed <repository> <workflow> #<run number>`
 ```
 
 - `repository` is the label of the repository in the project, as in `ci_failed`.
-- `run` is the newest run in which a job marked `new` failed. A job that is not new can have failed in an earlier run.
+- `run` is the newest run in which a job marked `new` failed, also one that GitHub shows as cancelled, as after a job hit its time limit. A job that is not new can have failed in an earlier run.
 - `already_failing`: the coordinator was told before that this workflow fails, and not yet that it recovered.
 - `failed_jobs`: at most 20, the new ones first, then by name. `more_failed_jobs` counts the others. The
   job without a name is an entry like the others, with `"name": null`, and comes first among the new or the known ones.

@@ -53,3 +53,9 @@ Append only. Newest last. Commands run through `scripts/dev/build-lock.sh`.
 - test: `a_new_default_branch_begins_anew` and `a_clock_that_was_set_back_does_not_stop_the_reading` in `tests/orchestrator/main_ci.rs`; the code was there before them
 - red: by mutants. `due` without `last > now`: `23 passed; 1 failed` (the clock). `read_branch` that keeps the old state: the first form of the branch test passed all the same, since its new run also passed the job that was broken before; with a run that has only `lint`, `23 passed; 1 failed` (the event on `trunk` still names `e2e`, the job that was broken on the old branch)
 - green: `cargo test -p micold-orchestrator --test orchestrator main_ci::`: `24 passed; 0 failed`
+
+## Cycle 9: cancelled runs, core (T023, T024)
+
+- test: 5 new tests in `core/main_ci.rs`; two older ones no longer give a cancelled run a failed job
+- red: `cargo test -p micold-core --lib coordination::main_ci`, before `Outcome`: `32 passed; 5 failed`, the 5 new ones, as no jobs of a cancelled run were read
+- green: the same command, `37 passed; 0 failed`

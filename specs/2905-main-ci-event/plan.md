@@ -91,7 +91,7 @@ blocking task for each repository, never two at once, so a slow one delays no ot
 2. Ask `state.next()` what to request, send it when the budget allows, hand the answer to `state.take()`,
    until nothing is needed. The order: the newest runs, page by page back to
    `read_to`, or further after a gap (`listed_at`); the runs in progress; a run that vanished from both; the look at an
-   old run; whether an unknown workflow runs on pushes; the jobs of failed runs, then of passed ones, the
+   old run; whether an unknown workflow runs on pushes; the jobs of failed runs, then of cancelled and passed ones, the
    newest first ([research.md](research.md) R2 to R5).
 3. For each coordinator to judge: `state.tell(coordinator)` compares the broken jobs of each *settled*
    workflow with its told jobs and answers the events. A workflow is settled when no unread run could
@@ -156,7 +156,7 @@ workflows that still need one are judged later than 60 seconds, never wrongly. T
 - **Core unit** (`main_ci.rs`, `mod tests`): one test for each acceptance scenario and edge case that is
   a rule: job results of failed and passed runs, the nameless job, skipped jobs, an older run that ends
   later, re-runs, attempt 1 failed and unread while attempt 2 is in progress, two passed runs between two reads
-  (the recovery names the newer), a waiting run off the lists, a gap (after an outage with failed cycles, and after a start), cancelled runs, the first read and its 24 hours, a changed default branch, told jobs,
+  (the recovery names the newer), a waiting run off the lists, a gap (after an outage with failed cycles, and after a start), cancelled runs with and without a failed job, the first read and its 24 hours, a changed default branch, told jobs,
   settled, 20 jobs with the new ones first, long and multi-byte names, parsing recorded answers.
 - **Orchestrator** (`crates/micold-orchestrator/tests/orchestrator/main_ci.rs`, new, in `main.rs`):
   `cycle_once` with a scripted `GhRunner` over a real store: two coordinators and a third without the

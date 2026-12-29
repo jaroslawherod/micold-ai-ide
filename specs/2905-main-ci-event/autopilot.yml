@@ -12,11 +12,11 @@ supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
 phase: close
-next_step: "wait for the answer to `escalation` (review A, F1); then the change, its review and the ONE pull request for spec and code. Never merge it, never enable auto-merge, never push to main"
+next_step: "T025 (cancelled runs, D6; see handover), the gate, round 3 of review A; then the ONE pull request for spec and code. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones:
   - id: M1
-    tasks: T001-T022
+    tasks: T001-T026
     tier: full
     deliverable: main_ci_failed and main_ci_recovered reach the coordinator's inbox
     state: done
@@ -108,6 +108,12 @@ decisions:
     answer: "The 60 seconds, late and never wrong, in the rare cases that the spec now names as accepted limits: more than about 50 ended main runs in an hour, a re-run under 40 seconds of an old run, a change of the default branch (5 minutes)."
     by: agent-resolved
     evidence: "spec FR-013 against FR-004; plan review round 1, F2 to F5; research.md R2 to R5, R9"
+  - id: D6
+    phase: close
+    question: "A job of a main run hits its time limit, and GitHub ends the run as cancelled. Is the coordinator told?"
+    answer: "Option 1: read the jobs of a cancelled run; it counts as failed when a job in it ended as failure or timed_out, else it still has no result."
+    by: user
+    evidence: "the user's answer to the escalation of review A of M1, F1; 7 of the 60 newest cancelled CI runs of main ran jobs, each with ci complete = failure"
 reviews:
   - review: Spec review
     round: 1
@@ -183,18 +189,13 @@ reviews:
     verdict: "MINOR-ONLY: 3 MINOR, all fixed, prose only"
 declined: []
 handover: |
-  Done, committed and pushed: M1 (T001 to T022, reviews A and B); of the close: the audit of the tests, its findings 2 and 4 closed with two new tests, the drift check, the close review (3 MINOR, fixed). `origin/main` merged at 0d2dde5f8, and the gate of the touched crates is green on it (2026-12-29 15:40). The question was sent again as c69071b5-bbd1-4a81-a622-7bc567cb4319.
-  The audit says FAIL (tdd/verification.md) for one thing that cannot be made good: the fake GitHub (U2) was written together with its tests. Its finding 3 (nothing asserts that the coordinator's session is woken) is open too.
-  Next: the answer to `escalation`. Then the change it asks for, test first, with a new round of review A for that diff; merge `origin/main`; set the Status of spec.md; phase done; the one PR. NO PR before the answer.
+  The escalation is answered (D6). `origin/main` is merged again (1bc0c7e7c, 65 tests of the store and of main_ci green); main_ci is migration 0049 now.
+  Done: T023, T024, T026: the documents and the core code for cancelled runs, 37 core tests green, red run in tdd/cycle-log.md cycle 9.
+  Next: T025, tests in tests/orchestrator/main_ci.rs (`World`, `is_other`): a cancelled run with a failed job is told in one cycle; 30 replaced runs (no jobs) cost 30 requests once, none again after `w.memory = Memory::default()`, and a failure beside them is told; cancelled runs in the runs of `at_most_300_requests_...`. Log the red run (by a mutant, as the code is there). Add U9 to tdd/test-list.md. Then the tests of main_ci (orchestrator, end to end, core coordination), fmt, clippy of micold-core and micold-orchestrator; commit, push; round 3 of review A (tasks/review-rounds.md, sonnet) on `git diff 1bc0c7e7c..HEAD`, its snapshot and verdict into `reviews`, its findings fixed.
+  Then: the Status of spec.md, phase done, the one PR (made by the orchestrator's next unit).
+  Known: tdd/verification.md says FAIL for one thing that cannot be made good (the fake GitHub was written with its tests); its finding 3 (nothing asserts that the coordinator's session is woken) is open.
   Tools: one build at a time (6Gi), CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0, TMPDIR=/tmp (with another TMPDIR under /var/lib/micold-daemon a test of worker_pods::resize fails, for the word "daemon"). MICOLD_TEST_POSTGRES_URL is not set here.
-escalation: |
-  Category 6, the plan proved false and the fix changes requirements (review A of M1, F1, MAJOR, open).
-  Question: a job of a main run hits its time limit (`timeout-minutes`). Is the coordinator told?
-  Why it comes up: the spec counts "a timeout" as failed and a cancelled run as without a result, with "a cancelled run in which a job had failed" as an accepted limit. GitHub ends such a job, and so the whole run, as `cancelled`, not as `timed_out`. So a timeout on main is told to nobody today, nor is a job that really failed in the same run.
-  Evidence, read live from this repository: of the 60 newest cancelled CI runs of main, 7 ran their jobs, each with a job `cancelled` and `ci complete` = failure (52473735679, 52397368146, 52386642842, 52317944682, 52307577913, 52245125545, 52067214861; the job of 52397368146 says "exceeded the maximum execution time of 25m0s"; in 52245125545 the workers2 job failed too). The other 53 were replaced while they waited and have no jobs. `branch=main&status=timed_out` finds 0 runs.
-  Option 1 (Recommended): read the jobs of a cancelled run too. When a job in it ended as `failure` or `timed_out`, the run counts as failed, else it still has no result. Tells all 7 runs above, and no replaced one. Cost: one request more for each cancelled run, within the budget; a run that somebody stops by hand while a summary job (`if: always()`) fails is told as well. A timeout in a workflow without such a summary job is still not told. Changes in spec.md: Result, US1 scenario 4, US3 scenario 3, the edge case, SC-004; also data-model.md, research.md R5 and agent-tools.md.
-  Option 2: as option 1, and also read the annotations of each cancelled job to tell a time limit from a stop by hand. Exact in both cases, but one request more for each such job and it depends on the wording of GitHub's message.
-  Option 3: leave it. A timeout on main stays untold; only the spec and the user guide say so. Then "a failed run on main raises one event" does not hold for the most common way this main breaks that is not `failure`.
+escalation: None.
 followups: []
 phase_times:
   - phase: spec

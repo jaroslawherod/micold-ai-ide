@@ -22,8 +22,8 @@ and stops the watching of that repository; it is not replaced, as that would tel
 | `listed_at` | when the last complete list began, by our clock; set only when a list was read to its end, so an outage shows as a gap (R2) |
 | `ci` | workflow id to whether it runs on pushes |
 | `live` | id of each counting run last seen unfinished, its workflow, and whether it was running or waiting |
-| `seen` | run id to the attempt whose result was taken and the creation time; kept for runs of the last 24 hours, on the last list, in `unread` or holding a broken job |
-| `unread` | runs with a result whose jobs are not read yet: `Run` and whether it failed |
+| `seen` | run id to the attempt that was taken and the creation time; kept for runs of the last 24 hours, on the last list, in `unread` or holding a broken job |
+| `unread` | ended runs whose jobs are not read yet: `Run` and its `Outcome`, `passed`, `failed` or `cancelled` |
 | `workflows` | workflow id to its name and, for each job name, `JobResult { run: Run, failed: bool }` |
 | `told` | coordinator id to workflow id to the set of told jobs; no entry: not told as failing |
 
@@ -39,17 +39,18 @@ for `other` together with the state as learned so far. So the distances and the 
 
 ## Transitions
 
-**A run with a result is taken** when it counts and its attempt is higher than the one in `seen`. It goes
-to `unread`, in the place of an earlier attempt. A run without a result (unfinished, or ended as
-anything but `success`, `failure`, `timed_out`, `startup_failure`) changes no job result.
+**An ended run is taken** when it counts, ended as `success`, `failure`, `timed_out`, `startup_failure` or
+`cancelled`, and its attempt is higher than the one in `seen`. It goes to `unread`, in the place of an earlier attempt;
+a cancelled one goes beside it, as it may turn out to have no result. Any other run changes no job result.
 
-**Its jobs are read**: for each job with a result (R5), the entry is replaced when the run's
+**Its jobs are read**: a cancelled run counts as failed when a job in it is `failure` or `timed_out`; else it only leaves
+`unread` and changes no job result. For each job with a result (R5), the entry is replaced when the run's
 (`number`, `attempt`) is not lower than the entry's. In a failed run with no failed job, `""` is failed.
 In a passed run, `""` is passed. The jobs are those of the attempt in `unread`, also when the run was started
 again since. The order in which runs are read does not change the entries at the end.
 
 **Broken**: the entry of the job is failed. **Settled**: the list of this cycle was complete, and
-`unread` holds no failed run of the workflow and none that is newer than the entry's run of a job of it that is
+`unread` holds no failed or cancelled run of the workflow and none that is newer than the entry's run of a job of it that is
 broken or told to any coordinator. So neither an event nor the run it names can be overtaken by an unread run.
 
 **Telling** coordinator *c* of a settled workflow *w*, with *B* the broken jobs and *T* the told jobs:

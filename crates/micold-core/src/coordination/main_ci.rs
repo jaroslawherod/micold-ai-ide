@@ -56,22 +56,35 @@ pub struct Live {
     pub running: bool,
 }
 
-/// A run whose result was taken.
+/// How a run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// GitHub says that it passed.
+    Passed,
+    /// GitHub says that it failed.
+    Failed,
+    /// GitHub says that it was cancelled, also when a job hit its time limit. Its jobs say whether it
+    /// failed or has no result (research R5).
+    Cancelled,
+}
+
+/// A run that ended and was taken.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seen {
-    /// The attempt whose result it was.
+    /// The attempt that was taken.
     pub attempt: u64,
     /// When the run was created.
     pub created_at: String,
 }
 
-/// A run with a result whose jobs are not read yet.
+/// A run that ended and whose jobs are not read yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unread {
     /// The run.
     pub run: Run,
-    /// Whether it failed.
-    pub failed: bool,
+    /// How it ended.
+    pub outcome: Outcome,
 }
 
 /// What is known of the default branch of one repository (data-model.md, *RepoState*).
@@ -89,7 +102,7 @@ pub struct RepoState {
     pub ci: BTreeMap<u64, bool>,
     /// The runs last seen unfinished, by id.
     pub live: BTreeMap<u64, Live>,
-    /// The runs whose result was taken, by id.
+    /// The runs that ended and were taken, by id.
     pub seen: BTreeMap<u64, Seen>,
     /// The runs whose jobs are still to read.
     pub unread: Vec<Unread>,
@@ -291,12 +304,13 @@ impl Listed {
         self.status == "completed"
     }
 
-    /// Whether it failed; none without a result (spec, *Result*).
-    fn failed(&self) -> Option<bool> {
+    /// How it ended; none when it has no result (spec, *Result*).
+    fn outcome(&self) -> Option<Outcome> {
         match self.conclusion.as_str() {
             _ if !self.ended() => None,
-            "success" => Some(false),
-            "failure" | "timed_out" | "startup_failure" => Some(true),
+            "success" => Some(Outcome::Passed),
+            "failure" | "timed_out" | "startup_failure" => Some(Outcome::Failed),
+            "cancelled" => Some(Outcome::Cancelled),
             _ => None,
         }
     }
@@ -332,7 +346,7 @@ pub struct Cycle {
     named: BTreeSet<u64>,
     /// The kinds whose newest runs are not asked for yet, and the ended runs found.
     newest_left: Vec<&'static str>,
-    newest: Vec<(Run, bool, String)>,
+    newest: Vec<(Run, Outcome, String)>,
     /// The lists of this cycle were read to their end.
     complete: bool,
     /// The jobs of one attempt read so far, and the pages.
@@ -475,20 +489,25 @@ impl RepoState {
         if let Some(id) = waiting.find(|id| !self.ci.contains_key(id)) {
             return Some(Request::Workflow { id });
         }
-        if cycle.first && self.seen.is_empty() {
+        // A cancelled run may have no result, so it does not end the search for the newest one.
+        let certain = |u: &Unread| u.outcome != Outcome::Cancelled;
+        if cycle.first && !self.unread.iter().any(certain) {
             if let Some(event) = cycle.newest_left.first() {
                 return Some(Request::Newest { event });
             }
             cycle.newest.sort_by(|a, b| {
-                let key = |c: &(Run, bool, String)| (c.0.created_at.clone(), c.0.id);
+                let key = |c: &(Run, Outcome, String)| (c.0.created_at.clone(), c.0.id);
                 key(b).cmp(&key(a))
             });
-            while let Some((run, failed, name)) = cycle.newest.first().cloned() {
+            while let Some((run, outcome, name)) = cycle.newest.first().cloned() {
                 match self.ci.get(&run.workflow) {
                     Some(true) => {
+                        cycle.newest.remove(0);
                         self.name(cycle, run.workflow, (&name, false));
-                        self.take_result(run, failed);
-                        break;
+                        self.take_result(run, outcome);
+                        if outcome != Outcome::Cancelled {
+                            break;
+                        }
                     }
                     Some(false) => {
                         cycle.newest.remove(0);
@@ -514,7 +533,7 @@ impl RepoState {
 
     fn next_jobs(&self, cycle: &mut Cycle) -> Option<Request> {
         let newest = |u: &&Unread| (u.run.created_at.clone(), u.run.id);
-        let rank = |u: &&Unread| (u.failed, self.urgent(u), newest(u));
+        let rank = |u: &&Unread| (u.outcome == Outcome::Failed, self.urgent(u), newest(u));
         let next = self.unread.iter().max_by_key(rank)?;
         let of = (next.run.id, next.run.attempt);
         if cycle.jobs_of != Some(of) {
@@ -530,7 +549,7 @@ impl RepoState {
         })
     }
 
-    /// Whether an event can depend on the jobs of `unread`: it failed, or is newer than the result of
+    /// Whether an event can depend on the jobs of `unread`: it failed or may have, or is newer than the result of
     /// a job that is broken or that a coordinator was told of.
     fn urgent(&self, unread: &Unread) -> bool {
         let workflow = unread.run.workflow;
@@ -539,7 +558,7 @@ impl RepoState {
             .get(&workflow)
             .into_iter()
             .flat_map(|w| &w.jobs);
-        unread.failed
+        unread.outcome != Outcome::Passed
             || jobs.any(|(name, job)| {
                 (job.failed || self.told_any(workflow, name)) && unread.run.age() > job.run.age()
             })
@@ -595,11 +614,11 @@ impl RepoState {
             }
             Request::Newest { event } => {
                 for row in rows(body)? {
-                    if let (Some(failed), true) = (row.failed(), self.on_branch(&row)) {
+                    if let (Some(outcome), true) = (row.outcome(), self.on_branch(&row)) {
                         if row.event == "push" {
                             self.ci.insert(row.run.workflow, true);
                         }
-                        cycle.newest.push((row.run, failed, row.name));
+                        cycle.newest.push((row.run, outcome, row.name));
                     }
                 }
                 cycle.newest_left.retain(|left| left != event);
@@ -709,12 +728,12 @@ impl RepoState {
             return;
         }
         self.live.remove(&row.run.id);
-        if let Some(failed) = row.failed() {
-            self.take_result(row.run, failed);
+        if let Some(outcome) = row.outcome() {
+            self.take_result(row.run, outcome);
         }
     }
 
-    fn take_result(&mut self, run: Run, failed: bool) {
+    fn take_result(&mut self, run: Run, outcome: Outcome) {
         let seen = self.seen.get(&run.id);
         if seen.is_some_and(|seen| seen.attempt >= run.attempt) {
             return;
@@ -724,8 +743,11 @@ impl RepoState {
             created_at: run.created_at.clone(),
         };
         self.seen.insert(run.id, seen);
-        self.unread.retain(|u| u.run.id != run.id);
-        self.unread.push(Unread { run, failed });
+        // A cancelled attempt may have no result, and then the one before it still counts.
+        if outcome != Outcome::Cancelled {
+            self.unread.retain(|u| u.run.id != run.id);
+        }
+        self.unread.push(Unread { run, outcome });
     }
 
     /// Learns the jobs of an attempt, all of them (research R5).
@@ -734,7 +756,14 @@ impl RepoState {
         let Some(at) = self.unread.iter().position(is) else {
             return;
         };
-        let Unread { run, failed } = self.unread.remove(at);
+        let Unread { run, outcome } = self.unread.remove(at);
+        let ends_as_failed = |how: &str| matches!(how, "failure" | "timed_out");
+        let failed = match outcome {
+            Outcome::Passed => false,
+            Outcome::Failed => true,
+            Outcome::Cancelled if jobs.iter().any(|(_, how)| ends_as_failed(how)) => true,
+            Outcome::Cancelled => return,
+        };
         let mut results: BTreeMap<&str, bool> = BTreeMap::new();
         for (name, conclusion) in jobs {
             let job_failed = match (failed, conclusion.as_str()) {
@@ -1110,6 +1139,8 @@ mod tests {
 
     const LINT: &[(&str, &str)] = &[("lint", "failure"), ("e2e", "success")];
     const GOOD: &[(&str, &str)] = &[("lint", "success"), ("e2e", "success")];
+    /// A job hit its time limit, and the one that sums up failed for it.
+    const SLOW: &[(&str, &str)] = &[("slow", "cancelled"), ("all", "failure")];
 
     #[test]
     fn requests_name_the_repository_and_the_encoded_branch() {
@@ -1208,7 +1239,7 @@ mod tests {
             hub.ended(id, 100, "failure", LINT);
             hub.set(id, key, json!(value));
         }
-        for (id, how) in [(4, "cancelled"), (5, "skipped"), (6, "action_required")] {
+        for (id, how) in [(4, "skipped"), (5, "action_required")] {
             hub.ended(id, 100, how, LINT);
         }
         assert_eq!(hub.read(), [Value::Null; 0]);
@@ -1243,6 +1274,77 @@ mod tests {
         hub.ended(4, 0, "failure", LINT);
         hub.set(4, "workflow_id", json!(8));
         assert!(hub.read().iter().any(|e| e["run"]["number"] == 4));
+    }
+
+    #[test]
+    fn a_cancelled_run_with_a_failed_job_has_failed() {
+        for how in ["failure", "timed_out"] {
+            let mut hub = Hub::new();
+            hub.ended(1, 900, "failure", LINT);
+            hub.read();
+            let jobs = [
+                ("lint", "success"),
+                ("e2e", "cancelled"),
+                ("all", how),
+                ("docs", "skipped"),
+            ];
+            hub.ended(2, 0, "cancelled", &jobs);
+            let events = hub.read();
+            assert_eq!(types(&events), ["main_ci_failed 2"], "{how}");
+            assert_eq!(jobs_of(&events[0]), ["+all", "+e2e"], "lint passed");
+            assert_eq!(hub.read(), [Value::Null; 0], "once");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_run_without_a_failed_job_changes_nothing_and_is_read_once() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", LINT);
+        hub.read();
+        let before = hub.state.workflows.clone();
+        // One was replaced while it waited, one was stopped by hand.
+        hub.ended(2, 0, "cancelled", &[]);
+        let stopped = &[("lint", "success"), ("e2e", "cancelled"), ("x", "skipped")];
+        hub.ended(3, -10, "cancelled", stopped);
+        assert_eq!(hub.read(), [Value::Null; 0]);
+        assert_eq!(hub.jobs_read(), [3, 2]);
+        assert_eq!(hub.state.workflows, before);
+        hub.read();
+        assert_eq!(hub.asked.len(), 2, "{:?}", hub.asked);
+        // Started again it is a run like any other.
+        hub.again(3, 2);
+        hub.end(3, "success", GOOD);
+        assert_eq!(types(&hub.read()), ["main_ci_recovered 3"]);
+    }
+
+    #[test]
+    fn a_cancelled_attempt_leaves_the_result_of_an_earlier_one() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", LINT);
+        hub.read_part(2);
+        // The jobs of attempt 1 are not read yet when attempt 2 was stopped.
+        hub.again(1, 2);
+        hub.end(1, "cancelled", &[("lint", "cancelled"), ("e2e", "success")]);
+        assert_eq!(jobs_of(&hub.read()[0]), ["+lint"]);
+        assert_eq!(hub.jobs_read(), [1, 1]);
+    }
+
+    #[test]
+    fn nothing_is_told_while_a_cancelled_run_is_not_read() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", LINT);
+        hub.read();
+        hub.ended(2, 0, "success", GOOD);
+        hub.ended(3, -10, "cancelled", SLOW);
+        let part = hub.read_part(2);
+        assert_eq!(hub.state.tell(&part, READER), []);
+        assert_eq!(hub.state.unread.len(), 2);
+        // Main is not well: the newer run broke other jobs.
+        let events = hub.read();
+        assert_eq!(types(&events), ["main_ci_failed 3"]);
+        assert_eq!(jobs_of(&events[0]), ["+all", "+slow"]);
+        let urgent = |r: &Request| matches!(r, Request::Jobs { urgent: true, .. });
+        assert!(hub.asked[2..].iter().all(urgent), "{:?}", hub.asked);
     }
 
     #[test]
@@ -1331,11 +1433,28 @@ mod tests {
         hub.ended(3, 2 * DAY, "failure", LINT);
         hub.set(3, "event", json!("schedule"));
         hub.set(3, "workflow_id", json!(8));
-        hub.ended(4, DAY + 9, "cancelled", LINT);
+        hub.ended(4, DAY + 9, "cancelled", &[]);
         let events = hub.read();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["run"]["number"], 2);
         assert_eq!(hub.broken(), ["lint"]);
+        hub.read();
+        assert_eq!(hub.asked.len(), 2, "only once: {:?}", hub.asked);
+    }
+
+    #[test]
+    fn the_first_read_takes_the_cancelled_runs_after_the_newest_one_that_ended_by_itself() {
+        let mut hub = Hub::new();
+        hub.ended(1, 5 * DAY, "cancelled", &[("old", "failure")]);
+        hub.ended(2, 4 * DAY, "success", GOOD);
+        hub.ended(3, 3 * DAY, "cancelled", SLOW);
+        hub.set(3, "event", json!("schedule"));
+        // One of the last day that was replaced ends no search.
+        hub.ended(4, 900, "cancelled", &[]);
+        let events = hub.read();
+        assert_eq!(types(&events), ["main_ci_failed 3"]);
+        assert_eq!(jobs_of(&events[0]), ["+all", "+slow"]);
+        assert_eq!(hub.jobs_read(), [4, 3, 2]);
         hub.read();
         assert_eq!(hub.asked.len(), 2, "only once: {:?}", hub.asked);
     }
@@ -1785,7 +1904,8 @@ mod tests {
         assert_eq!(hub.read(), [Value::Null; 0], "it waits");
         hub.set(3, "status", json!("in_progress"));
         assert_eq!(hub.read(), [Value::Null; 0], "it runs");
-        hub.end(3, "cancelled", GOOD);
+        let cut_off = &[("lint", "success"), ("e2e", "cancelled")];
+        hub.end(3, "cancelled", cut_off);
         assert_eq!(hub.read(), [Value::Null; 0], "it was cancelled");
         let skips = &[("lint", "skipped"), ("e2e", "success")];
         hub.ended(4, -20, "success", skips);
