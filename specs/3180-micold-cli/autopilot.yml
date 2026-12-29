@@ -142,7 +142,13 @@ reviews:
     round: 1
     scope: design
     snapshot: "20efed90909d336877ff833573f279c24297ee30:7380322c6985cec15a26362d8db8543b4d50abe4"
-    head: 7380322c6985cec15a26362d8db8543b4d50abe4
+    head: ac576d9d7ad1d6d113b8180da34ddc1582854f9d
+    verdict: "CHANGES: 2 MAJOR + 3 MINOR, all fixed"
+  - review: Plan 3180
+    round: 2
+    scope: design
+    snapshot: "e0e626aac10fec6f38f65bd7ea8337c96ece8705:ac576d9d7ad1d6d113b8180da34ddc1582854f9d"
+    head: ac576d9d7ad1d6d113b8180da34ddc1582854f9d
     verdict: pending
 declined: []
 handover: None.
