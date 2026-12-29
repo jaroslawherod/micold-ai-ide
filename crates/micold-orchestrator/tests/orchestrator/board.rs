@@ -39,7 +39,7 @@ use micold_orchestrator::coordination::coordinator_runtime_store::{
 use micold_orchestrator::coordination::flow_source::Repository;
 use micold_orchestrator::coordination::holds::{self, OrderedBy};
 use micold_orchestrator::coordination::host_room::{Look, Machine};
-use micold_orchestrator::coordination::messages::{serve as serve_message, Caller, MessageEnv};
+use micold_orchestrator::coordination::messages::{serve as serve_message, Caller};
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
 use micold_orchestrator::coordination::operations::auto_start::{
     auto_start_next, first_start_next, tell_auto_start,
@@ -1931,11 +1931,6 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
         assert_eq!(w.bodies("returned", Some(&session)).len(), 2);
         let request = question.message.request_id.as_str();
         let env = w.env();
-        let menv = MessageEnv {
-            messages: env.messages,
-            units: env.units,
-            now: w.now,
-        };
         let coordinator = Caller::Coordinator {
             id: "c1".to_owned(),
             session: "cs".to_owned(),
