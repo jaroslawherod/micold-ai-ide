@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M1: T007 to T009 (T001 to T006 are done, not pushed); micold-daemon does not compile until T009"
+next_step: "milestone M1: run the targeted tests of T007 to T020, tick them, then verify.md"
 prs:
   - pr: 3222
     purpose: design
@@ -192,41 +192,13 @@ reviews:
     verdict: "MINOR-ONLY: 2 MINOR, fixed, prose only; scoped round approved with the escalation's answer (option A)"
 declined: []
 handover: |
-  T001 to T006 and T012 are done and committed, not pushed; no PR. Next: T008 and T009 (T007 is a probe, any time).
-  micold-daemon DOES NOT COMPILE at this commit: SessionInput::pump is gone, TurnState is no longer Copy.
-  Core is ahead of its tasks: the input.rs and turn.rs rules and tests of T013 to T015, T017 and T018 are in too.
-  Open in core: saved_queue.rs version 2 (T017, T018); `next` is in HandOverTime and HandedWhen, but
-  client-api.ts is not regenerated and protocol_roundtrip.rs and schema_hash.rs do not name it (T013, T014);
-  content.rs around line 57 (T019). The new core tests had only a compile-error red: break a rule or two
-  (hold, order, receipts) and see them fail before trusting them.
-  Core API. SessionInput: step(&mut TurnState) -> Vec<Outgoing { turn, uuid, entry, opens, handed }>, opens the
-  turn itself; send_now(&[id], &TurnState), refusals Gone and NeedsTurnEnd (name() is the wire's detail);
-  received(id) -> bool; returned(id); handed_summaries(&TurnState); Message::sent_note(). on_process_end and
-  on_process_start return all of handed. TurnState: receipts() is the process's flag (so `step` takes no such
-  argument, unlike plan.md); before_event(&event) then on_event(&event), both in the reader's turn lock;
-  on_receipt(&Receipt) -> ReceiptSeen { first, ended }; write_failed(uuid); HandOverEnd Received(id, note) | Returned(id).
-  Daemon, state.rs from `fn input_message` to `fn ask_interrupt`: pump_locked becomes the step and returns a list;
-  submit_user_message, deliver, delivery_failed, turn_closed, change_queue_to, edit_queue, release_queue and their
-  callers take that list. Activity: opened = any `opens`. send_now goes beside change_queue_to, needs the turn, and
-  is refused session_held (Queues::held) and not_running; add ClientMsg::SendNow in server.rs near answer_queue_change.
-  input_message: `handed: Some(..)`, from an empty TurnState when no process runs.
-  Failed write: handed -> child.turn().write_failed(uuid), then input.returned(entry), not put_back; not
-  handed -> abandon and put_back as today. turn_closed must not end the activity when a hand-over's turn opened.
-  Daemon, structured.rs: LineOutcome gains receipts (backend.rs on_line, parse_receipt; a receipt line is no event);
-  write_user_message takes the uuid, and for a handed opener sets no `sending` note; write_hand_over waits like
-  write_interrupt until the turn before it is in `written` or failed, and writes no deferred model or effort.
-  read_events: under emit, then turn: before_event, on_event, release turn; emit a Received note BEFORE the event;
-  after both locks report the end (and `first`) by a new callback beside on_turn_end, which runs received or
-  returned, the step and the broadcast in the state. That report must precede on_turn_end of the same result.
-  write_interrupt compares written == Some(turn): a hand-over written later must not make it wait for ever.
-  Lock order: state, queues, turn; the reader takes emit, then turn, and never the state under them.
-  input_queues.rs save() saves queued() only: with version 2 also handed, as unsure.
-  T011 is partly in the code (QueueChange::SendNow in ws.rs and directory.rs, holds::wakes, input_of); its tests
-  (T010) are not written; CAP_SEND_NOW is not announced yet.
-  Tools: cargo only through `mise exec -- scripts/dev/build-lock.sh cargo`; a foreground call may last 250 s: run it
-  detached and wait with scripts/autopilot/hold.sh. Core integration tests: `cargo test -p micold-core --test main -- <module>`.
-  Not read yet: tests/support/structured.rs (fake_stream_cli), ws_turn_queue.rs, the on_turn_end callback near
-  state.rs 9290 and sessions/input_driver.rs, server.rs.
+  Restarted unit (part 3). The code and tests of T007 to T020 are all written (commits e2d12ee37, fe2b9a508) and
+  core, daemon and orchestrator build with their tests. The diffs of state.rs, structured.rs, input.rs, turn.rs and
+  saved_queue.rs were read against data-model.md: nothing open. T007: S-15 was probed again and holds.
+  Next: run the targeted tests (core structured/client_api and --test main; daemon structured_input,
+  structured_input_saved, structured_effort, structured_backend and --lib; orchestrator ws_send_now and
+  ws_turn_queue), see a few rules fail when broken, tick T007 to T020, then tasks/verify.md and pr.md.
+  Tools: cargo only through `mise exec -- scripts/dev/build-lock.sh cargo`, detached, waited for with hold.sh.
 escalation: None.
 followups: []
 phase_times:
