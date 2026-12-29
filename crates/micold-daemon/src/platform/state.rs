@@ -2951,6 +2951,14 @@ impl DaemonState {
         Some(project.identity.as_str().to_owned())
     }
 
+    /// The sessions that have a process.
+    pub(crate) fn sessions_with_process(&self) -> Vec<String> {
+        let _core = self.lock();
+        let sessions = self.live.lock();
+        let running = sessions.iter().filter(|(_, live)| !live.procs.is_empty());
+        running.map(|(id, _)| id.0.to_string()).collect()
+    }
+
     /// A terminal session's turn ended (#3141).
     pub(crate) fn token_use_idle(&self, session: SessionId) {
         self.token_use_tap(|| Tap::Idle {

@@ -163,7 +163,19 @@ impl Handle {
     /// Closes the turns of the sessions that are not `running`, and waits until what there is to
     /// send is confirmed, at most `limit` in all. Gives how many requests are left.
     pub async fn drain(&self, running: Vec<String>, limit: Duration) -> u32 {
-        todo!("{running:?} {limit:?}")
+        let until = tokio::time::Instant::now() + limit;
+        let (reply, looked) = oneshot::channel();
+        let drain = Tap::Drain { running, reply };
+        let taken = async {
+            if self.taps.send(drain).await.is_err() || looked.await.is_err() {
+                return;
+            }
+            while !self.outbox.is_empty() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let _ = tokio::time::timeout_at(until, taken).await;
+        self.outbox.left()
     }
 
     #[must_use]

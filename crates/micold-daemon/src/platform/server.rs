@@ -561,6 +561,9 @@ pub(super) fn memory_source() -> Box<dyn micold_core::platform::memory::MemorySo
     }
 }
 
+/// How long a drain of token use takes at most (contracts/link.md).
+const DRAIN_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// A workspace's worktrees as the link carries them, by path.
 fn located(worktrees: Vec<(String, String)>) -> Vec<(String, std::path::PathBuf)> {
     let path = |(label, at): (String, String)| (label, at.into());
@@ -3058,15 +3061,22 @@ where
                     detail: None,
                 },
             ),
-            ClientMsg::TokenUseDrain { req } => state.send(
-                id,
-                DaemonMsg::OperationError {
-                    req,
-                    kind: ErrorKind::Refused,
-                    message: "this daemon cannot hand its token use over".into(),
-                    detail: None,
-                },
-            ),
+            // Before the instance is deleted, what is left is handed over (#3141, FR-003). Its
+            // answers come back on the link, so it waits off this connection.
+            ClientMsg::TokenUseDrain { req } => {
+                let state = Arc::clone(&state);
+                tokio::spawn(async move {
+                    let left = match state.token_use() {
+                        Some(token_use) => {
+                            let running = state.sessions_with_process();
+                            token_use.drain(running, DRAIN_WITHIN).await
+                        }
+                        None => 0,
+                    };
+                    let result = OperationResult::TokenUseDrained { left };
+                    state.send(id, DaemonMsg::OperationOk { req, result });
+                });
+            }
             // An area backup goes from a daemon to its orchestrator, never to a daemon (#2460 M4,
             // contracts/link-protocol.md): it carries no correlation id, so the refusal names 0.
             ClientMsg::CoordinatorAreaBundle { .. } => state.send(

@@ -82,6 +82,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_SESSION_PICKS,
     // It keeps its sessions from working while the orchestrator decides about its pod (#2996).
     micold_core::coordination::work_order::CAP_WORKER_HOLD,
+    // It hands its token use over before its instance is deleted (#3141).
+    micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
