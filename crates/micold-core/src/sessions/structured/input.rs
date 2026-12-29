@@ -964,4 +964,37 @@ mod tests {
         assert!(session.turn.is_idle());
         assert_eq!(session.step(), [], "on hold");
     }
+
+    /// Another message's turn that ended is none of the hand-over's: the CLI ran one it began
+    /// itself (#2995) while it held the message (S-6), and starts it now.
+    #[test]
+    fn a_message_started_after_a_turn_of_the_clis_own_is_received_after_all() {
+        let mut session = Session::idle(&["a", "b"]).with_receipts();
+        session.send_now(&["a"]).expect("sent now");
+        session.step();
+        session.result();
+        assert_eq!(session.waiting(), [("a", true), ("b", false)]);
+        assert_eq!(session.receipt(ReceiptState::Started), sent("a"));
+        assert_eq!(session.waiting(), [("b", false)]);
+        assert!(!session.turn.is_idle(), "the agent answers it");
+        assert_eq!(session.step(), [], "b is on hold");
+        session.result();
+        assert!(session.turn.is_idle());
+    }
+
+    #[test]
+    fn a_command_sent_now_with_others_keeps_its_place_until_the_turns_end() {
+        let mut session = Session::idle(&["a", "/compact", "b"]).with_receipts();
+        session
+            .send_now(&["a", "/compact", "b"])
+            .expect("no turn is open");
+        assert_eq!(session.step(), opens("a"));
+        let later = |text: &str| (text.to_owned(), HandOverTime::TurnEnd);
+        assert_eq!(session.handed()[1..], [later("/compact"), later("b")]);
+        session.receipt(ReceiptState::Started);
+        session.result();
+        let mut written = opens("/compact");
+        written.extend(joins(&["b"]));
+        assert_eq!(session.step(), written);
+    }
 }

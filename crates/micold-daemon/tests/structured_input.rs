@@ -2173,6 +2173,63 @@ async fn cancelled_messages_return_in_order_and_can_be_sent_again() {
     state.stop_session(id);
 }
 
+/// FR-016: the CLI runs a turn it began itself (#2995) when a message is sent now, and starts the
+/// message after that turn's `result`: it is received, once, and its turn is open.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_now_in_a_turn_of_the_clis_own_is_received_after_it() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2"]).await;
+    std::fs::write(dir.join("own-turn"), "").unwrap();
+    let seen = window.sees(id, "busy", Seen::busy).await;
+    let (turn, _) = busy_with(&seen).expect("busy");
+    window.send(interrupt(id, turn)).await;
+    window.sees(id, "held", |s| s.hold && !s.busy()).await;
+    assert_ack(
+        &window.request(send_now(1, id, &waiting[..1]), 1).await,
+        "q1",
+    );
+    delivered_is(dir, &["m1", "q1"]).await;
+    std::fs::remove_file(dir.join("own-turn")).unwrap();
+    received_is(dir, &["m1", "q1"]).await;
+    let seen = window
+        .sees(id, "received", |s| {
+            s.queue.len() == 1 && handed(s).is_empty()
+        })
+        .await;
+    assert!(seen.busy() && seen.hold, "its turn is open, q2 on hold");
+    activity_is(&state, id, ActivitySignal::Working, "answering q1").await;
+    end_turn(dir, 2);
+    window.sees(id, "idle", |s| !s.busy()).await;
+    window
+        .until("three results", |w| w.results().len() == 3)
+        .await;
+    let sent = outline(&window).into_iter().filter(|l| l == "q1").count();
+    assert_eq!(sent, 1, "in the transcript once");
+    delivered_stays(dir, &["m1", "q1"]).await;
+    state.stop_session(id);
+}
+
+/// A message that comes back from another one's turn changes nothing of that turn's activity.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_returned_in_anothers_turn_leaves_the_activity_as_it_is() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1"]).await;
+    assert_ack(&window.request(send_now(1, id, &waiting), 1).await, "q1");
+    delivered_is(dir, &["m1", "q1"]).await;
+    // m1's agent asks the user something.
+    state.note_activity(id, ActivityEvent::Hook(HookKind::Notification));
+    std::fs::write(dir.join("cancel-queued"), "").unwrap();
+    end_command(dir, 1);
+    window.sees(id, "returned", |s| s.queue.len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(activity(&state, id), ActivitySignal::AwaitingInput);
+    state.stop_session(id);
+}
+
 /// FR-017: a write that fails returns the message, marked and on hold; the turn goes on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_write_of_a_message_sent_now_returns_it() {

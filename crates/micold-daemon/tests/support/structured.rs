@@ -71,7 +71,9 @@ const STAND_IN: &str = "claude";
 ///   `<file>`, and what is still queued begins the next: the plain messages up to a slash command
 ///   together, a slash command alone. An interrupt ends the turn as `on-interrupt <interrupted>`.
 ///   Every text `started` is appended to `received-record`. While `receipts-late` exists no line is
-///   written; when `cancel-queued` exists the next pause `cancelled`s what is queued;
+///   written; when `cancel-queued` exists the next pause `cancelled`s what is queued. While
+///   `own-turn` exists and no other turn is open, the CLI is in a turn it began itself, which ends
+///   with `<file>`;
 /// - `initialize` waits for the daemon's `initialize` control request and answers it with
 ///   `command-initialize.jsonl`'s recorded answer for its `request_id` (#943 R12);
 ///   `initialize error <code> <text>` refuses it instead. Without the directive it is never answered
@@ -656,7 +658,7 @@ fn receipting(lines: &mpsc::Receiver<String>, out: &mut impl Write, file: &str, 
     let slash = |message: &(String, String)| message.1.trim_start().starts_with('/');
     let mut queued: Vec<(String, String)> = Vec::new();
     let mut open: Vec<(String, String)> = Vec::new();
-    let (mut turn, mut commands) = (0, 1);
+    let (mut turn, mut commands, mut own) = (0, 1, false);
     loop {
         let mut wait = std::time::Duration::from_millis(5);
         // A message written just before the command returns is in the CLI's queue when it does.
@@ -693,6 +695,14 @@ fn receipting(lines: &mpsc::Receiver<String>, out: &mut impl Write, file: &str, 
                 }
                 commands += 1;
             }
+        }
+        if own || (open.is_empty() && exists("own-turn")) {
+            own = exists("own-turn");
+            if !own {
+                let _ = out.write_all(&std::fs::read(file).expect("read the fixture"));
+                let _ = out.flush();
+            }
+            continue;
         }
         if open.is_empty() {
             let plain = queued.iter().take_while(|m| !slash(m)).count();

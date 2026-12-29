@@ -490,6 +490,9 @@ pub struct HandOverReport {
     /// The process's [`StructuredSession::serial`].
     pub process: u64,
     pub ended: Option<Handed>,
+    /// Another turn is open than before the line it was read from, or none, and that line was no
+    /// `result`, which is reported by itself.
+    pub turn_changed: bool,
 }
 
 /// Where a message sent now went.
@@ -879,10 +882,14 @@ impl StructuredSession {
                                         closing_text,
                                     })
                                 }
-                                Read::HandOver(ended) => InputReport::HandOver(HandOverReport {
+                                Read::HandOver {
+                                    ended,
+                                    turn_changed,
+                                } => InputReport::HandOver(HandOverReport {
                                     session: id,
                                     process: serial,
                                     ended,
+                                    turn_changed,
                                 }),
                             });
                         },
@@ -1488,7 +1495,10 @@ enum Read {
         closing_text: Option<String>,
     },
     /// A message sent now ended its way; `None`: the CLI reports what it receives (#3218).
-    HandOver(Option<Handed>),
+    HandOver {
+        ended: Option<Handed>,
+        turn_changed: bool,
+    },
 }
 
 /// Put the note of a message sent now, when the agent has it, in the history here.
@@ -1527,11 +1537,18 @@ fn read_events(
             FromCli::Receipt(receipt) => {
                 let mut emit = lock(emit);
                 // The turn's lock is released before the note goes on, which takes the history's.
-                let ReceiptSeen { first, ended } = lock(turn).on_receipt(&receipt);
+                let ReceiptSeen {
+                    first,
+                    ended,
+                    turn_changed,
+                } = lock(turn).on_receipt(&receipt);
                 let handed = ended.map(|ended| note_hand_over(&mut emit, ended));
                 drop(emit);
                 if first || handed.is_some() {
-                    on_read(Read::HandOver(handed));
+                    on_read(Read::HandOver {
+                        ended: handed,
+                        turn_changed,
+                    });
                 }
                 return;
             }
@@ -1554,7 +1571,10 @@ fn read_events(
             (handed, ended)
         };
         if handed.is_some() {
-            on_read(Read::HandOver(handed));
+            on_read(Read::HandOver {
+                ended: handed,
+                turn_changed: false,
+            });
         }
         if result {
             let interrupted = ended.is_some_and(|ended| ended.interrupted);

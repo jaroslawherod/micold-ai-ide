@@ -11711,21 +11711,25 @@ impl DaemonState {
         );
         let mut guard = self.lock();
         let inner = &mut *guard;
+        let mut closed = true;
         if let Some(input) = inner.queues.lock().get_mut(session) {
             match message {
                 Written::Sent(_) => {}
                 Written::Queued(entry) => input.put_back(entry),
                 // Nothing left to return when its receipt was read or its process ended meanwhile.
                 Written::Handed { uuid, entry, .. } => {
-                    if child.turn().write_failed(uuid).is_some() {
+                    let mut turn = child.turn();
+                    let open = turn.open_turn();
+                    if turn.write_failed(uuid).is_some() {
                         input.returned(entry.id);
                     }
+                    closed = turn.open_turn() != open;
                 }
             }
         }
         let next = Self::step_locked(inner, session);
         let opened = next.as_ref().is_some_and(Delivery::opens);
-        let activity = Self::follow_turn(inner, session, opened, true);
+        let activity = Self::follow_turn(inner, session, opened, closed);
         Self::save_queue_locked(inner, session);
         Self::broadcast_input(inner, session);
         drop(guard);
@@ -11757,9 +11761,10 @@ impl DaemonState {
             }
             let delivery = Self::step_locked(inner, session);
             let opened = delivery.as_ref().is_some_and(Delivery::opens);
-            // One that returned may have closed the turn that was open for it.
-            let ended = current && matches!(report.ended, Some(Handed::Returned(_)));
-            let activity = Self::follow_turn(inner, session, opened, ended);
+            // One that returned may have closed the turn that was open for it, and one started
+            // after its turn was given up opens it again.
+            let changed = current && report.turn_changed;
+            let activity = Self::follow_turn(inner, session, opened, changed);
             Self::save_queue_locked(inner, session);
             Self::broadcast_input(inner, session);
             drop(guard);
