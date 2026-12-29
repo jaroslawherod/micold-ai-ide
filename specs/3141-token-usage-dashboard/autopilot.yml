@@ -269,6 +269,10 @@ handover: |
   add ChangeKind::TokenUse plus a LinkDirectory method for pushed changes that Feed::pass appends;
   DayUse::from_json reads token_use_days.
   Daemon: DaemonState::start_token_use (orchestrated only) -> collector::Handle{tap, outbox, drain}.
+  FIRST: #3148 is merged, so `git fetch origin main && git merge origin/main`, then push. Not done (tried,
+  aborted): 13 conflicts incl. protocol version, routing/messages, schema_hash, role_prompt, work_order,
+  daemon server/state, fake_model, worker_pods.rs (keep both no_drain and no_flows) and v0047.sql fixtures
+  (main has its own migration 0047: renumber ours, both backends). Clippy of orch is clean.
 escalation: None.
 followups: []
 phase_times:
