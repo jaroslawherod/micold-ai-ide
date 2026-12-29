@@ -492,11 +492,11 @@ reviews:
     verdict: "CLEAN (no client change since the UI review)"
 declined: []
 handover: |
-  M2 backend (T065-T072): M1 review fix done (start_token_use returns early; test token_use_starts_once in daemon tests/token_use.rs, target `--test main`). Next: T065, none of T065-T072 started.
-  Map for T065-T070. Core: TU/view.rs `view(SubjectUse)` is pure (Sum adds DayUse; period filtering is not there, days carry no day number, so SessionUse.days needs one or the store filters by day); API types in core/src/platform/client_api/token_use.rs (SubjectKind has Task, Session only; no period/beside/measures). Orchestrator: sessions/token_use/{view,store}.rs select; fleet/directory.rs token_use_view (~l.1494); platform/ws.rs ~l.2238 drops `period`. Tables: token_use_sessions has project, coordinator_id, handed_by; names from project_registry(identity,name), coordinator names elsewhere (coordinator_runtime/areas).
-  T065 e2e: tests/orchestrator/token_use_e2e.rs; Stand::with_office_now (worker_pods.rs ~l.1721), stand.call/enqueue/restart. The coordinator's stand-in claude runs `.fake-stream` from its cwd, the state area worktree: StateArea::at(<pod home>/data, coordinator).worktree() (stand.listener.home(&office.daemon)); it is already running when furnished, so write the script and get a new session (lose the pod: coordinator_pods.rs `replaced`/`drop_link`, which is also the replaced session of US4.1; or stop the session). Stand-in directives: tests of micold-daemon support/structured.rs l.25-95 (`turn <file>`, `transcript <file>`).
+  M2 backend (T065-T072) done and pushed; core, orchestrator clippy and token_use tests green. Next: T073 (mock), then T074-T078 (page). Skip T064.
+  For the page: view types in packages/protocol generated client-api.ts (SubjectKind project|coordinator; UseRow.kind; beside; coordinators[{id,name|null}]; measures.*; contracts/client-api.md §1). get_token_use applies `period` for project and coordinator. useTokenUse.ts `touches` still matches only task and session: a project matches change.project, a coordinator change.coordinator or change.handed_by. mock/tokenUse.ts has empty measures, no beside yet.
 escalation: None.
-followups: []
+followups:
+  - "Possible coordination bug, seen in T065, not ours: after answer_question of a question the coordinator never acknowledged, later coordinator events type no pointer (messages.rs pointer_of / core needs_pointer: the answered question keeps pointer_pending with acked_at null, and read_inbox no longer lists it). The e2e reads and acknowledges before answering."
 phase_times:
   - phase: spec
     kind: work
