@@ -1,0 +1,64 @@
+flow: feature
+issue: 3180
+slug: micold-cli
+input: "Issue #3180: Let agents use Micold's tools from a micold command line. jaro: \"add cli as start point\" (beside MCP, not replacing it); a CLI was preferred over a JavaScript or Python library; fewer, larger PRs; every feature needs an end-to-end test."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:daemon"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-ywf7eq
+started: 2026-12-29
+phase: spec
+next_step: "Act on spec review round 1 (tasks/review-rounds.md), record its verdict, then the clarify unit: one open marker, FR-014."
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 3180
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Where does a refusal go?"
+    answer: "Standard error, with standard output empty; success alone writes to standard output"
+    by: agent-resolved
+    evidence: "issue scope: output other shell programs can read; a pipe loses the exit status"
+  - id: D2
+    phase: spec
+    question: "May the command run a tool that a coordinator's rules always ask about?"
+    answer: "Only when the user allowed that call; refusing it and naming the MCP call is allowed"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/coordinator_permissions.rs ASK_TOOLS; close_unit and cancel_task are not in tools.rs CONFIRMING_TOOLS"
+  - id: D3
+    phase: spec
+    question: "Which sessions have the command?"
+    answer: "All find it by name; only connected ones (Claude Code, Copilot) can use it and are told of it"
+    by: agent-resolved
+    evidence: "issue acceptance: a session with no binding gets a clear message; crates/micold-daemon/src/platform/state.rs with_gh_shim_path and tool_server_binding"
+  - id: D4
+    phase: spec
+    question: "Does creating a worktree by the command break constitution Principle III?"
+    answer: "No: it is a call of the application's own tool server, which the exception is about"
+    by: agent-resolved
+    evidence: ".specify/memory/constitution.md Principle III, Exception"
+  - id: D5
+    phase: spec
+    question: "How many build milestones?"
+    answer: "One; the command, its permission and the rules around it are needed together"
+    by: agent-resolved
+    evidence: "jaro prefers fewer, larger PRs"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
