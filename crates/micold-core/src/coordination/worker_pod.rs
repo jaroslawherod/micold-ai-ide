@@ -357,12 +357,13 @@ impl WorkerRecord {
     }
 
     /// Whether the worker's end is judged by its pod alone, not by what its session does: its
-    /// daemon is away, or its pod is on its way out.
+    /// daemon is away, or its pod is on its way out or was given back.
     pub fn is_away(&self) -> bool {
         matches!(
             self.state,
             WorkerState::Unreachable | WorkerState::Releasing
         ) || self.state == WorkerState::Running && self.unlinked_since.is_some()
+            || self.is_without_pod()
     }
 
     /// Whether its next pod asks for more and finds no room (#2996 FR-030): it is not unreachable.
@@ -491,6 +492,20 @@ pub enum UnsavedSeen {
     Unknown(String),
 }
 
+/// What the task of a worker whose unit is not over asks of it (#2968, data-model.md *State table*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskSeen {
+    /// The board wants its session.
+    Wants,
+    /// It is on hold.
+    OnHold,
+    /// Its worker is parked, and the board does not want it: it waits for a slot, its checks, a
+    /// review, an approval or its merge.
+    Parked,
+    /// Its worker works, waits for an answer, failed or was stopped, or has no task.
+    Other,
+}
+
 /// What the orchestrator observed of one worker, for one [`step`]. `None` is "could not be told",
 /// on which nothing is decided.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -525,6 +540,8 @@ pub struct Seen {
     pub by_person: bool,
     /// The worker's session.
     pub session: Option<SessionSeen>,
+    /// What its task asks of it, while its unit is not over.
+    pub task: Option<TaskSeen>,
     /// Whether its unit is parked or ended, so that no session is due to come back.
     pub at_rest: bool,
     /// A turn ended since the last look.
@@ -567,6 +584,7 @@ impl Seen {
             unit_closed: false,
             by_person: false,
             session: None,
+            task: None,
             at_rest: false,
             turn_ended: false,
             unsaved: None,
@@ -624,6 +642,11 @@ pub enum Change {
     Released,
     /// The cluster had no room for a pod that comes back: a quiet time begins (#2968).
     NoRoomToComeBack,
+    /// The pod of a worker that was told unreachable is given back: the mark goes, and the coordinator
+    /// is told so (#2968 FR-004).
+    PutAway,
+    /// The last attempt of a come-back failed and its unit is not over: the unit failed (#2968 FR-009).
+    ComeBackFailed,
 }
 
 /// What the driver does after the write. Each is safe to do again.
@@ -690,10 +713,13 @@ pub struct Bounds {
     pub idle: i64,
 }
 
+/// Failed attempts that end a start or a come-back.
+pub(super) const MAX_ATTEMPTS: u32 = 3;
+
 impl Default for Bounds {
     fn default() -> Self {
         Self {
-            max_attempts: 3,
+            max_attempts: MAX_ATTEMPTS,
             clone: 600,
             last_turn: 600,
             recheck: 30,
@@ -1025,6 +1051,10 @@ fn running(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
             change: Some(Change::Lost),
             ..lost(record)
         };
+    }
+    // One that is given back drops its resize: its next pod has the size in force then.
+    if let Some(stepped) = worker_place::without_work(record, seen, bounds) {
+        return stepped;
     }
     if let Some(stepped) = worker_resize::running(record, seen, bounds) {
         return stepped;

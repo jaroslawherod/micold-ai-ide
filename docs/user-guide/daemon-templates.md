@@ -79,15 +79,18 @@ mount (`allowedSecrets`), `maxInstances`, the number of running daemons it allow
 The memory of a role has two numbers. `memory.requests` is what a node keeps free for the pod: it says where the pod finds room.
 `memory.limits` is the most that the pod may use: above it, it is killed. Without `limits` both are the same.
 
+The processor has the same two numbers. `cpu.requests` is what a node keeps free for the pod, and `cpu.limits` is the most
+that it may use: above it, it is slowed down, not killed. Without `limits` both are the same.
+
 ```yaml
 daemonTemplates:
   default:
     roles:
-      worker: {cpu: {requests: "4", limits: "4"}, memory: {requests: 2Gi, limits: 6Gi}}
+      worker: {cpu: {requests: "1", limits: "4"}, memory: {requests: 2Gi, limits: 6Gi}}
 ```
 
 A `limits` below `requests`, or one that is no quantity, is refused: the template is marked invalid with
-`roles.worker.memory.limits must be a quantity not below requests`, and no daemon is made from it. With `limits` above
+`roles.worker.memory.limits must be a quantity not below requests` (`cpu` for the processor), and no daemon is made from it. With `limits` above
 `requests` more workers fit on a node, and a node on which they need more than it has evicts some of them:
 [Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers).
 
@@ -140,6 +143,9 @@ project.
 | Bounds | none | `workerLimits` of the template |
 
 The project's value goes before the template's. A setting without one follows the template, also when you change it later.
+
+A project's processor value is the limit of its workers' pods. Their request is the template's, cut to that value, where the
+template sets its limit above its request; else it is that value too. A project has no processor request of its own.
 
 A project has two memory values, `memory` for the limit and `memoryRequest` for the request, and each changes alone:
 

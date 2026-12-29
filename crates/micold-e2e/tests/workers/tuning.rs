@@ -559,3 +559,27 @@ fn t8_a_worker_that_waits_for_room_goes_on_with_a_smaller_request() {
     crew.has_its_draft(&daemon);
     assert_eq!(crew.pod(&crew.daemon), Some(coordinator), "the only one");
 }
+
+/// #3143 T9, SC-009: a template that sets a worker's processor request below its limit is valid, and a worker's pod has exactly
+/// both and is not held at its gate.
+#[test]
+fn t9_a_processor_limit_above_the_request_reaches_a_workers_pod() {
+    let Some(cluster) = cluster_or_skip("workers::t9") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let _tuned = Tuned::with_largest(&api, &cluster, DOUBLE);
+    patch_template(
+        &api,
+        json!({"roles": {"worker": {"cpu": {"requests": "250m", "limits": "1"}}}}),
+    );
+    let crew = Crew::start(&api, "e2e-t9");
+    let task = crew.enqueue("one");
+    let (_, worker) = crew.run_task(&task, STARTS);
+    let pod = &crew.pods(&worker)[0];
+    let resources = &pod["spec"]["containers"][0]["resources"];
+    let cpu = [&resources["requests"]["cpu"], &resources["limits"]["cpu"]];
+    assert_eq!(cpu, ["250m", "1"], "{pod}");
+    assert!(pod["spec"]["schedulingGates"].is_null(), "{pod}");
+}

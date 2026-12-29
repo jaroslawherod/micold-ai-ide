@@ -123,6 +123,43 @@ test("a worker without a pod says so, fits every width, and its session is asked
   await expect(page.getByTestId("kept-discard-u1")).toBeVisible();
 });
 
+// #2968 US2: the row of a worker whose open task has no work for it, or is on hold, beside one that works.
+test("a worker that rests without a pod stands first, fits every width, and its session is started by keyboard", async ({ page }) => {
+  const now = Math.floor(Date.now() / 1000);
+  const rests = (unit: string) => {
+    const change = kept(unit, {});
+    const pod = { state: "running", can_discard: false, unsaved: work(`src/${"a-long-folder-name/".repeat(6)}a.rs`), without_pod: { since: now - 3 * 3600, last_active: now - 4 * 3600, checked_at: now - 3 * 3600 } };
+    return { ...change, entity: { ...change.entity, value: { ...change.entity.value, state: "working", pod } } };
+  };
+  await open(page, "children");
+  await pushChange(page, boardTask("a", "ci", 0, { unit: "u1", waiting: { cause: "checks" } }));
+  await pushChange(page, boardTask("b", "implement", 0, { unit: "u2", holds_slot: false, hold: { since: now, by: { kind: "user", name: "ann" } } }));
+  await pushChange(page, rests("u1"));
+  await pushChange(page, rests("u2"));
+  const mark = page.getByTestId("child-pod-u1");
+  await expect(mark).toContainText("Its files are kept and take no place");
+  await expect(mark).not.toContainText("Closed");
+  await expect(page.getByTestId("kept-discard-u1")).toHaveCount(0);
+  // A held one is resumed, not started.
+  await expect(page.getByTestId("child-pod-u2")).toContainText("Its files are kept and take no place");
+  await expect(page.getByTestId("kept-start-u2")).toHaveCount(0);
+  expect(await violations(page, "kept-u1")).toEqual([]);
+  const outside = () =>
+    page.getByTestId("child-line-u1").evaluate((el) => {
+      const own = el.getBoundingClientRect();
+      const inner = Array.from(el.querySelectorAll("*")).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+      return inner.filter((r) => r.left < own.left - 1 || r.right > own.right + 1).length;
+    });
+  expect(await outside(), "wide").toBe(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openDeskPart(page, "children");
+  expect(await outside(), "390 px").toBe(0);
+  await page.getByTestId("kept-start-u1").focus();
+  await page.keyboard.press("Enter");
+  await expect(mark).toContainText("Its pod comes back, then its session starts");
+  await expect(page.getByTestId("kept-start-u1")).toHaveCount(0);
+});
+
 test("a worker that cannot be reached says so, is announced, and is discarded by keyboard or comes back", async ({ page }) => {
   const away = { state: "unreachable", cause: "worker.pod.unreachable", can_discard: true };
   const child = (pod: Record<string, unknown>) => {

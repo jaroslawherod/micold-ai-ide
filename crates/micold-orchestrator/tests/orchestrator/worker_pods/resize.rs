@@ -24,6 +24,7 @@ pub(super) fn sized(memory: &str) -> Option<AppliedSettings> {
         memory: memory.into(),
         memory_request: None,
         cpu: "1".into(),
+        cpu_request: None,
     })
 }
 

@@ -620,8 +620,11 @@ describe("tasks on hold and first tasks (#2956 US4)", () => {
     expect(screen.getByTestId("task-hold-mark-a")).toHaveTextContent(/On hold · jaro · so that Task b runs first$/);
     expect(screen.getByTestId("task-hold-stopping-a")).toBeTruthy();
     expect(screen.getByTestId("task-hold-mark-d")).toHaveTextContent(/the coordinator$/);
-    expect(screen.getByTestId("task-hold-pod-d")).toBeTruthy();
-    expect(screen.getByTestId("task-resumed-c")).toHaveTextContent(/waits for a free place$/);
+    expect(screen.getByTestId("task-d")).not.toHaveTextContent(/keeps its place/);
+    expect(screen.getByTestId("task-resumed-c")).toHaveTextContent(/Waits for a free place$/);
+    // Its worker did not come back: it waits for the user, not for a place (#2968 FR-009).
+    await push(task("c", "implement", 2, { holds_slot: false, waits_since: 1_700_000_000, blocks: [{ cause: "worker_failed" }] }));
+    expect(screen.queryByTestId("task-resumed-c")).toBeNull();
     // The column is not empty, though nothing counts in it.
     expect(inColumn("plan").queryByText("No items")).toBeNull();
     const resume = jest.spyOn(mock.api.orchestrator, "resumeTask");

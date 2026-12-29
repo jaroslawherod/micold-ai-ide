@@ -12,6 +12,7 @@ use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState
 use micold_core::coordination::coordinator::SessionPicks;
 use micold_core::coordination::message::MessageKind;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::messages::{
@@ -24,12 +25,16 @@ use micold_core::platform::protocol::messages::{
 use micold_core::sessions::structured::model::ModelChoice;
 use micold_core::workspaces::project::CoordinatorAreaTag;
 
-use super::board::{advance, change, tell_resumed, tell_unblocked, Projects, Unmarked};
+use super::beside_store::Beside;
+use super::board::{
+    advance, change, change_beside, tell_resumed, tell_unblocked, Projects, Unmarked,
+};
 use super::daemons::BoardHost;
 use super::holds::HoldNote;
 use super::merge_gate::carried_out;
 use super::messages::{unread_pointer, Pointer};
 use super::queue::{had_earlier, internal, QueueEnv};
+use super::worker_pods_store::PodWrite;
 use crate::coordination::board_store::Loaded;
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::task_flows_store::HandedFlow;
@@ -122,8 +127,10 @@ pub(super) struct Held<'a> {
     pub(super) unit: &'a StoredUnit,
     pub(super) session: &'a str,
     pub(super) wants: bool,
-    /// What its worker was started on, when it has a pod of its own.
-    pub(super) picks: Option<&'a SessionPicks>,
+    /// It has an answer to read, and nothing else to do (#2899).
+    pub(super) owes: bool,
+    /// The pod of its own that its worker has.
+    pub(super) pod: Option<&'a WorkerRecord>,
 }
 
 /// The open items whose worker failed or was stopped, with its unit and session.
@@ -155,7 +162,8 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit], rows: &'a [WorkerRecord]
                 unit,
                 session: unit.session_id.as_deref()?,
                 wants: board.wants_session(&task.task.id),
-                picks: row.map(|row| &row.session.picks),
+                owes: false,
+                pod: row,
             })
         })
         .collect()
@@ -185,6 +193,21 @@ fn owes_answer(
             && m.created_at >= parked_at
             && s.acked_at.is_none()
     }))
+}
+
+/// Asks for the pod of the worker of `row`, which has an answer to read (#2899) and has none (#2968): its
+/// item holds no slot for that turn, so its driver takes the place, as for a session that a user starts.
+fn pod_for_answer(env: &QueueEnv<'_>, row: &WorkerRecord) -> Result<(), CoordinatorCallError> {
+    if row.pod != PodAt::Away || row.wanted_since.is_some() {
+        return Ok(());
+    }
+    let beside = Beside {
+        pods: vec![PodWrite::put(row, row.wanted_by_hand(env.now))],
+        ..Beside::default()
+    };
+    // A row that changed meanwhile is for the next look.
+    change_beside(env, &Projects::default(), None, &beside, None, |_| ())?;
+    Ok(())
 }
 
 /// Whether the worker of a finished item is still to be stopped: not parked yet, or parked with the
@@ -366,7 +389,8 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     let rows = queue.queue.worker_rows().map_err(internal)?;
     let mut held = held(&board, &units, &rows);
     for h in &mut held {
-        h.wants = h.wants || owes_answer(queue, &board, h)?;
+        h.owes = owes_answer(queue, &board, h)?;
+        h.wants = h.wants || h.owes;
     }
     let mut ended = ended(&board, &units);
     // A worker lost with its pod is stopped, so it is not among the held: its mark stays until its
@@ -451,7 +475,9 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         .collect();
     let mut live = BTreeSet::new();
     for stop in stops {
-        if !stop_held(env, stop, &snapshot, &mut now)? {
+        let row = rows.iter().find(|r| r.unit == stop.1.record.id.as_str());
+        let gone = row.is_some_and(WorkerRecord::is_without_pod);
+        if !stop_held(env, stop, gone, &snapshot, &mut now)? {
             live.insert(stop.0.task.id.clone());
         }
     }
@@ -461,10 +487,14 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         let at = seen(&snapshot, h.unit, session);
         let id = h.unit.record.id.as_str();
         let marked = h.task.blocks().contains(&BlockCause::WorkspaceLost);
-        if at == Seen::Unknown {
+        // One without a pod is its driver's until that is back, whatever is still listed of it (#2968).
+        if at == Seen::Unknown || h.pod.is_some_and(WorkerRecord::is_without_pod) {
             // Nothing is known of it: its mark stays.
             if marked {
                 lost.insert(id.to_owned());
+            }
+            if let Some(row) = h.pod.filter(|_| h.owes) {
+                pod_for_answer(queue, row)?;
             }
             continue;
         }
@@ -543,16 +573,22 @@ type Stopping<'a> = (&'a StoredTask, &'a StoredUnit, &'a str);
 
 /// Stops the session of a task on hold, in the middle of its turn too (#2956 research R6). Whether it is
 /// seen to be over. A running unit is parked first, so the exit counts as none; one that failed or was
-/// stopped keeps its state. A stop that does not show is asked for again by the next look.
+/// stopped keeps its state. A stop that does not show is asked for again by the next look. With its pod
+/// `gone` nothing of it runs any more (#2968).
 fn stop_held(
     env: &SessionsEnv<'_>,
     (task, unit, session): Stopping<'_>,
+    gone: bool,
     snapshot: &Snapshot,
     now: &mut Now,
 ) -> Result<bool, CoordinatorCallError> {
     let queue = &env.queue;
     let row = snapshot.sessions.iter().find(|s| s.id == session);
-    let at = seen(snapshot, unit, row);
+    let at = if gone {
+        Seen::Down
+    } else {
+        seen(snapshot, unit, row)
+    };
     if at == Seen::Unknown {
         // Of a worker that went with its pod nothing is left to stop (#2915 FR-024).
         let gone = unit.record.state != UnitState::Running
@@ -709,7 +745,11 @@ fn leave(
             .set_machine_wait(task, false)
             .map_err(internal)?;
     }
+    // The session that a user started for a parked worker ends with its pod, after a while without a turn
+    // (#2968 FR-010).
+    let by_hand = h.unit.is_parked() && h.pod.is_some_and(|row| row.by_hand);
     let stop = match at {
+        Seen::Live { idle: true } if by_hand => return Ok(()),
         Seen::Live { idle: true } => twice(&env.looks.idle, &mut now.idle, h.session),
         Seen::Down => false,
         Seen::Live { idle: false } | Seen::Starting | Seen::Unknown => return Ok(()),
@@ -882,7 +922,9 @@ fn bring_back(
         }
         failures += 1;
     }
-    if !(env.room)(&h.unit.daemon) {
+    // A pod of its own is there for it alone, and has its place; what its daemon says of its room comes a
+    // while after the pod is back, and giving it back meanwhile would only bring it back again (#2968).
+    if h.pod.is_none() && !(env.room)(&h.unit.daemon) {
         let resumed = h.task.hold_note.as_ref().and_then(HoldNote::untold);
         if let Some(since) = resumed {
             // It gave its slot and place back with the hold, so it holds neither without the other.
@@ -973,10 +1015,13 @@ pub(super) fn replace(
             // among it (#2996 FR-020), or else on the model a new worker takes (#2992 FR-005).
             let picks = match session {
                 Some(s) => SessionPicks::stored(s.model.clone(), s.effort.clone()),
-                None => h.picks.cloned().unwrap_or_else(|| SessionPicks {
-                    model: (env.worker_model)(&h.task.task.coordinator),
-                    ..SessionPicks::default()
-                }),
+                None => h
+                    .pod
+                    .map(|row| row.session.picks.clone())
+                    .unwrap_or_else(|| SessionPicks {
+                        model: (env.worker_model)(&h.task.task.coordinator),
+                        ..SessionPicks::default()
+                    }),
             };
             let flow = flow.map(|flow| flow.flow);
             let made = match workspace_of(h.unit, &picks, flow.as_ref()) {

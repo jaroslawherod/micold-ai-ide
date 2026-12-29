@@ -232,7 +232,8 @@ impl<'a> Made<'a> {
             settings.memory_bytes = values.memory_request_bytes;
             settings.memory_limit_bytes =
                 apart(Some(values.memory_bytes), values.memory_request_bytes);
-            settings.cpu_milli = values.cpu_milli;
+            settings.cpu_milli = values.cpu_request_milli;
+            settings.cpu_limit_milli = apart(Some(values.cpu_milli), values.cpu_request_milli);
         }
         Self {
             template,
@@ -483,15 +484,17 @@ pub fn plan(
         }
     };
     if gated && made.is_none() && !unreadable && !right {
-        let reason = match observed.template {
-            None => Reason::TemplateMissing,
-            Some(_) => Reason::TemplateInvalid,
+        let (reason, why) = match observed.template.and_then(|(t, _)| t.refusal()) {
+            Some(rule) => (Reason::TemplateInvalid, invalid(&rule)),
+            None => (
+                Reason::TemplateMissing,
+                Reason::TemplateMissing.message().to_owned(),
+            ),
         };
         let mut next = carry(&prev, Phase::Starting, Some(reason));
         next.message = Some(format!(
-            "{}; the project's worker settings changed since the waiting pod was made, so it \
-             waits until the template is repaired",
-            reason.message()
+            "{why}; the project's worker settings changed since the waiting pod was made, so it \
+             waits until the template is repaired"
         ));
         set(&mut out, next);
         out.push(Action::RequeueAfter(STARTING_POLL));
@@ -596,8 +599,10 @@ fn apply(
     let Some((template, generation)) = observed.template else {
         return set(out, pending(Reason::TemplateMissing));
     };
-    if template.refusal().is_some() {
-        return set(out, pending(Reason::TemplateInvalid));
+    if let Some(rule) = template.refusal() {
+        let mut next = pending(Reason::TemplateInvalid);
+        next.message = Some(invalid(&rule));
+        return set(out, next);
     }
     if !prev.counts() && observed.others_counted >= template.max_instances {
         return set(out, pending(Reason::TemplateFull));
@@ -624,6 +629,11 @@ fn apply(
     });
     set(out, next);
     out.push(Action::RequeueAfter(STARTING_POLL));
+}
+
+/// The status message for a template that breaks `rule` (#3139).
+fn invalid(rule: &str) -> String {
+    format!("{}: {rule}", Reason::TemplateInvalid.message())
 }
 
 /// `prev` moved to `phase`, where it waits for the project's values (#2996). Without a status the

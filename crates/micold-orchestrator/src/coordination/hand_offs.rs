@@ -222,7 +222,8 @@ impl One<'_, '_> {
             unit,
             session,
             wants: true,
-            picks: row.map(|row| &row.session.picks),
+            owes: false,
+            pod: row,
         };
         match self.hand_off.state {
             HandOffState::Due => self.brings_back(&held, sure),
