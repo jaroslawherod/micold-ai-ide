@@ -28,6 +28,20 @@ and script results and read only what it needs. This is a starting point beside 
   Built in are `stop_session`, `interrupt_session`, `delete_session` and `delete_worktree`, which have a dialog, and `close_unit` and `cancel_task`,
   which have none. The daemon configuration can set another list. An **MCP-only tool** is an always-ask tool without a dialog.
 
+## Clarifications
+
+### Session 2026-12-29
+
+- Q: Must a command call obey the rules that the user or the project wrote for Micold's MCP tools in the AI CLI's own configuration, and a sub-agent's
+  tool list? → A: No; the user guide says so. Micold's role rules, confirmations and the refusals of FR-013 still apply (FR-014). _(provisional: the
+  recommended answer, asked of jaro on 2026-12-29 and not confirmed yet)_
+- Q: Does a tool that the `[coordinator] allow` list leaves out become a tool that asks? → A: No. Every connected session starts with all of Micold's
+  tools allowed, so only the always-ask list matters to the command (FR-013). _(agent-resolved: crates/micold-core/src/platform/mcp/binding.rs#plan)_
+- Q: What if `[coordinator] ask` holds one rule for several or all of Micold's tools, or the session is in a mode that never asks? → A: The rule counts
+  for each tool it covers, in every mode (FR-013). _(agent-resolved: docs/user-guide/daemon-configuration.md#coordinator, "Rules that always ask")_
+- Q: Does the rule that every coordinator shell command naming `ledger.md` asks also hold for the command? → A: Yes, unchanged: the runtime owns that
+  file and a shell line can write to it (FR-012). _(agent-resolved: crates/micold-core/src/coordination/coordinator_permissions.rs#defaults)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Read only the part of a result that matters (Priority: P1)
@@ -58,7 +72,7 @@ the answer of the matching MCP call.
 
 The user relies on role rules, on dialogs before something is stopped or deleted, on the coordinator's always-ask rules and on the log. An agent that
 uses the command meets each of them; the command is not a way around them. One thing differs: an MCP-only tool is refused by the command, because only
-the MCP call can ask the user about it.
+the MCP call can ask the user about it. Rules that the user wrote for the MCP tools in the AI CLI itself are not among the rules that hold (FR-014).
 
 **Why this priority**: without it the feature opens a hole. It ships together with story 1.
 
@@ -185,14 +199,18 @@ command says that this session has no access to Micold's tools, and scripts noti
   an environment value, in the command's output, error output or help, or in a log, and MUST NOT become readable by another user than today.
 - **FR-012**: In a new connected session, running the command MUST need no permission question that the same MCP call would not need, for each AI CLI that
   Micold connects. What the agent's shell runs beside the command (a filter, a script) stays under the session's own rules.
+  Shell rules that Micold writes for a coordinator stay as they are: a command line that names `ledger.md` still asks, as every shell command does there.
 - **FR-013**: The command MUST obey the always-ask rules in force for the session: those that Micold writes, or those that the daemon configuration sets
   in their place (`[coordinator] ask`). An always-ask tool with a dialog MUST be called, and its dialog is the question to the user. An MCP-only tool MUST
   be refused before anything is done, without a dialog, with a code of its own and a `next` that names the MCP call to use, and the refusal is logged as
-  other refusals are. This MUST hold whatever form the command line takes, a script or a variable in place of the tool's name included.
-- **FR-014**: Rules that the user or the project wrote for Micold's MCP tools in the AI CLI's own configuration, such as one that denies
-  `mcp__micold__delete_worktree`: [NEEDS CLARIFICATION: must a command call obey them too, or is it enough that the user guide says that such a rule
-  does not cover the command and shows the rule that does? The same question holds for a sub-agent whose tool list has a shell but no Micold tool: over
-  MCP it cannot call Micold, with the command it could.]
+  other refusals are. This MUST hold whatever form the command line takes, a script or a variable in place of the tool's name included,
+  and in every permission mode of the session. An always-ask rule that covers more than one tool, such as one for all of Micold's tools, counts for each
+  tool it covers.
+- **FR-014**: Rules that the user or the project wrote for Micold's MCP tools (`mcp__micold__…`) in the AI CLI's own configuration, and a sub-agent's list
+  of allowed tools, do not bind the command: a command call is not refused because of them, and is not asked about. Role rules, dialogs and the refusals of
+  FR-013 bind it all the same. A rule for shell commands that covers `micold` applies as to any shell command. The user guide MUST say that a rule for the
+  MCP tools does not cover the command, that a sub-agent with a shell can use it, and which shell rule withholds the command. _(provisional, see
+  Clarifications)_
 
 **Telling the agent**
 
@@ -234,7 +252,8 @@ command says that this session has no access to Micold's tools, and scripts noti
   tool in the catalogue this holds without another change.
 - **SC-002**: For a list of 50 sessions of which the agent needs one name, the text that enters the agent's context through the command and a filter is at
   most 5% of the text that the MCP call adds.
-- **SC-003**: In a new session of each connected AI CLI, the first run of the command succeeds with zero setup steps and zero permission questions.
+- **SC-003**: In a new session of each connected AI CLI, the first run of the command succeeds with zero setup steps and zero permission questions (for
+  GitHub Copilot, measured by the recorded run of FR-020, or reported as not measured).
 - **SC-004**: Of the calls that a role rule refuses, that need a confirmation, or that always ask, zero go through by command that would not go through
   by MCP, and every changing call leaves exactly one log line.
 - **SC-005**: A search for the credential in the process list, the command's output and the logs, during and after successful and failed calls, finds none.

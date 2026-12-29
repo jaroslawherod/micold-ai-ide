@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
-phase: spec
-next_step: "Dispatch spec review round 2 (/tmp/scratch-3180/spec-review-r2-prompt.txt, sonnet) and act on it (tasks/review-rounds.md), record its verdict, then the clarify unit: one open marker, FR-014."
+phase: clarify
+next_step: "Dispatch the plan unit. FR-014 is provisional until jaro answers its question card: if the answer differs, change FR-014, its Clarifications row and D7 first."
 prs: []
 milestones: []
 tasks:
@@ -21,7 +21,17 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 3180
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -63,6 +73,24 @@ decisions:
     answer: "Claude Code: the real program in a test with only the model replaced. Copilot: a test of its start permission and a recorded run of the real program, or a note that it was not run"
     by: agent-resolved
     evidence: "scripts/checks/flow-plugin-smoke.py runs the real claude against micold-fake-model; packaging/sandbox/Containerfile installs @github/copilot, which has no such stand-in"
+  - id: D7
+    phase: clarify
+    question: "FR-014: do the user's own rules for Micold's MCP tools and a sub-agent's tool list bind the command?"
+    answer: "PROVISIONAL, the recommended answer: no, and the user guide says so; role rules, confirmations and FR-013 refusals still apply"
+    by: agent-resolved
+    evidence: "question card to jaro of 2026-12-29, not answered yet; passed on by the coordinator"
+  - id: D8
+    phase: clarify
+    question: "FR-013: which rules make a tool always ask, and in which mode?"
+    answer: "Only the ask list; a rule counts for every tool it covers, in every permission mode; a tool missing from allow does not ask"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/platform/mcp/binding.rs plan; docs/user-guide/daemon-configuration.md [coordinator]"
+  - id: D9
+    phase: clarify
+    question: "FR-012: does a coordinator's command line that names ledger.md still ask?"
+    answer: "Yes, the rule is unchanged"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/coordinator_permissions.rs defaults"
 reviews:
   - review: Spec 3180
     round: 1
@@ -75,8 +103,14 @@ reviews:
     scope: design
     snapshot: "4e94db72d90e2b8563e6204819afec5306f897e8:0ee975c588919783c74c62ebe87dc4736b760ec3"
     head: 0ee975c588919783c74c62ebe87dc4736b760ec3
-    verdict: pending
+    verdict: "CLEAN, 1 MINOR fixed: SC-003 names the Copilot run of FR-020 that may be skipped"
 declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-29T11:08:06Z"
+    ended_at: "2026-12-29T11:23:55Z"
+    wall_seconds: 949

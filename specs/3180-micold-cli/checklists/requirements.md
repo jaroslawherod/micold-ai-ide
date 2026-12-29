@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,6 +31,6 @@
 
 ## Notes
 
-- One marker is open (FR-014), left for the clarify unit.
+- FR-014 holds a provisional answer; jaro has not confirmed it yet.
 - The user of this feature is an agent in a shell, so standard output, exit status, JSON and MCP are its interface, not implementation; how the command
   is built and finds its binding is left to the plan.
