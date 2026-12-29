@@ -1872,8 +1872,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async startWorkerSession(unit) {
         if (!isOwner) throw new ApiError("forbidden");
         awake((t) => t.unit === unit);
-        const child = keptChild(unit);
-        // One without a pod gets it back first (#2968).
+        // One without a pod gets it back first, that of an open task too (#2968).
+        const away = (snap.children ?? []).find((c) => c.unit === unit && c.pod?.without_pod);
+        const child = away ?? keptChild(unit);
         const without = child.pod?.without_pod;
         if (without) pushBatch([{ kind: "upsert", entity: { type: "child", value: { ...child, pod: { ...child.pod!, cause: null, without_pod: { ...without, coming_back: "starting" } } } } }]);
       },

@@ -65,8 +65,11 @@ function Times({ unit, without }: { unit: string; without: WithoutPod }) {
   );
 }
 
-/** The kept or unreachable pod of `unit`, a worker on the project shown as `project`: what is unsaved, and what to do. */
-export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodView; project: string }) {
+/**
+ * The worker of `unit`, on the project shown as `project`, that is kept, without a pod or out of reach: what is unsaved, and
+ * what to do. The session of a task that is on hold (`held`) cannot be started.
+ */
+export function KeptPod({ unit, pod, project, held = false }: { unit: string; pod: WorkerPodView; project: string; held?: boolean }) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -87,17 +90,25 @@ export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodVi
   const start = () => {
     if (!busy) run(() => orchestrator.startWorkerSession(unit), () => {});
   };
+  const starts = (pod.state === "kept" || pod.without_pod != null) && !pod.without_pod?.coming_back && !held;
   return (
     <View testID={`kept-${unit}`} style={{ gap: spacing.xs }}>
       {failure && !asked ? (
         <AppBanner tone="error" testID={`kept-failure-${unit}`} text={t(failure)} />
       ) : null}
       {pod.without_pod ? <Times unit={unit} without={pod.without_pod} /> : null}
+      {pod.without_pod && held ? (
+        <AppText role="caption" tone="muted" testID={`kept-held-${unit}`}>
+          {t("coordinator.worker.onHold")}
+        </AppText>
+      ) : null}
       {pod.unsaved ? <UnsavedWorkList work={pod.unsaved} testID={`kept-unsaved-${unit}`} /> : null}
-      {mayChange && pod.can_discard ? (
+      {mayChange && (pod.can_discard || starts) ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-          <AppButton testID={`kept-discard-${unit}`} label={t("coordinator.worker.discard")} accessibilityLabel={t("coordinator.worker.discardOf", { project })} onPress={() => discard("")} />
-          {pod.state === "kept" && !pod.without_pod?.coming_back ? (
+          {pod.can_discard ? (
+            <AppButton testID={`kept-discard-${unit}`} label={t("coordinator.worker.discard")} accessibilityLabel={t("coordinator.worker.discardOf", { project })} onPress={() => discard("")} />
+          ) : null}
+          {starts ? (
             <AppButton testID={`kept-start-${unit}`} label={t("coordinator.worker.startSession")} accessibilityLabel={t("coordinator.worker.startSessionOf", { project })} onPress={start} />
           ) : null}
         </View>

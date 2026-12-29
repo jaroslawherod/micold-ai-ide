@@ -106,6 +106,9 @@ const A: &str = "remote:github.com/acme/a";
 
 /// How often the played listener and the provisioner look.
 const LOOK: Duration = Duration::from_millis(20);
+/// How long what is unsaved may take to be read: longer than any test, so that one that holds the read back
+/// ([`hold::SlowRead`]) decides when it ends.
+const UNSAVED_WAIT: Duration = Duration::from_secs(600);
 
 /// What the played listener does with an instance.
 #[derive(Debug, Clone, Default)]
@@ -270,6 +273,12 @@ impl PlayedListener {
         self.most.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// The pods that are there now, with those that end.
+    fn there(&self) -> usize {
+        let pods = self.pods.lock().unwrap();
+        pods.values().filter(|pod| !pod.ended).count()
+    }
+
     /// What the listener says of the suspended instance of `daemon`, whose pod ends.
     fn suspend(&self, pods: &mut BTreeMap<String, Pod>, daemon: &str) -> DaemonInstanceStatus {
         let mut lingers = self.lingers.load(std::sync::atomic::Ordering::SeqCst);
@@ -396,6 +405,7 @@ impl PlayedListener {
         let state = Arc::new(DaemonState::new(catalog));
         super::support::keeps_flows(&state, &data);
         state.set_pasted_data_dir(data);
+        state.set_unsaved_deadline(UNSAVED_WAIT);
         state.recover_clones(None, Some(&clones));
         state.with_clones(|clones, _| {
             clones.set_base(self.base.lock().unwrap().clone());
@@ -566,6 +576,7 @@ impl Stand {
         let options = ApiOptions {
             pod_poll: LOOK,
             upkeep_poll: LOOK,
+            unsaved_wait: Some(UNSAVED_WAIT),
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
             github_api: listener.github.base.clone(),
@@ -1699,7 +1710,7 @@ impl Stand {
     fn in_turn(&self, row: &WorkerRecord) -> bool {
         let pods = self.listener.pods.lock().unwrap();
         let daemon = pods[row.instance.as_ref().unwrap()].daemon.as_ref();
-        !daemon.unwrap().state.sessions_in_turn().is_empty()
+        daemon.is_some_and(|daemon| !daemon.state.sessions_in_turn().is_empty())
     }
 
     /// GitHub answers no more reads of pull requests: what a test writes of one into the store stands.

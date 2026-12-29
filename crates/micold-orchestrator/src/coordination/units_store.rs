@@ -134,6 +134,43 @@ pub(super) async fn stop_in(
     Ok(())
 }
 
+/// The running unit `id` has failed, and stays parked as it was, in the caller's transaction: its
+/// worker did not come back (#2968).
+pub(super) async fn fail_parked_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    id: &str,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE units SET state = 'failed', parked_at = COALESCE(parked_at, $3), \
+         resume_started_at = NULL WHERE tenant_id = $1 AND id = $2 AND state = 'running'",
+    )
+    .bind(tenant.to_owned())
+    .bind(id.to_owned())
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The failed unit `id` runs again, parked, in the caller's transaction.
+pub(super) async fn revive_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE units SET state = 'running', resume_started_at = NULL, resume_failures = 0, \
+         replace_known = NULL WHERE tenant_id = $1 AND id = $2 AND state = 'failed'",
+    )
+    .bind(tenant.to_owned())
+    .bind(id.to_owned())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Close the unit `id` in the caller's transaction, whatever its state.
 pub(super) async fn close_in(
     conn: &mut AnyConnection,

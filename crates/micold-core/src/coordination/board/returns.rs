@@ -751,22 +751,18 @@ impl Host {
             let open = board.item(id).and_then(Item::open);
             open.is_some_and(Open::on_hold)
         };
-        // The pod of a held worker stays; its session on a shared machine is over at once.
-        let kept = self.live.iter().any(|id| held(id));
-        let outside = [
-            (self.outside > 0, Outside::UserSessions),
-            (kept, Outside::KeptPods),
-        ];
+        let outside = (self.outside > 0).then_some(Outside::UserSessions);
         let room = PoolRoom {
             free: self.free(),
             holders: self.live.iter().filter(|id| !held(id)).cloned().collect(),
-            outside: outside
-                .into_iter()
-                .filter_map(|(has, what)| has.then_some(what))
-                .collect(),
+            outside: outside.into_iter().collect(),
             ..PoolRoom::default()
         };
         let open = board.items.iter().filter(|i| i.open().is_some());
+        // Every worker that has no place gave its pod back (#2968).
+        let gone =
+            |i: &&Item| self.pods() && i.phase() != Some(Phase::Todo) && !self.live.contains(&i.id);
+        let gone = open.clone().filter(gone).map(|i| i.id.clone()).collect();
         Rooms {
             fresh: true,
             pools: [(self.pool.clone(), room)].into(),
@@ -783,6 +779,8 @@ impl Host {
             coordinator_waits: self.coordinator_waits,
             quiet_until: self.quiet.then_some(9),
             running: ["c1".to_owned(), "c2".to_owned()].into(),
+            gone,
+            ..Rooms::default()
         }
     }
 }
@@ -868,20 +866,13 @@ impl World {
             .flat_map(|r| r.pools.values().flat_map(|p| p.holders.clone()))
             .collect();
         let pods = host.pods();
-        let stays = |i: &Item| {
-            if pods {
-                i.phase().is_some_and(|p| p != Phase::Todo)
-            } else {
-                wants(i)
-            }
-        };
-        host.live.retain(|id| board.item(id).is_some_and(stays));
+        host.live.retain(|id| board.item(id).is_some_and(wants));
         for item in &mut board.items {
             let live = host.live.contains(&item.id);
             if wants(item) && !live && admitted.contains(&item.id) && host.free() > 0 {
                 host.live.insert(item.id.clone());
             }
-            item.machine_wait = wants(item) && !host.live.contains(&item.id);
+            item.machine_wait = !pods && wants(item) && !host.live.contains(&item.id);
         }
         loop {
             board.rooms = Some(host.rooms(board));
@@ -1163,30 +1154,12 @@ impl World {
         true
     }
 
-    /// Every place for a pod belongs to a worker that waits for the end of another item: today only
-    /// a person helps, who allows one more here. No mark and no hold changes that.
-    fn a_person_has_to_make_room(&mut self) -> bool {
-        let Some(host) = self.host.as_mut().filter(|h| h.pods() && h.free() == 0) else {
-            return false;
-        };
-        let rests = |id: &String| {
-            let item = self.board.item(id).unwrap();
-            item.open().is_some_and(|o| o.slot == Slot::Paused)
-        };
-        let all = host.live.iter().all(rests);
-        host.cap += u32::from(all);
-        all
-    }
-
     /// Runs until every item ended; a board that nothing can move is a lock-up.
     pub(super) fn run(&mut self, rng: &mut Rng, lower: bool) {
         for _ in 0..2_000 {
             self.advance();
             if self.board.items.iter().all(|i| i.open().is_none()) {
                 return;
-            }
-            if self.a_person_has_to_make_room() {
-                continue;
             }
             let pending = self.pending();
             assert!(

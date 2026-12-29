@@ -2536,10 +2536,10 @@ fn the_room_of_a_machine_is_read_from_the_look_and_the_units_of_the_transaction(
     });
 }
 
-/// FR-019, the scenario `all_pods_taken`: a hold of a worker that runs keeps its pod, so it makes no room;
-/// one that is still starting gives its pod back.
+/// FR-019, the scenario `all_pods_taken`: a hold makes room for a pod, of a worker that runs (#2968) as of
+/// one that is still starting.
 #[test]
-fn no_worker_that_runs_makes_room_for_a_pod() {
+fn a_worker_that_runs_or_starts_makes_room_for_a_pod() {
     each(|w| {
         w.queue.set_kanban(limits(5, 5, 6, 10));
         w.projects.ensure("a", "d1", "/a").unwrap();
@@ -2562,8 +2562,8 @@ fn no_worker_that_runs_makes_room_for_a_pod() {
         };
         w.pod("p1", Some(&one), WorkerState::Running);
         w.pod("p2", Some(&two), WorkerState::Running);
-        let none = [(one.clone(), vec![]), (two.clone(), vec![])];
-        assert_eq!(frees(&w.first_room(&first)), none.into());
+        let each = [(one.clone(), vec![0]), (two.clone(), vec![0])];
+        assert_eq!(frees(&w.first_room(&first)), each.into());
     });
     each(|w| {
         w.queue.set_kanban(limits(5, 5, 6, 10));
@@ -2632,7 +2632,7 @@ fn the_place_of_a_held_task_whose_pod_still_starts_is_kept_for_a_first_task() {
         w.first(&first);
         let pods = w.rooms().pools[&Pool::Pods].clone();
         assert_eq!((pods.free, pods.leaving), (0, 1));
-        assert!(pods.holders.is_empty() && pods.starting.is_empty());
+        assert!(pods.holders.is_empty());
         let kept = kept_host_room(&w.env(), None).unwrap();
         assert_eq!(kept.get(&Pool::Pods).map(String::as_str), Some("First"));
     });
@@ -2675,7 +2675,9 @@ fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
         w.queue.set_kanban(limits(5, 5, 6, 10));
         w.projects.ensure("a", "d1", "/a").unwrap();
         let [starts, runs, held, waits] = ["1", "2", "3", "4"].map(|t| w.add("a", t, None));
-        for task in [&starts, &runs, &held] {
+        // Its unit is written once its worker runs.
+        claim(&w.env(), "c1", &["a".to_owned()], &starts, false).unwrap();
+        for task in [&runs, &held] {
             w.start(task);
         }
         let look = |cluster| {
@@ -2701,13 +2703,14 @@ fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
         w.order(|b| assert!(b.hold(&held, &jaro(), None, w.now)));
         let rooms = w.rooms();
         assert_eq!(rooms.needs[&waits], HostNeed::OneOf([Pool::Pods].into()));
+        // The pod of one that starts is there, or comes (#2968).
+        assert_eq!(rooms.needs[&starts], HostNeed::Has);
         assert!(!rooms.coordinator_waits);
         let pods = &rooms.pools[&Pool::Pods];
-        // The kept one gives its pod back (#2968); the held one stays outside.
-        assert_eq!((pods.free, pods.leaving), (1, 2));
+        // The kept one and the held one give their pods back (#2968).
+        assert_eq!((pods.free, pods.leaving), (1, 3));
         assert_eq!(pods.holders, [starts.clone(), runs].into());
-        assert_eq!(pods.starting, [starts].into());
-        assert_eq!(pods.outside, [Outside::KeptPods].into());
+        assert!(pods.outside.is_empty());
     });
 }
 
