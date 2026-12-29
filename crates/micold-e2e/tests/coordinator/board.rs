@@ -421,9 +421,9 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
         "yes",
         "the worktree stays: {worktree}"
     );
-    assert_eq!(
-        bindings(&cluster),
-        others,
+    // A worker an earlier case left may still be stopping, so `others` can only shrink.
+    assert!(
+        bindings(&cluster).is_subset(&others),
         "no worker runs while its item is in CI"
     );
 
@@ -513,7 +513,10 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
             "{question}"
         );
     }
-    assert_eq!(bindings(&cluster), others, "no worker runs while it waits");
+    assert!(
+        bindings(&cluster).is_subset(&others),
+        "no worker runs while it waits"
+    );
     let refused = coordinator.tools.result(
         "answer_question",
         json!({"request_id": question["request_id"], "text": "go on"}),
@@ -644,7 +647,7 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
         api.until(
             &format!("no worker runs {when}"),
             PARKED_OR_BACK_WITHIN,
-            || (bindings(&cluster) == others).then_some(()),
+            || bindings(&cluster).is_subset(&others).then_some(()),
         );
     };
 
