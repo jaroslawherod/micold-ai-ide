@@ -7,15 +7,16 @@
 #   <pr>    the PR number (a leading # is stripped)
 #
 # Reads the PR from GitHub once (vl_read_pr) and may `git fetch` the branch and base. Posts no comment, writes
-# no file in the repository, pushes nothing. A clean replay is `carried`: the guard posts the carry
-# comment at merge time.
+# no file in the repository, pushes nothing. A clean replay or a conflict-free merge of main is
+# `carried`: the guard posts the carry comment at merge time.
 #
 # Output: at most one detail line, then exactly one last line `reason=<slug>`. First failure wins.
 #
 #   Slug                   Exit  Condition
 #   ok                     0     every required review approved for the head, or for a head that
 #                                differs only in ledger files
-#   carried                0     approved verdict over a clean replay (detail: carried <H> -> <P>)
+#   carried                0     approved verdict over a replay or a conflict-free merge of main
+#                                (detail: carried <H> -> <P>)
 #   unguarded              0     no ledger names the branch and <unit> has no ledger
 #   usage                  2     empty or missing argument, or a <unit> that does not exist
 #   gh-failed              10    reading the PR fails, the head is not 40-hex, or the branch is empty
@@ -24,7 +25,7 @@
 #   verdict-not-approved   13    a required review's latest round is not CLEAN or MINOR-ONLY
 #   head-invalid           14    a required row has no valid head
 #   head-unreachable       15    the reviewed or current head is missing after one fetch
-#   verdict-stale          16    the code changed since the review (or a merge commit, or no change)
+#   verdict-stale          16    the code changed since the review (a conflict edit included), or no change
 #   heads-incomparable     17    the heads cannot be compared, or the base is unreadable
 #   ledger-invalid         18    `schema.sh validate ledger` fails outside the repairable set
 #   ledger-repairable      19    the only invalid line is `invalid worktree_branch: missing`

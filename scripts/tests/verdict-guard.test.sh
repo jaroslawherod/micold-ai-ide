@@ -143,9 +143,32 @@ check "carry: a conflict resolution is refused" 7 're-review: .*head changed' gu
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; H="$(head_of)"; record "Review B M1" 1 8 "$H" CHANGES >/dev/null; commit_all ledger; move_base; pr_json_at "$(head_of)"
 check "carry: a CHANGES verdict is not carried" 7 're-review: Review B M1 round 1 is not approved \(CHANGES\)' guard 8
 
-setup_pr; git switch -q main; echo b > b.txt; git add -A; git commit -qm base; git push -q origin main; git switch -q wt
-git merge -q --no-ff main -m "merge main" >/dev/null 2>&1; git push -q origin wt; pr_json_at "$(head_of)"
-check "carry: a merge commit in the range is refused" 7 're-review: .*merge commit' guard 8
+# --- a verdict survives a conflict-free merge of main (#2725) ---------------------------------------------------------------
+setup_pr; advance_main b.txt b; merge_main; P1="$(head_of)"; pr_json_at "$P1"
+check "merge: a conflict-free merge of main is carried" 0 "^CARRIED 8 $H $P1$" guard 8
+advance_main c.txt c; merge_main; P2="$(head_of)"; pr_json_at "$P2"
+check "merge: a second merge of main is carried from the original H" 0 "^CARRIED 8 $H $P2$" guard 8
+
+# main edits a line two below the PR's: a clean merge that changes the context of the PR's hunk.
+setup_near() { # setup_near: PR 8 changes line 5 of near.txt, approved; sets d, H
+  d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+  git switch -q main; seq 1 10 > near.txt; git add -A; git commit -qm near; git push -q origin main; git switch -q wt; merge_main
+  sed -i 's/^5$/five/' near.txt; commit_all "change line 5"; H="$(head_of)"; record >/dev/null; commit_all ledger
+}
+setup_near; git switch -q main; sed -i 's/^7$/seven/' near.txt; git commit -qam near7; git push -q origin main; git switch -q wt; merge_main; pr_json_at "$(head_of)"
+check "merge: main changing a line next to the PR's hunk is carried" 0 "^CARRIED 8 $H " guard 8
+
+setup_pr; advance_main code.txt other; merge_main resolved; pr_json_at "$(head_of)"
+check "merge: a conflict resolution editing the PR's lines is refused" 7 're-review: .*head changed' guard 8
+check "merge: a refused resolution posts no comment" 0 '^0$' comments
+
+setup_pr; advance_main b.txt b; git merge -q --no-ff --no-commit main >/dev/null 2>&1; echo slipped >> code.txt; commit_all "evil merge"; pr_json_at "$(head_of)"
+check "merge: an edit slipped into a clean merge commit is refused" 7 're-review: .*head changed' guard 8
+
+# A binary file has no patch text: its content must still count.
+setup_pr; printf 'a\0a' > bin.dat; commit_all bin; record "Review B M1" 2 8 "$(head_of)" >/dev/null; commit_all ledger2
+advance_main b.txt b; git merge -q --no-ff --no-commit main >/dev/null 2>&1; printf 'z\0z' > bin.dat; commit_all "swap binary in merge"; pr_json_at "$(head_of)"
+check "merge: a binary file changed in a merge commit is refused" 7 're-review: .*head changed' guard 8
 
 setup_pr; cp specs/042-x/autopilot.yml "$d/led.yml"; git reset -q --hard main; mkdir -p specs/042-x; cp "$d/led.yml" specs/042-x/autopilot.yml; git add -A; git commit -qm "ledger only"; git push -q -f origin wt; pr_json_at "$(head_of)"
 check "carry: an empty (ledger-only) range is refused" 7 're-review: .*no change' guard 8

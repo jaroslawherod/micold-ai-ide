@@ -25,7 +25,8 @@ by hand (`gate-hook.sh` denies it; the one exception is a cloud thread, [../rule
 ## A verdict belongs to one head
 
 A review verdict counts for the commit it covered. Every round is recorded with
-`scripts/autopilot/record-verdict.sh <ledger> <review> <round> <scope> <snapshot> <head> <verdict>`:
+`scripts/autopilot/record-verdict.sh <ledger> <review> <round> <scope> <snapshot> <head> <verdict> [--files <f1,f2>]`
+(`--files`: [review-rounds.md](review-rounds.md), *After it returns*):
 `scope` is a PR number, a milestone ID or `design`, `head` is `git rev-parse HEAD` with the review's
 fixes committed (before the ledger commit), `verdict` starts with `CLEAN`, `MINOR-ONLY`, `CHANGES`
 or `pending`. A `reviews` row has the fields `review`, `round`, `scope`, `head`, `snapshot`, `verdict`.
@@ -37,15 +38,15 @@ differs only in ledger files (`specs/*/autopilot*.yml`, bugs and quick ledgers).
 no ledger names is not guarded (`UNGUARDED`). Anything else is refused: a head changed since the
 review, no row, `CHANGES` or `pending`, an unreadable PR head or ledger. `gh` failing is a refusal.
 
-### Carrying a verdict over a clean replay
+### Carrying a verdict over a replay or a merge of main
 
-A replay (rebase, amended message; units no longer make them) leaves the code unchanged, so an
-**approved** verdict carries from `H` to the new head `P` when, ledger files excluded, neither
-`merge-base(X,base)..X` range has a merge commit or is empty, the ordered `git patch-id --stable`
-lists and the `git diff --name-status -M` path sets are equal. Anything else (a conflict resolution,
-a merge of `main` after the review: re-review its fix diff) does not carry; `CHANGES` and `pending`
-never do. The guard comments `verdict carried <H> -> <P>` once per pair and prints `CARRIED <n> <H>
-<P>`; `H` stays the ledger's original SHA, so chains do not drift.
+A conflict-free `git merge origin/main`, like a replay (rebase, amended message; units no longer make
+them), leaves the PR's work unchanged, so an **approved** verdict carries from `H` to the new head `P`
+when, ledger files excluded, the net diff `merge-base(X,base)..X` of both is the same (patch-id, paths,
+modes, binary blobs), or `P` equals the conflict-free `git merge-tree` of `H` and the base it holds.
+Anything else (a conflict resolution or another edit of the work: re-review its fix diff) does not
+carry; `CHANGES` and `pending` never do. The guard comments `verdict carried <H> -> <P>` once per pair
+and prints `CARRIED <n> <H> <P>`; `H` stays the ledger's original SHA, so chains do not drift.
 
 | Last line | Do |
 |---|---|
