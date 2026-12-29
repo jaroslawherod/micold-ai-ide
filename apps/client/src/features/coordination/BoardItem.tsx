@@ -178,7 +178,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         />
       ) : null}
       {(task.handoff?.changes_needed ?? []).map((change, at) => (
-        <Mark key={`change-${at}`} testID={`task-handoff-change-${id}-${at}`} icon="undo-variant" text={t("board.handoff.change", { text: change })} />
+        <Mark key={`change-${at}`} testID={`task-handoff-change-${id}-${at}`} icon="pencil-outline" text={t("board.handoff.change", { text: change })} />
       ))}
       {(task.handoff?.remaining ?? []).map((left, at) => (
         <Mark key={`left-${at}`} testID={`task-handoff-left-${id}-${at}`} icon="alert-circle-outline" text={t("board.handoff.left", { text: left })} />
