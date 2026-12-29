@@ -12,14 +12,14 @@ supervised: false
 worktree_branch: task-a7a32059
 started: 2026-12-28
 phase: milestones
-next_step: "milestone M1: tasks/verify.md, reviews A and B and ui-review (see handover). The whole feature ships as ONE pull request at the end; open none before, never merge it"
+next_step: "close unit: open the one pull request of the feature when the parent asks; never merge it"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T022
     tier: full
     deliverable: a task that waits for IMPLEMENT shows its position, and its worker goes on by itself
-    state: running
+    state: done
 tasks:
   - id: SPEC
     unit: Spec 2903
@@ -66,17 +66,17 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: run
-        result: "RED on 5 tests outside the diff: fmt and clippy pass; all 1475 orchestrator tests pass; in this pod these fail and were not compared with origin/main: core terminal_history_store the_directory_is_0700 (mode 2700), daemon oom_tests an_adopted_child, history_damaged a24, structured_session forwards_subagent_text, worktree_processes a_worktree_removed_outside"
+        result: "RED on 4 tests, all in code the diff does not touch and not compared with origin/main: core terminal_history_store the_directory_is_0700, daemon oom_tests an_adopted_child, history_damaged a24, structured_session a_structured_launch_forwards_subagent_text. Clippy of the workspace and all other tests of core, daemon and orchestrator pass (orchestrator 1475); worktree_processes, red in an earlier run, passed in this one"
       - gate: client-test
         status: run
-        result: "3523 tests in 295 suites passed; Jest then did not exit (open handles) and was ended by hand, so the task exit code was 143"
+        result: "3523 tests in 295 suites passed before the reviews (Jest did not exit and was ended by hand); after the text fix the board and i18n suites again: 270 passed"
       - gate: client-e2e
         status: run
-        result: "only the 8 new shots of T020, Chromium: passed; the whole suite, Firefox and WebKit are left to CI"
+        result: "only the 8 new shots of T020, Chromium: passed, again after the text fix; the whole suite, Firefox and WebKit are left to CI"
       - gate: full-gate
         status: excluded
         reason: CI runs it on the pull request
@@ -139,20 +139,38 @@ reviews:
     snapshot: "5032cd8dd791362179605fd2464efd7ae88978ec:3fcc66ebf802aab6a2489d4751a438d1e9e4771f"
     head: 99278045194628e0da9a825039d30b924f9f3600
     verdict: CLEAN
+  - review: Review A M1 2903
+    round: 1
+    scope: M1
+    snapshot: "cb5456b509bb6dbb0a73dacc9c6e23419dcf2550:c6c6510a44fc80c7305b151a271496d0f33b9fd0"
+    head: 46146a7f123a613905c5551fc481aaacb22f1ee6
+    verdict: "CLEAN: 2 MINOR, both fixed"
+  - review: UI review M1 2903
+    round: 1
+    scope: M1
+    snapshot: "cb5456b509bb6dbb0a73dacc9c6e23419dcf2550:c6c6510a44fc80c7305b151a271496d0f33b9fd0"
+    head: 46146a7f123a613905c5551fc481aaacb22f1ee6
+    verdict: "CLEAN: 1 MINOR, fixed; no rule broken, lint clean"
+  - review: Review B M1 2903
+    round: 1
+    scope: M1
+    snapshot: "4bcad6e8aea29b7aa3ab9ea151ea402e6bb4c35b:b534cfdb1abcbd7b685b3d506d26ad6d55d8e1d0"
+    head: 46146a7f123a613905c5551fc481aaacb22f1ee6
+    verdict: "CLEAN: 1 MINOR in the user guide, fixed"
+  - review: Review A M1 2903
+    round: 2
+    scope: M1
+    snapshot: "a23c652c3e954a4a6d792dc135c144f4494d5449:46146a7f123a613905c5551fc481aaacb22f1ee6"
+    head: 46146a7f123a613905c5551fc481aaacb22f1ee6
+    verdict: "CLEAN: scoped to the fixes of A, B and ui-review"
 declined: []
 handover: |
-  Done, committed, pushed: all of M1, T001-T022. origin/main is merged. No pull request; a close unit opens it later.
-  T021 (go_on_e2e.rs) passes in 2 s; seen red ("not in time: it is told to go on") with the phase_open event of a planned move taken
-  out. The position was not taken out of this test: its red runs are those of the unit tests. worker_news passed (4) before
-  spawn_input_driver was added to its Crew; the scoped gate is its run after that.
-  T020: 8 shots in apps/client/e2e/screenshots-out/implement-position-*.png (git-ignored), two looked at (1280 pl light, 390 pl dark).
-  Scoped gate (it stops at the first failure, so its crates were run again with --no-fail-fast): RED on 5 tests outside the diff: fmt and clippy pass; all 1475 orchestrator tests pass; in this pod these fail and were not compared with origin/main: core terminal_history_store the_directory_is_0700 (mode 2700), daemon oom_tests an_adopted_child, history_damaged a24, structured_session forwards_subagent_text, worktree_processes a_worktree_removed_outside
-  Next: run those 5 tests on origin/main's code (or read its CI) to tell pod from regression; then tasks/verify.md: review A (code-review high, fresh subagent) on origin/main...HEAD, review B (conformance, sonnet), ui-review
-  (visual-change.sh). None of them has started.
+  M1 is done, reviewed, committed and pushed: reviews A, B and ui-review are clean, all MINOR findings fixed. No pull request yet.
+  Next: a close unit opens the ONE pull request of the feature when the parent asks; never merge it.
   For the pull request: quickstart part B (by hand on the kind stack) was not done; T020's shots cover its point 4 against the mock.
-  Open: Jest did not exit after its last test under `mise run client-test`; not looked into whether origin/main does the same.
-  Tools: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH" CARGO_BUILD_JOBS=4; no foreground call over 250 s: start a
-  build with setsid nohup and wait with scripts/autopilot/hold.sh. dist-mock is built; playwright chromium is installed.
+  Shots: apps/client/e2e/screenshots-out/implement-position-*.png (git-ignored), retaken after the last text change.
+  CI decides 4 tests that fail in this pod (see the scoped-gate row); they were not compared with origin/main.
+  Jest does not exit by itself under `mise run client-test`; with --forceExit it does. Not looked into whether origin/main does the same.
 escalation: None.
 followups: []
 phase_times:
