@@ -2611,6 +2611,8 @@ fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
         w.order(|b| assert!(b.hold(&held, &jaro(), None, w.now)));
         let rooms = w.rooms();
         assert_eq!(rooms.needs[&waits], HostNeed::OneOf([Pool::Pods].into()));
+        // The pod of one that starts is there, or comes (#2968).
+        assert_eq!(rooms.needs[&starts], HostNeed::Has);
         assert!(!rooms.coordinator_waits);
         let pods = &rooms.pools[&Pool::Pods];
         // The kept one and the held one give their pods back (#2968).

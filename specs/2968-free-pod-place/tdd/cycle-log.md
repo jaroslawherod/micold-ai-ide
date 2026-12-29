@@ -141,3 +141,42 @@ against FR-007, not a slow test.
 - the race itself, with temporary delays of 400 ms before the tick stores its look and 60 ms before the board is asked: 5 of 204 runs
   failed with the rows of CI without the fix, 0 of 204 with it
 - so the leap of the clock (above) was not what this test met
+
+## M2: held, paused and waiting workers
+
+Test-first for the client only. The tests of the rules, the board and the driver were written with or after the code; each was then run with a
+fault in the production code it is about (`none` passes all).
+
+Commands: `cargo test -p micold-core --lib --test main -- worker_place board` and `cargo test -p micold-orchestrator --test orchestrator --
+worker_pods::hold worker_pods::merged a_merge_on_github`.
+
+| Fault | Failed |
+|---|---|
+| a held worker keeps its pod | core: `a_held_and_a_parked_worker_give_their_pod_back_once_no_turn_runs`, `a_worker_without_work_that_is_away_goes_after_the_bound`; end to end: `held_worker_gives_its_place_and_resumes_on_its_files`, `closed_on_hold_keeps_and_reports_the_work`, `held_and_parked_workers_of_before_give_their_pods_back`, `resume_without_a_place_waits_and_spends_no_attempt`, `two_orders_in_quick_succession_never_give_two_pods`, `unreachable_held_worker_is_put_away_after_the_bound`, `third_failed_come_back_holds_neither_slot_nor_place` |
+| a parked worker keeps its pod | core: the same two; end to end: `a_merge_on_github_removes_the_files_of_a_worker_without_a_pod`, `failed_checks_bring_it_back_before_a_new_start`, `green_checks_take_a_review_slot_without_a_pod`, `paused_task_gives_its_place_and_returns_with_its_conversation`, `held_and_parked_workers_of_before_give_their_pods_back` |
+| a session started by hand has no ten idle minutes | core: `a_parked_workers_session_started_by_hand_keeps_its_pod_for_ten_idle_minutes`; end to end: `start_session_on_a_parked_task_runs_then_goes_idle` |
+| the board stops the session started by hand | `start_session_on_a_parked_task_runs_then_goes_idle` |
+| the coordinator is not told that a worker was put away | core: `a_worker_without_work_that_is_away_goes_after_the_bound`; end to end: `unreachable_held_worker_is_put_away_after_the_bound` |
+| the third failure does not mark the unit | `third_failed_come_back_holds_neither_slot_nor_place` |
+| the board does not know that a pod is gone | eight end-to-end tests, `resume_without_a_place_waits_and_spends_no_attempt` and `paused_task_gives_its_place_and_returns_with_its_conversation` among them |
+| the wish for a place is not stored | `resume_without_a_place_waits_and_spends_no_attempt`, `failed_checks_bring_it_back_before_a_new_start`, `green_checks_take_a_review_slot_without_a_pod`, `paused_task_gives_its_place_and_returns_with_its_conversation` |
+| a worker that waits for an answer counts as parked | `unanswered_question_keeps_the_pod` |
+| a slot without a pod is kept | core only: `board::room::tests::a_slot_without_a_pod_is_given_up` |
+| one that starts needs a place | `board::the_places_for_pods_are_counted_from_the_rows_of_the_transaction` (its line was added after no test failed with this fault) |
+
+`a_starting_worker_keeps_its_slot_without_a_free_place` guards behaviour from before and fails with none of these faults.
+
+### A pod brought back and given back without end
+
+Found by `third_failed_come_back_holds_neither_slot_nor_place` (`it does not go on`, 90 s): the row went from `resuming` to `present` and back at
+every look. The board asked for the room of the daemon that had just come back, which had not reported yet, took the silence for "no room", and
+gave slot and place up again.
+
+- red: that test and `held_worker_gives_its_place_and_resumes_on_its_files`, also later with the question put back in on purpose
+- green: a worker with a pod of its own is resumed without that question (`bring_back` in `board_sessions.rs`)
+
+### Client
+
+- red: `shows the worker of an open task without a pod in the user's group, ...` and `leaves a task its own text on the board while its worker
+  rests, ...` in `workerPod.test.tsx`: 2 failed, 67 passed
+- green: 693 tests of coordination and i18n
