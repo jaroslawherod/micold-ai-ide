@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: plan
-next_step: "Plan review round 1, then tasks unit"
+next_step: "Plan review round 2 (scoped, sonnet), then tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -84,7 +84,7 @@ decisions:
   - id: D10
     phase: plan
     question: "How does a refused report hold the task in Implement?"
-    answer: "A stored refusal; observe reads the item as not reported, so it wants no place in CI"
+    answer: "A stored refusal; observe judges as today, then drops the wish for CI and the endings Merged and DoneWithoutPr"
     by: agent-resolved
     evidence: "specs/3061-visible-steps/research.md R7; crates/micold-core/src/coordination/board.rs observe"
   - id: D11
@@ -99,6 +99,24 @@ decisions:
     answer: "Two: results, report and card together; the settings alone"
     by: agent-resolved
     evidence: "owner's wish for as few as sensible; specs/3061-visible-steps/research.md R12"
+  - id: D13
+    phase: plan
+    question: "When is a report accepted without knowing the steps?"
+    answer: "Only without required steps, or when the linked daemon cannot tell them; never because no row is stored. Unlinked: stored steps may accept, never refuse"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/spec.md FR-006, FR-010, FR-012; plan review round 1, F1"
+  - id: D14
+    phase: plan
+    question: "Does a refused report of a mistyped pull request hold the task?"
+    answer: "No: only one of the task's own branch, or accepted before, stands (spec FR-016, edge case A wrong number)"
+    by: agent-resolved
+    evidence: "specs/2900-attach-unreported-pr/spec.md (branch rule); specs/3061-visible-steps/research.md R8"
+  - id: D15
+    phase: plan
+    question: "What does report_done do when a commit or the steps cannot be read?"
+    answer: "The whole call is refused, nothing is stored, and it can be made again"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/spec.md FR-011; plan review round 1, F2"
 reviews:
   - review: Spec review
     round: 1
@@ -116,7 +134,13 @@ reviews:
     round: 1
     scope: design
     snapshot: "b0640bc9423491c27ad49aaf82436879bb7f0af8:adb1f26530918d7093f2e817bfc0fec0ca687e0b"
-    head: adb1f26530918d7093f2e817bfc0fec0ca687e0b
+    head: 5de4e3c67e816a6d60bd886ba72ed8430aa2c5ce
+    verdict: "CHANGES: 6 MAJOR, 1 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "bcf66e77251b840fb2db88f6c02fb8427368cb65:5de4e3c67e816a6d60bd886ba72ed8430aa2c5ce"
+    head: 5de4e3c67e816a6d60bd886ba72ed8430aa2c5ce
     verdict: pending
 declined: []
 handover: None.
