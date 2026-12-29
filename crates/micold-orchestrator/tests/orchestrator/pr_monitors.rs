@@ -161,7 +161,7 @@ fn a_marked_link_is_shown_and_not_counted_for_ready_to_close() {
     monitor(w.prs.monitor_only("c1", "p", "p", 12, unit, 10).unwrap());
     let (monitors, links) = (w.prs.list(None).unwrap(), w.prs.links().unwrap());
     let units = w.units.units().unwrap();
-    assert!(readiness(&monitors, &links, &units).is_empty());
+    assert!(readiness(&monitors, &links, &units, &Default::default()).is_empty());
     let named = serde_json::json!({"project": "p", "repository": "p", "number": 12});
     let shown = call(&w, &coordinator(), "get_pr", named).unwrap();
     assert_eq!(shown["units"][0]["unit"], "p / b1");
@@ -173,7 +173,7 @@ fn a_marked_link_is_shown_and_not_counted_for_ready_to_close() {
     let mut rows = vec![micold_orchestrator::coordination::messages::child_row(
         &all, &units[0], None,
     )];
-    mark_children(&mut rows, &monitors, &links, &units);
+    mark_children(&mut rows, &monitors, &links, &units, &Default::default());
     assert_eq!(rows[0].prs[0].number, 12);
     assert!(!rows[0].ready_to_close);
 }
@@ -462,6 +462,7 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
             &w.prs.list(None).unwrap(),
             &w.prs.links().unwrap(),
             &w.units.units().unwrap(),
+            &Default::default(),
         )
         .get(u.record.id.as_str())
         .copied()
@@ -598,6 +599,7 @@ fn the_client_row_and_the_child_carry_the_pr_and_ready_to_close() {
             &w.prs.list(None).unwrap(),
             &w.prs.links().unwrap(),
             &units,
+            &Default::default(),
         );
         rows.remove(0)
     };
@@ -852,6 +854,7 @@ fn the_kind_prs_flow_names_the_unit_by_its_create_worktree_ref_and_a_merge_is_re
         &w.prs.list(None).unwrap(),
         &w.prs.links().unwrap(),
         &units,
+        &Default::default(),
     );
     assert!(children[0].ready_to_close);
     assert_eq!(children[0].prs[0].number, number);

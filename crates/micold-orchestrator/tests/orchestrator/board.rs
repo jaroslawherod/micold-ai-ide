@@ -39,7 +39,9 @@ use micold_orchestrator::coordination::coordinator_runtime_store::{
 use micold_orchestrator::coordination::flow_source::Repository;
 use micold_orchestrator::coordination::holds::{self, OrderedBy};
 use micold_orchestrator::coordination::host_room::{Look, Machine};
-use micold_orchestrator::coordination::messages::{serve as serve_message, Caller, MessageEnv};
+use micold_orchestrator::coordination::messages::{
+    serve as serve_message, settle_ended, Caller, MessageEnv,
+};
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
 use micold_orchestrator::coordination::operations::auto_start::{
     auto_start_next, first_start_next, tell_auto_start,
@@ -2173,7 +2175,65 @@ fn an_item_whose_worker_was_stopped_ends_when_its_coordinator_closes_the_listed_
         w.advance();
         assert_eq!(w.phase(&first), "failed");
         assert_eq!(w.blocks(&next), ["dependency"]);
-        assert_eq!(w.queue.capacity().unwrap().of("c1"), before + 1);
+        // One for the unit that ended, one for the place in PLAN.
+        assert_eq!(w.queue.capacity().unwrap().of("c1"), before + 2);
+    });
+}
+
+/// #2958: a unit end that opens no place in a phase still gives the next `capacity_free` a key of
+/// its own, so a coordinator refused again after an acknowledged notice is told.
+fn told_again_after(set_down: UnitState, end: impl Fn(&World, &str)) {
+    each(|w| {
+        let first = w.add("a", "one", None);
+        w.add("a", "waits", None);
+        let unit = w.start(&first);
+        w.units
+            .set_state(&UnitId::new(unit.clone()), set_down)
+            .unwrap();
+        settle(&w.env()).unwrap();
+        let running = ["c1".to_owned()];
+        let refused_and_emitted = || {
+            w.queue.mark_capacity_refused("c1", w.now).unwrap();
+            emit_capacity_free(&w.env(), &running, true).unwrap();
+            w.events("capacity_free").len()
+        };
+        assert_eq!(refused_and_emitted(), 1);
+        for (m, _) in w.messages.list("c1").unwrap() {
+            let patch = StatePatch {
+                acked_at: Some(w.now),
+                ..Default::default()
+            };
+            w.messages.patch(&m.id, &patch).unwrap();
+        }
+        assert_eq!(refused_and_emitted(), 1, "no transition: nothing new");
+        end(&w, &unit);
+        settle(&w.env()).unwrap();
+        assert_eq!(refused_and_emitted(), 2, "its worker's session ends");
+        assert_eq!(refused_and_emitted(), 2, "not doubled while unread");
+    });
+}
+
+#[test]
+fn a_coordinator_refused_again_is_told_when_a_unit_closes_without_opening_a_phase_place() {
+    // The item of a unit that reported done has ended: closing it moves nothing.
+    told_again_after(UnitState::Done, |w, unit| {
+        let coordinator = Caller::Coordinator {
+            id: "c1".to_owned(),
+            session: "cs".to_owned(),
+        };
+        let args = json!({ "session": unit }).to_string();
+        serve_message(&w.env(), &coordinator, "close_unit", &args).unwrap();
+    });
+}
+
+#[test]
+fn a_coordinator_refused_again_is_told_when_a_worker_session_exits() {
+    // Its item keeps its place in its phase (FR-036).
+    told_again_after(UnitState::Running, |w, unit| {
+        let units = w.units.units().unwrap();
+        let ended = units.iter().find(|u| u.record.id.as_str() == unit).unwrap();
+        let session = ended.session_id.clone().unwrap();
+        assert_eq!(settle_ended(&w.env(), &[session]).unwrap(), [unit]);
     });
 }
 
