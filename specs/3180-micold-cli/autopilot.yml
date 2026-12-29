@@ -13,7 +13,7 @@ worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
 phase: done
 next_step: handoff
-prs: []
+prs: [3208]
 milestones:
   - id: M1
     tasks: T001-T019
