@@ -54,15 +54,35 @@ async fn the_view_agrees_with_a_refusal_and_creates_nothing() {
     f.assert_nothing_of("s1");
 }
 
-/// Owner decision D7: with no setting the view reports the default mode, `warn`.
-#[tokio::test]
-async fn with_no_setting_the_view_reports_the_default_mode_warn() {
+/// `start_capacity` with no setting, on a host whose one minute load is `load1`: the load is given,
+/// since the default limit is the core count and the test host's own load may be above it (#2871).
+async fn unset_view_at_load(load1: &str) -> serde_json::Value {
     let f = Fixture::unconfigured().await;
     f.state.set_config(host_config(""));
     f.state.memory().replace(&Some(sample(13824, 5000)));
-    let out = f.call(DEFAULT, "start_capacity", json!({})).await;
+    let dir = tempfile::tempdir().unwrap();
+    let loadavg = dir.path().join("loadavg");
+    std::fs::write(&loadavg, format!("{load1} 0.00 0.00 1/1 1\n")).unwrap();
+    f.state.set_loadavg_path(loadavg);
+    f.call(DEFAULT, "start_capacity", json!({})).await
+}
+
+/// Owner decision D7: with no setting the view reports the default mode, `warn`.
+#[tokio::test]
+async fn with_no_setting_the_view_reports_the_default_mode_warn() {
+    let out = unset_view_at_load("0.00").await;
     assert_eq!(out["mode"], "warn", "{out}");
     assert_eq!(out["admit"], true, "{out}");
+}
+
+/// With no setting the load limit is the core count, and the view names the load above it.
+#[tokio::test]
+async fn with_no_setting_a_load_above_the_cores_is_not_admitted() {
+    let out = unset_view_at_load("100000.00").await;
+    assert_eq!(out["mode"], "warn", "{out}");
+    assert_eq!(out["admit"], false, "{out}");
+    let reason = out["reason"].as_str().unwrap_or_default();
+    assert!(reason.starts_with("the load is 100000"), "{out}");
 }
 
 /// `warn` mode only changes what a start does: the view still says what the decision is.
@@ -89,15 +109,20 @@ async fn without_a_cgroup_limit_the_cap_and_free_slots_are_null() {
     assert_eq!(out["admit"], true, "{out}");
 }
 
-/// An orchestrator that answers every coordinator call with `answer` and keeps what it was asked.
-struct Answers {
+/// An orchestrator that answers every coordinator call with `answer`, or never without one, and
+/// keeps what it was asked.
+pub(crate) struct Answers {
     own: WireDaemonId,
-    answer: Result<String, CoordinatorCallError>,
-    asked: Mutex<Vec<(String, String)>>,
+    answer: Option<Result<String, CoordinatorCallError>>,
+    pub(crate) asked: Mutex<Vec<(String, String)>>,
 }
 
 impl Answers {
-    fn with(answer: Result<String, CoordinatorCallError>) -> Arc<Self> {
+    pub(crate) fn with(answer: Result<String, CoordinatorCallError>) -> Arc<Self> {
+        Self::or_silence(Some(answer))
+    }
+
+    pub(crate) fn or_silence(answer: Option<Result<String, CoordinatorCallError>>) -> Arc<Self> {
         Arc::new(Self {
             own: WireDaemonId::new("d1").unwrap(),
             answer,
@@ -116,7 +141,7 @@ impl PeerGateway for Answers {
         _identity: ProjectIdentity,
         _call: PeerOp,
     ) -> BoxFuture<'_, Result<PeerReply, PeerError>> {
-        unreachable!("start_capacity asks no other daemon")
+        unreachable!("no other daemon is asked")
     }
 
     fn coordinator_call(
@@ -127,7 +152,12 @@ impl PeerGateway for Answers {
     ) -> BoxFuture<'_, Result<String, CoordinatorCallError>> {
         self.asked.lock().unwrap().push((tool, args));
         let answer = self.answer.clone();
-        Box::pin(async move { answer })
+        Box::pin(async move {
+            match answer {
+                Some(answer) => answer,
+                None => std::future::pending().await,
+            }
+        })
     }
 }
 

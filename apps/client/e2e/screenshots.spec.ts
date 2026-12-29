@@ -4,7 +4,7 @@
 // count: one column under 600 px, the navigation drawer beside it from 600 px (2174 FR-005).
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { BOARD_PROJECT, boardTask, createCoordinator, openDecision, openSettings, provisionMock, pushChange, seedBoard, seedChildren, signIn, signInToDesk } from "./helpers";
+import { BOARD_PROJECT, boardTask, createCoordinator, openDecision, openDeskPart, openSettings, provisionMock, pushChange, seedBoard, seedChildren, signIn, signInToDesk, startInLocale } from "./helpers";
 
 // 2174 T061 (SC-007): the top app bar at 1440 x 900 is at most 48 px tall; the Settings page and the
 // sign-in card are recorded beside the home route.
@@ -287,5 +287,33 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByTestId("settings-body-projects")).toBeInViewport();
       await page.screenshot({ path: `e2e/screenshots-out/settings-projects-${width}-${scheme}.png` });
     });
+  }
+}
+
+// #2903 T020 (FR-004): cards that wait for a place in IMPLEMENT say their position, in both languages; the text
+// wraps and is not cut.
+for (const scheme of ["light", "dark"] as const) {
+  for (const [locale, text] of [["en", "Paused: waits for a free place in Implement, position 12"], ["pl", "Wstrzymane: czeka na wolne miejsce w fazie Implementacja, pozycja 12"]] as const) {
+    for (const [width, height] of [[390, 844], [1280, 900]] as const) {
+      test(`a wait for IMPLEMENT shows its position at ${width} px, ${locale}, ${scheme}`, async ({ page }) => {
+        await startInLocale(page, locale);
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+        await page.setViewportSize({ width, height });
+        await signInToDesk(page);
+        await createCoordinator(page, "board-c");
+        await openDeskPart(page, "kanban");
+        await pushChange(page, boardTask("a", "implement", 1));
+        for (const [id, position] of [["b", 1], ["c", 12]] as const)
+          await pushChange(page, boardTask(id, "plan", position + 1, { waiting: { cause: "phase", phase: "implement", position } }));
+        // A phone shows one phase at a time.
+        if (width < 600) await page.getByTestId(`board-${BOARD_PROJECT}-show-plan`).click();
+        const wait = page.getByTestId("task-wait-c");
+        await wait.scrollIntoViewIfNeeded();
+        await expect(wait).toContainText(text);
+        expect(await wait.evaluate((n) => [n, ...Array.from(n.querySelectorAll("*"))].every((e) => e.scrollWidth <= e.clientWidth || getComputedStyle(e).display === "inline"))).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await page.screenshot({ path: `e2e/screenshots-out/implement-position-${width}-${locale}-${scheme}.png` });
+      });
+    }
   }
 }

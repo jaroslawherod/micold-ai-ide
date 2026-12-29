@@ -64,6 +64,8 @@ pub struct CoordinationService {
     pub(crate) looks: crate::coordination::board_sessions::Looks,
     /// What the last look at the coordinators' sessions saw (#2995 FR-038).
     pub(crate) wakes: crate::coordination::coordinator_wakes::Wakes,
+    /// What the looks at the unread go-on events remember (#2903).
+    pub(crate) go_ons: crate::coordination::go_on::GoOns,
     /// The PR monitors (#2778 M6, migration 0025).
     pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
     /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
@@ -154,6 +156,7 @@ impl CoordinationService {
             merging: Default::default(),
             looks: Default::default(),
             wakes: Default::default(),
+            go_ons: Default::default(),
             prs: Arc::new(crate::coordination::pr_monitors_store::SqlPrStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

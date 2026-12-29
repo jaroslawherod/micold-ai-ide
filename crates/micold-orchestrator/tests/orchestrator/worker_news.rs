@@ -22,17 +22,17 @@ use crate::ws_coordinator_runtime::{area_of, create, runtime_store, start};
 use crate::ws_support::{fast, Api};
 use crate::{mcp, structured};
 
-const PROJECT: &str = "remote:github.com/acme/a";
+pub(super) const PROJECT: &str = "remote:github.com/acme/a";
 /// A worker's turn, which does not end.
 const TURN: &str = "initialize\nawait-stdin\npause 3000000\n";
 /// The silent window of these workers, in seconds: longer than all that goes before the last one.
 const SILENT: u64 = 150;
 
 /// A coordinator on `d1`, in no turn, and its workers on `d2`.
-struct Crew {
-    api: Api,
+pub(super) struct Crew {
+    pub(super) api: Api,
     d1: Daemon,
-    d2: Daemon,
+    pub(super) d2: Daemon,
     /// Where the coordinator's session runs.
     area: PathBuf,
     session: String,
@@ -43,7 +43,7 @@ struct Crew {
     _dir: tempfile::TempDir,
 }
 
-async fn until(what: &str, mut holds: impl AsyncFnMut() -> bool) {
+pub(super) async fn until(what: &str, mut holds: impl AsyncFnMut() -> bool) {
     let end = std::time::Instant::now() + Duration::from_secs(90);
     while !holds().await {
         assert!(std::time::Instant::now() < end, "not in time: {what}");
@@ -66,6 +66,11 @@ async fn link(orchestrator: &Orchestrator, id: &str, state: Arc<DaemonState>) ->
 
 impl Crew {
     async fn start() -> Self {
+        Self::start_with(TURN).await
+    }
+
+    /// A crew whose workers run `turn`, a script of the stand-in.
+    pub(super) async fn start_with(turn: &str) -> Self {
         crate::worker_pods::no_github();
         structured::fake_stream_cli();
         let dir = tempfile::tempdir().unwrap();
@@ -74,7 +79,7 @@ impl Crew {
             std::fs::create_dir_all(made).unwrap();
         }
         mcp::init_repo(&repo);
-        structured::stream_script(&repo, TURN);
+        structured::stream_script(&repo, turn);
         mcp::git(&repo, &["add", "-f", ".fake-stream"]);
         mcp::git(&repo, &["commit", "-q", "-m", "the stand-in's turn"]);
         let origin = "https://github.com/acme/a.git";
@@ -101,6 +106,8 @@ impl Crew {
         let theirs = mcp::state_over(vec![(repo.clone(), true, vec![])], dir.path());
         super::support::keeps_flows(&theirs, dir.path());
         micold_daemon::platform::server::spawn_supervisor(Arc::clone(&theirs));
+        // It ends a turn that the stand-in answered.
+        micold_daemon::platform::server::spawn_input_driver(Arc::clone(&theirs));
         let d2 = link(&api.orchestrator, "d2", theirs).await;
 
         let mut ws = api.client().await;
@@ -141,10 +148,28 @@ impl Crew {
     }
 
     /// The coordinator calls `tool`.
-    async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
-        let gateway = self.d1.state.peer_gateway().expect("a linked daemon");
-        let asked =
-            gateway.coordinator_call(self.session.clone(), tool.to_owned(), args.to_string());
+    pub(super) async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
+        Self::ask(&self.d1, self.session.clone(), tool, args).await
+    }
+
+    /// The worker in `session` calls `tool`.
+    pub(super) async fn worker_calls(
+        &self,
+        session: SessionId,
+        tool: &str,
+        args: Value,
+    ) -> Result<Value, String> {
+        Self::ask(&self.d2, session.to_string(), tool, args).await
+    }
+
+    async fn ask(
+        daemon: &Daemon,
+        session: String,
+        tool: &str,
+        args: Value,
+    ) -> Result<Value, String> {
+        let gateway = daemon.state.peer_gateway().expect("a linked daemon");
+        let asked = gateway.coordinator_call(session, tool.to_owned(), args.to_string());
         match asked.await {
             Ok(text) => Ok(serde_json::from_str(&text).unwrap()),
             Err(refused) => Err(format!("{}: {}", refused.code, refused.message)),
@@ -152,7 +177,7 @@ impl Crew {
     }
 
     /// Seconds go by, few enough that the daemons stay online.
-    async fn passes(&self, seconds: u64) {
+    pub(super) async fn passes(&self, seconds: u64) {
         let clock = &self.api.orchestrator.clock;
         for _ in 0..seconds / 3 {
             clock.advance(Duration::from_secs(3));
@@ -176,7 +201,7 @@ impl Crew {
     }
 
     /// A new task whose worker is in its turn: the task, the worker's session and its folder.
-    async fn at_work(&self, title: &str) -> (String, SessionId, PathBuf) {
+    pub(super) async fn at_work(&self, title: &str) -> (String, SessionId, PathBuf) {
         let args = json!({"project": PROJECT, "title": title, "brief": "go"});
         let made = self.call("enqueue_task", args).await.unwrap();
         let task = made["id"].as_str().unwrap().to_owned();
@@ -223,7 +248,7 @@ impl Crew {
     }
 
     /// `worker` of `task` in `list_queue`.
-    async fn worker(&self, task: &str) -> Value {
+    pub(super) async fn worker(&self, task: &str) -> Value {
         let listed = self.call("list_queue", json!({})).await.unwrap();
         let mut tasks = listed["tasks"].as_array().unwrap().iter();
         tasks.find(|t| t["id"] == task).unwrap()["worker"].clone()

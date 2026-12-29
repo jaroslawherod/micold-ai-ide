@@ -209,7 +209,10 @@ impl StoredTask {
 
 /// A JSON column; empty when it is null. One that does not parse is an error: evidence read as empty
 /// would return the item for what already returned it.
-fn json_of<T: Default + DeserializeOwned>(row: &AnyRow, name: &str) -> Result<T, sqlx::Error> {
+pub(super) fn json_of<T: Default + DeserializeOwned>(
+    row: &AnyRow,
+    name: &str,
+) -> Result<T, sqlx::Error> {
     let text: Option<String> = row.try_get(name)?;
     text.map_or_else(
         || Ok(T::default()),

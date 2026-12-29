@@ -14,7 +14,7 @@ use micold_core::coordination::board::{
     Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
-use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
+use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage, RUNTIME_SENDER};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
@@ -25,13 +25,29 @@ use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
 use super::beside_store::{Beside, LastStart, Wrote};
+use super::board::PHASE_OPEN_EVENT;
 use super::decisions_store::StoredDecision;
 use super::go_ahead_store::GivenAnswer;
+use super::holds::HoldNote;
 use super::messages::BOUNCE_QUESTION;
-use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::queue_store::{json_of, Failure, SqlQueueStore, StoredTask, COLUMNS};
 use super::task_flows_store::FixedFlow;
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
+
+/// An unread `phase_open` event about the last move of a task that is in IMPLEMENT (#2903).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GoOn {
+    pub message: String,
+    pub task: String,
+    /// The number of the move.
+    pub seq: i64,
+    pub coordinator: String,
+    /// The worker's session, which the event is addressed to.
+    pub session: String,
+    /// A line for it is outstanding.
+    pub line_made: bool,
+}
 
 /// What a board run knows from outside the queue's tables.
 #[derive(Clone, Copy)]
@@ -2209,5 +2225,56 @@ impl SqlQueueStore {
             })
             .collect::<Result<_, sqlx::Error>>()
             .map_err(|e| self.db.corrupt(format!("a board move: {e}")))
+    }
+
+    /// The unread `phase_open` events whose worker still has to act on them: its task is in IMPLEMENT
+    /// since that move and not on hold, no message after a resume tells of it, and its unit runs in
+    /// the session the event is addressed to. Of parked units, or of the others.
+    pub(crate) fn unread_go_ons(&self, parked: bool) -> Result<Vec<GoOn>, StoreError> {
+        let rows = self.db.run(async {
+            sqlx::query(
+                "SELECT m.id, b.task_id, b.seq, t.coordinator_id, u.session_id, t.hold_note, \
+                 COALESCE(s.pointer_pending, 0) AS line_made FROM queue_tasks t \
+                 JOIN board_moves b ON b.tenant_id = t.tenant_id AND b.task_id = t.id \
+                 AND b.seq = (SELECT MAX(l.seq) FROM board_moves l \
+                 WHERE l.tenant_id = t.tenant_id AND l.task_id = t.id) \
+                 JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id \
+                 JOIN messages m ON m.tenant_id = t.tenant_id \
+                 AND m.coordinator_id = t.coordinator_id AND m.from_session = $3 \
+                 AND m.request_id = $4 || ':' || t.id || ':' || CAST(b.seq AS TEXT) \
+                 AND m.kind = 'event' AND m.to_session = u.session_id \
+                 LEFT JOIN message_state s ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+                 WHERE t.tenant_id = $1 AND t.phase = $2 AND t.on_hold_at IS NULL \
+                 AND b.to_phase = $2 AND b.cause = $5 AND u.state = 'running' \
+                 AND (u.parked_at IS NOT NULL) = ($6 = 1) AND s.acked_at IS NULL ORDER BY m.seq",
+            )
+            .bind(self.tenant())
+            .bind(Phase::Implement.as_str())
+            .bind(RUNTIME_SENDER)
+            .bind(PHASE_OPEN_EVENT)
+            .bind(MoveCause::Planned.as_str())
+            .bind(i64::from(parked))
+            .fetch_all(self.db.pool())
+            .await
+        })?;
+        let read = |r: &AnyRow| -> Result<Option<GoOn>, sqlx::Error> {
+            let seq = r.try_get("seq")?;
+            let note: Option<HoldNote> = json_of(r, "hold_note")?;
+            if note.is_some_and(|n| n.covers_move(seq)) {
+                return Ok(None);
+            }
+            Ok(Some(GoOn {
+                message: r.try_get("id")?,
+                task: r.try_get("task_id")?,
+                seq,
+                coordinator: r.try_get("coordinator_id")?,
+                session: r.try_get("session_id")?,
+                line_made: r.try_get::<i64, _>("line_made")? != 0,
+            }))
+        };
+        rows.iter()
+            .filter_map(|r| read(r).transpose())
+            .collect::<Result<_, _>>()
+            .map_err(|e| self.db.corrupt(format!("a go-on event: {e}")))
     }
 }

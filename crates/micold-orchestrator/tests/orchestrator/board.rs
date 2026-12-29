@@ -31,7 +31,7 @@ use micold_core::trackers::github::GithubRepo;
 use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
 use micold_orchestrator::coordination::board::{
     advance, check_report, plan_invalid, record_plan, report_answer, reported, returned_before,
-    tell_missed, wall_ms, PlanOf, Projects,
+    task_state, tell_missed, wall_ms, PlanOf, Projects,
 };
 use micold_orchestrator::coordination::board_store::{DaemonLooks, DuePlan, Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_runtime_store::{
@@ -607,7 +607,7 @@ fn an_open_question_holds_a_planned_item_and_full_implement_tells_the_worker_lat
         assert_eq!(w.phase(&second), "plan");
         assert_eq!(
             w.row(&second)["waiting"],
-            json!({"cause": "phase", "phase": "implement"})
+            json!({"cause": "phase", "phase": "implement", "position": 1})
         );
         w.units
             .set_state(&UnitId::new(unit), UnitState::Done)
@@ -622,6 +622,165 @@ fn an_open_question_holds_a_planned_item_and_full_implement_tells_the_worker_lat
         // A boot tells what is not told, and nothing twice.
         boot(&w.env()).unwrap();
         assert_eq!(w.events("phase_open").len(), 2, "unit {waiting}");
+    });
+}
+
+impl World {
+    /// Records a plan of `unit`, which works on `task`. The answer, which says what `list_queue` and
+    /// `task_state` say of the task (#2903 SC-003).
+    fn planned_as_shown(&self, unit: &str, task: &str) -> Value {
+        let (answer, _) = record_plan(&self.env(), unit, "plan").unwrap();
+        assert_eq!(answer["task"], *task);
+        self.agree(&answer, &["phase", "waiting", "blocks", "on_hold"], task);
+        let state = task_state(&self.env(), unit).unwrap().unwrap();
+        assert_eq!(state["id"], *task);
+        self.agree(&state, &["phase", "waiting"], task);
+        answer
+    }
+
+    /// `fields` of `answer` are those of the row of `task`.
+    fn agree(&self, answer: &Value, fields: &[&str], task: &str) {
+        let row = self.row(task);
+        for field in fields {
+            let given = answer.get(*field);
+            assert_eq!(given, Some(&row[*field]), "{field} of {answer}");
+        }
+    }
+}
+
+/// Every text in `has` is in the next step of `answer`, and none in `lacks`.
+fn next_says(answer: &Value, has: &[&str], lacks: &[&str]) {
+    let next = answer["next"].as_str().unwrap();
+    for word in has {
+        assert!(next.contains(word), "{word}: {next}");
+    }
+    for word in lacks {
+        assert!(!next.contains(word), "{word}: {next}");
+    }
+}
+
+#[test]
+fn the_plan_answer_names_the_place_in_the_line_for_implement() {
+    each(|w| {
+        w.queue.set_kanban(limits(3, 1, 6, 10));
+        let tasks = ["one", "two", "three"].map(|title| w.add("a", title, None));
+        let units = tasks.each_ref().map(|task| w.start(task));
+        let moved = w.planned_as_shown(&units[0], &tasks[0]);
+        assert_eq!(
+            (&moved["phase"], &moved["waiting"]),
+            (&json!("implement"), &Value::Null)
+        );
+        next_says(&moved, &["go on: implement the plan"], &["position"]);
+        for (at, place) in [(1, "position 1"), (2, "position 2")] {
+            let waits = w.planned_as_shown(&units[at], &tasks[at]);
+            assert_eq!(waits["phase"], "plan");
+            assert_eq!(
+                waits["waiting"],
+                json!({"cause": "phase", "phase": "implement", "position": at})
+            );
+            let says = [
+                "PLAN",
+                "a place in IMPLEMENT",
+                place,
+                "nd your turn",
+                "`phase_open`",
+            ];
+            next_says(&waits, &says, &["question"]);
+        }
+        // Its place gets better by itself: the state says so, as the board does.
+        w.units
+            .set_state(&UnitId::new(units[0].clone()), UnitState::Done)
+            .unwrap();
+        settle(&w.env()).unwrap();
+        let state = task_state(&w.env(), &units[2]).unwrap().unwrap();
+        assert_eq!(state["waiting"]["position"], 1);
+        w.agree(&state, &["phase", "waiting"], &tasks[2]);
+        assert_eq!(task_state(&w.env(), &units[0]).unwrap(), None, "it is over");
+        assert_eq!(task_state(&w.env(), "no unit").unwrap(), None);
+    });
+}
+
+#[test]
+fn the_plan_answer_names_each_cause_that_blocks_and_no_place() {
+    each(|w| {
+        // IMPLEMENT is full: without its mark each of these would wait for a place there.
+        w.queue.set_kanban(limits(6, 1, 6, 10));
+        let full = w.add("a", "full", None);
+        let first = w.add("a", "first", None);
+        w.planned(&first);
+        w.report(&first, 12);
+        w.planned(&full);
+        let asks = w.add("a", "asks", None);
+        let [lost, both] = ["lost", "both"].map(|title| w.add("a", title, Some(&first)));
+        let units = [&asks, &lost, &both].map(|task| w.start(task));
+        for unit in [&units[0], &units[2]] {
+            w.message(MessageKind::Question, unit, None, vec![]);
+        }
+        let ended = w.queue.get(&first).unwrap().unwrap().unit.unwrap();
+        w.units
+            .set_state(&UnitId::new(ended), UnitState::Done)
+            .unwrap();
+        w.advance();
+        assert_eq!(
+            w.phase(&first),
+            "failed",
+            "closed with an open pull request"
+        );
+
+        let (question, dependency) = ("your question", "the task it comes after");
+        let none = ["position", "a place", "phase_open"];
+        let cases = [
+            (&asks, json!(["question"]), vec![question], dependency),
+            (&lost, json!(["dependency"]), vec![dependency], question),
+            (
+                &both,
+                json!(["question", "dependency"]),
+                vec![question, dependency],
+                "position",
+            ),
+        ];
+        for (unit, (task, blocks, has, lacks)) in units.iter().zip(cases) {
+            let answer = w.planned_as_shown(unit, task);
+            assert_eq!(answer["phase"], "plan");
+            assert_eq!(answer["waiting"], Value::Null, "{answer}");
+            let sorted = |v: &Value| {
+                let all = v.as_array().unwrap().iter();
+                all.map(|c| c.as_str().unwrap().to_owned())
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            assert_eq!(sorted(&answer["blocks"]), sorted(&blocks));
+            next_says(&answer, &has, &[&none[..], &[lacks]].concat());
+        }
+    });
+}
+
+#[test]
+fn the_plan_answer_of_a_task_on_hold_or_after_one_says_what_it_waits_for() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 1, 6, 10));
+        let full = w.add("a", "full", None);
+        w.planned(&full);
+        let task = w.add("a", "held", None);
+        let unit = w.start(&task);
+        w.order(|b| assert!(b.hold(&task, &jaro(), None, w.now)));
+        let held = w.planned_as_shown(&unit, &task);
+        assert_eq!(held["on_hold"]["by"], "jaro");
+        next_says(
+            &held,
+            &["on hold", "nd your turn", "you are told"],
+            &["position", "a place"],
+        );
+        // It is resumed while another has its place in PLAN.
+        w.start(&w.add("a", "other", None));
+        w.order(|b| assert!(b.resume(&task, w.now)));
+        let resumed = w.planned_as_shown(&unit, &task);
+        assert_eq!(resumed["on_hold"], Value::Null);
+        assert_eq!(resumed["waiting"]["phase"], "implement", "{resumed}");
+        next_says(
+            &resumed,
+            &["a place in IMPLEMENT", "position 1"],
+            &["on hold"],
+        );
     });
 }
 

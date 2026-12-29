@@ -38,6 +38,8 @@ mod git_author_fact;
 mod github_reads_local;
 mod github_tokens;
 mod github_tokens_authz;
+mod go_on;
+mod go_on_e2e;
 mod heartbeat;
 mod issues;
 mod link;
