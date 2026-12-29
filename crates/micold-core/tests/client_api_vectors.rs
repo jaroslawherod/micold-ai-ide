@@ -494,3 +494,31 @@ fn a_provisioned_row_leaves_lost_out_when_it_is_not() {
     row.lost = true;
     assert_eq!(serde_json::to_value(&row).unwrap()["lost"], true);
 }
+
+/// #3150: a row listed twice panicked the diff (`insertion index (is 68) should be <= len (is 67)`)
+/// and froze the feed. The first row of an id counts.
+#[test]
+fn a_row_listed_twice_is_diffed_as_its_first_row() {
+    let old = base();
+    let first = old.sessions[0].clone();
+    // Twice in the new list, twice in the old one, and a new row listed twice.
+    let added = session("s-new", &first.location_id, SessionState::Idle);
+    let mut twice = old.clone();
+    twice.sessions.push(first.clone());
+    twice.sessions.push(added.clone());
+    twice.sessions.push(added.clone());
+    let mut once = old.clone();
+    once.sessions.push(added);
+
+    for (from, to) in [(&old, &twice), (&twice, &once), (&twice, &twice)] {
+        let changes: Vec<_> = diff(from, to);
+        let reached = apply(from, &changes);
+        for row in &to.sessions {
+            assert!(reached.sessions.iter().any(|s| s.id == row.id));
+        }
+        assert!(reached
+            .sessions
+            .iter()
+            .all(|s| to.sessions.iter().any(|t| t.id == s.id)));
+    }
+}

@@ -110,6 +110,9 @@ const isDecided = ({ decision, phase_since }: TaskRow): boolean =>
  */
 export const mayDecide = (task: TaskRow, rejects = false): boolean => task.phase === "review_ship" && !isDecided(task) && (rejects || !task.hold);
 
+/** Whether its approval can still be taken back (#3158): no merge of it is under way. */
+export const mayWithdraw = (task: TaskRow): boolean => task.phase === "review_ship" && task.decision?.kind === "approve" && !task.decision.merging;
+
 /**
  * Whether trying the merge again can help: GitHub refused it, or a request about it failed (FR-044). The
  * request may be the read of a merge that was sent, which is under way until then.

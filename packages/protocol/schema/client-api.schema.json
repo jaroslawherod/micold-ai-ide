@@ -4178,6 +4178,24 @@
           "type": "object"
         },
         {
+          "description": "Take the approval of an item back while nothing of it was sent to GitHub (#3158); answered\n`task`. Only an owner. Refused `not_found`, `already_merged`, `merge_under_way`,\n`not_approved`, or `merges_without_approval` where the project needs none.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "withdraw_approval",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Try the merge again that GitHub refused (#2814 FR-044); answered `task`. Refused\n`not_found` or `not_approved`.",
           "properties": {
             "task": {

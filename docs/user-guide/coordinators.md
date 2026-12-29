@@ -385,7 +385,7 @@ reads them in the worker's `done` message.
   | Cause | What to do |
   |---|---|
   | its worker waits for an answer | Answer the question. |
-  | it waits for your go-ahead | Its checks failed or it conflicts, and **Fix automatically** is off for it: answer under **Needs you**, or set it to **On**. |
+  | it waits for your go-ahead | Its checks failed or it conflicts, and **Fix automatically** is off for it: answer under **Needs you**, or turn it on. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Needs you**. Green checks of a new report clear it too. |
   | its worker failed, or stopped | Choose **Open worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
@@ -425,8 +425,9 @@ You change a project's limits in Settings › Projects
 
 You choose whether workers fix failed checks and merge conflicts without asking. Every coordinator has
 the switch **Fix failed checks and conflicts automatically** in the top bar's **details** (ⓘ), on unless
-you turn it off. Every unfinished task's card has **Fix automatically** with three choices: **Default**,
-which names the coordinator's value, **On** and **Off**. There is no setting for a project or for the
+you turn it off. Every unfinished task's card has the switch **Fix automatically**. It shows the value in
+force and **Follows the coordinator** until you flip it; then the task keeps its own value (**Set for
+this task**), and **Use coordinator's setting** takes it back. There is no setting for a project or for the
 whole installation. An owner or an operator changes both; a viewer sees them. No agent can change
 either: a coordinator can only read the value of each of its tasks. Both values survive restarts, and
 every change and every answer below is in the audit log.
@@ -447,7 +448,7 @@ conflict:
 - **Go on** returns the task for what the question named. This return does not count towards the three
   attempts.
 - **Leave it** closes the question and the task keeps waiting; the card says who left it. The same
-  trouble does not ask again. Set **Fix automatically** to **On** to let the worker fix it.
+  trouble does not ask again. Turn on **Fix automatically** to let the worker fix it.
 
 Only you can answer, only in the app: neither a coordinator nor a worker can, and there is no answer in
 your own words. The question shows the current trouble, so an answer to one that has since changed is
@@ -517,6 +518,11 @@ every check is green, the task is not blocked, and the task it comes after is do
 - **Who decides.** Only an owner approves. An owner or an operator can ask for changes, reject a task,
   or try a refused merge again. All but an approval need a note. The first decision counts; a later one
   is told who decided first. No agent tool can approve.
+- **Taking an approval back.** While the merge still waits, the owner can use **Withdraw approval** on
+  the task's card, or under **Needs you** once the task is overdue there. Nothing is merged and the
+  task waits for approval again. It is refused once the merge was sent to GitHub or a pull request of
+  the task is merged, and it is not offered where the project merges without approval. A draft that the
+  approval made ready for review stays ready.
 - **What is approved** is the exact commit of each pull request. A new commit makes the approval void,
   and so does anything else that takes the task out of **Review and ship**.
 - **Asking for changes** sends the task back to **Implement**, and its worker reads your note.
