@@ -3055,35 +3055,21 @@ impl DaemonState {
         Ok((plan.args, relay_skipped))
     }
 
-    /// The relay entries for session `id` in `cwd`, a location with no task (#2679): from the
-    /// upstreams the orchestrator sent ahead for its project. A `respawn` opens nothing new.
-    fn entries_without_task(
-        &self,
-        id: SessionId,
-        cwd: &Path,
-        respawn: bool,
-    ) -> Vec<crate::access::mcp_relay::RelayEntry> {
-        let found = self
-            .lock()
-            .catalog
-            .workspace()
-            .find_session(id)
-            .map(|(project, s)| (project.to_path_buf(), s.location.clone()));
-        let Some((project, location)) = found else {
-            return Vec::new();
+    /// The project of session `id` and its location's worktree directory, empty for the
+    /// project's own checkout.
+    fn project_and_dir_of(&self, id: SessionId) -> Option<(PathBuf, String)> {
+        let inner = self.lock();
+        let (project, session) = inner.catalog.workspace().find_session(id)?;
+        let dir = match &session.location {
+            SessionLocation::Default => String::new(),
+            SessionLocation::Worktree(dir) => dir.clone(),
         };
-        let dir = match &location {
-            SessionLocation::Default => "",
-            SessionLocation::Worktree(dir) => dir,
-        };
-        self.credentials
-            .tokens()
-            .upstreams()
-            .entries_ahead(&project, cwd, dir, !respawn)
+        Some((project.to_path_buf(), dir))
     }
 
     /// `plan` with the relay entries of the task whose session runs in `spec.cwd` (#2175, FR-040),
-    /// or without one those of [`Self::entries_without_task`]:
+    /// or in a location with none those opened from the upstreams sent ahead (#2679; a `respawn`
+    /// opens nothing new):
     /// the relay address and per-upstream token only. A task with upstreams but no bound relay
     /// logs why, starts without them and returns the reason for the session's notice (#2630).
     fn with_relay_servers(
@@ -3094,9 +3080,14 @@ impl DaemonState {
         plan: mcp_binding::BindingPlan,
         respawn: bool,
     ) -> (mcp_binding::BindingPlan, Option<SkipReason>) {
+        let upstreams = self.credentials.tokens().upstreams();
         let entries = match self.task_at(&spec.cwd) {
-            Some(task) => self.credentials.tokens().upstreams().entries_of(&task),
-            None => self.entries_without_task(id, &spec.cwd, respawn),
+            Some(task) => upstreams.entries_of(&task),
+            None => self
+                .project_and_dir_of(id)
+                .map_or_else(Vec::new, |(project, dir)| {
+                    upstreams.entries_ahead(&project, &spec.cwd, &dir, !respawn)
+                }),
         };
         if entries.is_empty() {
             return (plan, None);

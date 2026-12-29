@@ -498,21 +498,6 @@ pub enum ClientMsg {
         /// The tasks that hold it on this daemon.
         task_ids: Vec<crate::coordination::work_order::TaskId>,
     },
-    /// Every upstream credential mapped to one project the daemon has, with its values (#2679):
-    /// the daemon keeps the set in memory and opens a location's holding from it when a session
-    /// starts there with no location order. It replaces the set sent before; an empty one clears
-    /// it. Sent only to a daemon that announced `project-upstreams/1`; answered with `Ack`.
-    ProjectUpstreams {
-        /// Correlation id.
-        req: u64,
-        /// The project's path on the daemon.
-        project: PathBuf,
-        /// The orchestrator's id of the project (`<daemon>:<identity>`), which names its
-        /// locations' tasks.
-        project_id: String,
-        /// The mapped upstreams.
-        upstreams: Vec<crate::access::upstream_credentials::UpstreamGrant>,
-    },
     /// The task is over: drop its holding and remove its socket (#2126 M5b, FR-009). Sent only to
     /// a daemon that announced `task-token/1`.
     EndTask {

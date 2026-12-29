@@ -235,7 +235,7 @@ impl UpstreamHoldings {
     }
 
     /// The names in the set kept for the project at `project`: for a test to see a
-    /// `ProjectUpstreams` land.
+    /// `WorkOrderKind::Upstreams` order land.
     pub fn names_ahead(&self, project: &Path) -> Vec<String> {
         let ahead = self.ahead();
         let grants = ahead.sets.get(project).into_iter().flat_map(|s| &s.grants);

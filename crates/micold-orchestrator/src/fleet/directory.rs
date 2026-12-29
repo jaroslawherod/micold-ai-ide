@@ -3017,11 +3017,11 @@ impl InProcess {
             .iter()
             .map(|g| g.credential.name.as_str().to_owned())
             .collect();
-        let msg = ClientMsg::ProjectUpstreams {
+        let order = WorkOrder::upstreams_ahead(&project_id, identity, grants);
+        let msg = ClientMsg::WorkOrder {
             req: REQ,
             project: path.into(),
-            project_id: project_id.clone(),
-            upstreams: grants,
+            order: Box::new(order),
         };
         let (mut conversation, _) = self.welcome(daemon).await.map_err(|e| e.message)?;
         Self::operation(&mut conversation, &msg, LIST_DEADLINE)
