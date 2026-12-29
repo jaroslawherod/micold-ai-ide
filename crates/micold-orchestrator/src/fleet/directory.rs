@@ -3,7 +3,7 @@
 //! this orchestrator's own links: the list is `list::gather`, a session's content a one-shot
 //! `ReadStructuredEvents` conversation on the owning daemon's link.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -2685,6 +2685,7 @@ impl InProcess {
                 "the registry was not reconciled with the daemon's projects"
             );
         }
+        self.push_upstreams(Some(daemon), None).await;
         true
     }
 
@@ -2739,6 +2740,12 @@ impl InProcess {
             .await;
             match sent {
                 Ok(conversation) => {
+                    if ordered {
+                        let task = TaskId::for_location(&location_id(&project, Some(&dir)));
+                        self.shared
+                            .owed_upstreams()
+                            .remove(&(daemon.to_owned(), task));
+                    }
                     // A carried location's project is adopted by the order as a row's is, so it is
                     // `ordered` too: the daemon lists it then, which is not a project of its own,
                     // and `relist_placed` must still restore its sessions.
@@ -2818,8 +2825,7 @@ impl InProcess {
     /// on their next git command. A task is told on its own conversation, kept until the daemon
     /// answers; a session started with no task (the project mapped nothing then) has no socket to
     /// serve and takes it on its next start. `upstreams_only`: only the project's upstream mapping
-    /// changed, so a daemon refusing it `upstream_unsupported` keeps serving the git token it holds,
-    /// which is still the one the project maps (#2630 review A F1).
+    /// changed, see [`Self::change_location`].
     async fn rehold_project(&self, identity: &str, upstreams_only: bool) {
         self.hold_workspaces(None, Some(identity)).await;
         let mut held = self.shared.tasks().held_of(identity);
@@ -2830,23 +2836,67 @@ impl InProcess {
             }
         }
         for row in held {
-            if let Err(err) = self.rehold_row(&row).await {
-                if upstreams_only && err.reason.as_deref() == Some("upstream_unsupported") {
-                    tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new upstreams; it keeps its git token");
-                    continue;
-                }
-                tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new token");
-                // The new order was refused (an ambiguous choice, an upstream the daemon cannot
-                // take): the old token must not go on being served, nor the note point at it.
-                let task = TaskId::for_location(&location_id(&row.project, Some(&row.dir)));
-                if let Some(name) = self.shared.handovers().take_token(&row.daemon, &task) {
-                    let revoke = ClientMsg::TokenRevoke {
-                        token_name: name,
-                        task_ids: vec![task],
-                    };
-                    self.tell_daemon(&row.daemon, &revoke).await;
-                }
+            self.change_location(&row, upstreams_only, 1).await;
+        }
+    }
+
+    /// Send `daemon`, whose link returned, the upstream holdings it could not be sent (#2680).
+    pub(crate) async fn rehold_owed_upstreams(&self, daemon: &str) {
+        let owed: Vec<TaskId> = self
+            .shared
+            .owed_upstreams()
+            .iter()
+            .filter(|(on, _)| on == daemon)
+            .map(|(_, task)| task.clone())
+            .collect();
+        for task in owed {
+            // A task that ended meanwhile is owed nothing.
+            let Some(row) = self.shared.tasks().get(daemon, &task) else {
+                self.shared
+                    .owed_upstreams()
+                    .remove(&(daemon.to_owned(), task));
+                continue;
+            };
+            self.change_location(&row, true, HOLD_TRIES).await;
+        }
+    }
+
+    /// Send the changed order of the location `row`, up to `tries` times past a cut link.
+    /// `upstreams_only`: the git token the daemon holds is still the one the project maps, so a
+    /// daemon refusing the order `upstream_unsupported` keeps serving it (#2630 review A F1), and so
+    /// does one that cannot be reached, which is sent the order when its link returns (#2680).
+    async fn change_location(&self, row: &TaskRow, upstreams_only: bool, tries: u32) {
+        let task = TaskId::for_location(&location_id(&row.project, Some(&row.dir)));
+        let key = (row.daemon.clone(), task.clone());
+        // Marked before the order goes, so a link that returns meanwhile finds it.
+        if upstreams_only {
+            self.shared.owed_upstreams().insert(key.clone());
+        }
+        let Err(err) = past_a_cut_link(tries, || self.rehold_row(row)).await else {
+            return;
+        };
+        if upstreams_only {
+            if link_was_cut(&err) || err.code == ErrorCode::Timeout {
+                // Again: an earlier order's success may have unmarked it meanwhile.
+                self.shared.owed_upstreams().insert(key);
+                tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a location's new upstreams wait for its daemon; it keeps its git token");
+                return;
             }
+            self.shared.owed_upstreams().remove(&key);
+            if err.reason.as_deref() == Some("upstream_unsupported") {
+                tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new upstreams; it keeps its git token");
+                return;
+            }
+        }
+        tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new token");
+        // The new order was refused (an ambiguous choice, an upstream the daemon cannot
+        // take): the old token must not go on being served, nor the note point at it.
+        if let Some(name) = self.shared.handovers().take_token(&row.daemon, &task) {
+            let revoke = ClientMsg::TokenRevoke {
+                token_name: name,
+                task_ids: vec![task],
+            };
+            self.tell_daemon(&row.daemon, &revoke).await;
         }
     }
 
@@ -2857,16 +2907,23 @@ impl InProcess {
             path: &row.path,
         };
         let (mut conversation, _) = self.welcome(&row.daemon).await?;
-        self.hold_location(
-            &mut conversation,
-            &row.daemon,
-            &row.project,
-            &found,
-            &row.dir,
-            Hold::Change,
-        )
-        .await
-        .map(drop)
+        let task = self
+            .hold_location(
+                &mut conversation,
+                &row.daemon,
+                &row.project,
+                &found,
+                &row.dir,
+                Hold::Change,
+            )
+            .await?;
+        // The order carried everything the project maps now.
+        if let Some(task) = task {
+            self.shared
+                .owed_upstreams()
+                .remove(&(row.daemon.clone(), task));
+        }
+        Ok(())
     }
 
     /// Hand the workers that `change` concerns their rule about failed checks again (#3072,
@@ -2993,6 +3050,77 @@ impl InProcess {
 
     /// Tell each daemon that holds upstream credential `name` for work in hand that it changed
     /// (#2175 M16, FR-042).
+    /// Send each daemon that keeps them the upstreams mapped to its projects (#2679): all of
+    /// `daemon`'s projects, or project `identity` on every daemon that has it. An empty set is
+    /// sent too, or a daemon whose link dropped would keep an unmapped upstream. The hand-over is
+    /// noted under an id of its own, so a change of a value reaches the daemon (FR-042).
+    pub(crate) async fn push_upstreams(&self, daemon: Option<&str>, identity: Option<&str>) {
+        let Some(services) = self.shared.services().cloned() else {
+            return;
+        };
+        let listing = services.clone();
+        let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || listing.projects.rows.list()).await
+        else {
+            return;
+        };
+        for row in rows {
+            if identity.is_some_and(|wanted| wanted != row.identity) {
+                continue;
+            }
+            for (on, path) in row.placements {
+                let takes = |capability| self.announced(&on, capability);
+                if daemon.is_some_and(|wanted| wanted != on)
+                    || !takes(micold_core::coordination::work_order::CAP_PROJECT_UPSTREAMS)
+                    || !takes(micold_core::coordination::work_order::CAP_MCP_RELAY)
+                {
+                    continue;
+                }
+                if let Err(error) = self.push_one(&services, &on, &row.identity, &path).await {
+                    tracing::warn!(daemon = %on, project = %row.identity, %error, "the project's upstreams were not handed to the daemon");
+                }
+            }
+        }
+    }
+
+    async fn push_one(
+        &self,
+        services: &Arc<crate::platform::runtime::Services>,
+        daemon: &str,
+        identity: &str,
+        path: &str,
+    ) -> Result<(), String> {
+        // As for a location order: a replacement waits for this hand-over to be noted (#2780).
+        let _no_change = self.shared.token_changes.read().await;
+        let (services, asked) = (services.clone(), identity.to_owned());
+        let grants = tokio::task::spawn_blocking(move || {
+            services.upstreams.grants_for("orchestrator", &asked)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        let project_id = format!("{daemon}:{identity}");
+        let names: Vec<String> = grants
+            .iter()
+            .map(|g| g.credential.name.as_str().to_owned())
+            .collect();
+        let order = WorkOrder::upstreams_ahead(&project_id, identity, grants);
+        let msg = ClientMsg::WorkOrder {
+            req: REQ,
+            project: path.into(),
+            order: Box::new(order),
+        };
+        let (mut conversation, _) = self.welcome(daemon).await.map_err(|e| e.message)?;
+        Self::operation(&mut conversation, &msg, LIST_DEADLINE)
+            .await
+            .map_err(|e| e.message)?;
+        // No location's id: it names no holding the daemon drops with a location.
+        let note = TaskId::new(format!("upstreams:{project_id}"));
+        self.shared
+            .handovers()
+            .record_upstreams(daemon, note, names);
+        Ok(())
+    }
+
     async fn tell_upstream_holders(&self, name: &str, value: Option<SecretToken>) {
         let changing = self.shared.token_changes.write().await;
         let mut sent = Vec::new();
@@ -4579,7 +4707,11 @@ impl LinkDirectory for InProcess {
     }
 
     fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
-        self.rehold_project(identity, true).boxed()
+        async move {
+            self.rehold_project(identity, true).await;
+            self.push_upstreams(None, Some(identity)).await;
+        }
+        .boxed()
     }
 
     fn fix_rule_changed(&self, change: FixRuleChange) -> BoxFuture<'_, ()> {
@@ -5034,7 +5166,20 @@ pub fn snapshot_of(
             add_project(&mut out, project, &daemon_id);
         }
     }
+    one_row_per_session(&mut out.sessions);
     out
+}
+
+/// A session a second daemon took over is still among the rows kept for the first one. The client
+/// keys sessions by id, so the reachable row is the one, else the first (#3150).
+fn one_row_per_session(sessions: &mut Vec<Session>) {
+    let live: HashSet<String> = sessions
+        .iter()
+        .filter(|s| s.reachable)
+        .map(|s| s.id.clone())
+        .collect();
+    let mut seen = HashSet::new();
+    sessions.retain(|s| (s.reachable || !live.contains(&s.id)) && seen.insert(s.id.clone()));
 }
 
 fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
@@ -5178,7 +5323,9 @@ fn keep_previous(out: &mut Snapshot, previous: &Snapshot, daemon_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use micold_core::platform::protocol::messages::{ActivitySignal, SessionSummary};
     use micold_core::sessions::plan_usage::LimitWindow;
+    use micold_core::sessions::session::SessionLabel;
 
     /// A worktree of [`project_with`] as the daemon sends it: `parent` and `parent_dir` as Hop 1
     /// of contracts/location-parent.md gives them.
@@ -5221,37 +5368,8 @@ mod tests {
         }
     }
 
-    /// #2614, #2816: a hold is sent again while the link is cut or the daemon does not answer.
-    #[tokio::test(start_paused = true)]
-    async fn a_hold_is_tried_again_past_a_cut_link_and_never_past_a_refusal() {
-        let cut = || missing(MissingReason::Offline);
-        let late = || missing(MissingReason::Timeout);
-        let refused = || ApiError::refused("not_found", "no such session");
-        for (tries, answers, asked, held) in [
-            (5, vec![cut(), late()], 3, true),
-            (5, vec![cut(), refused()], 2, false),
-            (2, vec![cut(), cut(), cut()], 2, false),
-            (1, vec![late()], 1, false),
-        ] {
-            let left = std::cell::RefCell::new(answers.into_iter());
-            let count = std::cell::Cell::new(0);
-            let done = past_a_cut_link(tries, || {
-                count.set(count.get() + 1);
-                let answer = left.borrow_mut().next().map_or(Ok(()), Err);
-                async { answer }
-            })
-            .await;
-            assert_eq!((count.get(), done.is_ok()), (asked, held), "{tries}");
-        }
-    }
-
-    /// #2205: a session whose start failed carries the daemon's reason to the client, beside
-    /// `state: error`; a running one carries none.
-    #[test]
-    fn a_failed_start_carries_its_reason_to_the_client() {
-        use micold_core::platform::protocol::messages::{ActivitySignal, SessionSummary};
-        use micold_core::sessions::session::SessionLabel;
-        let summary = |n: u128, lifecycle: WireLifecycle| SessionSummary {
+    fn summary(n: u128, lifecycle: WireLifecycle) -> SessionSummary {
+        SessionSummary {
             daemon: Default::default(),
             id: SessionId::from_uuid(uuid::Uuid::from_u128(n)),
             worktree_dir: None,
@@ -5284,7 +5402,78 @@ mod tests {
             state_since: None,
             auto_unavailable: false,
             flow_missing: None,
+        }
+    }
+
+    /// #3150: a session of a daemon that is gone, listed again by the one that took it over, was
+    /// two rows with one id.
+    #[test]
+    fn a_session_two_daemons_name_is_listed_once_as_the_online_one_has_it() {
+        let daemon = |name: &str, health| {
+            let mut record = DaemonRecord::new(
+                WireDaemonId::new(name).unwrap(),
+                micold_core::platform::daemon_config::Kind::Kubernetes,
+                name,
+                1,
+                Default::default(),
+                None,
+            );
+            record.health = health;
+            record
         };
+        let listing = |name: &str| {
+            let mut project = project_with(vec![]);
+            project.daemon = WireDaemonId::new(name).unwrap();
+            project.sessions = vec![SessionSummary {
+                daemon: project.daemon.clone(),
+                ..summary(1, WireLifecycle::Running)
+            }];
+            project
+        };
+        let before = snapshot_of(
+            &[daemon("a", Health::Online)],
+            &[listing("a")],
+            &Snapshot::default(),
+        );
+        let after = snapshot_of(
+            &[daemon("a", Health::Offline), daemon("b", Health::Online)],
+            &[listing("b")],
+            &before,
+        );
+        let [session] = after.sessions.as_slice() else {
+            panic!("one row: {:?}", after.sessions);
+        };
+        assert!(session.reachable && session.location_id.starts_with("b:"));
+    }
+
+    /// #2614, #2816: a hold is sent again while the link is cut or the daemon does not answer.
+    #[tokio::test(start_paused = true)]
+    async fn a_hold_is_tried_again_past_a_cut_link_and_never_past_a_refusal() {
+        let cut = || missing(MissingReason::Offline);
+        let late = || missing(MissingReason::Timeout);
+        let refused = || ApiError::refused("not_found", "no such session");
+        for (tries, answers, asked, held) in [
+            (5, vec![cut(), late()], 3, true),
+            (5, vec![cut(), refused()], 2, false),
+            (2, vec![cut(), cut(), cut()], 2, false),
+            (1, vec![late()], 1, false),
+        ] {
+            let left = std::cell::RefCell::new(answers.into_iter());
+            let count = std::cell::Cell::new(0);
+            let done = past_a_cut_link(tries, || {
+                count.set(count.get() + 1);
+                let answer = left.borrow_mut().next().map_or(Ok(()), Err);
+                async { answer }
+            })
+            .await;
+            assert_eq!((count.get(), done.is_ok()), (asked, held), "{tries}");
+        }
+    }
+
+    /// #2205: a session whose start failed carries the daemon's reason to the client, beside
+    /// `state: error`; a running one carries none.
+    #[test]
+    fn a_failed_start_carries_its_reason_to_the_client() {
         let reason = "Claude Code isn't in micold-daemon:dev.";
         let mut project = project_with(vec![]);
         project.sessions = vec![

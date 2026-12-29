@@ -69,6 +69,41 @@ describe("deciding about an item (#2814 US4, FR-041)", () => {
     for (const action of ["approve", "changes", "reject"]) expect(screen.queryByTestId(`task-${action}-a`)).toBeNull();
   });
 
+  it("takes the owner's approval back while the item waits, and offers it to nobody else (#3158)", async () => {
+    const { mock, item, push, pr, press, stored } = await mounted();
+    await push(item("a", { decision: { kind: "approve", by: "you", at: 7, merging: false }, waiting: { cause: "checks" } }));
+    await pr("a");
+    await openTaskMenu("a");
+    expect(screen.getByTestId("task-withdraw-a")).toBeTruthy();
+    await press("task-withdraw-a");
+    expect((await stored("a")).decision).toBeUndefined();
+    expect(screen.queryByTestId("task-decision-a")).toBeNull();
+
+    await push(item("a", { decision: { kind: "approve", by: "you", at: 7, merging: true } }));
+    await openTaskMenu("a");
+    expect(screen.queryByTestId("task-withdraw-a")).toBeNull();
+
+    await act(async () => mock.control.setRole("operator"));
+    await push(item("b", { decision: { kind: "approve", by: "you", at: 7, merging: false } }));
+    await openTaskMenu("b");
+    expect(screen.queryByTestId("task-withdraw-b")).toBeNull();
+  });
+
+  it("withdraws from Needs you too, and says why it cannot (#3158)", async () => {
+    const { mock, item, push, pr, stored } = await mounted();
+    const approved = item("a", { review_overdue: true, decision: { kind: "approve", by: "you", at: 7, merging: false }, waiting: { cause: "checks" } });
+    await push(approved);
+    await pr("a");
+    // Needs you is beside the chat.
+    await act(async () => void fireEvent.press(screen.getByTestId("coordinator-tab-chat")));
+    jest.spyOn(mock.api.orchestrator, "withdrawApproval").mockRejectedValueOnce(new ApiError("refused", "merge_under_way"));
+    await act(async () => void fireEvent.press(screen.getByTestId("needs-you-withdraw-a")));
+    expect(screen.getByTestId("needs-you-failure-a")).toHaveTextContent("The merge was sent to GitHub already. The approval cannot be withdrawn.");
+    await act(async () => void fireEvent.press(screen.getByTestId("needs-you-withdraw-a")));
+    expect((await stored("a")).decision).toBeUndefined();
+    expect(screen.queryByTestId("needs-you-withdraw-a")).toBeNull();
+  });
+
   it("does not send commits that nobody looked at: a new one stops it until it is shown", async () => {
     const { item, push, pr, press, decide } = await mounted();
     await push(item("a"));

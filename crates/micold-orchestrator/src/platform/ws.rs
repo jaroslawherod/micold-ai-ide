@@ -1962,6 +1962,15 @@ impl Connection {
                 self.run_merge_gate(id);
                 body
             }
+            RequestBody::WithdrawApproval { task } => {
+                self.may_approve(id, "only the owner withdraws an approval")?;
+                let (user, _) = self.decider();
+                self.messages(id, move |c| {
+                    c.told(|s| s.withdraw_as_user(&user, &task))
+                        .map(|task| ServerBody::Task { task })
+                })
+                .await?
+            }
             RequestBody::RetryMerge { task } => {
                 let body = self
                     .messages(id, move |c| {
@@ -2610,8 +2619,10 @@ impl Connection {
         since: Option<micold_core::platform::client_api::messages::Position>,
         feeding: &mut Option<Feeding>,
     ) -> Vec<ServerMessage> {
+        let subscribed = self.feed.subscribe(since).await;
+        // After the subscribe: its pass may have started a new epoch.
         let epoch = self.feed.epoch();
-        match self.feed.subscribe(since).await {
+        match subscribed {
             Subscribed::ResyncNeeded { seq, reason } => vec![ServerMessage::reply(
                 id,
                 ServerBody::ResyncNeeded { epoch, seq, reason },

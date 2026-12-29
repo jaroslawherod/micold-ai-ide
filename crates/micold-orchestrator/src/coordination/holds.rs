@@ -853,6 +853,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::RemoveTaskDependency { .. }
         | RequestBody::DecideTask { .. }
+        | RequestBody::WithdrawApproval { .. }
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::ListPrs { .. }

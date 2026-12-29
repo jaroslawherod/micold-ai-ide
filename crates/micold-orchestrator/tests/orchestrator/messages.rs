@@ -1266,6 +1266,8 @@ mod ws {
                 "remove_task_dependency",
                 "DecideTask",
                 "decide_task",
+                "WithdrawApproval",
+                "withdraw_approval",
                 "RetryMerge",
                 "retry_merge",
                 "require_approval",

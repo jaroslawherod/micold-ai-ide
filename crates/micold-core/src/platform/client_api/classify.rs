@@ -126,6 +126,7 @@ pub const KINDS: &[&str] = &[
     "run_task_first",
     "clear_task_first",
     "decide_task",
+    "withdraw_approval",
     "retry_merge",
     "get_task_plan",
     "get_first_room",
@@ -309,6 +310,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RunTaskFirst { .. }
         | RequestBody::ClearTaskFirst { .. }
         | RequestBody::DecideTask { .. }
+        | RequestBody::WithdrawApproval { .. }
         | RequestBody::RetryMerge { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
@@ -482,6 +484,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::RunTaskFirst { .. }
         | RequestBody::ClearTaskFirst { .. }
         | RequestBody::DecideTask { .. }
+        | RequestBody::WithdrawApproval { .. }
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::GetFirstRoom { .. }
@@ -610,6 +613,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         | "resume_task"
         | "clear_task_first"
         | "get_first_room"
+        | "withdraw_approval"
         | "retry_merge"
         | "get_task_plan" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
@@ -905,6 +909,7 @@ mod tests {
             "run_task_first",
             "clear_task_first",
             "decide_task",
+            "withdraw_approval",
             "retry_merge",
         ] {
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
