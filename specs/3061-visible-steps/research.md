@@ -27,8 +27,9 @@ them.
 **Rejected**: *reading `log`*: it has no commit for a failure, one of only the harness repository for a pass, no time, no
 uncommitted files, and it leaves out a condition that was found again.
 
-**More than the last result**: for `check` and `review` the last result of each of the latest 8 sets of commits is kept too. A worker that
-has moved on locally, and reports the commit it had pushed and that passed, must be accepted (FR-006, SC-002).
+**More than the last result**: for `check` and `review` the last clean result of each of the latest 8 sets of commits is kept too (`found`). A
+worker that has moved on locally, or ran the step again beside an uncommitted file, and reports the commit it had pushed and that passed,
+must be accepted (FR-006, SC-002). The rule reads `found` alone; the last result only gives the words for what is missing.
 
 ## R3. How the orchestrator gets them: push and pull
 
@@ -75,31 +76,48 @@ names itself could be one it did not push.
 
 **Rejected**: *the head of the branch in the worktree*: it is not always pushed, and FR-006 asks for the pull request's.
 
+Commit and steps are asked for at the same time: neither needs the other, and `report_done` with several pull requests has to end within the
+daemon's 20 s. All of one call are read in one request for each token.
+
+**When the worker's daemon is not linked** (only `watch_pr` meets it): the stored steps may be older than the worker's own, so they may accept a report
+but never refuse one. *Accept without a row* was rejected: a report before the first push would pass unread. *Refuse by the stored steps* too: it
+could name a step that passed (FR-010).
+
 A pull request that somebody merged on GitHub before its report is judged by the same rule, for its last commit; the steps can run for
 it. Its refusal does not stand (FR-016), so it holds nothing.
 
 ## R7. How a refused report holds the task
 
-**Decision**: a stored refusal for each pull request, and `observe` reads an item in Implement with one as not reported.
+**Decision**: a stored refusal for each pull request. While one stands, `observe` does all it does today, and at its end drops the wish for CI
+and the endings `Merged` and `DoneWithoutPr`.
 
-**Why**: `observe` moves a task to CI as soon as `reported_at` is set, which another pull request's report does, or did before (FR-007).
-Reading it as not reported gives at one place all that follows: no wish for CI, so no place in the line and nobody blocked; no wait for
-checks on the card; the worker keeps its session, and the notice at a turn's end comes as for any unfinished task.
+**Why**: `observe` moves a task to CI as soon as `reported_at` is set, which another pull request's report does, or did before (FR-007), and ends
+it once every accepted pull request is merged. Two results dropped at one place give all that follows: no place in the line and nobody
+blocked; the worker keeps its session; the notice at a turn's end comes as for any unfinished task. Today's judgement of a
+report after a return (`checks_still_failed`, `conflict_not_resolved`) stays, since it is made before.
 
 **Rejected**:
+- *Reading the item as not reported*: `Loaded::report` judges through `observe`, so a report of another pull request would be accepted unjudged,
+  and an item whose accepted ones are merged would still end.
 - *Clearing `reported_at`*: FR-007 keeps the other reports; the task would not go on by itself when the refused one is closed.
 - *A new `BlockCause`*: a blocked task is excused from the notice at a turn's end and tells its coordinator, and each cause is a
   thing that somebody else must do. Here the worker goes on.
 - *A new column or wait cause*: the card has the refusal itself.
 
-**The end is read, not told**: each look compares the row with the pull request's state, the accepted ones and the start, then deletes it.
-So no place that closes, merges, restarts or cancels has to think of it, and a pull request that is opened again later does not bring
-the refusal back.
+**The end is read, not told**: each look compares the row with the pull request's state and the start, then deletes it. So no place that
+closes, merges, restarts or cancels has to think of it, and a pull request that is opened again later does not bring the refusal back. Only an
+acceptance deletes at once, its own refusal and those of older pull requests of the repository.
 
-## R8. What a refusal leaves of the pull request
+## R8. What a refusal leaves of the pull request, and whose it may be
 
-**Decision**: `monitor_only` of #2900. It links a new one as only monitored and leaves an accepted link alone, and it refuses one of another
-coordinator, which then gives today's `pr_watched_elsewhere`.
+**Decision**: a refusal is stored only for an open pull request whose head branch is the task's, the rule by which #2900 finds a task's pull requests, or
+which was accepted for the task before. `monitor_only` of #2900 comes first: it links a new one as only monitored, leaves an accepted link alone, and
+refuses one of another coordinator, which then gives today's `pr_watched_elsewhere` and stores nothing.
+
+**Why**: a mistyped number would else hold the task until a stranger's pull request is closed.
+
+**Rejected**: *a way to withdraw a report*: a new tool or argument, which a worker must know of. *The next report of the repository replaces the
+refusal*: a wrong repository would still hold the task, and FR-016 names newer pull requests only.
 
 ## R9. The settings use the start's code
 

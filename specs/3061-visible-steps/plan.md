@@ -34,8 +34,8 @@ flow program, Playwright on three engines, and browser tests against a real orch
 
 **Performance Goals**: a step's end is on the card within 5 s (SC-003); the settings show the flow within 10 s (SC-008)
 
-**Constraints**: a report is answered within the daemon's 20 s for a call (`ANSWER_DEADLINE`, `platform/mcp/peer.rs`): 3 s for the
-steps, 8 s for the commit; no bundle (up to 1 MiB) is read when the board is read; nothing of a command's output leaves the pod
+**Constraints**: a report is answered within the daemon's 20 s for a call (`ANSWER_DEADLINE`, `platform/mcp/peer.rs`): one end time of 18 s for
+the whole call, in it 3 s for the steps and 8 s for the commits, both at once; no bundle (up to 1 MiB) is read when the board is read; nothing of a command's output leaves the pod
 
 **Scale/Scope**: 27 requirements, 3 stories; five milestones in two pull requests
 
@@ -70,7 +70,8 @@ contract is enough. New journal keys: `began`, `changes`, `planned`, `results`; 
 - A result has a `code` with a `value` for each reason that the program itself gives, so that the client can say it in the user's
   language, and a `reason` as text. The output of a command goes into the answer and into `stop.reason` as today, never into a result.
 - For a step of `check` or `review` it has the commit of each worktree and whether files were uncommitted. `run` takes the commit
-  from before the command, as the mark does. A commit that Git cannot tell gives a result without one.
+  from before the command, as the mark does. A commit that Git cannot tell gives a result without one. `found` beside it keeps the last
+  clean result for each set of commits, so a later run beside an uncommitted file takes nothing back.
 - An older journal without `results` gets them at the first call from its `marks` and the last entry of its `log`, so a worker
   whose pod was replaced in the middle of a task keeps what passed (SC-007).
 - The format stays 1: keys are added, none changes. `flow/tests/bundles/1/` stays as it is and proves the upgrade.
@@ -100,37 +101,62 @@ New `crates/micold-core/src/coordination/task_steps.rs`, pure:
 - `missing(view, repository, commit) -> Vec<MissingStep>`: the rule of FR-008 ([contracts/steps.md](contracts/steps.md), *The
   rule*). Empty for a view without required steps.
 
-A task whose steps are not stored, or whose present daemon did not announce `task-steps/1`, has unknown steps: its reports are
-accepted as today (FR-012) and its card says so.
+A task without stored steps, or whose present daemon did not announce `task-steps/1`, has unknown steps on its card. What that means for a
+report is decided in 4: missing storage alone never accepts one.
 
 ### 4. The report of a pull request (FR-006 to FR-013)
 
-New use case `coordination/operations/judge_report.rs`, called by `report_pr::run`, `watch_pr::run` (with a task) and for each pull
-request of `report_done` before `register`, after the checks of today (hold, phase, repository, an earlier part):
+New use case `coordination/operations/judge_report.rs`, called with all pull requests of the call by `report_pr::run`, `watch_pr::run` (with a
+task) and `report_done`, after the checks of today (hold, phase, repository) and before anything is stored. One of an earlier part, and in
+`report_done` one of another project, is not judged and goes on as today. In this order, the first that holds:
 
-1. Unknown steps, no required step, or the commit of the last accepted report again: accept.
-2. The worker's daemon is linked: ask it for the steps. No answer in 3 s: `steps_unread`, report again. Not linked (only `watch_pr`
-   can meet it): what is stored counts.
-3. Read the pull request's commit with `pr_watch::read_batch`, which gets the time limit as an argument. Unreadable:
-   `pr_commit_unread`, no step named.
-4. `missing` is empty: accept, and `board::reported` stores the accepted commit in its transaction.
-5. Else: `Loaded::refuse` in one `board::change`, then `monitor_only` (#2900), which leaves the link of an accepted one alone. The
-   answer is `steps_missing`. Nothing of the task's report, its follow-up or its counts was touched before this point.
+1. The task has no stored flow, or its flow has no step in `check` and `review`: accept. Nothing is read.
+2. The worker's daemon is linked and did not announce `task-steps/1`: accept (FR-012).
+3. Now the commits are read from GitHub and the steps asked for from the daemon, at the same time. The daemon answers that it cannot tell
+   (a journal from before): accept.
+4. A commit is unreadable: `pr_commit_unread`.
+5. It is the commit of the last accepted report of this pull request in this start: accept. So a repeated report needs no steps.
+6. The daemon did not answer: `steps_unread`. The daemon is not linked, which only `watch_pr` can meet: accept when there are stored steps and
+   none is missing by them, else `steps_unread`. Old steps can prove that one passed, not that one did not.
+7. `missing` is empty: accept. Else refuse, with `steps_missing`.
 
-**The hold.** `Facts` gets `refused`, the pull requests with a standing refusal. In `observe`, an item in Implement with one is read as
-not reported (`reported_at` none), so it wants no place in CI, takes none in the line and waits for no checks; the stored
-`reported_at` stays and counts at the first look without a refusal. Because the refusal is stored inside `board::change`, a task that
-waits for a free place cannot get it in between. A refusal has no effect in another column.
+No row stored is never a reason to accept. A verdict has no other source than these seven rules.
 
-**The end of a refusal** (FR-016) is read from facts at each look, and the row is deleted in the same write: the pull request is
-merged or closed, a newer one of its repository was accepted, or the digest is that of another start or the task left Implement for
-To do or its end. Acceptance of the pull request itself deletes it in `reported`.
+**Accept**: today's way. `board::reported` gets the accepted pull requests with their commits; in its transaction, and only when it does not
+refuse by today's rule, it stores the commits and deletes their refusals and those of older pull requests of the same repository.
 
-**`report_done`** is stored as today. A pull request that is refused gets `pr_link: "refused"` with the missing steps; when all are,
-`reported_fresh` is not called, so the success does not end the task (`board_store.rs`, `linking`).
+**Refuse**: `monitor_only` (#2900) first, which leaves the link of an accepted one alone. Another coordinator's gives `pr_watched_elsewhere`, as today,
+and stores nothing. Then `Loaded::refuse` in one `board::change` stores the refusal, but only when the pull request is open and either its
+head branch is the task's (`branches` of the unit, as in `monitor_unreported.rs`) or it was accepted for the task before. Otherwise the answer
+says that the number may be wrong, nothing is linked or stored, and the task is not held by it. The task's report, its follow-up and its
+counts were not touched. `PrRead` gets `headRefName` for this.
+
+**The hold.** `Facts` gets `refused`, the pull requests with a standing refusal. While it is not empty, `observe` does everything as today,
+`judge` included, and at its end drops two things: in Implement the wish for CI, and in Plan and Implement the endings `Merged` and
+`DoneWithoutPr`. So the task takes no place in the line for CI, and a merge of the accepted one or a `done` does not end it past the refused one. The
+stored `reported_at` stays, and the first look without a refusal moves or ends it as today. A report of another pull request is still refused with
+`checks_still_failed` or `conflict_not_resolved`, since `Loaded::report` reads what `judge` said; a refusal changes neither. A part that is
+over is handed over as today (`current_part`): its report is then used up, and the task waits for that of the refused one. Every other
+ending (closed unit, removed coordinator, rejection) stays. In CI and later a refusal holds nothing. Because it is stored inside
+`board::change`, a task that waits for a free place cannot get it in between.
+
+**The end of a refusal** (FR-016) beside acceptance is read from facts at each look, and the row is deleted in the same write: a read later than the
+refusal says that the pull request is merged or closed, the digest is that of another start, or the task went to To do or is over. The state is
+read for every link of the unit, only monitored and ended ones included, not from `Facts.prs`, which has only accepted ones.
+
+**`report_done`** judges first. When a commit or the steps are unread, the whole call is refused with that code and nothing is stored, so there is no
+half-read report. Else the refusals are stored, then the message, then the accepted ones are linked as today. `reported_fresh` is called when at
+least one accepted one was linked, or when none was refused (today's behaviour); not for *refused* beside *not_linked* alone. A `done` then
+ends nothing: while a refusal stands by the hold, and after it because a `done` whose pull requests are not linked does not count (`linking`,
+`board_store.rs`). Values and texts: [contracts/tools-and-client.md](contracts/tools-and-client.md).
+
+**The time.** The call has one end time, 18 s after it began. Judging takes at most 8 s of it: one question to the daemon (3 s) and, beside it, one
+request to GitHub for each token, whatever the number of pull requests. `read_batch` gets its limit as an argument, and `refresh` in
+`reported_fresh` gets what is left; one that gets no time is an unread one as today, and the poller's next read judges it.
 
 **At a turn's end** (FR-013) `next` of `unreported_pr` and the body of `worker_idle` name the missing steps. Their request ids, and so
-how often each is sent, do not change. `About` gets the standing refusals for it.
+how often each is sent, do not change. `About` gets the standing refusals for it, and `awaits_report` is true with a standing refusal also
+when another pull request of the task is accepted and open.
 
 **The words** (FR-009): one function in `micold-core` writes the refusal for a worker and for a coordinator, so every caller gives the
 same steps and the same ways on.
@@ -181,19 +207,19 @@ GitHub; **W** Playwright against the mock on three engines; **B** browser agains
 
 | Requirement | Where | Tests | Milestone |
 |---|---|---|---|
-| FR-001 | 1, 3 | F: a result for each end of a step, `answered`, a new visit, the fast path and back to Plan; C: each row of *State of a step*; O | M1, M2 |
+| FR-001 | 1, 3 | F: a result for each end of a step, `found` after a clean pass and a run beside an uncommitted file on the same commit, after a clean failure on it, and after nine commits, `answered`, a new visit, the fast path and back to Plan; C: each row of *State of a step*; O | M1, M2 |
 | FR-002, FR-003 | 2; data-model.md | S: another daemon, an earlier start, a repeat, an older one, a new journal, a new start, removal; O: restart of the orchestrator, a new pod, a lost journal | M2 |
 | FR-004 | 1, 2 | F: a command that prints a mark, a variable with a mark; D: the report has neither, also after a stop; the reason is cut | M1, M2 |
 | FR-005 | 1 | O: the walk of `flow_worker.rs`, unchanged, fills every step | M2 |
-| FR-006, FR-008 | 3, 4 | C: table over every kind of `known`, two repositories, conditions, replace, skip; O: scenarios 1 to 6, 9 to 11, 16 | M1, M3 |
-| FR-007 | 4 | C: `observe` with a standing refusal, the line for CI with another task; O: scenarios 7, 12, 13, 14 | M3 |
+| FR-006, FR-008 | 3, 4 | C: table over every kind of `known`, a commit that is found though the last result is not clean or is for another one, two repositories, conditions, replace, skip; O: scenarios 1 to 6, 9 to 11, 16 | M1, M3 |
+| FR-007 | 4 | C: `observe` with a standing refusal: no wish for CI, no ending when the accepted one is merged or the worker said `done`, both after the refusal ended, the line for CI with another task, a part handed over meanwhile. C and S: a returned task with two repositories, one refused, the other reported while its checks still fail: `checks_still_failed`, the old report and the refusal kept. S: `report_done` with accepted and refused, refused and `not_linked`, refused alone, one unread (nothing stored), and the same call again. O: scenarios 7, 12, 13, 14, and 14 with a merge of the accepted one on GitHub | M3 |
 | FR-009 | 4 | S: each of the three calls; O: scenario 15; C: the text names both ways on; a check that no request of the client changes a refusal | M3 |
-| FR-010 | 2 | O: the push is held back in the test, the report counts the result all the same | M3 |
-| FR-011 | 4 | O: the fake GitHub fails, then answers | M3 |
+| FR-010 | 2, 4 | O: the push is held back in the test: a report counts a result all the same, and one made before any push was stored is refused with the review named. S: `watch_pr` with the daemon not linked: no row, a row with a step missing, a row with all passed | M3 |
+| FR-011 | 4 | O: the fake GitHub fails, then answers; S: no answer of the daemon is `steps_unread`, but not for the commit that was accepted; three pull requests with a slow GitHub end within the 18 s | M3 |
 | FR-012 | 3, 4 | O: a daemon without the capability, a replacing `worker.md`, a flow that skips `review`; S: a task without a stored flow; F: the journal of format 1 from before | M1, M3 |
 | FR-013 | 4 | S: both texts; O: scenario 8, each sent as often as today | M3 |
 | FR-014, FR-015, FR-018 | 5 | W: every state, order, two repositories, an older commit, uncommitted, the fast path, a long flow and long names at 390 px, light and dark, both languages, axe; B: a run of the flow program in two windows | M4 |
-| FR-016 | 4, 5 | C, S: each end of a refusal; W: visible without opening anything; B | M3, M4 |
+| FR-016 | 4, 5 | C, S: each end of a refusal, one closed while only monitored and one whose monitor ended included; a pull request closed, opened again and refused; one of another branch, and one of another coordinator, hold nothing; W: visible without opening anything; B | M3, M4 |
 | FR-017 | 2, 5 | B: two windows, within 5 s, dialog open | M4 |
 | FR-019, FR-020 | 6 | O: `get_project_flow` equals `show --json` over a set of projects; W, B | M5 |
 | FR-021 | 6 | O: each folder of `flow/tests/mistakes/`: the same text as the refused start; W | M5 |
@@ -236,6 +262,7 @@ milestones run one after the other on the branch, each in a fresh unit with its 
 |---|---|
 | A right report is refused because a result did not arrive | The daemon is asked at the report; no answer is `steps_unread`, never a missing step |
 | Workers that run during the upgrade are held up | An old daemon has no capability: unknown, accepted. A new daemon with an old journal: results from its marks. Test on the journal of format 1 from before |
+| A pull request from another branch than the task's is really its work | It is refused all the same while a step is missing and goes nowhere; only the task's other pull requests do not wait for it |
 | The clock of a new pod is behind that of the lost one, and a new journal looks older | Only when the clocks of two nodes differ by more than the age of the lost journal. Then its results are passed over, and the card keeps the last known ones |
 | A second per look at files on each daemon | A daemon has a handful of flows; it asks for the time and size of a file and reads it only when one changed |
 | `flow/` changes the images | The image check of #3060 runs for `flow/` in CI |
@@ -257,7 +284,8 @@ specs/3061-visible-steps/
 ```text
 flow/micold_flow/runner.py                              # results in the journal
 flow/tests/runner/test_results.py, flow/tests/steps/    # new
-crates/micold-core/src/coordination/                    # new task_steps.rs; board.rs (Facts.refused), work_order.rs (capability)
+crates/micold-core/src/coordination/                    # new task_steps.rs; board.rs (Facts.refused), pr_monitor.rs (head branch),
+                                                        # work_order.rs (capability)
 crates/micold-core/src/platform/protocol/               # messages.rs, routing.rs, version.rs
 crates/micold-core/src/platform/client_api/             # new task_steps.rs, project_flow.rs; messages.rs, classify.rs
 crates/micold-core/src/platform/mcp/errors.rs           # steps_missing, steps_unread, pr_commit_unread

@@ -4,9 +4,9 @@ No tool and no argument is added. Three refusals are new (`platform/mcp/errors.r
 
 | Code | From | Text |
 |---|---|---|
-| `steps_missing` | `report_pr`, `watch_pr` with a task | below |
-| `pr_commit_unread` | the same | the pull request's commit could not be read from GitHub, and why; nothing was reported, report again |
-| `steps_unread` | the same | the worker's host did not say which steps ran; nothing was reported, report again |
+| `steps_missing` | `report_pr`, `watch_pr` with a task | below; in `report_done` an entry of `prs`, no refusal of the call |
+| `pr_commit_unread` | the same, and `report_done` for the whole call | the pull request's commit could not be read from GitHub, and why; nothing was reported, report again |
+| `steps_unread` | the same as `pr_commit_unread` | the worker's host did not say which steps ran, or is not connected; nothing was reported, report again (a coordinator: once the worker is connected) |
 
 `steps_missing`, one line for each step:
 
@@ -21,13 +21,14 @@ closed and the work is queued again. Nobody can waive a step.
 ```
 
 The coordinator's text says the same with its own part in the last lines: answer the worker, or `close_unit` and queue the work again. For a task past
-Implement the third line says that the task stays where it is. `known` in words: *never ran*, *is under way*, *failed: …*, *stopped: …*, *passed for
+Implement the third line says that the task stays where it is. For a pull request that is not of the task's branch and was never accepted it
+says: *shop#7 is not of this task's branch `one`, so it holds up nothing. If the number is wrong, report the right one.* `known` in words: *never ran*, *is under way*, *failed: …*, *stopped: …*, *passed for
 another commit, …*, *did not apply for another commit, …*, *passed with uncommitted files*, *did not apply with uncommitted files*.
 
 | Surface | Change |
 |---|---|
 | `report_pr` of another pull request, accepted while a refusal stands | `next` names the refused pull request and its missing steps, and says that the task goes to CI once that one is accepted or closed |
-| `report_done` | each refused pull request has `pr_link: "refused"` and `missing` (the lines above) |
+| `report_done` | `pr_link` of each pull request: `linked` and `not_linked` as today, or `refused` with `missing` (the lines above). `next` says that the success is stored and the task goes on once the refused ones are accepted with `report_pr` or closed. A commit or steps that cannot be read refuse the whole call before anything is stored, so no entry is ever unread |
 | `unreported_pr` | `next` names the missing steps when the report of this pull request was refused; the request id is unchanged |
 | `worker_idle` | the body says which pull request was refused and names the missing steps; the request id is unchanged |
 | `list_queue` | the item has `refused_reports`, as in the client |
@@ -55,4 +56,4 @@ another commit, …*, *did not apply for another commit, …*, *passed with unco
 | `get_task_steps { task }` | `task_steps { version, steps: StepsView }`; an error when they are not known | every role that sees the board |
 | `get_project_flow { project }` | `project_flow { flow: ProjectFlow }`, within 10 s | every role that sees the settings |
 
-`StepsView` and `ProjectFlow`: [data-model.md](../data-model.md); `earlier` is not in the answer.
+`StepsView` and `ProjectFlow`: [data-model.md](../data-model.md); `found` is not in the answer.

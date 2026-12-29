@@ -22,7 +22,7 @@ A result:
 | `code`, `value` | the reason in a form to translate, or null |
 | `reason` | the reason as text, or null; at most 1,000 characters, then `cut` is true |
 | `heads`, `clean` | in `check` and `review`: commit by label, and whether no worktree had uncommitted files; `heads` is null when Git could not tell |
-| `earlier` | in `check` and `review`: the last clean result (`result`, `at`, `heads`, `reason`) for each other set of commits, the latest 8, the newest last |
+| `found` | in `check` and `review`: the last clean result (`result`, `at`, `heads`, `reason`) for each set of commits, this one's included, the latest 8, the newest last. A result with uncommitted files, or without `heads`, changes nothing here |
 
 | `code` | `value` | When |
 |---|---|---|
@@ -45,7 +45,7 @@ result and clears the count.
 | Message | Sent | |
 |---|---|---|
 | `ClientMsg::TaskSteps { task, digest, steps }` | by the daemon, when the verdict lists `task-steps/1`: at a change, at most once a second; after linking and every 60 s for each flow of a session | not answered |
-| `ClientMsg::ReadTaskSteps { req, task, digest }` | by the orchestrator, to a daemon that announced `task-steps/1` | `OperationResult::TaskSteps { task, digest, steps }`, `steps` null when the daemon cannot tell; within 3 s |
+| `ClientMsg::ReadTaskSteps { req, task, digest }` | by the orchestrator, to a daemon that announced `task-steps/1` | `OperationResult::TaskSteps { task, digest, steps }`, `steps` null when the journal is from before `results`; within 3 s |
 
 `steps` is the JSON text of `StepsReport` ([data-model.md](../data-model.md)), as `PutTaskFlow` carries its texts, so `platform` knows no step. At
 most 4 MiB; a longer one is not sent and logged, and the steps are then unknown. `PROTOCOL_VERSION` goes up by one;
@@ -58,13 +58,15 @@ most 4 MiB; a longer one is not sent and logged, and the steps are then unknown.
 `missing(view, repository, commit)`:
 
 1. The actions `check` and `review`, all their steps in order.
-2. A step is **found** for the commit when its last result, or one of `earlier`, is clean and has this commit for this repository; the
-   newest such result counts.
+2. A step is **found** for the commit when an entry of its `found` has this commit for this repository; the newest such entry counts. Its last
+   result is not asked: a run beside an uncommitted file takes nothing back that passed for the commit alone.
 3. Not missing: found *passed* or *did not apply*.
 4. The default step is not missing when a replacing step of its action was found *passed*, and is not named while a replacing step is
    itself missing.
 5. Every other step is missing. What is known of it, the first that holds: it is under way; it was found *failed* or *stopped*; it has no
    result: never ran; its last result is *failed* or *stopped*; its last result has this commit and is not clean: uncommitted; else:
    another commit, that of this repository.
+
+`missing` is asked only once the results are known: when a report is accepted or refused without them is plan.md, design 4.
 
 A step that passed for the commit and is under way again for a later one is not missing: what was found for the commit holds.

@@ -198,10 +198,13 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 - **A repeated report** of a pull request that is already accepted, for the same commit, stays accepted.
 - **A refused report of a task that is already past Implement** leaves the task where it is, and the card shows the refusal.
   The task goes on with its accepted pull requests, as it does today beside one that nobody reported.
+- **A wrong number**: a refused report of a pull request that is not the task's (of another branch, never accepted for the task) or
+  that another coordinator has watched holds up nothing. The answer says so, and the worker reports the right one.
 - **A refused pull request that is given up**: once it is closed, or a newer one of the same repository is accepted, it holds up
   nothing.
 - **A report of success that names pull requests** (`report_done`) is stored as today; a pull request in it that lacks a
-  required step does not count as reported, and the answer names the step.
+  required step does not count as reported, and the answer names the step. The task does not end by it while that refusal stands.
+  When FR-011 applies to one of its pull requests, nothing of it is stored and it can be made again.
 - **A success report without a pull request** needs no step and ends the task as today.
 - **Long flows and long texts**: a flow of the largest allowed size stays readable; a name, path or reason without a space
   wraps. A reason longer than a stated limit is cut, and says so.
@@ -238,7 +241,7 @@ mistakes; compare with the `show` and `check` commands for the same commit.
   attempt is held against it. A pull request that was never accepted for the task MUST count at most as only monitored
   (#2900), and MUST NOT be merged or made ready for review because of the report. One that was accepted before MUST stay the
   task's own. While a refused report stands, a task in Implement MUST NOT go to CI, neither by the report of another pull
-  request nor by one that was accepted earlier. Those reports MUST be kept and take effect when no refusal stands any more;
+  request nor by one that was accepted earlier, and MUST NOT end as Done by itself. Those reports MUST be kept and take effect when no refusal stands any more;
   a held task MUST NOT block other tasks from taking a place in CI.
 - **FR-008**: Required steps MUST be all steps of the actions `check` and `review`, those before and after them included,
   except:
@@ -265,7 +268,7 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 - **FR-010**: A step result that the worker had before it made the report MUST be taken into account, whichever of the two
   reaches the runtime first.
 - **FR-011**: When the pull request's commit cannot be read, the report MUST NOT be accepted; the answer MUST tell this apart
-  from a missing step and say that the report can be made again.
+  from a missing step and say that the report can be made again. The same holds when the worker's results cannot be asked for.
 - **FR-012**: A task without a stored flow, without required steps, or whose worker cannot tell step results, MUST have its
   reports accepted as today.
 - **FR-013**: While a report stands refused, the reminder to the worker and the notice to the coordinator at a turn's end
@@ -282,7 +285,8 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 - **FR-016**: While a report stands refused, the card MUST say so, and name the pull request and the missing steps, visible without
   opening anything. A refusal MUST end when that pull request is accepted, merged or closed, when a newer pull request of the
   same repository is accepted, and when the task leaves the start it belongs to; not by the report of another repository's pull
-  request.
+  request. A refused report stands only for an open pull request that is the task's own: one of the task's branch (#2900), or one
+  that was accepted for it before.
 - **FR-017**: A change of a step MUST reach every open window without a reload.
 - **FR-018**: A task whose steps are not known MUST say that, and a task that never started MUST show no steps.
 
