@@ -45,6 +45,13 @@ describe("the coordinator's switch", () => {
     expect(screen.getByTestId("coordinator-auto-fix").props.value).toBe(false);
   });
 
+  it("says what it does, to the eye and to a screen reader", async () => {
+    await desk();
+    await press("bar-details");
+    expect(screen.getByText(en["coordinator.autoFix.hint"])).toBeTruthy();
+    expect(screen.getByTestId("coordinator-auto-fix").props.accessibilityLabel).toBe(`${en["coordinator.autoFix.label"]}. ${en["coordinator.autoFix.hint"]}`);
+  });
+
   it("shows what was asked for while it saves, and the stored value again after a failure", async () => {
     const { mock } = await desk();
     const save = pending();
@@ -67,7 +74,10 @@ describe("the coordinator's switch", () => {
 });
 
 describe("a task's override", () => {
-  const option = (value: string) => screen.getByTestId(`task-auto-fix-t1-${value}`);
+  const ID = "task-auto-fix-t1";
+  const own = () => screen.getByTestId(ID);
+  const flip = (on: boolean) => act(async () => void fireEvent(own(), "valueChange", on));
+  const reset = () => screen.queryByTestId(`${ID}-reset`);
 
   async function board(over: Partial<TaskRow> = {}) {
     const d = await desk();
@@ -76,37 +86,51 @@ describe("a task's override", () => {
     return d;
   }
 
-  it("names the coordinator's value, and saves a value of the task's own in one press", async () => {
+  it("follows the coordinator's value until it is flipped, which sets the task's own", async () => {
     const { mock } = await board();
     const save = jest.spyOn(mock.api.orchestrator, "setTaskAutoFix").mockResolvedValue(undefined as never);
-    expect(option("default")).toBeChecked();
-    expect(option("default")).toHaveTextContent(en["coordinator.autoFix.defaultOn"]);
-    await press("task-auto-fix-t1-off");
+    expect(own().props.value).toBe(true);
+    expect(own().props.accessibilityLabel).toBe(`${en["coordinator.autoFix.taskOf"].replace("{title}", taskRow("", "t1").title)}. ${en["coordinator.autoFix.followsCoordinator"]}`);
+    expect(screen.getByText(en["coordinator.autoFix.followsCoordinator"])).toBeTruthy();
+    expect(reset()).toBeNull();
+    await flip(false);
     expect(save).toHaveBeenCalledWith("t1", "off");
+  });
+
+  it("shows the value of its own, and goes back to the coordinator's in one press", async () => {
+    const { mock } = await board({ auto_fix: { value: "off", in_force: false } });
+    const save = jest.spyOn(mock.api.orchestrator, "setTaskAutoFix").mockResolvedValue(undefined as never);
+    expect(own().props.value).toBe(false);
+    expect(screen.getByText(en["coordinator.autoFix.setForTask"])).toBeTruthy();
+    await press(`${ID}-reset`);
+    expect(save).toHaveBeenCalledWith("t1", "default");
   });
 
   it("returns to the stored value after a failed save, and says why", async () => {
     const { mock } = await board();
     const save = pending();
     jest.spyOn(mock.api.orchestrator, "setTaskAutoFix").mockReturnValueOnce(save.promise);
-    await press("task-auto-fix-t1-off");
-    expect(option("off")).toBeChecked();
-    expect(option("on")).toBeDisabled();
+    await flip(false);
+    expect(own().props.value).toBe(false);
+    expect(own().props.disabled).toBe(true);
     await save.refuse();
-    expect(option("default")).toBeChecked();
+    expect(own().props.value).toBe(true);
+    expect(screen.getByText(en["coordinator.autoFix.followsCoordinator"])).toBeTruthy();
     expect(screen.getByTestId("task-auto-fix-failure-t1")).toBeTruthy();
   });
 
   it("is not on a task that ended", async () => {
     await board({ phase: "done", holds_slot: false });
-    expect(screen.queryByTestId("task-auto-fix-t1")).toBeNull();
+    expect(screen.queryByTestId(ID)).toBeNull();
   });
 
   it("a viewer reads it and cannot set it", async () => {
     const { mock } = await board({ auto_fix: { value: "off", in_force: false } });
     await act(async () => mock.control.setRole("viewer"));
-    expect(option("off")).toBeChecked();
-    expect(option("on")).toBeDisabled();
+    expect(own().props.value).toBe(false);
+    expect(own().props.disabled).toBe(true);
+    expect(screen.getByText(en["coordinator.autoFix.setForTask"])).toBeTruthy();
+    expect(reset()).toBeNull();
   });
 
   it("says the task waits for the go-ahead, and who left it", async () => {
