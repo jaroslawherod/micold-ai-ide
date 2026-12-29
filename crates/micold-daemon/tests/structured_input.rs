@@ -1946,6 +1946,10 @@ async fn without_receipts_a_message_sent_now_opens_the_next_turn() {
             handed(s).is_empty() && s.queue.is_empty() && !s.hold
         })
         .await;
+    // The history comes to a window apart from the input's state.
+    window
+        .until("both results", |w| w.results().len() == 2)
+        .await;
     let outline = outline(&window);
     let at = outline.iter().position(|line| line == "q2").expect("q2");
     assert_eq!(outline[at - 1], "result", "{outline:?}");
@@ -2128,6 +2132,10 @@ async fn a_stop_delivers_what_was_sent_now_once_and_holds_the_rest() {
     end_turn(dir, 2);
     window.sees(id, "idle", idle).await;
     delivered_stays(dir, &["m1", "q1"]).await;
+    // The history comes to a window apart from the input's state.
+    window
+        .until("both results", |w| w.results().len() == 2)
+        .await;
     let events: Vec<_> = window.events.iter().map(|(e, _)| e.clone()).collect();
     assert_eq!(closed_interrupted(&events), [true, false]);
     state.stop_session(id);

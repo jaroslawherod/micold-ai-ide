@@ -586,6 +586,10 @@ fn receipting(lines: &mpsc::Receiver<String>, out: &mut impl Write, file: &str, 
                 let message = (string_after(&line, "uuid").unwrap_or_default(), text);
                 lifecycle(out, &message, "queued");
                 queued.push(message);
+                if open.is_empty() {
+                    // The first message starts its turn, and what follows finds it running.
+                    break;
+                }
             } else if !open.is_empty() && interrupted(&line, out, stopped) {
                 for message in open.drain(..) {
                     lifecycle(out, &message, "cancelled");
