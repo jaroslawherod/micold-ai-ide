@@ -194,7 +194,10 @@ impl Feed {
             }
         };
         let mut inner = self.lock();
-        if let Some(old) = &inner.snapshot {
+        // Who subscribed before the first list succeeded holds an empty snapshot: diff from that.
+        let empty = Snapshot::default();
+        let held = inner.snapshot.as_ref();
+        if let Some(old) = held.or((inner.subscribers > 0).then_some(&empty)) {
             match std::panic::catch_unwind(AssertUnwindSafe(|| (self.diff)(old, &new))) {
                 Ok(kinds) if kinds.is_empty() => {}
                 Ok(kinds) => {
@@ -361,6 +364,17 @@ mod tests {
             tokio::time::sleep(PASS_DEADLINE * 2).await;
             assert_eq!(shown(&feed).await, "new");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_subscribed_before_the_first_list_succeeded_is_sent_its_rows() {
+        let feed = Script::feed([Step::Panic]);
+        let Subscribed::Snapshot(mut first, empty) = feed.subscribe(None).await else {
+            panic!("expected a snapshot");
+        };
+        assert!(empty.daemons.is_empty());
+        let sent = tokio::time::timeout(PASS_DEADLINE, first.batches.recv()).await;
+        assert_eq!(sent.expect("sent").expect("open").len(), 1);
     }
 
     #[tokio::test(start_paused = true)]
