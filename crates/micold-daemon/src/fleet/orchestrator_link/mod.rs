@@ -30,6 +30,7 @@ pub mod facts;
 pub mod renew;
 pub mod resend;
 pub mod tls;
+pub mod token_use;
 pub mod virtual_conn;
 
 use dial::Handshake;
