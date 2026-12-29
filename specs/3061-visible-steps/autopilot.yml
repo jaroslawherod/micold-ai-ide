@@ -112,7 +112,19 @@ reviews:
     snapshot: "c42a1a6ae21d732137c069caacfaa7c320b129ba:b69d6bc18b1169bc583d358cc969de373e312d29"
     head: b69d6bc18b1169bc583d358cc969de373e312d29
     verdict: "CLEAN: 2 MINOR, both fixed in the clarify unit (used attempts, FR-007)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "b0640bc9423491c27ad49aaf82436879bb7f0af8:adb1f26530918d7093f2e817bfc0fec0ca687e0b"
+    head: adb1f26530918d7093f2e817bfc0fec0ca687e0b
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-29T22:57:45Z"
+    ended_at: "2026-12-29T23:16:40Z"
+    wall_seconds: 1135
