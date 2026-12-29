@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
-phase: close
-next_step: "The answer to the escalation; then the ONE pull request for spec and code. Never merge it, never enable auto-merge, never push to main"
+phase: done
+next_step: "CI on the one pull request, then the merge by the orchestrator. Never merge it from a unit, never enable auto-merge, never push to main"
 prs: []
 milestones:
   - id: M1
@@ -114,6 +114,12 @@ decisions:
     answer: "Option 1: read the jobs of a cancelled run; it counts as failed when a job in it ended as failure or timed_out, else it still has no result."
     by: user
     evidence: "the user's answer to the escalation of review A of M1, F1; 7 of the 60 newest cancelled CI runs of main ran jobs, each with ci complete = failure"
+  - id: D7
+    phase: close
+    question: "Category 5: may the PR be opened with the fixes of review A round 3 (991f157d4) not re-reviewed?"
+    answer: "Go on; the PR body says that those fixes had no re-review. The user was not asked about the re-review itself."
+    by: orchestrator
+    evidence: "the user's instruction to update the spec, implement option 1 and open the PR; tdd/cycle-log.md cycle 11"
 reviews:
   - review: Spec review
     round: 1
@@ -194,17 +200,8 @@ reviews:
     head: 991f157d40431617dc74f8cbb3966e31b8e10740
     verdict: "CHANGES: 1 MAJOR (a test that passed without its behaviour), 1 MINOR, both fixed; the fixes not re-reviewed (round limit), escalated"
 declined: []
-handover: |
-  Done: T001 to T026 and the local checks. Round 3 of review A: 1 MAJOR (a test that passed without its behaviour) and 1 MINOR (wording of FR-008), both fixed; the fix is not re-reviewed (round limit), see `escalation`.
-  Next: the answer to `escalation`; then the Status of spec.md, phase done, the one PR (made by the orchestrator's next unit).
-  Known: tdd/verification.md says FAIL for one thing that cannot be made good (the fake GitHub was written with its tests); its finding 3 (nothing asserts that the coordinator's session is woken) is open.
-  Tools: one build at a time (6Gi), CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0, TMPDIR=/tmp (with another TMPDIR under /var/lib/micold-daemon a test of worker_pods::resize fails, for the word "daemon"). MICOLD_TEST_POSTGRES_URL is not set here.
-escalation: |
-  Category 5 (non-convergence): round 3 of review A, the last one the rules allow, still found a MAJOR.
-  Question: may the PR be opened with the fixes of this round not re-reviewed?
-  Finding: the core test `nothing_is_told_while_a_cancelled_run_is_not_read` passed also without the behaviour it names. No fault in the code was found. The MINOR: FR-008 did not say that the newest passed or failed run, too, is searched only among the newest 30 of its kind.
-  Option 1 (recommended): go on with the fixes as they are. Evidence: only a test, one clause of FR-008 and one line of research.md changed after the review; the new test fails under the mutant the reviewer named (37 passed, 1 failed) and passes with the code (38 passed); tdd/cycle-log.md cycle 11.
-  Option 2: one more scoped review round, beyond the limit, on the commit after 95bdfd6f5.
+handover: None.
+escalation: None.
 followups: []
 phase_times:
   - phase: spec
@@ -237,6 +234,11 @@ phase_times:
     started_at: "2026-12-28T22:33:25Z"
     ended_at: "2026-12-29T14:59:04Z"
     wall_seconds: 59139
+  - phase: close
+    kind: work
+    started_at: "2026-12-29T14:59:04Z"
+    ended_at: "2026-12-29T20:36:22Z"
+    wall_seconds: 20238
 tokens:
   - phase: spec
     kind: unit
@@ -1197,4 +1199,139 @@ tokens:
     wall_s: 222414
     tool_calls: 399
     rebuilds: 6
+    review_rounds: -
+  - phase: close
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 118
+    cache_read: 4417529
+    cache_write: 203966
+    output: 14736
+    cost_eq: 923483
+    wall_s: 20168
+    tool_calls: 68
+    rebuilds: 2
+    review_rounds: -
+  - phase: close
+    kind: unit
+    unit: "Bugfix 2905 timed-out runs [a19527]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 30
+    cache_read: 1470926
+    cache_write: 157909
+    output: 25778
+    cost_eq: 473399
+    wall_s: 19464
+    tool_calls: 38
+    rebuilds: 0
+    review_rounds: -
+  - phase: close
+    kind: unit
+    unit: "Finish F1 2905 part 2 [a22441]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 40
+    cache_read: 1248455
+    cache_write: 201503
+    output: 17766
+    cost_eq: 465594
+    wall_s: 21911
+    tool_calls: 33
+    rebuilds: 1
+    review_rounds: -
+  - phase: close
+    kind: unit
+    unit: "Open the PR for 2905 [a8f52d]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 38
+    cache_read: 914573
+    cache_write: 62770
+    output: 7644
+    cost_eq: 208178
+    wall_s: 23993
+    tool_calls: 21
+    rebuilds: 0
+    review_rounds: -
+  - phase: close
+    kind: unit
+    unit: "Review A M1 2905 round 3 [ab77be]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 211646
+    cache_write: 75483
+    output: 13754
+    cost_eq: 184300
+    wall_s: 128
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: close
+    kind: unit
+    unit: "Close 2905 [ada4da]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 237039
+    cache_write: 5181
+    output: 1011
+    cost_eq: 35239
+    wall_s: 33
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: close
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 1352
+    cache_read: 51337139
+    cache_write: 5663434
+    output: 766402
+    cost_eq: 16515610
+    wall_s: 670679
+    tool_calls: 1133
+    rebuilds: 26
+    review_rounds: "13"
+  - phase: close
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 656
+    cache_read: 26609710
+    cache_write: 3770942
+    output: 540165
+    cost_eq: 10076128
+    wall_s: 403976
+    tool_calls: 634
+    rebuilds: 18
+    review_rounds: -
+  - phase: close
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 696
+    cache_read: 24727429
+    cache_write: 1892492
+    output: 226237
+    cost_eq: 6439482
+    wall_s: 266703
+    tool_calls: 499
+    rebuilds: 8
     review_rounds: -

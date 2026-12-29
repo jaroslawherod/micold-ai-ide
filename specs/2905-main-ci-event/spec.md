@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Draft
+**Status**: Implemented
 
 **Input**: Issue #2905: "A failing CI on main goes unnoticed until someone looks, and blocks every merge. In: a runtime event to the coordinator when CI on main fails (and when it recovers). Acceptance: a failed run on main raises one event to the coordinator naming the run; a repeat of the same failure does not raise it again."
 
