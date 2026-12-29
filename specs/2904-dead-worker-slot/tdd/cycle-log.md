@@ -56,3 +56,11 @@ Append only. Newest last.
 - the fake backend refused `start_worker_session` for a worker without a pod; the orchestrator starts one on a shared daemon, so the fake does too
 - the Playwright test (T032) has not run: the pod has no browser. It runs in CI
 - also run: the lib filters `seen_down` and `are_watched`: 2 passed
+
+## After the merge of #2968, and the findings of review A
+
+- `a_worker_whose_pod_was_given_back_is_dead_only_while_a_mark_says_so`: written for the merge with #2968. Its first run failed for its own
+  setup (no project was registered); green after that. The red that led to the code is the older
+  `third_failed_come_back_holds_neither_slot_nor_place`, which failed after the merge
+- `a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marked` and
+  `a_parked_worker_whose_report_was_not_read_is_not_marked_for_its_machine`: written with the fixes

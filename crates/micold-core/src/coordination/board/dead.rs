@@ -457,6 +457,11 @@ fn a_parked_worker_whose_report_was_not_read_is_not_marked_for_its_machine() {
     facts.machine = Machine::Away { parked: true };
     facts.reported_at = Some(50);
     facts.prs[0].facts_at = 1;
+    let before = PrEvidence {
+        reviews: ["r1".to_owned()].into(),
+        ..PrEvidence::default()
+    };
+    facts.evidence = Evidence([(facts.prs[0].key(), before)].into());
     let none = Facts {
         prs: vec![],
         ..facts.clone()

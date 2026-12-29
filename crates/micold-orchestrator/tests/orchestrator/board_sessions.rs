@@ -31,7 +31,7 @@ use micold_orchestrator::coordination::board::{
     advance, record_plan, reported, tell_missed, Projects,
 };
 use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks, SessionsEnv};
-use micold_orchestrator::coordination::board_store::{DaemonLooks, Loaded, Reads};
+use micold_orchestrator::coordination::board_store::{Loaded, Reads};
 use micold_orchestrator::coordination::daemons::*;
 use micold_orchestrator::coordination::decisions_store::NewDecision;
 use micold_orchestrator::coordination::holds::{
@@ -63,7 +63,7 @@ use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
-use super::board::report_ms;
+use super::board::{d1_looks, report_ms};
 use super::store_support::{dialect_handles, text_rows};
 use super::support::claim;
 
@@ -2640,31 +2640,18 @@ fn a_released_worker_that_runs_again_without_room_is_parked_and_told_once_it_has
 fn a_worker_whose_shared_daemon_answers_again_gets_its_place_back() {
     each(|mut w| {
         for parked in [false, true] {
-            let d1 = |away: bool| {
-                let mut looks = DaemonLooks::default();
-                let set = if away {
-                    &mut looks.away
-                } else {
-                    &mut looks.online
-                };
-                set.insert("d1".to_owned());
-                Projects {
-                    daemons: Some(looks),
-                    ..Projects::default()
-                }
-            };
             let (task, unit) = w.implementing();
             let session = format!("s-{task}");
             if parked {
                 w.queue.park_unit(&UnitId::new(&unit), w.now).unwrap();
                 w.fake.state(&session, SessionState::Stopped);
             }
-            advance(&w.env(), &d1(true)).unwrap();
+            advance(&w.env(), &d1_looks(true)).unwrap();
             assert_eq!(w.blocks(&task), [BlockCause::Unreachable].into());
             w.now += 900;
-            advance(&w.env(), &d1(true)).unwrap();
+            advance(&w.env(), &d1_looks(true)).unwrap();
             assert_eq!(w.slot(&task), Slot::Released);
-            advance(&w.env(), &d1(false)).unwrap();
+            advance(&w.env(), &d1_looks(false)).unwrap();
             assert!(w.blocks(&task).is_empty());
             assert_eq!(w.slot(&task), Slot::Released, "the worker was not seen yet");
             w.look();
@@ -2694,19 +2681,6 @@ fn a_worker_whose_shared_daemon_answers_again_gets_its_place_back() {
 fn a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marked() {
     each(|mut w| {
         w.saw(5, 0);
-        let d1 = |away: bool| {
-            let mut looks = DaemonLooks::default();
-            let set = if away {
-                &mut looks.away
-            } else {
-                &mut looks.online
-            };
-            set.insert("d1".to_owned());
-            Projects {
-                daemons: Some(looks),
-                ..Projects::default()
-            }
-        };
         for returned in [false, true] {
             let (task, unit) = w.implementing();
             let session = format!("s-{task}");
@@ -2722,15 +2696,16 @@ fn a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marke
                 w.look();
                 w.read(&monitor, "h1", Ci::Failing);
                 w.look();
+                w.fake.called();
                 w.looks();
             }
-            advance(&w.env(), &d1(true)).unwrap();
+            advance(&w.env(), &d1_looks(true)).unwrap();
             assert_eq!(w.blocks(&task), [BlockCause::Unreachable].into());
             w.now += 900;
-            advance(&w.env(), &d1(true)).unwrap();
+            advance(&w.env(), &d1_looks(true)).unwrap();
             assert_eq!(w.slot(&task), Slot::Released);
             w.fake.state(&session, SessionState::Stopped);
-            advance(&w.env(), &d1(false)).unwrap();
+            advance(&w.env(), &d1_looks(false)).unwrap();
             assert!(w.blocks(&task).is_empty());
             let needed = needed_units(&w.env()).unwrap();
             assert_eq!(needed.contains(&unit), returned);

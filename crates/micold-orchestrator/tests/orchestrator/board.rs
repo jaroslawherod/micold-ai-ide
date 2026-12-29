@@ -3256,7 +3256,7 @@ fn run_task_first_without_room_changes_nothing_and_asks_whom_to_hold() {
 // A dead worker (#2904).
 
 /// `d1` as the exit watch saw it.
-fn d1_looks(away: bool) -> Projects {
+pub(super) fn d1_looks(away: bool) -> Projects {
     let mut looks = DaemonLooks::default();
     let set = if away {
         &mut looks.away
