@@ -714,6 +714,8 @@ where
                 let reheld = directory.rehold_locations(&daemon).await;
                 // Then the sessions over several repositories, which no project's list brings back.
                 directory.hold_workspaces(Some(&daemon), None).await;
+                // #2679: and the upstreams of its placed projects, ahead of the resumes too.
+                directory.push_upstreams(Some(&daemon), None).await;
                 relist_placed(Arc::clone(&shared), daemon.clone(), reheld.ordered.clone()).await;
                 drop(reheld);
             }
