@@ -3,7 +3,7 @@
 //! this orchestrator's own links: the list is `list::gather`, a session's content a one-shot
 //! `ReadStructuredEvents` conversation on the owning daemon's link.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -5004,7 +5004,20 @@ pub fn snapshot_of(
             add_project(&mut out, project, &daemon_id);
         }
     }
+    one_row_per_session(&mut out.sessions);
     out
+}
+
+/// A session a second daemon took over is still among the rows kept for the first one. The client
+/// keys sessions by id, so the reachable row is the one, else the first (#3150).
+fn one_row_per_session(sessions: &mut Vec<Session>) {
+    let live: HashSet<String> = sessions
+        .iter()
+        .filter(|s| s.reachable)
+        .map(|s| s.id.clone())
+        .collect();
+    let mut seen = HashSet::new();
+    sessions.retain(|s| (s.reachable || !live.contains(&s.id)) && seen.insert(s.id.clone()));
 }
 
 fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
@@ -5148,7 +5161,9 @@ fn keep_previous(out: &mut Snapshot, previous: &Snapshot, daemon_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use micold_core::platform::protocol::messages::{ActivitySignal, SessionSummary};
     use micold_core::sessions::plan_usage::LimitWindow;
+    use micold_core::sessions::session::SessionLabel;
 
     /// A worktree of [`project_with`] as the daemon sends it: `parent` and `parent_dir` as Hop 1
     /// of contracts/location-parent.md gives them.
@@ -5191,37 +5206,8 @@ mod tests {
         }
     }
 
-    /// #2614, #2816: a hold is sent again while the link is cut or the daemon does not answer.
-    #[tokio::test(start_paused = true)]
-    async fn a_hold_is_tried_again_past_a_cut_link_and_never_past_a_refusal() {
-        let cut = || missing(MissingReason::Offline);
-        let late = || missing(MissingReason::Timeout);
-        let refused = || ApiError::refused("not_found", "no such session");
-        for (tries, answers, asked, held) in [
-            (5, vec![cut(), late()], 3, true),
-            (5, vec![cut(), refused()], 2, false),
-            (2, vec![cut(), cut(), cut()], 2, false),
-            (1, vec![late()], 1, false),
-        ] {
-            let left = std::cell::RefCell::new(answers.into_iter());
-            let count = std::cell::Cell::new(0);
-            let done = past_a_cut_link(tries, || {
-                count.set(count.get() + 1);
-                let answer = left.borrow_mut().next().map_or(Ok(()), Err);
-                async { answer }
-            })
-            .await;
-            assert_eq!((count.get(), done.is_ok()), (asked, held), "{tries}");
-        }
-    }
-
-    /// #2205: a session whose start failed carries the daemon's reason to the client, beside
-    /// `state: error`; a running one carries none.
-    #[test]
-    fn a_failed_start_carries_its_reason_to_the_client() {
-        use micold_core::platform::protocol::messages::{ActivitySignal, SessionSummary};
-        use micold_core::sessions::session::SessionLabel;
-        let summary = |n: u128, lifecycle: WireLifecycle| SessionSummary {
+    fn summary(n: u128, lifecycle: WireLifecycle) -> SessionSummary {
+        SessionSummary {
             daemon: Default::default(),
             id: SessionId::from_uuid(uuid::Uuid::from_u128(n)),
             worktree_dir: None,
@@ -5254,7 +5240,78 @@ mod tests {
             state_since: None,
             auto_unavailable: false,
             flow_missing: None,
+        }
+    }
+
+    /// #3150: a session of a daemon that is gone, listed again by the one that took it over, was
+    /// two rows with one id.
+    #[test]
+    fn a_session_two_daemons_name_is_listed_once_as_the_online_one_has_it() {
+        let daemon = |name: &str, health| {
+            let mut record = DaemonRecord::new(
+                WireDaemonId::new(name).unwrap(),
+                micold_core::platform::daemon_config::Kind::Kubernetes,
+                name,
+                1,
+                Default::default(),
+                None,
+            );
+            record.health = health;
+            record
         };
+        let listing = |name: &str| {
+            let mut project = project_with(vec![]);
+            project.daemon = WireDaemonId::new(name).unwrap();
+            project.sessions = vec![SessionSummary {
+                daemon: project.daemon.clone(),
+                ..summary(1, WireLifecycle::Running)
+            }];
+            project
+        };
+        let before = snapshot_of(
+            &[daemon("a", Health::Online)],
+            &[listing("a")],
+            &Snapshot::default(),
+        );
+        let after = snapshot_of(
+            &[daemon("a", Health::Offline), daemon("b", Health::Online)],
+            &[listing("b")],
+            &before,
+        );
+        let [session] = after.sessions.as_slice() else {
+            panic!("one row: {:?}", after.sessions);
+        };
+        assert!(session.reachable && session.location_id.starts_with("b:"));
+    }
+
+    /// #2614, #2816: a hold is sent again while the link is cut or the daemon does not answer.
+    #[tokio::test(start_paused = true)]
+    async fn a_hold_is_tried_again_past_a_cut_link_and_never_past_a_refusal() {
+        let cut = || missing(MissingReason::Offline);
+        let late = || missing(MissingReason::Timeout);
+        let refused = || ApiError::refused("not_found", "no such session");
+        for (tries, answers, asked, held) in [
+            (5, vec![cut(), late()], 3, true),
+            (5, vec![cut(), refused()], 2, false),
+            (2, vec![cut(), cut(), cut()], 2, false),
+            (1, vec![late()], 1, false),
+        ] {
+            let left = std::cell::RefCell::new(answers.into_iter());
+            let count = std::cell::Cell::new(0);
+            let done = past_a_cut_link(tries, || {
+                count.set(count.get() + 1);
+                let answer = left.borrow_mut().next().map_or(Ok(()), Err);
+                async { answer }
+            })
+            .await;
+            assert_eq!((count.get(), done.is_ok()), (asked, held), "{tries}");
+        }
+    }
+
+    /// #2205: a session whose start failed carries the daemon's reason to the client, beside
+    /// `state: error`; a running one carries none.
+    #[test]
+    fn a_failed_start_carries_its_reason_to_the_client() {
         let reason = "Claude Code isn't in micold-daemon:dev.";
         let mut project = project_with(vec![]);
         project.sessions = vec![
