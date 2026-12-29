@@ -10,6 +10,19 @@ use super::ingest::TokenUse;
 /// How long a daemon has to hand everything over.
 pub const DRAIN_LIMIT: Duration = Duration::from_secs(30);
 
+/// The rows of the worker sessions of daemon `$1`, seen at `$2`.
+const UNHEARD_UNITS: &str = "INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, \
+     project, handed_by, task_id, unit_id, first_at, last_at) \
+     SELECT u.tenant_id, u.session_id, u.daemon_id, u.project, u.coordinator_id, t.id, u.id, $2, $2 \
+     FROM units u LEFT JOIN queue_tasks t ON t.tenant_id = u.tenant_id AND t.unit_id = u.id \
+     WHERE u.daemon_id = $1 AND u.session_id IS NOT NULL ON CONFLICT DO NOTHING";
+
+/// The same for a coordinator that runs on it.
+const UNHEARD_COORDINATORS: &str = "INSERT INTO token_use_sessions (tenant_id, session_id, \
+     daemon_id, coordinator_id, first_at, last_at) \
+     SELECT tenant_id, session_id, instance, coordinator_id, $2, $2 FROM coordinator_runtime \
+     WHERE instance = $1 AND session_id IS NOT NULL ON CONFLICT DO NOTHING";
+
 impl TokenUse {
     /// Wait for `ask`, which gives how many requests the daemon of instance `daemon` could not
     /// hand over (`None`: away, or it cannot be asked), for [`DRAIN_LIMIT`]. Unless none is left,
@@ -36,11 +49,19 @@ impl TokenUse {
             .await;
     }
 
-    /// Mark the sessions of `daemon` that are whole as far as is known.
+    /// Mark the sessions of `daemon` that are whole as far as is known, after a row is made for
+    /// each it has that nothing was heard of yet.
     async fn lost(&self, daemon: &str) {
         let (db, id) = (Arc::clone(&self.db), daemon.to_owned());
         let marked = tokio::task::spawn_blocking(move || {
             db.run(async {
+                for known in [UNHEARD_UNITS, UNHEARD_COORDINATORS] {
+                    sqlx::query(known)
+                        .bind(id.clone())
+                        .bind(crate::coordination::board::wall_ms())
+                        .execute(db.pool())
+                        .await?;
+                }
                 sqlx::query(
                     "UPDATE token_use_sessions SET incomplete = 'lost', incomplete_at = last_at \
                      WHERE daemon_id = $1 AND incomplete IS NULL",
@@ -159,5 +180,60 @@ mod tests {
             writer.drain("d2", ask()).await;
         });
         assert_eq!(asked.load(Ordering::SeqCst), 2);
+    }
+
+    /// A worker lost in its first turn has no row yet: it gets one, marked.
+    #[test]
+    fn a_session_nothing_was_heard_of_is_marked_lost_too() {
+        let (_dir, db, writer) = store();
+        db.block_on(async {
+            sqlx::raw_sql(
+                "INSERT INTO coordinators (tenant_id, id, name) VALUES ('default','c1','c1'); \
+                 INSERT INTO units (tenant_id, id, project, worktree, coordinator_id, attempt, \
+                 state, daemon_id, created_at, session_id) VALUES \
+                 ('default','u1','p','w','c1',1,'running','d1',1,'s3'); \
+                 INSERT INTO coordinator_runtime (tenant_id, coordinator_id, placement, state, \
+                 instance, series_started_at, session_id, updated_at) VALUES \
+                 ('default','c1','dedicated','running','d1',1,'s4',1)",
+            )
+            .execute(db.pool())
+            .await
+        })
+        .unwrap()
+        .unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(writer.drain("d1", async { None }));
+        let lost: Vec<String> = rows(&db)
+            .into_iter()
+            .filter(|r| r.1.as_deref() == Some("lost"))
+            .map(|r| r.0)
+            .collect();
+        assert_eq!(lost, ["s1", "s3", "s4"]);
+        let owners = db
+            .block_on(async {
+                sqlx::query(
+                    "SELECT project, handed_by, unit_id, coordinator_id FROM token_use_sessions \
+                     WHERE session_id IN ('s3','s4') ORDER BY session_id",
+                )
+                .fetch_all(db.pool())
+                .await
+            })
+            .unwrap()
+            .unwrap();
+        let owners: Vec<[Option<String>; 4]> = owners
+            .iter()
+            .map(|r| [r.get(0), r.get(1), r.get(2), r.get(3)])
+            .collect();
+        let some = |s: &str| Some(s.to_owned());
+        assert_eq!(
+            owners,
+            [
+                [some("p"), some("c1"), some("u1"), None],
+                [None, None, None, some("c1")],
+            ]
+        );
     }
 }

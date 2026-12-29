@@ -209,6 +209,7 @@ impl Write<'_> {
             terminal: batch.terminal,
             first_at: times().min().unwrap_or(received),
             last_at: times().max().unwrap_or(received),
+            timed: !batch.requests.is_empty(),
             at_least: batch.at_least,
             incomplete: batch.incomplete.map(|reason| match reason {
                 Incomplete::Unreadable => "unreadable",

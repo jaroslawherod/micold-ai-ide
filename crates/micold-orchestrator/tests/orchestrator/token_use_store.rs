@@ -343,6 +343,18 @@ fn a_batch_may_hold_only_at_least_or_another_cli(db: Arc<StoreHandle>) {
         "SELECT at_least FROM token_use_sessions WHERE session_id = 's'",
     );
     assert_eq!(at_least[0].get::<i64, _>("at_least"), 0);
+    // A batch without requests says nothing of when its session was at work.
+    let worked = batch("w", vec![record("w1", NOW - 5_000, kinds(1, 0))]);
+    done(store.store(T, "d1", &worked, NOW));
+    let mut later = batch("w", vec![]);
+    later.sent_at = NOW + 60_000;
+    done(store.store(T, "d1", &later, NOW + 60_000));
+    let times = rows(
+        &db,
+        "SELECT first_at, last_at FROM token_use_sessions WHERE session_id = 'w'",
+    );
+    let times: (i64, i64) = (times[0].get("first_at"), times[0].get("last_at"));
+    assert_eq!(times, (NOW - 5_000, NOW - 5_000));
 }
 
 /// FR-011: what was stored is not attributed again, whatever a later launch says.

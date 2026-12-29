@@ -44,6 +44,8 @@ pub(super) struct Seen<'a> {
     pub terminal: bool,
     pub first_at: i64,
     pub last_at: i64,
+    /// The two times are of requests; without one an existing row keeps its own.
+    pub timed: bool,
     pub at_least: bool,
     pub incomplete: Option<&'a str>,
 }
@@ -61,9 +63,9 @@ pub(super) async fn put_session(
          incomplete, incomplete_at) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) \
          ON CONFLICT (tenant_id, session_id) DO UPDATE SET \
-         first_at = CASE WHEN excluded.first_at < token_use_sessions.first_at \
+         first_at = CASE WHEN $15 = 1 AND excluded.first_at < token_use_sessions.first_at \
              THEN excluded.first_at ELSE token_use_sessions.first_at END, \
-         last_at = CASE WHEN excluded.last_at > token_use_sessions.last_at \
+         last_at = CASE WHEN $15 = 1 AND excluded.last_at > token_use_sessions.last_at \
              THEN excluded.last_at ELSE token_use_sessions.last_at END, \
          at_least = excluded.at_least, \
          incomplete = COALESCE(excluded.incomplete, token_use_sessions.incomplete), \
@@ -83,6 +85,7 @@ pub(super) async fn put_session(
     .bind(i64::from(seen.at_least))
     .bind(seen.incomplete.map(str::to_owned))
     .bind(seen.incomplete.map(|_| seen.last_at))
+    .bind(i64::from(seen.timed))
     .execute(&mut *conn)
     .await?;
     Ok(())
