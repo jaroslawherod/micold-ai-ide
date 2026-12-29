@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
 phase: spec
-next_step: "Dispatch spec review round 1 (/tmp/scratch-3180/spec-review-prompt.txt, opus, snapshot af1dbcae50b4de609e1bdf56b7869df893432963:6cb02c31c7535dd12c58f31e15c7076453ec4afd) and act on it (tasks/review-rounds.md), record its verdict, then the clarify unit: one open marker, FR-014."
+next_step: "Dispatch spec review round 2 (/tmp/scratch-3180/spec-review-r2-prompt.txt, sonnet) and act on it (tasks/review-rounds.md), record its verdict, then the clarify unit: one open marker, FR-014."
 prs: []
 milestones: []
 tasks:
@@ -36,7 +36,7 @@ decisions:
   - id: D2
     phase: spec
     question: "May the command run a tool that a coordinator's rules always ask about?"
-    answer: "Only when the user allowed that call; refusing it and naming the MCP call is allowed"
+    answer: "A tool that has Micold's own dialog before each change is called and shows it; one without (close_unit, cancel_task) is refused with a code and the MCP call to use"
     by: agent-resolved
     evidence: "crates/micold-core/src/coordination/coordinator_permissions.rs ASK_TOOLS; close_unit and cancel_task are not in tools.rs CONFIRMING_TOOLS"
   - id: D3
@@ -57,7 +57,25 @@ decisions:
     answer: "One; the command, its permission and the rules around it are needed together"
     by: agent-resolved
     evidence: "jaro prefers fewer, larger PRs"
-reviews: []
+  - id: D6
+    phase: spec
+    question: "How is it proven that the command needs no permission question?"
+    answer: "Claude Code: the real program in a test with only the model replaced. Copilot: a test of its start permission and a recorded run of the real program, or a note that it was not run"
+    by: agent-resolved
+    evidence: "scripts/checks/flow-plugin-smoke.py runs the real claude against micold-fake-model; packaging/sandbox/Containerfile installs @github/copilot, which has no such stand-in"
+reviews:
+  - review: Spec 3180
+    round: 1
+    scope: design
+    snapshot: "af1dbcae50b4de609e1bdf56b7869df893432963:6cb02c31c7535dd12c58f31e15c7076453ec4afd"
+    head: 0ee975c588919783c74c62ebe87dc4736b760ec3
+    verdict: "CHANGES: 2 MAJOR + 3 MINOR, all fixed"
+  - review: Spec 3180
+    round: 2
+    scope: design
+    snapshot: "4e94db72d90e2b8563e6204819afec5306f897e8:0ee975c588919783c74c62ebe87dc4736b760ec3"
+    head: 0ee975c588919783c74c62ebe87dc4736b760ec3
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
