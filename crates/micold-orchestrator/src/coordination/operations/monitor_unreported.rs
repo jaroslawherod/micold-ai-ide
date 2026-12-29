@@ -391,7 +391,7 @@ mod tests {
         };
         let units = coordination.units.units().unwrap();
         let env = coordination.queue_env();
-        report_pr::run(&prs, &env, &units[0], &repos, None, 4).unwrap();
+        report_pr::run(&prs, &env, &units[0], &repos, None, 4, None).unwrap();
         assert!(!look(&board, &id, Gh(Some(false)), true).monitored);
         assert_eq!(events(&board), 0);
     }
@@ -437,7 +437,7 @@ mod tests {
                             units: &*coordination.units,
                             now: coordination.now(),
                         };
-                        report_pr::run(&prs, &env, &units[0], &repos, None, 5).unwrap();
+                        report_pr::run(&prs, &env, &units[0], &repos, None, 5, None).unwrap();
                     }
                     _ => {
                         let question = Question {

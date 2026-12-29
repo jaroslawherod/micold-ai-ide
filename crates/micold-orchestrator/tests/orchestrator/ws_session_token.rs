@@ -730,22 +730,6 @@ async fn a_client_created_session_binds_and_calls_its_projects_mapped_upstream()
     assert_eq!(ws.ask(end(6, &created)).await["type"], "ok");
 }
 
-/// The grant of the mapped `metrics` upstream at `port`, for a test that holds it on the daemon.
-fn metrics_grant(port: u16) -> micold_core::access::upstream_credentials::UpstreamGrant {
-    use micold_core::access::scoped_credential::SecretToken;
-    use micold_core::access::upstream_credentials::{
-        UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
-    };
-    UpstreamGrant {
-        credential: UpstreamCredential {
-            name: UpstreamName::parse("metrics").unwrap(),
-            url: UpstreamUrl::parse(&format!("http://127.0.0.1:{port}/mcp")).unwrap(),
-            auth: UpstreamAuth::header("X-Api-Key", None).unwrap(),
-        },
-        value: SecretToken::new(UPSTREAM_KEY),
-    }
-}
-
 /// #2630 T004 (FR-014, SC-006; research R6): with the orchestrator link cut, an app-started
 /// session's relay call fails once its location task's lease runs out, naming the lapse and never
 /// the value; hearing from the orchestrator again (the renewal any frame of a returned link makes)
@@ -781,12 +765,11 @@ async fn a_location_tasks_relay_call_fails_naming_the_lapse_and_recovers_with_th
     );
 
     d.drop_link();
-    let grant = metrics_grant(port);
     let task = TaskId::for_location(&format!("{one}#"));
     let held = d.state.task_tokens().upstreams().hold(
         &task,
         "remote:github.com/max-speed/max-speed",
-        &[grant],
+        &[metrics_grant(port)],
         SHORT_LEASE,
     );
     assert_eq!(held[0].token, token, "the session's token is kept");
@@ -847,6 +830,22 @@ async fn a_refused_session_hands_over_no_token_first() {
         .filter(|r| r.action == "token.handed")
         .collect();
     assert!(handed.is_empty(), "the token was handed first: {handed:?}");
+}
+
+/// The `metrics` upstream as an order grants it, at the fake upstream on `port`.
+fn metrics_grant(port: u16) -> micold_core::access::upstream_credentials::UpstreamGrant {
+    use micold_core::access::scoped_credential::SecretToken;
+    use micold_core::access::upstream_credentials::{
+        UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
+    };
+    UpstreamGrant {
+        credential: UpstreamCredential {
+            name: UpstreamName::parse("metrics").unwrap(),
+            url: UpstreamUrl::parse(&format!("http://127.0.0.1:{port}/mcp")).unwrap(),
+            auth: UpstreamAuth::header("X-Api-Key", None).unwrap(),
+        },
+        value: SecretToken::new(UPSTREAM_KEY),
+    }
 }
 
 /// The relay entries the daemon holds for the location task at `project`'s root.
@@ -1021,11 +1020,11 @@ async fn restart_session_succeeds_when_the_folder_holds_another_session() {
     );
 }
 
-/// #2630 A9 (US2 AS2, FR-007, FR-009): a restart re-holds a location whose task is already booked.
-/// The project's upstream is unmapped while the daemon's link is cut, and the daemon is left holding
-/// the entry as if that order had never reached it; the restart's own hold sends the now empty
-/// order, which drops it. The returned link sends the order owed to it too (#2680), some time after
-/// it is listed online, so the entry is put back only once that has landed.
+/// #2630 A9 (US2 AS2, FR-007, FR-009) and #2680: an upstream unmapped while the daemon's link is
+/// cut is owed to the booked location and sent when the link returns. A daemon that still holds the
+/// entry after that (the owed mark lives in memory, so an orchestrator restart during the outage
+/// loses it) drops it at `restart_session`: the restart re-holds the booked location and sends the
+/// now empty order (a first hold of an empty order sends nothing and would leave it).
 #[tokio::test(flavor = "multi_thread")]
 async fn restart_session_reholds_a_booked_location_after_an_unmapping_the_link_missed() {
     fake_stream_cli();
@@ -1058,17 +1057,20 @@ async fn restart_session_reholds_a_booked_location_after_an_unmapping_the_link_m
         std::sync::Arc::clone(&d.state),
     );
     relinked.listed_online(&api.orchestrator).await;
-    eventually("the returned link sends the owed order", || {
+    // Sent by a task of its own once the link is back, so not there yet when the link is.
+    eventually("the unmapping reaches the daemon on relink", || {
         upstreams_of(&d, &one).is_empty()
     })
     .await;
+
+    // The entry a lost unmapping would have left.
     d.state.task_tokens().upstreams().hold(
         &TaskId::for_location(&format!("{one}#")),
         "remote:github.com/max-speed/max-speed",
         &[metrics_grant(port)],
         std::time::Duration::from_secs(60),
     );
-    assert_eq!(upstreams_of(&d, &one).len(), 1, "the daemon holds it again");
+    assert_eq!(upstreams_of(&d, &one).len(), 1, "the stale entry is held");
 
     let restarted = ws.ask(restart(6, &created)).await;
     assert_eq!(restarted["type"], "ok", "{restarted}");

@@ -1,4 +1,4 @@
-//! The rows of the token-use tables (migration 0048), each in the caller's transaction.
+//! The rows of the token-use tables (migration 0049), each in the caller's transaction.
 
 use micold_core::sessions::token_use::day::DayUse;
 use sqlx::{AnyConnection, Row};
