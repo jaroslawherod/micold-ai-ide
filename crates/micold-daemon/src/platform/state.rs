@@ -354,6 +354,8 @@ struct Inner {
     context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
     /// Compactions the CLI reported per session (#2891), from its `compact_boundary` events.
     compactions: Arc<Mutex<HashMap<SessionId, u32>>>,
+    /// What each session did last and the tool calls it waits for, for the stuck rule (#3157).
+    stream_activity: crate::sessions::stream_activity::StreamActivity,
     /// The model each session's CLI last reported (#2811).
     reported_models: HashMap<SessionId, String>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
@@ -1444,6 +1446,7 @@ impl DaemonState {
                     task_flows: None,
                     context_tokens: Arc::default(),
                     compactions: Arc::default(),
+                    stream_activity: Default::default(),
                     reported_models: HashMap::new(),
                     mode_switching: HashMap::new(),
                     resumed: std::collections::HashSet::new(),
@@ -4958,9 +4961,24 @@ impl DaemonState {
                 .filter(|_| summary.kind == SessionKind::Structured)
                 .cloned();
             if let Some(live) = inner.live.lock().get(&summary.id) {
-                // Unix seconds of the last activity change or input (#2286 M9): what the stuck
-                // rule reads. Output frames alone do not move it.
-                let idle = micold_core::platform::clock::now().saturating_sub(live.last_active);
+                // Unix seconds of the last activity (#2286 M9): what the stuck rule reads, a change
+                // of the signal, input, a stream event or a tool hook. Terminal output alone does
+                // not move it. A turn that waits for a tool call or an agent run is active now
+                // (#3157).
+                let now = micold_core::platform::clock::now();
+                let (streamed, calls) = inner.stream_activity.of(summary.id);
+                let mut agents = summary.agents.iter();
+                let waits = *live.activity.signal() == ActivitySignal::Working
+                    && (calls
+                        || agents.any(|run| {
+                            run.state == micold_core::sessions::agent_run::AgentRunState::Running
+                        }));
+                let idle = now.saturating_sub(live.last_active);
+                let idle = match streamed {
+                    _ if waits => std::time::Duration::ZERO,
+                    Some(at) => idle.min(now.saturating_sub(at)),
+                    None => idle,
+                };
                 summary.last_activity_at = Some(
                     unix_secs().saturating_sub(i64::try_from(idle.as_secs()).unwrap_or(i64::MAX)),
                 );
@@ -9437,6 +9455,8 @@ impl DaemonState {
         // loop of `claude_state::run` runs it, and nothing here waits (#1952, FR-005).
         let claude_check = self.claude_state.trigger();
         let context_tokens = Arc::clone(&self.lock().context_tokens);
+        let stream_activity = self.lock().stream_activity.clone();
+        stream_activity.forget_calls(id);
         let secrets = Arc::clone(&self.secrets);
         let mut masking = micold_core::sessions::secret_mask::EventMask::default();
         let compactions = Arc::clone(&self.lock().compactions);
@@ -9444,6 +9464,7 @@ impl DaemonState {
         let token_use_end = token_use.clone();
         let on_event = move |event: micold_core::sessions::structured::StructuredEvent| {
             use micold_core::sessions::structured::StructuredEvent;
+            stream_activity.note(id, &event);
             if let Some(usage) = assistant_usage(&event) {
                 remember_context(&context_tokens, id, &usage);
             }
@@ -10497,6 +10518,12 @@ impl DaemonState {
             == Some(SessionKind::Structured);
         if structured_turn_hook {
             return false;
+        }
+        if matches!(
+            event,
+            ActivityEvent::Hook(HookKind::PreToolUse | HookKind::PostToolUse)
+        ) {
+            guard.stream_activity.touch(session);
         }
         Self::apply_activity(&mut guard, session, event)
     }
