@@ -1,0 +1,91 @@
+# Token use
+
+The page **Token use** shows how many tokens a task or a session used, on what and because of whose
+text. The orchestrator records it for every Claude Code session that Micold runs, with its
+subagents, and keeps it after the worker, its pod and its files are gone. Other AI CLIs are not
+recorded.
+
+Every user may read it, a viewer too.
+
+## Opening it
+
+| From | Control |
+|---|---|
+| A board card | **Token use** in the card's menu |
+| A worker's row on the desk | **Token use** in the row's menu |
+| A session, a worker's too | **Token use** in the session's menu |
+
+A task's page covers all sessions that worked on it and lists them; a row opens that session's page.
+The page has its own address, so a reload keeps it and the browser's **Back** leaves it. The figures
+follow the work while the page is open, at most every 5 seconds, and reach it within 30 seconds of
+a turn's end.
+
+## What the figures mean
+
+**Total** is every request's tokens, of four kinds that are also written out:
+
+- *New input*: sent to the model and not in its cache.
+- *Written to the cache* and *read from the cache*.
+- *Output*: what the model wrote.
+
+*Weighted tokens* count each kind by its price, so that they compare cost. *Of these, subagents*
+says what subagents used of the total. A number of a million or more is shortened; hover it, or read
+it with a screen reader, for the whole number.
+
+**By part** shares the total among the parts of the task's work: *Plan*, *Implementation*, *CI*,
+*CI fixes* (with a row for each round), *Review changes*, *Conflict fixes*, *Review and ship* and
+*Other*. A request counts in the column the task was in when it was made. Each part also shows the
+models and efforts used. The parts add up to the total.
+
+**By source** shares the total among whose text filled the context:
+
+- *Micold*: its role prompts, the definitions of its tools, its flow's instructions and steps, and
+  its own messages to the session.
+- *Project harness*: the project's instruction files, skills, agents, hooks, MCP servers, and what
+  the project wrote and Micold delivers, such as added instructions and flow steps of the project.
+- *Claude Code*: its own instructions and tools, and your own Claude Code configuration.
+- *Conversation*: messages, answers and tool outputs.
+
+Open **Named parts** for the single texts of a source. The outputs of Micold's tools count as
+*Conversation* and are named under *Micold*. The four sources add up to the total.
+
+**Tool outputs** is a second view of the same tokens: do not add it to the sources. For each tool it
+shows the calls, those that failed, what their outputs added to the context and what later requests
+carried of them. It lists the 20 largest outputs, with what the tool was run on, and the files that
+were read again with no change in between.
+
+## Estimates
+
+Claude Code reports the tokens of a request, not of a single text. The totals, their four kinds, and
+the parts are reported figures. The figures of the sources and of the tool outputs are estimates:
+Micold takes the size of each text in bytes (about 2.3 bytes to a token, 2.1 for code, 1,500 tokens
+for an image), then fits those sizes to the growth that the CLI reports from one request to the
+next. What the known texts do not explain is named *Not explained* under *Claude Code*. The word
+*estimate* stands at these figures.
+
+## What cannot be measured
+
+The model's own reasoning about a tool's output is not reported apart: the page shows only what the
+output added and what it cost to carry.
+
+## What is kept
+
+Only sizes, counts, times and labels: names of models, tools, servers, skills, agents and hooks,
+file paths, the origin of a web page without its path, and for a shell command the program and, for
+well-known ones, its subcommand. No text of a prompt, an answer, an output or a file is kept, nor a
+command's arguments; credentials are masked. The record is kept without a limit in time, is bounded
+for each session and day, and is part of the orchestrator's backup
+([Orchestrator storage](orchestrator-storage.md)). Where a long list was cut, the page says that
+only the largest are listed.
+
+## Notes on a page
+
+- **At least**: some tokens could not be counted, for example because a process was killed before it
+  reported them. The figures are what was counted.
+- **Incomplete**: some records of a session could not be read or were lost, or it ran another AI
+  CLI. The note names the session.
+- **Removed**: the task or session is gone; only its record is left.
+
+A page with nothing to show says why: no turn has ended yet, the worker was gone before recording
+began, the session is not Claude Code, its daemon is older than the orchestrator, or there were no
+requests in the period.

@@ -91,7 +91,7 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 - [x] T056 [P] [US2] `tokenUse/SourcesCard.tsx`: four rows, folded named parts, *estimate*, the line on the outputs of Micold's tools. Verify: its cases green.
 - [x] T057 [P] [US3] `tokenUse/ToolsCard.tsx`: tools, largest outputs, files read again, the two sentences of FR-014 and US3.5. Verify: its cases green.
 - [x] T058 [US1] Ways in for a task and a session (ui.md *Address and ways in*): `apps/client/src/features/coordination/{BoardItem.tsx,desk/WorkerList.tsx}`, `apps/client/src/features/sessions/SessionContent.tsx`. Verify: T053 and T054 green in three engines.
-- [ ] T059 [P] [US1] User guide `docs/user-guide/token-use.md` with its entry in `docs/SUMMARY.md`: a task's and a session's page, what each figure means, estimates and how they are made, what cannot be measured, what is kept, *at least* and *incomplete* (FR-026); a link from `docs/user-guide/web-client.md`. Verify: `scripts/checks/check-doc-set-complete.sh origin/main HEAD`.
+- [x] T059 [P] [US1] User guide `docs/user-guide/token-use.md` with its entry in `docs/SUMMARY.md`: a task's and a session's page, what each figure means, estimates and how they are made, what cannot be measured, what is kept, *at least* and *incomplete* (FR-026); a link from `docs/user-guide/web-client.md`. Verify: `scripts/checks/check-doc-set-complete.sh origin/main HEAD`.
 
 ## Phase 7: M1, proof with a browser and the real CLI
 
