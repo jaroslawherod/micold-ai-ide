@@ -63,14 +63,15 @@ No row: the card says that the steps are not known, or nothing when the task has
 |---|---|
 | `tenant_id`, `task_id`, `repository`, `number` | primary key |
 | `digest` | the start it belongs to |
-| `accepted_commit` | the commit of the last accepted report; null without one |
+| `accepted_commit` | the commit of the last accepted report, empty when it was accepted without reading it; null without one |
 | `refused_commit`, `missing`, `refused_at` | the standing refusal: the commit, `MissingStep[]` as JSON, Unix milliseconds; null without one |
 
 | Event | `accepted_commit` | Refusal |
 |---|---|---|
-| a report is refused, the pull request is open, linked for the coordinator, and of the task's branch or accepted before | unchanged | set, over an earlier one |
-| a report is refused otherwise | no row is written | |
-| a report is accepted (`board::reported`) | the commit | cleared, and that of every pull request with a smaller number in the repository |
+| a report is refused, the pull request is the task's (plan.md, design 4), open, and none with a larger number in the repository has an `accepted_commit` | unchanged | set, over an earlier one |
+| a report is refused otherwise | unchanged | not set |
+| a report is accepted (`board::reported`) | the commit | cleared |
+| a look finds an `accepted_commit` at a larger number of the repository | unchanged | cleared |
 | a look finds the pull request merged or closed by a read later than `refused_at` | unchanged | cleared |
 | the task goes to To do or ends | unchanged | cleared |
 | a new start, the task is deleted | the row is deleted | |

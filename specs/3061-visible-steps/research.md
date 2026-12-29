@@ -105,18 +105,22 @@ report after a return (`checks_still_failed`, `conflict_not_resolved`) stays, si
 - *A new column or wait cause*: the card has the refusal itself.
 
 **The end is read, not told**: each look compares the row with the pull request's state and the start, then deletes it. So no place that
-closes, merges, restarts or cancels has to think of it, and a pull request that is opened again later does not bring the refusal back. Only an
-acceptance deletes at once, its own refusal and those of older pull requests of the repository.
+closes, merges, restarts or cancels has to think of it, and a pull request that is opened again later does not bring the refusal back. A newer
+accepted pull request is such a fact too, so it does not matter which of the two was reported first. Only its own acceptance deletes a refusal at once.
+
+*Newer accepted* is read from `step_reports` and not from the links: a report links the pull request before today's rule can still refuse it.
 
 ## R8. What a refusal leaves of the pull request, and whose it may be
 
 **Decision**: a refusal is stored only for an open pull request whose head branch is the task's, the rule by which #2900 finds a task's pull requests, or
-which was accepted for the task before. `monitor_only` of #2900 comes first: it links a new one as only monitored, leaves an accepted link alone, and
-refuses one of another coordinator, which then gives today's `pr_watched_elsewhere` and stores nothing.
+which was accepted for the task before. Only one of these is linked as only monitored too. One that another coordinator watches is not judged: it
+gets today's answer.
 
-**Why**: a mistyped number would else hold the task until a stranger's pull request is closed.
+**Why**: a mistyped number would else hold the task until a stranger's pull request is closed. The read that gives the commit gives the branch and
+the state, so it costs nothing to know this before anything is linked.
 
-**Rejected**: *a way to withdraw a report*: a new tool or argument, which a worker must know of. *The next report of the repository replaces the
+**Rejected**: *`monitor_only` first, for its answer about the other coordinator*: a stranger's pull request would be watched, its events would go to
+this worker, and its own coordinator could not watch it any more. *a way to withdraw a report*: a new tool or argument, which a worker must know of. *The next report of the repository replaces the
 refusal*: a wrong repository would still hold the task, and FR-016 names newer pull requests only.
 
 ## R9. The settings use the start's code

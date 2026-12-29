@@ -201,7 +201,7 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 - **A wrong number**: a refused report of a pull request that is not the task's (of another branch, never accepted for the task) or
   that another coordinator has watched holds up nothing. The answer says so, and the worker reports the right one.
 - **A refused pull request that is given up**: once it is closed, or a newer one of the same repository is accepted, it holds up
-  nothing.
+  nothing, also when it is reported again after that.
 - **A report of success that names pull requests** (`report_done`) is stored as today; a pull request in it that lacks a
   required step does not count as reported, and the answer names the step. The task does not end by it while that refusal stands.
   When FR-011 applies to one of its pull requests, nothing of it is stored and it can be made again.

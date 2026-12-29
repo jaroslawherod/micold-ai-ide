@@ -21,18 +21,19 @@ closed and the work is queued again. Nobody can waive a step.
 ```
 
 The coordinator's text says the same with its own part in the last lines: answer the worker, or `close_unit` and queue the work again. For a task past
-Implement the third line says that the task stays where it is. For a pull request that is not of the task's branch and was never accepted it
-says: *shop#7 is not of this task's branch `one`, so it holds up nothing. If the number is wrong, report the right one.* `known` in words: *never ran*, *is under way*, *failed: …*, *stopped: …*, *passed for
+Implement the third line says that the task stays where it is. For a pull request whose refusal does not stand it says why: *shop#7 is not of
+this task's branch `one`, so it holds up nothing. If the number is wrong, report the right one*, or *shop#7 is merged* (*is closed*, *is older than
+shop#9, which is accepted*)*, so it holds up nothing*. `known` in words: *never ran*, *is under way*, *failed: …*, *stopped: …*, *passed for
 another commit, …*, *did not apply for another commit, …*, *passed with uncommitted files*, *did not apply with uncommitted files*.
 
 | Surface | Change |
 |---|---|
 | `report_pr` of another pull request, accepted while a refusal stands | `next` names the refused pull request and its missing steps, and says that the task goes to CI once that one is accepted or closed |
-| `report_done` | `pr_link` of each pull request: `linked` and `not_linked` as today, or `refused` with `missing` (the lines above). `next` says that the success is stored and the task goes on once the refused ones are accepted with `report_pr` or closed. A commit or steps that cannot be read refuse the whole call before anything is stored, so no entry is ever unread |
+| `report_done` | `pr_link` of each pull request: `linked` and `not_linked` as today (also for one that another coordinator watches), or `refused` with `missing` (the lines above). `next` says that the success is stored and the task goes on once the refused ones are accepted with `report_pr` or closed. A commit or steps that cannot be read refuse the whole call before anything is stored, so no entry is ever unread |
 | `unreported_pr` | `next` names the missing steps when the report of this pull request was refused; the request id is unchanged |
 | `worker_idle` | the body says which pull request was refused and names the missing steps; the request id is unchanged |
 | `list_queue` | the item has `refused_reports`, as in the client |
-| `get_pr`, `list_prs` | a refused one reads as an only monitored one of #2900 |
+| `get_pr`, `list_prs` | a refused one of the task reads as an only monitored one of #2900 |
 
 ## Client API
 

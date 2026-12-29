@@ -45,10 +45,11 @@ result and clears the count.
 | Message | Sent | |
 |---|---|---|
 | `ClientMsg::TaskSteps { task, digest, steps }` | by the daemon, when the verdict lists `task-steps/1`: at a change, at most once a second; after linking and every 60 s for each flow of a session | not answered |
-| `ClientMsg::ReadTaskSteps { req, task, digest }` | by the orchestrator, to a daemon that announced `task-steps/1` | `OperationResult::TaskSteps { task, digest, steps }`, `steps` null when the journal is from before `results`; within 3 s |
+| `ClientMsg::ReadTaskSteps { req, task, digest }` | by the orchestrator, to a daemon that announced `task-steps/1` | `OperationResult::TaskSteps { task, digest, steps }`, `steps` null when the daemon cannot tell them: the journal is from before `results`, is not a journal, or its report is over 4 MiB. An error of the disk is an error, as no answer is; within 3 s |
 
 `steps` is the JSON text of `StepsReport` ([data-model.md](../data-model.md)), as `PutTaskFlow` carries its texts, so `platform` knows no step. At
-most 4 MiB; a longer one is not sent and logged, and the steps are then unknown. `PROTOCOL_VERSION` goes up by one;
+most 4 MiB. Steps that the daemon cannot tell are not pushed: the card stays as it was told last. At a report null accepts (plan.md, design 4, rule 3)
+and an error or no answer does not (rule 6). `PROTOCOL_VERSION` goes up by one;
 `MIN_COMPATIBLE_PROTOCOL_VERSION` stays.
 
 `task-steps/1` stands in both lists: what a daemon announces and what `ORCHESTRATOR_CAPABILITIES` has.
