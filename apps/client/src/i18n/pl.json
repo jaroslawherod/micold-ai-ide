@@ -1633,8 +1633,6 @@
   "state.files": "Wszystkie pliki",
   "state.none": "Wybierz plik",
   "state.readOnlyFile": "Tylko do odczytu",
-  "state.save": "Zapisz",
-  "state.saveFailed": "Nie zapisano: {reason}",
   "state.unshown.title": "Nie można pokazać tego pliku",
   "state.unshown.text": "Ma ponad 256 KiB lub nie jest tekstem. Poproś koordynatora o skrócenie.",
   "state.conflict.file": "Plik {path} zmienił się podczas edycji. Twój tekst nadal tu jest i nie został zapisany.",

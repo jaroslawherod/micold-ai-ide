@@ -1255,7 +1255,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return id;
       },
       async addProject(daemon, path) {
-        if (!path.startsWith("/") || path.split("/").includes("..")) throw new ApiError("refused", "invalid_area_path");
+        if (!path.startsWith("/") || path.split("/").includes("..")) throw new ApiError("refused", "invalid_path");
         const name = path.split("/").filter(Boolean).at(-1);
         if (!name || path.includes("not-a-repo")) throw new ApiError("refused", "not_a_repository");
         added += 1;
@@ -1492,7 +1492,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async fileDiff(_daemon, project, location, file, options) {
         const found = snap.locations.find((l) => l.id === location && l.projectId === project);
         if (!found) throw new ApiError("not_found");
-        if (file.path.startsWith("/") || file.path.split("/").includes("..")) throw new ApiError("refused", "invalid_area_path");
+        if (file.path.startsWith("/") || file.path.split("/").includes("..")) throw new ApiError("refused", "invalid_path");
         if (largeDiffLines > 0 && file.path === "src/app.ts") return mockLargeDiff(largeDiffLines);
         return mockDiff(file.path, options?.forceLarge === true);
       },

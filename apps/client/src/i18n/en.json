@@ -1633,8 +1633,6 @@
   "state.files": "All files",
   "state.none": "Choose a file",
   "state.readOnlyFile": "Read-only",
-  "state.save": "Save",
-  "state.saveFailed": "Not saved: {reason}",
   "state.unshown.title": "This file cannot be shown",
   "state.unshown.text": "It is over 256 KiB or is not text. Ask the coordinator to shorten it.",
   "state.conflict.file": "{path} changed while you edited it. Your text is still here and was not saved.",

@@ -85,7 +85,7 @@ export function ImplementationRulesGroup({ project, name }: { project: string; n
           {t("settings.saved")}
         </AppText>
       ) : null}
-      {failure ? <AppBanner tone="error" testID={`rules-failed-${project}`} text={t("state.saveFailed", { reason: t(failure) })} /> : null}
+      {failure ? <AppBanner tone="error" testID={`rules-failed-${project}`} text={t("settings.saveFailed", { reason: t(failure) })} /> : null}
     </View>
   );
 }

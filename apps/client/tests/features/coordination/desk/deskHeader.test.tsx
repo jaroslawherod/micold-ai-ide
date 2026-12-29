@@ -90,10 +90,13 @@ it("edits the projects, then removes after its confirmation and goes to another 
   expect(screen.getByTestId("coordinator-chat").props.accessibilityLabel).toBe("beta");
 });
 
-it("a viewer has no menu", async () => {
+it("a viewer's menu only reads", async () => {
   const { mock } = await desk();
   await act(async () => mock.control.setRole("viewer"));
-  expect(screen.queryByTestId("desk-menu")).toBeNull();
+  await press("desk-menu");
+  expect(screen.getByTestId("desk-open-state")).toBeTruthy();
+  expect(screen.queryByTestId("coordinator-edit")).toBeNull();
+  expect(screen.queryByTestId("coordinator-remove")).toBeNull();
   expect(screen.getByTestId("coordinator-tab-chat")).toBeTruthy();
 });
 

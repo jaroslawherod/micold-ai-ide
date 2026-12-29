@@ -44,7 +44,7 @@ export function StateFile({ coordinator, path }: { coordinator: string; path: st
   return (
     <ScrollView testID="state-file" style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ gap: spacing.sm, padding: spacing.md }}>
       <ReadNote read={read} name={path} testID="state-file" onRetry={read.reload} />
-      {failure ? <AppBanner tone="error" testID="state-save-failed" text={t("state.saveFailed", { reason: t(failure) })} /> : null}
+      {failure ? <AppBanner tone="error" testID="state-save-failed" text={t("settings.saveFailed", { reason: t(failure) })} /> : null}
       {conflict ? <ConflictNotice testID="state-conflict" text={t("state.conflict.file", { path })} onReload={reload} onOverwrite={draft ? () => save(conflict.version, draft.text) : undefined} /> : null}
       {file && file.content === undefined ? <EmptyState testID="state-file-unshown" icon="file-alert-outline" title={t("state.unshown.title")} text={t("state.unshown.text")} /> : null}
       {file && file.content !== undefined ? (
@@ -76,7 +76,7 @@ export function StateFile({ coordinator, path }: { coordinator: string; path: st
                   setDraft(undefined);
                 }}
               />
-              <AppButton label={t("state.save")} emphasis="primary" testID="state-save" disabled={busy || !changed} onPress={() => save(draft!.base, draft!.text)} />
+              <AppButton label={t("settings.save")} emphasis="primary" testID="state-save" disabled={busy || !changed} onPress={() => save(draft!.base, draft!.text)} />
             </View>
           ) : null}
         </>
