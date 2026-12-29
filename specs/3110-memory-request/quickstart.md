@@ -43,3 +43,8 @@ Both fail without this feature: the template of step T7.1 is refused, and `memor
 ## By hand
 
 `ui-review` at its four variants for the settings group and the card; screenshots before and after go in the pull request.
+
+## T9 (BUG-3143), kind
+
+Set the worker entry of the DaemonTemplate to `cpu: {requests: 250m, limits: "1"}` and start a worker. Its pod has a processor request of 250m and a limit
+of 1, without the `micold.dev/worker-settings` gate. Without the fix the template is invalid and the worker stays `SchedulingGated`.
