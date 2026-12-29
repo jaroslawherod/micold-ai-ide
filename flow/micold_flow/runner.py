@@ -26,7 +26,7 @@ MINUTE = 60
 LEEWAY = 30
 # How long a command may take to end after it was told to.
 GRACE = 5
-NOT_FOR_COMMANDS = ("MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
+NOT_FOR_COMMANDS = ("MICOLD_FLOW_PROGRAM", "MICOLD_FLOW_DIR", "MICOLD_FLOW_CONTEXT", "MICOLD_FLOW_JOURNAL", "MICOLD_FLOW_LAUNCH")
 STOP = "stop: ask your coordinator"
 
 clock = time.time
@@ -426,7 +426,7 @@ class _Runner:
     def _end_of_stage(self):
         column = self.journal["column"]
         if column == "done":
-            return "action done: hand-off\nThe flow is at its end. Report the hand-off, as your instructions say."
+            return "action done: hand-off\nThe flow is at its end. Report the hand-off with report_hand_off, as you were told."
         if column in ("todo", "plan") and not self._without_plan():
             return (f"wait: hand in the plan\nHand it in as your instructions say, unless you did. When you may go on, call `{self.program} at implement` "
                     f"and then `{self.program} next`.")

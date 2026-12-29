@@ -3,7 +3,7 @@
 `bin/micold-flow` of the plugin, called by the worker through its shell with the full path that its instructions give. It finds the
 frozen flow by `MICOLD_FLOW_DIR`, the task's facts by `MICOLD_FLOW_CONTEXT` ([bundle.md](bundle.md), *Task
 context*) and its journal by `MICOLD_FLOW_JOURNAL`; the daemon sets all three, and `MICOLD_FLOW_REPOS`, a JSON list of `label`
-and `path` of each worktree. It asks neither GitHub nor the orchestrator. Without a readable context every call
+and `path` of each worktree. `MICOLD_FLOW_PROGRAM` is the full path of this program. It asks neither GitHub nor the orchestrator. Without a readable context every call
 answers `stop`.
 
 The first line of an answer says what it is: `step <id> (<kind>): <name>`, `cut off: run it again`, `wait: …`, `action done: …`,

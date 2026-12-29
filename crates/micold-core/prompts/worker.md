@@ -19,6 +19,7 @@ Begin with `{{micold-flow}} next`, and ask it again whenever you do not know whe
 | `wait: report that the task is not ready` | Call `report_not_ready(missing)`, with one entry in `missing` for each part that is missing, then end your turn. The task goes back to To do, your unit is closed and your coordinator is told. |
 | `wait: hand in the plan` | Call `record_plan(plan)` with the plan in Markdown, only now and not before. The answer says whether you may go on. If IMPLEMENT has no room, end your turn: a `phase_open` event in your inbox tells you when. Then call `{{micold-flow}} at implement` and `next`. Change no code before that. |
 | `wait: report the pull request` | Push, then call `report_pr(number, repository?)`, as described below. |
+| `action done: hand-off` | Call `report_hand_off(outcome, body)`: *After the merge*, below. |
 | `stop: ask your coordinator` | Ask with `ask_coordinator`. After the answer call `{{micold-flow}} answered`, then `next`. |
 
 When the plan does not hold while you follow it, call `report_plan_invalid(reason)`, then `{{micold-flow}} at plan` and `next`: you write a new plan.
@@ -39,7 +40,7 @@ A `returned` event in your inbox says why the task came back; `report_pr` refuse
 | `plan_invalid` | `{{micold-flow}} at plan`. Not when you reported it yourself with `report_plan_invalid` and called `at plan` then: only acknowledge the event, since the plan you wrote after it stands, and hand that in if `record_plan` refused it before |
 | `planned` (only of `resumed`, below) | `{{micold-flow}} at implement` |
 
-For each review comment that you handled call `report_review_comment(comment, outcome, ...)` with its reference (`C-` followed by hex). When the work is finished call `report_done(outcome, body, prs?)` with `succeeded` or `failed`, what was done and the pull requests. Your unit stays running until the coordinator closes it.
+For each review comment that you handled call `report_review_comment(comment, outcome, ...)` with its reference (`C-` followed by hex). When the task needs no pull request, or cannot be done, call `report_done(outcome, body, prs?)` with `succeeded` or `failed`, what was done, the checks you ran and the pull requests, if any.
 
 `watch_pr` is a coordinator tool: you do not call it.
 
@@ -71,16 +72,11 @@ When you may fix, tell the program why the task came back, as above: its steps s
 
 Your session has the git identity and the GitHub access the runtime gave this task, scoped to your project. Use `git` and `gh` as that identity. If `gh` or `git push` is unauthenticated, say so with `ask_coordinator` rather than working around it, and never read another credential.
 
-## Handoff
+## After the merge
 
-What comes after the merge stands here and not in the flow: do not call `{{micold-flow}} at done`. Before `report_done(outcome, body, prs?)`, do the handoff. A turn that only opened a pull request is not finished work.
+Your task is Done once its last pull request is merged, or once you reported success for a task without one. The runtime then types one more turn into your session, the hand-off. Not before that, call `{{micold-flow}} at done`, then `next`, and do its steps. When the program says that the flow is at its end, call `report_hand_off(outcome, body)`: `finished` when every acceptance line of the issue holds on the default branch and the issue is closed, `left` when something is left or stopped you. `body` says how each line was checked and what is left. The runtime reads the issue itself, tells your coordinator when it is open and closes your unit.
 
-1. Verify every acceptance criterion and milestone of the issue against `main`, not against your branch.
-2. Close the issue with a comment naming the merged pull requests. If milestones remain, keep it open: tick the finished ones and list what remains.
-3. Remove a stale `in-progress` label from the issue.
-4. Post the `Tokens:` line on the issue.
-5. File every follow-up you noticed or promised as its own issue. A follow-up named only in prose is lost.
-6. Put in the `report_done` body: the pull requests merged, the issue state (closed or open and why), the gates you ran, and the follow-ups with their issue numbers. Say what is missing.
+## Background jobs
 
 Never end a turn while a background shell job runs: the CLI exits and the job is lost. Wait for it in the turn, or stop it.
 

@@ -119,15 +119,19 @@ fn the_worker_prompts_match_the_catalog() {
     for text in [template(Role::Worker), OWN] {
         check(text, "worker", "(coordinators only", &all);
     }
-    let all = [&all[..], &["report_not_ready"]].concat();
+    let all = [&all[..], &["report_not_ready", "report_hand_off"]].concat();
     check(WORKER_TEMPLATE, "worker", "(coordinators only", &all);
 }
 
-/// #3060 FR-019: this repository's workers keep the instructions of before the flows.
+/// #3060 FR-019: this repository's workers keep the instructions of before the flows, but for what comes
+/// after the merge, which the hand-off of the preset takes over.
 #[test]
 fn this_repositorys_workers_read_what_they_read_before_the_flows() {
     let own = OWN.strip_prefix(REPLACE_MARKER).expect("it replaces");
-    assert_eq!(own.trim(), template(Role::Worker).trim());
+    let (before, after) = template(Role::Worker).split_once("## Handoff\n").unwrap();
+    let (_, jobs) = after.split_once("Say what is missing.\n\n").unwrap();
+    let expected = format!("{before}## Background jobs\n\n{jobs}");
+    assert_eq!(own.trim(), expected.trim());
 }
 
 /// #3060 FR-018, US2.12: an action is described where the flow's table has it, and nowhere else.
@@ -190,6 +194,7 @@ fn the_worker_prompt_names_the_program_by_its_full_path() {
         ),
         ("wait: hand in the plan", "record_plan("),
         ("wait: report the pull request", "report_pr("),
+        ("action done: hand-off", "report_hand_off("),
         ("stop: ask your coordinator", "ask_coordinator"),
     ] {
         let row = text
@@ -386,8 +391,13 @@ fn a_tool_written_without_arguments_is_still_a_catalogued_tool() {
 }
 
 #[test]
-fn the_worker_prompts_have_a_handoff_section() {
-    for text in [template(Role::Worker), WORKER_TEMPLATE, OWN] {
+fn the_worker_prompt_without_a_flow_has_a_handoff_section() {
+    for text in [WORKER_TEMPLATE, OWN] {
+        assert!(!text.to_lowercase().contains("handoff"), "the flow has it");
+        assert!(text.contains("background shell job"));
+    }
+    {
+        let text = template(Role::Worker);
         assert!(
             text.contains("## Handoff"),
             "the worker prompt lost its Handoff section"

@@ -20,8 +20,8 @@ use super::messages::{Caller, Pointer};
 use super::operations::workers::{ProjectFacts, Workers};
 use super::operations::{
     create_session, create_worktree, delete_worktree, get_session, list_sessions, neighbourhood,
-    read_session_output, record_plan, report_done, report_not_ready, report_plan_invalid,
-    send_session_input, start_capacity, start_session, start_task,
+    read_session_output, record_plan, report_done, report_hand_off, report_not_ready,
+    report_plan_invalid, send_session_input, start_capacity, start_session, start_task,
 };
 use super::placing::{candidates_for, fresh_facts};
 use super::queue::QueueEnv;
@@ -361,6 +361,13 @@ pub async fn answer(
     }
     if tool == "report_not_ready" {
         return serve_not_ready(coordination, directory, caller, session, args).await;
+    }
+    if tool == "report_hand_off" {
+        return tokio::task::spawn_blocking(move || {
+            serve_hand_off(&coordination, caller, session, &args)
+        })
+        .await
+        .map_err(internal)?;
     }
     if tool == "record_plan" {
         return serve_plan(coordination, directory, caller, session, args).await;
@@ -748,6 +755,28 @@ async fn serve_not_ready(
     }
     capacity_changed_in_background(coordination, directory);
     Ok(answer)
+}
+
+/// Serve `report_hand_off` (#3060 FR-029) of a worker: the board's next look reads the issue and closes the
+/// unit. **Blocking.**
+fn serve_hand_off(
+    coordination: &CoordinationService,
+    caller: CallerRole,
+    session: String,
+    args: &str,
+) -> Result<String, CoordinatorCallError> {
+    let Caller::Worker { unit, .. } = caller_of(coordination, caller, session)? else {
+        return Err(refusal(
+            "coordinator_not_ready",
+            "only the worker of a finished task reports its hand-off",
+        ));
+    };
+    let args = args_of(args)?;
+    let text = |name: &str| args[name].as_str().unwrap_or_default();
+    let (env, store) = (coordination.queue_env(), &coordination.hand_offs);
+    let said = report_hand_off::run(&env, store, &unit, text("outcome"), text("body"))?;
+    coordination.messages_changed();
+    Ok(said.to_string())
 }
 
 /// The texts of `missing`.

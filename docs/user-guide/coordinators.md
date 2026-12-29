@@ -135,7 +135,8 @@ no room. How much memory a number of workers needs:
 
 **Closing.** A worker is over when its task is **Done** or when the coordinator closed it. Done counts however it
 came about: the runtime merged the pull request, somebody merged it on GitHub, or the worker reported success
-without one. Nobody has to ask for the removal. While the task waits for its checks or a review, the worker
+without one. A worker that follows a project's flow first does the hand-off of its task, as
+[After the merge](#after-the-merge) says, and is over when that has ended. Nobody has to ask for the removal. While the task waits for its checks or a review, the worker
 keeps its pod and its conversation. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
 removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
 and was not merged, no stash. Files that git ignores do not count. Else its files are **kept**, the
@@ -525,6 +526,20 @@ Switching it off names the tasks in **Review and ship** that would then merge, a
 also warns when the project counts pull requests without checks as green. The board of such a project says
 **Merges without approval** under its name.
 
+### After the merge
+
+A task that is **Done** may still have a worker at work: it gets one more turn, the hand-off, checks the acceptance lines on the default
+branch, comments them on the issue and closes it. The task takes no place meanwhile, and the next ones go on. Its worker is closed, and
+its pod goes, once the hand-off is over. A project can change the steps, see
+[After the merge](project-flows.md#after-the-merge) in *Project flows*.
+
+The coordinator is told only when something is left:
+
+| Event | Means | What to do |
+|---|---|---|
+| `issue_left_open` | The hand-off ended and the issue is open, or could not be read for 10 minutes (`unknown` says why). It has the worker's `outcome` and `report`. A task without an issue sends it when its worker says that something is left | See to what is left, for more work with a new task, and close the issue once nothing is |
+| `hand_off_given_up` | The worker did not finish the hand-off, with the `reason`. The task stays Done | Check the acceptance lines yourself and close the issue, or make a new task |
+
 ### Pull requests
 
 A pull request chip reads `project/repository #number · state · CI status` once a worker
@@ -537,8 +552,8 @@ under the workers says why (for example, the project has no GitHub token for the
 When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
 changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
 its failing checks and whether a reviewer asked for changes. The runtime closes the worker of a
-task that is **Done**, also when somebody merged the pull request on GitHub, and stops its session once its turn is
-over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
+task that is **Done**, also when somebody merged the pull request on GitHub, once its [hand-off](#after-the-merge) is over,
+and stops its session once its turn is over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
 merged; it becomes *done* when the coordinator closes it.
 
 ### When a worker needs more

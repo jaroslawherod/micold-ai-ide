@@ -10,10 +10,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-f0w5zp
+worktree_branch: claude/project-thread-d57s6o
 started: 2026-12-27
 phase: milestones
-next_step: "M4a in a fresh thread (PR 3)"
+next_step: "Reviews A and B of M4a, then M4b on the same branch, which opens PR 3"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -52,32 +52,37 @@ milestones:
     tasks: "T036-T045, T039a, T049"
     tier: full
     deliverable: "a start with a mistake is refused with file and line"
-    state: done
+    state: merged
+    pr: 3134
   - id: M2b
     tasks: "T046-T048, T050, T051"
     tier: full
     deliverable: "the card shows every mistake in three browsers"
-    state: done
+    state: merged
+    pr: 3134
   - id: M3a
     tasks: T052-T058
     tier: full
     deliverable: "an edit on the worker's branch changes nothing in its run"
-    state: done
+    state: merged
+    pr: 3134
   - id: M3b
     tasks: T059-T065
     tier: full
     deliverable: "an issue that is not ready is back in To do"
-    state: done
+    state: merged
+    pr: 3134
   - id: M3c
     tasks: T066-T069
     tier: full
     deliverable: "the three end-to-end cases pass over real sockets and on kind"
-    state: in-review
+    state: merged
+    pr: 3134
   - id: M4a
     tasks: T070-T077
     tier: full
     deliverable: "after the merge the worker checks the lines and closes the issue"
-    state: queued
+    state: in-review
   - id: M4b
     tasks: T078-T082
     tier: full
@@ -910,6 +915,60 @@ decisions:
     answer: "At one address, coordination.github_api(), also for the monitors, the merge, the plan comments and the issue tools. In a deployment it is the same as before; only so a test in one process takes a task to its merge"
     by: agent-resolved
     evidence: "service.rs github_api; pr_watch.rs, merge_gate.rs, queue.rs, coordinator_calls.rs"
+  - id: D83
+    phase: milestones
+    question: "When is a report made twice?"
+    answer: "It has no request_id: the same outcome and text again gets the same answer, another one is refused as no_hand_off (as D71 for report_not_ready)"
+    by: agent-resolved
+    evidence: "report_hand_off.rs"
+  - id: D84
+    phase: milestones
+    question: "Where are the effects of a hand-off?"
+    answer: "Not in what step returns: they follow from the stored state, so a restart between the two does nothing twice. told = 1 says that the end is dealt with: the issue is closed, or the coordinator was told"
+    by: agent-resolved
+    evidence: "hand_offs.rs settle; data-model.md"
+  - id: D85
+    phase: milestones
+    question: "How does a worker whose own instructions replace the runtime's find the program?"
+    answer: "By the variable MICOLD_FLOW_PROGRAM of its session, which the prompt of the hand-off names; that prompt also has the index of the flow for such a worker (US2.11)"
+    by: agent-resolved
+    evidence: "task_flows.rs; hand_offs.rs words"
+  - id: D86
+    phase: milestones
+    question: "When does a start of the hand-off count as failed?"
+    answer: "60 seconds after the resume was asked for, as for the board's other resumes, also when the daemon refused it at once: the daemon may start it all the same"
+    by: agent-resolved
+    evidence: "hand_offs.rs brings_back; RESUME_SECS"
+  - id: D87
+    phase: milestones
+    question: "What if the worker's turn ends while it waits for an answer?"
+    answer: "An open question to the coordinator, or a message it has not read, keeps the try: the turn was not the end of the hand-off. The 30 minutes still count"
+    by: agent-resolved
+    evidence: "hand_offs.rs waits"
+  - id: D88
+    phase: milestones
+    question: "What if the worker or its workspace is gone, or its coordinator closed it?"
+    answer: "The hand-off is given up at once, without a second try, and told"
+    by: agent-resolved
+    evidence: "Observation::Lost"
+  - id: D89
+    phase: milestones
+    question: "What is told of a task without an issue?"
+    answer: "A report left sends issue_left_open with the worker's text; finished sends nothing"
+    by: agent-resolved
+    evidence: "hand_offs.rs settle_all"
+  - id: D90
+    phase: milestones
+    question: "What if the issue cannot be read after the report?"
+    answer: "It is read again every 30 seconds; after 10 minutes the coordinator gets issue_left_open with the state unknown"
+    by: agent-resolved
+    evidence: "READ_SECS, READ_EVERY"
+  - id: D91
+    phase: milestones
+    question: "Does the wait of a hand-off for room show as the wait of the machine on the board?"
+    answer: "No: the task is Done and takes no place. The wait is not counted as a try"
+    by: agent-resolved
+    evidence: "hand_offs.rs brings_back; FR-030"
 reviews:
   - review: Spec 3060
     round: 1

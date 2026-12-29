@@ -69,12 +69,13 @@ A later refused start replaces the value. The client type is generated (`client-
 | `tenant_id`, `task_id` | primary key |
 | `state` | `due`, `running`, `ended`, `given_up` |
 | `tries` | 0 to 2; a prompt that was typed and a start that failed both count |
-| `due_since` | since when this try waits for its session; moved on while there is no room |
+| `due_since` | since when this try waits for its session; moved on while there is no room; once it is over, when it ended |
 | `prompted_at` | when the prompt of this try was delivered; the time limit counts from it |
 | `outcome`, `note` | what the worker reported, or why it was given up |
-| `told` | whether the coordinator was told of an open issue or a give-up |
+| `told` | whether its end is settled: the issue was read and is closed, or the coordinator was told |
 
-Transitions, `hand_off::step(state, observation) -> (state, effects)`:
+Transitions, `hand_off::step(hand_off, observation, now) -> hand_off`. The effects are not returned: each follows from the stored
+state, so a restart between the two loses none. An open hand-off keeps its unit; one that is over is told while `told` is 0:
 
 | From | Observation | To | Effects |
 |---|---|---|---|

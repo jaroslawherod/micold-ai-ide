@@ -22,6 +22,8 @@ pub mod default_models_store;
 pub mod flow_program;
 pub mod flow_source;
 mod go_ahead_store;
+pub mod hand_offs;
+pub mod hand_offs_store;
 pub mod holds;
 pub mod host_room;
 pub mod merge_gate;

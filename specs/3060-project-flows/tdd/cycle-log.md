@@ -475,3 +475,18 @@ Seeded after that, to show that each faster twin of `f1` sees it: the actions of
 
 Main moved twice before the next run (#3136, #3108): our protocol is 139 and our migration 0047. After #3108 `flow_worker::a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator` was red with `the next task
 starts: nothing within 20s`. The next task had started; the stand's `passes` waited, with the clock at rest, for an answer of the daemon whose pod had just gone. `heard` now asks the pods that are up only.
+
+## M4a
+
+- T070: `hand_off::step` was a stub that changes nothing first: 8 of the 10 tests of `crates/micold-core/tests/hand_off.rs` were red (each on its state or number of tries), the two that ask for no change were green. After the code 10 passed.
+- T071 was written with the driver, not before it, except where a test found something:
+
+| Test | Red | Cause |
+|---|---|---|
+| `board_sessions::hand_off::a_new_session_reads_the_task_with_its_prompt` | no `Its pull requests: ` in the prompt | the board forgot the pull requests of a task once it was Done; `facts_in` keeps them now |
+| `merge_gate::an_approved_item_merges_once_…`, `the_unit_of_every_item_that_is_done_is_closed` | `left: Running`, `right: Done` | the rule changed: a unit with a hand-off stays until that is over. Both assert that now, and then that it is closed |
+| `worker_pods::done::a_merge_on_github_gives_the_pod_back_…`, `flow_hand_off::several_pull_requests_of_a_task_have_one_hand_off`, in about half of the runs | `it is asked for its hand-off: nothing within 20s` | the parked worker waited for room: the daemons of the stand told the load of this machine, which was above its cores. They have the open start gate now that `worker_news.rs` has; green with a load of 10 on 4 cores |
+| `flow/tests`, the cases that expected `hand-off cannot be changed yet` | red once `FIXED` had left `combine.py` | the temporary rule of M1 (T075); its case `hand-off-changed` is gone |
+
+- T076: `f1` did not run here, as there is no cluster. Its three new rules did, against `claude` 2.1.358 with the prompt that `hand_offs.rs` types, a flow frozen from the test's project, the built `micold-fake-github`,
+  `gh` over the socket of `gh_forward.py` and a stand-in for `report_hand_off`: 4 requests; the issue `closed`, one comment with a line for each acceptance line, `finished` reported.

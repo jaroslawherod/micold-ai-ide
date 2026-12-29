@@ -816,6 +816,14 @@ fn sessions_looked_at(
             tracing::warn!(code = %error.code, "board: sessions not looked at: {}", error.message);
         }
     }
+    let hand_offs = &coordination.hand_offs;
+    match super::hand_offs::look(&env, hand_offs, &coordination.hand_off_looks) {
+        Ok(true) => coordination.messages_changed(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::warn!(code = %error.code, "hand-offs not looked at: {}", error.message);
+        }
+    }
 }
 
 /// Types the parked pointers whose session is placed; the others wait for the next tick.
@@ -959,6 +967,8 @@ pub(crate) fn board_tick(
     handle.spawn_blocking(move || post_plans(&posting));
     let merging = std::sync::Arc::clone(coordination);
     handle.spawn_blocking(move || super::merge_gate::run_tokens(&merging));
+    let settling = std::sync::Arc::clone(coordination);
+    handle.spawn_blocking(move || super::hand_offs::settle(&settling));
     let Ok(now) = coordination.queue.capacity() else {
         return seen;
     };

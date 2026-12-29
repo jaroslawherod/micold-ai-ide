@@ -12,7 +12,7 @@ impl Stand {
     }
 
     /// A worker that committed a file and reported pull request 7 of its task, with the task.
-    async fn with_pull_request(&self, office: &Office) -> (WorkerRecord, String) {
+    pub(super) async fn with_pull_request(&self, office: &Office) -> (WorkerRecord, String) {
         let (row, task) = self.at_work(office).await;
         let at = self.worktree(&row);
         std::fs::write(at.join("mine"), "").unwrap();
@@ -62,6 +62,7 @@ async fn a_merge_on_github_gives_the_pod_back_and_waiting_for_checks_does_not() 
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Running);
 
     stand.merged_on_github().await;
+    stand.hands_off(&row).await;
     stand.nothing_left(&office).await;
     assert_eq!(stand.task(&office, &task).await["phase"], "done");
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
@@ -75,6 +76,7 @@ async fn a_merge_on_github_keeps_the_pod_that_holds_unsaved_work() {
     let (row, _) = stand.with_pull_request(&office).await;
     std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
     stand.merged_on_github().await;
+    stand.hands_off(&row).await;
     let kept = stand
         .worker_when("it is kept", |w| w.state == WorkerState::Kept)
         .await;
@@ -90,6 +92,7 @@ async fn a_task_that_is_done_without_a_pull_request_gives_its_pod_back() {
     let (row, task) = stand.briefed(&office).await;
     let done = json!({"outcome": "succeeded"});
     stand.worker_calls(&row, "report_done", done).await;
+    stand.hands_off(&row).await;
     stand.nothing_left(&office).await;
     assert_eq!(stand.task(&office, &task).await["phase"], "done");
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);

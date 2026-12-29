@@ -306,6 +306,8 @@ impl SendPrompt for Fake {
     }
 }
 
+mod hand_off;
+
 struct World {
     db: Arc<StoreHandle>,
     queue: SqlQueueStore,
@@ -319,6 +321,8 @@ struct World {
     room: bool,
     /// The flow of its task.
     flow: Option<HandedFlow>,
+    /// Whether a task keeps the flow that its start stored, and so has a hand-off once it is Done (#3060).
+    hands_off: bool,
     /// The units whose session was seen live again.
     up: Mutex<Vec<String>>,
     now: i64,
@@ -356,6 +360,7 @@ fn each(case: impl Fn(World)) {
             runtime: tokio::runtime::Runtime::new().unwrap(),
             room: true,
             flow: None,
+            hands_off: false,
             up: Mutex::default(),
             now: 1_000,
         });
@@ -403,6 +408,9 @@ impl World {
         );
         let task = made["id"].as_str().unwrap().to_owned();
         claim(&self.env(), C, &["a".to_owned()], &task, false).unwrap();
+        if !self.hands_off {
+            self.forget_flows();
+        }
         let session = format!("s-{task}");
         let new = NewUnit::new("a", task_branch(&task), "d1")
             .unwrap()
@@ -410,6 +418,12 @@ impl World {
             .with_session(&session);
         let unit = self.units.start_unit(new).unwrap().record.id;
         (task, unit.as_str().to_owned())
+    }
+
+    /// The tasks so far started before there were flows.
+    fn forget_flows(&self) {
+        let forget = sqlx::query("DELETE FROM task_flows").execute(self.db.pool());
+        self.runtime.block_on(forget).unwrap();
     }
 
     /// The worker of `task` is there, live in its workspace.

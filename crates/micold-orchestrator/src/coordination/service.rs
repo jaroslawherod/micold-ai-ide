@@ -47,8 +47,10 @@ pub struct CoordinationService {
     github_api: std::sync::OnceLock<String>,
     /// The coordinators' task queues (#2778 M5, migration 0024).
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
-    /// The flow each task got at its start (#3060, migration 0044).
+    /// The flow each task got at its start (#3060, migration 0047).
     pub(crate) flows: crate::coordination::task_flows_store::SqlTaskFlowsStore,
+    /// The hand-off of each finished task (#3060, migration 0047).
+    pub(crate) hand_offs: crate::coordination::hand_offs_store::SqlHandOffsStore,
     /// What a board change still has to tell (#2814).
     pub(crate) outbox: crate::coordination::outbox::Outbox,
     /// The sessions of `running` units found lost, as the exit watch last saw it (#2823).
@@ -59,6 +61,8 @@ pub struct CoordinationService {
     pub(crate) merging: std::sync::Mutex<()>,
     /// What the last look at the workers' sessions saw (#2814 FR-030).
     pub(crate) looks: crate::coordination::board_sessions::Looks,
+    /// What the last look at the hand-offs saw (#3060).
+    pub(crate) hand_off_looks: crate::coordination::hand_offs::HandOffLooks,
     /// What the last look at the coordinators' sessions saw (#2995 FR-038).
     pub(crate) wakes: crate::coordination::coordinator_wakes::Wakes,
     /// The PR monitors (#2778 M6, migration 0025).
@@ -144,11 +148,16 @@ impl CoordinationService {
                 Arc::clone(&db),
                 tenant.clone(),
             ),
+            hand_offs: crate::coordination::hand_offs_store::SqlHandOffsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             outbox: Default::default(),
             lost: Default::default(),
             posting: Default::default(),
             merging: Default::default(),
             looks: Default::default(),
+            hand_off_looks: Default::default(),
             wakes: Default::default(),
             prs: Arc::new(crate::coordination::pr_monitors_store::SqlPrStore::new(
                 Arc::clone(&db),
