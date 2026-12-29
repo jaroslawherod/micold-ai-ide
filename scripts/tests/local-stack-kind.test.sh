@@ -37,6 +37,7 @@ case "$tool \$*" in
   kubectl*"get --raw"*) [ -z "\${STUB_NO_API:-}" ] || exit 1 ;;
   "kubectl"*"get pod -l cnpg.io/cluster=micold-db"*) [ -n "\${STUB_NO_PRIMARY:-}" ] || echo pod/micold-db-1 ;;
   "kubectl"*"create secret"*) echo "kind: Secret" ;;
+  "node "*local-stack-template-edits.mjs) cat >/dev/null; printf '%s' "\${STUB_TEMPLATE_EDITS:-}" ;;
   "node "*) echo '{"kind":"Secret"}' ;;
   kubectl*"exec deployment/micold-orchestrator -c orchestrator -- /micold-daemon orchestrator auth local-link"*) echo stub-link-token ;;
   # The look at the owner's network-policy.yaml before anything is changed (#3015).
@@ -241,6 +242,38 @@ grep -qF "local-stack: reusing cluster micold-local" "$l.out" && pass "reuse say
 all "a reuse restarts the Deployments, and there is no StatefulSet to restart" 'has "$l" "-n micold rollout restart deployment"' '! has "$l" "rollout restart statefulset"'
 has "$l" "kind delete cluster" && fail "MICOLD_LOCAL_KEEP=0 deleted the cluster" || pass "MICOLD_LOCAL_KEEP is ignored, the cluster is kept"
 has "$l" "pg_restore" && fail "a reuse restored a dump" || pass "a reuse never restores"
+
+# #3161: the daemon image reaches the node only once the new orchestrator runs.
+at() { grep -nE -- "$2" "$1" | head -1 | cut -d: -f1; }
+all "a reuse loads the daemon image after the upgrade and the orchestrator's restart, then restarts the rest (#3161)" \
+  '[ "$(at "$l" "^helmfile .*tier=app")" -lt "$(at "$l" "rollout restart deployment/micold-orchestrator")" ]' \
+  '[ "$(at "$l" "rollout restart deployment/micold-orchestrator")" -lt "$(at "$l" "^kind load .*micold-daemon|^docker save.*micold-daemon")" ]' \
+  '[ "$(at "$l" "^docker save .*micold-daemon")" -lt "$(at "$l" "rollout restart deployment -l app.kubernetes.io/component!=orchestrator")" ]' \
+  'grep -q "^helmfile .*tier=app.* wait=false$" "$l"' '! has "$l" "--values $data/daemon-template-edits.json"'
+run_fg "$tmp/reusefail" STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$data" STUB_HELM_FAIL=1
+rc=$?
+all "a failed upgrade never loads the new daemon image or restarts a workload (#3161)" '[ "$rc" = 1 ]' \
+  'has "$tmp/reusefail" "micold-orchestrator:local"' '! grep -qE "^docker save .*micold-daemon" "$tmp/reusefail"' '! has "$tmp/reusefail" "rollout restart"'
+run_stack "$tmp/edits" STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$data" \
+  STUB_TEMPLATE_EDITS='{"daemonTemplates":{"default":{"maxInstances":7}}}'
+all "what the owner changed with kubectl edit is a value of the upgrade, and said (#3161)" '[ "$stack_rc" = 0 ]' \
+  'has "$tmp/edits" "get daemontemplates.micold.dev -o json --show-managed-fields"' \
+  'grep -q "^helmfile .*tier=app.* --values $data/daemon-template-edits.json" "$tmp/edits"' \
+  '! grep -q "^helmfile .*tier!=app.*daemon-template-edits" "$tmp/edits"' \
+  'grep -q "maxInstances\":7" "$data/daemon-template-edits.json"' \
+  'grep -qF "keeping your changes to the daemon templates" "$tmp/edits.out"'
+# The values themselves, from what kubectl answers (the script, with the real node).
+edits_of() { printf '%s' "$1" | node "$ROOT/scripts/local-stack/local-stack-template-edits.mjs"; }
+live='{"items":[{"metadata":{"name":"default","managedFields":[
+ {"manager":"helm","fieldsV1":{"f:spec":{"f:image":{},"f:maxInstances":{}}}},
+ {"manager":"kubectl-edit","fieldsV1":{"f:spec":{"f:maxInstances":{},"f:roles":{"f:coordinator":{"f:memory":{"f:requests":{}}},"f:worker":{"f:cpu":{"f:limits":{},"f:requests":{}}}}}}},
+ {"manager":"orchestrator","subresource":"status","fieldsV1":{"f:status":{"f:phase":{}}}}]},
+ "spec":{"image":"micold-daemon:local","maxInstances":3,"roles":{"coordinator":{"memory":{"limits":"8Gi","requests":"4Gi"}},"worker":{"cpu":{"limits":"2","requests":"2"}}}}},
+ {"metadata":{"name":"mine","managedFields":[{"manager":"kubectl-create","fieldsV1":{"f:spec":{"f:image":{}}}}]},"spec":{"image":"x"}}]}'
+want='{"daemonTemplates":{"default":{"maxInstances":3,"roles":{"coordinator":{"memory":{"requests":"4Gi"}},"worker":{"cpu":{"limits":"2","requests":"2"}}}}}}'
+all "the values hold the fields another manager than Helm owns, of the chart's templates only (#3161)" '[ "$(edits_of "$live")" = "$want" ]'
+all "an untouched template gives no values (#3161)" \
+  '[ -z "$(edits_of "{\"items\":[{\"metadata\":{\"name\":\"default\",\"managedFields\":[{\"manager\":\"helm\"}]},\"spec\":{}}]}")" ]'
 
 # A stopped node: started, awaited, then the reuse path; the mount check comes first.
 run_stack "$tmp/stopped" STUB_CLUSTERS=micold-local STUB_RUNNING=false STUB_MOUNTS="/var/micold-local=$data"

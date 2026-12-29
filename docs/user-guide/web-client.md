@@ -119,6 +119,24 @@ To try it at any time:
 mise run local-stack-policy   # exit status 1 with either warning
 ```
 
+### Change what a daemon pod gets
+
+The `default` daemon template sets the CPU and memory of coordinator and worker pods and how many
+daemons may run (`maxInstances`); [daemon templates](daemon-templates.md) lists its fields. Change it
+in the running stack:
+
+```sh
+kubectl --context kind-micold-local -n micold edit daemontemplate default
+```
+
+`mise run local-stack` keeps what you changed when it upgrades the stack: your values win over the
+ones of `deploy/environments/local/micold.yaml`. The changes are kept in the cluster, so
+`local-stack-down` and `local-stack-reset` discard them.
+
+On a running stack the upgrade restarts the orchestrator first and loads the new daemon image only
+after it, so an upgrade that fails leaves the daemons on the old image. Fix what it reported and run
+`mise run local-stack` again.
+
 ### Remove the local stack
 
 Remove the cluster, or the cluster and its data, with:

@@ -14,7 +14,9 @@
 # network-policy.yaml there, also before the first start (#3015): what daemon pods can reach; it is read, never written.
 # A rerun with the cluster present skips `kind create`,
 # checks the node mounts this data directory and publishes these ports (they are set when the cluster is made), still builds, loads and upgrades, then restarts the
-# workloads so the new images run. A directory that is not a local-stack data directory (the old sidecar
+# workloads so the new images run: the orchestrator first, and only then is the new daemon image loaded and the rest restarted,
+# so a failed upgrade leaves no daemon newer than the orchestrator (#3161). What the owner changed in a DaemonTemplate with
+# `kubectl edit` is kept. A directory that is not a local-stack data directory (the old sidecar
 # layout included) is refused. One run at a time: a flock on ${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock, taken first.
 #
 #   MICOLD_LOCAL_API_PORT     the API's loopback port (8730)
@@ -459,20 +461,26 @@ e2e_image daemon micold-daemon:local "$CONTAINER_RT" build -f "$ROOT/packaging/o
 # #2190: every binary the daemon starts (git, gh, claude) is in the image the sidecars run.
 MICOLD_SMOKE_DAEMON_IMAGE=micold-daemon:local "$ROOT/scripts/checks/image-smoke.sh" 9>&-
 "$CONTAINER_RT" build -f "$ROOT/packaging/web/Dockerfile" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT" 9>&-
-kind_load_image "$CLUSTER" micold-orchestrator:local 9>&-
-kind_load_image "$CLUSTER" micold-web:local 9>&-
-kind_load_image "$CLUSTER" micold-daemon:local 9>&-
-# pullPolicy: Never runs only what the node's CRI lists under the chart's exact name: check it now,
-# rather than leaving a pod in ErrImageNeverPull. kind_load_image already waited for each (#2469).
-node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 9>&- 2>/dev/null || true)"
-for img in micold-orchestrator micold-web micold-daemon; do
-  if ! printf '%s\n' "$node_images" | grep -Eq "^docker.io/library/$img[[:space:]]+local[[:space:]]"; then
-    say "the node has no docker.io/library/$img:local after kind load; it holds:" >&2
-    printf '%s\n' "$node_images" | grep -i micold >&2 || say "  (no micold images)" >&2
-    kind_node_image_evidence "$CLUSTER" "docker.io/library/$img:local" 9>&- >&2
-    exit 1
-  fi
-done
+# load_images <name>...: `kind load` each micold-<name>:local.
+load_images() {
+  local name node_images img
+  for name in "$@"; do kind_load_image "$CLUSTER" "micold-$name:local" 9>&-; done
+  # pullPolicy: Never runs only what the node's CRI lists under the chart's exact name: check it now,
+  # rather than leaving a pod in ErrImageNeverPull. kind_load_image already waited for each (#2469).
+  node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 9>&- 2>/dev/null || true)"
+  for name in "$@"; do
+    img="micold-$name"
+    if ! printf '%s\n' "$node_images" | grep -Eq "^docker.io/library/$img[[:space:]]+local[[:space:]]"; then
+      say "the node has no docker.io/library/$img:local after kind load; it holds:" >&2
+      printf '%s\n' "$node_images" | grep -i micold >&2 || say "  (no micold images)" >&2
+      kind_node_image_evidence "$CLUSTER" "docker.io/library/$img:local" 9>&- >&2
+      exit 1
+    fi
+  done
+}
+# #3161: on a kept cluster the daemon image is loaded only once the new orchestrator runs: every pod that starts
+# takes what :local then is, and an orchestrator refuses a daemon newer than itself.
+if [ "$reuse" = 1 ]; then load_images orchestrator web; else load_images orchestrator web daemon; fi
 
 KC=(kubectl --context "$CONTEXT")
 # What the helmfile's `local` environment is told on every call (deploy/helmfile.yaml.gotmpl).
@@ -504,6 +512,20 @@ diagnose() {
   "${KC[@]}" -n "$NS" get pods -o wide || true
   "${KC[@]}" -n "$NS" describe pods | tail -n 80 || true
   "${KC[@]}" -n "$NS" logs --all-containers --prefix --tail 40 -l app.kubernetes.io/instance="$RELEASE" || true
+}
+# keep_template_edits (#3161): what the owner changed in a DaemonTemplate with `kubectl edit` becomes a value of this
+# upgrade, so that it stays and Helm's server-side apply does not conflict with it.
+keep_template_edits() {
+  local live edits="$DATA/daemon-template-edits.json"
+  if ! live="$("${KC[@]}" -n "$NS" get daemontemplates.micold.dev -o json --show-managed-fields 9>&- 2>/dev/null)"; then
+    say "could not read the daemon templates; changes made with kubectl edit, if any, may stop the upgrade" >&2
+    return 0
+  fi
+  printf '%s' "$live" | node "$ROOT/scripts/local-stack/local-stack-template-edits.mjs" 9>&- >"$edits" \
+    || { say "cannot read your changes to the daemon templates; nothing was upgraded" >&2; exit 1; }
+  [ -s "$edits" ] || return 0
+  say "keeping your changes to the daemon templates (kubectl edit)"
+  STATE+=(--values "$edits")
 }
 # install [stopped]: the production chart with the local values over it (FR-002), its CRDs and the generated Secrets first
 # (from files, through pipes; no value is an argument).
@@ -547,9 +569,15 @@ if [ "$reuse" = 1 ]; then
   # cluster DNS comes back): wait for the database and it, then one install.
   "${KC[@]}" -n "$NS" wait "cluster.postgresql.cnpg.io/$RELEASE-db" --for=condition=Ready --timeout=10m 9>&- || { diagnose; exit 1; }
   "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&-
+  keep_template_edits
+  # Helm does not wait: what it starts now runs the old daemon image until the restart below (#3161).
+  STATE+=(--state-values-set wait=false)
   install
-  # Same tags as before: only a restart makes the pods run the images just loaded.
-  "${KC[@]}" -n "$NS" rollout restart deployment
+  # Same tags as before: only a restart makes the pods run the images just loaded. The orchestrator first.
+  "${KC[@]}" -n "$NS" rollout restart "deployment/$RELEASE-orchestrator" 9>&-
+  "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&-
+  load_images daemon
+  "${KC[@]}" -n "$NS" rollout restart deployment -l 'app.kubernetes.io/component!=orchestrator' 9>&-
   "${KC[@]}" -n "$NS" rollout status deployment --timeout 5m
 else
   # A new cluster: the database and the orchestrator first, the newest dump restored when there is one.
