@@ -702,3 +702,80 @@ mod check {
         }
     }
 }
+
+/// T042, daemon side: what is left is handed over before the instance goes (FR-003).
+mod drain {
+    use std::time::Duration;
+
+    use micold_core::sessions::token_use::LaunchNote;
+    use micold_daemon::sessions::token_use::collector::{Handle, Setting, Tap};
+
+    const CONVERSATION: &str = "33333333-3333-3333-3333-333333333333";
+
+    /// A collector that has one turn with a request and no end of it.
+    fn open_turn() -> (tempfile::TempDir, Handle) {
+        let root = tempfile::tempdir().unwrap();
+        let projects = root.path().join("config/projects/-repo");
+        std::fs::create_dir_all(&projects).unwrap();
+        let handle = Handle::start(
+            Setting {
+                dir: root.path().join("token-use"),
+                home: "/home/u".into(),
+                mask: Box::new(Default::default),
+                clock: Box::new(|| i64::MAX / 2),
+            },
+            Duration::from_secs(600),
+        );
+        handle.tap(Tap::Launch {
+            session: "s".into(),
+            note: Box::new(LaunchNote {
+                at: 1,
+                conversation: CONVERSATION.into(),
+                terminal: true,
+                ..LaunchNote::default()
+            }),
+            cwd: "/repo".into(),
+            config_dir: root.path().join("config"),
+            project: None,
+        });
+        let lines = concat!(
+            r#"{"type":"user","timestamp":"2026-12-29T10:00:00.000Z","message":{"content":"go"}}"#,
+            "\n",
+            r#"{"type":"assistant","timestamp":"2026-12-29T10:00:01.000Z","message":{"id":"a","model":"m","content":[],"usage":{"input_tokens":5,"output_tokens":1}}}"#,
+            "\n",
+        );
+        std::fs::write(projects.join(format!("{CONVERSATION}.jsonl")), lines).unwrap();
+        (root, handle)
+    }
+
+    #[tokio::test]
+    async fn a_turn_without_a_process_is_closed_and_sent() {
+        let (_root, handle) = open_turn();
+        let outbox = handle.outbox().clone();
+        let stored = tokio::spawn(async move {
+            let batch = outbox.next().await;
+            outbox.confirm();
+            batch.requests.len()
+        });
+        let left = handle.drain(Vec::new(), Duration::from_secs(30)).await;
+        assert_eq!(left, 0);
+        assert_eq!(stored.await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn what_is_not_confirmed_in_time_is_left() {
+        let (_root, handle) = open_turn();
+        let left = handle.drain(Vec::new(), Duration::from_millis(500)).await;
+        assert_eq!(left, 1);
+    }
+
+    #[tokio::test]
+    async fn the_turn_of_a_running_session_stays_open() {
+        let (_root, handle) = open_turn();
+        let left = handle
+            .drain(vec!["s".into()], Duration::from_millis(500))
+            .await;
+        assert_eq!(left, 0);
+        assert!(handle.outbox().front().is_none());
+    }
+}

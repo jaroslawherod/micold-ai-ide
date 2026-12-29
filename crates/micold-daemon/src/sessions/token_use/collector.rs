@@ -160,6 +160,12 @@ impl Handle {
         }
     }
 
+    /// Closes the turns of the sessions that are not `running`, and waits until what there is to
+    /// send is confirmed, at most `limit` in all. Gives how many requests are left.
+    pub async fn drain(&self, running: Vec<String>, limit: Duration) -> u32 {
+        todo!("{running:?} {limit:?}")
+    }
+
     #[must_use]
     pub fn outbox(&self) -> &Arc<Outbox> {
         &self.outbox
