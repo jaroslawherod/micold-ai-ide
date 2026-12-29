@@ -816,6 +816,19 @@ where
                             shared.facts().store(daemon.as_str(), link, *facts, shared.now(), shared.wall_secs());
                         }
                     }
+                    Inbound::TokenUse(batch) => {
+                        // The clock of a board move; the link's has only seconds.
+                        let received = crate::coordination::board::wall_ms();
+                        if let Some(services) = shared.services() {
+                            let writer = Arc::clone(&services.token_use);
+                            let tenant = announcement.tenant.clone();
+                            let tenant = tenant.unwrap_or_else(|| {
+                                micold_core::fleet::record::TenantId::default().as_str().to_owned()
+                            });
+                            let (daemon, tx) = (daemon.as_str().to_owned(), ping_tx.clone());
+                            tokio::spawn(store_token_use(writer, tenant, daemon, *batch, received, tx));
+                        }
+                    }
                     Inbound::AreaBundle(part) => {
                         // Joined on this link, then handed to the one writer, never waited on: the
                         // store decides whether this daemon's bundle is kept (FR-023).
@@ -1043,6 +1056,8 @@ fn park(shared: &Arc<Shared>, daemon: &WireDaemonId, unhook: Option<u64>) {
 
 enum Inbound {
     Handled,
+    /// A batch of a session's token use (#3141).
+    TokenUse(Box<micold_core::sessions::token_use::UseBatch>),
     /// A `RenewRequest` with its CSR (#1729 FR-011).
     Renew(String),
     /// A `PeerCall` from a daemon that announced `mcp-peer/1` (#1727).
@@ -1065,6 +1080,26 @@ enum Inbound {
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
+}
+
+/// Stores `batch` and answers the daemon, which sends its next one only then (#3141).
+async fn store_token_use(
+    writer: Arc<crate::sessions::token_use::TokenUse>,
+    tenant: String,
+    daemon: String,
+    batch: micold_core::sessions::token_use::UseBatch,
+    received: i64,
+    tx: mpsc::Sender<Bytes>,
+) {
+    let n = batch.n;
+    let stored =
+        tokio::task::spawn_blocking(move || writer.store(&tenant, &daemon, &batch, received)).await;
+    let stored = matches!(stored, Ok(crate::sessions::token_use::Stored::Done(_)));
+    match control_payload(&DaemonMsg::TokenUseStored { n, stored }) {
+        // A closed link: the daemon sends the batch again on the next one.
+        Ok(payload) => drop(tx.send(Bytes::from(payload)).await),
+        Err(error) => tracing::warn!(%error, "a token-use answer was not encoded"),
+    }
 }
 
 /// The capabilities `inbound` acts on, from the daemon's announcement.
@@ -1129,6 +1164,7 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
                     bundle,
                 })
             }
+            Ok(ClientMsg::TokenUse { batch }) => Inbound::TokenUse(Box::new(batch)),
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
                 Inbound::Handled
