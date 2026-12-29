@@ -190,6 +190,8 @@ struct Asked {
 struct GitHub {
     db: Arc<StoreHandle>,
     now: Mutex<i64>,
+    /// The default branch.
+    branch: Mutex<String>,
     runs: Mutex<BTreeMap<u64, Value>>,
     /// Token to the head of every answer to it, instead of the right one.
     refused: Mutex<BTreeMap<String, String>>,
@@ -230,7 +232,10 @@ impl GhRunner for Gh {
             return answer(head, json!({"message": "no"}));
         }
         if path == format!("repos/{REPO}") {
-            return answer("200 OK", json!({"default_branch": "main"}));
+            return answer(
+                "200 OK",
+                json!({"default_branch": *self.0.branch.lock().unwrap()}),
+            );
         }
         let mut runs = Runs::new();
         let all: Vec<Value> = self.0.runs.lock().unwrap().values().cloned().collect();
@@ -269,6 +274,7 @@ impl World {
         let github = GitHub {
             db: Arc::clone(&db),
             now: Mutex::new(NOW),
+            branch: Mutex::new("main".to_owned()),
             runs: Mutex::default(),
             refused: Mutex::default(),
             asked: Mutex::default(),
@@ -307,14 +313,15 @@ impl World {
         self.records.insert(id.to_owned(), projects);
     }
 
-    /// The run `id`, which ended `ago` seconds before now.
+    /// The run `id` of the default branch, which ended `ago` seconds before now.
     fn ended(&self, id: u64, ago: i64, conclusion: &str, jobs: &[(&str, &str)]) {
         let jobs: Vec<Value> = jobs
             .iter()
             .map(|(name, how)| json!({"name": name, "conclusion": how}))
             .collect();
+        let branch = self.github.branch.lock().unwrap().clone();
         let run = json!({"id": id, "attempt": 1, "workflow_id": 7, "name": "CI", "number": id,
-            "event": "push", "branch": "main", "status": "completed", "conclusion": conclusion,
+            "event": "push", "branch": branch, "status": "completed", "conclusion": conclusion,
             "sha": format!("sha{id}"), "created_at": rfc3339_utc(self.now - ago), "jobs": jobs});
         self.github.runs.lock().unwrap().insert(id, run);
     }
@@ -654,6 +661,48 @@ fn a_run_that_breaks_more_when_started_again_has_two_events() {
     let jobs = json!([{"name": "e2e", "new": true}, {"name": "lint", "new": false}]);
     assert_eq!(events[1]["failed_jobs"], jobs);
     assert_eq!(events[0]["run"], events[1]["run"]);
+}
+
+#[test]
+fn a_new_default_branch_begins_anew() {
+    let mut w = world();
+    w.ended(1, 60, "failure", &[("lint", "success"), ("e2e", "failure")]);
+    w.round();
+    assert_eq!(w.events("c1").len(), 1);
+    *w.github.branch.lock().unwrap() = "trunk".to_owned();
+    w.now += 300;
+    w.ended(2, 60, "failure", &[("lint", "failure")]);
+    w.round();
+    let events = w.events("c1");
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!(events[1]["type"], "main_ci_failed");
+    assert_eq!(events[1]["branch"], "trunk");
+    let jobs = json!([{"name": "lint", "new": true}]);
+    assert_eq!(events[1]["failed_jobs"], jobs);
+    // The job that was broken on the old branch is not waited for.
+    w.ended(3, 0, "success", &[("lint", "success")]);
+    w.next_round();
+    let events = w.events("c1");
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert_eq!(events[2]["type"], "main_ci_recovered");
+    assert_eq!(events[2]["branch"], "trunk");
+}
+
+#[test]
+fn a_clock_that_was_set_back_does_not_stop_the_reading() {
+    let mut w = world();
+    w.ended(1, 60, "failure", LINT);
+    w.round();
+    assert_eq!(w.events("c1").len(), 1);
+    w.asked();
+    w.now -= 1800;
+    let both = [("lint", "failure"), ("e2e", "failure")];
+    w.again(1, 2, "failure", &both);
+    w.round();
+    let paths: Vec<String> = w.asked().into_iter().map(|a| a.path).collect();
+    let branch = format!("repos/{REPO}");
+    assert!(paths.contains(&branch), "read before its time: {paths:?}");
+    assert_eq!(w.events("c1").len(), 2);
 }
 
 #[test]
