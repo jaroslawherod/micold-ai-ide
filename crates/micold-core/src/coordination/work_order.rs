@@ -422,6 +422,7 @@ impl WorkOrder {
     ) -> Self {
         Self {
             task_id: TaskId::new(project_id),
+            rules: None,
             kind: WorkOrderKind::Upstreams,
             project_identity: identity.to_owned(),
             repository_url: None,
