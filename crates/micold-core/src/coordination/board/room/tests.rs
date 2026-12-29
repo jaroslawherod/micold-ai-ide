@@ -920,8 +920,11 @@ fn an_item_that_lacks_a_slot_too_does_not_wait_for_its_pod_alone() {
     let limits = board.limits.values_mut();
     limits.for_each(|l| l.implement = 3);
     assert!(!settled(&mut board, "a").3);
-    let phase = Phase::Implement;
-    assert_eq!(shows(&board, "a"), Some(WaitCause::Phase { phase }));
+    let line = WaitCause::Phase {
+        phase: Phase::Implement,
+        position: Some(1),
+    };
+    assert_eq!(shows(&board, "a"), Some(line));
 }
 
 /// FR-009: the third failed come-back leaves neither slot nor place, a hold stays a hold, and a second

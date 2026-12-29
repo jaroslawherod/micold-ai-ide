@@ -694,7 +694,9 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "whoami",
         description: "Identify the calling session: its id, its project (name and path), the \
-            worktree it runs in (\"default\" is the project root) and its AI CLI.",
+            worktree it runs in (\"default\" is the project root) and its AI CLI. A coordinator's \
+            worker also gets its task: id, phase and waiting (what it waits for; for a place in \
+            IMPLEMENT also the position in the line, 1 first).",
         properties: no_properties,
         required: &[],
         read_only: true,

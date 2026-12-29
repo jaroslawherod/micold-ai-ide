@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-a7a32059
 started: 2026-12-28
 phase: milestones
-next_step: "milestone M1 from T014, US1 but T021 and US2 are done (see handover). The whole feature ships as ONE pull request at the end; open none before, never merge it"
+next_step: "milestone M1 from T021: US1 but T021, US2 and US3 are done (see handover). The whole feature ships as ONE pull request at the end; open none before, never merge it"
 prs: []
 milestones:
   - id: M1
@@ -141,28 +141,28 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  Done, committed, pushed: T001-T003, T022, T011-T013 (US2) and T004-T010 (US1: go_on.rs, unread_go_ons in board_store.rs, the
-  at-once note in outbox.rs, the look in retry_parked, the mark in bring_back; `cargo test -p micold-orchestrator --test orchestrator
-  go_on`, `... board` and `--lib coordination::` were run; the go_on tests were seen red with a stub). origin/main is merged. No pull request; a close unit opens it later.
-  Next: US3 = T014, T015 (red), T016-T019; then T021, T020, then tasks/verify.md (scoped gate, reviews A, B, ui-review).
-  Design of US3, so that the files need not be read again:
-  - T016 crates/micold-orchestrator/src/coordination/board.rs record_plan: row = queue::task_value(task, &done.after) (as report_answer
-    does); answer task, phase, waiting, blocks, on_hold from it, next from plan_next(task, waiting). Order: moved; on hold; blocks (join
-    blocked_next with "; "); WaitCause of queue::waiting. room_words in holds.rs has words for a place. Tests in tests/orchestrator/board.rs:
-    World has add, start, planned, call, message, row, blocks; one test at line 606 asserts a waiting IMPLEMENT row. record_plan of a held
-    task is refused `on_hold` by operations/record_plan.rs, so the on-hold row is reached only through board::record_plan.
-  - T017 coordinator_calls.rs `answer`: a branch `tool == "task_state"` beside `record_plan`; caller_of(coordination, caller, session) in
-    spawn_blocking; Coordinator or code not_found gives {"task": null}; else the OPEN task of the unit as {id, phase, waiting}. caller_of
-    maps a store error to `internal`, which stays an error. role_of swallows store errors. Test it as a unit test there with
-    operations::fixtures::Board (board.worker(title, session)).
-  - T018 crates/micold-daemon/src/platform/mcp/tools.rs: `call` handles Operation::Whoami (read_call) through the general path; add the
-    task after the result is Ok, with `gateway` from the top (it is moved into merge_sessions: clone it before). `task_state` goes in no
-    list of tools, so an agent's call of it is refused as unknown. coordinator_call(session, tool, args). whoami is described at
-    crates/micold-core/src/platform/mcp/tools.rs:695. Tests: copy `Answers` of tests/mcp/mcp_start_capacity.rs into mcp_support (share it).
-  - T021: harness `Crew` of tests/orchestrator/worker_news.rs (Crew::start, at_work, call, worker, passes; private: make pub(super)).
+  Done, committed, pushed: all of M1 but T021 and T020. US3 (T014-T019) was seen red, then green: `-p micold-orchestrator --test
+  orchestrator board` (145), `--lib` of board, holds and coordinator_calls, `-p micold-daemon --test mcp` (whoami, capacity),
+  `-p micold-core --lib room`. origin/main is merged. No pull request; a close unit opens it later.
+  Not run yet: the core tests of the tool catalogue after the new description of whoami (tests/mcp_tools_catalog.rs is a module of a
+  grouped target, not a target); go_on after the merge; clippy. The scoped gate runs all of them.
+  Next: T021, T020, then tasks/verify.md (scoped gate, reviews A, B, ui-review).
+  T021 go_on_e2e.rs (register beside `mod go_on` in tests/orchestrator/main.rs, cfg(unix)):
+  - `Crew` of tests/orchestrator/worker_news.rs is private: make Crew, its fields api, d2 and _dir's users, start, at_work, call, passes,
+    until and PROJECT pub(super). children_quiet() first, as its tests do. Crew::call asks as the coordinator on d1; a worker's call is
+    the same with crew.d2.state.peer_gateway() and the worker's session id; whoami of the worker is
+    micold_daemon::platform::mcp::tools::call(crew.d2.state, session, "whoami", {}, CancellationToken) (see `asks` in the daemon's
+    tests/mcp/mcp_read_tools.rs).
+  - IMPLEMENT limited to 1: ws `update_project` with patch {"kanban": rules}, as tests/orchestrator/flow_worker.rs:688 does.
+  - The stand-in's TURN never ends (`await-stdin`, `pause`), so the second worker needs another script, written with
+    structured::stream_script into its folder and a new start, or a script in the repo: `on-message <text-turn.jsonl>` answers each
+    typed line and ends its turn. structured::stdin_lines(folder) has what was typed; the go-on line contains "call `read_inbox`".
+  - Window: crew.api.client(), Ws::ask_seeing / changes give the feed. Free the place with close_unit of the first task's unit. The test
+    clock is moved by crew.passes; the 5 s are real time.
+  - The test should be seen red once: remove the call of go_on::look or the position for a run, then restore it.
+  T020: a card with an IMPLEMENT position in apps/client/e2e/screenshots.spec.ts, wide and narrow, en and pl.
   Tools: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH" CARGO_BUILD_JOBS=4; no foreground call over 250 s: start a
-  build with setsid nohup and wait with scripts/autopilot/hold.sh. The LSP tool is not there. A started task cannot be cancelled: it ends
-  with its unit (Rig::ends in go_on.rs).
+  build with setsid nohup and wait with scripts/autopilot/hold.sh. The LSP tool is not there.
   Open findings: none.
 escalation: None.
 followups: []

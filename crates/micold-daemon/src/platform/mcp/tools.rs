@@ -103,6 +103,7 @@ pub async fn call(
         }
     }
     let own_daemon = gateway.as_ref().map(|g| g.own_daemon().clone());
+    let task_from = gateway.clone().filter(|_| name == "whoami");
     let merge_sessions = gateway.filter(|_| name == "list_sessions");
     let (parsed, follow_up) = match parse_tool_call(&name, &arguments) {
         Ok(call) => (Ok(call.operation), call.follow_up),
@@ -210,6 +211,10 @@ pub async fn call(
         (Ok(rows), Some(gateway)) => {
             Ok(merge_session_rows(&state, caller, gateway.as_ref(), &arguments, rows).await)
         }
+        (result, _) => result,
+    };
+    let result = match (result, &task_from) {
+        (Ok(who), Some(gateway)) => Ok(with_task(gateway.as_ref(), caller, who).await),
         (result, _) => result,
     };
     if let Some(mut object) = audited {
@@ -437,6 +442,32 @@ async fn coordinator_route(
             .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
         Err(error) => Err(refused_call(error)),
     })
+}
+
+/// How long `whoami` waits for the caller's task.
+const TASK_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The answer `who` of `whoami` with the task `caller` works on, as the orchestrator gives it (#2903
+/// FR-007): as it is for a session that works on none, and with a note when that cannot be read (FR-008).
+async fn with_task(gateway: &dyn PeerGateway, caller: SessionId, mut who: Value) -> Value {
+    let (session, tool) = (caller.0.to_string(), "task_state".to_owned());
+    let asked = gateway.coordinator_call(session, tool, "{}".to_owned());
+    let answer = match tokio::time::timeout(TASK_WAIT, asked).await {
+        Ok(Ok(text)) => serde_json::from_str::<Value>(&text).ok(),
+        Ok(Err(_)) | Err(_) => None,
+    };
+    let task = answer.as_ref().and_then(|answer| answer.get("task"));
+    match task {
+        Some(Value::Null) => {}
+        Some(task @ Value::Object(_)) => who["task"] = task.clone(),
+        _ => {
+            who["task"] = json!({
+                "state": "unknown",
+                "note": "the state of your task could not be read; ask again",
+            });
+        }
+    }
+    who
 }
 
 /// The MCP error of a call the orchestrator refused.
