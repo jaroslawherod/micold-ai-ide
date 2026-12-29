@@ -100,7 +100,7 @@ reviews:
     scope: M7
     snapshot: "7a2b605c70fee16cd93d8bc70df898b3602d1ea0:2c013684702be4a3e516a3e7328c7ee1d21a03bb"
     head: 2c013684702be4a3e516a3e7328c7ee1d21a03bb
-    verdict: "pending: prompt at /tmp/bug3155-review/review-a-M7-r2.md"
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
