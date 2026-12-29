@@ -1424,6 +1424,8 @@ pub struct Services {
     pub projects: Arc<ProjectService>,
     /// The coordinators and their work.
     pub coordination: Arc<CoordinationService>,
+    /// The writer of the token use the daemons push (#3141).
+    pub(crate) token_use: Arc<crate::sessions::token_use::TokenUse>,
     /// The upstream credentials of the MCP relay (#2175 M16).
     pub upstreams: Arc<UpstreamService>,
     /// Each daemon's migration into the registry (#2126 M6, migration 0008).
@@ -1468,6 +1470,7 @@ impl Services {
             projects,
             coordination,
             upstreams,
+            token_use: Arc::new(crate::sessions::token_use::TokenUse::new(Arc::clone(&db))),
             migrations: SqlMigrationStore::new(Arc::clone(&db), tenant.clone()),
             importing: std::sync::Mutex::new(()),
             env_notices: SqlEnvNoticeStore::new(Arc::clone(&db), tenant.clone()),
@@ -2145,6 +2148,25 @@ impl<T> Drop for AbortOnDrop<T> {
 struct SessionProbe(std::sync::Weak<Shared>);
 
 impl provisioning::DaemonProbe for SessionProbe {
+    fn end_sessions<'a>(&'a self, daemon: &'a str) -> futures_util::future::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let live = self.probe(daemon, list::Probed::Live).await;
+            if let Some(shared) = self.0.upgrade() {
+                for session in live.into_iter().flatten() {
+                    crate::fleet::directory::stop_session(&shared, daemon, &session).await;
+                }
+            }
+        })
+    }
+
+    fn drain_token_use<'a>(&'a self, daemon: &'a str) -> futures_util::future::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if let Some(shared) = self.0.upgrade() {
+                crate::fleet::directory::drain_token_use(&shared, daemon).await;
+            }
+        })
+    }
+
     fn sessions<'a>(
         &'a self,
         daemon: &'a str,

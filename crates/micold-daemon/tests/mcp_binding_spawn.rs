@@ -955,12 +955,25 @@ async fn a_coordinator_session_starts_with_its_role_prompt_before_the_binding() 
         coordinator_standing(),
     )]);
     serve_tool_server(&state, sandbox.binding_dir()).await;
+    // #3141: a launch is noted when somebody collects token use.
+    let (token_use, _taps) = micold_daemon::sessions::token_use::collector::Handle::spied();
+    state.use_token_use(token_use);
 
     state.start_session(id, LaunchMode::Fresh).unwrap();
     let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
     kill(&state, id);
 
     assert_eq!(role_prompt_of(&args), Some("COORDINATOR ROLE"), "{args:?}");
+    // #3141: the launch note counts what was passed, no more and no less.
+    let note = state
+        .launch_note(id)
+        .expect("a launch of Claude Code is noted");
+    let noted: u64 = note.pieces.iter().map(|piece| piece.bytes).sum();
+    let passed = system_prompt_of(&args).expect("a system prompt");
+    assert!(passed.starts_with("COORDINATOR ROLE"), "{passed}");
+    assert_eq!(noted, passed.len() as u64);
+    assert_eq!(note.role, "coordinator");
+    assert!(!note.tools.is_empty());
     let flag = args
         .iter()
         .position(|a| a == "--append-system-prompt")

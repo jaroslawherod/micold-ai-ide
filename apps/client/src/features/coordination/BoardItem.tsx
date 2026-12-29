@@ -4,6 +4,7 @@
 // freed of it. One in REVIEW/SHIP is decided about in a dialog (US4); only an owner approves. No item is
 // moved between columns by hand.
 import React, { useState } from "react";
+import { useOpenTokenUse } from "../sessions/tokenUse/open";
 import { Linking, useWindowDimensions, View } from "react-native";
 import type { ChildRow, TaskPlan, TaskRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
@@ -63,6 +64,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   const phone = useWindowDimensions().width < BREAKPOINT;
   const own = task.coordinator === coordinator;
   const owner = own ? undefined : snapshot?.coordinators?.find((c) => c.id === task.coordinator)?.name;
+  const openTokenUse = useOpenTokenUse();
   const unit = task.unit ?? undefined;
   const child = unit === undefined ? undefined : snapshot?.children?.find((c) => c.unit === unit);
   const prs = unit === undefined ? [] : (snapshot?.prs ?? []).filter((p) => p.units?.includes(unit));
@@ -91,6 +93,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
   if (task.plan) action("plan", "board.plan", false, () => run(() => orchestrator.getTaskPlan(id), setPlan));
   if (child?.session) items.push({ id: `task-open-${id}`, label: t("board.worker"), onPress: () => onOpenChild(child) });
   if (mayChange && mayRestart(task)) action("restart", "board.restart.short", restarting, () => onRestart(task));
+  items.push({ id: `task-tokens-${id}`, label: t("tokenUse.menu"), onPress: () => openTokenUse({ kind: "task", id }) });
   if (mayChange && own) {
     if (task.phase === "todo") {
       action("up", "board.up", moves.up === undefined, () => move(moves.up));

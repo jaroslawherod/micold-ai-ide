@@ -37,7 +37,7 @@ suite: not run # another build holds the machine; left to CI on PR 3165
 | B11 restart, orchestrator (T031) | TEST_AFTER | no log entry; `0d90a8d30` lands after the source |
 
 The log records no red for the fixes of review A (`3381695d6`), the restart note (`594f62389`) or the tests of `12b0512c7`.
-The log names migration 0046; the tree has 0049 (renumbered).
+The log names migration 0046; the tree has 0050 (renumbered).
 
 ## Existing tests changed
 

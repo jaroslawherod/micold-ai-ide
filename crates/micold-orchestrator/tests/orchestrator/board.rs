@@ -542,6 +542,26 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
     });
 }
 
+/// #3141: a move's time in milliseconds, which dates a request's part.
+#[test]
+fn a_move_keeps_its_time_in_milliseconds() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let before = wall_ms();
+        w.start(&task);
+        let after = wall_ms();
+        let times = text_rows(&w.db, "SELECT CAST(at_ms AS TEXT) FROM board_moves");
+        assert!(!times.is_empty());
+        for row in times {
+            let at: i64 = row[0].parse().unwrap();
+            assert!(
+                (before..=after).contains(&at),
+                "{before} <= {at} <= {after}"
+            );
+        }
+    });
+}
+
 /// #2967: a merge read while the item is in CI, its checks never seen green, ends it.
 #[test]
 fn a_merge_read_in_ci_ends_the_item_and_it_waits_for_nothing() {

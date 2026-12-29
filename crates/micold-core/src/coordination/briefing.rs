@@ -95,7 +95,7 @@ impl Briefing {
             | Self::AfterLoss { name, projects, .. }
             | Self::AfterSessionEnd { name, projects, .. } => (name, projects),
         };
-        let mut text = format!("You are the coordinator \"{name}\".\n\n");
+        let mut text = format!("{OPENING}{name}\".\n\n");
         match self {
             Self::First { .. } => {}
             Self::AfterLoss { units, running, .. } => {
@@ -103,7 +103,7 @@ impl Briefing {
                 if !units.is_empty() || running.is_empty() {
                     text.push_str(&units_paragraph(
                         units.iter().map(|unit| (unit, false)),
-                        "These units were interrupted and are now stopped:",
+                        INTERRUPTED,
                     ));
                 }
                 if !running.is_empty() {
@@ -112,7 +112,7 @@ impl Briefing {
             }
             Self::AfterSessionEnd { units, .. } => {
                 text.push_str(ENDED);
-                text.push_str(&units_paragraph(live(units), "Your live units:"));
+                text.push_str(&units_paragraph(live(units), LIVE));
             }
         }
         text.push_str(&projects_paragraph(projects));
@@ -139,16 +139,51 @@ impl AreaFate {
     #[must_use]
     pub fn append_to(&self, mut text: String) -> String {
         match self {
-            Self::Restored { head } => text.push_str(&format!(
-                "\nYour state area was restored from its last backup (commit {head}): read \
-memory.md, decisions.md and notes/ before you go on. Changes made after that backup may be \
-missing.\n"
-            )),
+            Self::Restored { head } => text.push_str(&format!("{RESTORED}{head}{RESTORED_REST}")),
             Self::Gone => text.push_str(GONE),
         }
         text
     }
 }
+
+/// What every briefing begins with, up to the coordinator's name.
+const OPENING: &str = "You are the coordinator \"";
+
+const INTERRUPTED: &str = "These units were interrupted and are now stopped:";
+const LIVE: &str = "Your live units:";
+const NO_UNITS: &str = "You have no live units.";
+const PROJECTS: &str = "Your projects:";
+const RESTORED: &str = "\nYour state area was restored from its last backup (commit ";
+const RESTORED_REST: &str = "): read memory.md, decisions.md and notes/ before you go on. Changes \
+made after that backup may be missing.\n";
+const HELD: &str =
+    "\nThese tasks are on hold. They are not dead: do not restart, replace or close \
+them, and do not start their work elsewhere. resume_task takes a hold away, only when the user \
+asks for it:\n";
+const FIRST: &str =
+    "\nThese tasks run before all others, in this order. Room is kept for them and \
+they start by themselves:\n";
+
+/// The fixed sentences Micold writes into a user turn, so that the token analysis counts them as
+/// Micold's (#3141). Each is the constant the message is built from.
+pub const RUNTIME_TEXTS: [&str; 16] = [
+    OPENING,
+    NO_PROJECTS,
+    GONE,
+    LOST,
+    RUNNING,
+    ENDED,
+    CUT_OFF,
+    STATE_AREA,
+    INTERRUPTED,
+    LIVE,
+    NO_UNITS,
+    PROJECTS,
+    RESTORED,
+    RESTORED_REST,
+    HELD,
+    FIRST,
+];
 
 /// The area sentence when no backup could be restored (FR-011, SC-007).
 const GONE: &str = "\nYour previous state area is gone: memory.md, decisions.md and notes/ start \
@@ -195,7 +230,7 @@ fn units_paragraph<'a>(
         ));
     }
     if !any {
-        return "You have no live units.\n\n".to_owned();
+        return format!("{NO_UNITS}\n\n");
     }
     text.push('\n');
     text
@@ -218,7 +253,7 @@ fn projects_paragraph(projects: &[String]) -> String {
     if projects.is_empty() {
         return format!("{NO_PROJECTS}\n\n");
     }
-    let mut text = String::from("Your projects:\n");
+    let mut text = format!("{PROJECTS}\n");
     for project in projects {
         text.push_str(&format!("- {project}\n"));
     }
@@ -244,10 +279,7 @@ pub struct HeldTask {
 pub fn orders_paragraph(hold: &[HeldTask], first: &[(String, String)]) -> String {
     let mut text = String::new();
     if !hold.is_empty() {
-        text.push_str(
-            "\nThese tasks are on hold. They are not dead: do not restart, replace or close them, and \
-do not start their work elsewhere. resume_task takes a hold away, only when the user asks for it:\n",
-        );
+        text.push_str(HELD);
         for t in hold {
             text.push_str(&format!(
                 "- \"{}\" ({}), put on hold by {} at {}\n",
@@ -259,10 +291,7 @@ do not start their work elsewhere. resume_task takes a hold away, only when the 
         }
     }
     if !first.is_empty() {
-        text.push_str(
-            "\nThese tasks run before all others, in this order. Room is kept for them and they start \
-by themselves:\n",
-        );
+        text.push_str(FIRST);
         for (id, title) in first {
             text.push_str(&format!("- \"{title}\" ({id})\n"));
         }

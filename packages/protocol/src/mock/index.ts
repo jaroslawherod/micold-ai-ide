@@ -9,6 +9,7 @@ import { modelValues } from "../model";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockLargeDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
+import { MOCK_NOTHING, mockNothingSession, mockNothingView, mockTokenUse } from "./tokenUse";
 
 /** How long the mock's start stays on each step (#1957), so a test can walk it with a timer. */
 export const MOCK_PROVISION_STEP_MS = 200;
@@ -1912,6 +1913,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async listPrs(coordinator) {
         coordinatorOf(coordinator);
         return (snap.prs ?? []).filter((p) => p.coordinator === coordinator).map((p) => structuredClone(p));
+      },
+      async getTokenUse(subject, _period) {
+        const nothing = subject.kind === "session" ? MOCK_NOTHING.find((n) => mockNothingSession(n) === subject.id) : undefined;
+        if (nothing) return mockNothingView(subject, nothing);
+        // A worker's session, which its coordinator's children name, has figures too.
+        const session = () => snap.sessions.find((x) => x.id === subject.id)?.name ?? (snap.children ?? []).find((c) => c.session === subject.id)?.session;
+        const name = subject.kind === "task" ? (snap.tasks ?? []).find((t) => t.id === subject.id)?.title : session();
+        if (name === undefined) throw new ApiError("not_found");
+        return mockTokenUse(subject, name);
       },
       async getTaskPlan(task) {
         const plan = taskPlans.get(task);

@@ -1064,6 +1064,8 @@ its [workers](coordinators.md#workers), its [board](coordinators.md#board), wher
 [pull requests](coordinators.md#pull-requests) and [what needs you](coordinators.md#needs-you). A project's
 repositories are in Settings › Projects ([Projects and their repositories](projects.md)).
 
+How many tokens a task, a worker or a session used, and on what, is on its [Token use](token-use.md) page.
+
 ## Settings
 
 **Settings** in the top app bar opens the Settings page. It fills the whole window: the navigation

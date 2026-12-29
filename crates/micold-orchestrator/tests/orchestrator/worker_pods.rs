@@ -33,6 +33,7 @@ use micold_daemon::platform::state::DaemonState;
 use micold_e2e::trackers::fake_github;
 use micold_orchestrator::access::audit_store::SqlAuditStore;
 use micold_orchestrator::access::auth_store::SqlAuthStore;
+use micold_orchestrator::coordination::board::wall_ms;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
@@ -79,6 +80,8 @@ mod merged;
 mod resize;
 mod room;
 mod settings;
+#[path = "token_use_e2e.rs"]
+mod token_use_e2e;
 #[path = "user_daemon_e2e.rs"]
 mod user_daemon_e2e;
 #[path = "worker_tuning_changes.rs"]
@@ -105,6 +108,9 @@ mod worker_tuning_write;
 const TEMPLATE: &str = "default";
 /// The project that workers work on; the played remotes have it.
 const A: &str = "remote:github.com/acme/a";
+
+/// How often a played daemon reads the transcripts (#3141).
+const TOKEN_USE_LOOK: Duration = micold_daemon::sessions::token_use::collector::INTERVAL;
 
 /// How often the played listener and the provisioner look.
 const LOOK: Duration = Duration::from_millis(20);
@@ -177,6 +183,8 @@ struct PlayedListener {
     plays: Mutex<(Play, BTreeMap<String, Play>)>,
     /// Its daemons are of a release that cannot be asked for unsaved work.
     old: std::sync::atomic::AtomicBool,
+    /// Daemons linked from now on do not announce `token-use-drain/1` (#3141).
+    no_drain: std::sync::atomic::AtomicBool,
     /// Its daemons are of a release that runs no flows (#3060).
     no_flows: std::sync::atomic::AtomicBool,
     pods: Mutex<BTreeMap<String, Pod>>,
@@ -221,6 +229,7 @@ impl PlayedListener {
             base: Mutex::new(base),
             plays: Mutex::default(),
             old: Default::default(),
+            no_drain: Default::default(),
             no_flows: Default::default(),
             pods: Mutex::default(),
             left: Mutex::default(),
@@ -419,6 +428,8 @@ impl PlayedListener {
             clones.set_base(self.base.lock().unwrap().clone());
             clones.set_helper(env!("CARGO_BIN_EXE_micold-daemon").into());
         });
+        // It reads what its sessions use, as a daemon with an orchestrator does (#3141).
+        state.start_token_use(&home.join("data"), TOKEN_USE_LOOK);
         // It follows the turns, as a daemon that serves does.
         micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
         state
@@ -427,6 +438,10 @@ impl PlayedListener {
     fn link(&self, id: &str, state: Arc<DaemonState>) -> LinkedDaemon {
         let config = config(id, &self.socket);
         let mut announced = announcement(&config);
+        if self.no_drain.load(std::sync::atomic::Ordering::SeqCst) {
+            let new = micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
+            announced.capabilities.retain(|c| c != new);
+        }
         if self.old.load(std::sync::atomic::Ordering::SeqCst) {
             let new = micold_core::coordination::work_order::CAP_UNSAVED_WORK;
             announced.capabilities.retain(|c| c != new);
@@ -531,11 +546,24 @@ struct Stand {
     service: Arc<ProvisioningService>,
     listener: Arc<PlayedListener>,
     templates: Arc<FakeTemplates>,
+    /// The orchestrator's clock, kept over a restart.
+    clock: Arc<TestClock>,
 }
 
 impl Stand {
     async fn start() -> Self {
         Self::start_with(CrdBounds::default().enrol).await
+    }
+
+    /// [`Self::start`] on a clock that goes with the system's.
+    async fn start_running() -> Self {
+        let dir = Arc::new(tempfile::tempdir().unwrap());
+        let enrol = CrdBounds::default().enrol;
+        let listener =
+            PlayedListener::start(dir.path().join("orchestrator.sock"), enrol, None).await;
+        let templates = Arc::new(FakeTemplates::new());
+        templates.put(TEMPLATE, template(4));
+        Self::on_clock(dir, listener, templates, None, TestClock::running()).await
     }
 
     /// [`Self::start`] with `enrol` as the bound of a start.
@@ -569,6 +597,19 @@ impl Stand {
         templates: Arc<FakeTemplates>,
         user_daemon: Option<KindSettings>,
     ) -> Self {
+        let clock = TestClock::new(1_700_000_000);
+        Self::on_clock(dir, listener, templates, user_daemon, clock).await
+    }
+
+    /// [`Self::on_with`], on `clock`.
+    async fn on_clock(
+        dir: Arc<tempfile::TempDir>,
+        listener: Arc<PlayedListener>,
+        templates: Arc<FakeTemplates>,
+        user_daemon: Option<KindSettings>,
+        clock: Arc<TestClock>,
+    ) -> Self {
+        let start = clock.wall();
         let made = Arc::new(OnceLock::new());
         let slot = Arc::clone(&made);
         let provisioner = CrdProvisioner::new(
@@ -581,7 +622,7 @@ impl Stand {
                 enrol: listener.enrol,
                 ..CrdBounds::default()
             },
-            Arc::new(|| 1_700_000_000),
+            Arc::new(move || start),
         );
         let api_templates = Arc::clone(&templates);
         let instances = Arc::clone(&listener.instances);
@@ -596,45 +637,39 @@ impl Stand {
             github_api: listener.github.base.clone(),
             ..fast()
         };
-        let api = Api::start_provisioning_on(
-            TestClock::new(1_700_000_000),
-            dir,
-            options,
-            move |handle| {
-                let tenant = TenantId::default();
-                let (ca, _) = BuiltinCa::generate(1_700_000_000).unwrap();
-                let enrollment = Arc::new(EnrollmentService::new(
-                    tenant.clone(),
-                    Arc::new(SqlAuthStore::new(Arc::clone(handle), tenant.clone())),
-                    Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant.clone())),
-                    Arc::new(ca),
-                    CertLifetime::default(),
-                ));
-                let of_worker =
-                    Arc::new(SqlWorkerPodStore::new(Arc::clone(handle), tenant.clone()));
-                let service = Arc::new(ProvisioningService::new(
-                    Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
-                    vec![Arc::new(provisioner.with_settings(of_worker))],
-                    minter,
-                    Arc::new(LinkOutcomeSink::new()),
-                    Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
-                    Arc::new(|| 1_700_000_000),
-                ));
-                service.set_coordinator_template(CoordinatorTemplate {
-                    api: api_templates,
-                    instances,
-                    settings,
-                    name: TEMPLATE.to_owned(),
-                    relink_secs: 180,
-                    on_unlinked: OnUnlinked::Replace,
-                });
-                if let Some(settings) = user_daemon {
-                    service.set_user_daemon(settings);
-                }
-                let _ = slot.set(Arc::clone(&service));
-                (service, Some(enrollment))
-            },
-        )
+        let api = Api::start_provisioning_on(Arc::clone(&clock), dir, options, move |handle| {
+            let tenant = TenantId::default();
+            let (ca, _) = BuiltinCa::generate(start).unwrap();
+            let enrollment = Arc::new(EnrollmentService::new(
+                tenant.clone(),
+                Arc::new(SqlAuthStore::new(Arc::clone(handle), tenant.clone())),
+                Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant.clone())),
+                Arc::new(ca),
+                CertLifetime::default(),
+            ));
+            let of_worker = Arc::new(SqlWorkerPodStore::new(Arc::clone(handle), tenant.clone()));
+            let service = Arc::new(ProvisioningService::new(
+                Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
+                vec![Arc::new(provisioner.with_settings(of_worker))],
+                minter,
+                Arc::new(LinkOutcomeSink::new()),
+                Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
+                Arc::new(move || start),
+            ));
+            service.set_coordinator_template(CoordinatorTemplate {
+                api: api_templates,
+                instances,
+                settings,
+                name: TEMPLATE.to_owned(),
+                relink_secs: 180,
+                on_unlinked: OnUnlinked::Replace,
+            });
+            if let Some(settings) = user_daemon {
+                service.set_user_daemon(settings);
+            }
+            let _ = slot.set(Arc::clone(&service));
+            (service, Some(enrollment))
+        })
         .await;
         let service = Arc::clone(made.get().expect("the orchestrator built its provisioning"));
         Self {
@@ -642,6 +677,7 @@ impl Stand {
             service,
             listener,
             templates,
+            clock,
         }
     }
 
@@ -661,15 +697,17 @@ impl Stand {
 
     /// [`Self::restart`] with `sql` run on the store in between.
     async fn restart_after(self, sql: &'static str) -> Self {
+        let clock = Arc::clone(&self.clock);
         let (dir, listener, templates) = self.stop().await;
         run_sql(dir.path(), sql).await;
-        Self::on(dir, listener, templates).await
+        Self::on_clock(dir, listener, templates, None, clock).await
     }
 
     /// The orchestrator stopped and started again on its data; the pods live on.
     async fn restart(self) -> Self {
+        let clock = Arc::clone(&self.clock);
         let (dir, listener, templates) = self.stop().await;
-        Self::on(dir, listener, templates).await
+        Self::on_clock(dir, listener, templates, None, clock).await
     }
 }
 
@@ -1678,6 +1716,25 @@ impl Stand {
     /// `claude`, which does `turns`.
     async fn with_clean_office(turns: Turns) -> (Self, Office) {
         let (stand, office) = Self::with_office().await;
+        stand.seeded(office, turns)
+    }
+
+    /// [`Self::with_clean_office`] on a clock that goes with the system's (#3141).
+    async fn with_office_now(turns: Turns) -> (Self, Office) {
+        let (stand, office) = Self::start_running().await.furnished().await;
+        stand.seeded(office, turns)
+    }
+
+    /// [`Self::with_office_now`] over a repository whose stand-in does `script`.
+    async fn with_office_scripted(script: &str) -> (Self, Office) {
+        let (stand, office) = Self::start_running().await.furnished().await;
+        stand.listener.seed("acme/a", script);
+        (stand, office)
+    }
+
+    /// The stand with `office`, its repository showing nothing of the stand-in `claude`.
+    fn seeded(self, office: Office, turns: Turns) -> (Self, Office) {
+        let stand = self;
         let script = match turns {
             Turns::End => {
                 let turn = crate::structured::fixture("text-turn.jsonl");
@@ -2597,4 +2654,44 @@ async fn a_worker_in_its_own_pod_starts_with_the_rule_of_its_task() {
         state.held_fix_rules().of(&of_worker) == Some(true)
     })
     .await;
+}
+
+/// #3141 T045: on the running clock a message's times are those the system's clock gives, which
+/// transcripts and `at_ms` carry too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_and_acknowledged_now_has_times_near_the_systems() {
+    let (stand, office) = Stand::with_office_now(Turns::End).await;
+    let row = stand.worker(&office, "feat/now").await;
+    let ask = json!({"subject": "Which port?", "request_id": "now"});
+    let (daemon, session) = (row.instance.as_ref().unwrap(), stand.session(&row).await);
+    let asked = stand.call_from(daemon, &session, "ask_coordinator", ask);
+    asked.await.unwrap();
+    let inbox = stand.call(&office, "read_inbox", json!({})).await.unwrap();
+    let lists = inbox.as_object().unwrap().values();
+    let ids: Vec<&Value> = lists
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter(|e| e.to_string().contains("Which port?"))
+        .map(|e| &e["id"])
+        .collect();
+    let ack = json!({ "ack": ids });
+    stand.call(&office, "read_inbox", ack).await.unwrap();
+    let now = wall_ms() / 1_000;
+    let (sent, acked) = read(stand.dir(), |db| {
+        db.block_on(async {
+            sqlx::query_as::<_, (i64, i64)>(
+                "SELECT m.created_at, s.acked_at FROM messages m JOIN message_state s \
+                 ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+                 WHERE m.subject = 'Which port?'",
+            )
+            .fetch_one(db.pool())
+            .await
+        })
+        .unwrap()
+        .unwrap()
+    })
+    .await;
+    for at in [sent, acked] {
+        assert!((now - at).abs() <= 2, "{at} is not near {now}");
+    }
 }

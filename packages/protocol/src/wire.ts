@@ -153,6 +153,16 @@ export function changeFromWire(c: Wire.Change): Change {
       return { seq: c.seq, kind: "remove", entity: entityRef(c.entity) };
     case "default_models":
       return { seq: c.seq, kind: "default-models", defaultModels: c.default_models };
+    case "token_use":
+      return {
+        seq: c.seq,
+        kind: "token-use",
+        session: c.session,
+        ...(c.task ? { task: c.task } : {}),
+        ...(c.project ? { project: c.project } : {}),
+        ...(c.coordinator ? { coordinator: c.coordinator } : {}),
+        ...(c.handed_by ? { handedBy: c.handed_by } : {}),
+      };
   }
 }
 

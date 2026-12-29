@@ -13,6 +13,7 @@ import { findPr, PrChip } from "../PrChip";
 import { isUsers } from "../worker";
 import { workerTitle } from "./derive";
 import { Section } from "./Section";
+import { WorkerTokenMenu } from "../WorkerTokenMenu";
 
 export function WorkerList({ coordinator, onOpen }: { coordinator: string; onOpen(unit: string): void }) {
   const t = useT();
@@ -52,14 +53,19 @@ function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
   const word = t(key);
   return (
     <View style={{ gap: spacing.xs }}>
-      <AppListRow
-        testID={`desk-worker-${c.unit}`}
-        title={title}
-        tooltip={title}
-        accessibilityLabel={t("child.open", { name: title, state: word })}
-        onPress={onOpen}
-        meta={<StateMark {...mark} label={word} textTestID={`desk-worker-state-${c.unit}`} />}
-      />
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppListRow
+            testID={`desk-worker-${c.unit}`}
+            title={title}
+            tooltip={title}
+            accessibilityLabel={t("child.open", { name: title, state: word })}
+            onPress={onOpen}
+            meta={<StateMark {...mark} label={word} textTestID={`desk-worker-state-${c.unit}`} />}
+          />
+        </View>
+        <WorkerTokenMenu worker={c} title={title} prefix="desk-worker" />
+      </View>
       {c.prs.length > 0 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, paddingStart: spacing.sm }}>
           {c.prs.map((pr) => (

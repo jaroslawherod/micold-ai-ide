@@ -29,3 +29,4 @@ pub mod structured;
 pub mod terminal;
 pub mod terminal_history;
 pub mod terminal_log;
+pub mod token_use;
