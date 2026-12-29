@@ -19,6 +19,8 @@ from .worktrees import GitFailed, Worktree, pattern
 FORMAT = 1
 CHECKED = ("check", "review")
 RETURNS = {"red": "on-red", "changes": "on-changes", "conflict": "on-conflict"}
+# A pull request merged and more follow: no action of its own, a new visit of Implement.
+MERGED = "merged"
 COLUMNS = ("todo", "plan", "implement", "done")
 MOST_ATTEMPTS = 3
 MINUTE = 60
@@ -434,7 +436,8 @@ class _Runner:
         heads = "; ".join(f"{tree.path}, commit {self._now()[0][tree.label]}" for tree in self.trees)
         return (f"wait: report the pull request\nPush each branch first, unless `origin` has this commit, the one that passed: {heads}.\n"
                 f"Then report it{again} as your instructions say, unless you did, with what `{self.program} report` prints. "
-                f"When the task comes back, call `{self.program} returned red`, `returned changes` or `returned conflict`, and after the merge "
+                f"When the task comes back, call `{self.program} returned red`, `returned changes` or `returned conflict`, `returned merged` "
+                f"when a part of it merged and more follows, and after the last merge "
                 f"`{self.program} at done`.")
 
     def run(self, name):
@@ -528,11 +531,24 @@ class _Runner:
             return 0, f"flow: {name}"
 
     def returned(self, reason):
+        if reason == MERGED:
+            return self._part_merged()
         if reason not in RETURNS or RETURNS[reason] not in self.actions:
-            raise Misuse(f"a task comes back for one of {', '.join(RETURNS)}")
+            raise Misuse(f"a task comes back for one of {', '.join([*RETURNS, MERGED])}")
         with self.opened():
             self._visit("implement", RETURNS[reason])
             return 0, f"returned: {reason}\n{self._then_next()}"
+
+    def _part_merged(self):
+        """A part of the task merged and more follows: Implement starts anew, unless the flow plans."""
+        with self.opened():
+            journal = self.journal
+            # The next part's commits start at that merge; the task's changes still start where it began.
+            journal["merged"] = True
+            planning = journal.get("planning") or journal["column"] in ("todo", "plan") and not self._without_plan()
+            if not planning:
+                self._visit("implement")
+            return 0, f"returned: {MERGED}\n{self._then_next()}"
 
     def at(self, column):
         if column not in COLUMNS:

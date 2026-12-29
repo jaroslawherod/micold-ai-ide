@@ -6,6 +6,7 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use super::Asker;
 use crate::coordination::board::check_report;
+use crate::coordination::operations::report_pr::in_earlier_part;
 use crate::coordination::pr_monitors_store::{Monitor, Registered};
 use crate::coordination::pr_watch::{
     internal, link_check, refusal, target, NamedPr, PrEnv, ProjectRepos,
@@ -13,7 +14,8 @@ use crate::coordination::pr_watch::{
 use crate::coordination::queue::QueueEnv;
 
 /// Watch `pr`, of a project of `selection`, for `coordinator`: the monitor, and the unit of `task`,
-/// which it is linked to. One that cannot be of that task is refused, and so is one that another
+/// which it is linked to; none for one that an earlier part of the task held, which is no report
+/// (#2814 FR-039). One that cannot be of that task is refused, and so is one that another
 /// coordinator monitors.
 pub fn run(
     prs: &PrEnv<'_>,
@@ -36,7 +38,13 @@ pub fn run(
         .prs
         .register(coordinator, &project, &repository, pr.number, linked, now);
     match registered.map_err(internal)? {
-        Registered::Monitor(monitor) => Ok((*monitor, unit)),
+        Registered::Monitor(monitor) => {
+            let earlier = match &unit {
+                Some(unit) => in_earlier_part(env, unit, &repository, pr.number)?,
+                None => false,
+            };
+            Ok((*monitor, unit.filter(|_| !earlier)))
+        }
         Registered::Elsewhere => Err(refusal(
             "pr_watched_elsewhere",
             "another coordinator already monitors this pull request",

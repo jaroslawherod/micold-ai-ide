@@ -184,8 +184,20 @@ fn decision_row(
     t: &StoredTask,
     loaded: &Loaded,
 ) -> Option<micold_core::platform::client_api::messages::TaskDecisionRow> {
+    // One of an earlier part is not of what the task does now (FR-039).
+    let earlier = |d: &StoredDecision| {
+        let mut heads = d.decision.heads.iter();
+        t.is_open()
+            && !d.decision.heads.is_empty()
+            && heads.all(|h| {
+                let key = format!("{}#{}", h.repository, h.number);
+                t.evidence.in_earlier_part(&key)
+            })
+    };
     let over = |d: &&StoredDecision| {
-        d.void.is_none() && !(d.decision.kind == DecisionKind::Auto && !d.merged_any())
+        d.void.is_none()
+            && !(d.decision.kind == DecisionKind::Auto && !d.merged_any())
+            && !earlier(d)
     };
     let shown = loaded
         .decision(&t.task.id)
