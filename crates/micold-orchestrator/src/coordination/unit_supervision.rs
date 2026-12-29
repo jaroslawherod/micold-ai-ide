@@ -286,9 +286,9 @@ pub enum UnitAction {
 struct Row {
     ladder: Ladder,
     stuck_sent_at: Option<i64>,
-    /// The restart of it as stuck that no message has told of: until when a cut-off turn is that
-    /// restart's, and for how long it was silent.
-    stuck_restart: Option<(i64, i64)>,
+    /// The restart of it as stuck that no message has told of: between which times a turn that was
+    /// cut off is that restart's, and for how long it was silent.
+    stuck_restart: Option<(i64, i64, i64)>,
     context_full_sent: bool,
     /// The CLI's compactions already told to the coordinator (#2891).
     compactions_told: u32,
@@ -449,7 +449,7 @@ impl UnitSupervisor {
                     self.rows()
                         .entry(unit.to_owned())
                         .or_default()
-                        .stuck_restart = Some((at + STUCK_RESTART_SECS, silent));
+                        .stuck_restart = Some((now - SETTLE_SECS, at + STUCK_RESTART_SECS, silent));
                     UnitAction::KillAndResume { at }
                 }
                 other => other,
@@ -675,7 +675,7 @@ impl UnitSupervisor {
         }
         let mut event = event;
         if event.event_type == INTERRUPTED_EVENT {
-            self.name_stuck_restart(key, env.now, &mut event);
+            self.name_stuck_restart(key, began, &mut event);
         }
         tell(env, telling.outbox, unit, &event, &about, None).ok()?;
         self.spell_told(key, &event);
@@ -808,10 +808,11 @@ impl UnitSupervisor {
 
     /// Says in `event`, of a turn of `unit` cut off, that the runtime's own restart did it (#3157).
     /// A named failure of its pod takes the place of this cause.
-    fn name_stuck_restart(&self, unit: &str, now: i64, event: &mut UnitEvent) {
+    fn name_stuck_restart(&self, unit: &str, cut_at: i64, event: &mut UnitEvent) {
         let rows = self.rows();
         let restart = rows.get(unit).and_then(|r| r.stuck_restart);
-        if let Some((_, silent)) = restart.filter(|(until, _)| now <= *until) {
+        let its = |(from, until, _): &(i64, i64, i64)| (*from..=*until).contains(&cut_at);
+        if let Some((.., silent)) = restart.filter(its) {
             event.body = format!(
                 "the runtime restarted its session as stuck ({silent} s with no output or tool \
                  event), which ended its turn: it is back with its conversation, and does nothing"
@@ -1663,6 +1664,15 @@ mod tests {
                 "{second:?}"
             );
             r
+        }
+
+        #[test]
+        fn a_stuck_restart_is_named_though_the_cut_off_is_told_late() {
+            let r = restarted_as_stuck();
+            r.seen(2_000, cut_off(170));
+            r.seen(2_000 + SETTLE_SECS, cut_off(170));
+            let cause = body_of(&r, 1)["cause"].as_str().unwrap().to_owned();
+            assert!(cause.contains("stuck"), "{cause}");
         }
 
         /// The cause the message of a turn cut off at `at` gives.
