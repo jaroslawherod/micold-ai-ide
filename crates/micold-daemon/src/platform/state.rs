@@ -1712,7 +1712,7 @@ impl DaemonState {
             )
             .map_err(StartRefusal::Create)?;
         if let Some(hooks) = self.hooks.get() {
-            hooks.set_coordinator_rules(session, self.coordinator_rules(&area.worktree()));
+            hooks.set_coordinator_rules(session, self.coordinator_config().rules(&area.worktree()));
         }
         Ok(crate::coordination::state_area::Started {
             session,
@@ -1720,18 +1720,11 @@ impl DaemonState {
         })
     }
 
-    /// The permission rules of a coordinator's session in `area` by the configuration in force (#2888).
-    fn coordinator_rules(
-        &self,
-        area: &Path,
-    ) -> micold_core::coordination::coordinator_permissions::Rules {
+    /// `[coordinator]` of the configuration in force, which gives a coordinator's session its
+    /// permission rules (#2888).
+    fn coordinator_config(&self) -> micold_core::platform::daemon_config::Coordinator {
         let config = self.config_current();
-        let section = config.as_ref().map(|c| &c.coordinator);
-        micold_core::coordination::coordinator_permissions::resolve(
-            area,
-            section.and_then(|c| c.allow.as_deref()),
-            section.and_then(|c| c.ask.as_deref()),
-        )
+        config.map(|c| c.coordinator.clone()).unwrap_or_default()
     }
 
     /// Whether the permission rules of `session`, which works in `cwd`, always ask about Micold's
@@ -1747,7 +1740,9 @@ impl DaemonState {
         self.hooks
             .get()
             .and_then(|hooks| hooks.always_asks(session, tool))
-            .unwrap_or_else(|| coordinator && self.coordinator_rules(cwd).always_asks(tool))
+            .unwrap_or_else(|| {
+                coordinator && self.coordinator_config().rules(cwd).always_asks(tool)
+            })
     }
 
     /// Lay out the workspace root of a several-repository task and create its session there

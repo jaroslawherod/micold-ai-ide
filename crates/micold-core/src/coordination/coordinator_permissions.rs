@@ -216,6 +216,13 @@ pub fn resolve(area: &Path, allow: Option<&[String]>, ask: Option<&[String]>) ->
     rules
 }
 
+impl crate::platform::daemon_config::Coordinator {
+    /// The permission rules of a coordinator's session in `area` by this configuration.
+    pub fn rules(&self, area: &Path) -> Rules {
+        resolve(area, self.allow.as_deref(), self.ask.as_deref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
