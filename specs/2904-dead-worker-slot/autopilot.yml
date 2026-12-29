@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
 phase: milestones
-next_step: "M1 unit part 18: see handover; PR 3165 is a draft; no merge without the user's explicit approval"
+next_step: "PR 3165 is ready with clean reviews: wait for CI, triage red. T035 (look at the screen by hand) is open. No merge without the explicit approval of the user"
 prs:
   - pr: 3165
     purpose: "Milestone M1, design and code"
@@ -77,7 +77,7 @@ tasks:
     gates:
       - gate: scoped-gate
         status: run
-        result: "pending"
+        result: "script not run; by hand: fmt clean, clippy of core and orchestrator clean, core board tests 175 passed, orchestrator board, dead_worker, messages and queue tests 231 passed, board_sessions 72 passed after the last test change"
       - gate: client tests
         status: run
         result: "board, workerPod and i18n Jest files: 267 passed; tsc and eslint clean"
@@ -200,6 +200,24 @@ reviews:
     snapshot: "0b61d91d00d732b86451a09d1ac380d44c7f7572:7b05d55b2c3223bc7428626ea521eb25c7307771"
     head: 7b05d55b2c3223bc7428626ea521eb25c7307771
     verdict: "CHANGES: 1 MAJOR, 2 MINOR, fixes under test"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "2dafc720d3c161cb496c5de1b7a562309c7fc8a6:0a38b8f799c79b3e9dd1fc04002ef0bebd5fd77b"
+    head: 829be853d5bf7abd7e0e240dbf7e1ee53bb35373
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR, both fixed"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "f2b02c2245ac74c3f31fae9f78553d23ae834bc7:9e138d5e1a725aca541eede8a1fc61f12116bc36"
+    head: 9e138d5e1a725aca541eede8a1fc61f12116bc36
+    verdict: CLEAN
+  - review: Review B
+    round: 3
+    scope: M1
+    snapshot: "f2b02c2245ac74c3f31fae9f78553d23ae834bc7:9e138d5e1a725aca541eede8a1fc61f12116bc36"
+    head: 9e138d5e1a725aca541eede8a1fc61f12116bc36
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: TDD verify
@@ -213,7 +231,7 @@ declined:
     review: TDD verify
     finding: "TDD audit 7: assert_ne of the slot"
     why: "LOW; the test is about the mark, not about the room"
-handover: "Part 17 (2026-12-29). Draft PR 3165 is open (full-ci, visual-update) and reported with report_pr. a481f4fa9 had reverted the production fixes of review A (a red-phase script checked the old sources out); 7b05d55b2 put them back, both reds were observed. Review A round 2: CLEAN, its MINOR (leave parks a released worker whose session the daemon forgot) is in the last commit. Review B: 1 MAJOR (no test of the way back of workspace_lost and of a pod), tests added, NOT YET RUN. TDD verify: FAIL only for 6 of 11 batches without an observed red (cannot be repaired, stated in the PR); its other findings are answered with tests or declined below. NEXT: (1) /tmp/redgreen.sh (pid 189574, log /tmp/rg.log) still runs GREEN and then clippy of core and orchestrator; let it finish, or kill that pid and run your own. Then run the orchestrator filters board_sessions:: and board:: and core coordination::board, fix the new tests if their set-up is wrong (a_released_worker_whose_workspace_or_pod_is_back, a_move_of_a_worker_that_waits, the third case of a_released_worker_that_is_down, die() that now asserts no call). (2) tsc and eslint of apps/client/e2e/coordinator-board.spec.ts (changed). (3) review B round 2 (sonnet, fix diff from its snapshot), record verdicts with record-verdict.sh. (4) red CI on 3165, above all the e2e jobs with the new Playwright test. (5) update the PR body: reviews, TDD verdict, B9 and B11 also without an observed red, checks; merge origin/main if behind; put the scoped-gate result in the ledger. Do not mark ready before (3); never merge or enable auto-merge."
+handover: None.
 escalation: None.
 followups: []
 phase_times:

@@ -78,3 +78,5 @@ Append only. Newest last.
   added after the code, for gaps review B found
 - a session its daemon forgot, in `a_released_worker_that_is_down_after_its_machine_came_back_is_parked_or_marked`: red **not observed**
 - the Playwright test is refused once before each restart, so a press that does nothing leaves the reason on the card
+- `a_restart_that_fails_or_is_refused_leaves_the_worker_dead` now has a worker that is marked as failed while its session is live
+  (finding 3 of the audit): it passed on its first run, red **not observed**
