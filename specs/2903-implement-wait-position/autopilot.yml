@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-a7a32059
 started: 2026-12-28
 phase: milestones
-next_step: "milestone M1 from T004, US2 is done (see handover). The whole feature ships as ONE pull request at the end; open none before, never merge it"
+next_step: "milestone M1 from T014, US1 but T021 and US2 are done (see handover). The whole feature ships as ONE pull request at the end; open none before, never merge it"
 prs: []
 milestones:
   - id: M1
@@ -141,30 +141,28 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  Done, committed: T001-T003, T022, T011-T013 (client tests, tsc, eslint green). origin/main is merged (a48104619); only
-  .specify/feature.json was in conflict. No pull request; the scope says a later close unit opens it.
-  Next: T004, T005, T021, T006-T010, then US3 (T014-T019), T020, then tasks/verify.md (scoped gate, reviews A, B, ui-review).
-  No code of US1 is written yet. Design, so that the files need not be read again (all in crates/micold-orchestrator):
-  - Tests: go_on.rs beside tests/orchestrator/board_sessions.rs; make World, each, Fake and the helpers used pub(super) there.
-    World has now, outbox, fake, runtime; w.implementing() gives (task, unit); w.starting() + w.link() + record_plan with
-    queue.set_kanban(KanbanDefaults with limits.implement = 1, plan = 3) gives a waiting one. Session is s-{task}. World.change
-    and World.call drop the pointers they make: call serve("cancel_task") or advance() and keep them. World.look() twice parks an
-    idle worker that is not wanted; looks() brings back. Deliver in the test as deliver_parked does: outbox.take_parked(now), then
-    type each whose session is reachable and not parked, else outbox.park(since, pointer).
-    Restart = new Outbox and GoOns, then queue::boot. See red with a stub look that does nothing.
-  - go_on.rs: pub fn look(env: &QueueEnv, go_ons: &GoOns, snapshot: &dyn Fn() -> Snapshot), so that the external tests reach it (pub mod);
-    a pub(super) wrapper takes CoordinationService, directory, handle and lists the sessions only when there are rows.
-    One test in queue.rs beside a_parked_pointer_is_retried_without_waiting_for_the_capacity_watch shows that retry_parked calls it.
-  - unread_go_ons(parked: bool): the look asks false, bring_back asks true to mark only the current event of its session (an old
-    unread phase_open must stay unmarked, else it holds back lines of other messages). Join messages, message_state, units, queue_tasks,
-    board_moves; CAST(b.seq AS TEXT) in the key works in both dialects; phase = 'implement', on_hold_at IS NULL, units.parked_at,
-    units.session_id = messages.to_session, units.state = 'running'; seq = MAX(seq) of the task, cause planned. Read hold_note
-    as JSON and drop the row when HoldNote::covers_move(seq) (pub(super) in holds.rs; told None covers every move).
-  - The at-once note: in record_plan, done.moves has (seq, Change::Moved { item, to: Implement, .. }) of the own change.
-  - Quiet test: Look::of in coordinator_wakes.rs (Seen::Live { idle: true } and not paused_on_user); an unknown session is not quiet.
-  - bring_back: mark after send_prompt answered Ok, before unpark_unit, for the brief too.
-  There is no tdd/test-list.md, so the tdd.run hook has nothing to run: the loop follows the test tasks of tasks.md.
-  Tools: PATH needs $HOME/.cargo/bin and $HOME/.local/share/mise/shims; the LSP tool is not there; the pnpm dependencies are installed.
+  Done, committed, pushed: T001-T003, T022, T011-T013 (US2) and T004-T010 (US1: go_on.rs, unread_go_ons in board_store.rs, the
+  at-once note in outbox.rs, the look in retry_parked, the mark in bring_back; `cargo test -p micold-orchestrator --test orchestrator
+  go_on`, `... board` and `--lib coordination::` were run; the go_on tests were seen red with a stub). origin/main is merged. No pull request; a close unit opens it later.
+  Next: US3 = T014, T015 (red), T016-T019; then T021, T020, then tasks/verify.md (scoped gate, reviews A, B, ui-review).
+  Design of US3, so that the files need not be read again:
+  - T016 crates/micold-orchestrator/src/coordination/board.rs record_plan: row = queue::task_value(task, &done.after) (as report_answer
+    does); answer task, phase, waiting, blocks, on_hold from it, next from plan_next(task, waiting). Order: moved; on hold; blocks (join
+    blocked_next with "; "); WaitCause of queue::waiting. room_words in holds.rs has words for a place. Tests in tests/orchestrator/board.rs:
+    World has add, start, planned, call, message, row, blocks; one test at line 606 asserts a waiting IMPLEMENT row. record_plan of a held
+    task is refused `on_hold` by operations/record_plan.rs, so the on-hold row is reached only through board::record_plan.
+  - T017 coordinator_calls.rs `answer`: a branch `tool == "task_state"` beside `record_plan`; caller_of(coordination, caller, session) in
+    spawn_blocking; Coordinator or code not_found gives {"task": null}; else the OPEN task of the unit as {id, phase, waiting}. caller_of
+    maps a store error to `internal`, which stays an error. role_of swallows store errors. Test it as a unit test there with
+    operations::fixtures::Board (board.worker(title, session)).
+  - T018 crates/micold-daemon/src/platform/mcp/tools.rs: `call` handles Operation::Whoami (read_call) through the general path; add the
+    task after the result is Ok, with `gateway` from the top (it is moved into merge_sessions: clone it before). `task_state` goes in no
+    list of tools, so an agent's call of it is refused as unknown. coordinator_call(session, tool, args). whoami is described at
+    crates/micold-core/src/platform/mcp/tools.rs:695. Tests: copy `Answers` of tests/mcp/mcp_start_capacity.rs into mcp_support (share it).
+  - T021: harness `Crew` of tests/orchestrator/worker_news.rs (Crew::start, at_work, call, worker, passes; private: make pub(super)).
+  Tools: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH" CARGO_BUILD_JOBS=4; no foreground call over 250 s: start a
+  build with setsid nohup and wait with scripts/autopilot/hold.sh. The LSP tool is not there. A started task cannot be cancelled: it ends
+  with its unit (Rig::ends in go_on.rs).
   Open findings: none.
 escalation: None.
 followups: []

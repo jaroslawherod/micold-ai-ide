@@ -1797,6 +1797,7 @@ mod tests {
         use crate::coordination::messages::store_event_for;
         use crate::coordination::operations::fixtures::Board;
         use micold_core::coordination::board::Limits;
+        use micold_core::coordination::kanban::KanbanDefaults;
         let board = Board::new();
         let places = |implement| {
             let limits = Limits {
