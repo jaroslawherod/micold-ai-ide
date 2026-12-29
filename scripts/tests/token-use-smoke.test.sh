@@ -97,6 +97,13 @@ broken "no tools" "the tools have a part" 'del check["parts"]["Tool"]'
 broken "no loaded tool" "a loaded tool" 'lines.pop()'
 broken "no subagent file" "the subagent" 'subagents = []'
 
+# The judge runs as another user than the image, and the CLI writes its transcript for its owner only.
+touch "$work/private.jsonl"
+chmod 0600 "$work/private.jsonl"
+rc=0
+out="$(python3 -I "$ROOT/scripts/checks/token-use-smoke.py" keep "$work/private.jsonl" "$work/kept.jsonl" 2>&1)" || rc=$?
+check "the kept transcript is readable by anyone" '[ "$rc" = 0 ] && [ "$(stat -c %a "$work/kept.jsonl")" = 644 ]'
+
 echo
 if [ "$failures" -ne 0 ]; then
   echo "token-use-smoke: $failures of $cases case(s) failed"

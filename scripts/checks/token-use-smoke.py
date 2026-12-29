@@ -85,12 +85,18 @@ def run(out):
     if not found:
         sys.exit("claude wrote no transcript")
     conversation = found[0]
-    shutil.copy(conversation, out / "conversation.jsonl")
+    keep(conversation, out / "conversation.jsonl")
     subagents = sorted(p.name for p in (conversation.with_suffix("") / "subagents").glob("*.jsonl"))
     (out / "subagents.txt").write_text("".join(f"{name}\n" for name in subagents), encoding="utf-8")
     daemon = shutil.which("micold-daemon") or "/micold-daemon"
     with open(out / "check.json", "w", encoding="utf-8") as checked:
         subprocess.run([daemon, "token-use-check", str(conversation)], stdout=checked, check=True, timeout=120)
+
+
+def keep(source, target):
+    """A copy for the judge, who is another user: the CLI's transcript is for its owner only."""
+    shutil.copyfile(source, target)
+    os.chmod(target, 0o644)
 
 
 def read(path):
@@ -132,6 +138,9 @@ def judge(out):
 
 
 def main(argv):
+    if len(argv) == 3 and argv[0] == "keep":
+        keep(argv[1], argv[2])
+        return 0
     if len(argv) == 2 and argv[0] == "run":
         return run(argv[1])
     if len(argv) == 2 and argv[0] == "judge":
