@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, TryLockError};
 
 use micold_core::coordination::board::{
-    DecidedPr, DecisionKind, Ending, Gate, ItemState, Phase, PrFacts, PrResult, Ready,
+    DecidedPr, DecisionKind, Ending, Gate, ItemState, MoveCause, Phase, PrFacts, PrResult, Ready,
 };
 use micold_core::coordination::pr_monitor::{CiReason, PrRead, PrState};
 use micold_core::coordination::unit::{StoredUnit, UnitId, UnitState};
@@ -173,6 +173,75 @@ pub fn decide(
 
 fn on_hold() -> CoordinatorCallError {
     refusal("on_hold", "the task is on hold: resume it first")
+}
+
+/// `WithdrawApproval` (#3158, FR-057): the approval of `task` becomes void while nothing of it was
+/// sent. The caller checked the user's role. It and the claim of a merge are board transactions, so
+/// one of them comes first. The pointers to deliver.
+pub fn withdraw(
+    env: &QueueEnv<'_>,
+    audit: Audit<'_>,
+    task: &str,
+    user: &str,
+) -> Result<Vec<super::messages::Pointer>, CoordinatorCallError> {
+    let now = env.now;
+    let (withdrawn, pointers, _) = change(env, &Projects::default(), None, |board| {
+        withdraw_in(board, task, now)
+    })?;
+    let (heads, pointers) = super::board::judged(env, withdrawn, pointers)?;
+    audit(user, "item.approval_withdrawn", task, &heads);
+    Ok(pointers)
+}
+
+/// The commits whose approval was taken back.
+fn withdraw_in(board: &mut Loaded, id: &str, now: i64) -> Result<String, CoordinatorCallError> {
+    let Some(task) = board.task(id) else {
+        return Err(refusal("not_found", "no such task"));
+    };
+    let done = task.place == ItemState::Ended(Ending::Done);
+    let merged = || {
+        refusal(
+            "already_merged",
+            "a pull request of the task is merged already: its approval cannot be withdrawn",
+        )
+    };
+    let approval = board.decision(id).filter(|d| d.decision.kind == DecisionKind::Approve);
+    let Some(d) = approval else {
+        let pulls = board.pulls(id);
+        if done && pulls.iter().any(|pr| pr.state == PrState::Merged) {
+            return Err(merged());
+        }
+        return Err(refusal("not_approved", "the task has no approval to withdraw"));
+    };
+    if d.merging.is_some() {
+        return Err(refusal(
+            "merge_under_way",
+            "the merge was sent to GitHub already: the approval cannot be withdrawn",
+        ));
+    }
+    let is_merged = |h: &DecidedPr| {
+        h.result == Some(PrResult::Merged)
+            || board
+                .pull(id, &h.key())
+                .is_some_and(|pr| pr.state == PrState::Merged)
+    };
+    if d.decision.heads.iter().any(is_merged) {
+        return Err(merged());
+    }
+    if board.merges_alone(id) {
+        return Err(refusal(
+            "merges_without_approval",
+            "the project merges without an approval: withdrawing it would not stop the merge",
+        ));
+    }
+    let heads: Vec<String> = d
+        .decision
+        .heads
+        .iter()
+        .map(|h| format!("{}@{}", h.key(), h.head))
+        .collect();
+    board.edit_decision(id, |d| d.void = Some((now, MoveCause::Withdrawn)));
+    Ok(heads.join(" "))
 }
 
 /// `RetryMerge` (FR-044): a merge that GitHub refused is sent again, with all conditions, and what

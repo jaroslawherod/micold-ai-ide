@@ -259,6 +259,9 @@ async fn an_operator_may_decide_but_not_approve_or_switch_the_approval() {
     };
     assert_eq!(ask(decide("approve")).await["code"], "forbidden");
     assert_eq!(ask(switch.clone()).await["code"], "forbidden");
+    // #3158: who may not approve may not take an approval back.
+    let withdraw = json!({"type":"withdraw_approval","task":"t"});
+    assert_eq!(ask(withdraw.clone()).await["code"], "forbidden");
     let registry = ask(json!({"type":"list_project_registry"})).await;
     assert!(!registry.to_string().contains("trunk"), "nothing is saved");
     for decision in ["request_changes", "reject_close", "reject_todo"] {
@@ -267,6 +270,7 @@ async fn an_operator_may_decide_but_not_approve_or_switch_the_approval() {
     assert_eq!(ask(retry).await["reason"], "not_found");
     auth.set_role(Role::Owner);
     assert_eq!(ask(decide("approve")).await["reason"], "not_found");
+    assert_eq!(ask(withdraw).await["reason"], "not_found");
     let saved = ask(switch).await;
     assert!(saved.to_string().contains("trunk"), "{saved}");
     // FR-048: the change is recorded with the user, not with the role.
