@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use micold_core::access::audit::{AuditStore as _, NewAuditEntry};
 use micold_core::coordination::board::Phase;
+use micold_core::coordination::board::Pool;
 use micold_core::coordination::coordinator::NewCoordinator;
 use micold_core::coordination::coordinator_pod::{PodRecord, PodState};
 use micold_core::coordination::message::{MessageKind, MessageStore as _, NewMessage};
@@ -610,6 +611,13 @@ fn a_look_without_the_cluster_does_not_hide_the_first_task() {
             asked
         });
         assert_eq!(answer, Some(2));
+        // #3193: one made before the pod service was there does not say that workers get pods.
+        rig.queue.saw(Look::default());
+        let pods = rig.queue.with_cluster(&places(1), || {
+            let rooms = rig.queue.board(&[]).unwrap().board.rooms.unwrap();
+            rooms.pools.contains_key(&Pool::Pods)
+        });
+        assert_eq!(pods, Some(true));
     });
 }
 

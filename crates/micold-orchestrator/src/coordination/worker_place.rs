@@ -92,7 +92,9 @@ impl WorkerPods {
                     return Ok(TookPlace::Waits);
                 }
                 let now = coordination.now();
-                let took = coordination.worker_pods.take_place(&asked, &cluster, now, seen);
+                let took = coordination
+                    .worker_pods
+                    .take_place(&asked, &cluster, now, seen);
                 took.map_err(text)
             })
             .await;

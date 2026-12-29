@@ -145,7 +145,10 @@ impl SqlQueueStore {
             let before = {
                 let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
                 let look = last.as_mut()?;
-                Arc::make_mut(look).cluster = Some(cluster.clone());
+                let look = Arc::make_mut(look);
+                look.cluster = Some(cluster.clone());
+                // Only the pod service asks, and the first look is made before it is there (#3193).
+                look.own_pods = true;
                 self.cluster_changes.load(Ordering::Relaxed)
             };
             let answer = ask();
