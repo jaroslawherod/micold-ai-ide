@@ -349,7 +349,9 @@ async fn a_deletion_asks_the_user_and_follows_the_answer() {
 
     // The search below covers the daemon's log, which has these calls.
     let log = stand.rig.log();
-    assert!(log.contains("tool call") && log.contains("op=delete_worktree"));
+    assert!(log
+        .lines()
+        .any(|l| l.contains("tool call") && l.contains("op=delete_worktree")));
     let binding = stand.rig.binding_file(mcp::sid(WORKER));
     assert_eq!(files_with(stand.rig.dir.path(), &secret), [binding]);
     assert_eq!(files_with(&stand.jobs, &secret), Vec::<PathBuf>::new());
@@ -419,7 +421,7 @@ async fn a_session_that_is_not_connected_gets_a_clear_message() {
 /// The daemon's program is replaced while it runs, as an update does.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_started_after_an_update_of_the_program_has_the_command() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = daemon_process::program_dir();
     let program = dir.path().join("micold-daemon");
     daemon_process::link_program(&program);
     let stand = Stand::start_program(&program, 0, "").await;

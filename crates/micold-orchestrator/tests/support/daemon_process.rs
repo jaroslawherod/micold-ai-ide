@@ -19,12 +19,16 @@ impl Drop for Daemon {
     }
 }
 
+/// A temporary directory beside the built daemon, so [`link_program`] can always hard link: running
+/// a freshly written copy can fail with "Text file busy".
+pub fn program_dir() -> tempfile::TempDir {
+    tempfile::tempdir_in(Path::new(DAEMON_BIN).parent().unwrap()).unwrap()
+}
+
 /// Put the daemon's program at `file`, in place of one that is there, as an update does.
 pub fn link_program(file: &Path) {
     let _ = std::fs::remove_file(file);
-    if std::fs::hard_link(DAEMON_BIN, file).is_err() {
-        std::fs::copy(DAEMON_BIN, file).unwrap();
-    }
+    std::fs::hard_link(DAEMON_BIN, file).unwrap();
 }
 
 /// A host daemon process on `dir` with `body` appended to a minimal `daemon.toml`, and the
