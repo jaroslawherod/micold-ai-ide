@@ -34,6 +34,7 @@ of the same name on your branch is not part of this run, also when you change it
 | `failed <id> <reason>` | It is not |
 | `flow <name>` | In `choose-flow`: the name of the flow that was chosen, before the next step. Also after `at`, when the program says that it knows of no flow |
 | `returned red`, `changes` or `conflict` | The task came back because a check failed, changes were asked for, or the pull request conflicts |
+| `returned merged` | A pull request of the task merged and more follow: Implement starts anew, for the next one |
 | `at plan`, `implement` or `done` | The task stands in another column than the flow: the plan was accepted, the plan does not hold, the pull request is merged, or `next` says that the flow begins although your task is further on |
 | `answered` | Your coordinator answered a `stop` |
 | `report` | What ran, and what did not and why. Put it into the pull request and into your reports |

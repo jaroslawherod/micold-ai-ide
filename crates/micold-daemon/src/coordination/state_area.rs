@@ -25,6 +25,10 @@ pub const WORKTREE: &str = "state";
 /// How long the area must be quiet before its changes are committed (R4).
 pub const SETTLE: Duration = Duration::from_secs(2);
 
+/// The wait before the watcher's first retry of a failed commit, and the longest one.
+const RETRY_FIRST: Duration = Duration::from_millis(500);
+const RETRY_CAP: Duration = Duration::from_secs(60);
+
 /// The largest bundle sent to the orchestrator as a backup (#2460 M4, FR-022): 4 MiB, about
 /// 5.4 MiB as base64 in the link's JSON control frame.
 pub const BUNDLE_CAP: u64 = 4 * 1024 * 1024;
@@ -487,24 +491,44 @@ impl std::fmt::Debug for AreaWatch {
     }
 }
 
-/// Wait for a change, then for [`SETTLE`] of quiet, then commit; until the watcher is dropped.
+/// Wait for a change, then for [`SETTLE`] of quiet, then commit; until the watcher is dropped. A
+/// failed commit is tried again without a new change (#3041): another `git` in the area, such as
+/// the coordinator's own `status`, holds the index lock for a moment. The wait doubles up to
+/// [`RETRY_CAP`], so a lock left behind is not spun on.
 fn settle_and_commit(area: &StateArea, changes: &mpsc::Receiver<()>, dirty: &DirtyAreas) {
-    while changes.recv().is_ok() {
-        loop {
-            match changes.recv_timeout(SETTLE) {
-                Ok(()) => continue,
-                Err(mpsc::RecvTimeoutError::Timeout) => break,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return,
-            }
+    // The wait before a failed commit is tried again; `None` when the last one did not fail.
+    let mut retry: Option<Duration> = None;
+    loop {
+        let woken = match retry {
+            None => changes
+                .recv()
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+            Some(wait) => changes.recv_timeout(wait),
+        };
+        match woken {
+            Ok(()) => loop {
+                match changes.recv_timeout(SETTLE) {
+                    Ok(()) => continue,
+                    Err(mpsc::RecvTimeoutError::Timeout) => break,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            },
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
         if !area.exists() {
             return;
         }
         match area.commit_changes() {
-            Ok(true) => dirty.mark(&area.coordinator),
-            Ok(false) => {}
+            Ok(committed) => {
+                retry = None;
+                if committed {
+                    dirty.mark(&area.coordinator);
+                }
+            }
             Err(e) => {
-                tracing::warn!(coordinator = %area.coordinator, error = %e, "the state area change was not committed");
+                retry = Some(retry.map_or(RETRY_FIRST, |wait| (wait * 2).min(RETRY_CAP)));
+                tracing::warn!(coordinator = %area.coordinator, error = %e, "the state area change was not committed yet");
             }
         }
     }

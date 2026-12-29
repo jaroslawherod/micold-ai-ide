@@ -1501,11 +1501,15 @@ const TOOLS: &[Tool] = &[
             its checks fail or changes are requested. Report it again after you pushed a fix. \
             The answer names the phase of your task, what blocks it, what it waits for and, in \
             next, what you do now. \
-            repository is required when your project has several.",
+            repository is required when your project has several. When more pull requests of your \
+            task follow this one, set more_follows: its merge then brings the task back to you \
+            instead of ending it.",
         properties: || {
             json!({
                 "repository": {"type": "string"},
                 "number": {"type": "integer", "minimum": 1},
+                "more_follows": {"type": "boolean",
+                    "description": "Whether more pull requests of your task follow this one."},
             })
         },
         required: &["number"],

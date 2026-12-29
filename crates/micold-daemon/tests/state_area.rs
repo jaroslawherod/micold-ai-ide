@@ -192,6 +192,34 @@ fn the_area_survives_a_reopen_of_the_data_dir() {
     assert!(clean(&area));
 }
 
+/// #3041: another `git` in the area (the coordinator's own `status` or `commit`) can hold the index
+/// lock when the watcher commits. The change is committed once the lock is gone, with no new write.
+#[test]
+fn a_change_is_committed_after_a_held_index_lock_is_released() {
+    let data = tempfile::tempdir().unwrap();
+    let area = StateArea::at(data.path(), "c-1").unwrap();
+    area.ensure("Planner").unwrap();
+    let dirty = Arc::new(DirtyAreas::default());
+    let _watch = area.watch(&dirty).unwrap();
+    let index = git(
+        &area.worktree(),
+        &["rev-parse", "--path-format=absolute", "--git-path", "index"],
+    );
+    let lock = std::path::PathBuf::from(format!("{}.lock", index.trim()));
+    std::fs::write(&lock, "").unwrap();
+    let before = commits(&area);
+
+    std::fs::write(area.worktree().join("notes/n.md"), "a note").unwrap();
+    // Past the settle window, so the watcher has tried to commit and failed.
+    std::thread::sleep(state_area::SETTLE * 2);
+    assert_eq!(commits(&area), before, "the lock holds the commit back");
+    std::fs::remove_file(&lock).unwrap();
+
+    until("committed once the lock is gone", || {
+        commits(&area) == before + 1 && clean(&area) && dirty.take().contains("c-1")
+    });
+}
+
 /// #2460 M4 (FR-022, US6.1): the bundle of an area holds both branches with their history, and the
 /// head it names is the `state` branch's.
 #[test]

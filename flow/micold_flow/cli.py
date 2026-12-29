@@ -27,7 +27,7 @@ CALLS = {
     "done": (["step"], "in a worker: a step is done"),
     "failed": (["step", "reason"], "in a worker: a step is not done, and why"),
     "flow": (["name"], "in a worker: the flow that choose-flow chose"),
-    "returned": (["reason"], "in a worker: the task came back, for red, changes or conflict"),
+    "returned": (["reason"], "in a worker: the task came back, for red, changes, conflict or a merged part"),
     "at": (["column"], "in a worker: the task stands in todo, plan, implement or done"),
     "answered": ([], "in a worker: the coordinator answered a stop"),
     "report": ([], "in a worker: what ran, and what did not and why"),

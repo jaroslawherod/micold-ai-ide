@@ -28,7 +28,7 @@ When the plan does not hold while you follow it, call `report_plan_invalid(reaso
 
 The board shows your task in PLAN, IMPLEMENT, CI, then REVIEW or SHIP. A failing check or requested changes return it to IMPLEMENT, and an invalid plan returns it to PLAN. Each phase has a limit of places, so a phase can be full and you wait.
 
-`repository` in `report_pr` is the repository's label exactly as your brief names it (an `unknown_repository` error names the ones the project has); leave it out when the project has one repository, and never pass a URL. The answer names the phase of your task, what blocks it and, in `next`, what you do now. A task blocked by `bounce_limit` goes on when the user answers, or by itself when the checks you reported are green. The runtime monitors the pull request: do not poll GitHub and do not loop on `sleep`. End your turn. Silence of more than 15 minutes with no open question is flagged `stuck`, so never idle inside a turn waiting for CI.
+`repository` in `report_pr` is the repository's label exactly as your brief names it (an `unknown_repository` error names the ones the project has); leave it out when the project has one repository, and never pass a URL. The answer names the phase of your task, what blocks it and, in `next`, what you do now. When more pull requests of your task follow the one you report, set `more_follows` to true: its merge then brings the task back to you, with a `returned` event, instead of ending it. A task blocked by `bounce_limit` goes on when the user answers, or by itself when the checks you reported are green. The runtime monitors the pull request: do not poll GitHub and do not loop on `sleep`. End your turn. Silence of more than 15 minutes with no open question is flagged `stuck`, so never idle inside a turn waiting for CI.
 
 A `returned` event in your inbox says why the task came back; `report_pr` refuses with the same words when nothing was fixed. Tell the program, then ask it for the next step:
 
@@ -37,6 +37,7 @@ A `returned` event in your inbox says why the task came back; `report_pr` refuse
 | `checks_failed`, `checks_still_failed` | `{{micold-flow}} returned red` |
 | `changes_requested` | `{{micold-flow}} returned changes` |
 | `conflict`, `conflict_not_resolved`, `behind` | `{{micold-flow}} returned conflict`, once the step you are in, if any, is done |
+| `part_merged` | `{{micold-flow}} returned merged`, after you brought the workspace up to the base branch |
 | `plan_invalid` | `{{micold-flow}} at plan`. Not when you reported it yourself with `report_plan_invalid` and called `at plan` then: only acknowledge the event, since the plan you wrote after it stands, and hand that in if `record_plan` refused it before |
 | `planned` (only of `resumed`, below) | `{{micold-flow}} at implement` |
 

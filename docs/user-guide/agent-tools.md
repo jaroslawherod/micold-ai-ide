@@ -597,6 +597,17 @@ decision, the note and the outcome, `review_waiting` once when a task waits long
 carries the user's `note`. A task is done when its pull requests merged, or when its worker
 reports `succeeded` without a pull request.
 
+A task can ship in several pull requests, one after another. The worker says with `more_follows` in
+`report_pr` that more follow the one it reports. When that one merges, the task does not end: it goes
+back to IMPLEMENT, waiting for room there if it must, and a `returned` event with the cause
+`part_merged` names the merged pull requests. The worker brings its workspace up to the base branch and
+opens the next one, which needs its own approval. The word of the latest report decides: `more_follows`
+given says so, the first report of a pull request without it says that nothing follows, and a repeated
+one without it says nothing. A `report_done` with `succeeded` also says that nothing follows. The task
+is done once its last pull request merges, or when the worker reports `succeeded` with all of them
+merged. Until then no list calls its unit ready to close. A task on hold stays on hold and goes on after
+the resume.
+
 `start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,
 `task_waiting` (naming the task it comes after, which is not in CI yet), `project_not_assigned` (the
 task becomes blocked until the project is selected again) or `no_capacity` (the task stays in TODO).
@@ -744,7 +755,7 @@ turn with a question in its text (`worker_question`).
 
 | Tool | Who calls it | What it does |
 |---|---|---|
-| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. Answers the task's `phase` (or how it ended), its `blocks`, what it is `waiting` for and what to do `next`. |
+| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several, and `more_follows` says whether more pull requests of the task follow this one. Answers the task's `phase` (or how it ended), its `blocks`, what it is `waiting` for and what to do `next`. |
 | `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported; `task` links it to a started task, as its worker's report would. |
 | `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref) with `ready_to_close`. |
 | `get_pr` | the coordinator | The same for one `project`, `number` and optional `repository`. |

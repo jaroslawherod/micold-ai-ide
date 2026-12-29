@@ -111,6 +111,9 @@ impl Asker<'_> {
 }
 
 #[cfg(test)]
+mod parts_tests;
+
+#[cfg(test)]
 pub(crate) mod fixtures {
     //! The board of a coordinator `c1` that selects `p`, over its stores alone.
 
