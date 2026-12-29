@@ -31,6 +31,7 @@ use micold_core::platform::client_api::messages::{
     CloneReason, CloneState, Location, Project, SessionState, Snapshot,
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::platform::protocol::routing::WireDaemonId;
 use micold_core::trackers::github_url::RepoIdentity;
 use micold_core::workspaces::project_identity::ProjectIdentity;
 use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why, SAVED_IDS};
@@ -907,6 +908,7 @@ impl WorkerPods {
             Effect::GiveBack => {
                 if let Some(id) = &row.instance {
                     self.hands.stop_instance(id).await;
+                    self.hang_up(id);
                 }
             }
             Effect::BringBack => {
@@ -996,6 +998,14 @@ impl WorkerPods {
             return;
         }
         self.hands.start_instance(&id).await;
+    }
+
+    /// End what still waits for the daemon of instance `id`, which was stopped: what comes back for
+    /// it is a new process, and a lost link alone leaves a request waiting out its deadline (#3190).
+    fn hang_up(&self, id: &str) {
+        if let (Some(shared), Ok(daemon)) = (self.shared.upgrade(), WireDaemonId::new(id)) {
+            shared.hub().end_link(&daemon);
+        }
     }
 
     /// Take back what the worker's session was handed, and delete the instance with its volume.
