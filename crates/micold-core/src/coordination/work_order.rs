@@ -142,6 +142,7 @@ pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_DAEMON_FACTS,
     CAP_COORDINATOR_AREA_BACKUP,
     CAP_WORKER_HOLD,
+    CAP_TOKEN_USE,
 ];
 
 /// Whether `capabilities` list [`CAP_COORDINATOR_AREA_BACKUP`] (#2460 M4).
