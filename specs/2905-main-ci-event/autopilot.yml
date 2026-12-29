@@ -163,11 +163,18 @@ reviews:
     snapshot: "1847f0308c4025284f81550da22e10cb0f594c55:838feea98c9bd6eabd379e9328e9ed905a3ee39a"
     head: cc9ec7ff5c28e2ca37d5e749cb63a4f989ea9c89
     verdict: "CHANGES: 3 MAJOR, 2 MINOR; F2, F4, F5 fixed, F3 written down as a limit, F1 escalated"
+  - review: Review A M1
+    round: 2
+    scope: M1
+    snapshot: "ca094f73f25d6ee73dfcaef93adbdacd2cca8e8c:8903e9c6c90f57bd2d9c9d57fd62d23081fdcc8f"
+    head: 23d7fc83491fc0752326a4da058d03a89c99124c
+    verdict: "MINOR-ONLY: F2, F4, F5 of round 1 hold, F3 stands; 2 MINOR fixed; F1 of round 1 is still open with the user"
 declined: []
 handover: |
-  Done, committed and pushed: T001 to T021, all tests of the feature green (core 31, orchestrator 22, end-to-end 1).
-  Next: T022 (quickstart section A, by the scoped gate), then the scoped gate and the reviews A and B of tasks/verify.md. NO PR: the close unit opens it.
-  Tools: one build at a time (4Gi, peak seen 3.8), `mise exec -- scripts/dev/build-lock.sh cargo ...` with CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0. Check that migration 0048 is still free after a merge of main. MICOLD_TEST_POSTGRES_URL is not set here. Gates: scoped-gate; excluded: visual, mutants and e2e-kind.
+  Done, committed and pushed: T001 to T021; review A rounds 1 and 2 (round 2 clean); main merged at c68fe60b7.
+  Next: the final gate (/var/lib/micold-daemon/home/m1run/gate2.sh, log beside it; it covers quickstart section A), tick T022, review B. NO PR.
+  Gate of 2026-12-29 11:50: 2 orchestrator tests failed, neither ours. `worker_pods::resize::a_session_that_its_new_pod_left_down_is_started_in_its_conversation`: the TMPDIR of the gate lay under /var/lib/micold-daemon and the test forbids the word "daemon" in the text; it fails each time there and passes with TMPDIR=/tmp. `worker_pods::away::a_kept_pod_whose_volume_is_gone_is_released_in_silence`: "nothing within 20s" once under load; since then green alone (4 of 4), with all 257 worker_pods tests, and 48 of 48 with 12 copies at once.
+  Tools: one build at a time (6Gi), CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0, TMPDIR=/tmp. MICOLD_TEST_POSTGRES_URL is not set here.
 escalation: |
   Category 6, the plan proved false and the fix changes requirements (review A of M1, F1, MAJOR, open).
   Question: a job of a main run hits its time limit (`timeout-minutes`). Is the coordinator told?
