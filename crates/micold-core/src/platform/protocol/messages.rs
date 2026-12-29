@@ -1491,6 +1491,18 @@ pub enum ClientMsg {
         /// The facts of the task at its start, JSON.
         context: String,
     },
+    /// The orchestrator lists, reads or writes the files of a coordinator's state area (#3160).
+    /// Sent only to a daemon announcing `coordinator-area-files/1`. Answered
+    /// [`OperationResult::CoordinatorAreaFiles`], or `OperationError` `NotFound` (`area_missing`,
+    /// `file_missing`) or `InvalidInput` for a path that may not be used so.
+    CoordinatorAreaFiles {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id.
+        coordinator: String,
+        /// What is asked.
+        ask: crate::coordination::area_files::AreaFilesAsk,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3226,6 +3238,8 @@ pub enum OperationResult {
         /// The flow's digest.
         digest: String,
     },
+    /// The answer to [`ClientMsg::CoordinatorAreaFiles`] (#3160).
+    CoordinatorAreaFiles(crate::coordination::area_files::AreaFilesAnswer),
 }
 
 /// The flow a worker's session runs by (#3060): the task it was fixed for, and the digest of the flow
@@ -4098,6 +4112,15 @@ mod coordinator_area_tests {
             ClientMsg::CoordinatorAreaRemove {
                 req: 9,
                 coordinator: "c1".into(),
+            },
+            ClientMsg::CoordinatorAreaFiles {
+                req: 10,
+                coordinator: "c1".into(),
+                ask: crate::coordination::area_files::AreaFilesAsk::Write {
+                    path: "memory.md".into(),
+                    content: "x".into(),
+                    base: None,
+                },
             },
         ] {
             both_wires(&msg);

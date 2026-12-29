@@ -1882,6 +1882,34 @@ impl DaemonState {
         Ok(restore)
     }
 
+    /// List, read or write the files of `coordinator`'s area (`CoordinatorAreaFiles`, #3160). A
+    /// write marks the area for its backup: it commits itself, so the watcher sees nothing left.
+    /// `NotFound` `area_missing` when the area is not there. **Blocking**.
+    pub fn coordinator_area_files(
+        &self,
+        coordinator: &str,
+        ask: micold_core::coordination::area_files::AreaFilesAsk,
+    ) -> io::Result<micold_core::coordination::area_files::AreaFilesAnswer> {
+        use micold_core::coordination::area_files::AreaFilesAsk;
+        let missing = || {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                crate::platform::server::AREA_MISSING,
+            )
+        };
+        let data = self.data_dir().ok_or_else(missing)?;
+        let area = crate::coordination::state_area::StateArea::at(data, coordinator)?;
+        if !area.exists_once_shaped() {
+            return Err(missing());
+        }
+        let writes = matches!(ask, AreaFilesAsk::Write { .. });
+        let answer = area.files(ask);
+        if writes {
+            self.dirty_areas.mark(coordinator);
+        }
+        answer
+    }
+
     /// Replace the area's `ledger.md` and commit it (`CoordinatorLedgerWrite`). `NotFound` when
     /// the area is absent. **Blocking**.
     pub fn write_coordinator_ledger(&self, coordinator: &str, content: &str) -> io::Result<()> {

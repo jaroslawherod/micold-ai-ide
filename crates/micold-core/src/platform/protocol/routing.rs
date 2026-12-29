@@ -441,7 +441,7 @@ pub fn control_body(inner: &[u8]) -> Option<&[u8]> {
 /// The requests only the orchestrator itself sends a daemon: a coordinator's state area (#2460
 /// M1). The orchestrator refuses one a client sends to be relayed; a daemon serves them only on
 /// its link. M5 adds the area restore.
-pub const ORCHESTRATOR_ONLY: [&str; 10] = [
+pub const ORCHESTRATOR_ONLY: [&str; 11] = [
     "PutTaskFlow",
     "WorkerResume",
     "WorkerHold",
@@ -452,6 +452,7 @@ pub const ORCHESTRATOR_ONLY: [&str; 10] = [
     "CoordinatorLedgerWrite",
     "CoordinatorAreaRemove",
     "CoordinatorAreaRestore",
+    "CoordinatorAreaFiles",
 ];
 
 /// Whether `inner`, a client's routed frame, is a control request in [`ORCHESTRATOR_ONLY`].

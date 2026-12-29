@@ -71,6 +71,7 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_COORDINATOR_AREA_BACKUP,
     // It restores a state area from the orchestrator's backup (#2460 M5).
     micold_core::coordination::work_order::CAP_COORDINATOR_AREA_RESTORE,
+    micold_core::coordination::work_order::CAP_COORDINATOR_AREA_FILES,
     // It lays out a several-repository workspace root and starts a session there (#2778 M2).
     micold_core::coordination::work_order::CAP_WORKSPACE_PROVISION,
     // It keeps the flow of a task and runs its worker by it (#3060).

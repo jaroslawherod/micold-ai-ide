@@ -94,6 +94,11 @@ pub const CAP_COORDINATOR_AREA_BACKUP: &str = "coordinator-area-backup/1";
 /// an M4 daemon is never asked. Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_COORDINATOR_AREA_RESTORE: &str = "coordinator-area-restore/1";
 
+/// The files of a coordinator's state area listed, read and written for the user (#3160): the
+/// orchestrator sends `CoordinatorAreaFiles` only to a daemon that announced it.
+/// Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_COORDINATOR_AREA_FILES: &str = "coordinator-area-files/1";
+
 /// A coordinator's tool calls forwarded to the orchestrator (#2778 M2): an orchestrator listing it
 /// in its verdict takes `CoordinatorCall`; a daemon sends the frame only to one that listed it.
 pub const CAP_COORDINATOR_CALL: &str = "coordinator-call/1";
