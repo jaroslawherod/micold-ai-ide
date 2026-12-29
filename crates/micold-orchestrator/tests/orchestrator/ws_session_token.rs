@@ -730,6 +730,22 @@ async fn a_client_created_session_binds_and_calls_its_projects_mapped_upstream()
     assert_eq!(ws.ask(end(6, &created)).await["type"], "ok");
 }
 
+/// The grant of the mapped `metrics` upstream at `port`, for a test that holds it on the daemon.
+fn metrics_grant(port: u16) -> micold_core::access::upstream_credentials::UpstreamGrant {
+    use micold_core::access::scoped_credential::SecretToken;
+    use micold_core::access::upstream_credentials::{
+        UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
+    };
+    UpstreamGrant {
+        credential: UpstreamCredential {
+            name: UpstreamName::parse("metrics").unwrap(),
+            url: UpstreamUrl::parse(&format!("http://127.0.0.1:{port}/mcp")).unwrap(),
+            auth: UpstreamAuth::header("X-Api-Key", None).unwrap(),
+        },
+        value: SecretToken::new(UPSTREAM_KEY),
+    }
+}
+
 /// #2630 T004 (FR-014, SC-006; research R6): with the orchestrator link cut, an app-started
 /// session's relay call fails once its location task's lease runs out, naming the lapse and never
 /// the value; hearing from the orchestrator again (the renewal any frame of a returned link makes)
@@ -738,10 +754,6 @@ async fn a_client_created_session_binds_and_calls_its_projects_mapped_upstream()
 /// `Hold::Change` does).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_location_tasks_relay_call_fails_naming_the_lapse_and_recovers_with_the_link() {
-    use micold_core::access::scoped_credential::SecretToken;
-    use micold_core::access::upstream_credentials::{
-        UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
-    };
     const SHORT_LEASE: std::time::Duration = std::time::Duration::from_millis(200);
     fake_stream_cli();
     let s = stand();
@@ -769,14 +781,7 @@ async fn a_location_tasks_relay_call_fails_naming_the_lapse_and_recovers_with_th
     );
 
     d.drop_link();
-    let grant = UpstreamGrant {
-        credential: UpstreamCredential {
-            name: UpstreamName::parse("metrics").unwrap(),
-            url: UpstreamUrl::parse(&format!("http://127.0.0.1:{port}/mcp")).unwrap(),
-            auth: UpstreamAuth::header("X-Api-Key", None).unwrap(),
-        },
-        value: SecretToken::new(UPSTREAM_KEY),
-    };
+    let grant = metrics_grant(port);
     let task = TaskId::for_location(&format!("{one}#"));
     let held = d.state.task_tokens().upstreams().hold(
         &task,
@@ -1017,9 +1022,10 @@ async fn restart_session_succeeds_when_the_folder_holds_another_session() {
 }
 
 /// #2630 A9 (US2 AS2, FR-007, FR-009): a restart re-holds a location whose task is already booked.
-/// The project's upstream is unmapped while the daemon's link is cut, so the orchestrator could not
-/// re-order the booked location then; the restart's own hold sends the now empty order, which drops
-/// the entry (a first hold of an empty order sends nothing and would leave it).
+/// The project's upstream is unmapped while the daemon's link is cut, and the daemon is left holding
+/// the entry as if that order had never reached it; the restart's own hold sends the now empty
+/// order, which drops it. The returned link sends the order owed to it too (#2680), some time after
+/// it is listed online, so the entry is put back only once that has landed.
 #[tokio::test(flavor = "multi_thread")]
 async fn restart_session_reholds_a_booked_location_after_an_unmapping_the_link_missed() {
     fake_stream_cli();
@@ -1052,11 +1058,17 @@ async fn restart_session_reholds_a_booked_location_after_an_unmapping_the_link_m
         std::sync::Arc::clone(&d.state),
     );
     relinked.listed_online(&api.orchestrator).await;
-    assert_eq!(
-        upstreams_of(&d, &one).len(),
-        1,
-        "the unmapping did not reach the daemon"
+    eventually("the returned link sends the owed order", || {
+        upstreams_of(&d, &one).is_empty()
+    })
+    .await;
+    d.state.task_tokens().upstreams().hold(
+        &TaskId::for_location(&format!("{one}#")),
+        "remote:github.com/max-speed/max-speed",
+        &[metrics_grant(port)],
+        std::time::Duration::from_secs(60),
     );
+    assert_eq!(upstreams_of(&d, &one).len(), 1, "the daemon holds it again");
 
     let restarted = ws.ask(restart(6, &created)).await;
     assert_eq!(restarted["type"], "ok", "{restarted}");

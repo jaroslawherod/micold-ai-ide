@@ -316,6 +316,13 @@ decisions:
     answer: "Ours, fixed: stacked, the menu ends the state line; in the table it stays beside the name"
     by: agent-resolved
     evidence: "chromium mock suite 667 passed, 6 skipped (@latency excluded); jest ChildrenPane|Coordinator|TokenMenu 101 passed"
+  - id: CI-3164-3
+    phase: milestones
+    question: "PR #3164 CI: ws_session_token::restart_session_reholds_a_booked_location_after_an_unmapping_the_link_missed failed (left 0, right 1): ours?"
+    answer: "Not ours: test-side race on main since #2680 (the returned link sends the owed order after listed_online). Fixed in the test: wait for that order, hold the entry again, then require the restart to drop it"
+    by: agent-resolved
+    evidence: "origin/main 37/40 and branch 36/40 failures before; 0/250 after (100 of them loaded); ws_session_token 29/0"
+
 reviews:
   - review: spec
     round: 1
