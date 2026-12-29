@@ -101,6 +101,11 @@ for (const [width, locale, scheme] of [
     await page.getByTestId("task-tokens-a").click();
     await expect(page.getByTestId("token-use-sessions")).toBeVisible();
     await expect(page.getByTestId("token-use-title")).toContainText(locale === "pl" ? "Zużycie tokenów" : "Token use");
+    // With every source's named parts open: a long name wraps.
+    const rows = page.getByTestId("token-use-sources").locator('[data-testid^="token-use-source-"]');
+    const folds = rows.locator('[aria-expanded="false"]');
+    await expect(folds.first()).toBeVisible();
+    while ((await folds.count()) > 0) await folds.first().click();
     const overflow = await page.getByTestId("token-use-page").evaluate((n) => [n, ...Array.from(n.querySelectorAll("*"))].some((e) => e.getBoundingClientRect().right > window.innerWidth + 1));
     expect(overflow).toBe(false);
     const found = (await new AxeBuilder({ page }).include('[data-testid="token-use-page"]').analyze()).violations;

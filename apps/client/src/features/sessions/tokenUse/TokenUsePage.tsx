@@ -54,7 +54,7 @@ export function TokenUsePage({ subject, sort, onSort, onBack, onOpen }: TokenUse
 
 function Content({ view, sort, onSort, onOpen }: { view: TokenUseView } & Pick<TokenUsePageProps, "sort" | "onSort" | "onOpen">) {
   const t = useT();
-  if (view.nothing) return <EmptyState testID={`token-use-empty-${view.nothing}`} title={t(wireMessage("empty", view.nothing))} />;
+  if (view.nothing) return <EmptyState testID={`token-use-empty-${view.nothing}`} icon="chart-box-outline" title={t(wireMessage("empty", view.nothing))} text={t(wireMessage("emptyText", view.nothing))} />;
   return (
     <>
       {view.incomplete.map((i) => (

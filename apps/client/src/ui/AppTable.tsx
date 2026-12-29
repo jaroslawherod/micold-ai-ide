@@ -21,6 +21,8 @@ export interface AppTableColumn {
   min?: number;
   /** Stacked, its value follows its name: it would not say what it is without it. */
   named?: boolean;
+  /** Numbers: in a table they end where the column ends (R-TYPE, contracts/ui.md). */
+  numeric?: boolean;
   /** The head is a button that sorts by the column (R-CHIP-1): its accessible name, how the table
    * stands sorted by it, and what a press does. Stacked rows have no head: the caller offers the sort. */
   sort?: { label: string; direction?: "ascending" | "descending"; onPress(): void };
@@ -53,7 +55,7 @@ const Stacked = createContext(false);
 /** Whether the cell that asks is in a stacked row. */
 export const useTableStacked = (): boolean => useContext(Stacked);
 
-function Head({ column: { label, sort } }: { column: AppTableColumn }) {
+function Head({ column: { label, sort, numeric } }: { column: AppTableColumn }) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   const words = (
@@ -64,7 +66,7 @@ function Head({ column: { label, sort } }: { column: AppTableColumn }) {
   );
   if (!sort) return words;
   return (
-    <Pressable role="button" accessibilityLabel={sort.label} onPress={sort.onPress} onFocus={ring.onFocus} onBlur={ring.onBlur} style={[{ minHeight: ROW_HEIGHT, justifyContent: "center" }, ring.style]}>
+    <Pressable role="button" accessibilityLabel={sort.label} onPress={sort.onPress} onFocus={ring.onFocus} onBlur={ring.onBlur} style={[{ minHeight: ROW_HEIGHT, justifyContent: "center", alignItems: numeric ? "flex-end" : undefined }, ring.style]}>
       {words}
     </Pressable>
   );
@@ -82,7 +84,7 @@ export function AppTable({ label, columns, rows, stackBelow = BREAKPOINT, testID
       {stacked ? null : (
         <View role="row" style={[{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }, line]}>
           {columns.map((c) => (
-            <View key={c.id} testID={testID && `${testID}-head-${c.id}`} role="columnheader" aria-sort={c.sort?.direction} style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: c.min ?? 0 }}>
+            <View key={c.id} testID={testID && `${testID}-head-${c.id}`} role="columnheader" aria-sort={c.sort?.direction} style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: c.min ?? 0, alignItems: c.numeric ? "flex-end" : undefined }}>
               <Head column={c} />
             </View>
           ))}
@@ -108,7 +110,7 @@ export function AppTable({ label, columns, rows, stackBelow = BREAKPOINT, testID
                 {cell}
               </View>
             ) : (
-              <View key={c.id} testID={testID && `${testID}-cell-${row.key}-${c.id}`} role="cell" style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: c.min ?? 0, gap: spacing.xs }}>
+              <View key={c.id} testID={testID && `${testID}-cell-${row.key}-${c.id}`} role="cell" style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: c.min ?? 0, gap: spacing.xs, alignItems: c.numeric ? "flex-end" : undefined }}>
                 {cell}
               </View>
             );

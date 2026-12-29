@@ -19,6 +19,7 @@ import { projectLabel } from "./coordinatorCauseKey";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
 import { isUsers } from "./worker";
 import { PrChip, PrsList, findPr } from "./PrChip";
+import { WorkerTokenMenu } from "./WorkerTokenMenu";
 
 export interface ChildrenPaneProps {
   coordinator: string;
@@ -54,11 +55,16 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
       dimmed: isFinished(c),
       cells: [
         <React.Fragment key="task">
-          <Opener testID={`child-row-${c.unit}`} label={t("child.open", { name, state })} onPress={() => onOpenChild(c)}>
-            <AppText role="bodyStrong" tone="accent" testID={`child-name-${c.unit}`}>
-              {name}
-            </AppText>
-          </Opener>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Opener testID={`child-row-${c.unit}`} label={t("child.open", { name, state })} onPress={() => onOpenChild(c)}>
+                <AppText role="bodyStrong" tone="accent" testID={`child-name-${c.unit}`}>
+                  {name}
+                </AppText>
+              </Opener>
+            </View>
+            <WorkerTokenMenu worker={c} title={name} prefix="child" />
+          </View>
           <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
           {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={project} /> : null}
         </React.Fragment>,

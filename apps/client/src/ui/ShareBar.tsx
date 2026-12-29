@@ -24,7 +24,7 @@ export function ShareBar({ share, label, testID }: ShareBarProps) {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       accessibilityLabel={label}
-      style={{ height: spacing.xs, borderRadius: shape.full, backgroundColor: extraColors.surfaceContainer, overflow: "hidden" }}
+      style={{ alignSelf: "stretch", height: spacing.xs, borderRadius: shape.full, backgroundColor: extraColors.surfaceContainer, overflow: "hidden" }}
     >
       <View testID={testID && `${testID}-fill`} style={{ width, height: spacing.xs, borderRadius: shape.full, backgroundColor: colors.outline }} />
     </View>

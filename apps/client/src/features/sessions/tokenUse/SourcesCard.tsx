@@ -27,7 +27,10 @@ function Item({ item }: { item: SourceItem }) {
   const kind = kindName(t, item.part);
   return (
     <View style={rowStyle}>
-      <AppText>{item.name ? t("tokenUse.item", { kind, name: item.name }) : kind}</AppText>
+      {/* A long name wraps within the row instead of being cut off. */}
+      <View style={{ flexShrink: 1, minWidth: 0 }}>
+        <AppText>{item.name ? t("tokenUse.item", { kind, name: item.name }) : kind}</AppText>
+      </View>
       <Figure value={item.figures.total} />
       {item.estimated ? <Estimate /> : null}
     </View>
@@ -42,7 +45,7 @@ function Source({ row, total }: { row: SourceRow; total: number }) {
   return (
     <View testID={`token-use-source-${row.source}`} style={{ gap: spacing.xs }}>
       <View style={rowStyle}>
-        <AppText role="bodyStrong">{name}</AppText>
+        <AppText>{name}</AppText>
         <Figure value={row.figures.total} />
         <AppText role="caption" tone="muted">
           {t("tokenUse.percent", { percent: formatPercent(locale, share) })}
@@ -65,7 +68,12 @@ export function SourcesCard({ sources, total, micoldOutputs }: { sources: readon
       {rows.map((row) => (
         <View key={row.source} style={{ gap: spacing.xs }}>
           <Source row={row} total={total} />
-          {row.source === "micold" && micoldOutputs > 0 ? <AppText role="caption">{t("tokenUse.micoldOutputs", { tokens: formatTokens(locale, micoldOutputs).shown })}</AppText> : null}
+          {row.source === "micold" && micoldOutputs > 0 ? (
+            <View testID="token-use-micold-outputs" style={rowStyle}>
+              <AppText role="caption">{t("tokenUse.micoldOutputs", { tokens: formatTokens(locale, micoldOutputs).shown })}</AppText>
+              <Estimate />
+            </View>
+          ) : null}
         </View>
       ))}
     </Section>

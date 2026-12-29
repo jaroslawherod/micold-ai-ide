@@ -2,9 +2,9 @@
 // button in a column's head (R-CHIP-1) or, where the rows stack, by *Sort by*; a row opens its page.
 import type { TokenSubject, UseRow } from "@micold/protocol";
 import React from "react";
-import { AppTable, AppText, type AppTableColumn } from "../../../ui";
+import { AppTable, AppText, useTableStacked, type AppTableColumn } from "../../../ui";
 import { SelectField } from "../../../ui/SelectField";
-import { TextLink } from "../../../ui/TextLink";
+import { TextLink, type TextLinkProps } from "../../../ui/TextLink";
 import { useTranslator } from "../../../i18n/IntlProvider";
 import { useLayout } from "../../../theme/layout";
 import { Figure } from "./Figure";
@@ -14,6 +14,11 @@ import { partName } from "./format";
 const partTotal = (row: UseRow, part: string) => row.parts.filter((p) => p.part === part).reduce((n, p) => n + p.figures.total, 0);
 
 const sortValue = (row: UseRow, sort: string) => (sort === "started" ? row.started : sort === "total" ? row.figures.total : partTotal(row, sort));
+
+/** Stacked, the name is the row's way in and takes its whole width. */
+function SessionLink(props: TextLinkProps) {
+  return <TextLink {...props} row={useTableStacked()} />;
+}
 
 export interface SessionsCardProps {
   rows: readonly UseRow[];
@@ -33,6 +38,7 @@ export function SessionsCard({ rows, sort, onSort, onOpen }: SessionsCardProps) 
     label,
     flex,
     named: true,
+    numeric: id !== "started",
     sort: { label: t("tokenUse.sortByColumn", { column: label }), direction: sort === id ? "descending" : undefined, onPress: () => onSort(id) },
   });
   const columns: AppTableColumn[] = [
@@ -63,8 +69,8 @@ export function SessionsCard({ rows, sort, onSort, onOpen }: SessionsCardProps) 
               key: r.id,
               testID: `token-use-session-${r.id}`,
               cells: [
-                <TextLink key="name" label={r.name ?? t("tokenUse.unnamed", { id: r.id.slice(0, 8) })} href={`/token-use?of=session&id=${encodeURIComponent(r.id)}`} onPress={() => onOpen({ kind: "session", id: r.id })} />,
-                <AppText key="started">{formatDateTime(new Date(r.started))}</AppText>,
+                <SessionLink key="name" label={r.name ?? t("tokenUse.unnamed", { id: r.id.slice(0, 8) })} href={`/token-use?of=session&id=${encodeURIComponent(r.id)}`} onPress={() => onOpen({ kind: "session", id: r.id })} />,
+                <AppText key="started" tabular>{formatDateTime(new Date(r.started))}</AppText>,
                 <Figure key="total" value={r.figures.total} />,
                 ...parts.map((p) => <Figure key={p} value={partTotal(r, p)} />),
               ],

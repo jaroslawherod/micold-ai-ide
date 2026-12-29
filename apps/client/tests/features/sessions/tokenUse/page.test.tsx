@@ -95,6 +95,25 @@ describe("Token use: what a task's page shows", () => {
     expect(screen.getByText("Only the 20 largest are listed.")).toBeTruthy();
   });
 
+  it("marks every column of sizes as an estimate, and the line about Micold's tools (FR-010)", async () => {
+    await show();
+    for (const head of ["Added (estimate)", "Added and carried (estimate)"]) expect(within(screen.getByTestId("token-use-tools")).getAllByText(head).length).toBeGreaterThan(0);
+    for (const head of ["Size (estimate)", "Carried (estimate)", "Weighted tokens (estimate)"]) expect(within(screen.getByTestId("token-use-outputs")).getAllByText(head).length).toBeGreaterThan(0);
+    expect(within(screen.getByTestId("token-use-reads")).getAllByText("Size (estimate)").length).toBeGreaterThan(0);
+    expect(within(screen.getByTestId("token-use-micold-outputs")).getByText("estimate")).toBeTruthy();
+  });
+
+  it("lists two outputs of one request that differ in nothing but their size", async () => {
+    const mock = createMockApi();
+    const view = await mock.api.orchestrator.getTokenUse({ kind: "session", id: "d1-p1-l1-s1" }, "all");
+    const one = view.outputs[0]!;
+    mock.api.orchestrator.getTokenUse = async () => ({ ...view, outputs: [one, { ...one, tokens: 1 }] });
+    const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+    await show({}, mock);
+    expect(errors.mock.calls.filter((c) => String(c[0]).includes("same key"))).toEqual([]);
+    errors.mockRestore();
+  });
+
   it("says in the tools' help that the model's reasoning cannot be separated", async () => {
     await show();
     await act(async () => void fireEvent.press(screen.getByRole("button", { name: "About: Tool outputs" })));
@@ -126,7 +145,7 @@ describe("Token use: what a task's page shows", () => {
 
 describe("Token use: states", () => {
   it.each([
-    ["not_yet", /Nothing recorded yet/],
+    ["not_yet", /Nothing recorded yet.*when the first turn ends/],
     ["before_recording", /before recording began/],
     ["other_cli", /Claude Code only/],
     ["old_daemon", /older version/],
@@ -194,6 +213,17 @@ describe("Token use: numbers and words", () => {
 
 describe("Token use: live", () => {
   afterEach(() => jest.useRealTimers());
+
+  // A link straight to the page opens it before the connection is up.
+  it("asks nothing before the first snapshot", async () => {
+    const mock = createMockApi();
+    const asked = jest.fn(mock.api.orchestrator.getTokenUse.bind(mock.api.orchestrator));
+    mock.api.orchestrator.getTokenUse = asked;
+    mock.api.orchestrator.getSnapshot = () => new Promise(() => undefined);
+    await show({}, mock);
+    expect(asked).not.toHaveBeenCalled();
+    expect(screen.getByTestId("token-use-loading")).toBeTruthy();
+  });
 
   it("reloads on a change of what it shows at most every 5 s and keeps the old figures", async () => {
     jest.useFakeTimers();

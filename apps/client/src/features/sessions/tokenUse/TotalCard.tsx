@@ -20,7 +20,7 @@ export function TotalCard({ total, subagents }: { total: Figures; subagents: Fig
   ] as const;
   return (
     <Section title={t("tokenUse.total")} help={t("tokenUse.help.total")} testID="token-use-total">
-      <Figure value={total.total} role="title" testID="token-use-total-number" />
+      <Figure value={total.total} role="heading" testID="token-use-total-number" />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
         {kinds.map(([id, value]) => (
           <View key={id}>

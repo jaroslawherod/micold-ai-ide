@@ -125,7 +125,10 @@ test("a viewer sees the board and no action", async ({ page }) => {
   await expect(page.getByTestId("task-t1")).toBeVisible();
   // A viewer's menu has what only reads (#3141), and nothing that changes.
   await expect(await taskAction(page, "t1", "tokens")).toBeVisible();
-  await expect(page.getByTestId("task-cancel-t1")).toHaveCount(0);
+  const offered = await page.getByRole("menuitem").evaluateAll((items) => items.map((i) => i.getAttribute("data-testid")));
+  const reads = ["task-plan-t1", "task-open-t1", "task-tokens-t1"];
+  expect(offered.filter((id) => !reads.includes(id!))).toEqual([]);
+  expect(offered).toContain("task-tokens-t1");
 });
 
 test("a limit set in Settings holds on the board, and the default comes back", async ({ page }) => {

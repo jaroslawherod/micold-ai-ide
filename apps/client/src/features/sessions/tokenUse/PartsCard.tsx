@@ -17,10 +17,10 @@ export function PartsCard({ parts, total }: { parts: readonly PartRow[]; total: 
   const column = (id: string, label: string, flex: number, named = true): AppTableColumn => ({ id, label, flex, named });
   const columns = [
     column("part", t("tokenUse.part"), 2, false),
-    ...(turns ? [column("turns", t("tokenUse.turns"), 1)] : []),
+    ...(turns ? [{ ...column("turns", t("tokenUse.turns"), 1), numeric: true }] : []),
     column("models", t("tokenUse.models"), 3),
-    column("tokens", t("tokenUse.tokensColumn"), 2),
-    column("weighted", t("tokenUse.weighted"), 2),
+    { ...column("tokens", t("tokenUse.tokensColumn"), 2), numeric: true },
+    { ...column("weighted", t("tokenUse.weighted"), 2), numeric: true },
   ];
   return (
     <Section title={t("tokenUse.parts")} help={t("tokenUse.help.parts")} testID="token-use-parts">
