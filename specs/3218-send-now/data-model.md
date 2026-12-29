@@ -7,12 +7,12 @@ All of it is per session. Types are in `crates/micold-core/src/sessions/structur
 | Field | Meaning |
 |---|---|
 | `handed: VecDeque<HandedMessage>` | new: sent now, not received yet; in the order of the presses |
-| `queue: VecDeque<QueuedMessage>` | as today; `QueuedMessage` gains `unsure: bool` |
+| `queue: VecDeque<QueuedMessage>` | as today; `QueuedMessage` gains `unsure: bool` and `returned: Option<u64>`, its hand-over number |
 | `hold` | as today, for `queue` only; never true with an empty `queue` |
-| `received: VecDeque<QueueEntryId>` | new: the last 64 entries that left `handed` by receipt or as a turn |
+| `received: VecDeque<QueueEntryId>` | new: the last 64 entries that left `handed` as received |
 
-`HandedMessage { id, message, queued_by, at: Kept | Written(TurnId) }`. It keeps the entry id it had in the queue. An id is in at most one of
-`handed` and `queue`.
+`HandedMessage { id, message, queued_by, number: u64, at: Kept | Written(TurnId) }`; `number` rises with each hand-over. It keeps the entry id it had in the queue. An id is in at most one of
+`handed` and `queue`. `send_now` looks an id up in `queue`, then `handed`, then `received`.
 
 ### Transitions
 
@@ -21,25 +21,30 @@ All of it is per session. Types are in `crates/micold-core/src/sessions/structur
 | waiting | send now: turn open and not a slash command, or turn idle | `Kept`, at the end of `handed` |
 | waiting | send now of a slash command, turn open | stays; refused `needs_turn_end` alone, skipped in a list |
 | waiting | interrupt and send, the turn named is open | `Kept`, at the end of `handed` |
-| `Kept` | step, turn idle, first in `handed` | leaves; opens a turn |
+| `Kept` | step, turn idle, first in `handed` | `Written(turn id)`, and that turn opens |
 | `Kept` | step, turn open, no interrupt asked, receipts known, not a slash command, all before it `Written` | `Written(turn id)` |
-| `Written` | receipt `started` | leaves; `UserSent` in the history |
-| `Written` | receipt `cancelled`, or its write failed | waiting, at the head, `unsure`, queue on hold |
-| `Kept`, `Written` | process end or process start | waiting, before the others, in order, `unsure`, queue on hold |
-| waiting, `unsure` | a late `started` from the ended process | leaves; `UserSent` in the history |
-| waiting, `unsure` | edit | waiting, not `unsure` |
+| `Kept` | the process's first receipt line | the step runs, so the row above applies at once |
+| `Written` | receipt `started` | leaves, received; `UserSent` in the history |
+| `Written`, opened a turn, no receipts known | its write succeeded | leaves, received; `UserSent` as today |
+| `Written` | receipt `cancelled`, its write failed, or the turn it opened ended without `started` | returns |
+| `Kept`, `Written` | process end or process start | returns |
+| waiting, `unsure` | a late `started` from the ended process | leaves, received; `UserSent` in the history |
+| waiting, `unsure` | edit | waiting, not `unsure`; `returned` stays |
+
+**Returns** means: waiting, `unsure`, `returned = number`, queue on hold, placed before the first entry whose `returned` is greater or
+absent. So entries that come back one by one keep their order and stay ahead of those never sent now.
 
 A slash command is a text whose first character after white space is `/` (R6), with pictures or not.
 
 ## TurnState (extended)
 
-`written: VecDeque<(TurnId, Uuid, QueueEntryId)>`: hand-overs assigned to the CLI and not received. Filled in the lock section that decides
+`written: VecDeque<(TurnId, Uuid, QueueEntryId, UserSent note)>`: hand-overs assigned to the CLI and not received. Filled in the lock section that decides
 the write.
 
 | On | Effect |
 |---|---|
 | `result`, `written` empty | the turn ends, idle (today) |
-| `result`, `written` not empty | the turn ends and the first one's turn opens, not interrupted |
+| `result`, `written` not empty | the turn ends; an entry that opened this very turn returns; the first other one's turn opens, not interrupted |
 | receipt `started` | the entry leaves `written`, whichever turn is open |
 | receipt `cancelled`, or the write failed | the entry leaves; when the open turn is its own, the next entry's turn takes its place, else idle |
 | process end | cleared |
@@ -47,7 +52,7 @@ the write.
 ## Receipt (new)
 
 `Receipt { uuid, state: Queued | Started | Completed | Cancelled | Other }`, from `{"type":"command_lifecycle","command_uuid","state"}`. An
-unknown state is `Other` and changes nothing. An unknown `uuid` changes nothing, but any receipt sets the process's `receipts` flag.
+unknown state is `Other` and changes nothing. An unknown `uuid` changes nothing, but the first receipt sets the process's `receipts` flag and is reported.
 
 ## SavedQueue
 
@@ -60,4 +65,8 @@ Both are read; restored messages are on hold as today.
   the controls.
 - `HandedView { id, text, pictures, when: next_pause | turn_end }`. `turn_end` when it will not be written during this turn: no receipts,
   a slash command, or behind one.
+- `SessionInputView.interrupt_and_send: bool` (M3), left out when false: the daemon announced `send-now/2`.
 - `QueuedView.unsure: bool`, left out when false. `QueuedView.between_turns: bool`, left out when false: the message is a slash command.
+
+The daemon wire's `HandedSummary { id, text, attachments: Vec<AttachmentMeta>, when: HandOverTime }` has the same content; the daemon
+computes `when` (`NextPause` or `TurnEnd`) in `SessionInput::snapshot(receipts)`. `StructuredInput.interrupt_and_send: bool` is defaulted.

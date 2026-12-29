@@ -100,7 +100,8 @@ S-13's silent drop means a message sent again after FR-017 needs a **new** `uuid
 ## R8. The wire
 
 - **Decision**: a new capability `send-now/1`, and `handed` as a defaulted field of `StructuredInput` that is absent from an older daemon. The
-  client reads its absence as "not offered", so one field carries the state and the support.
+  client reads its absence as "not offered", so one field carries the state and the support. `interrupt_and_send` ships later, so it has its own capability
+  `send-now/2` and its own flag in the state.
 - **Rejected**: a handed-over flag on the queue's entries: a client or an edit path that does not know it would treat the message as
   editable.
 - **Rejected**: one request per message for **Send all now**: a turn that ends between two of them would let a waiting message in between.

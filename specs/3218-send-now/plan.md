@@ -49,7 +49,7 @@ mock, and one Playwright spec against a real orchestrator and daemon (`playwrigh
 | V. TypeScript client, Rust core | PASS: types generated from Rust | PASS: a handed-over message is another type than a waiting one, so it cannot be edited; all texts in i18n |
 | VI. Browsers | PASS: no browser-specific code | PASS: the Playwright specs run on three engines |
 | VII. Documentation | PASS: guide in the same pull request | PASS: *Documentation* |
-| VIII. Reusable components | PASS: from the kit | PASS: `OverflowMenu` gains `disabled` and an item `divider`; no new widget |
+| VIII. Reusable components | PASS: from the kit | PASS: `OverflowMenu` gains `disabledReason` and an item `divider`; no new widget |
 | IX. Domain layout | PASS: under `sessions` | PASS: the rules are a step function in core; the entry points translate |
 
 ## Project Structure
@@ -71,14 +71,14 @@ Files exist unless marked new.
 
 ```text
 crates/micold-core/src/
-├── coordination/work_order.rs                # CAP_SEND_NOW = "send-now/1"
+├── coordination/work_order.rs                # CAP_SEND_NOW = "send-now/1" (M1), CAP_INTERRUPT_AND_SEND = "send-now/2" (M3)
 ├── sessions/structured/
 │   ├── input.rs                              # `handed`, send_now, interrupt_and_send, step, received
 │   ├── turn.rs                               # written hand-overs; the turn the CLI starts by itself
 │   ├── user_message.rs                       # `uuid` in the line
 │   ├── receipt.rs                            # new: Receipt, from a `command_lifecycle` line
 │   └── saved_queue.rs                        # version 2
-├── platform/protocol/{messages,version}.rs   # SendNow, InterruptAndSend, StructuredInput.handed; protocol 141
+├── platform/protocol/{messages,version}.rs   # SendNow, InterruptAndSend, StructuredInput.handed; protocol 141 (M1), 142 (M3)
 └── platform/client_api/{session_input,messages,classify,content}.rs
 crates/micold-daemon/src/
 ├── sessions/structured/backend.rs            # `uuid` to encode_user_message; receipts in a line's outcome
@@ -96,7 +96,7 @@ packages/protocol/src/{api.ts,real/RealOrchestratorApi.ts,mock/index.ts,generate
 apps/client/src/
 ├── features/sessions/transcript/{QueueCard.tsx,queue.ts,TranscriptView.tsx}
 ├── features/sessions/transcript/HandedOver.tsx                    # new: the group of handed-over messages
-├── ui/ (OverflowMenu, AppMenu)               # `disabled`, `disabledReason`, `divider`
+├── ui/ (OverflowMenu, AppMenu)               # `disabledReason`, `divider`
 ├── platform/api/errors.ts                    # new refusal reasons
 └── i18n/{en,pl}.json
 apps/client/e2e/send-now.spec.ts              # new; geometry.spec.ts, desk.spec.ts, visual/screens.ts extended
@@ -123,11 +123,15 @@ and the rules are today's (FR-024).
 
 - `encode_user_message` takes a `uuid`; the daemon makes a new one for every write, because the CLI drops a repeated one (S-13).
 - `StructuredBackend::on_line` returns receipts beside events. A `command_lifecycle` line is a receipt and no event any more, so it is
-  not in the history. The first one in a process sets `receipts` for that process (R2). ACP never sets it.
+  not in the history. The first one in a process sets `receipts` for that process (R2) and is reported to the daemon state, which runs the
+  step and tells every window: a message sent now before it is written at once. ACP never sets it.
 - `StructuredSession::write_hand_over` waits until the message before it was written or failed, then writes under the stdin mutex. It
   writes no deferred model or effort: those go out before the next turn, as today (#943 FR-015).
 - On `started`, the reader emits `UserSent` in its place among the events and reports the entry to the daemon state, which removes it
-  from `handed` and tells every window. The message of a turn the daemon opened keeps its note as today; its `started` is ignored.
+  from `handed` and tells every window. A handed-over message that opens a turn follows the same rule when `receipts` is true. Without
+  receipts it leaves `handed` once it is written, with its note as today. A message that was never sent now keeps today's note, and its
+  `started` is ignored.
+- `TurnState` keeps the prepared `UserSent` note with each written entry, so a late receipt shows what the worker got, not a later edit.
 - `content::Transcriber` no longer clears the interrupted mark at `UserSent`: a message received between **Stop** and the end of the
   turn would lose it. Every `Result` and `TurnEndedWithoutResult` already takes the mark.
 
@@ -149,21 +153,23 @@ nothing. When the interrupt was already asked, only the move happens. After an o
 
 **Known limit** (R4, *Remaining race*): an interrupt written in the moment between the CLI ending a turn and the daemon reading that
 `result` can reach the turn that the CLI started for a written hand-over. The daemon cannot see it. No message is lost or repeated: that
-message is in the transcript and its turn is marked interrupted.
+message is in the transcript and its turn is marked interrupted. FR-014 names this exception; a daemon test makes the fake CLI do it and
+checks that the state settles.
 
 ### Stop, process end, restart (FR-017, FR-018, FR-028)
 
 **Stop** is unchanged; the step then keeps `handed` until the turn ends. On process end and start, `handed` returns to the queue's head
 in order, on hold, each marked `unsure`. A receipt read after that, from the old process's last output, removes the marked entry unless
-it was edited. The mark ends with an edit or when the entry leaves the queue. A message that opened its own turn counts as received once
-it is written, as every message does today: it is in the transcript, followed by the note that the turn ended without a result.
+it was edited; an edited one stays, and the transcript shows the text that was received. The mark ends with an edit or when the entry
+leaves the queue. Entries that return one by one keep the order of their hand-over (data-model.md).
 
 ### Refusals and repeats (FR-014, FR-019, FR-021 to FR-023)
 
 [contracts/client-api.md](contracts/client-api.md) has shapes and reasons. `send_now` takes a list, so **Send all now** is one lock
 section and one request. An entry that is already in `handed`, or was received after a send now, is not an error: `SessionInput` keeps
 the last 64 such ids (R9). Both requests are `Access::Write`, and `holds::wakes` names the session for both, because they give the agent
-work. A daemon without `send-now/1` is never sent either.
+work. A daemon without `send-now/1` is never sent `SendNow`, one without `send-now/2` never `InterruptAndSend`; the view says for each
+whether it is offered.
 
 ### The view (FR-006, FR-009, FR-011, FR-012, FR-020, FR-025)
 
@@ -184,7 +190,7 @@ No new log line carries text or a picture's name. `Debug` of `HandedView` prints
 | FR-002, FR-004, FR-006, FR-007 | *Writing during a turn*; `HandedOver.tsx` |
 | FR-003 | *The two lists*; *The turn the CLI starts by itself* |
 | FR-011, FR-012 | contracts/ui.md *Dialog* |
-| FR-013, FR-014, FR-015 | *Interrupt and send now* |
+| FR-013, FR-014, FR-015 | *Interrupt and send now*; for FR-014 with its *Known limit* |
 | FR-016 | one list holds an entry at a time; new `uuid` per write; the remembered ids |
 | FR-017, FR-018, FR-028 | *Stop, process end, restart*; `saved_queue.rs` |
 | FR-019, FR-021, FR-022, FR-023 | *Refusals and repeats*; contracts/client-api.md |
@@ -199,7 +205,7 @@ No new log line carries text or a picture's name. `Debug` of `HandedView` prints
 | Layer | What it proves |
 |---|---|
 | core unit: `input.rs`, `turn.rs`, `receipt.rs`, `saved_queue.rs`, `user_message.rs`, `structured_golden.rs`, `content.rs`, `session_input.rs`, `classify.rs`, `protocol_roundtrip.rs`, `schema_hash.rs` | every transition of data-model.md; a `/` message is never a hand-over; order; repeats; the mark; version 1 read and written; an old `StructuredInput` has no `handed`; an interrupted turn keeps its mark with a message received in it |
-| daemon, fake CLI over a socket: `structured_input.rs`, `structured_input_saved.rs` | the fake CLI gets a mode that answers as S-1, S-5, S-8 recorded; without that mode nothing is written during a turn; write order; `cancelled`; a restart brings the messages back marked |
+| daemon, fake CLI over a socket: `structured_input.rs`, `structured_input_saved.rs` | the fake CLI gets a mode that answers as S-1, S-5, S-8 recorded; without that mode nothing is written during a turn; **Send now** pressed before the first receipt line; write order; two `cancelled` in a row; a retry after a failed write; the process ending before a hand-over that opened a turn `started`; the known limit; a restart brings the messages back marked |
 | orchestrator, real daemon: `ws_send_now.rs` | N1 to N9 |
 | browser to daemon: `send_now_e2e.rs` with `send-now.spec.ts` (`real orchestrator`) | the press in the web client, the command's end, the message once in the transcript and once on stdin (FR-027) |
 | protocol, Jest | both requests, refusals, `handed` absent and present |

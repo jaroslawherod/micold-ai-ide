@@ -28,7 +28,7 @@ A reader is `forbidden`; an unknown session `not_found`; a terminal one `refused
 | `turn_ended` | `turn_ended` | the named turn is not open | The turn had already ended. Nothing was interrupted. |
 | `session_held` | `held` | a start-up script runs or the service holds the sessions back | The session is kept from working right now. The message keeps waiting. |
 | `not_running` | `not_running` | the agent does not run | existing text |
-| `send_now_outdated` | none | the daemon did not announce `send-now/1` | This daemon is too old for this. Update it. |
+| `send_now_outdated` | none | the daemon did not announce `send-now/1` (`send_now`) or `send-now/2` (`interrupt_and_send`) | This daemon is too old for this. Update it. |
 | `on_hold`, `waits_for_room` | none | the worker's task is on hold or waits for room (#2956) | as for `send_prompt` |
 
 `daemon_unreachable` after the request was sent: the outcome is not known; the next `session_input` shows it.
@@ -41,8 +41,8 @@ additions. A handed-over message is not in `queue`.
 ## Daemon wire, protocol 140 → 141
 
 - `ClientMsg::SendNow { req, session, entries: Vec<QueueEntryId> }` and `ClientMsg::InterruptAndSend { req, session, turn, entry }`, answered
-  `OperationOk(Ack)` or `OperationError` with the `detail` above. `InterruptAndSend` comes with M3, under the next protocol number and the
-  capability `send-now/2`; the client offers it only then (`SessionInputView.interrupt_and_send: bool`, left out when false).
+  `OperationOk(Ack)` or `OperationError` with the `detail` above. `InterruptAndSend` comes with M3: protocol 142,
+  capability `send-now/2`, and `StructuredInput.interrupt_and_send: bool`, which the view passes on; the client offers it only then.
 - `DaemonMsg::StructuredInput.handed: Option<Vec<HandedSummary>>`, defaulted: an older daemon's is `None`.
 - `QueuedSummary.unsure: bool`, defaulted.
 - Capability `send-now/1`: the orchestrator sends `SendNow` only to a daemon that announced it. `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97.

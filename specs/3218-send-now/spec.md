@@ -269,7 +269,9 @@ that the agent receives nothing until the user acts.
   make the worker receive the message next, before any waiting message. Messages handed over earlier MUST be
   received before it.
 - **FR-014**: It MUST interrupt only the turn the warning was shown for. When that turn has ended, it MUST interrupt
-  nothing and MUST tell the user.
+  nothing and MUST tell the user. One exception: when the agent has ended that turn by itself and has already gone on with a
+  handed-over message, but its report has not arrived yet, the interrupt can reach that message's turn. That turn is then
+  shown as interrupted, with the message in the transcript; no message is lost or repeated. The same holds for **Stop**.
 - **FR-015**: The other waiting messages MUST be kept in their order and MUST go on hold as after **Stop**, or stay
   on hold when they were. None of them may be sent until the user releases the queue or sends it with a control of this
   feature. When FR-014 interrupted nothing, the hold MUST NOT change.
@@ -338,7 +340,8 @@ that the agent receives nothing until the user acts.
   that runs: the user decided that **Send now** does not interrupt.
 - The agent takes a message given to it during a turn when a command of the turn returns, in the same turn, and tells
   when it did (probed on Claude Code 2.1.358). When an agent's version does neither, the message is received after
-  the turn, as FR-003 says, and is still delivered once.
+  the turn, as FR-003 says, and is still delivered once. From an agent that does not tell, a message counts as received
+  when it was given to it, as every message does today.
 - A message once handed over cannot be reliably called back, so it cannot be edited or removed. The user can still
   write another message.
 - Messages sent now arrive as separate messages in order; how the agent answers them, together or one by one, is the
