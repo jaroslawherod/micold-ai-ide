@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use tokio::runtime::Handle;
 
 use super::workers::{no_session, running, session_place, session_refusal, unit_ref, Workers};
+use crate::coordination::board_sessions::guard_done;
 use crate::coordination::daemons::SendPrompt;
 use crate::coordination::holds::{read_later, waits_code};
 use crate::coordination::messages::{store_event_for, MessageEnv};
@@ -26,6 +27,9 @@ pub fn run(
     now: i64,
 ) -> Result<Value, CoordinatorCallError> {
     let unit = running(workers.named(id, target)?)?;
+    if let Some(queue) = workers.queue {
+        guard_done(queue, workers.units, unit.record.id.as_str())?;
+    }
     if let Err(refused) = workers.awake(&unit) {
         let (Some(code), Some(messages)) = (waits_code(&refused), messages) else {
             return Err(refused);

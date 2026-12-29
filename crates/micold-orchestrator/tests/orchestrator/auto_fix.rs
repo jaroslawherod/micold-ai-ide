@@ -310,13 +310,8 @@ fn the_answer_about_failed_checks_names_the_conflict_that_came_meanwhile() {
         w.look(&monitor, failed(conflict()), "h3", Ci::Failing);
         assert_eq!(w.told(&task).len(), before, "the user is asked");
         let request = w.bounce_question().0.message.request_id;
-        let env = MessageEnv {
-            messages: &w.messages,
-            units: &*w.units,
-            now: w.now,
-        };
         let asked = ["c1".to_owned()];
-        answer_question::by_user(&env, &asked, &request, "jo", Some("go on"), None).unwrap();
+        answer_question::by_user(&w.env(), &asked, &request, "jo", Some("go on"), None).unwrap();
         w.advance();
         w.advance();
         let told = w.told(&task);

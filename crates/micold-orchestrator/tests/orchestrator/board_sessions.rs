@@ -43,7 +43,10 @@ use micold_orchestrator::coordination::messages::{
     MessageEnv, Pointer,
 };
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
-use micold_orchestrator::coordination::operations::{answer_question, report_not_ready};
+use micold_orchestrator::coordination::operations::workers::Workers;
+use micold_orchestrator::coordination::operations::{
+    answer_question, report_not_ready, send_session_input,
+};
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::placing::apply_room;
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
@@ -922,6 +925,89 @@ fn a_finished_items_worker_is_stopped_after_a_crash_between_park_and_stop() {
             w.look();
             assert!(w.fake.called().is_empty(), "closed: {closed}: stopped once");
         }
+    });
+}
+
+impl World {
+    /// The worker of an item that was merged on GitHub, parked, its unit not closed: task, unit,
+    /// session.
+    fn merged_and_parked(&self) -> (String, String, String) {
+        let (task, unit) = self.implementing();
+        let monitor = self.report(&unit);
+        self.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        let session = format!("s-{task}");
+        assert_eq!(self.looks(), [format!("stop {session}")]);
+        (task, unit, session)
+    }
+
+    /// What `send_session_input` to `session` answers.
+    fn send_input(&self, session: &str) -> Result<Value, String> {
+        let workers = Workers {
+            units: &self.units,
+            projects: &[],
+            lost: &BTreeSet::new(),
+            queue: Some(&self.queue),
+        };
+        send_session_input::run(
+            &self.fake,
+            self.runtime.handle(),
+            workers,
+            Some(&self.messages),
+            &CoordinatorId::new(C),
+            session,
+            "one more thing",
+            self.now,
+        )
+        .map_err(|refused| refused.code)
+    }
+}
+
+/// #2947: nothing is stored for a worker that no turn will read it.
+#[test]
+fn a_message_to_the_parked_worker_of_a_done_item_is_refused() {
+    each(|w| {
+        let (_, unit, session) = w.merged_and_parked();
+        w.question(&unit, &session);
+        let before = w.messages.list(C).unwrap().len();
+        let answered = answer_question::by_coordinator(&w.env(), C, "coordinator", "q1", "left");
+        assert_eq!(answered.unwrap_err().code, "task_done");
+        let asked = [C.to_owned()];
+        let by_user = answer_question::by_user(&w.env(), &asked, "q1", "jo", Some("left"), None);
+        assert_eq!(by_user.unwrap_err().code, "task_done");
+        assert_eq!(w.send_input(&session).unwrap_err(), "task_done");
+        assert_eq!(w.messages.list(C).unwrap().len(), before);
+        assert_eq!(w.fake.called(), Vec::<String>::new());
+    });
+}
+
+/// #2947: the parked mark goes, and the runtime does not stop what a user started.
+#[test]
+fn a_session_of_a_done_item_that_a_user_started_is_left_running() {
+    each(|mut w| {
+        let (_, unit, session) = w.merged_and_parked();
+        w.fake.state(&session, SessionState::Idle);
+        w.now += 60;
+        assert_eq!(w.looks(), Vec::<String>::new());
+        assert!(!w.unit(&unit).is_parked());
+        assert!(w.unit(&unit).parking.by_hand);
+        // A new process of the orchestrator reads the mark from the store.
+        w.looks = Looks::default();
+        assert_eq!(w.looks(), Vec::<String>::new());
+        w.send_input(&session).unwrap();
+        assert_eq!(
+            w.fake.called(),
+            [format!("prompt {session}: one more thing")]
+        );
+
+        // The user ends it: no exit of the worker, and it is parked again.
+        w.fake.state(&session, SessionState::Stopped);
+        let stopped = std::slice::from_ref(&session);
+        let settled = settle_exited(&w.message_env(), stopped, &BTreeSet::new()).unwrap();
+        assert!(settled.is_empty());
+        assert_eq!(w.looks(), Vec::<String>::new());
+        assert!(w.unit(&unit).is_parked());
+        assert!(!w.unit(&unit).parking.by_hand);
+        assert_eq!(w.send_input(&session).unwrap_err(), "task_done");
     });
 }
 

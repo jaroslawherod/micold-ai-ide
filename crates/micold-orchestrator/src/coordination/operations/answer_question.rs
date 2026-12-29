@@ -7,6 +7,7 @@ use micold_core::coordination::message::{
 use micold_core::platform::client_api::messages::QuestionRow;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
+use crate::coordination::board_sessions::guard_done;
 use crate::coordination::holds::{guard, waits_code, Named};
 use crate::coordination::messages::{
     answer_refusal, answer_text, current_row, find_question, internal, is_go_ahead, is_proposal,
@@ -47,7 +48,7 @@ pub fn by_coordinator(
         ));
     }
     let by = AnsweredBy::Coordinator;
-    let pointer = answer(&messages, id, request_id, &by, session, text)?;
+    let pointer = answer(env, id, request_id, &by, session, text)?;
     Ok((later, pointer))
 }
 
@@ -55,13 +56,14 @@ pub fn by_coordinator(
 /// of `text` and `option`, refused `invalid_answer` otherwise or when blank. The question as stored
 /// now and the pointer due to its reader.
 pub fn by_user(
-    env: &MessageEnv<'_>,
+    queue: &QueueEnv<'_>,
     coordinators: &[String],
     request_id: &str,
     user: &str,
     text: Option<&str>,
     option: Option<&str>,
 ) -> Result<(QuestionRow, Option<Pointer>), CoordinatorCallError> {
+    let env = &queue.message_env();
     let invalid = || {
         refusal(
             "invalid_answer",
@@ -80,7 +82,7 @@ pub fn by_user(
         ));
     }
     let pointer = answer(
-        env,
+        queue,
         &coordinator,
         request_id,
         &AnsweredBy::User(user.to_owned()),
@@ -94,13 +96,14 @@ pub fn by_user(
 /// answer wins by the store's conditional update; an answer after the asker's done goes to the
 /// coordinator as a notice. The pointer for the answer's reader, if one is due.
 fn answer(
-    env: &MessageEnv<'_>,
+    queue: &QueueEnv<'_>,
     coordinator: &str,
     request_id: &str,
     by: &AnsweredBy,
     from_session: &str,
     text: &str,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let env = &queue.message_env();
     if text.trim().is_empty() {
         return Err(refusal("invalid_argument", "the answer must not be blank"));
     }
@@ -111,6 +114,18 @@ fn answer(
             refused,
             answer_text(&all, &question.id).as_deref(),
         ));
+    }
+    let latest_done = all
+        .iter()
+        .filter(|(m, _)| {
+            m.message.kind == MessageKind::Done && m.message.unit == question.message.unit
+        })
+        .map(|(m, _)| m.seq)
+        .max();
+    let reader = answer_reader(&question.message.from_session, question.seq, latest_done);
+    // An answer that no turn would read is refused before anything is claimed (#2947).
+    if let (Some(_), Some(unit)) = (reader.as_deref(), question.message.unit.as_deref()) {
+        guard_done(queue.queue, queue.units, unit)?;
     }
     let reply_id = format!("reply:{}", question.id);
     if !env
@@ -126,14 +141,6 @@ fn answer(
             answer_text(&all, &question.id).as_deref(),
         ));
     }
-    let latest_done = all
-        .iter()
-        .filter(|(m, _)| {
-            m.message.kind == MessageKind::Done && m.message.unit == question.message.unit
-        })
-        .map(|(m, _)| m.seq)
-        .max();
-    let reader = answer_reader(&question.message.from_session, question.seq, latest_done);
     let reply = NewMessage {
         coordinator: coordinator.to_owned(),
         kind: MessageKind::Answer,
@@ -188,8 +195,7 @@ mod tests {
             board.worker("one", "s1");
             ask(&board, "s1", "r1").unwrap();
             let env = board.coordination.queue_env();
-            let messages = env.message_env();
-            let user = || by_user(&messages, &all, "r1", "ann", Some("yes"), None).map(drop);
+            let user = || by_user(&env, &all, "r1", "ann", Some("yes"), None).map(drop);
             let coordinator = || by_coordinator(&env, "c1", "cs", "r1", "yes").map(drop);
             if user_first { user() } else { coordinator() }.unwrap();
             let late = [user().unwrap_err(), coordinator().unwrap_err()];

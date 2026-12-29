@@ -140,6 +140,12 @@ impl StoredUnit {
     pub fn is_parked(&self) -> bool {
         self.parking.at.is_some()
     }
+
+    /// Whether the end of its session is no exit of its worker: the board parked it, or a user runs
+    /// the session of a finished item (#2947).
+    pub fn is_resting(&self) -> bool {
+        self.is_parked() || self.parking.by_hand
+    }
 }
 
 /// The board stopped the session of a unit whose item needs none, and may be starting it again
@@ -160,6 +166,9 @@ pub struct Parking {
     pub seen_down: bool,
     /// Its item is over and it was parked, and its session is still to be stopped (#2886).
     pub stop_due: bool,
+    /// Its item is DONE and a user started its parked session: it is not parked, and the runtime does
+    /// not stop it (#2947).
+    pub by_hand: bool,
 }
 
 /// The workspace a unit was started in, read once at start and kept (FR-097): a harness switched

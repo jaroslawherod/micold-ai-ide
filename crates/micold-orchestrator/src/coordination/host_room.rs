@@ -336,7 +336,8 @@ impl Seen<'_> {
             let going = if unit.is_parked() {
                 !runs && unit.parking.at.is_some_and(stopped)
             } else {
-                over || held && runs
+                // One a user runs does not leave by itself (#2947).
+                over && !unit.parking.by_hand || held && runs
             };
             room.leaving += u32::from(going);
             match open {

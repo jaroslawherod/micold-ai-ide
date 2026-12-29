@@ -14,7 +14,7 @@ use micold_core::coordination::message::MessageKind;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
-use micold_core::fleet::store::StoreError;
+use micold_core::fleet::store::{StoreError, UnitStore};
 use micold_core::platform::client_api::messages::{
     DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
     SessionKind, SessionState, Snapshot,
@@ -32,8 +32,9 @@ use super::board::{
 use super::daemons::BoardHost;
 use super::holds::HoldNote;
 use super::merge_gate::carried_out;
-use super::messages::{unread_pointer, Pointer};
+use super::messages::{refusal, unread_pointer, Pointer};
 use super::queue::{had_earlier, internal, QueueEnv};
+use super::queue_store::SqlQueueStore;
 use super::worker_pods_store::PodWrite;
 use crate::coordination::board_store::Loaded;
 use crate::coordination::queue_store::StoredTask;
@@ -60,6 +61,8 @@ pub struct Looks {
     lost: Mutex<BTreeSet<String>>,
     /// The sessions of the tasks on hold that were seen without a process (#2956).
     held: Mutex<BTreeSet<String>>,
+    /// The units a user ran of a DONE item whose session was seen without a process (#2947).
+    ran: Mutex<BTreeSet<String>>,
 }
 
 /// What this look saw, for the next one.
@@ -69,6 +72,7 @@ struct Now {
     up: BTreeSet<String>,
     lost: BTreeSet<String>,
     held: BTreeSet<String>,
+    ran: BTreeSet<String>,
 }
 
 /// Whether `id` was in `last` too; `now` keeps it for the next look.
@@ -206,7 +210,89 @@ fn pod_for_answer(env: &QueueEnv<'_>, row: &WorkerRecord) -> Result<(), Coordina
 /// Whether the worker of a finished item is still to be stopped: not parked yet, or parked with the
 /// stop not seen to be made (#2886).
 fn to_stop(unit: &StoredUnit) -> bool {
-    !unit.is_parked() || unit.parking.stop_due
+    // One a user runs is theirs to stop (#2947).
+    !unit.parking.by_hand && (!unit.is_parked() || unit.parking.stop_due)
+}
+
+/// Whether `unit` is the worker of a DONE item of `board`.
+fn is_of_done(board: &Loaded, unit: &str) -> bool {
+    let done = ItemState::Ended(Ending::Done);
+    let mut of = board.tasks.iter().filter(|t| t.place == done);
+    of.any(|t| t.unit.as_deref() == Some(unit))
+}
+
+/// Refused while `unit` is the parked worker of a DONE item: nothing types to its stopped session
+/// and no turn reads what is stored for it (#2947). **Blocking.**
+///
+/// # Errors
+///
+/// `task_done`, or `internal`.
+pub(super) fn guard_done(
+    queue: &SqlQueueStore,
+    units: &dyn UnitStore,
+    unit: &str,
+) -> Result<(), CoordinatorCallError> {
+    let units = units.units().map_err(internal)?;
+    let parked = |u: &StoredUnit| {
+        u.record.id.as_str() == unit && u.record.state == UnitState::Running && u.is_parked()
+    };
+    if !units.iter().any(parked) || !is_of_done(&queue.board(&units).map_err(internal)?, unit) {
+        return Ok(());
+    }
+    Err(refusal(
+        "task_done",
+        "the task of this worker is done and its session is stopped, so nothing was sent: \
+         close its unit with close_unit, and enqueue a new task for more work",
+    ))
+}
+
+/// The running units of DONE items whose session a user may start or end: parked with the stop made,
+/// or run by a user already (#2947).
+fn startable<'a>(board: &Loaded, units: &'a [StoredUnit]) -> Vec<&'a StoredUnit> {
+    let running = units
+        .iter()
+        .filter(|u| u.record.state == UnitState::Running);
+    running
+        .filter(|u| u.parking.by_hand || u.is_parked() && !u.parking.stop_due)
+        .filter(|u| is_of_done(board, u.record.id.as_str()))
+        .collect()
+}
+
+/// Takes the parked mark off a DONE item's worker whose session two looks find live, and puts it
+/// back once two looks find that session ended.
+fn run_by_hand(
+    env: &SessionsEnv<'_>,
+    unit: &StoredUnit,
+    snapshot: &Snapshot,
+    now: &mut Now,
+) -> Result<(), CoordinatorCallError> {
+    let (queue, id) = (&env.queue, &unit.record.id);
+    let Some(session) = unit.session_id.as_deref() else {
+        return Ok(());
+    };
+    let row = snapshot.sessions.iter().find(|s| s.id == session);
+    match seen(snapshot, unit, row) {
+        // Its stop may still show as live for a moment.
+        Seen::Live { .. }
+            if unit
+                .parking
+                .at
+                .is_some_and(|at| queue.now - at >= STOP_SECS)
+                && twice(&env.looks.up, &mut now.up, session) =>
+        {
+            if queue.queue.take_by_hand(id).map_err(internal)? {
+                tracing::info!(
+                    unit = id.as_str(),
+                    "board: a finished worker was started by hand"
+                );
+            }
+        }
+        Seen::Down if unit.parking.by_hand && twice(&env.looks.ran, &mut now.ran, id.as_str()) => {
+            queue.queue.end_by_hand(id, queue.now).map_err(internal)?;
+        }
+        Seen::Live { .. } | Seen::Down | Seen::Starting | Seen::Unknown => {}
+    }
+    Ok(())
 }
 
 /// The units whose worker is needed no more and was not stopped yet: those of the items that are
@@ -390,7 +476,12 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             let unread = h.wants && parking.brief_due;
             h.wants == h.unit.is_parked() || parking.go_on_due || unread
         });
-    let none = held.is_empty() && ended.is_empty() && closed.is_empty() && stops.is_empty();
+    let startable = startable(&board, &units);
+    let none = held.is_empty()
+        && ended.is_empty()
+        && closed.is_empty()
+        && stops.is_empty()
+        && startable.is_empty();
     if none || !(due || queue.now % 10 < 2) {
         return Ok((pointers, false));
     }
@@ -472,10 +563,14 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     for unit in closed.into_values() {
         stop_closed(env, unit, &snapshot, &mut now)?;
     }
+    for unit in startable {
+        run_by_hand(env, unit, &snapshot, &mut now)?;
+    }
     keep(&env.looks.idle, now.idle);
     keep(&env.looks.up, now.up);
     keep(&env.looks.lost, now.lost);
     keep(&env.looks.held, now.held);
+    keep(&env.looks.ran, now.ran);
     let mut marked: BTreeSet<String> = held
         .iter()
         .filter(|h| marked(h.task))

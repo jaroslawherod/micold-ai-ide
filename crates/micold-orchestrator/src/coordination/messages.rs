@@ -599,7 +599,7 @@ pub fn settle_exited(
     for unit in env.units.units().map_err(internal)? {
         // A parked session is stopped on purpose (#2814 FR-031).
         let ended = unit.record.state == UnitState::Running
-            && !unit.is_parked()
+            && !unit.is_resting()
             && unit
                 .session_id
                 .as_ref()
@@ -667,7 +667,7 @@ fn unseen<'a>(
 ) -> impl Iterator<Item = (&'a str, &'a str)> {
     units
         .iter()
-        .filter(|u| u.record.state == UnitState::Running && !u.is_parked())
+        .filter(|u| u.record.state == UnitState::Running && !u.is_resting())
         .filter_map(|u| Some((u.daemon.as_str(), u.session_id.as_deref()?)))
         .filter(|(_, s)| !snapshot.sessions.iter().any(|x| x.reachable && x.id == *s))
 }
@@ -752,7 +752,7 @@ pub fn tell_away(
     about: &dyn Fn(&StoredUnit) -> Option<super::unit_supervision::About>,
 ) -> Vec<Pointer> {
     let mut pointers = Vec::new();
-    let running = |u: &&StoredUnit| u.record.state == UnitState::Running && !u.is_parked();
+    let running = |u: &&StoredUnit| u.record.state == UnitState::Running && !u.is_resting();
     for unit in units.iter().filter(running) {
         let Some(session) = unit.session_id.as_deref() else {
             continue;
@@ -1724,7 +1724,7 @@ impl crate::coordination::service::CoordinationService {
                 },
             )
         } else {
-            answer_question::by_user(&env, &ids, request_id, name, text, option)
+            answer_question::by_user(&self.queue_env(), &ids, request_id, name, text, option)
         };
         self.messages_changed();
         done

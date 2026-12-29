@@ -122,6 +122,28 @@ impl SqlQueueStore {
         )
     }
 
+    /// A user started the session of the parked `unit`, whose stop was made (#2947): it is parked no
+    /// more.
+    pub fn take_by_hand(&self, unit: &UnitId) -> Result<bool, StoreError> {
+        self.on_unit(
+            unit,
+            "UPDATE units SET parked_at = NULL, resume_started_at = NULL, resume_failures = 0, \
+             by_hand = 1 WHERE tenant_id = $1 AND id = $2 AND parked_at IS NOT NULL \
+             AND stop_due = 0",
+            None,
+        )
+    }
+
+    /// The session a user ran for `unit` ended: it is parked again.
+    pub fn end_by_hand(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
+        self.on_unit(
+            unit,
+            "UPDATE units SET parked_at = $3, by_hand = 0 \
+             WHERE tenant_id = $1 AND id = $2 AND by_hand = 1",
+            Some(now),
+        )
+    }
+
     /// Marks `unit` as to be told to go on (`due`), or notes that it was told (#2884).
     pub fn set_go_on_due(&self, unit: &UnitId, due: bool) -> Result<bool, StoreError> {
         let sql = if due {
