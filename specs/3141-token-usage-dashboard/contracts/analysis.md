@@ -201,5 +201,5 @@ pub enum StepKind { Text, Message, Result, Image, Answer, Reference }
 `tokens` is set where the estimate is not made from bytes: `Answer` its `output_tokens`, `Reference` a known size in tokens. The estimate of a block by §2 follows from its `StepBlock` alone: `Text` from bytes and code, `Message` and `Result` the same + 30, `Image` 1,500, `Answer` its tokens, `Reference` its tokens, else from bytes (its size in the launch note), else 400.
 `median_difference(steps)`: over the steps with `boundary: false`, `room > 0` and at least one block, the median of `|sum of estimates − room| / room`, in thousandths, rounded down. No such step: none.
 
-`token-use-check --sizes` prints `{"v": 1, "steps": [...]}` with these fields and nothing else; `median_difference` of what it printed is the figure that the command prints without it.
+`token-use-check` leaves `cost-state` lines out: its totals are those of the requests in the files. `token-use-check --sizes` prints `{"v": 1, "steps": [...]}` with these fields and nothing else; `median_difference` of what it printed is the figure that the command prints without it.
 **Example.** The second request of §3: room 3,000, an answer with tokens 300 and a result of 5,356 bytes of prose, ceil(5,356 / 2.26) + 30 = 2,400: 300 / 3,000 = 100 thousandths.
