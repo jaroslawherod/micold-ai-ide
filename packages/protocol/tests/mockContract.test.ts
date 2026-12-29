@@ -147,4 +147,42 @@ describe("the mock's default models (#2992)", () => {
     await o.startCoordinatorSession(id);
     expect((await o.getSnapshot()).sessions).toEqual(before);
   });
+
+  const NOTHING = ["not_yet", "before_recording", "other_cli", "old_daemon", "none_in_period"] as const;
+  const sum = (rows: { figures: { total: number } }[]) => rows.reduce((n, r) => n + r.figures.total, 0);
+
+  it("a task's token use decodes to the mock's, and its parts and sources add up to the total (#3141)", async () => {
+    const { api, transport, lastId } = await connected();
+    const mock = createMockApi();
+    mock.control.pushChange({ kind: "upsert", entity: { type: "task", value: { id: "use-task", title: "Fix it", project: "p", coordinator: "c", phase: "done" } as never } });
+    const view = await mock.api.orchestrator.getTokenUse({ kind: "task", id: "use-task" }, "all");
+    const asked = api.getTokenUse({ kind: "task", id: "use-task" }, "all");
+    expect(transport.sent.at(-1)).toMatchObject({ type: "get_token_use", subject: { kind: "task", id: "use-task" }, period: "all" });
+    transport.deliver({ id: lastId(), type: "token_use", view });
+    await expect(asked).resolves.toEqual(view);
+
+    expect(view.name).toBe("Fix it");
+    expect(new Set(view.parts.map((p) => p.part))).toEqual(new Set(["plan", "implementation", "ci", "ci_fixes", "review_changes", "conflict_fixes", "review_and_ship", "other"]));
+    expect(view.parts.filter((p) => p.part === "ci_fixes").map((p) => p.round).sort()).toEqual([1, 2]);
+    expect(view.subagents.total).toBeGreaterThan(0);
+    expect(view.sources.map((s) => s.source).sort()).toEqual(["claude_code", "conversation", "harness", "micold"]);
+    expect(sum(view.parts)).toBe(view.total.total);
+    expect(sum(view.sources)).toBe(view.total.total);
+    for (const s of view.sources) expect(sum(s.items)).toBe(s.figures.total);
+    expect(view.total.input + view.total.written + view.total.read + view.total.output).toBe(view.total.total);
+    expect(view.outputs.some((o) => o.label.length >= 80)).toBe(true);
+  });
+
+  it.each(NOTHING)("a session with nothing to show says why: %s (#3141)", async (nothing) => {
+    const { api } = createMockApi();
+    const view = await api.orchestrator.getTokenUse({ kind: "session", id: `use-${nothing}` }, "all");
+    expect(view.nothing).toBe(nothing);
+    expect(view.total.total).toBe(0);
+    expect(view.parts).toEqual([]);
+  });
+
+  it("the token use of a thing the mock does not have is refused (#3141)", async () => {
+    const { api } = createMockApi();
+    await expect(api.orchestrator.getTokenUse({ kind: "task", id: "none" }, "all")).rejects.toMatchObject({ code: "not_found" });
+  });
 });

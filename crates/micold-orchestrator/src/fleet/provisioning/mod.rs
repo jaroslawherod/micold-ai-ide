@@ -53,6 +53,16 @@ pub trait DaemonProbe: Send + Sync {
     fn live_sessions<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>> {
         self.sessions(daemon)
     }
+
+    /// Stop what `daemon` runs, before it is drained: an open turn hands over nothing.
+    fn end_sessions<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    /// Have `daemon` hand over its token use, before it is deleted (#3141 FR-003).
+    fn drain_token_use<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// The probe of a deployment that cannot ask: no daemon is known to run a session.

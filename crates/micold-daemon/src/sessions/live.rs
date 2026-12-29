@@ -39,6 +39,11 @@ impl<S> LiveSessions<S> {
     pub fn gate(&self, session: SessionId) -> Gate {
         Arc::clone(self.gates.lock().entry(session).or_default())
     }
+
+    /// Every session's gate.
+    pub fn gates(&self) -> Vec<Gate> {
+        self.gates.lock().values().map(Arc::clone).collect()
+    }
 }
 
 #[cfg(test)]

@@ -258,7 +258,7 @@ impl Stand {
     }
 
     /// The worker of `row` calls a tool.
-    async fn worker_says(
+    pub(super) async fn worker_says(
         &self,
         row: &WorkerRecord,
         tool: &str,
@@ -289,7 +289,7 @@ impl Stand {
     }
 
     /// The worker of `row` pushes its commit and reports pull request `number`, which reads as `state` says.
-    async fn reports(&self, row: &WorkerRecord, number: u64, state: Value) {
+    pub(super) async fn reports(&self, row: &WorkerRecord, number: u64, state: Value) {
         let at = self.worktree(row);
         self.push(&at);
         let mut script = json!({"repo": "acme/a", "number": number});
@@ -303,7 +303,7 @@ impl Stand {
     }
 
     /// The owner approves pull request `number` of `row`'s task, and the runtime merges it.
-    async fn is_merged(&self, office: &Office, row: &WorkerRecord, number: u64) {
+    pub(super) async fn is_merged(&self, office: &Office, row: &WorkerRecord, number: u64) {
         let task = row.task.as_ref().unwrap();
         until("it waits for the owner", async || {
             self.task(office, task).await["phase"] == "review_ship"

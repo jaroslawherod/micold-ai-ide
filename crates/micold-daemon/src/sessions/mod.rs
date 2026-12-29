@@ -28,4 +28,5 @@ pub mod structured;
 pub mod supervision;
 pub mod supervisor;
 pub mod terminal;
+pub mod token_use;
 pub mod worktree_procs;

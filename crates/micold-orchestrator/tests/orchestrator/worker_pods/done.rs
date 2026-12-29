@@ -338,6 +338,38 @@ async fn clean_done_worker_is_removed_with_its_volume() {
     assert!(audit[0].1.contains("draft"), "{audit:?}");
 }
 
+/// #3141 FR-003: before a released worker's instance is deleted, what its daemon still holds is
+/// asked for. One that hands everything over leaves its sessions whole; one that cannot be asked
+/// leaves them incomplete.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_released_workers_daemon_is_drained_first() {
+    for old in [false, true] {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        stand
+            .listener
+            .no_drain
+            .store(old, std::sync::atomic::Ordering::SeqCst);
+        let row = stand.worker(&office, "feat/one").await;
+        let instance = row.instance.clone().unwrap();
+        let session = format!(
+            "INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, terminal, \
+             first_at, last_at, at_least) VALUES ('default','s','{instance}',0,1,1,0)"
+        );
+        stand.sql(session.leak()).await;
+        assert_eq!(stand.close(&office, &row).await["pod"], "released");
+        stand.nothing_left(&office).await;
+        let lost = read(stand.dir(), |db| {
+            let sql = "SELECT COUNT(*) FROM token_use_sessions WHERE incomplete = 'lost'";
+            db.block_on(async { sqlx::query_scalar::<_, i64>(sql).fetch_one(db.pool()).await })
+                .unwrap()
+                .unwrap()
+        })
+        .await;
+        // The row written here and the worker's own session, of which nothing was heard.
+        assert_eq!(lost, 2 * i64::from(old), "old daemon: {old}");
+    }
+}
+
 /// US1.3, FR-002: work that cannot be read is asked for once more, and the pod goes with it as
 /// unknown, whether the daemon does not answer or cannot be asked.
 #[tokio::test(flavor = "multi_thread")]

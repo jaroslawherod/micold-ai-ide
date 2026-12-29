@@ -73,6 +73,9 @@ function applyOne(snap: Snapshot, change: Change): Snapshot {
     case "default-models":
       next.defaultModels = change.defaultModels;
       return next;
+    case "token-use":
+      // No list changes: whoever shows token use asks again.
+      return next;
   }
 }
 
