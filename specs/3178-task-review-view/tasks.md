@@ -7,7 +7,7 @@
 - [x] T004 Orchestrator use case, refusals, `feedback` event and parked resume, tests in `tests/orchestrator`
 
 ## M2 client (US1 to US4)
-- [ ] T005 `ReviewTaskButton` at every site, narrow and wide, i18n en and pl
-- [ ] T006 Route `task=`, task mode of `ChangesView`
-- [ ] T007 Feedback bar: send, request changes, approve, confirmations and refusals
-- [ ] T008 `ui-review`, user docs
+- [x] T005 `ReviewTaskButton` at every site, narrow and wide, i18n en and pl
+- [x] T006 Route `task=`, task mode of `ChangesView`
+- [x] T007 Feedback bar: send, request changes, approve, confirmations and refusals
+- [x] T008 `ui-review`, user docs

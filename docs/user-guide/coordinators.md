@@ -547,6 +547,17 @@ Switching it off names the tasks in **Review and ship** that would then merge, a
 also warns when the project counts pull requests without checks as green. The board of such a project says
 **Merges without approval** under its name.
 
+### Review a task's changes
+
+Every task whose worker has started has a **Review changes** button, beside its pull request where it
+has one: on the board card, the workers' lists, the decision dialog and a question about its failed
+checks. It opens the changes of the worker's worktree, per file, on its pull request where there is one.
+
+Write a note, comment on lines, and press **Send feedback**: both reach the task's worker, a parked one
+is brought back, and the task stays in its phase. In CI and REVIEW/SHIP, **Request changes** sends the
+same and returns the task to IMPLEMENT. In REVIEW/SHIP an owner can also **Approve** here. The feedback
+stays in Micold; nothing is posted to the pull request. A viewer reads the changes only.
+
 ### Pull requests
 
 A pull request chip reads `project/repository #number · state · CI status` once a worker
