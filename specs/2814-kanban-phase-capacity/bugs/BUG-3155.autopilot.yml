@@ -12,15 +12,15 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-1vfsfv
 started: 2026-12-29
-phase: bugfix
-next_step: "Re-review the bug patch (round 2, sonnet, /tmp/bug3155-review/prompt-r2.md), then milestone M7"
+phase: implement
+next_step: "Review A of M7 (medium, /tmp/bug3155-review/review-a-M7.md), then open the PR from /tmp/bug3155-review/pr-title.txt and pr-body.md"
 prs: []
 milestones:
   - id: M7
     tasks: T080-T085
     tier: full
     deliverable: a worker says that more pull requests follow, and the task ends only after the last one merges
-    state: queued
+    state: running
 tasks:
   - id: Bugfix 3155
     unit: Bugfix 3155
@@ -35,6 +35,25 @@ tasks:
       - gate: speckit-bugfix-verify
         status: run
         result: "BUG patched and traceable; FR-047, US4.20, edge case, superseded table and plan sections contradicted or were missing, all fixed"
+  - id: M7 3155
+    unit: Milestone M7 3155
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy -D warnings (core, orchestrator, e2e, daemon), cargo fmt --check"
+        status: run
+        result: green
+      - gate: "micold-core and micold-orchestrator tests, flow.test.sh, e2e-inventory.test.sh, check-doc-set-complete.sh"
+        status: run
+        result: "green but 4 core tests that fail for root, and the flaky a_kept_pod_whose_volume_is_gone_is_released_in_silence (1 of 2 alone)"
+      - gate: "kind journey coordinator::board two pull requests in a row"
+        status: excluded
+        reason: "no cluster here; compiled, CI kube-e2e runs it"
+      - gate: "visual pass"
+        status: excluded
+        reason: "visual-change.sh exits 1"
 decisions:
   - id: D1
     phase: bugfix
@@ -66,7 +85,13 @@ reviews:
     scope: M7
     snapshot: "1311c44a8b1a59414639987a225dc3fa08c27ae9:ef015424779f5219bc445813562521f1309fd0fc"
     head: ef015424779f5219bc445813562521f1309fd0fc
-    verdict: "pending: prompt at /tmp/bug3155-review/prompt-r2.md"
+    verdict: "CLEAN (2 MINORs, fixed with M7)"
+  - review: Review A M7
+    round: 1
+    scope: M7
+    snapshot: "45c985fc73362be00b0ba409eb4cbe8578ef01f6:bf02599d336e75f8dd3a451f588ed4f6e09fcbe7"
+    head: bf02599d336e75f8dd3a451f588ed4f6e09fcbe7
+    verdict: "pending: prompt at /tmp/bug3155-review/review-a-M7.md"
 declined: []
 handover: None.
 escalation: None.
