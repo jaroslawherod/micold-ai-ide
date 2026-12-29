@@ -563,3 +563,23 @@ Test first: the commit "red tests for the findings of the first reviews of M4b" 
 
 - The first run of A4 after the fix was red for its test: a check of what is unsaved that had begun waits 8 s for the daemon, and the clock went on before the driver noted when that was away. The test waits for the note now.
 - B3: `flow_hand_off::a_session_started_by_hand_…` waited 20 s for the minute, the last check and the release together. It waits for each by itself now.
+
+### M4b, after the merge of main with #2968 M2
+
+Since #3153 a worker gives its pod back while its task waits. Test first: the commit "red tests for a hand-off without a pod, and a person's start meanwhile" has these tests on the merge, without the code.
+
+| What | Test | Red |
+|---|---|---|
+| The pod comes back for the hand-off, waits for a place, and that costs no try | `flow_hand_off::a_worker_without_a_pod_gets_it_back_for_its_hand_off` | `it waits for a place: nothing within 20s` |
+| A pod that does not come back in both tries | `flow_hand_off::a_hand_off_whose_pod_does_not_come_back_is_given_up` | `it gave up: nothing within 20s` |
+| A person starts it while its pod is away, and the hand-off ends before the pod is back | `flow_hand_off::a_persons_start_outlives_a_hand_off_that_ends_without_a_pod` | `its pod is back: nothing within 20s` |
+| A person starts it while the driver reads what is unsaved for the last time | `flow_hand_off::a_session_that_a_person_starts_during_the_last_read_keeps_its_pod` | `its pod is there` |
+| The same in the rules | core `worker_place`: `a_pod_comes_back_for_a_hand_off_without_a_slot_and_without_its_session`, `the_pod_of_a_persons_session_is_not_given_back_for_its_task`, `a_persons_start_goes_on_when_the_unit_ends_before_the_pod_is_back` | `Resuming` instead of `Present`; `EndSession` for a task on hold; `Checking` instead of `Kept` |
+
+- The give-up test had one more step after the first green: that the second try asks for the pod again. It was red on the first form of the code, which took the time of the row for the failure of this try, and looped with a clock that
+  stood still. The try is remembered instead.
+- A first form of the code parked the unit when it asked for the pod. That took it from a person who started the session at the same time, once in six runs of the third test. It parks nothing now.
+- The merge made `flow_hand_off::a_session_out_of_reach_…` red for its test, with and without the new code: the stand reads what is unsaved for 600 s since #3153, and a check in flight held the driver as long. The test has a stand of its own with 3 s.
+- `flow_hand_off::a_session_started_by_hand_…` failed now and then, on the merge without the new code too: the board looks at the sessions when the clock is at a full ten, and ticks each second, so a clock that went on at once was seldom seen there.
+  The clock stands still there for a tick now.
+- `worker_pods::resize::a_session_that_its_new_pod_left_down_…` of main failed in the whole run (`it is None: nothing within 20s`). With 8 copies at once 7 of 24 passed, and 10 of 24 on the merge without the new code; alone it passes. Not touched.
