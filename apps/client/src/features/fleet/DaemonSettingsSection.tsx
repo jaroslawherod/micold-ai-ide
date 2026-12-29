@@ -121,6 +121,11 @@ function IntegrationSwitches({ daemon, settings, onSaved }: { daemon: DaemonId; 
             <AppText>
               {t(label)}
             </AppText>
+            {key === "pullRequests" ? (
+              <AppText role="caption" tone="muted">
+                {t("settings.pullRequestsHint")}
+              </AppText>
+            ) : null}
           </View>
           {key === "pullRequests" && !settings.pullRequests ? (
             <AppText role="caption" tone="muted" testID="settings-pr-off">

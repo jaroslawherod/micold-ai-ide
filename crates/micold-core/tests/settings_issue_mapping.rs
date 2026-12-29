@@ -188,7 +188,7 @@ fn other_writers_preserve_the_mapping() {
             "jira_connections",
             "jira_enabled",
             "next_daemon_id",
-            "pr_status_enabled",
+            "pull_request_status",
             "save_terminal_history",
             "settings_version",
             "worktree_guard_enabled",
