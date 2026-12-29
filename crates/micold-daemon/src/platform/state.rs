@@ -354,8 +354,6 @@ struct Inner {
     context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
     /// Compactions the CLI reported per session (#2891), from its `compact_boundary` events.
     compactions: Arc<Mutex<HashMap<SessionId, u32>>>,
-    /// What each session did last and the tool calls it waits for, for the stuck rule (#3157).
-    stream_activity: crate::sessions::stream_activity::StreamActivity,
     /// Since when a session has been working with its activity not pushed (#3157).
     activity_pushed: Option<micold_core::platform::clock::Uptime>,
     /// The model each session's CLI last reported (#2811).
@@ -772,6 +770,9 @@ struct LiveSession {
     /// of its activity (feature 482, research R5). A review send goes to the entry's running
     /// session with the latest reading.
     last_active: micold_core::platform::clock::Uptime,
+    /// When a tool hook last came (#3157). Apart from `last_active`, which orders the sessions by
+    /// what the user does with them.
+    tool_hook_at: Option<micold_core::platform::clock::Uptime>,
     /// Since when `activity` and the pause on the user are what they are, in Unix seconds
     /// (BUG-2995): what tells one spell of a session from the next. Input and output do not move
     /// it, nor does a shell tab or a respawn between two turns.
@@ -1448,7 +1449,6 @@ impl DaemonState {
                     task_flows: None,
                     context_tokens: Arc::default(),
                     compactions: Arc::default(),
-                    stream_activity: Default::default(),
                     activity_pushed: None,
                     reported_models: HashMap::new(),
                     mode_switching: HashMap::new(),
@@ -4989,13 +4989,13 @@ impl DaemonState {
                 // not move it. A turn that waits for a tool call or an agent run is active now
                 // (#3157).
                 let now = micold_core::platform::clock::now();
-                let (streamed, calls) = inner.stream_activity.of(summary.id);
-                let mut agents = summary.agents.iter();
+                let (streamed, calls) = match live.procs.get(&SessionProcess::Primary) {
+                    Some(Proc::Structured(child)) => child.stream_activity(),
+                    _ => (None, false),
+                };
+                let streamed = streamed.max(live.tool_hook_at);
                 let waits = *live.activity.signal() == ActivitySignal::Working
-                    && (calls
-                        || agents.any(|run| {
-                            run.state == micold_core::sessions::agent_run::AgentRunState::Running
-                        }));
+                    && (calls || summary.agents.iter().any(|run| run.is_running()));
                 let idle = now.saturating_sub(live.last_active);
                 let idle = match streamed {
                     _ if waits => std::time::Duration::ZERO,
@@ -9478,8 +9478,6 @@ impl DaemonState {
         // loop of `claude_state::run` runs it, and nothing here waits (#1952, FR-005).
         let claude_check = self.claude_state.trigger();
         let context_tokens = Arc::clone(&self.lock().context_tokens);
-        let stream_activity = self.lock().stream_activity.clone();
-        stream_activity.forget_calls(id);
         let secrets = Arc::clone(&self.secrets);
         let mut masking = micold_core::sessions::secret_mask::EventMask::default();
         let compactions = Arc::clone(&self.lock().compactions);
@@ -9487,7 +9485,6 @@ impl DaemonState {
         let token_use_end = token_use.clone();
         let on_event = move |event: micold_core::sessions::structured::StructuredEvent| {
             use micold_core::sessions::structured::StructuredEvent;
-            stream_activity.note(id, &event);
             if let Some(usage) = assistant_usage(&event) {
                 remember_context(&context_tokens, id, &usage);
             }
@@ -9922,6 +9919,7 @@ impl DaemonState {
                 ready: tokio::sync::watch::Sender::new(false),
                 last_active: micold_core::platform::clock::now(),
                 state_since: unix_secs(),
+                tool_hook_at: None,
                 closing_question: None,
             },
         );
@@ -10546,7 +10544,9 @@ impl DaemonState {
             event,
             ActivityEvent::Hook(HookKind::PreToolUse | HookKind::PostToolUse)
         ) {
-            guard.stream_activity.touch(session);
+            if let Some(live) = guard.live.lock().get_mut(&session) {
+                live.tool_hook_at = Some(micold_core::platform::clock::now());
+            }
         }
         Self::apply_activity(&mut guard, session, event)
     }
@@ -12170,6 +12170,7 @@ impl DaemonState {
                         ready: tokio::sync::watch::Sender::new(false),
                         last_active: micold_core::platform::clock::now(),
                         state_since: unix_secs(),
+                        tool_hook_at: None,
                         closing_question: None,
                     },
                 );
