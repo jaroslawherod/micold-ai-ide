@@ -1219,3 +1219,36 @@ async fn a_shutdown_kill_while_idle_adds_no_note() {
     output_ended(&process).await;
     assert_eq!(notes(&events), 0);
 }
+
+/// #3218 R5: a message sent now is written after one that was decided before it, also when its own
+/// thread comes to the write first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_now_is_written_after_the_ones_decided_before_it() {
+    use micold_core::sessions::structured::{Message, TurnId};
+    let project = tempfile::tempdir().unwrap();
+    let (process, _events) = collected_process(project.path(), &structured::receipting());
+    let message = |text: &str| Message {
+        text: text.into(),
+        images: Vec::new(),
+    };
+    let write =
+        |turn, text| process.write_hand_over(turn, uuid::Uuid::new_v4(), &message(text), false);
+    let first = process.will_write(TurnId(1));
+    let second = process.will_write(TurnId(2));
+    std::thread::scope(|threads| {
+        let later = threads.spawn(|| write(TurnId(2), "second"));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!later.is_finished(), "it waits for the first");
+        write(TurnId(1), "first").expect("written");
+        drop(first);
+        later.join().expect("no panic").expect("written");
+    });
+    drop(second);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while stdin_lines(project.path()).len() < 2 {
+        assert!(std::time::Instant::now() < deadline, "both arrive");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let lines = stdin_lines(project.path());
+    assert!(lines[0].contains("first") && lines[1].contains("second"));
+}

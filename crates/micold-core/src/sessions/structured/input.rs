@@ -944,13 +944,51 @@ mod tests {
         session.step();
         session.send_now(&["c"]).expect("sent now");
         let (b, c) = (session.input.handed[0].id, session.input.handed[1].id);
+        let saved = session.input.to_save().into_iter();
+        let saved: Vec<_> = saved.map(|m| (m.message.text, m.unsure)).collect();
+        let expected = [("b", true), ("c", true), ("a", false)];
+        assert_eq!(saved, expected.map(|(text, unsure)| (text.into(), unsure)));
+        let mut restarted = session.input.clone();
+        restarted.on_process_start();
         session.input.on_process_end();
+        assert_eq!(
+            restarted, session.input,
+            "a start without an end returns them too"
+        );
         assert_eq!(session.waiting(), [("b", true), ("c", true), ("a", false)]);
         // The old process's last output: `b` was received after all, `c` was edited meanwhile.
         session.input.edit(c, "c2".into(), &[], None).expect("edit");
         assert!(session.input.received(b));
         assert!(!session.input.received(c));
         assert_eq!(session.waiting(), [("c2", false), ("a", false)]);
+    }
+
+    #[test]
+    fn a_message_whose_write_failed_comes_back_and_can_be_sent_now_again() {
+        let mut session = Session::busy(&["a", "b"]).with_receipts();
+        session.send_now(&["a"]).expect("sent now");
+        session.step();
+        let failed = session.cli.pop_front().expect("written").uuid;
+        let ended = session.turn.write_failed(failed);
+        assert_eq!(session.ended(ended), None, "no note in the history");
+        assert_eq!(session.waiting(), [("a", true), ("b", false)]);
+        assert!(session.input.is_held());
+        assert!(!session.turn.is_idle(), "the turn is another message's");
+        assert_eq!(session.turn.write_failed(failed), None, "told twice");
+        assert_eq!(session.send_now(&["a"]), Ok(()));
+        assert_eq!(session.step(), joins(&["a"]));
+        assert_eq!(session.receipt(ReceiptState::Started), sent("a"));
+    }
+
+    /// Between a press and its step, and between a receipt and its report, no turn is open.
+    #[test]
+    fn a_message_sent_behind_one_sent_now_waits_also_with_no_turn_open() {
+        let mut session = Session::idle(&["a"]).with_receipts();
+        session.send_now(&["a"]).expect("sent now");
+        assert!(session.turn.is_idle());
+        session.send("b");
+        assert_eq!(session.step(), opens("a"));
+        assert_eq!(session.waiting(), [("b", false)]);
     }
 
     #[test]
