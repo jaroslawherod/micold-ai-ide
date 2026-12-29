@@ -24,8 +24,8 @@ use micold_core::platform::mcp::peer::{
 };
 use micold_core::platform::mcp::policy::{self, Caller, ConfirmedOp, PolicyDecision, TargetFacts};
 use micold_core::platform::mcp::tools::{
-    is_mutating_tool, parse_call, parse_tool_call, CreateWorktreeRequest, LineCount, NonEmptyText,
-    Operation, SessionRef, StartSession, WorktreeRef,
+    is_mutating_tool, is_offered, parse_call, parse_tool_call, CreateWorktreeRequest, LineCount,
+    NonEmptyText, Operation, SessionRef, StartSession, WorktreeRef, DIALOG_TOOLS,
 };
 use micold_core::platform::protocol::messages::{
     ActivitySignal, AdoptParent, ConfirmOperation, CoordinatorCallError, DaemonMsg, IssueDraft,
@@ -82,13 +82,25 @@ pub async fn call(
     state: Arc<DaemonState>,
     caller: SessionId,
     name: String,
+    arguments: Value,
+    hangup: CancellationToken,
+) -> (Result<Value, OpError>, Option<Deferred>) {
+    let gateway = state.peer_gateway();
+    call_through(gateway, state, caller, name, arguments, hangup).await
+}
+
+/// [`call`], routed by `gateway`.
+async fn call_through(
+    // #1727: with a gateway, a qualified ref names a session of another daemon of the project.
+    gateway: Option<Arc<dyn PeerGateway>>,
+    state: Arc<DaemonState>,
+    caller: SessionId,
+    name: String,
     mut arguments: Value,
     hangup: CancellationToken,
 ) -> (Result<Value, OpError>, Option<Deferred>) {
     // The first-prompt bound is counted from here, the request (FR-017).
     let asked = tokio::time::Instant::now();
-    // #1727: with a gateway, a qualified ref names a session of another daemon of the project.
-    let gateway = state.peer_gateway();
     if let Some(gateway) = &gateway {
         // A ref this daemon listed with its own prefix goes back to every tool in its local form.
         strip_own_prefix(&mut arguments, gateway.own_daemon());
@@ -243,6 +255,63 @@ pub async fn call(
         );
     }
     (result, deferred)
+}
+
+/// [`call`] made by the `micold` command (#3180). A tool that the session's permission rules always
+/// ask about, and that shows no dialog of Micold's own, is refused before anything is done: over MCP
+/// the AI CLI asks the user, and about a shell command it does not.
+pub async fn call_by_command(
+    state: Arc<DaemonState>,
+    caller: SessionId,
+    name: String,
+    arguments: Value,
+    hangup: CancellationToken,
+) -> (Result<Value, OpError>, Option<Deferred>) {
+    // Read once: a link that comes up after the check would take the call past the dialog that the
+    // check counted on.
+    let gateway = state.peer_gateway();
+    match is_mcp_only(&state, gateway.is_some(), caller, &name).await {
+        Ok(false) => call_through(gateway, state, caller, name, arguments, hangup).await,
+        Ok(true) => {
+            let error = OpError::mcp_only(&name);
+            if is_mutating_tool(&name) {
+                let target = parse_call(&name, &arguments).map(|op| op.audit_target());
+                tracing::info!(
+                    target: "micold::mcp",
+                    caller = %caller.0,
+                    op = %name,
+                    target = %target.unwrap_or_default(),
+                    outcome = %error.category.as_str(),
+                    "tool call"
+                );
+            }
+            (Err(error), None)
+        }
+        Err(error) => (Err(error), None),
+    }
+}
+
+/// Whether only the MCP call can ask the user about `tool`, for `caller` (#3180, research R4), when
+/// the call is routed with an orchestrator (`linked`) or without.
+async fn is_mcp_only(
+    state: &Arc<DaemonState>,
+    linked: bool,
+    caller: SessionId,
+    tool: &str,
+) -> Result<bool, OpError> {
+    if !is_offered(tool) {
+        return Ok(false);
+    }
+    let (st, name) = (Arc::clone(state), tool.to_owned());
+    blocking(move || {
+        let (who, project) = resolve_caller(&st, caller)?;
+        let coordinator = who.role == micold_core::workspaces::depth::Role::Coordinator;
+        // The orchestrator serves this one before any dialog (`coordinator_route`).
+        let no_dialog = coordinator && name == "delete_worktree" && linked;
+        let asks_itself = DIALOG_TOOLS.contains(&name.as_str()) && !no_dialog;
+        Ok(!asks_itself && st.always_asks(caller, coordinator, &project.path, &name))
+    })
+    .await
 }
 
 /// The request id a mutating call carried or produced, and how its confirmation ended, for its

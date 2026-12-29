@@ -58,21 +58,32 @@ fn last_read(row: &WorkerRecord) -> UnsavedWork {
 }
 
 /// What `row` would lose; its unsaved work is read now, or was when it still had a pod (#2968).
-async fn loss_of(pods: Option<&Arc<WorkerPods>>, row: &WorkerRecord) -> WorkerLoss {
-    let (unsaved, in_turn) = match pods {
+/// A pod that was given back under the read answers nothing (#3190).
+async fn loss_of(
+    coordination: &Arc<CoordinationService>,
+    pods: Option<&Arc<WorkerPods>>,
+    row: &WorkerRecord,
+) -> Result<WorkerLoss, ApiError> {
+    let (mut unsaved, mut in_turn) = match pods {
         _ if row.is_without_pod() => (last_read(row), false),
         Some(pods) => tokio::join!(pods.unsaved_work(row), pods.in_turn(row)),
         // Nothing that could ask its daemon runs here.
         None => (UnsavedWork::unknown(Why::NotSupported), false),
     };
-    WorkerLoss {
+    if !row.is_without_pod() {
+        let now = row_of(coordination, &row.unit).await?;
+        if let Some(now) = now.filter(WorkerRecord::is_without_pod) {
+            (unsaved, in_turn) = (last_read(&now), false);
+        }
+    }
+    Ok(WorkerLoss {
         unit: row.unit.clone(),
         project: row.project.clone(),
         branch: row.branch.clone(),
         in_turn,
         digest: unsaved.digest(),
         unsaved,
-    }
+    })
 }
 
 fn loses(loss: &WorkerLoss) -> bool {
@@ -214,8 +225,8 @@ pub(super) async fn remove_workers(
         let mut losses = match accept {
             Accept::Settled => Vec::new(),
             Accept::Shown(_) => {
-                let reads = asked.map(|row| loss_of(pods.as_ref(), row));
-                futures_util::future::join_all(reads).await
+                let reads = asked.map(|row| loss_of(coordination, pods.as_ref(), row));
+                futures_util::future::try_join_all(reads).await?
             }
         };
         let checked: BTreeSet<String> = losses.iter().map(|l| l.unit.clone()).collect();
@@ -307,7 +318,7 @@ pub(crate) async fn discard(
         let row = row
             .filter(|row| matches!(row.state, WorkerState::Kept | WorkerState::Unreachable))
             .ok_or_else(not_kept)?;
-        let loss = loss_of(pods.as_ref(), &row).await;
+        let loss = loss_of(&coordination, pods.as_ref(), &row).await?;
         if loses(&loss) && loss.digest != seen {
             return Ok(ServerBody::LossConfirmation {
                 workers: vec![loss],

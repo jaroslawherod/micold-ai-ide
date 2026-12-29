@@ -10,6 +10,7 @@ mod env_include_restart_refresh;
 mod label_mapping;
 mod mcp_adopt_worktree;
 mod mcp_binding_file_mode;
+mod mcp_command;
 mod mcp_confirmations;
 mod mcp_create_worktree;
 mod mcp_create_worktree_setup;

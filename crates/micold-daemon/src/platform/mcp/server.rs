@@ -1,6 +1,6 @@
 //! The tool server's loopback listener (feature 034, contracts/binding.md §1–§3).
 //!
-//! A stateless MCP Streamable HTTP endpoint: every request is one `POST /mcp` carrying one JSON-RPC
+//! A stateless MCP Streamable HTTP endpoint: every request is one `POST /mcp` (or `POST /command`, the `micold` command's, #3180) carrying one JSON-RPC
 //! message and a bearer credential, answered with one JSON response and closed. There is no session
 //! header, no server-sent stream and no `GET`, so there is nothing to resume and nothing to leak
 //! between requests (research R2).
@@ -14,8 +14,9 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use micold_core::platform::mcp::command::ROUTE;
 use micold_core::platform::mcp::errors::{tool_failure, tool_success};
-use micold_core::platform::mcp::jsonrpc::{self, Route};
+use micold_core::platform::mcp::jsonrpc::{self, ListScope, Route};
 use micold_core::sessions::session::SessionId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -32,7 +33,7 @@ pub const MAX_BODY: usize = 1024 * 1024;
 /// side before it acts anyway (#1602, research R2). Keeps SC-001's 10 s with margin.
 pub const DELIVERY_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// The one route.
+/// The route of MCP clients.
 const PATH: &str = "/mcp";
 
 /// The bound tool server: its address, its credentials, and where it writes binding files.
@@ -150,7 +151,9 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> io
     };
 
     let path = head.path.split('?').next().unwrap_or(&head.path);
-    if path != PATH {
+    // The same calls, made by the `micold` command (#3180, contracts/command.md *Route*).
+    let by_command = path == ROUTE;
+    if path != PATH && !by_command {
         http::discard_body(&mut stream, rest.len(), head.content_length).await;
         return respond(&mut stream, 404, "Not Found").await;
     }
@@ -179,11 +182,13 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> io
         // Contract §1: an authorized POST is answered 200 with one JSON-RPC response, errors included.
         Err(response) => return reply(&mut stream, 200, "OK", &response).await,
     };
-    match jsonrpc::route(
-        message,
-        env!("CARGO_PKG_VERSION"),
-        state.prompt_scope(caller),
-    ) {
+    // The prompt tool is the AI CLI's own; the command is never offered it.
+    let scope = if by_command {
+        ListScope::Terminal
+    } else {
+        state.prompt_scope(caller)
+    };
+    match jsonrpc::route(message, env!("CARGO_PKG_VERSION"), scope) {
         Route::Reply(response) => reply(&mut stream, 200, "OK", &response).await,
         Route::Accepted => respond(&mut stream, 202, "Accepted").await,
         Route::CallTool {
@@ -194,7 +199,12 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> io
             let called = until_answered(&mut stream, |hangup| {
                 let state = Arc::clone(&state);
                 async move {
-                    match super::tools::call(state, caller, name, arguments, hangup).await {
+                    let done = if by_command {
+                        super::tools::call_by_command(state, caller, name, arguments, hangup).await
+                    } else {
+                        super::tools::call(state, caller, name, arguments, hangup).await
+                    };
+                    match done {
                         (Ok(output), deferred) => (tool_success(&output), deferred),
                         (Err(error), deferred) => (tool_failure(&error), deferred),
                     }

@@ -10,13 +10,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use micold_core::platform::mcp::binding::{
     self as mcp_binding, BindingNotice, ConfigLocations, SkipReason,
 };
+use micold_core::platform::mcp::command;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::TaskFlowRef;
 use micold_core::platform::protocol::messages::{
@@ -115,6 +116,9 @@ const AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 *
 
 /// The daemon's shared, mutable runtime state.
 pub struct DaemonState {
+    /// The newest bind step of each session with a minting provider, and whether that run ever
+    /// shared its directory with another unbound session: then it never binds (#2768).
+    binders: Mutex<HashMap<SessionId, Arc<std::sync::atomic::AtomicBool>>>,
     /// The running sessions, with their own lock (#3006).
     live: Arc<LiveSessions<LiveSession>>,
     inner: RankedMutex<Inner>,
@@ -156,6 +160,8 @@ pub struct DaemonState {
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
     /// The last memory sample (#2383), for a new client and for `MemoryRequest`.
     memory: crate::platform::memory::MemoryHub,
+    /// Where the host's load is read; unset is `/proc/loadavg`.
+    loadavg_path: std::sync::OnceLock<PathBuf>,
     /// The last Claude sign-in check and the one in flight (#1952).
     claude_state: Arc<crate::sessions::claude_state::ClaudeStateHub>,
     /// What the resume sweeps of this run share (#2479).
@@ -186,6 +192,11 @@ pub struct DaemonState {
     /// signal. When present, `start_session` writes each AI-CLI session a `--settings` file pointing
     /// `claude`'s lifecycle hooks at it.
     hooks: std::sync::OnceLock<crate::sessions::hooks::HookReceiver>,
+    /// This daemon's program, as it was at its start: once an update replaced the file, asking again
+    /// gives a path that is not there. `None` when it is not known.
+    program: Option<PathBuf>,
+    /// Whether the last spawn's environment has the `micold` command on its `PATH` (#3180).
+    command_in_place: AtomicBool,
     /// The configuration file in force and the machinery that reloads it (#1524); absent when the
     /// daemon runs without a file.
     config: std::sync::OnceLock<Arc<crate::platform::config_watch::ConfigRuntime>>,
@@ -793,6 +804,36 @@ const PLAN_USAGE_UNCHANGED_SECS: i64 = 60;
 /// Makes the `claude` CLI load the `CLAUDE.md` of its `--add-dir` directories.
 const ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
 
+/// The system-prompt arguments of session `id` from its `role` and `added` instructions, with what the
+/// agent is told of the `micold` command after them when `tools` says so (#3180, FR-015). The text is
+/// left out when it would make the argument too long: no start is refused for it.
+fn system_prompt_launch(
+    id: SessionId,
+    provider: &dyn micold_core::sessions::provider::AiCliProvider,
+    role: Option<&str>,
+    added: Option<&str>,
+    tools: bool,
+) -> Vec<OsString> {
+    let args = |tools| -> Vec<OsString> {
+        let args = provider.system_prompt_args(role, added, tools);
+        args.unwrap_or_default()
+            .into_iter()
+            .map(OsString::from)
+            .collect()
+    };
+    if tools {
+        let with = args(Some(command::AGENT_TEXT));
+        if with.iter().all(|arg| arg.len() <= MAX_ARGUMENT_BYTES) {
+            return with;
+        }
+        tracing::info!(
+            session = %id.0,
+            "the session is not told of the micold command: its instructions leave no room for it"
+        );
+    }
+    args(None)
+}
+
 /// The most bytes that one argument of a process has on Linux: 128 KiB with its closing NUL.
 const MAX_ARGUMENT_BYTES: usize = 128 * 1024 - 1;
 
@@ -1046,6 +1087,9 @@ const CLAUDE_CONFIG_DIR_VAR: &str = "CLAUDE_CONFIG_DIR";
 
 /// The variable that relocates Copilot's whole `~/.copilot` store, `mcp-config.json` included.
 const COPILOT_HOME_VAR: &str = "COPILOT_HOME";
+
+/// The directories Copilot reads custom instructions from, separated by commas.
+const COPILOT_INSTRUCTIONS_VAR: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
 /// Relocates the Codex home, `config.toml` (its trust record) included.
 const CODEX_HOME_VAR: &str = "CODEX_HOME";
 
@@ -1061,12 +1105,29 @@ fn claude_locations(spec: &LaunchSpec) -> ConfigLocations {
     }
 }
 
+/// Set `name` in `env`, in place of a value it has.
+fn set_env(env: &mut Vec<(String, String)>, name: &str, value: String) {
+    env.retain(|(set, _)| set != name);
+    env.push((name.to_owned(), value));
+}
+
+/// The data directory under which the daemon writes what its sessions run and read.
+fn bin_data_dir() -> Option<PathBuf> {
+    crate::platform::settings::current()
+        .data_dir
+        .clone()
+        .or_else(micold_core::platform::paths::data_dir)
+}
+
 /// A directory named by `var` as the session will see it: its launch environment first (an
 /// environment-include script may set it), then this process's. Empty counts as unset.
 fn session_dir_var(env: &[(String, String)], var: &str) -> Option<PathBuf> {
-    env.iter()
-        .find(|(name, _)| name == var)
-        .map(|(_, value)| OsString::from(value))
+    session_dir(env.iter().find(|(name, _)| name == var), var)
+}
+
+/// `set`, the entry of `var` in a launch environment, or without one this process's value.
+fn session_dir(set: Option<&(String, String)>, var: &str) -> Option<PathBuf> {
+    set.map(|(_, value)| OsString::from(value))
         .or_else(|| std::env::var_os(var))
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
@@ -1370,6 +1431,7 @@ impl DaemonState {
                     plan_usage_reported: HashMap::new(),
                 },
             ),
+            binders: Mutex::default(),
             next_id: AtomicU64::new(1),
             deferred_respawns: Mutex::new(HashMap::new()),
             respawn_backoff: std::sync::atomic::AtomicBool::new(false),
@@ -1389,6 +1451,7 @@ impl DaemonState {
             held_fix_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
+            loadavg_path: std::sync::OnceLock::new(),
             claude_state: Arc::default(),
             sweeps: crate::sessions::resume::Sweeps::default(),
             turns_released: tokio::sync::Notify::new(),
@@ -1399,6 +1462,8 @@ impl DaemonState {
             setup: RankedMutex::new(ranks::SETUP, setup_runs),
             setup_store,
             hooks: std::sync::OnceLock::new(),
+            program: std::env::current_exe().ok(),
+            command_in_place: AtomicBool::new(false),
             config: std::sync::OnceLock::new(),
             own_author: Default::default(),
             guards: Mutex::new(HashMap::new()),
@@ -1565,10 +1630,10 @@ impl DaemonState {
         if cli.api_key_file.is_none() || !uses_api_key_helper(cli.id) {
             return None;
         }
-        let exe = std::env::current_exe().ok()?;
+        let exe = self.program.as_deref()?;
         Some(format!(
             "{} ai-key {}",
-            crate::sessions::hooks::shell_quoted(&exe),
+            crate::sessions::hooks::shell_quoted(exe),
             crate::access::ai_key::cli_arg(which),
         ))
     }
@@ -1661,21 +1726,37 @@ impl DaemonState {
             )
             .map_err(StartRefusal::Create)?;
         if let Some(hooks) = self.hooks.get() {
-            let config = self.config_current();
-            let section = config.as_ref().map(|c| &c.coordinator);
-            hooks.set_coordinator_rules(
-                session,
-                micold_core::coordination::coordinator_permissions::resolve(
-                    &area.worktree(),
-                    section.and_then(|c| c.allow.as_deref()),
-                    section.and_then(|c| c.ask.as_deref()),
-                ),
-            );
+            hooks.set_coordinator_rules(session, self.coordinator_config().rules(&area.worktree()));
         }
         Ok(crate::coordination::state_area::Started {
             session,
             area_created,
         })
+    }
+
+    /// `[coordinator]` of the configuration in force, which gives a coordinator's session its
+    /// permission rules (#2888).
+    fn coordinator_config(&self) -> micold_core::platform::daemon_config::Coordinator {
+        let config = self.config_current();
+        config.map(|c| c.coordinator.clone()).unwrap_or_default()
+    }
+
+    /// Whether the permission rules of `session`, which works in `cwd`, always ask about Micold's
+    /// `tool` (#3180). Those of a `coordinator` that holds none, as after a restart of the daemon, are
+    /// resolved again.
+    pub fn always_asks(
+        &self,
+        session: SessionId,
+        coordinator: bool,
+        cwd: &Path,
+        tool: &str,
+    ) -> bool {
+        self.hooks
+            .get()
+            .and_then(|hooks| hooks.always_asks(session, tool))
+            .unwrap_or_else(|| {
+                coordinator && self.coordinator_config().rules(cwd).always_asks(tool)
+            })
     }
 
     /// Lay out the workspace root of a several-repository task and create its session there
@@ -2709,8 +2790,16 @@ impl DaemonState {
             prompt.as_ref().map_or(0, String::len),
             added.as_ref().map_or(0, String::len),
         );
-        let role = self.role_prompt_launch_for(id, spec, added.as_deref(), prompt);
-        if by_flow && role.iter().any(|arg| arg.len() > MAX_ARGUMENT_BYTES) {
+        let role = prompt.or_else(|| self.role_prompt_for(id, spec));
+        let provider = spec.provider.provider();
+        let system_prompt =
+            |tools| system_prompt_launch(id, provider, role.as_deref(), added.as_deref(), tools);
+        let instructions = system_prompt(false);
+        if by_flow
+            && instructions
+                .iter()
+                .any(|arg| arg.len() > MAX_ARGUMENT_BYTES)
+        {
             let (of_flow, added) = lengths;
             return Err(format!(
                 "the worker's instructions are too long to start it with: those of the project's flow \
@@ -2718,8 +2807,17 @@ impl DaemonState {
                  most {MAX_ARGUMENT_BYTES} fit"
             ));
         }
-        extra.extend(role);
-        let binding = self.tool_server_launch_for(id, spec, respawn, kind);
+        let command = self.command_in_place.load(Ordering::Relaxed);
+        let binding = self.tool_server_launch_for(id, spec, respawn, kind, command);
+        let told = command && !binding.is_empty();
+        if told {
+            self.command_env_for(id, spec);
+        }
+        extra.extend(if told {
+            system_prompt(true)
+        } else {
+            instructions
+        });
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
                 let inner = self.lock();
@@ -2808,32 +2906,51 @@ impl DaemonState {
         }
     }
 
-    /// The role prompt of a launch (#2894), and after it the instructions `added` to the project's
-    /// workers (#2996): the arguments that give the session its role's
-    /// instructions as its highest-priority ones, on **every** launch (a fresh start, a resume and
-    /// a crash respawn), so it is in force again after each of them and after a compaction. None
-    /// for a session with neither, or for a CLI with no system-prompt flag. `of_flow` is that of a
-    /// worker whose task has a flow (#3060), whole: then no file of the worktree is read. Without it
-    /// the project's extension file is, so it runs off the state lock like
-    /// [`Self::tool_server_launch_for`].
-    fn role_prompt_launch_for(
-        &self,
-        id: SessionId,
-        spec: &LaunchSpec,
-        added: Option<&str>,
-        of_flow: Option<String>,
-    ) -> Vec<OsString> {
-        let role = of_flow.or_else(|| {
-            let role = self.role_of_launch(id, &spec.cwd)?;
-            Some(self.role_prompt_of(id, spec, role))
-        });
-        spec.provider
-            .provider()
-            .system_prompt_args(role.as_deref(), added)
-            .unwrap_or_default()
-            .into_iter()
-            .map(OsString::from)
-            .collect()
+    /// The role prompt of a launch (#2894), in force on **every** launch (a fresh start, a resume and
+    /// a crash respawn), so again after each of them and after a compaction ([`system_prompt_launch`]
+    /// makes the arguments, with the instructions added to the project's workers, #2996). None for a
+    /// session with no role. A worker whose task has a flow (#3060) has that flow's instead, whole: then
+    /// no file of the worktree is read. Here the project's extension file is, so it runs off the state
+    /// lock like [`Self::tool_server_launch_for`].
+    fn role_prompt_for(&self, id: SessionId, spec: &LaunchSpec) -> Option<String> {
+        let role = self.role_of_launch(id, &spec.cwd)?;
+        Some(self.role_prompt_of(id, spec, role))
+    }
+
+    /// What the `micold` command of the bound session `id` needs in its environment (#3180): where the
+    /// binding is, and for Copilot, which has no system-prompt argument, the directory that tells its
+    /// agent of the command.
+    fn command_env_for(&self, id: SessionId, spec: &mut LaunchSpec) {
+        let Some(server) = self.tool_server() else {
+            return;
+        };
+        let file = server.binding_file(id).to_string_lossy().into_owned();
+        set_env(&mut spec.env, command::BINDING_VAR, file);
+        if !matches!(
+            spec.provider.provider().tool_server_support(),
+            ToolServerSupport::AdditionalMcpConfig
+        ) {
+            return;
+        }
+        let written = bin_data_dir()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+            .and_then(|data| crate::platform::mcp::command::install_instructions(&data));
+        match written {
+            Ok(dir) => {
+                let dir = dir.to_string_lossy().into_owned();
+                // Of several entries the program gets the last.
+                let set = spec
+                    .env
+                    .iter()
+                    .rfind(|(n, _)| n == COPILOT_INSTRUCTIONS_VAR);
+                let own = session_dir(set, COPILOT_INSTRUCTIONS_VAR);
+                let dirs = own.map_or(dir.clone(), |own| format!("{},{dir}", own.display()));
+                set_env(&mut spec.env, COPILOT_INSTRUCTIONS_VAR, dirs);
+            }
+            Err(error) => {
+                tracing::info!(session = %id.0, %error, "the session is not told of the micold command");
+            }
+        }
     }
 
     /// The name of the project of session `id`.
@@ -2968,15 +3085,17 @@ impl DaemonState {
     ///
     /// A `respawn` (supervision restarting a crashed process) is the same session continuing, so it
     /// keeps what it started with whatever the toggle says now (FR-004). A start that ends unbound
-    /// withdraws any credential and file an earlier bound start of the session left behind.
+    /// withdraws any credential and file an earlier bound start of the session left behind. `command`
+    /// is whether the `micold` command is in place, which the session may then run too.
     fn tool_server_launch_for(
         &self,
         id: SessionId,
         spec: &LaunchSpec,
         respawn: bool,
         kind: SessionKind,
+        command: bool,
     ) -> Vec<OsString> {
-        let (args, skipped) = match self.tool_server_binding(id, spec, respawn, kind) {
+        let (args, skipped) = match self.tool_server_binding(id, spec, respawn, kind, command) {
             Ok((args, relay_skipped)) => (args, relay_skipped),
             Err(reason) => {
                 tracing::info!(session = %id.0, "no tool server: {reason}");
@@ -3013,6 +3132,7 @@ impl DaemonState {
         spec: &LaunchSpec,
         respawn: bool,
         kind: SessionKind,
+        command: bool,
     ) -> Result<(Vec<String>, Option<SkipReason>), SkipReason> {
         let provider = spec.provider.provider();
         let support = provider.tool_server_support();
@@ -3048,6 +3168,12 @@ impl DaemonState {
                 SessionKind::Terminal => mcp_binding::TOOL_TIMEOUT_MS,
             },
         )?;
+        // Without the command in place there is nothing to allow (#3180).
+        let plan = if command {
+            mcp_binding::plan_command(support, plan)
+        } else {
+            plan
+        };
         let (plan, relay_skipped) = self.with_relay_servers(id, spec, support, plan, respawn);
         server
             .write_binding(id, plan.file_contents.as_bytes())
@@ -3112,6 +3238,14 @@ impl DaemonState {
 
     fn hook_settings_file(&self, id: SessionId, spec: &LaunchSpec) -> Option<PathBuf> {
         let receiver = self.hooks.get()?;
+        // A coordinator's rules are held in memory only, so one resumed by a new daemon has none
+        // (#3180): without them its settings file would let every tool run unasked.
+        if self.role_of_launch(id, &spec.cwd)
+            == Some(micold_core::workspaces::depth::Role::Coordinator)
+            && !receiver.holds_coordinator_rules(id)
+        {
+            receiver.set_coordinator_rules(id, self.coordinator_config().rules(&spec.cwd));
+        }
         // Decided here, once per launch: the deny rules go into the file below and the hook guard
         // is frozen with the same answer (feature 1210, FR-008, R7).
         let guard = if self
@@ -3249,20 +3383,24 @@ impl DaemonState {
     /// directory or this process's own executable path (both the shim bakes in), and when writing
     /// it fails: a session must not fail to spawn over a shim it does not strictly need.
     ///
-    /// The same directory gets `micold-apt`, and the environment the package prefix it unpacks into
+    /// The same directory gets the `micold` command (#3180), whether it is there being kept for the
+    /// launch, and `micold-apt`, and the environment the package prefix it unpacks into
     /// (#2597, [`crate::platform::apt_prefix`]).
     fn with_gh_shim_path(&self, mut resolved: ResolvedEnv) -> ResolvedEnv {
-        let Some(data_dir) = crate::platform::settings::current()
-            .data_dir
-            .clone()
-            .or_else(micold_core::platform::paths::data_dir)
-        else {
-            return resolved;
-        };
-        let Ok(exe) = std::env::current_exe() else {
-            return resolved;
-        };
-        let Ok(bin_dir) = crate::access::gh_shim::write_shim(&data_dir.join("bin"), &exe) else {
+        let written = bin_data_dir().zip(self.program.as_deref());
+        let written = written.and_then(|(data_dir, exe)| {
+            let bin_dir = crate::access::gh_shim::write_shim(&data_dir.join("bin"), exe).ok()?;
+            Some((data_dir, exe, bin_dir))
+        });
+        let command = written.as_ref().is_some_and(|(_, exe, bin_dir)| {
+            crate::platform::mcp::command::install(bin_dir, exe)
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "the micold command could not be put in place");
+                })
+                .is_ok()
+        });
+        self.command_in_place.store(command, Ordering::Relaxed);
+        let Some((data_dir, _, bin_dir)) = written else {
             return resolved;
         };
         let mut joined = bin_dir.into_os_string();
@@ -3391,6 +3529,20 @@ impl DaemonState {
     #[must_use]
     pub fn memory(&self) -> &crate::platform::memory::MemoryHub {
         &self.memory
+    }
+
+    /// The file the start gate reads the host's load from.
+    #[must_use]
+    pub fn loadavg_path(&self) -> &Path {
+        self.loadavg_path
+            .get()
+            .map_or(Path::new("/proc/loadavg"), PathBuf::as_path)
+    }
+
+    /// Read the load from `path` instead of `/proc/loadavg`, so a test does not depend on how
+    /// busy its host is. The first call wins.
+    pub fn set_loadavg_path(&self, path: PathBuf) {
+        let _ = self.loadavg_path.set(path);
     }
 
     /// The daemon's Claude sign-in state (#1952).
@@ -9489,7 +9641,9 @@ impl DaemonState {
     /// [`BIND_POLL`] for [`BIND_WINDOW`] on a thread of its own, then gives up: the session stays
     /// unbound and a restart starts fresh. **It never guesses** (FR-006): it binds only when
     /// exactly one unclaimed conversation matches the directory and no other running session of
-    /// the same provider in that directory is still unbound, since either could own it.
+    /// the same provider in that directory is still unbound, since either could own it. A run
+    /// that ever had such a neighbour stays unbound, also after the neighbour is gone: the
+    /// conversation left behind may be the neighbour's (#2768).
     /// A no-op for a provider that assigns its ids.
     pub fn bind_minted_conversation(self: &Arc<Self>, id: SessionId) {
         let Some((provider, cwd)) = ({
@@ -9519,16 +9673,18 @@ impl DaemonState {
             return; // already bound: a resume
         }
         let since = std::time::SystemTime::now();
+        let contested = self.register_binder(id, provider, &config_dir, &cwd);
         let state = Arc::clone(self);
         let spawned = std::thread::Builder::new()
             .name("conversation-bind".into())
             .spawn(move || {
                 let deadline = std::time::Instant::now() + BIND_WINDOW;
                 loop {
-                    if state.primary_pty(id).is_none() {
+                    // A later start of the session has its own bind step.
+                    if state.primary_pty(id).is_none() || !state.is_newest_binder(id, &contested) {
                         return;
                     }
-                    if state.try_bind(id, provider, &config_dir, &cwd, since) {
+                    if state.try_bind(id, provider, &config_dir, &cwd, since, &contested) {
                         return;
                     }
                     if std::time::Instant::now() >= deadline {
@@ -9543,25 +9699,45 @@ impl DaemonState {
         }
     }
 
-    /// One poll of [`Self::bind_minted_conversation`]. `true` when it is over (bound, or refused
-    /// for good), `false` to try again.
-    fn try_bind(
+    /// Record a new bind step for `id`, and mark it and every running unbound neighbour as
+    /// having shared the directory. Each session registers after it is live, so of two that
+    /// overlap, the one registering second sees the first. Returns the step's mark.
+    fn register_binder(
         &self,
         id: SessionId,
         which: AiCli,
         config_dir: &Path,
         cwd: &Path,
-        since: std::time::SystemTime,
-    ) -> bool {
-        // One binder at a time in the process: "exactly one candidate" and the write must not
-        // interleave with another session's.
-        static BINDING: Mutex<()> = Mutex::new(());
-        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let _one_at_a_time = BINDING
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let provider = which.provider();
-        let peers: Vec<SessionId> = {
+    ) -> Arc<std::sync::atomic::AtomicBool> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut binders = self.binders.lock().unwrap_or_else(|p| p.into_inner());
+        let peers = self.unbound_peers(id, which, config_dir, cwd);
+        for peer in &peers {
+            if let Some(contested) = binders.get(peer) {
+                contested.store(true, SeqCst);
+            }
+        }
+        let contested = Arc::new(std::sync::atomic::AtomicBool::new(!peers.is_empty()));
+        binders.insert(id, Arc::clone(&contested));
+        contested
+    }
+
+    fn is_newest_binder(&self, id: SessionId, step: &Arc<std::sync::atomic::AtomicBool>) -> bool {
+        let binders = self.binders.lock().unwrap_or_else(|p| p.into_inner());
+        binders
+            .get(&id)
+            .is_some_and(|newest| Arc::ptr_eq(newest, step))
+    }
+
+    /// The other running sessions of `which` in `cwd` that are not bound to a conversation.
+    fn unbound_peers(
+        &self,
+        id: SessionId,
+        which: AiCli,
+        config_dir: &Path,
+        cwd: &Path,
+    ) -> Vec<SessionId> {
+        let mut peers: Vec<SessionId> = {
             let inner = self.lock();
             inner
                 .catalog
@@ -9579,12 +9755,36 @@ impl DaemonState {
                 })
                 .collect()
         };
-        if peers
-            .iter()
-            .any(|peer| !provider.has_recorded_conversation(config_dir, cwd, peer.0))
+        let provider = which.provider();
+        peers.retain(|peer| !provider.has_recorded_conversation(config_dir, cwd, peer.0));
+        peers
+    }
+
+    /// One poll of [`Self::bind_minted_conversation`]. `true` when it is over (bound, or refused
+    /// for good), `false` to try again.
+    fn try_bind(
+        &self,
+        id: SessionId,
+        which: AiCli,
+        config_dir: &Path,
+        cwd: &Path,
+        since: std::time::SystemTime,
+        contested: &std::sync::atomic::AtomicBool,
+    ) -> bool {
+        // One binder at a time in the process: "exactly one candidate" and the write must not
+        // interleave with another session's.
+        static BINDING: Mutex<()> = Mutex::new(());
+        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let _one_at_a_time = BINDING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Another running session here could own the conversation, or one that has since gone.
+        if !self.unbound_peers(id, which, config_dir, cwd).is_empty()
+            || contested.load(std::sync::atomic::Ordering::SeqCst)
         {
-            return false; // another running session here could own the conversation
+            return false;
         }
+        let provider = which.provider();
         let candidates = provider.new_conversations(config_dir, cwd, since);
         let Some(found) = micold_core::sessions::provider::sole_candidate(&candidates) else {
             return false;
@@ -11863,6 +12063,65 @@ fn mode_switch_end(switching: &mut HashMap<SessionId, usize>, session: SessionId
         if *n == 0 {
             switching.remove(&session);
         }
+    }
+}
+
+#[cfg(test)]
+mod command_text_tests {
+    use super::*;
+    use micold_core::platform::mcp::command::AGENT_TEXT;
+
+    /// The one system prompt that fits exactly with the text for the agent, and one a byte longer
+    /// (#3180, FR-015): the second starts without the text and is otherwise what it was.
+    #[test]
+    fn the_text_is_left_out_when_it_does_not_fit_and_nothing_else_changes() {
+        let claude = AiCli::ClaudeCode.provider();
+        let room = MAX_ARGUMENT_BYTES - "\n\n".len() - AGENT_TEXT.len();
+        let launch = |bytes: usize, tools| {
+            system_prompt_launch(sid(1), claude, Some(&"r".repeat(bytes)), None, tools)
+        };
+        let full = launch(room, true);
+        assert_eq!(full[1].len(), MAX_ARGUMENT_BYTES);
+        assert!(full[1].to_str().unwrap().ends_with(AGENT_TEXT));
+        assert_eq!(launch(room + 1, true), launch(room + 1, false));
+        assert_eq!(launch(room + 1, false)[1].len(), room + 1);
+
+        let copilot = AiCli::Copilot.provider();
+        assert!(system_prompt_launch(sid(1), copilot, None, None, true).is_empty());
+        assert!(system_prompt_launch(sid(1), claude, None, None, false).is_empty());
+    }
+
+    #[test]
+    fn a_text_that_is_left_out_is_logged_once() {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        #[derive(Clone)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl io::Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log(Arc::clone(&lines));
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || log.clone())
+            .finish();
+        let role = "r".repeat(MAX_ARGUMENT_BYTES);
+        tracing::subscriber::with_default(subscriber, || {
+            let claude = AiCli::ClaudeCode.provider();
+            system_prompt_launch(sid(1), claude, Some(&role), None, true);
+            system_prompt_launch(sid(1), claude, Some("r"), None, true);
+        });
+        let text = String::from_utf8(lines.lock().unwrap().clone()).unwrap();
+        assert_eq!(text.matches("INFO").count(), 1, "{text}");
+        assert_eq!(text.lines().count(), 1, "{text}");
+    }
+
+    fn sid(n: u128) -> SessionId {
+        SessionId::from_uuid(uuid::Uuid::from_u128(n))
     }
 }
 
