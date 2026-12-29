@@ -576,7 +576,7 @@ impl Stand {
         let options = ApiOptions {
             pod_poll: LOOK,
             upkeep_poll: LOOK,
-            unsaved_wait: UNSAVED_WAIT,
+            unsaved_wait: Some(UNSAVED_WAIT),
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
             github_api: listener.github.base.clone(),

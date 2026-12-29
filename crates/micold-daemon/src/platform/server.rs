@@ -2693,8 +2693,7 @@ where
                     .collect();
                 let within = state.unsaved_deadline();
                 let work =
-                    crate::workspaces::unsaved_work::check_within(repositories, saved, within)
-                        .await;
+                    crate::workspaces::unsaved_work::check(repositories, saved, within).await;
                 state.send(
                     id,
                     DaemonMsg::OperationOk {

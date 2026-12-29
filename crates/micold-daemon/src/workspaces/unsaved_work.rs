@@ -22,7 +22,7 @@ use tokio::io::AsyncWriteExt;
 use crate::platform::state::DaemonState;
 
 /// The orchestrator waits 8 seconds: the answer that there was no time must reach it before.
-pub(crate) const DEADLINE: Duration = Duration::from_secs(7);
+const DEADLINE: Duration = Duration::from_secs(7);
 /// How often the tips are copied while a session is in a turn.
 const KEEP_EVERY: Duration = Duration::from_secs(10);
 /// How often the keeper looks whether a turn ended.
@@ -33,16 +33,13 @@ const KEEP_LIMIT: Duration = Duration::from_secs(30);
 const KEPT: &str = "refs/micold/saved/";
 
 /// What is unsaved in `repositories` (label, project root). `saved` are commits known to be saved.
-pub async fn check(repositories: Vec<(String, PathBuf)>, saved: Vec<String>) -> UnsavedWork {
-    check_within(repositories, saved, DEADLINE).await
-}
-
-/// [`check`], read `within` that time.
-pub(crate) async fn check_within(
+/// It is read `within` that time; `None` is the usual bound.
+pub async fn check(
     repositories: Vec<(String, PathBuf)>,
     saved: Vec<String>,
-    within: Duration,
+    within: Option<Duration>,
 ) -> UnsavedWork {
+    let within = within.unwrap_or(DEADLINE);
     let saved: Vec<String> = saved
         .into_iter()
         .filter(|id| id.len() >= 40 && id.bytes().all(|b| b.is_ascii_hexdigit()))

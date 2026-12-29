@@ -132,7 +132,7 @@ pub struct ApiOptions {
     pub upkeep_poll: Duration,
     /// How long a daemon has to say what is unsaved on it (#2915 research R9); tests that hold the read back
     /// lengthen it.
-    pub unsaved_wait: Duration,
+    pub unsaved_wait: Option<Duration>,
     /// The review, tracker and workspace operations; the orchestrator sets them when it starts.
     /// Without them their requests are refused `unsupported`.
     pub operations: Option<runtime::Operations>,
@@ -159,7 +159,7 @@ impl Default for ApiOptions {
             facts: None,
             pod_poll: crate::coordination::coordinator_hooks::POLL,
             upkeep_poll: UPKEEP,
-            unsaved_wait: crate::fleet::directory::UNSAVED_DEADLINE,
+            unsaved_wait: None,
             operations: None,
         }
     }

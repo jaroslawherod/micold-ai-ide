@@ -1584,10 +1584,9 @@ impl DaemonState {
         let _ = self.unsaved_deadline.set(deadline);
     }
 
-    /// How long what is unsaved may take to be read.
-    pub(crate) fn unsaved_deadline(&self) -> std::time::Duration {
-        let set = self.unsaved_deadline.get().copied();
-        set.unwrap_or(crate::workspaces::unsaved_work::DEADLINE)
+    /// How long what is unsaved may take to be read, where a test set it.
+    pub(crate) fn unsaved_deadline(&self) -> Option<std::time::Duration> {
+        self.unsaved_deadline.get().copied()
     }
 
     /// The data directory, once the service recorded it ([`Self::set_pasted_data_dir`]).
