@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-w82vdb
 started: 2026-12-27
 phase: milestones
-next_step: "M2: re-reviews A and B, round 3 (one prompt, /tmp/scratch-2968/review3-prompt.txt; the last counted round), then the orchestrator opens the PR and waits for CI."
+next_step: "M2: CI of the PR, then auto-merge."
 prs:
   - pr: 3082
     purpose: design (merged as d3e6bfa52)
@@ -301,6 +301,18 @@ reviews:
     snapshot: "f99b0abbfbbe117b23748ad0fa23bdcf63fba71b:2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb"
     head: 2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb
     verdict: "CHANGES: F1-F2 major, F3-F4 minor; all fixed"
+  - review: code-review
+    round: 3
+    scope: M2
+    snapshot: "ffa861dd3ed9c77466d21a3c9a28f4b0f83ceb36:e6371a1d9e614f53c175abdc1beb9b739c699b2c"
+    head: e6371a1d9e614f53c175abdc1beb9b739c699b2c
+    verdict: "CLEAN"
+  - review: conformance
+    round: 3
+    scope: M2
+    snapshot: "ffa861dd3ed9c77466d21a3c9a28f4b0f83ceb36:e6371a1d9e614f53c175abdc1beb9b739c699b2c"
+    head: e6371a1d9e614f53c175abdc1beb9b739c699b2c
+    verdict: "CLEAN"
 declined:
   - milestone: M2
     review: B
