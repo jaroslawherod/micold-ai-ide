@@ -144,7 +144,7 @@ A turn starts at a `user` record that is no tool result, not `isMeta`, no compac
 
 A turn is *closed* when its `result` came, or the session's activity became idle, or the next one starts, or the process is gone. Requests of the main conversation are sent when their turn is closed; those of a subagent when they are complete (§1), with the opener and turn of the turn that started it.
 
-A *reading* is the `modelUsage` of a `result` or of a `cost-state`, `cacheCreationEphemeral5m…` and `…1h…` as the two write kinds; where they are missing, the writes are compared as one sum and their excess is `write_5m`. *Known* at a reading is every request id of the conversation and its subagents that came before it in the order of the inputs, with its largest figures so far, complete (§1) or not. The last turn is that of the last main request before the reading. At each reading the excess is, per model and kind,
+A *reading* is the `modelUsage` of a `result` or of a `cost-state`, its keys without a trailing `[…]` such as `[1m]` (the requests' `message.model` has none; equal names are summed; `canonicalModel` can drop the date and is not used), `cacheCreationEphemeral5m…` and `…1h…` as the two write kinds; where they are missing, the writes are compared as one sum and their excess is `write_5m`. *Known* at a reading is every request id of the conversation and its subagents that came before it in the order of the inputs, with its largest figures so far, complete (§1) or not. The last turn is that of the last main request before the reading. At each reading the excess is, per model and kind,
 
 `max(0, (reported − start.reported) − (known − start.known) − given since the start)`; without a `start` both are 0.
 

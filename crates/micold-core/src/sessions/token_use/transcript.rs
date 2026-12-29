@@ -86,27 +86,29 @@ pub fn reading_usage(model_usage: &Value) -> BTreeMap<String, Kinds> {
     let Some(models) = model_usage.as_object() else {
         return BTreeMap::new();
     };
-    models
-        .iter()
-        .map(|(model, u)| {
-            let figure = |key| number(u, key).unwrap_or(0);
-            let short = number(u, "cacheCreationEphemeral5mInputTokens");
-            let long = number(u, "cacheCreationEphemeral1hInputTokens");
-            let (short, long) = (short.unwrap_or(0), long.unwrap_or(0));
-            let (write_5m, write_1h) = (
-                write_5m_of(figure("cacheCreationInputTokens"), short, long),
-                long,
-            );
-            let kinds = Kinds {
-                input: figure("inputTokens"),
-                write_5m,
-                write_1h,
-                read: figure("cacheReadInputTokens"),
-                output: figure("outputTokens"),
-            };
-            (model.clone(), kinds)
-        })
-        .collect()
+    let mut by_model = BTreeMap::<String, Kinds>::new();
+    for (model, u) in models {
+        let figure = |key| number(u, key).unwrap_or(0);
+        let short = number(u, "cacheCreationEphemeral5mInputTokens");
+        let long = number(u, "cacheCreationEphemeral1hInputTokens");
+        let (short, long) = (short.unwrap_or(0), long.unwrap_or(0));
+        let sum = by_model.entry(model_name(model)).or_default();
+        sum.input += figure("inputTokens");
+        sum.write_5m += write_5m_of(figure("cacheCreationInputTokens"), short, long);
+        sum.write_1h += long;
+        sum.read += figure("cacheReadInputTokens");
+        sum.output += figure("outputTokens");
+    }
+    by_model
+}
+
+/// A `modelUsage` key without its `[1m]`: the name the requests have. `canonicalModel` is not it,
+/// for it can drop the date of the name.
+fn model_name(key: &str) -> String {
+    match key.split_once('[') {
+        Some((name, rest)) if rest.ends_with(']') => name.to_string(),
+        _ => key.to_string(),
+    }
 }
 
 /// The five-minute writes: the named ones and what `total` holds above both kinds. That is all of
@@ -551,5 +553,20 @@ mod tests {
         assert_eq!(usage["new"], new);
         assert_eq!((usage["old"].write_5m, usage["old"].write_1h), (9, 0));
         assert_eq!(usage["zeros"].write_5m, 9);
+    }
+
+    #[test]
+    fn a_context_window_suffix_is_no_part_of_the_models_name() {
+        let usage = reading_usage(&json!({
+            "claude-opus-4-8[1m]": {"inputTokens": 1, "outputTokens": 2},
+            "claude-opus-4-8": {"inputTokens": 10, "cacheReadInputTokens": 5}}));
+        let opus = Kinds {
+            input: 11,
+            write_5m: 0,
+            write_1h: 0,
+            read: 5,
+            output: 2,
+        };
+        assert_eq!(usage, BTreeMap::from([("claude-opus-4-8".into(), opus)]));
     }
 }
