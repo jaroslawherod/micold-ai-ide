@@ -176,3 +176,372 @@ fn a_launch_note_says_whose_each_name_is_and_keeps_no_text() {
     let text = serde_json::to_string(&note).unwrap();
     assert!(!text.contains(SECRET), "{text}");
 }
+
+/// T027: the state file and the collector.
+mod collector {
+    use std::collections::BTreeMap;
+    use std::io::Write;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::Arc;
+
+    use micold_core::sessions::token_use::transcript::time_ms;
+    use micold_core::sessions::token_use::{Incomplete, Kinds, LaunchNote, UseBatch, UseRecord};
+    use micold_daemon::sessions::token_use::collector::{Collector, Outbox, Setting, Tap};
+    use micold_daemon::sessions::token_use::state::SessionFile;
+    use serde_json::json;
+
+    const SESSION: &str = "s1";
+    const CONVERSATION: &str = "11111111-1111-1111-1111-111111111111";
+    const OTHER: &str = "22222222-2222-2222-2222-222222222222";
+
+    fn time(at: u32) -> String {
+        format!("2026-12-29T10:00:{at:02}.000Z")
+    }
+
+    fn ms(at: u32) -> i64 {
+        time_ms(&time(at)).unwrap()
+    }
+
+    fn prompt(at: u32) -> String {
+        json!({"type": "user", "timestamp": time(at), "cwd": "/repo", "message": {"content": "go"}})
+            .to_string()
+    }
+
+    fn answer(id: &str, at: u32, input: u64) -> String {
+        json!({"type": "assistant", "timestamp": time(at), "message": {"id": id, "model": "m",
+            "content": [], "usage": {"input_tokens": input, "output_tokens": 0}}})
+        .to_string()
+    }
+
+    struct Stand {
+        root: tempfile::TempDir,
+        clock: Arc<AtomicI64>,
+        outbox: Arc<Outbox>,
+        collector: Collector,
+    }
+
+    impl Stand {
+        fn new() -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let clock = Arc::new(AtomicI64::new(ms(0)));
+            let outbox = Arc::new(Outbox::default());
+            let collector = Self::collector(root.path().into(), &clock, &outbox);
+            Self {
+                root,
+                clock,
+                outbox,
+                collector,
+            }
+        }
+
+        fn collector(root: PathBuf, clock: &Arc<AtomicI64>, outbox: &Arc<Outbox>) -> Collector {
+            let clock = Arc::clone(clock);
+            let setting = Setting {
+                dir: root.join("token-use"),
+                home: "/home/u".into(),
+                mask: Box::default_mask(),
+                clock: Box::new(move || clock.load(Ordering::SeqCst)),
+            };
+            Collector::new(setting, Arc::clone(outbox))
+        }
+
+        /// A new collector over the same files, as after a restart.
+        fn restart(&mut self) {
+            self.outbox = Arc::new(Outbox::default());
+            self.collector = Self::collector(self.root.path().into(), &self.clock, &self.outbox);
+        }
+
+        fn state_dir(&self) -> PathBuf {
+            self.root.path().join("token-use")
+        }
+
+        fn file(&self) -> SessionFile {
+            SessionFile::load(&self.state_dir(), SESSION)
+        }
+
+        fn dir(&self) -> PathBuf {
+            self.root.path().join("config/projects/-repo")
+        }
+
+        fn append(&self, path: &str, text: &str) {
+            let path = self.dir().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .unwrap();
+            file.write_all(text.as_bytes()).unwrap();
+        }
+
+        fn lines(&self, conversation: &str, lines: &[String]) {
+            for line in lines {
+                self.append(&format!("{conversation}.jsonl"), &format!("{line}\n"));
+            }
+        }
+
+        fn launch(&mut self, at: u32) {
+            let note = LaunchNote {
+                at: ms(at),
+                conversation: CONVERSATION.into(),
+                ..LaunchNote::default()
+            };
+            self.collector.tap(Tap::Launch {
+                session: SESSION.into(),
+                note: Box::new(note),
+                cwd: "/repo".into(),
+                config_dir: self.root.path().join("config"),
+                project: Some("local:/repo".into()),
+            });
+        }
+
+        fn result(&mut self, at: u32, input: u64) {
+            let kinds = Kinds {
+                input,
+                ..Kinds::default()
+            };
+            self.collector.tap(Tap::Reading {
+                session: SESSION.into(),
+                at: ms(at),
+                usage: BTreeMap::from([("m".to_owned(), kinds)]),
+            });
+        }
+
+        fn gone(&mut self, at: u32) {
+            self.collector.tap(Tap::Gone {
+                session: SESSION.into(),
+                at: ms(at),
+            });
+        }
+
+        /// Takes a look and gives what it handed out, confirming nothing.
+        fn look(&mut self) -> Vec<UseBatch> {
+            self.clock.fetch_add(1_000, Ordering::SeqCst);
+            self.collector.look();
+            let mut all = Vec::new();
+            while let Some(batch) = self.outbox.front() {
+                all.push(batch);
+                self.outbox.confirm();
+            }
+            all
+        }
+    }
+
+    trait DefaultMask {
+        fn default_mask() -> Box<dyn Fn() -> micold_core::sessions::secret_mask::SecretMask + Send>;
+    }
+
+    impl DefaultMask for Box<dyn Fn() -> micold_core::sessions::secret_mask::SecretMask + Send> {
+        fn default_mask() -> Self {
+            Box::new(Default::default)
+        }
+    }
+
+    fn requests(batches: &[UseBatch]) -> Vec<UseRecord> {
+        batches.iter().flat_map(|b| b.requests.clone()).collect()
+    }
+
+    fn inputs(batches: &[UseBatch]) -> Vec<(String, u64)> {
+        requests(batches)
+            .iter()
+            .map(|r| (r.id.clone(), r.kinds.input))
+            .collect()
+    }
+
+    #[test]
+    fn the_state_file_is_written_whole_and_a_damaged_one_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(SessionFile::load(dir.path(), "a"), SessionFile::default());
+        let file = SessionFile {
+            terminal: true,
+            stored: ["msg_1".to_owned()].into(),
+            ..SessionFile::default()
+        };
+        file.save(dir.path(), "a").unwrap();
+        assert_eq!(SessionFile::load(dir.path(), "a"), file);
+        assert_eq!(SessionFile::sessions(dir.path()), ["a"]);
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["a.json"]);
+        std::fs::write(dir.path().join("a.json"), "{\"terminal\":").unwrap();
+        assert_eq!(SessionFile::load(dir.path(), "a"), SessionFile::default());
+    }
+
+    #[test]
+    fn the_excess_is_noted_before_a_record_is_handed_out() {
+        let mut stand = Stand::new();
+        stand.launch(1);
+        assert!(stand.file().excess.contains_key(CONVERSATION), "empty note");
+        stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        stand.result(4, 130);
+        stand.clock.fetch_add(1_000, Ordering::SeqCst);
+        stand.collector.look();
+        let batch = stand.outbox.front().unwrap();
+        assert_eq!(inputs(&[batch.clone()]), [("a".into(), 130)]);
+        assert_eq!(batch.project.as_deref(), Some("local:/repo"));
+        assert_eq!(batch.session, SESSION);
+        assert_eq!(stand.file().excess[CONVERSATION].given.len(), 1);
+    }
+
+    #[test]
+    fn a_result_is_read_before_the_next_turns_request_that_is_in_the_file_already() {
+        let mut stand = Stand::new();
+        stand.launch(1);
+        stand.lines(
+            CONVERSATION,
+            &[
+                prompt(2),
+                answer("a", 3, 100),
+                prompt(5),
+                answer("b", 6, 40),
+            ],
+        );
+        stand.result(4, 100);
+        let first = stand.look();
+        assert_eq!(inputs(&first), [("a".into(), 100)]);
+        stand.result(7, 150);
+        assert_eq!(inputs(&stand.look()), [("b".into(), 50)]);
+    }
+
+    #[test]
+    fn a_file_that_grows_gives_each_request_once_and_a_half_line_waits() {
+        let mut stand = Stand::new();
+        stand.launch(1);
+        stand.lines(CONVERSATION, &[prompt(2)]);
+        let line = answer("a", 3, 100);
+        let (head, tail) = line.split_at(20);
+        stand.append(&format!("{CONVERSATION}.jsonl"), head);
+        assert!(requests(&stand.look()).is_empty());
+        stand.append(&format!("{CONVERSATION}.jsonl"), &format!("{tail}\n"));
+        stand.result(4, 100);
+        assert_eq!(inputs(&stand.look()), [("a".into(), 100)]);
+        stand.lines(CONVERSATION, &[prompt(5), answer("b", 6, 10)]);
+        stand.result(7, 110);
+        assert_eq!(inputs(&stand.look()), [("b".into(), 10)]);
+        assert!(stand.look().is_empty(), "nothing new");
+    }
+
+    #[test]
+    fn a_subagent_file_found_late_is_read_once() {
+        let mut stand = Stand::new();
+        stand.launch(1);
+        stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        stand.result(4, 100);
+        stand.look();
+        let subagents = format!("{CONVERSATION}/subagents");
+        stand.append(
+            &format!("{subagents}/agent-x.jsonl"),
+            &format!("{}\n", answer("s", 5, 7)),
+        );
+        stand.append(
+            &format!("{subagents}/agent-x.meta.json"),
+            r#"{"agentType":"general-purpose","toolUseId":"toolu_1","finished":true}"#,
+        );
+        let found = stand.look();
+        assert_eq!(inputs(&found), [("s".into(), 7)]);
+        assert!(requests(&found)[0].subagent);
+        assert!(stand.look().is_empty());
+    }
+
+    #[test]
+    fn a_restarted_collector_gives_the_same_records_and_confirmed_ones_are_skipped() {
+        let mut stand = Stand::new();
+        stand.launch(1);
+        stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        stand.result(4, 130);
+        stand.clock.fetch_add(1_000, Ordering::SeqCst);
+        stand.collector.look();
+        let before = stand.outbox.front().unwrap();
+
+        stand.restart();
+        let again = stand.look();
+        assert_eq!(
+            requests(&again),
+            before.requests,
+            "not confirmed: sent again"
+        );
+
+        stand.restart();
+        assert!(requests(&stand.look()).is_empty(), "confirmed: skipped");
+    }
+
+    #[test]
+    fn a_state_that_was_lost_between_two_turns_counts_nothing_twice() {
+        let mut stand = Stand::new();
+        stand.launch(1);
+        stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        stand.result(4, 130);
+        stand.look();
+        std::fs::remove_dir_all(stand.state_dir()).unwrap();
+        stand.restart();
+        stand.launch(5);
+        stand.lines(CONVERSATION, &[prompt(6), answer("b", 7, 40)]);
+        stand.result(8, 180);
+        let after = stand.look();
+        let b: Vec<_> = inputs(&after).into_iter().filter(|r| r.0 == "b").collect();
+        assert_eq!(b, [("b".into(), 40)], "the first reading is the start");
+        assert!(after.iter().any(|batch| batch.at_least));
+    }
+
+    #[test]
+    fn a_process_that_went_without_a_cost_state_is_noted_before_the_next_launch() {
+        let mut stand = Stand::new();
+        stand.launch(1);
+        stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        stand.gone(4);
+        stand.look();
+        assert!(stand.file().excess[CONVERSATION].restart);
+
+        let mut stand = Stand::new();
+        stand.launch(1);
+        stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        stand.launch(9);
+        stand.look();
+        assert!(stand.file().excess[CONVERSATION].restart);
+    }
+
+    #[test]
+    fn a_cleared_conversation_gets_an_empty_note_and_stays_listed() {
+        let mut stand = Stand::new();
+        stand.launch(1);
+        stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        stand.collector.tap(Tap::Conversation {
+            session: SESSION.into(),
+            conversation: OTHER.into(),
+        });
+        let file = stand.file();
+        assert!(file.excess.contains_key(OTHER));
+        let ids: Vec<_> = file.conversations.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, [CONVERSATION, OTHER]);
+        assert_eq!(
+            inputs(&stand.look()),
+            [("a".into(), 100)],
+            "the old turn ended"
+        );
+        stand.lines(OTHER, &[prompt(5), answer("b", 6, 10)]);
+        stand.result(7, 25);
+        assert_eq!(inputs(&stand.look()), [("b".into(), 25)]);
+    }
+
+    #[test]
+    fn a_session_of_another_cli_is_said_once() {
+        let mut stand = Stand::new();
+        let other = || Tap::OtherCli {
+            session: SESSION.into(),
+            terminal: false,
+            project: None,
+        };
+        stand.collector.tap(other());
+        let first = stand.look();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].incomplete, Some(Incomplete::OtherCli));
+        assert!(first[0].requests.is_empty());
+        stand.collector.tap(other());
+        assert!(stand.look().is_empty());
+        stand.restart();
+        assert!(stand.look().is_empty());
+    }
+}
