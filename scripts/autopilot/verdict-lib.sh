@@ -19,9 +19,10 @@
 #                                0 with VL_SLUG ok|carried (VL_CARRIED: the carried heads), or 1 with
 #                                VL_SLUG, VL_WHY (the re-review text) and VL_REVIEWED
 #   vl_ledger_diff <a> <b>       0 when the heads differ only in ledger files, 1 when not, 2 error
-#   vl_identity <x> <base>       prints the patch identity of merge-base(x,base)..x (ordered stable
-#                                patch-ids, then the touched paths), ledger files excluded; returns
-#                                1 (undefined) for a merge commit or an empty (ledger-only) range, 2 on a git error
+#   vl_identity <x> <base>       prints the identity of the net diff merge-base(x,base)..x (stable
+#                                patch-id, touched paths, modes, binary blobs), ledger files excluded;
+#                                returns 1 (undefined) for an empty (ledger-only) diff, 2 on a git error
+#   vl_clean_merge <h> <p> <base>  0 when <p> equals the conflict-free merge of <h> and the base it holds
 
 # The four ledger patterns of ledger-of.sh, as git pathspecs (`*` must not cross `/`).
 LEDGER_PATHSPECS=(
@@ -115,27 +116,37 @@ vl_ledger_diff() {
   case $? in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
 }
 
-# The patch identity of the work on <x> over <base>: what a clean replay (rebase, amended message)
-# leaves unchanged. Ledger files are excluded.
+# The identity of the net diff of <x> against <base> (from their merge base): what a replay or a
+# conflict-free merge of <base> leaves unchanged. Ledger files are excluded. Binary files have no patch
+# text, so their blob ids are listed.
 vl_identity() {
-  local x="$1" base="$2" mb merges ex=() p c id ids=""
+  local x="$1" base="$2" mb ex=() p id
   for p in "${LEDGER_PATHSPECS[@]}"; do ex+=(":(exclude,glob)${p#:(glob)}"); done
   mb="$(git merge-base "$x" "$base" 2>/dev/null)" || return 2
-  merges="$(git rev-list --merges "$mb..$x" 2>/dev/null)" || return 2
-  [ -z "$merges" ] || return 1
-  while IFS= read -r c; do
-    [ -n "$c" ] || continue
-    id="$(git diff-tree -p --root --no-commit-id "$c" -- . "${ex[@]}" 2>/dev/null | git patch-id --stable | cut -d' ' -f1)"
-    [ -z "$id" ] || ids="$ids$id"$'\n'
-  done < <(git rev-list --reverse "$mb..$x" 2>/dev/null)
-  [ -n "$ids" ] || return 1
-  printf '%s--\n' "$ids"
+  git diff --quiet "$mb" "$x" -- . "${ex[@]}" 2>/dev/null
+  case $? in 0) return 1 ;; 1) ;; *) return 2 ;; esac
+  id="$(git diff-tree -r -p "$mb" "$x" -- . "${ex[@]}" 2>/dev/null | git patch-id --stable | cut -d' ' -f1)"
+  printf '%s\n--\n' "$id"
   git diff --name-status -M "$mb" "$x" -- . "${ex[@]}" 2>/dev/null | sed -E 's/^([A-Z])[0-9]*/\1/' | sort
+  git diff --raw --no-renames --no-abbrev "$mb" "$x" -- . "${ex[@]}" 2>/dev/null |
+    awk -F '\t' '{ split($1, m, " "); print "mode " m[2] " " $2 }' | sort
+  git diff --numstat --no-renames "$mb" "$x" -- . "${ex[@]}" 2>/dev/null | awk -F '\t' '$1 == "-" { print $3 }' |
+    while IFS= read -r p; do printf 'blob %s %s\n' "$(git rev-parse -q --verify "$x:$p")" "$p"; done
+}
+
+# 0 when <p> is, ledger files aside, the conflict-free merge of <h> with the part of <base> that <p>
+# holds. Covers a merge of main that changes the context lines of the work, which the identity sees.
+vl_clean_merge() { # vl_clean_merge <h> <p> <base>
+  local mb tree
+  mb="$(git merge-base "$2" "$3" 2>/dev/null)" || return 1
+  tree="$(git merge-tree --write-tree "$1" "$mb" 2>/dev/null)" || return 1
+  vl_ledger_diff "$tree" "$2"
 }
 
 # vl_evaluate <pr> <P> <branch> <base> <ledger> [<on-carry>]: every required review's latest row
 # must be approved for P, for a head differing from P only in ledger files, or for a head whose work
-# replays cleanly onto P (carry-forward, FR-005/FR-006 of #1936). <on-carry> <H> <P> runs once per
+# P keeps unchanged over the base: a replay or a conflict-free merge of it (carry-forward, FR-005/FR-006
+# of #1936, #2725). <on-carry> <H> <P> runs once per
 # carried H (a non-zero return with VL_WHY set refuses the row as carry-failed); without it a carry
 # has no side effect.
 vl_evaluate() {
@@ -150,9 +161,9 @@ vl_evaluate() {
     if [ -z "$B" ]; then
       git fetch -q origin "$base" 2>/dev/null && B="$(git rev-parse -q --verify FETCH_HEAD 2>/dev/null)" || { VL_SLUG=heads-incomparable; VL_WHY="base unreadable"; return 1; }
     fi
-    ih="$(vl_identity "$1" "$B")"; case $? in 0) ;; 1) VL_SLUG=verdict-stale; VL_WHY="reviewed head has a merge commit or no change"; return 1 ;; *) VL_SLUG=heads-incomparable; VL_WHY="heads cannot be compared"; return 1 ;; esac
-    ip="$(vl_identity "$P" "$B")"; case $? in 0) ;; 1) VL_SLUG=verdict-stale; VL_WHY="current head has a merge commit or no change"; return 1 ;; *) VL_SLUG=heads-incomparable; VL_WHY="heads cannot be compared"; return 1 ;; esac
-    [ "$ih" = "$ip" ] || { VL_SLUG=verdict-stale; VL_WHY="head changed since the review"; return 1; }
+    ih="$(vl_identity "$1" "$B")"; case $? in 0) ;; 1) VL_SLUG=verdict-stale; VL_WHY="reviewed head has no change"; return 1 ;; *) VL_SLUG=heads-incomparable; VL_WHY="heads cannot be compared"; return 1 ;; esac
+    ip="$(vl_identity "$P" "$B")"; case $? in 0) ;; 1) VL_SLUG=verdict-stale; VL_WHY="current head has no change"; return 1 ;; *) VL_SLUG=heads-incomparable; VL_WHY="heads cannot be compared"; return 1 ;; esac
+    [ "$ih" = "$ip" ] || vl_clean_merge "$1" "$P" "$B" || { VL_SLUG=verdict-stale; VL_WHY="head changed since the review"; return 1; }
     case " $VL_CARRIED " in *" $1 "*) return 0 ;; esac
     if [ -n "$oncarry" ]; then
       VL_WHY=""
