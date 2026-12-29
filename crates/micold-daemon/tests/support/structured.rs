@@ -27,6 +27,8 @@ const STAND_IN: &str = "claude";
 /// - `replay <file>` writes the file's bytes to stdout line by line, as they are, a trailing
 ///   partial line included;
 /// - `pause <ms>` sleeps; `await-stdin` blocks until one more stdin line arrived;
+/// - `transcript <file>` appends the file's records to the session's transcript and writes its
+///   `result` lines to stdout (#3141);
 /// - `stderr <text>` writes the text and a line end to stderr; `exit <code>` exits;
 /// - `run <line>` runs the shell line below the session, as the CLI's own tool does, and writes what
 ///   it printed to `run-record` once it ended;
@@ -200,6 +202,69 @@ fn record_cleared_conversation(text: &str) {
     let _ = std::fs::write(dir.join(format!("{id}.jsonl")), "{}\n");
 }
 
+/// `transcript <file>`: the file's `result` lines go to stdout, every other line is appended where
+/// the real CLI writes the session's transcript, `__SESSION__` and `__NOW__` filled in (#3141).
+fn transcript(out: &mut std::io::Stdout, file: &str) {
+    let args: Vec<String> = std::env::args().collect();
+    let session = args
+        .windows(2)
+        .find(|w| w[0] == "--session-id" || w[0] == "--resume")
+        .map(|w| w[1].clone())
+        .expect("a session id");
+    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".claude")
+        });
+    let cwd = std::env::current_dir().expect("a cwd");
+    let key: String = cwd
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let dir = config.join("projects").join(key);
+    std::fs::create_dir_all(&dir).expect("the transcript's directory");
+    let mut written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(format!("{session}.jsonl")))
+        .expect("the transcript");
+    let prepared = std::fs::read_to_string(file).expect("read the prepared conversation");
+    for line in prepared.lines() {
+        let line = line.replace("__SESSION__", &session).replace("__NOW__", &now());
+        if line.contains("\"type\":\"result\"") {
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        } else {
+            let _ = writeln!(written, "{line}");
+        }
+    }
+}
+
+/// The time now as a transcript writes it (civil date from days since 1970).
+fn now() -> String {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let (secs, millis) = (since.as_secs() as i64, since.subsec_millis());
+    let (days, of_day) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{millis:03}Z",
+        of_day / 3600,
+        of_day / 60 % 60,
+        of_day % 60
+    )
+}
+
 /// Answer a `set_model` request when the `models` directive ran; `false` leaves it to the script.
 fn answer_set_model(line: &str) -> bool {
     if !line.contains("\"control_request\"") || !line.contains("\"subtype\":\"set_model\"") {
@@ -342,6 +407,7 @@ fn main() {
                 let _ = out.flush();
                 std::process::exit(arg.parse().unwrap_or(0));
             }
+            "transcript" => transcript(&mut out, arg),
             "control" => control(&lines_rx, &mut out, arg),
             "models" | "efforts" => {
                 set_answers(cmd, arg);
@@ -646,18 +712,23 @@ fn call_tool_server(args: &[String], file: &str) -> Option<String> {
 }
 "##;
 
+/// The directory of the compiled stand-in `claude`, `PATH` left as it is.
+pub fn stand_in_dir() -> PathBuf {
+    let answer = fixture("command-initialize.jsonl");
+    let source_text = format!(
+        "const INITIALIZE_ANSWER: &str = {:?};\n{STAND_IN_SOURCE}",
+        answer.display().to_string()
+    );
+    stand_in_build::stand_in_dir(&source_text, STAND_IN)
+}
+
 /// Compile the stand-in and put its directory first on `PATH`, once per test process. Every test
 /// calls this first, so the one change of the process-wide variables happens before any test reads
 /// them.
 pub fn fake_stream_cli() {
     static READY: OnceLock<PathBuf> = OnceLock::new();
     READY.get_or_init(|| {
-        let answer = fixture("command-initialize.jsonl");
-        let source_text = format!(
-            "const INITIALIZE_ANSWER: &str = {:?};\n{STAND_IN_SOURCE}",
-            answer.display().to_string()
-        );
-        let dir = stand_in_build::stand_in_dir(&source_text, STAND_IN);
+        let dir = stand_in_dir();
         let mut path = vec![dir.clone()];
         path.extend(
             std::env::var_os("PATH")

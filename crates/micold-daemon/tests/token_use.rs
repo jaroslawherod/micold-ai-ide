@@ -779,3 +779,85 @@ mod drain {
         assert!(handle.outbox().front().is_none());
     }
 }
+
+/// T045: the stand-in writes a transcript the collector reads.
+#[cfg(unix)]
+mod stand_in {
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    use micold_core::sessions::token_use::LaunchNote;
+    use micold_daemon::sessions::token_use::collector::{unix_ms, Handle, Setting, Tap};
+
+    const CONVERSATION: &str = "44444444-4444-4444-4444-444444444444";
+
+    #[tokio::test]
+    async fn the_transcript_the_stand_in_writes_is_read() {
+        let root = tempfile::tempdir().unwrap();
+        let (cwd, config) = (root.path().join("repo"), root.path().join("config"));
+        std::fs::create_dir_all(&cwd).unwrap();
+        let prepared = root.path().join("turn.jsonl");
+        std::fs::write(
+            &prepared,
+            concat!(
+                r#"{"type":"user","timestamp":"__NOW__","sessionId":"__SESSION__","message":{"content":"go"}}"#,
+                "\n",
+                r#"{"type":"assistant","timestamp":"__NOW__","sessionId":"__SESSION__","message":{"id":"msg_1","model":"m","content":[],"usage":{"input_tokens":7,"output_tokens":3}}}"#,
+                "\n",
+                r#"{"type":"result","subtype":"success","is_error":false,"modelUsage":{"m":{"inputTokens":9,"outputTokens":3}}}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            cwd.join(".fake-stream"),
+            format!("transcript {}\nexit 0\n", prepared.display()),
+        )
+        .unwrap();
+        let handle = Handle::start(
+            Setting {
+                dir: root.path().join("token-use"),
+                home: "/home/u".into(),
+                mask: Box::new(Default::default),
+                clock: Box::new(unix_ms),
+            },
+            Duration::from_secs(600),
+        );
+        handle.tap(Tap::Launch {
+            session: "s".into(),
+            note: Box::new(LaunchNote {
+                at: unix_ms(),
+                conversation: CONVERSATION.into(),
+                ..LaunchNote::default()
+            }),
+            cwd: cwd.canonicalize().unwrap(),
+            config_dir: config.clone(),
+            project: None,
+        });
+        let dir = tokio::task::spawn_blocking(crate::structured_support::stand_in_dir)
+            .await
+            .unwrap();
+        let output = Command::new(dir.join("claude"))
+            .args(["--session-id", CONVERSATION])
+            .current_dir(&cwd)
+            .env("CLAUDE_CONFIG_DIR", &config)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let printed = String::from_utf8(output.stdout).unwrap();
+        let line = printed.lines().find(|l| l.contains("\"result\"")).unwrap();
+        let result: serde_json::Value = serde_json::from_str(line).unwrap();
+        handle.tap(Tap::Reading {
+            session: "s".into(),
+            at: unix_ms(),
+            usage: micold_core::sessions::token_use::transcript::reading_usage(
+                &result["modelUsage"],
+            ),
+        });
+        let batch = tokio::time::timeout(Duration::from_secs(10), handle.outbox().next())
+            .await
+            .expect("the collector read it");
+        assert_eq!(batch.requests.len(), 1);
+        assert_eq!(batch.requests[0].kinds.input, 9);
+    }
+}
