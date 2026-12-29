@@ -28,6 +28,13 @@ describe("settings (#2061 M5d)", () => {
     expect(screen.getByText("Jira tokens")).toBeTruthy();
   });
 
+  it("turns pull request status off on its daemon", async () => {
+    const mock = await openSettings();
+    await flip(screen.getAllByRole("switch", { name: /^Pull request status\./ })[0]!, false);
+    expect((await mock.api.orchestrator.getSettings(daemonId("d1"))).pullRequests).toBe(false);
+    expect(screen.getByTestId("settings-pr-off")).toHaveTextContent("PR status off");
+  });
+
   it("says what pull request status reads and sends", async () => {
     await openSettings();
     expect(screen.getAllByText(/Sends the repository name, branch names and the project's GitHub token/).length).toBeGreaterThan(0);
