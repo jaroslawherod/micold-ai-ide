@@ -21,6 +21,12 @@ and script results and read only what it needs. This is a starting point beside 
   "Which sessions are connected" in the user guide). **Binding**: what Micold gave that session to reach the tool server, with the session's credential.
 - **Result**, **refusal**: the structured answer of a call that succeeded, and of one that failed (`category`, `code`, `message`, `next` and the
   optional details, as the user guide lists them). A **pending** refusal is `needs_confirmation` with outcome `pending`: the user can still answer.
+- **Tool with a dialog**: a tool for which Micold itself shows the user a dialog in every open window before each change it makes (`stop_session`,
+  `interrupt_session`, `delete_session`, `delete_worktree`, `adopt_worktree`). `create_issue` and `comment_on_issue` are not among them: their dialog
+  covers later writes too.
+- **Always-ask tool**: a tool that the permission rules Micold writes for a session always ask about; today only a coordinator's session has such rules.
+  Built in are `stop_session`, `interrupt_session`, `delete_session` and `delete_worktree`, which have a dialog, and `close_unit` and `cancel_task`,
+  which have none. The daemon configuration can set another list. An **MCP-only tool** is an always-ask tool without a dialog.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -51,7 +57,8 @@ the answer of the matching MCP call.
 ### User Story 2 - The same rules hold as over MCP (Priority: P1)
 
 The user relies on role rules, on dialogs before something is stopped or deleted, on the coordinator's always-ask rules and on the log. An agent that
-uses the command meets each of them exactly as before; the command is not a way around them.
+uses the command meets each of them; the command is not a way around them. One thing differs: an MCP-only tool is refused by the command, because only
+the MCP call can ask the user about it.
 
 **Why this priority**: without it the feature opens a hole. It ships together with story 1.
 
@@ -61,15 +68,16 @@ uses the command meets each of them exactly as before; the command is not a way 
 
 1. **Given** a role rule set to `block`, **When** a worker runs the command for a call that rule refuses, **Then** it gets the refusal that the MCP call
    gets, and nothing changes.
-2. **Given** an open window, **When** an agent asks to delete a worktree through the command, **Then** the same dialog appears; Confirm deletes the
-   worktree and the command exits with success; Deny changes nothing and the command exits with the status for a refusal.
+2. **Given** an open window, **When** an agent, also a coordinator's, asks to delete a worktree through the command, **Then** the same dialog appears;
+   Confirm deletes the worktree and the command exits with success; Deny changes nothing and the command exits with the status for a refusal.
 3. **Given** a dialog nobody answers within 60 seconds, **When** the command returns, **Then** its exit status is the one for a pending confirmation,
    different from both others, and the refusal it prints holds the request's number. **When** the user then confirms and the agent repeats the call with
    that number, by command or by MCP, **Then** the operation is performed once.
 4. **Given** a changing call made through the command, **When** it ends, **Then** the log has exactly one line for it, with the caller, tool, target and
    outcome that the MCP call would log.
-5. **Given** a coordinator's session with the built-in rules, **When** its agent runs the command for a tool those rules always ask about (such as
-   `close_unit`), however it writes the call, **Then** the tool does not run unless the user allowed that call.
+5. **Given** a coordinator's session with the built-in rules, **When** its agent runs the command for an MCP-only tool (`close_unit` or `cancel_task`),
+   however it writes the call, **Then** the tool does not run, no dialog appears, the refusal has a code of its own and names the MCP call to use, and
+   the exit status is the one for a refusal. **When** the agent then makes that MCP call, **Then** the user is asked as today.
 6. **Given** a session, **When** anyone looks for its credential in the command's arguments, its output, its error output, its help or the logs,
    **Then** it is not there, also when the call failed.
 
@@ -88,9 +96,9 @@ session was told at its start.
 **Acceptance Scenarios**:
 
 1. **Given** a connected session, **When** its agent lists the tools with the command, **Then** the names are exactly the tools offered over MCP to that
-   session, without the permission prompt tool, each with a short description.
+   session, without the permission prompt tool, each with the first sentence of its description, as one JSON document.
 2. **Given** a tool's name, **When** the agent asks the command for that tool, **Then** it prints the tool's full description and its inputs, with types
-   and which are required, as offered over MCP.
+   and which are required, as offered over MCP, as one JSON document.
 3. **Given** a tool added to Micold's catalogue, **When** a session starts, **Then** the command lists, describes and calls it without a change to the
    command.
 4. **Given** a connected session, **When** it starts, **Then** its agent has been told, before its first tool call, that the command exists, how to list
@@ -117,8 +125,9 @@ command says that this session has no access to Micold's tools, and scripts noti
 
 ### Edge Cases
 
-- **No input**: `micold` alone, or a request for help, prints how to use it, the exit statuses and an example, also in a session without a binding. A
-  tool that needs no inputs is called without giving any.
+- **No input**: `micold` alone, or a request for help, prints how to use it, the exit statuses and an example on standard output and ends with the
+  status for success, also in a session without a binding. A call with an empty tool name is an error. A tool that needs no inputs is called without
+  giving any.
 - **Wrong input**: an unknown tool or input that is not valid is an error, not a success; the tool's own validation messages are passed on. Input that is
   not readable at all is refused before anything is called. A call larger than an MCP call may be is refused with a message.
 - **The permission prompt tool** is neither listed nor callable; the command answers as for an unknown tool.
@@ -131,8 +140,9 @@ command says that this session has no access to Micold's tools, and scripts noti
   answer. Two sessions in one daemon each act as themselves; a command started in one session never acts as another.
 - **A broken pipe**: when the reader of the output stops early (`head`), the call still counts once and the command ends without a crash message.
 - **Large results** arrive complete: the command does not shorten them.
-- **Restart or resume**: a session that was restarted, resumed or restored has a working command again without a step by the user. A shell or script left
-  over from before gets the message of story 4 instead of another session's access.
+- **Restart or resume**: a session that was restarted, resumed or restored has a working command again without a step by the user. A shell or script of
+  the same session left over from before acts as that session or gets the message of story 4; it never acts as another session. After the session was
+  removed it gets the message of story 4.
 - **A `micold` program of the user's own**: in the sessions that Micold starts, the name finds Micold's command, as `gh` finds Micold's `gh`.
 - **The command could not be put in place**: the session starts and its MCP tools work as today; its agent is not told of a command that is not there.
 - **Session kinds**: terminal and structured sessions, coordinators and workers, and workers in pods of their own behave the same.
@@ -147,7 +157,8 @@ command says that this session has no access to Micold's tools, and scripts noti
 - **FR-001**: Every session that Micold starts MUST find a command named `micold` in its shell without an installation or setup step, in the local stack
   and in every other daemon.
 - **FR-002**: The command MUST be able to list the tools offered to the calling session, to show one tool's description and inputs, and to call any of
-  them. List, description and offer MUST come from the same source as the MCP offer, so that a new, changed or removed tool needs no change to the command.
+  them, except that it refuses to call an MCP-only tool (FR-013). List, description and offer MUST come from the same source as the MCP offer, so that a
+  new, changed or removed tool needs no change to the command.
 - **FR-003**: The command MUST NOT list or call the permission prompt tool, nor tools of relayed or third-party MCP servers.
 - **FR-004**: Every input a tool accepts over MCP MUST be possible through the command, with text arriving unchanged. It MUST be possible to give the
   inputs without putting them in the command's arguments, for long texts.
@@ -155,28 +166,33 @@ command says that this session has no access to Micold's tools, and scripts noti
 
 **Output and exit status**
 
-- **FR-006**: After a successful call, standard output MUST hold exactly one JSON document equal to the structured result of the matching MCP call, complete.
-- **FR-007**: After a call that did not succeed, standard output MUST be empty and standard error MUST hold the refusal with every field that the MCP
-  call's refusal has, readable by a program.
-- **FR-008**: The exit status MUST be zero for success only, and MUST tell three outcomes apart: success; a refusal or error of any kind (also a missing
-  binding, an unreachable server and wrong usage); a pending confirmation. The user guide and the usage text MUST name the values.
+- **FR-006**: After a success, standard output MUST hold exactly one JSON document, complete. For a call it is equal to the structured result of the
+  matching MCP call. For the list it holds, for each tool, its name and short description: the first sentence of its description. For one tool it holds
+  the name, the full description and the inputs, as the MCP offer gives them. Only the usage text (FR-005) is plain text.
+- **FR-007**: After a list, a description or a call that did not succeed, standard output MUST be empty and standard error MUST hold the refusal with every
+  field that the MCP call's refusal has, readable by a program. An error of the command itself (such as wrong usage or no binding) MUST have the same form.
+- **FR-008**: The exit status MUST be zero for success only, and MUST tell three outcomes apart: success (also of a list, a description, a request for help
+  and `micold` alone); a refusal or error of any kind (also a missing binding, an unreachable server and wrong usage); a pending confirmation. The user
+  guide and the usage text MUST name the values.
 - **FR-009**: The command MUST wait for an answer at least as long as a terminal session's MCP call may take, and MUST NOT repeat a call by itself. A
   missing answer MUST be reported as an unknown outcome, not as a failure to act.
 
 **Rules, confirmations and log**
 
 - **FR-010**: A command call MUST act as the calling session and go through the same role rules, visibility, policy, confirmation dialogs, follow-ups by
-  number and audit log as an MCP call, with the same answers. A pending request MAY be followed up by either way.
+  number and audit log as an MCP call, with the same answers, except for an MCP-only tool (FR-013). A pending request MAY be followed up by either way.
 - **FR-011**: The command MUST take the credential from the session's existing binding. The credential MUST NOT appear in the arguments of any process, in
   an environment value, in the command's output, error output or help, or in a log, and MUST NOT become readable by another user than today.
 - **FR-012**: In a new connected session, running the command MUST need no permission question that the same MCP call would not need, for each AI CLI that
   Micold connects. What the agent's shell runs beside the command (a filter, a script) stays under the session's own rules.
-- **FR-013**: Where the permission rules that Micold writes for a session, or that the daemon configuration sets in their place (`[coordinator] allow`,
-  `ask`), always ask about a tool, a command call of that tool MUST NOT run unless the user allowed it, whatever form the command line takes, a script or
-  a variable in place of the tool's name included. Refusing the call with a refusal that names the MCP call to use is allowed.
+- **FR-013**: The command MUST obey the always-ask rules in force for the session: those that Micold writes, or those that the daemon configuration sets
+  in their place (`[coordinator] ask`). An always-ask tool with a dialog MUST be called, and its dialog is the question to the user. An MCP-only tool MUST
+  be refused before anything is done, without a dialog, with a code of its own and a `next` that names the MCP call to use, and the refusal is logged as
+  other refusals are. This MUST hold whatever form the command line takes, a script or a variable in place of the tool's name included.
 - **FR-014**: Rules that the user or the project wrote for Micold's MCP tools in the AI CLI's own configuration, such as one that denies
   `mcp__micold__delete_worktree`: [NEEDS CLARIFICATION: must a command call obey them too, or is it enough that the user guide says that such a rule
-  does not cover the command and shows the rule that does?]
+  does not cover the command and shows the rule that does? The same question holds for a sub-agent whose tool list has a shell but no Micold tool: over
+  MCP it cannot call Micold, with the command it could.]
 
 **Telling the agent**
 
@@ -189,10 +205,15 @@ command says that this session has no access to Micold's tools, and scripts noti
 
 - **FR-017**: The MCP tools, their names, inputs, answers and permissions MUST stay as they are; a session that never runs the command MUST behave as before.
 - **FR-018**: The user guide MUST describe the command in the same change: what it is for, listing, showing and calling, output, exit statuses, how it is
-  allowed, what it does not cover, and where it is not available.
+  allowed, which tools it refuses and why (MCP-only tools), what else it does not cover, and where it is not available.
 - **FR-019**: An end-to-end test over a real orchestrator, daemon and session process MUST have a session's own process call Micold through the command,
-  found and allowed as a session finds it, and compare the answer with the MCP call's. It MUST also cover one refusal, one confirmation and a session
-  without a binding.
+  found and allowed as a session finds it, and compare the answer with the MCP call's. It MUST also cover one refusal, one confirmation, one MCP-only
+  tool and a session without a binding.
+- **FR-020**: That no permission question appears (FR-012) MUST be proven with the real programs, not with a stand-in. For Claude Code, an automated test
+  MUST have the real program, started as Micold starts a session and in its default permission mode, run the command through its shell tool, with only the
+  model replaced, and see the result without a permission request. For GitHub Copilot, an automated test MUST check the permission that Micold starts the
+  session with, and a run of the real program with that permission MUST be recorded in the pull request; if no signed-in Copilot is at hand, the pull
+  request and the user guide MUST say that this was not run.
 
 ### Out of Scope
 
@@ -208,8 +229,9 @@ command says that this session has no access to Micold's tools, and scripts noti
 
 ### Measurable Outcomes
 
-- **SC-001**: For 100% of the tools offered to a session, the command lists the tool, shows its inputs, and reaches it with a call; with one more tool in
-  the catalogue this holds without another change.
+- **SC-001**: For 100% of the tools offered to a session, the command lists the tool and shows its inputs, and a call reaches it, except for the MCP-only
+  tools, of which 100% are refused with the MCP call to use (with the built-in rules: none in a worker's session, two in a coordinator's). With one more
+  tool in the catalogue this holds without another change.
 - **SC-002**: For a list of 50 sessions of which the agent needs one name, the text that enters the agent's context through the command and a filter is at
   most 5% of the text that the MCP call adds.
 - **SC-003**: In a new session of each connected AI CLI, the first run of the command succeeds with zero setup steps and zero permission questions.
