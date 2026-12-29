@@ -31,16 +31,19 @@ pub enum Phase {
     Ci,
     /// Green; waits for a review and its merge.
     ReviewShip,
+    /// Merged; its worker says whether the task is complete (#3159).
+    Handoff,
 }
 
 impl Phase {
     /// Every phase, in board order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Todo,
         Self::Plan,
         Self::Implement,
         Self::Ci,
         Self::ReviewShip,
+        Self::Handoff,
     ];
 
     /// The stored text.
@@ -51,6 +54,7 @@ impl Phase {
             Self::Implement => "implement",
             Self::Ci => "ci",
             Self::ReviewShip => "review_ship",
+            Self::Handoff => "handoff",
         }
     }
 
@@ -67,6 +71,7 @@ impl Phase {
             Self::Implement => "IMPLEMENT",
             Self::Ci => "CI",
             Self::ReviewShip => "REVIEW/SHIP",
+            Self::Handoff => "HANDOFF",
         }
     }
 }
@@ -75,7 +80,7 @@ impl Phase {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Ending {
-    /// Merged, or done without a pull request.
+    /// Merged and handed off, or done without a pull request.
     Done,
     /// Its worker failed, or it was closed without its work being merged.
     Failed,
@@ -159,11 +164,15 @@ pub enum MoveCause {
     RejectedToTodo,
     /// A user rejected it.
     Rejected,
+    /// Its handoff says that work of the task is left (#3159): a return to IMPLEMENT.
+    WorkLeft,
+    /// Its worker's handoff report said that nothing of the task is left.
+    HandedOff,
 }
 
 impl MoveCause {
     /// Every cause.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 26] = [
         Self::Started,
         Self::FastPath,
         Self::StartFailed,
@@ -188,6 +197,8 @@ impl MoveCause {
         Self::Behind,
         Self::RejectedToTodo,
         Self::Rejected,
+        Self::WorkLeft,
+        Self::HandedOff,
     ];
 
     /// Whether the move it causes goes back: it goes first and may use the overflow (FR-014).
@@ -201,6 +212,7 @@ impl MoveCause {
                 | Self::NewHead
                 | Self::Behind
                 | Self::RejectedToTodo
+                | Self::WorkLeft
         )
     }
 
@@ -231,6 +243,8 @@ impl MoveCause {
             Self::Behind => "behind",
             Self::RejectedToTodo => "rejected_to_todo",
             Self::Rejected => "rejected",
+            Self::WorkLeft => "work_left",
+            Self::HandedOff => "handed_off",
         }
     }
 
@@ -755,7 +769,9 @@ pub fn ready(board: &Board, item: &Item) -> bool {
         return true;
     };
     board.item(after).is_some_and(|dep| match &dep.state {
-        ItemState::Open(open) => open.phase == Phase::ReviewShip && open.holds_slot(),
+        ItemState::Open(open) => {
+            matches!(open.phase, Phase::ReviewShip | Phase::Handoff) && open.holds_slot()
+        }
         ItemState::Ended(ending) => *ending == Ending::Done,
     })
 }
@@ -943,6 +959,9 @@ pub struct PrEvidence {
     /// The head it was last reported with, when a read of it judged the report.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported: Option<String>,
+    /// Its merge took the item into HANDOFF (#3159): it does not again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub handed: bool,
 }
 
 /// The `return_evidence` of an item, by [`PrFacts::key`].
@@ -967,6 +986,7 @@ impl Evidence {
             if new.reported.is_some() {
                 held.reported = new.reported;
             }
+            held.handed |= new.handed;
         }
     }
 
@@ -993,6 +1013,11 @@ impl Evidence {
 
     fn of(&self, pr: &PrFacts) -> Option<&PrEvidence> {
         self.0.get(&pr.key())
+    }
+
+    /// Whether the merge of `pr` already took the item into HANDOFF.
+    pub fn has_handed(&self, pr: &PrFacts) -> bool {
+        self.of(pr).is_some_and(|e| e.handed)
     }
 
     /// Whether these failed checks of `pr` already returned the item: same head, no newer run.
@@ -1098,6 +1123,8 @@ pub struct Facts {
     pub approval_off: bool,
     /// What was decided about it, void and finished decisions too.
     pub decisions: Vec<Decision>,
+    /// The handoff report its worker gave in the phase it is in.
+    pub handoff: Option<Handoff>,
 }
 
 impl Facts {
@@ -1255,12 +1282,22 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
             .then_some((Ending::Cancelled, MoveCause::CoordinatorRemoved));
     }
     let latest = latest(&facts.prs);
+    let report = facts.handoff.as_ref();
+    let complete = report.is_some_and(|h| h.changes_needed.is_empty());
+    if complete && open.phase == Phase::Handoff {
+        return Some((Ending::Done, MoveCause::HandedOff));
+    }
     // An older pull request still open holds the item back, unless the runtime merged the newer.
-    let all_merged = latest.iter().all(|pr| pr.state == PrState::Merged)
-        && (facts.prs.iter().all(|pr| pr.state != PrState::Open)
-            || latest.iter().all(|pr| facts.merged_by_runtime(pr)));
-    if !latest.is_empty() && all_merged {
-        return Some((Ending::Done, MoveCause::Merged));
+    if handoff::all_merged(facts) {
+        // Nobody to ask: it is over as soon as it is merged.
+        if facts.worker == Worker::Closed || facts.coordinator_removed || facts.no_unit {
+            return Some((Ending::Done, MoveCause::Merged));
+        }
+        // Returned from HANDOFF with nothing left after all.
+        let at_work = matches!(open.phase, Phase::Plan | Phase::Implement);
+        if complete && at_work && !handoff::merged_anew(facts) {
+            return Some((Ending::Done, MoveCause::HandedOff));
+        }
     }
     if open.phase == Phase::ReviewShip
         && facts
@@ -1545,6 +1582,16 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
     if ending.is_some() || !matches!(open.phase, Phase::Ci | Phase::ReviewShip) || new_head {
         record.hold = None;
     }
+    // Merged: HANDOFF next, from any phase, whatever else it says. CI and REVIEW/SHIP hold no
+    // work of a merged item, so one that was reported there again goes back.
+    let checked = matches!(open.phase, Phase::Ci | Phase::ReviewShip);
+    let hands_off = ending.is_none()
+        && open.phase != Phase::Handoff
+        && handoff::all_merged(facts)
+        && (checked || handoff::merged_anew(facts));
+    if hands_off {
+        record.hold = None;
+    }
     let stopped = record.stopped().is_some();
     let waited = facts.trouble.stopped().filter(|_| !stopped);
     let hold_ended = waited.map(|hold| {
@@ -1555,6 +1602,15 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         }
     });
     let want = match open.phase {
+        _ if hands_off => {
+            evidence = handoff::handed(facts);
+            Some((Phase::Handoff, MoveCause::Merged))
+        }
+        Phase::Handoff => facts
+            .handoff
+            .as_ref()
+            .filter(|h| !h.changes_needed.is_empty())
+            .map(|_| (Phase::Implement, MoveCause::WorkLeft)),
         _ if changes => {
             if given.cleared {
                 evidence = given.trouble.evidence();
@@ -1613,7 +1669,10 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         passed,
         evidence,
         judged,
-        void: approval.and(want).map(|(_, cause)| cause),
+        void: approval
+            .and(want)
+            .filter(|_| !hands_off)
+            .map(|(_, cause)| cause),
         uncounted: given.by.is_some(),
         given,
         record,
@@ -1687,6 +1746,17 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
     if green {
         // `seen` was read before the count was reset.
         open.blocks.remove(&BlockCause::BounceLimit);
+    }
+    // HANDOFF has no limit, and nothing holds back an item whose work is merged (#3159).
+    if let Some((Phase::Handoff, cause)) = seen.want {
+        let from = open.phase;
+        item.enter(Phase::Handoff, now);
+        return Some(Change::Moved {
+            item: id.to_owned(),
+            from,
+            to: Phase::Handoff,
+            cause,
+        });
     }
     open.want = seen.want.map(|(to, cause)| Want {
         to,
@@ -1997,16 +2067,16 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
             Checks::Unreadable(reason) => Some(WaitCause::GithubUnreadable { reason }),
             Checks::Green | Checks::NotReported => None,
         },
-        Phase::Plan => None,
+        Phase::Plan | Phase::Handoff => None,
     }
 }
 
-/// Whether `item` needs a live worker session (FR-030): in PLAN and IMPLEMENT, unless its work
+/// Whether `item` needs a live worker session (FR-030): in PLAN, IMPLEMENT and HANDOFF, unless its work
 /// there is done or judged, a user is asked about its failed checks, or its worker is lost.
 /// `judged` is what the last [`observe`] said of its report.
 pub fn wants_session(item: &Item, judged: Judged) -> bool {
     item.open().is_some_and(|open| {
-        matches!(open.phase, Phase::Plan | Phase::Implement)
+        matches!(open.phase, Phase::Plan | Phase::Implement | Phase::Handoff)
             && open.holds_slot()
             && open.want.is_none()
             && judged != Judged::Unread
@@ -2037,6 +2107,9 @@ fn stays_stopped(open: &Open) -> bool {
     .iter()
     .any(|cause| open.blocks.contains(cause))
 }
+
+mod handoff;
+pub use handoff::{Handoff, IssueAnswer};
 
 mod room;
 pub use room::{

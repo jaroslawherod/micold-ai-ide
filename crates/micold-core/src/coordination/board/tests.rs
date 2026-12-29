@@ -425,10 +425,10 @@ fn the_endings_are_those_of_the_table() {
     let left = |e| Some((e, MoveCause::CoordinatorRemoved));
     let all_merged = Some((Ending::Done, MoveCause::Merged));
     for (phase, facts, want) in [
-        // Merged by anyone, from any started phase.
-        (Phase::Implement, facts(run, None, merged()), all_merged),
-        (Phase::Ci, facts(run, None, merged()), all_merged),
-        (Phase::ReviewShip, facts(run, None, merged()), all_merged),
+        // Merged by anyone: the worker is asked first (#3159), so nothing ends here.
+        (Phase::Implement, facts(run, None, merged()), None),
+        (Phase::Ci, facts(run, None, merged()), None),
+        (Phase::ReviewShip, facts(run, None, merged()), None),
         (
             Phase::Ci,
             facts(
