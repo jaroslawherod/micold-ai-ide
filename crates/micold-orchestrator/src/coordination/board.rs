@@ -37,6 +37,10 @@ pub const RETURNED_EVENT: &str = "returned";
 pub const RESUMED_EVENT: &str = "resumed";
 /// The `cause` of a [`RESUMED_EVENT`] when nothing happened during the hold.
 const GOES_ON: &str = "goes_on";
+/// What a worker by a flow does with a cause (#3060 FR-018): the program knows the steps, so they do not
+/// stand here too.
+const TELL_THE_FLOW: &str =
+    "tell micold-flow, as your instructions say, then ask it for the next step";
 /// The `cause` of a [`RETURNED_EVENT`] about a conflict of a report, and the refusal of one.
 const NOT_RESOLVED: &str = "conflict_not_resolved";
 /// The same about failed checks.
@@ -448,14 +452,20 @@ fn tell_returned(
         key,
         RETURNED_EVENT,
         &format!("your item is back: {}", cause.replace('_', " ")),
-        &with_note(returned_body(board, task, cause, given)),
+        &with_note(returned_body(env, board, task, cause, given)?),
     )?;
     Ok(pointer)
 }
 
 /// What a worker is told of why its item is where it is, what is wrong with its pull requests
 /// (`given`), and what is next.
-fn returned_body(board: &Loaded, task: &StoredTask, cause: &str, given: &Given) -> Value {
+fn returned_body(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    task: &StoredTask,
+    cause: &str,
+    given: &Given,
+) -> Result<Value, CoordinatorCallError> {
     let trouble = &given.trouble;
     let reports = board.reports(&task.task.id);
     let mut prs: Vec<Value> = Vec::new();
@@ -480,19 +490,54 @@ fn returned_body(board: &Loaded, task: &StoredTask, cause: &str, given: &Given) 
         // The one that brought it back now: an older note was about another commit.
         .filter(|d| d.decision.kind == DecisionKind::Changes && d.finished_at == Some(task.since))
         .and_then(|d| d.note.clone());
-    json!({
+    let by_flow = env.queue.flows().leads(&task.task.id).map_err(internal)?;
+    Ok(json!({
         "task": task.task.id,
         "cause": cause,
         "phase": task.phase_text(),
         "prs": prs,
         "reason": task.plan_invalid,
-        "next": next_step(cause, note.is_some(), given),
+        "next": next_step(cause, note.is_some(), given, by_flow),
         "note": note,
         "go_ahead": given.by.as_ref().map(|_| json!({ "by": "user" })),
         "rule": board.fix_rule(task),
         "bounces": task.bounces,
         "max_ci_bounces": board.limits_of(task).max_ci_bounces,
-    })
+    }))
+}
+
+/// What is next for a worker by a flow that hears of `cause`: what the event has for it, and the program. What
+/// its step cannot know, and what else is wrong with its pull requests, goes into that step.
+fn next_by_flow(cause: &str, note: bool, trouble: &Trouble) -> String {
+    let next = match cause {
+        "changes_requested" if note => format!("the note says what to change: {TELL_THE_FLOW}"),
+        "plan_invalid" => format!(
+            "when you reported this yourself and told micold-flow then, only acknowledge this, and \
+             hand in your new plan if it was refused before; else read the reason, and \
+             {TELL_THE_FLOW}"
+        ),
+        "checks_failed" | STILL_FAILED => {
+            format!("{TELL_THE_FLOW}; a check without a name here is on the pull request's page")
+        }
+        "planned" => format!("your plan is recorded and IMPLEMENT has room: {TELL_THE_FLOW}"),
+        // It can come while the worker still fixes something else.
+        "conflict" | NOT_RESOLVED => {
+            format!("when you are in a step, finish it first; then {TELL_THE_FLOW}")
+        }
+        GOES_ON => "go on with it: ask micold-flow for the next step".to_owned(),
+        _ => TELL_THE_FLOW.to_owned(),
+    };
+    let checks = trouble.0.values().any(|t| t.checks_key.is_some());
+    let mut also = Vec::new();
+    if checks && !matches!(cause, "checks_failed" | STILL_FAILED) {
+        also.push("fix what failed".to_owned());
+    }
+    // Its step does not know the branch that the pull request goes into.
+    also.extend(resolve_conflict(trouble));
+    if also.is_empty() {
+        return next;
+    }
+    format!("{next}. In that step {}", also.join(", and "))
 }
 
 /// One pull request of a [`returned_body`]: its trouble, whether that is `cleared` for its worker to
@@ -513,18 +558,21 @@ fn pr_value(pr: &str, trouble: &PrTrouble, cleared: bool, report: Option<&PrRepo
 
 /// What the worker does now: the step of `cause`, and one for each kind of trouble in `given`. It leaves
 /// alone what the user did not clear.
-fn next_step(cause: &str, note: bool, given: &Given) -> String {
+fn next_step(cause: &str, note: bool, given: &Given, by_flow: bool) -> String {
     if !given.cleared {
         let sound = self::given(Trouble::default());
         let prs: Vec<&str> = given.trouble.0.keys().map(String::as_str).collect();
         return format!(
             "{}. Do not fix the failed checks or the conflict of {}: the user is asked about them \
              after your report",
-            next_step(cause, note, &sound),
+            next_step(cause, note, &sound, by_flow),
             prs.join(", ")
         );
     }
     let trouble = &given.trouble;
+    if by_flow {
+        return next_by_flow(cause, note, trouble);
+    }
     let checks = trouble.0.values().any(|t| t.checks_key.is_some());
     let conflict = resolve_conflict(trouble);
     let (first, ends) = match cause {
@@ -621,7 +669,7 @@ pub(super) fn tell_resumed(
         _ if still.is_some() => (cause, given(board.trouble_left(id))),
         _ => (cause, trouble_of(board, task, cause)),
     };
-    let mut body = returned_body(board, task, cause, &trouble);
+    let mut body = returned_body(env, board, task, cause, &trouble)?;
     let what = if note.cut_off {
         "the turn that ran then was cut off, so what it ran did not finish: look at the workspace \
          first. "
@@ -1388,4 +1436,73 @@ pub fn reported(
         })
     })?;
     judged(env, reported, pointers).map(|((), pointers)| pointers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #3060 FR-018: whatever brought the task of a worker by a flow back, the program says how it goes on.
+    #[test]
+    fn a_worker_by_a_flow_is_sent_to_the_program_and_told_no_step() {
+        let causes = [
+            "checks_failed",
+            STILL_FAILED,
+            "changes_requested",
+            "conflict",
+            NOT_RESOLVED,
+            "behind",
+            "plan_invalid",
+            "planned",
+            GOES_ON,
+        ];
+        for (cause, note) in causes.into_iter().flat_map(|c| [(c, false), (c, true)]) {
+            let next = next_step(cause, note, &given(Trouble::default()), true);
+            assert!(next.contains("micold-flow"), "{cause}: {next}");
+            for step in ["report_pr", "record_plan", "push"] {
+                assert!(!next.contains(step), "{cause}: {next}");
+            }
+            assert_eq!(
+                next.contains("note"),
+                note && cause == "changes_requested",
+                "{cause}: {next}"
+            );
+        }
+    }
+
+    /// #3060 with #3072: one event can tell of failed checks and of a conflict. The program has a step for its
+    /// cause, and the worker is told of the other one; of neither when the user did not clear them.
+    #[test]
+    fn a_worker_by_a_flow_is_told_of_the_trouble_beside_the_cause() {
+        let trouble = PrTrouble {
+            checks_key: Some("k".into()),
+            conflict: true,
+            base: Some("main".into()),
+            ..PrTrouble::default()
+        };
+        let trouble = Trouble([("a#1".to_owned(), trouble)].into());
+        let cleared = given(trouble.clone());
+        let (fix, merge) = ("fix what failed", "merge origin/main into your branch");
+        for (cause, fixes, merges) in [
+            ("checks_failed", false, true),
+            ("conflict", true, true),
+            ("changes_requested", true, true),
+        ] {
+            let next = next_step(cause, false, &cleared, true);
+            assert!(next.contains(TELL_THE_FLOW), "{cause}: {next}");
+            assert_eq!(
+                (next.contains(fix), next.contains(merge)),
+                (fixes, merges),
+                "{cause}: {next}"
+            );
+        }
+        let held = Given {
+            cleared: false,
+            ..given(trouble)
+        };
+        let next = next_step("changes_requested", false, &held, true);
+        assert!(next.contains(TELL_THE_FLOW), "{next}");
+        assert!(!next.contains(fix) && !next.contains(merge), "{next}");
+        assert!(next.contains("Do not fix the failed checks"), "{next}");
+    }
 }

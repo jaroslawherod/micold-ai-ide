@@ -36,6 +36,7 @@ impl Stand {
 
     /// Somebody merges pull request 7 on GitHub and the runtime reads it.
     async fn merged_on_github(&self) {
+        self.github_reads_fail();
         self.sql(
             "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1",
         )

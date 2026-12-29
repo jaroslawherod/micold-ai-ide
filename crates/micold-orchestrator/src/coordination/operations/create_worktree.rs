@@ -281,7 +281,11 @@ pub(crate) async fn on_a_daemon(
             projects,
             crate::fleet::directory::provider_id(micold_core::sessions::session::AiCli::ClaudeCode),
             None,
-        );
+        )
+        .with_flow(match &claimed {
+            Some((task, _)) => coordination.flows.handed(task).map_err(internal)?,
+            None => None,
+        });
         let warnings = WorkspaceWarnings::new(
             Arc::clone(&coordination.reservations_db),
             Default::default(),
@@ -323,7 +327,10 @@ pub(crate) async fn on_a_daemon(
             let row = row_of(&rows, project).ok_or(CallRefusal::NotFound)?;
             let checked = match &claimed {
                 Some((_, checked)) => checked.clone(),
-                None => project_access::repositories(coordination.tokens(), &rows, row)?,
+                None => {
+                    let base = coordination.github_api();
+                    project_access::repositories(&base, coordination.tokens(), &rows, row)?
+                }
             };
             let placed = placed_of(row);
             Ok(project_access::project(row, checked, &candidates, &placed))

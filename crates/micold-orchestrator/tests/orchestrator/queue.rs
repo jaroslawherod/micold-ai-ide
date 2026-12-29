@@ -181,8 +181,10 @@ mod service {
     };
     use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 
-    use micold_orchestrator::coordination::operations::start_task::{claim, link_start};
+    use micold_orchestrator::coordination::operations::start_task::link_start;
     use micold_orchestrator::coordination::outbox::Outbox;
+
+    use crate::support::claim;
 
     struct World {
         queue: SqlQueueStore,

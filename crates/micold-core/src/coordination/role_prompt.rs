@@ -6,12 +6,20 @@
 
 use std::fmt;
 
+use super::task_flow::{PromptForm, WorkerPrompt};
 use crate::workspaces::depth::Role;
 
 /// The coordinator template.
 pub const COORDINATOR_TEMPLATE: &str = include_str!("../../prompts/coordinator.md");
-/// The worker template.
+/// The template of a worker whose task has a flow (#3060): what the runtime needs, and how to use
+/// [`PROGRAM`]. How to do the task stands in the flow.
 pub const WORKER_TEMPLATE: &str = include_str!("../../prompts/worker.md");
+/// The template of a worker whose task was started before tasks had flows. It goes when no such task can
+/// be left.
+const WORKER_BEFORE_FLOWS: &str = include_str!("../../prompts/worker_before_flows.md");
+
+/// Where [`WORKER_TEMPLATE`] has the full path of the program `micold-flow`. A project's text cannot use it.
+pub const PROGRAM: &str = "{{micold-flow}}";
 
 /// Where a project extends or replaces a role's prompt, relative to the session's directory:
 /// `<dir>/<role>.md`, `<role>` being `coordinator` or `worker`.
@@ -66,11 +74,11 @@ impl fmt::Display for RenderError {
 
 impl std::error::Error for RenderError {}
 
-/// The template of `role`.
+/// The template of `role`, for a worker the one without a flow.
 pub fn template(role: Role) -> &'static str {
     match role {
         Role::Coordinator => COORDINATOR_TEMPLATE,
-        Role::Worker => WORKER_TEMPLATE,
+        Role::Worker => WORKER_BEFORE_FLOWS,
     }
 }
 
@@ -131,6 +139,30 @@ pub fn render(
     Ok(text)
 }
 
+/// The instructions of a worker whose task has a flow (#3060): the template with the path of `program` and
+/// the `index` of the flow, then the project's text `own`; or that text alone when it replaces them.
+/// `index` is taken as it is: what looks like a placeholder there belongs to a command of the project.
+pub fn render_flow(
+    facts: &RoleFacts,
+    program: &str,
+    own: &WorkerPrompt,
+    index: &str,
+) -> Result<String, RenderError> {
+    let text = fill(&own.text, facts)?;
+    if own.form == PromptForm::Replacement {
+        return Ok(format!("{text}\n"));
+    }
+    let mut prompt = fill(&WORKER_TEMPLATE.replace(PROGRAM, program), facts)?;
+    prompt.push('\n');
+    prompt.push_str(index);
+    if own.form == PromptForm::Addition {
+        prompt.push_str("\n## Project instructions\n\n");
+        prompt.push_str(&text);
+        prompt.push('\n');
+    }
+    Ok(prompt)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,12 +183,47 @@ mod tests {
         assert!(!text.contains("{{"), "{text}");
     }
 
+    /// #3060: the flow's table stands between the runtime's text and the project's, as it was made.
+    #[test]
+    fn a_worker_with_a_flow_reads_its_table_and_the_projects_text() {
+        let index = "## The flow\n\n| `check` | docker inspect -f '{{.Id}}' x |\n";
+        let own = |form, text: &str| WorkerPrompt {
+            form,
+            text: text.to_owned(),
+        };
+        let program = "/p/bin/micold-flow";
+        let plain = WORKER_TEMPLATE
+            .replace(PROGRAM, program)
+            .replace("{{project}}", "micold")
+            .replace("{{task}}", "t-1")
+            .replace("{{fix_rule}}", FIX_RULE);
+        let text = render_flow(&facts(), program, &own(PromptForm::None, ""), index).unwrap();
+        assert_eq!(text, format!("{plain}\n{index}"));
+        let added = own(PromptForm::Addition, "In {{project}}, task {{ task }}.");
+        let text = render_flow(&facts(), program, &added, index).unwrap();
+        let project = "\n## Project instructions\n\nIn micold, task t-1.\n";
+        assert_eq!(text, format!("{plain}\n{index}{project}"));
+        let alone = own(PromptForm::Replacement, "Only {{project}}.");
+        assert_eq!(
+            render_flow(&facts(), program, &alone, index).unwrap(),
+            "Only micold.\n"
+        );
+    }
+
     #[test]
     fn a_coordinator_prompt_names_its_project_and_no_worker_rules() {
         let text = render(Role::Coordinator, &facts(), None).unwrap();
         assert!(text.contains("# Your role: coordinator"));
         assert!(text.contains("micold"));
         assert!(!text.contains("# Your role: worker"));
+    }
+
+    /// #3060: `FIX_RULE` of flow/micold_flow/combine.py, which holds a project's text to the limit of an argument.
+    #[test]
+    fn a_rule_has_at_most_the_bytes_that_the_flow_framework_counts_for_it() {
+        for rule in [FIX_RULE, ASK_RULE] {
+            assert!(rule.len() <= 400, "{} bytes", rule.len());
+        }
     }
 
     #[test]

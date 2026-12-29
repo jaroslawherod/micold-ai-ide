@@ -19,7 +19,7 @@
 //! `http://127.0.0.1:<port>/hook/<session-uuid>` with the token in an `Authorization: Bearer` header,
 //! so **user configuration is never modified**.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -167,6 +167,8 @@ pub struct HookReceiver {
     /// [`with_permission_rules`]; set before the session launches and kept across its restarts.
     coordinator_rules:
         Mutex<HashMap<Uuid, micold_core::coordination::coordinator_permissions::Rules>>,
+    /// The variables of a session's settings file (#3060), set before each launch.
+    session_env: Mutex<HashMap<Uuid, BTreeMap<String, String>>>,
 }
 
 impl HookReceiver {
@@ -183,6 +185,7 @@ impl HookReceiver {
             relay_exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("micold-daemon")),
             workspace_deny: Mutex::new(HashMap::new()),
             coordinator_rules: Mutex::new(HashMap::new()),
+            session_env: Mutex::new(HashMap::new()),
         };
         Ok((receiver, listener))
     }
@@ -212,6 +215,15 @@ impl HookReceiver {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(session.0, rules);
+    }
+
+    /// The variables of `session`'s settings file from its next launch on (#3060). There they win over
+    /// the settings of the session's branch, which those of its process do not.
+    pub fn set_session_env(&self, session: SessionId, env: BTreeMap<String, String>) {
+        self.session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(session.0, env);
     }
 
     /// Register (idempotently) a per-session token and return it. The same session always gets the
@@ -330,6 +342,14 @@ impl HookReceiver {
             Some(rules) => with_permission_rules(&json, rules),
             None => json,
         };
+        let env = self
+            .session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&session.0)
+            .cloned()
+            .unwrap_or_default();
+        let json = with_env(&json, &env);
         std::fs::write(&path, json)?;
         Ok(path)
     }
@@ -791,6 +811,17 @@ pub fn with_workspace_deny(json: &str, deny: &[String]) -> String {
             }
         }
     }
+    serde_json::to_string_pretty(&doc).expect("settings json is always serialisable")
+}
+
+/// The per-session settings `json` with the variables `env` (#3060); without one it is unchanged.
+fn with_env(json: &str, env: &BTreeMap<String, String>) -> String {
+    if env.is_empty() {
+        return json.to_owned();
+    }
+    let mut doc: serde_json::Value =
+        serde_json::from_str(json).expect("the settings file is built by settings_json");
+    doc["env"] = serde_json::json!(env);
     serde_json::to_string_pretty(&doc).expect("settings json is always serialisable")
 }
 

@@ -1,6 +1,6 @@
 # Data model: Other projects can use the flow
 
-New unless marked. SQL is one migration, `0042_task_flows.sql`, for `sqlite` and `postgres`.
+New unless marked. SQL is one migration, `0047_task_flows.sql`, for `sqlite` and `postgres`.
 
 ## In the framework (Python)
 
@@ -29,7 +29,7 @@ Rust type `micold_core::coordination::task_flow::TaskContext`; the runner reads 
 | `issue` | the queue's issue, with the repository's GitHub name | null without one |
 | `labels` | GitHub, one read before the judge, the one that also decides the fast path | failed read: the start is refused |
 | `fast_path` | the board | |
-| `repositories[]` | the project's repositories: `label`, `base`, `harness` | `base`: the project's setting, else GitHub's answer; none: refused |
+| `repositories[]` | the project's repositories: `label`, `base`, `harness` | `base`: the setting of that repository in the project, else GitHub's answer; none: refused |
 
 It is fixed with the bundle, stored in the same row, sent in the same message, and does not change.
 
@@ -56,7 +56,7 @@ Beside today's `start_refusal`, which stays for missing access. Rust type `FlowR
 
 | Variant | Fields | Set by | Cleared by |
 |---|---|---|---|
-| `mistakes` | `commit`, `mistakes[]` (all of them, never empty) | a refused start | the next start that succeeds |
+| `mistakes` | `commit`, `mistakes[]` (never empty; at most 100 and 32 KiB, a text of one at most 1 KiB), `more` (how many beside them, absent for none) | a refused start | the next start that succeeds |
 | `unreadable` | `reason` (`not_on_github`, `no_answer`, `refused`, `not_found`, `labels_unread`, `check_failed`), `detail` | a refused start | same |
 | `not_ready` | `missing[]` (texts) | `report_not_ready` | same |
 
@@ -99,5 +99,6 @@ Done once.
 - `MoveCause` (existing enum in `coordination/board.rs`): `NotReady`.
 - Unit record: `person_since: Option<i64>` (R10), and a column on `units`.
 - `LaunchSpec` on the daemon: the digest of the task's flow, as text, when it has one.
-- Daemon files under `<data_dir>/task-flows/<task>/`: `<digest>/` (frozen, read-only), `<digest>.context.json` and
-  `<digest>.journal.json`; removed with the workspace.
+- Daemon files under `<data_dir>/task-flows/<task>/`: `<digest>.bundle.json` and `<digest>.context.json` (the two texts
+  as they were stored), `<digest>/` (frozen, read-only, written anew from them at each launch), `<digest>.journal.json` and
+  `<digest>.workspace` (the folders the worker runs in, one a line); removed with the workspace.
