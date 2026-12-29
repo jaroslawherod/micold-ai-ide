@@ -1406,6 +1406,8 @@ pub struct Services {
     pub projects: Arc<ProjectService>,
     /// The coordinators and their work.
     pub coordination: Arc<CoordinationService>,
+    /// The writer of the token use the daemons push (#3141).
+    pub(crate) token_use: Arc<crate::sessions::token_use::TokenUse>,
     /// The upstream credentials of the MCP relay (#2175 M16).
     pub upstreams: Arc<UpstreamService>,
     /// Each daemon's migration into the registry (#2126 M6, migration 0008).
@@ -1450,6 +1452,7 @@ impl Services {
             projects,
             coordination,
             upstreams,
+            token_use: Arc::new(crate::sessions::token_use::TokenUse::new(Arc::clone(&db))),
             migrations: SqlMigrationStore::new(Arc::clone(&db), tenant.clone()),
             importing: std::sync::Mutex::new(()),
             env_notices: SqlEnvNoticeStore::new(Arc::clone(&db), tenant.clone()),

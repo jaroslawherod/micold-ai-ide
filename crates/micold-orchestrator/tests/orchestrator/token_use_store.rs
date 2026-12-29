@@ -81,13 +81,9 @@ fn rows(db: &StoreHandle, sql: &'static str) -> Vec<sqlx::any::AnyRow> {
 
 fn count(db: &StoreHandle, table: &str) -> i64 {
     let sql: &'static str = format!("SELECT COUNT(*) FROM {table}").leak();
-    db.block_on(async {
-        sqlx::query_scalar(sql)
-            .fetch_one(db.pool())
-            .await
-    })
-    .unwrap()
-    .unwrap()
+    db.block_on(async { sqlx::query_scalar(sql).fetch_one(db.pool()).await })
+        .unwrap()
+        .unwrap()
 }
 
 /// The stored days of `session`, by day.
@@ -160,7 +156,10 @@ fn a_batch_twice_out_of_order_and_from_two_daemons_counts_once(db: Arc<StoreHand
     assert_eq!(got.keys().copied().collect::<Vec<_>>(), [99, 100]);
     assert_eq!(totals(&got), (3, 3));
     assert_eq!(got[&100].turns[&Part::None], 1);
-    let row = &rows(&db, "SELECT first_at, last_at, daemon_id, project FROM token_use_sessions")[0];
+    let row = &rows(
+        &db,
+        "SELECT first_at, last_at, daemon_id, project FROM token_use_sessions",
+    )[0];
     assert_eq!(row.get::<i64, _>("first_at"), NOW - DAY);
     assert_eq!(row.get::<i64, _>("last_at"), NOW - 1);
     // What the row says first stays.
@@ -246,7 +245,7 @@ fn an_unlinked_workers_session_waits_a_minute(db: Arc<StoreHandle>) {
         &db,
         "INSERT INTO units (tenant_id, id, project, worktree, coordinator_id, attempt, state, \
          daemon_id, created_at, session_id) \
-         VALUES ('default','u9','p1','w','c1',1,'running','pod',1,'s-late')",
+         VALUES ('default','u9','p1','w9','c1',1,'running','pod',1,'s-late')",
     );
     let touched = done(store.store(T, "pod", &linked, NOW + 10_000));
     assert_eq!(touched.project.as_deref(), Some("p1"));
@@ -267,14 +266,12 @@ fn sources_that_do_not_sum_to_the_kinds_are_made_to(db: Arc<StoreHandle>) {
     done(store.store(T, "d1", &batch("s", vec![short, long]), NOW));
     let got = days(&db, "s");
     assert_eq!(totals(&got), (17, 17));
-    let not_explained = Owner::new(
-        Source::ClaudeCode,
-        PartKind::NotExplained,
-        Thing::Other,
-        "",
-    );
+    let not_explained = Owner::new(Source::ClaudeCode, PartKind::NotExplained, Thing::Other, "");
     assert_eq!(got[&100].sources[&not_explained].kinds, kinds(7, 0));
-    assert_eq!(got[&100].sources[&owner(PartKind::Tool, "y")].kinds, kinds(1, 0));
+    assert_eq!(
+        got[&100].sources[&owner(PartKind::Tool, "y")].kinds,
+        kinds(1, 0)
+    );
 }
 
 fn entry(id: &str, request: &str) -> (EntryKind, Entry) {
@@ -341,7 +338,10 @@ fn a_batch_may_hold_only_at_least_or_another_cli(db: Arc<StoreHandle>) {
     );
     // The last batch's.
     done(store.store(T, "d1", &batch("s", vec![]), NOW));
-    let at_least = rows(&db, "SELECT at_least FROM token_use_sessions WHERE session_id = 's'");
+    let at_least = rows(
+        &db,
+        "SELECT at_least FROM token_use_sessions WHERE session_id = 's'",
+    );
     assert_eq!(at_least[0].get::<i64, _>("at_least"), 0);
 }
 
