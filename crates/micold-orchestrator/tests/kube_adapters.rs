@@ -420,6 +420,7 @@ fn row(id: &str) -> ProvisionedRow {
             storage_size: "1Gi".to_owned(),
             storage_class: None,
             cpu_milli: 250,
+            cpu_limit_milli: None,
             memory_bytes: 1 << 28,
             memory_limit_bytes: None,
             allowed_secrets: Vec::new(),

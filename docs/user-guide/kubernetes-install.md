@@ -105,7 +105,8 @@ With the default `crd` backend the users' own daemon takes one place of the temp
 once beside the tables below. With `provisioner.backend: pod` it takes 2 CPU and 4 GiB of memory.
 A coordinator has one pod, and each of its workers one more
 ([A pod for each worker](coordinators.md#a-pod-for-each-worker)). The chart's template gives them these limits, which are
-also what they request (a coordinator may use more CPU than that while its node has it free). Room is counted by the request:
+also what they request (a coordinator, whose two CPU numbers are equal, may use more CPU than that while its node has it free).
+Room is counted by the request:
 
 | Pod | CPU | Memory | Volume |
 |---|---|---|---|
@@ -130,9 +131,15 @@ What they use above it is not kept free for them. When the pods of a node togeth
 cluster evicts some, those that are furthest above their request first. An evicted worker starts again on its volume when there is
 room, and its turn is cut off. Keep the request near what a worker uses most of the time.
 
-A `ResourceQuota` can count the requests (`requests.memory`), the limits (`limits.memory`) or both. A pod that is above either is
-not made, and its worker waits for room. Such a quota also refuses a pod with a container that names no memory, as the ones that
-prepare a daemon's volume do, so it needs a `LimitRange` beside it that gives these a default:
+The same holds for the processor: with `cpu.requests` below `cpu.limits` more pods fit on a node, and count the request in the
+tables above. Pods that together need more processor than the node has are slowed down to their share; none is evicted for it.
+
+A `ResourceQuota` can count the requests (`requests.memory`, `requests.cpu`), the limits (`limits.memory`, `limits.cpu`) or both.
+A pod that is above either is not made, and its worker waits for room. A quota that counts `limits.cpu` also refuses a
+coordinator's pod whose template has equal CPU numbers, which names no CPU limit, unless a `LimitRange` gives it one.
+Such a quota also refuses a pod with a container that names no memory, as the ones that
+prepare a daemon's volume do, so it needs a `LimitRange` beside it that gives these a default (for CPU the same way, when the
+quota counts it):
 
 ```yaml
 apiVersion: v1
