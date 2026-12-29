@@ -305,6 +305,8 @@ for (const scheme of ["light", "dark"] as const) {
         await pushChange(page, boardTask("a", "implement", 1));
         for (const [id, position] of [["b", 1], ["c", 12]] as const)
           await pushChange(page, boardTask(id, "plan", position + 1, { waiting: { cause: "phase", phase: "implement", position } }));
+        // A phone shows one phase at a time.
+        if (width < 600) await page.getByTestId(`board-${BOARD_PROJECT}-show-plan`).click();
         const wait = page.getByTestId("task-wait-c");
         await wait.scrollIntoViewIfNeeded();
         await expect(wait).toContainText(text);
