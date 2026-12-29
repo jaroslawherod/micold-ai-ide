@@ -15,8 +15,16 @@ It builds on #3060 (`specs/3060-project-flows/`) and #2900 (`specs/2900-attach-u
 [#3060](../3060-project-flows/spec.md), *Words used here*. Beside them:
 
 - **Step result**: what the worker's flow program says of one step of the task: passed, failed, stopped, did not apply,
-  skipped, or under way; with the time, and for a step that is bound to a commit the commit of each repository.
+  skipped, left out, or under way; with the time, and for a step that is bound to a commit the commit of each repository.
+- **Left out**: the task does not go through the action: the actions of Plan on the fast path, and `on-red`, `on-changes` and
+  `on-conflict` as long as the task did not come back for that reason. *Not reached* is a step the task still comes to.
+- **For a commit**: a result of a step of `check` or `review` holds for the commit that was there when it was found, and only
+  when no worktree of the task had uncommitted files then.
+- **Used attempts**: the attempts #3060 counts toward its limit of three at one step: each failed one, and each passed one that
+  a later commit or file change made void.
 - **Required step**: a step that must have passed before a pull request report is accepted (FR-008).
+- **Refused report**: a pull request report that was not accepted because a required step is missing. It **stands** until FR-016
+  ends it.
 - **Pull request report**: a call that makes the runtime take a pull request as the task's own and move the task on to
   CI, as #2900 defines *Report*. A pull request that is **only monitored** (#2900) is not reported.
 - **The pull request's commit**: the newest commit of the pull request on GitHub when the report is made.
@@ -47,14 +55,29 @@ reports its pull request. Read the answer, the column of the task and its card; 
    request's commit.
 4. **Given** the review's last result for the commit is *failed* or *stopped*, **When** the worker reports, **Then** the
    report is refused and the answer names the step and that result.
-5. **Given** a review that the project's files skip with a reason, or a step whose conditions do not match this task,
-   **When** the worker reports, **Then** that step does not hold up the report.
+5. **Given** a review that the project's files skip with a reason, and a project's own step before it that never ran, **When**
+   the worker reports, **Then** the report is refused and names the step before the review, and not the review.
 6. **Given** a task that came back to Implement because of failed checks, a review or a conflict, **When** the worker
    reports the pull request again with a new commit, **Then** the same rule holds for the new commit.
-7. **Given** a refused report, **When** the pull request's checks turn green, **Then** the task still stays in Implement,
-   and nothing is merged or made ready for review.
+7. **Given** a refused report of a pull request that was never accepted, **When** its checks turn green, **Then** the task
+   still stays in Implement, and nothing is merged or made ready for review.
 8. **Given** a refused report, **When** the worker ends its turn, **Then** what the runtime tells the worker or its
    coordinator about that turn end names the missing steps, and does not merely ask for the report that was refused.
+9. **Given** a review with a replacing step that passed for the pull request's commit, so that the default review did not run,
+   **When** the worker reports, **Then** the default review does not hold up the report.
+10. **Given** a step of `check` with a condition on paths that did not apply for one commit, and a new commit that the flow
+    has not looked at, **When** the worker reports, **Then** the report is refused and says that the step did not apply for
+    the older commit. **When** the flow has found for the new commit that it does not apply, **Then** it holds up nothing.
+11. **Given** a check that passed while a file was not committed, **When** the worker reports the commit without that file,
+    **Then** the report is refused and says that the check passed with uncommitted files.
+12. **Given** a task that came back from CI with a pull request that was accepted before, **When** the new report of it is
+    refused, **Then** the task stays in Implement and the pull request stays the task's own, with its state on the card as
+    before.
+13. **Given** an accepted report of a task that still waits in Implement for its place in CI, **When** the worker pushes a
+    commit without a review and its new report is refused, **Then** the task does not go to CI until the refusal has ended.
+14. **Given** a task with a pull request in each of two repositories, one refused and standing, **When** the report of the other
+    is accepted, **Then** the task stays in Implement, and the answer and the card name the refused one. **When** that one is
+    accepted too, or closed, **Then** the task goes to CI without another report of the first.
 
 ---
 
@@ -76,17 +99,21 @@ that is skipped. Read the card at each point, in two windows.
    without a reload.
 3. **Given** a check that passed, **When** the owner reads it, **Then** the commit it passed for is beside it; **When**
    the task's pull request has a newer commit, **Then** the card says that the result is for an older one.
-4. **Given** a step that failed twice and then passed, **When** the owner reads it, **Then** it shows as passed, with the
-   number of failed attempts.
+4. **Given** a step that failed twice and then passed, **When** the owner reads it, **Then** it shows as passed, with two of
+   three attempts used. **Given** a check that never failed and ran again for a new commit, **Then** the card does not call the
+   used attempt a failure.
 5. **Given** a step that is skipped by the project's files or did not apply, **When** the owner reads it, **Then** the
-   card says which of the two it is, and why.
+   card says which of the two it is, and why; for a default step whose replacing step passed, that this step took its place.
 6. **Given** a step at which the flow stopped to ask the coordinator, **When** the owner reads the card, **Then** it says
    that the flow stands there, and the reason.
 7. **Given** a refused pull request report, **When** the owner reads the card, **Then** it says that the pull request was
-   not accepted and names the missing steps; this goes with the next report that is accepted.
+   not accepted and names the missing steps; this goes once that pull request is accepted.
 8. **Given** a task that is Done, **When** the owner reads its card, **Then** the steps are still there, those of the
    hand-off included.
 9. **Given** a user with the role viewer, **When** they read the card, **Then** they see the same steps.
+10. **Given** a task on the fast path that never came back, **When** the owner reads its card, **Then** the actions of Plan are
+    shown as left out for the fast path, `on-red`, `on-changes` and `on-conflict` as only for a task that comes back, and
+    none of them as not reached.
 
 ---
 
@@ -126,11 +153,17 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 - **No steps**: a task whose worker follows a project's own text (`worker.md` that replaces) has no steps before the
   merge. Its pull request report is accepted as today, and its card lists the hand-off alone. This repository's own tasks are
   of this kind until M3.
-- **Nothing required**: when a project skips `review` and names no check, no step is required and the report is accepted.
+- **Nothing required**: when a project skips `review`, names no check and puts no step before or after either, no step is
+  required and the report is accepted.
+- **A task that goes back to Plan from the fast path**: the actions of Plan are no longer left out; they show as not reached until
+  they run.
+- **Uncommitted files**: a check or a review that ran beside uncommitted files says nothing about the commit alone. Card and
+  refusal say so, and the step runs again once the files are committed or gone.
 - **Upgrade**: a task that started without a stored flow, or whose worker runs a release that cannot tell step results, is
   never held up by this feature. Its card says that its steps are not known, not that they are missing.
 - **Several repositories**: a required step counts for a pull request when it passed for that pull request's commit in that
-  pull request's repository. Each repository's commit is told apart on the card.
+  pull request's repository. Each repository's commit is told apart on the card. A refused one holds the whole task in Implement
+  (story 1, 14).
 - **Several pull requests one after the other**: after a merge with more to follow, the steps begin anew. The card shows the
   latest result of each step.
 - **A result still on its way**: a step that passed before the worker reported its pull request counts, also when the
@@ -147,7 +180,10 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 - **More commits after an accepted report**: the task is not pulled back. The card shows that the results are for an older
   commit (story 2, 3); CI and the owner's approval judge the new one.
 - **A repeated report** of a pull request that is already accepted, for the same commit, stays accepted.
-- **A refused report of a task that is already past Implement** leaves the task where it is.
+- **A refused report of a task that is already past Implement** leaves the task where it is, and the card shows the refusal.
+  The task goes on with its accepted pull requests, as it does today beside one that nobody reported.
+- **A refused pull request that is given up**: once it is closed, or a newer one of the same repository is accepted, it holds up
+  nothing.
 - **A report of success that names pull requests** (`report_done`) is stored as today; a pull request in it that lacks a
   required step does not count as reported, and the answer names the step.
 - **A success report without a pull request** needs no step and ends the task as today.
@@ -164,9 +200,10 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 **Step results**
 
 - **FR-001**: For every task with a stored flow whose worker can tell them, the runtime MUST know of each step its result
-  (passed, failed, stopped, did not apply, skipped, under way or not reached), the time, the number of failed attempts in
+  (passed, failed, stopped, did not apply, skipped, left out, under way or not reached), the time, the used attempts in
   the current visit of its column, the reason where there is one, and for each step of `check` and `review` the commit in
-  each repository.
+  each repository and whether files were uncommitted then. A step or action that the task does not go through MUST be *left
+  out* with its reason, never *not reached*.
 - **FR-002**: Step results MUST come from the worker of the task's current start only. A result from another worker or an
   earlier start, a repeat, and an older result after a newer one MUST change nothing.
 - **FR-003**: Step results MUST be stored with the task and outlive a restart of the orchestrator, a new pod and the end of the
@@ -178,14 +215,24 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 **The report of a pull request**
 
 - **FR-006**: A pull request report MUST be refused while a required step has not passed for the pull request's commit. The
-  refusal MUST name every such step with its action, what is known of it (never ran, failed, stopped, or passed for another
-  commit, and which), the pull request's commit, and what to do next.
-- **FR-007**: A refused report MUST change nothing about the task: it stays in its column and keeps its place, no
-  attempt is held against it, and the pull request counts at most as only monitored (#2900). It MUST NOT be merged or
-  made ready for review because of it.
+  refusal MUST name every such step with its action, what is known of it (never ran, under way, failed, stopped, passed or did not
+  apply for another commit, and which, or passed or did not apply with uncommitted files), the pull request's commit, and
+  what to do next.
+- **FR-007**: A refused report MUST change nothing about the task: it stays in its column and keeps its place, and no
+  attempt is held against it. A pull request that was never accepted for the task MUST count at most as only monitored
+  (#2900), and MUST NOT be merged or made ready for review because of the report. One that was accepted before MUST stay the
+  task's own. While a refused report stands, a task in Implement MUST NOT go to CI, neither by the report of another pull
+  request nor by one that was accepted earlier. Those reports MUST be kept and take effect when no refusal stands any more;
+  other tasks MUST NOT wait for this one meanwhile.
 - **FR-008**: Required steps MUST be all steps of the actions `check` and `review`, those before and after them included,
-  except a step whose conditions do not match and an action the project's files skip. A step with conditions that the
-  worker's flow never came to MUST count as missing, since nobody has looked whether it applies.
+  except:
+  - a step whose conditions the worker's flow found not to match for the pull request's commit;
+  - the action's own step when the project's files skip the action. The steps before and after it stay required (#3060 FR-002);
+  - the default step of an action when a replacing step of it passed for the pull request's commit. As long as a replacing step is
+    itself missing, the refusal MUST name that step and not the default one.
+
+  A step with conditions that the flow never came to for that commit MUST count as missing, since nobody has looked whether it
+  applies.
   [NEEDS CLARIFICATION: Are only the steps of check and review required, which are the ones bound to a commit, or also those of
   the other actions before the report (build, write-plan, a project's own step around open-pr), which would have to have passed
   in this visit for any commit?]
@@ -204,12 +251,15 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 **The card**
 
 - **FR-014**: The card of a task MUST give the task's steps in the order of its own stored flow, grouped by action, each with
-  its name and its result as FR-001 has it, with words and not by colour alone. An action without a step MUST be shown as skipped
-  with its reason, or as having nothing to do.
+  its name and its result as FR-001 has it, with words and not by colour alone. A skipped action MUST be shown as skipped with
+  its reason, beside the steps before and after it where it has any; an action without a step as having nothing to do. Used
+  attempts MUST NOT be called failures.
 - **FR-015**: A result that is bound to a commit MUST show it, and MUST say so when the task's pull request in that
-  repository has another commit.
-- **FR-016**: While a report stands refused, the card MUST say so and name the missing steps, visible without opening
-  anything. This MUST go with the next accepted report and when the task leaves the start it belongs to.
+  repository has another commit, or when files were uncommitted.
+- **FR-016**: While a report stands refused, the card MUST say so, and name the pull request and the missing steps, visible without
+  opening anything. A refusal MUST end when that pull request is accepted, merged or closed, when a newer pull request of the
+  same repository is accepted, and when the task leaves the start it belongs to; not by the report of another repository's pull
+  request.
 - **FR-017**: A change of a step MUST reach every open window without a reload.
 - **FR-018**: A task whose steps are not known MUST say that, and a task that never started MUST show no steps.
 
@@ -245,8 +295,8 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 
 ### Key Entities
 
-- **Step result**: belongs to one step of one start of one task; the result, the time, the failed attempts, the reason, and
-  the commit in each repository where the step is bound to one.
+- **Step result**: belongs to one step of one start of one task; the result, the time, the used attempts, the reason, and
+  the commit in each repository where the step is bound to one, with whether files were uncommitted.
 - **Refused report**: the pull request, its commit, and the steps that are missing. One task has at most one for each pull request.
 - **Combined flow of a project**: what the next start would get, with its commit; or the mistakes; or why it could not be read.
 
@@ -254,8 +304,8 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 
 ### Measurable Outcomes
 
-- **SC-001**: In every tested case where a required step has not passed for the pull request's commit, the task does not reach
-  CI, and the answer names each missing step and no other.
+- **SC-001**: In every tested case where a required step has not passed for the commit of a pull request that a worker reports,
+  a task in Implement does not reach CI while that refusal stands, and the answer names each missing step and no other.
 - **SC-002**: In every tested case where all required steps passed for the pull request's commit, the first report is accepted.
 - **SC-003**: The end of a step is on the card in every open window within 5 seconds while worker and runtime are
   connected.
@@ -275,7 +325,7 @@ mistakes; compare with the `show` and `check` commands for the same commit.
 - Running, repeating or skipping a step from the card.
 - Pulling a task back from CI or review because of commits that came after an accepted report.
 - Requiring steps for a success report without a pull request.
-- A history of all earlier runs of a step; the card has the latest result and the count of failed attempts.
+- A history of all earlier runs of a step; the card has the latest result and the used attempts.
 - The steps of this repository's own autopilot (M3, #3062), and the flow without the board (M4, #3063).
 - Requiring steps through a status check on GitHub.
 
