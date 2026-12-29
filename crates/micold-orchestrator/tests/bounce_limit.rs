@@ -35,6 +35,7 @@ use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::pr_watch::POLL_ENV;
 use micold_orchestrator::coordination::queue::{serve, QueueEnv};
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
+use micold_orchestrator::coordination::task_flows_store::FixedFlow;
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::platform::store::StoreHandle;
 use serde_json::{json, Value};
@@ -124,7 +125,15 @@ impl Stores {
         )
         .unwrap();
         let task = made["id"].as_str().unwrap().to_owned();
-        claim(&env, coordinator, &projects, &task, false).unwrap();
+        claim(
+            &env,
+            coordinator,
+            &projects,
+            &task,
+            false,
+            FixedFlow::of_a_test(),
+        )
+        .unwrap();
         let unit = NewUnit::new(PROJECT, "fix/login", "d1")
             .unwrap()
             .for_coordinator(CoordinatorId::new(coordinator))

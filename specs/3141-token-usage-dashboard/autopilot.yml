@@ -1,0 +1,241 @@
+flow: feature
+issue: 3141
+slug: token-usage-dashboard
+input: "Issue #3141: Token usage dashboard: Micold vs project harness, per task phase, tool outputs, suggested changes. jaro 2026-12-28: \"I would like to have analyze how much tokens is consumed by project harness and how much is injected by micold; how much tokens was consumed per task by plan, implementation, CI and CI fixes; how much tokens is used to parse tool outputs. Suggest more to perform more detailed tuning and suggested changes\", then \"start work on it\"."
+labels:
+  - enhancement
+  - "flow:feature"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-duu3a2
+started: 2026-12-28
+phase: tasks
+next_step: "Run the scoped tasks review round 2 (/tmp/s/tasks-review-r2-prompt.txt, sonnet, scope design); when clean, record it for the head, mark PR #3148 ready and merge; then M1."
+prs:
+  - pr: 3148
+    purpose: design
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T063
+    tier: full
+    deliverable: "After a task's worker is released and the orchestrator restarted, its page Token use shows its tokens by part, by source and by tool, each summing to the reported total"
+    state: queued
+  - id: M2
+    tasks: T064-T078
+    tier: full
+    deliverable: "A coordinator's page shows what woke it, whose text fills it and what its tasks cost; a project's page lists its tasks by cost; both have the measurements"
+    state: queued
+  - id: M3
+    tasks: T079-T091
+    tier: full
+    deliverable: "A session with an oversized output has a suggestion with owner and saving; marked done, a project or coordinator shows the medians before and after"
+    state: queued
+tasks:
+  - id: SPEC
+    unit: Spec 3141
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Which figure is tokens, when nearly all of a long session are cache reads?"
+    answer: "The sum of the four reported kinds, shown apart, with a price-weighted figure beside it; suggestions are ordered by the weighted one"
+    by: agent-resolved
+    evidence: "scripts/autopilot/autopilot-tokens.py cost_eq"
+  - id: D2
+    phase: spec
+    question: "Which parts does a task have beyond the five of the issue?"
+    answer: "Conflict fixes, Review and ship, Other; without them the parts do not add up"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board.rs MoveCause: Conflict, Behind; flow/steps/hand-off runs after the merge"
+  - id: D3
+    phase: spec
+    question: "Whose is text that the project wrote and Micold delivers, and whose is the user's own Claude Code configuration?"
+    answer: "The project's; the latter counts as Claude Code with its own line"
+    by: agent-resolved
+    evidence: "docs/user-guide/coordinators.md Additions to the harness; issue scope"
+  - id: D4
+    phase: spec
+    question: "Can the cost of parsing tool outputs be measured?"
+    answer: "Only as size added plus carrying cost; reasoning about an output is not reported apart, and the page says so"
+    by: agent-resolved
+    evidence: "issue scope; context-scope docs/format-claude-code.md usage keys"
+  - id: D5
+    phase: spec
+    question: "How long is the history kept, and how large may it get?"
+    answer: "No limit in time, at most 200 KB per session and day with exact totals per day; kept when project, coordinator or daemon goes"
+    by: agent-resolved
+    evidence: "jaro's rule: orchestrator state must never be lost"
+  - id: D6
+    phase: spec
+    question: "How many suggestion rules, and which bounds?"
+    answer: "Six, each with a token figure, bounds from context-scope where it has them, and nothing under 1% of the view's total"
+    by: agent-resolved
+    evidence: "context-scope thresholds.md (8000, 3, 4000) and its evaluation: 36% of findings useful"
+  - id: D7
+    phase: spec
+    question: "What is before and after?"
+    answer: "The user marks a suggestion done with a date; medians of ended tasks started before and after, at least 3 a side"
+    by: agent-resolved
+    evidence: "issue scope: nothing is applied automatically, so only the user knows the date"
+  - id: D8
+    phase: spec
+    question: "What is the page called?"
+    answer: "Token use; Tokens is the settings page of access tokens"
+    by: agent-resolved
+    evidence: "docs/user-guide/web-client.md Tokens"
+  - id: D9
+    phase: spec
+    question: "How is a coordinator analyzed?"
+    answer: "As a full subject beside tasks and projects: own story (US4, P1), totals, sources, tool outputs, measurements, suggestions, before and after"
+    by: user
+    evidence: "jaro 2026-12-28 21:54: it should also analyze the coordinator, not only workers"
+  - id: D10
+    phase: spec
+    question: "Which model does what?"
+    answer: "Spec and plan on Opus; implementation tasks on Sonnet, whatever the Tier"
+    by: user
+    evidence: "jaro 2026-12-28 21:53"
+  - id: D11
+    phase: spec
+    question: "What are the parts of a coordinator's tokens?"
+    answer: "What started the turn: user, worker questions, worker reports, returned work, other events, start, unknown; first matching row wins"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/message.rs MessageKind, pointer_text"
+  - id: D12
+    phase: spec
+    question: "Where does a turn's excess over its known requests count?"
+    answer: "Shared among them in proportion to their size in that kind"
+    by: agent-resolved
+    evidence: "report_pr runs inside a turn, so a turn crosses board moves"
+  - id: D13
+    phase: spec
+    question: "How are suggestions pooled and compared?"
+    answer: "By rule and key, exact per session and day; owner by rule and tool; savings may overlap and are never summed"
+    by: agent-resolved
+    evidence: "review round 1 F7, F8; simpler than taking overlaps out"
+  - id: D14
+    phase: plan
+    question: "Where do the figures come from, and where are they analyzed?"
+    answer: "Transcripts read and analyzed by the daemon, one record of sizes per request, added in the orchestrator only when its request id is new"
+    by: agent-resolved
+    evidence: "research.md R1, R5; probe of Claude Code 2.1.358"
+  - id: D15
+    phase: plan
+    question: "What is the reported total?"
+    answer: "result.modelUsage / cost-state of the conversation: result.usage leaves out subagents and the compaction's own request"
+    by: agent-resolved
+    evidence: "research.md R3; fixture command-compact.jsonl"
+  - id: D16
+    phase: plan
+    question: "How are texts sized?"
+    answer: "Exact bytes noted at launch, estimated in tokens, then fitted to the reported growth from request to request"
+    by: agent-resolved
+    evidence: "research.md R4; contracts/analysis.md 3"
+  - id: D17
+    phase: plan
+    question: "What of an excess that is reported after a turn was recorded, or whose earlier shares are unknown?"
+    answer: "The first is a record of its own at the end of the last turn; for the second the first reading is the start and the session says at least"
+    by: agent-resolved
+    evidence: "plan review round 1 F4, F5; a stored request cannot be changed, and double counting is worse than a marked gap"
+  - id: D18
+    phase: plan
+    question: "What of the excess of a turn whose process was killed?"
+    answer: "Lost and said as at least for good; a process that went without a cost-state makes the next reading a new start, which holds the reported and the known figures, so that a later excess is found again"
+    by: agent-resolved
+    evidence: "plan review round 2 F1; research.md R3: the counter falls back without a cost-state"
+  - id: D19
+    phase: milestones
+    question: "M1 is over 10 tasks and 800 lines; is it split?"
+    answer: "No: three milestones as in plan.md"
+    by: agent-resolved
+    evidence: "jaro's rule: as few, large pull requests as the plan allows, 2 to 3 milestones; all fields must be recorded from the first version on (plan.md Summary)"
+  - id: D20
+    phase: tasks
+    question: "Where do the real sessions of SC-004 come from, when no signed-in CLI is here?"
+    answer: "From pods after M1, as sizes without text (T064, first task of M2); M1 starts with the constants of context-scope, which were calibrated on real sessions. Changes plan.md's milestone and risk rows; no total depends on them"
+    by: agent-resolved
+    evidence: "claude is not signed in here; the probe's usage figures are made up by its stand-in API"
+  - id: D21
+    phase: tasks
+    question: "In which order does the analysis get lines, turn results and ends?"
+    answer: "By time, a turn's result with the time it arrived: what a later look finds behind it is not counted as covered by it"
+    by: agent-resolved
+    evidence: "tasks review round 1 F2, F5; contracts/analysis.md head and 5"
+reviews:
+  - review: spec
+    round: 1
+    scope: design
+    snapshot: "165f75849e19a03f46902ac3aaa5658062e8d1ff:8c758ead79eb6f88ec4d4b67fbeaa744194dbe38"
+    head: 7c173d165c7d9b01abc221180813a58a7bb66984
+    verdict: "CHANGES 8 findings (1 blocker, 7 major), all fixed"
+  - review: spec
+    round: 2
+    scope: design
+    snapshot: "c16461d856628a6cdd666ec22d19c6345b66acc8:db2d3fac0527c1a5145ee0ccfd9e63049f5763bc"
+    head: 6fa922e4f6615466e633ee14bf7efc5730cf8415
+    verdict: "CHANGES 4 findings (2 major, 2 minor), all fixed as the reviewer wrote them"
+  - review: plan
+    round: 1
+    scope: design
+    snapshot: "c63edaa5930e6e23dbccbe1c42cdf863207ee736:9cf9eade7635787bcf7f2063329fe9a30e5e512b"
+    head: 7e9c1f0814df89e177dd0d37c2b06460a0475c00
+    verdict: "CHANGES 8 findings (1 blocker, 6 major, 1 minor), all fixed"
+  - review: plan
+    round: 2
+    scope: design
+    snapshot: "348c3653f60a20669d363a994081d51c8ba70ccf:7e9c1f0814df89e177dd0d37c2b06460a0475c00"
+    head: 83ab1ef27f860e2bafc2cb61f524dd1db670a4e6
+    verdict: "CHANGES 4 findings (2 major, 2 minor), all fixed; re-checked by the tasks review"
+  - review: tasks
+    round: 1
+    scope: design
+    snapshot: "a35da29928506dadfe7a352d8dea1c015802d0f2:c8512709f3dbfb952a1ac0351f06bcd8b621acec"
+    head: d7f010dc8d2365e47a9b2c50c094e278e8cdb272
+    verdict: "CHANGES 8 findings (5 major, 3 minor) at 4d35327, all fixed"
+  - review: tasks
+    round: 2
+    scope: design
+    snapshot: "4e3792ce67a38b9a0df7123202dc237c362927f4:d7f010dc8d2365e47a9b2c50c094e278e8cdb272"
+    head: d7f010dc8d2365e47a9b2c50c094e278e8cdb272
+    verdict: "CHANGES 4 findings (3 major, 1 minor), all fixed as the reviewer wrote them"
+  - review: tasks
+    round: 3
+    scope: design
+    snapshot: "8a981dfc7345afa9976ee15f4df3dfe0dca1ef8b:6ae86d9f25fe2e530f332e7784fee92d69a86f09"
+    head: 6ae86d9f25fe2e530f332e7784fee92d69a86f09
+    verdict: "CLEAN (fix diff of round 2; the design PR #3148)"
+  - review: tasks
+    round: 4
+    scope: "3148"
+    snapshot: "03382e551e907a04bc8253d7f13bbeb29757850a:6ae86d9f25fe2e530f332e7784fee92d69a86f09"
+    head: 6ae86d9f25fe2e530f332e7784fee92d69a86f09
+    verdict: "CLEAN (same review, bound to the PR)"
+declined: []
+handover: None.
+escalation: None.
+followups: []
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-28T21:50:17Z"
+    ended_at: "2026-12-28T22:02:20Z"
+    wall_seconds: 723
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T22:02:20Z"
+    ended_at: "2026-12-28T22:24:18Z"
+    wall_seconds: 1318
+  - phase: plan
+    kind: work
+    started_at: "2026-12-28T22:24:18Z"
+    ended_at: "2026-12-28T22:31:34Z"
+    wall_seconds: 436

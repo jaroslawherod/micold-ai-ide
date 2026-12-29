@@ -11,14 +11,15 @@ use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::placement::PlacedRepository;
 use micold_core::coordination::work_order::WorkspaceAccess;
 use micold_core::platform::client_api::messages::{NewSessionKind, Project};
-use micold_core::platform::protocol::messages::{ClientMsg, OperationResult};
+use micold_core::platform::protocol::messages::{ClientMsg, OperationResult, TaskFlowRef};
 use micold_core::workspaces::multi_repository::WorkspacePlan;
 use micold_core::workspaces::project_identity::ProjectIdentity;
 use tokio::runtime::Handle;
 
-use super::directory::CreateOptions;
+use super::directory::{ApiError, CreateOptions};
 use crate::coordination::daemons::StartHost;
 use crate::coordination::start_flow::StartOps;
+use crate::coordination::task_flows_store::HandedFlow;
 
 /// The project of `repository` on `daemon`, from the directory's projects: the one whose identity
 /// is the repository URL's, so a repository with no URL is found by its id.
@@ -44,6 +45,8 @@ pub fn project_holding<'a>(
 /// A `WorkspaceProvision` request to a daemon (#2778 M2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceAsk {
+    /// The project whose access the session gets; that of the directory when it is `None`.
+    pub project: Option<String>,
     /// The unit's key, the root's directory name on the daemon (sanitised by [`Self::new`]).
     pub unit: String,
     /// The root project's display name.
@@ -59,6 +62,10 @@ pub struct WorkspaceAsk {
     pub harness: String,
     /// What the session starts on (#2811).
     pub picks: SessionPicks,
+    /// The flow the session runs by (#3060).
+    pub flow: Option<TaskFlowRef>,
+    /// Whether it replaces a session that the root has; only for a daemon that runs flows.
+    pub replaces: bool,
 }
 
 impl WorkspaceAsk {
@@ -75,6 +82,8 @@ impl WorkspaceAsk {
             access,
             model: self.picks.model,
             effort: self.picks.effort,
+            flow: self.flow,
+            allow_additional_session: self.replaces,
         }
     }
 }
@@ -123,6 +132,8 @@ pub struct LinkStartOps {
     provider: String,
     prompt: Option<String>,
     session: Mutex<WorkerSession>,
+    /// The flow of its task.
+    flow: Option<HandedFlow>,
     /// Location id to its project id, for the locations this start made.
     made: Mutex<BTreeMap<String, String>>,
 }
@@ -143,6 +154,7 @@ impl LinkStartOps {
             provider: provider.into(),
             prompt,
             session: Mutex::default(),
+            flow: None,
             made: Mutex::new(BTreeMap::new()),
             workspace: Mutex::new(PendingWorkspace::default()),
         }
@@ -150,6 +162,18 @@ impl LinkStartOps {
 }
 
 impl LinkStartOps {
+    /// The start of a worker that runs by `flow` (#3060); `None` for one that has no task, or whose
+    /// task got no flow.
+    #[must_use]
+    pub fn with_flow(self, flow: Option<HandedFlow>) -> Self {
+        Self { flow, ..self }
+    }
+
+    /// What its session names its flow by.
+    fn flow(&self) -> Option<&TaskFlowRef> {
+        self.flow.as_ref().map(|handed| &handed.flow)
+    }
+
     /// How the session of this start starts.
     fn session(&self) -> WorkerSession {
         self.session
@@ -176,6 +200,7 @@ impl LinkStartOps {
             return Err("a session over several worktrees needs a workspace root".to_owned());
         }
         let ask = WorkspaceAsk {
+            project: None,
             unit: root_name(&pending.unit),
             name: pending.unit.clone(),
             // The coordinator runtime starts Claude Code sessions only (the start flow's provider
@@ -191,6 +216,8 @@ impl LinkStartOps {
             harness,
             // It is always structured; one that asked for another has no picks.
             picks: self.session().picks,
+            flow: self.flow().cloned(),
+            replaces: false,
         };
         let answered = self
             .handle
@@ -205,6 +232,14 @@ impl LinkStartOps {
 }
 
 impl StartOps for LinkStartOps {
+    fn hand_flow(&self, daemon: &str) -> Result<(), ApiError> {
+        let Some(flow) = &self.flow else {
+            return Ok(());
+        };
+        self.handle
+            .block_on(self.directory.put_task_flow(daemon, flow))
+    }
+
     fn prepare_session(&self, session: &WorkerSession) {
         *self
             .session
@@ -293,6 +328,7 @@ impl StartOps for LinkStartOps {
             structured: session.terminal.then_some(false),
             picks: Some(&session.picks),
             prompt: self.prompt.as_deref(),
+            flow: self.flow(),
             ..CreateOptions::default()
         };
         self.handle

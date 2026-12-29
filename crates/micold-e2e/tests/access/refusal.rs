@@ -135,7 +135,7 @@ fn a_start_with_no_token_or_no_author_is_refused_until_both_are_saved() {
 }
 
 #[test]
-fn a_token_github_rejects_is_refused_and_a_silent_github_is_not() {
+fn a_token_github_rejects_is_missing_and_a_silent_github_says_nothing_of_it() {
     let Some(api) = opened("access::refusal_token") else {
         return;
     };
@@ -161,11 +161,21 @@ fn a_token_github_rejects_is_refused_and_a_silent_github_is_not() {
         );
     }
 
-    // GitHub gives no answer: the token is not verified, and the start goes on.
+    // GitHub gives no answer: the token is not verified and does not count as missing. The start is
+    // refused all the same, since the project's flow cannot be read (#3060, FR-023).
     set_token(
         &api,
         &format!("silent-{stamp}"),
         &format!("fake-good-silent-{stamp}"),
+    );
+    let error = refused(&api, &coordinator, &task);
+    assert_eq!(error["code"], json!("flow_unreadable"), "{error}");
+
+    // Once it answers, the same task starts.
+    set_token(
+        &api,
+        &format!("answered-{stamp}"),
+        &format!("fake-good-answered-{stamp}"),
     );
     let worker = start_worker(&api.cluster, &api, &coordinator, &task);
     end_workers(&coordinator, &[worker.unit]);

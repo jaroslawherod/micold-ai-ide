@@ -177,3 +177,301 @@ only for the tests of that behaviour, and green again after it was put back.
 - T031, tests first, `cargo test -p micold-core release_publishes`: `no {…plugin.json…} in extra-files` and `left: [] right: ["flow-file"]`.
 - Green: `flow: passed`, 181 tests and 16 cases; 8 tests of `release_publishes_complete_sets`.
 - The script of the job `flow-file` was run by hand: exit 0 with the tag of the packed version, 1 with another tag.
+
+## M2a
+
+The tests of T036 to T039a were written after most of the program: they needed its types and a GitHub that every stand of the
+orchestrator can read. So the red below was observed again, by taking parts of the program away in one build.
+
+`cargo test -p micold-orchestrator --test orchestrator flow_start`: `FAILED. 4 passed; 9 failed`.
+
+| Taken away | Test | Red |
+|---|---|---|
+| the row in the claim's transaction | `a_new_start_replaces_the_flow`, `a_start_fixes_the_flow_of_one_commit_…`, `a_flow_at_both_argument_limits_…`, `only_the_files_of_the_harness_repository_…` | no row: `called Option::unwrap() on a None value` |
+| the same | `the_flow_is_stored_with_the_claim_or_not_at_all` | the start went through without the table |
+| the names of a worker's variables | `a_step_whose_variable_no_worker_has_refuses_the_start` | `unwrap_err() on an Ok value: … "starting"` |
+| links laid out as links | `every_mistake_refuses_a_start_…`, `the_files_are_laid_out_as_the_commit_has_them` | `link`: `file "do.md" does not exist` in place of the link |
+| the reason in the key of the event | `a_refused_auto_start_and_first_are_told_once_for_each_reason` | the second reason was not told |
+| the limits of time and memory | `a_check_gets_little_time_little_memory_and_no_environment` | it ran on, and had 512 MiB |
+
+- Seen red in the round after the reviews, by taking away or breaking what each covers (`test result: FAILED` of `flow_start`: 10 of 15, of
+  `task_flow`: 6 of 6):
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| a branch that is not there gives the preset | `what_cannot_be_read_refuses_a_start_and_says_what` | the start went through; its first case, the branch, was seen, the later ones were not (seen after round 2, below) |
+| GitHub gets the whole bound of the start | `a_silent_github_refuses_a_start_in_time` | 8.27 s in place of less than 8 |
+| no `-I`, and the step's folder as the current one | `a_start_runs_nothing_of_the_project_and_adds_little_time` | the project's module ran in the check: `flow_unreadable` in place of `flow_mistakes` |
+| a repository that is not on GitHub gives the preset | `a_harness_that_is_not_on_github_refuses_the_start` | never refused |
+| no judge for a start that the rules refused a moment ago | `a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow` | the start went through |
+| only the first mistake is handed on | `every_mistake_refuses_a_start_with_the_text_of_the_check`, `a_flow_at_both_argument_limits_…` | `bad-mcp`: the second line is missing |
+| any format is read | `a_newer_format_and_a_text_that_is_no_flow_are_refused` | format 2 was read |
+| `skipped` is not written | `every_format_the_framework_ever_wrote_is_read_…` | the field is missing |
+| a path that leaves the folder is let through | `a_file_outside_the_frozen_folder_is_refused` | `../x` was read |
+| the digest of the bundle alone | `the_digest_is_of_both_texts` | another digest |
+| `place` instead of `where` | `a_refusal_names_every_mistake_and_reads_back_…` | `Null` in place of `review` |
+
+- Red on the way, for a fault that was there before: with another harness repository the project's own one was read at the harness's URL
+  (`repository app is not on github.com`). Corrected in `repository_url_of`.
+- Green: flow_start 13; the whole suite `orchestrator` 1297 (before `a_board_that_moves_…` was added and the bound of T044 corrected); lib 459;
+  `hold_and_first` 9; `bounce_limit` 3; store and board tests on PostgreSQL 16 as well, 116.
+- Not run here: the kind suites. `access::refusal` changed with FR-023: a start that a silent GitHub does not answer is refused now.
+
+### The findings of round 1
+
+Each with its fix taken away, in the same runs:
+
+| Finding | Test | Red |
+|---|---|---|
+| A-F1 | `a_renamed_harness_repository_is_read_where_it_went`, `a_read_follows_a_renamed_repository_on_the_same_host_alone` | `GitHub answered 301: Moved Permanently`; `None` |
+| A-F2 | `only_the_files_of_the_harness_repository_make_the_flow` | `develop` of the repository before was looked for in the new one |
+| A-F3 | `a_silent_github_…`, `a_slow_github_leaves_a_pod_its_check_and_its_place`, `a_check_gets_little_time_…` | 8.27 s; 0 s left for the check; it had 3 s |
+| A-F4 | `a_step_whose_variable_no_worker_has_refuses_the_start` | `a worker has no variable "LC_ALL"` |
+| A-F5 | `an_issue_of_a_repository_that_left_the_project_refuses_the_start` | `acme/a/issues/45` was read and the task started |
+| A-F6 | `a_refusal_keeps_a_limited_part_of_very_many_mistakes` | 5,000 kept |
+| A-F7 | `a_project_without_files_gets_the_preset` | `the check ended with 2` |
+| A-F8 | `the_requests_of_one_reader_share_a_connection` | the second request had no answer |
+
+- Green: the whole suite `orchestrator` 1300 (flow_start 15), its lib 460, `hold_and_first` 9, `bounce_limit` 3; core task_flow, client_api, errors, mcp
+  169; daemon `github` 25; e2e `fake_github` 10; clippy of the four crates with `-D warnings`; `tsc` of the protocol and the client.
+
+### The findings of round 2
+
+Each fix or mapping broken alone, by a variable in one build that is not in the commit (`HttpGh`, `flow_source.rs`, `queue.rs`, `issues.rs`):
+
+| Finding | Broken | Test | Red |
+|---|---|---|---|
+| A-F1 | any redirect of an issue is followed | `an_issue_is_read_in_its_own_repository_alone` | `left: 200, right: 301` |
+| A-F1 | the same | `a_transferred_issue_refuses_the_start` | the start went through: `"state": "starting"` |
+| A-F1 | the same | `an_issue_that_was_transferred_is_not_found_and_no_comment_is_asked_about` | `"title": "Of another repository"` under the old number |
+| A-F2 | no words of its own for a redirected write | `a_write_to_a_renamed_repository_says_that_its_address_is_to_be_corrected` | the message does not name the address |
+| B-F1 | a write follows as a read does | `a_write_follows_no_redirect` | `left: 200, right: 301` for POST |
+| B-F1 | a redirect that is not followed reads as no answer | `a_repository_that_went_to_another_host_is_not_found` | `no_answer` in place of `not_found` |
+| B-F1 | the client follows to any host by itself | the same | `GitHub did not answer in time`: it went to the other host |
+| B-F3 | 502 of the branch reads as not found | `what_cannot_be_read_refuses_a_start_and_says_what` | its case `/git/ref/heads/main`, 502 |
+| B-F3 | 403 reads as no answer | the same | its case `/git/trees/`, 403 |
+| B-F3 | 500 of a file reads as not found | the same | its case `/git/blobs/`, 500 |
+| B-F3 | the labels keep the reason of the read, for no answer | the same | its case `/issues/42`, 502 |
+| B-F3 | the same, for a refusal | the same | its case `/issues/42`, 401 |
+
+- Green: orchestrator `flow_start` 17 and `issues` 21; daemon `github_http` 9. The whole suite `orchestrator` was not run again.
+
+### The minor findings of round 3
+
+GitHub's answer to the look at a repository by its name, which decides whether a moved issue is followed, was lost. Fixed at the start of M2b:
+
+| Broken | Test | Red |
+|---|---|---|
+| 401, 403, 404 and 429 of the look read as a moved issue | `an_issue_is_read_in_its_own_repository_alone` | `left: (200, "repositories/7/issues/5"), right: (401, "repos/o/r")` |
+| 500 and 502 of the look are not seen | the same | `left: (200, …), right: (500, "repos/o/r")` |
+
+- Green: daemon `github_http` 9.
+
+## M2b: the card (US4)
+
+T049 was built in M2a, so T048 is seen red with its line `flow_refusal:` of `task_row` set to `None`.
+
+| Changed for the run, or not there yet | Test | Red |
+|---|---|---|
+| `flow_refusal: None` in `task_row` | `flow_start::a_client_has_the_reason_of_a_refused_start_until_one_succeeds` | `a server message arrives: nothing within 20s`: no row with a reason |
+| no card for the refusal | `flow-refusal.spec.ts`, its 4 cases on the mock, wide and 390 px | `getByTestId('task-flow-refusal-a')`: `element(s) not found` |
+| each mistake on one line, cut | the same, *every mistake is on the card* | the three lines are named as wider than their box |
+| the first mistake alone | the same | the text of the second is not in the card |
+| the block 700 px wide | the same | the block and each line are outside the card |
+
+- Green: `flow-refusal`, `coordinator-board` and `worker-tuning` in Chromium, 28 passed; the two cases against a real orchestrator
+  (`client-e2e-real`'s test filter, `in_the_browser`), 2 passed; jest `features/coordination`, `i18n` and `lint`, 701; typecheck and lint.
+- Not run here: Firefox and WebKit, which CI runs on PR 2.
+
+### The findings of round 1
+
+Seen red before the fix:
+
+| Finding | Test | Red |
+|---|---|---|
+| A-F1 | `board.test.tsx`, *says in en / pl what could not be read* | "GitHub did not tell the labels of the task's issue." |
+| A-F2 | the same file, *names each mistake as the check does* | the next step names the default branch alone |
+| A-F4 | `a_part_of_a_list_is_no_answer` | `left: Refused, right: NoAnswer` |
+
+- A-F2 also changes the coordinator's text (`FlowRefusal::message`). A-F3 is the guide: a repository keeps its branch when another becomes the harness, as
+  `only_the_files_of_the_harness_repository_make_the_flow` already shows. A-F5 is a timeout, A-F6 the place of a comment: neither has a test of its own.
+- Green: jest `features/coordination` and `i18n` 664; orchestrator `flow_start` 19; core `flow` 17; `flow-refusal` in Chromium 4; clippy of core and the
+  orchestrator; typecheck and lint. The case against a real orchestrator was not run again.
+
+## M3a: the worker's launch (US3)
+
+Each behaviour broken alone, by a variable in one build that is not in the commit; the same build without the variable is green. `lib` is
+`task_flows/tests.rs` of the daemon, `conn` its `tests/task_flows.rs`, the rest is `flow_worker.rs`.
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| the CLI gets the worktree in place of the frozen folder | `nothing_on_the_branch_or_merged_later_changes_the_flow_of_a_worker_that_runs`, `another_harness_repository_leaves_a_running_worker_its_flow`, `a_daemon_without_the_flow_gets_it_again_before_the_session_goes_on` | `left: …/.claude/worktrees/task-…`, `right: …/task-flows/<task>/<digest>` |
+| a missing flow is not given again | `a_daemon_without_the_flow_gets_it_again_before_the_session_goes_on` | `its session is resumed: nothing within 20s` |
+| a daemon without `task-flow/1` is asked all the same | `a_daemon_that_is_too_old_starts_no_worker_and_the_release_is_named` | `the start failed: nothing within 20s`: the worker started |
+| the flow's variables are not in the settings file | lib `a_worker_starts_on_the_frozen_flow_alone`; conn | `MICOLD_FLOW_CONTEXT`, `left: None` |
+| the digest is not compared | lib `what_is_not_the_flow_that_is_named_is_not_kept`; conn | `unwrap_err()` on `Ok` |
+| another version of the framework is taken | lib `every_format_up_to_this_releases_is_run_and_no_later_one` | `unwrap_err()` on `Ok` |
+| the daemon says that it has every flow | lib, 4 tests; conn | `!flows.has(&flow)`; the session was created |
+| the session does not keep the name of its flow | conn `a_session_starts_on_the_flow_it_names_or_not_at_all` | the CLI's arguments are those without a flow |
+| `--agents` for a flow without agents | lib `a_flow_without_agents_and_servers_adds_no_argument_for_them` | `left: 1, right: 0` |
+| the flow stays when its workspace goes | lib `a_flow_goes_with_its_workspace_and_one_that_never_ran_with_the_next_start` | `!kept.flows.has(&second)` |
+| the limit of a shell call is fixed | lib `a_shell_call_may_last_as_long_as_the_longest_command` | `left: "600000", right: "2760000"` |
+
+- Green: core 1805 of its suite `main`; daemon lib 556 and the 15 targets of sessions, holds and launches; orchestrator lib 460, `flow_worker` 5, and its
+  whole suite `orchestrator` once: 1309 passed, 5 failed. Four of them, in `worker_news.rs`, had a daemon in the test's process without a keeper of flows,
+  and pass since it has one. The fifth, `ws_turn_queue::a_take_back_whose_daemon_is_gone_says_that_no_answer_came`, failed once in that run, beside other
+  builds; it passed 6 times alone and 64 times with 16 at a time. Its cause is not known. The whole suite was not run again.
+- Four tests of core and one of the daemon take a right away from a file, which root does not notice; they fail here as root and pass as another user.
+- Two `--mcp-config` add up: tried with Claude Code 2.1.358, both servers started. No test has the real CLI.
+
+### M3a, after round 1 of the reviews
+
+All reds of M3a, those above and these, were seen **after** the program was written, by breaking one behaviour at a time in a build that is not in the
+commit. None is a red from before the code. `lib` and `conn` as above; `orch` is the suite `orchestrator`.
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| a worktree is made before the flow is handed | orch `nothing_starts_on_a_daemon_that_does_not_take_the_flow` | `left: ["make d1 api", "make d2 api", "make d2 api", "start d2 1"]`, `right: ["make d2 api", "start d2 1"]` |
+| a replacing session is created without the flow | orch `the_session_that_replaces_one_runs_by_the_flow_of_its_task` | `left: [… "create d1:a d1:task-48fb0363"]`, `right: [… "create d1:a d1:task-48fb0363 by d1ge57"]` |
+| the prompt's `\r\n` arrive as `\n` | lib `a_process_gets_both_texts_whole_at_their_limits` | `assertion failed: prompt.contains(&index) && prompt.contains(&own)` |
+| `--agents` is cut at 100,000 characters | the same | `left == right` on the text of `--agents` |
+| a refusal by the daemon is taken for no room | orch `nothing_starts_on_a_daemon_that_does_not_take_the_flow` | `left: "no_capacity"`, `right: "flow_refused"` |
+| the session that replaces one over several repositories is only created | orch `the_session_that_replaces_one_over_several_repositories_is_laid_out_again` | `left: [… "create d1:a … by d1ge57"]`, `right: [… "lay out a / task-1286e971 …"]` |
+| a task over several repositories starts without them | lib `a_task_over_several_repositories_does_not_start_before_they_are_known`; conn `a_second_session_of_a_workspace_knows_its_repositories_too` | `unwrap_err()` on `Ok`; the session is `Running` |
+| a deleted worktree takes the flow although a session is left | conn `a_deleted_worktree_takes_the_flow_of_its_worker_and_of_no_other`; lib `a_flow_goes_with_its_workspace_and_one_that_never_ran_with_the_next_start` | `left: Some("this daemon does not have the flow of the session's task")`, `right: None` |
+| `WorktreeDelete` forgets no flow | conn, the same | `assertion failed: !folder.join("t-1").exists()` |
+| the flow is handed before the access | orch `a_session_without_its_flow_has_its_token_before_it_gets_the_flow` | `left: Some(false)`, `right: Some(true)` |
+| a refused flow ends the round over the sessions | orch `a_refused_flow_keeps_no_other_session_waiting` | `both flows are handed: nothing within 20s` |
+| the instructions are not measured | conn `a_worker_whose_instructions_do_not_fit_in_one_argument_does_not_start` | `Couldn't start this session: Argument list too long (os error 7)` |
+| a launch without the settings file is not refused | conn `a_worker_does_not_start_without_its_settings_file` | the session is `Running` |
+
+- Found on the way: `a_daemon_that_starts_a_second_time_in_its_pod_waits_for_the_orchestrator` failed (`it resumes by itself: nothing within 20s`) once a
+  launch without the settings file was refused. The daemon resumed its sessions **before** it bound the receiver of the hooks, so a worker that it
+  resumed after a restart had no settings file, and its branch could have named another flow. The receiver is bound first now; the test passes.
+- Not changed: `BASH_MAX_TIMEOUT_MS` is written for every flow (A-F8). T005 and contracts/runner.md want it so, as the branch could lower it; the guide and
+  the contract say now that a higher limit of the project does not hold either.
+- Green at the end, on the code without a break: daemon lib 557 and `task_flows` 5, `auto_resume`, `hold_resume`, `stateless_order`, `session_survival`,
+  `session_start`, `hooks_receiver`, `history_service_restart`, `one_session_per_worktree`, `worktree_processes`, `startup_script`, `mcp_binding_spawn`,
+  `supervision_giveup`; core lib, protocol and mcp 104; orchestrator lib 460, `hold_and_first` 9; the modules of the suite `orchestrator` that the fixes touch: 235
+  passed, 1 failed. That one, `worker_pods::a_close_goes_on_after_a_restart_and_a_failed_deletion` (a placement of the closed worker is still there), is older:
+  alone it passes, and with 8 at a time it fails in 8 of 24 runs here and in 10 of 24 runs of the build from before M3a.
+
+### M3a, after round 2 of the reviews
+
+Seen after the program was written too, by breaking one behaviour at a time.
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| `WorkspaceHold` resumes nothing on a daemon that kept its list | conn `a_worker_over_several_repositories_resumes_after_a_restart_once_they_are_known` | `1 of 2 starts` |
+| the resume at the start does not leave such a session out | the same | `assertion failed: !shop.state.resume_attempts_spent(session)` |
+| the new session is looked for in the repository's worktree | orch `a_new_session_over_several_repositories_whose_answer_was_lost_is_taken` | the unit still has its old session |
+
+- The restart in the first test is a second `DaemonState` on the `projects.json`, the flows and the conversations that the first left, more often than a
+  session has tries, with the resume of the start each time and the real messages after it.
+
+## M3b: the worker's words (US1, US2)
+
+`contract` is `role_prompt_contract.rs`, `flow_worker` the module of the suite `orchestrator`, `op` the unit tests of `report_not_ready.rs`.
+
+### T059: the texts of the worker
+
+- test: `contract::the_worker_prompts_match_the_catalog`, `the_worker_prompt_describes_no_action_of_the_flow`, `the_worker_prompt_names_the_program_by_its_full_path`,
+  `the_worker_prompt_is_at_most_16_kib_once_it_is_filled`, `this_repositorys_workers_read_what_they_read_before_the_flows`
+- red: before the new text, `7 passed; 4 failed`: `the worker prompt must name report_not_ready(...) with its arguments`; `read and explore` is still in it;
+  `assertion failed: WORKER_TEMPLATE.contains(PROGRAM)` twice. The test on this repository's file was green at once: the file is a copy of today's text.
+- green: T061 and T064; core `main` 158 passed.
+
+### T060: the worker that is told, and the task that is not ready
+
+- test: `flow_worker::a_worker_is_told_each_action_once_and_the_projects_text_behind_it_or_alone`, `a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator`,
+  `a_task_that_was_not_ready_starts_again_on_a_machine`
+- red: before the code, `1 passed; 3 failed`: `the plan is an action: … (Your task is in PLAN: read and explore …`; `left: "not_found"`, `right: "wrong_phase"`, as the
+  tool did not exist; `CoordinatorCallError { code: "not_found", message: "no such unit" }`.
+- green: T061 and T063.
+
+### T062: `hand-off` cannot be changed yet
+
+- test: `flow/tests/test_combine.py` (`HandOff`, `test_the_hand_off_is_the_runtimes_until_it_runs_as_the_flow_says`, the index), the mistakes `hand-off-changed` and
+  `minutes-hand-off`
+- red: before the code, `FAILED (failures=5, errors=4)`: the rows of both mistakes, the index with `hand-off`, no `FIXED`.
+- green: 187 tests. The tests that need steps on `hand-off` open it by `opens_the_hand_off`; `test_cli.py` runs a process of its own and expects the mistake.
+
+### T063: `report_not_ready`
+
+- red: that of T060 for the whole. The unit tests of the operation, of the branch names, of the session's end and of a task sent back later were written with the
+  code or after it. Each behaviour broken alone after that, by a variable in one build that is not in the commit; without the variable the build is green.
+
+| Changed for the run | Test | Red |
+|---|---|---|
+| the next start has the branch of the last | `merge_gate::a_task_that_was_not_ready_before_is_sent_back_with_its_last_worker`; `flow_worker`, on a machine | `left: "task-1c776469"`, `right: "task-1c776469-r2"`; no second unit |
+| only an attempt that was sent back is an earlier start | `board_sessions::the_worker_of_a_task_that_was_not_ready_is_stopped_once` | `left: []`, `right: ["stop s-…"]` |
+| a decision is carried out on the first start of its attempt | `merge_gate`, the same | `left: Running`, `right: Done` |
+| the task is not held from auto-start | `op`, `flow_worker` (2) | `assertion failed: kept.held && …`; `task.held && task.first.is_none()` |
+| it stays first | `op`, `flow_worker` | the same assertions |
+| its place is no news | `op` | `assertion failed: env.queue.capacity().unwrap().of("c1") > capacity` |
+| its unit stays open | `op`, `board_sessions`, `flow_worker` (2) | `left: Running`, `right: Done` |
+| a task with a plan is taken | `op`, `flow_worker` | `unwrap_err()` on `Ok` |
+| a repeat is not known | `op` | `unwrap()` on `not_found` |
+
+- Green at the end: orchestrator lib `coordination::` 195; of its suite the modules `flow_start`, `flow_worker`, `merge_gate`, `board`, holds 196, and `board_sessions`,
+  `coordinator_calls`, `start_flow`, `worker_pods`, `queue`, `auto_start`, `ws_default_models` 357 passed, 1 failed. That one is
+  `worker_pods::a_close_goes_on_after_a_restart_and_a_failed_deletion`, known from M3a (8 of 24 runs, 8 at a time); with this code 11 of 24, and 10 of 24 before M3a.
+- Not run here: the store on Postgres (`MICOLD_TEST_POSTGRES_URL` is not set).
+
+## M3b, after round 1 of the reviews
+
+Seen before the code:
+
+| Test | Red |
+|---|---|
+| `flow/tests/runner/test_next.py`, `test_a_task_on_the_fast_path_whose_worker_goes_back_to_plan` | `'build/1' != 'write-plan/1'` |
+| `contract::the_worker_prompt_acts_once_on_a_plan_that_does_not_hold` | the row of `plan_invalid` names the call alone |
+| `board::capacity_free_leaves_out_a_task_that_is_not_ready` | `left: (1, [the task, the other])`, `right: (1, [the other])` |
+
+- `board::an_auto_start_after_a_task_was_not_ready_is_told_too` and `flow_worker::a_worker_that_reported_its_plan_invalid_keeps_its_place_when_it_reads_of_it`
+  failed before the code too, but for a mistake in the test. Their reds, by a variable in one
+  build that is not in the commit: with the old key `request_mismatch` on the second start; with the old words of the event
+  `read the reason, then call record_plan with a new plan`.
+- `op::a_task_on_the_fast_path_is_not_ready_until_its_worker_reported` describes what was there (D74) and was green at once.
+- `board::tests::a_worker_by_a_flow_is_sent_to_the_program_and_told_no_step` was written with the code.
+
+## The merge of main before M3c
+
+- `store_migrations::the_task_flows_migration_adds_its_tables_…` was red with the old fixture (`v0042.sql` over 43 migrations), green with `v0043.sql`.
+- `role_prompt::tests` were red until the text without a flow had `{{fix_rule}}` filled in. The rest of the merge was held by the tests of both sides;
+  those of `next_step` and of the prompts were changed to the words of D78 and D79, and `a_worker_by_a_flow_is_told_of_the_trouble_beside_the_cause` is new.
+
+## M3c
+
+T066 to T068 test what M1 to M3b built, so most of it was green once the test was right. What was red:
+
+| Test | Red | Cause |
+|---|---|---|
+| `flow_worker::a_project_without_files_goes_from_its_issue_to_the_merge_by_the_preset` | `its task comes back: nothing within 20s`, with no read of the pull request at the stand's GitHub | the monitors asked the address of the environment, not the one the orchestrator was given (D82) |
+| `flow_worker::a_project_with_its_own_steps_runs_them_in_the_order_of_its_files` | `left: ("check/1", Some(2))`, `right: ("check/1", Some(1))` | the test: a worktree of the stand is a clone of another repository, without the project's files |
+| `worker_pods::merged::closing_a_done_worker_with_a_merged_pr_frees_its_place`, after D82 | `nothing is left of the worker: nothing within 20s` | the test wrote the merge into the store, and the monitor now read the pull request as open. These tests have GitHub refuse such reads, as it did before |
+| `scripts/tests/e2e-inventory.test.sh` | `flow::f1_… is declared neither for pull requests nor for the full set` | the new kind test, declared since |
+
+Seeded after that, to show that each faster twin of `f1` sees it: the actions of a column run in the reverse order (`runner.py` `_stage`). T066 `left: "open-pr/1"`, `right: "build/1"`; T067
+`left: ("review/1", Some(2))`, `right: ("check/1", Some(1))`; the test of T053 `left: ["open-pr", "look", "tool", "build"]`, `right: ["build", "tool", "look", "open-pr"]`.
+
+- US2 scenarios 5 to 9 beside the label in T067: `flow/tests/runner/` (conditions, a skip with steps around it, a review whose files changed, a prompt that runs as an agent) and
+  `flow/tests/test_combine.py` (the defaults of a review).
+- `f1` did not run here: there is no cluster. Its rules and its project did, against `claude` 2.1.358 with the arguments of a worker, the frozen flow, the built `micold-fake-github` and
+  a stand-in for the tools `record_plan` and `report_pr`: 17 requests, every step in the order of `show`, the reviewer with the rubric of the default branch, effort `low` and the tools `Read` and
+  `Grep`. What the test reads of the requests was tried on that record, and the push and the restore of the default branch by hand against the same program.
+- Two faults of the script were found that way: the mode `auto` refuses what broad rules allow, since its check needs the real API (D81), and an agent's report comes back in another
+  message than the result of its call.
+
+### PR 2, the first CI run (52373927078 on 4f3bef53)
+
+16 tests of `build + test` were red, the kind suites green. Each cause was seen here with CI's message before its fix, and the same test passed after it.
+
+| Tests | Red | Cause |
+|---|---|---|
+| 13 of `hold_and_first` | `flow_unreadable: … the branch  of github.com/octo/repo: GitHub answered 404` | the fake GitHub's repository was kept in the target folder for the next run. `rust-cache` keeps the folders there and deletes the files, and `seed_repo` took the folder for the repository; a start of a task reads it since M2a. Seen here with the files deleted. `seed_repo` now asks for the branch (`a_repository_that_lost_its_files_is_seeded_again_…`), and each process has a repository of its own |
+| `auto_fix::at_a_start::a_task_that_is_off_…` | `flow_unreadable: … repository app is not on github.com` | the test came with main (#3072): its project was on gitlab.com and its daemon kept no flows |
+| both of `unreported_pr` | `flow_refused: this daemon keeps no flows of tasks` | the test came with main (#2900): its daemon kept no flows |
+
+Main moved twice before the next run (#3136, #3108): our protocol is 139 and our migration 0047. After #3108 `flow_worker::a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator` was red with `the next task
+starts: nothing within 20s`. The next task had started; the stand's `passes` waited, with the clock at rest, for an answer of the daemon whose pod had just gone. `heard` now asks the pods that are up only.

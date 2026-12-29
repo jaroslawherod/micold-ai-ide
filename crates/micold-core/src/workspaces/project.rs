@@ -49,6 +49,23 @@ pub struct CoordinatorAreaTag {
     pub name: String,
 }
 
+/// What the name of a workspace root's tag begins with; a coordinator's own area has its id.
+const WORKSPACE_ROOT: &str = "workspace-";
+
+impl CoordinatorAreaTag {
+    /// The `coordinator` of the tag that unit `unit`'s workspace root has.
+    #[must_use]
+    pub fn of_workspace(unit: &str) -> String {
+        format!("{WORKSPACE_ROOT}{unit}")
+    }
+
+    /// Whether it is the tag of a workspace root, not of a coordinator's state area.
+    #[must_use]
+    pub fn is_workspace(&self) -> bool {
+        self.coordinator.starts_with(WORKSPACE_ROOT)
+    }
+}
+
 /// A single subfolder surfaced while browsing in the selector (directories only).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FolderEntry {

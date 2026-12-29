@@ -67,6 +67,7 @@ without it the item would ask no more.
 | `away`, `by_hand = 0` | asks, lacks only the place | nothing | sets `wanted_since`; a held slot is given up |
 | `away`, `by_hand = 0` | asks, lacks a slot too | nothing | clears `wanted_since`; a held slot is given up |
 | `away`, `by_hand = 0` | asks, admitted | nothing | writes `resuming` |
+| `away` | in CI or REVIEW/SHIP, not on hold, with an answer to read that came after it was parked (#2899) | as `by_hand = 1`, wanted | writes that wish once (`pod_for_answer`); `by_hand` is 0 again once the worker is not parked |
 | `resuming` | open and on hold, or the unit ended during the come-back | `suspending`, wish cleared | nothing |
 | `resuming` | otherwise: open (wants or parked), or ended with a **Start session** wish | `BringBack`; never due; failures and no room as above | need `Has`; `bring_back` starts and tells an open one |
 

@@ -33,7 +33,13 @@ const KEEP_LIMIT: Duration = Duration::from_secs(30);
 const KEPT: &str = "refs/micold/saved/";
 
 /// What is unsaved in `repositories` (label, project root). `saved` are commits known to be saved.
-pub async fn check(repositories: Vec<(String, PathBuf)>, saved: Vec<String>) -> UnsavedWork {
+/// It is read `within` that time; `None` is the usual bound.
+pub async fn check(
+    repositories: Vec<(String, PathBuf)>,
+    saved: Vec<String>,
+    within: Option<Duration>,
+) -> UnsavedWork {
+    let within = within.unwrap_or(DEADLINE);
     let saved: Vec<String> = saved
         .into_iter()
         .filter(|id| id.len() >= 40 && id.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -42,7 +48,7 @@ pub async fn check(repositories: Vec<(String, PathBuf)>, saved: Vec<String>) -> 
     let reads = repositories
         .iter()
         .map(|(label, root)| repository(label, root, &saved));
-    match tokio::time::timeout(DEADLINE, try_join_all(reads)).await {
+    match tokio::time::timeout(within, try_join_all(reads)).await {
         Ok(Ok(read)) => UnsavedWork::read(read),
         Ok(Err(error)) => {
             tracing::warn!(%error, "the unsaved work could not be read");
