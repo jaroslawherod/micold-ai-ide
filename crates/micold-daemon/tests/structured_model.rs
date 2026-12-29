@@ -28,7 +28,7 @@ use micold_core::workspaces::project::{Availability, Project};
 use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
 use micold_core::workspaces::workspace::Workspace;
 use micold_daemon::platform::catalog::Catalog;
-use micold_daemon::platform::state::DaemonState;
+use micold_daemon::platform::state::{DaemonState, ModelPick};
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -523,6 +523,33 @@ async fn of_two_picks_the_last_one_wins() {
         assert_ok(&answered);
     }
     assert_eq!(models_asked(saved.dir(0)), ["haiku", "sonnet"]);
+    assert_eq!(saved.listed(0), named("sonnet"));
+    assert_eq!(saved.recorded(0), named("sonnet"));
+}
+
+/// Edge Cases: an earlier pick whose answer is taken after a later one was stored, here for a
+/// session stopped in between, does not replace it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_taken_after_a_later_pick_does_not_replace_it() {
+    let saved = Saved::new(1, SessionKind::Structured);
+    saved.start(0, "models haiku\n", LaunchMode::Fresh).await;
+    let id = saved.ids[0];
+    let ModelPick::Asked(first) = saved.state.pick_model(id, named("haiku")) else {
+        panic!("an idle session's CLI is asked");
+    };
+    eventually("the CLI's answer", || {
+        saved.history(0).iter().any(|e| changed_to(e, "haiku"))
+    });
+    saved.state.stop_session(id);
+    assert!(matches!(
+        saved.state.pick_model(id, named("sonnet")),
+        ModelPick::Answered(Ok(()))
+    ));
+    saved
+        .state
+        .finish_model_pick(first)
+        .await
+        .expect("accepted");
     assert_eq!(saved.listed(0), named("sonnet"));
     assert_eq!(saved.recorded(0), named("sonnet"));
 }

@@ -6586,8 +6586,13 @@ impl DaemonState {
             let Some(child) =
                 Self::structured_child(inner, session).filter(|child| child.is_running())
             else {
+                // Numbered too, so an earlier pick still waiting for its answer is not kept.
+                let picks = inner.model_picks.entry(session).or_default();
+                picks.latest += 1;
+                picks.kept = picks.latest;
+                let kept = Self::keep_model_locked(inner, session, &model);
                 drop(guard);
-                return ModelPick::Answered(self.keep_model(session, &model));
+                return ModelPick::Answered(self.announce_model(kept));
             };
             let busy = !child.turn().is_idle();
             let picks = inner.model_picks.entry(session).or_default();
@@ -6613,8 +6618,9 @@ impl DaemonState {
                         ));
                     }
                 }
+                let kept = Self::keep_model_locked(inner, session, &model);
                 drop(guard);
-                return ModelPick::Answered(self.keep_model(session, &model));
+                return ModelPick::Answered(self.announce_model(kept));
             }
             (child, picks.latest)
         };
@@ -6646,19 +6652,18 @@ impl DaemonState {
             answer,
         } = asked;
         child.model_answer(&request_id, answer).await?;
-        let latest = {
+        // Checked and stored under one lock: answers are waited for in separate tasks, and a
+        // later pick's must not be stored between this one's check and its write.
+        let kept = {
             let mut inner = self.lock();
             let picks = inner.model_picks.entry(session).or_default();
-            let latest = pick > picks.kept;
-            if latest {
-                picks.kept = pick;
+            if pick <= picks.kept {
+                return Ok(());
             }
-            latest
+            picks.kept = pick;
+            Self::keep_model_locked(&mut inner, session, &model)
         };
-        if latest {
-            self.keep_model(session, &model)?;
-        }
-        Ok(())
+        self.announce_model(kept)
     }
 
     /// A session's CLI answered a model change (#943 R7): a deferred pick it refused is put back to
@@ -6682,13 +6687,17 @@ impl DaemonState {
         };
         self.reapply_effort(session);
         if let Some(DeferredPick { chosen, previous }) = restore {
-            let unchanged = self
-                .launch_identity(session)
-                .is_some_and(|(_, model, _)| model == chosen);
-            if unchanged {
-                if let Err(err) = self.keep_model(session, &previous) {
-                    tracing::warn!(session = %session.0, %err, "the refused model choice was not put back");
-                }
+            let put_back = {
+                let mut inner = self.lock();
+                let unchanged = inner
+                    .catalog
+                    .workspace()
+                    .find_session(session)
+                    .is_some_and(|(_, s)| s.model == chosen);
+                unchanged.then(|| Self::keep_model_locked(&mut inner, session, &previous))
+            };
+            if let Some(Err(err)) = put_back.map(|kept| self.announce_model(kept)) {
+                tracing::warn!(session = %session.0, %err, "the refused model choice was not put back");
             }
         }
     }
@@ -6814,12 +6823,25 @@ impl DaemonState {
 
     /// Persist `model` as `session`'s choice, broadcasting the catalog when it changed.
     pub(crate) fn keep_model(&self, session: SessionId, model: &ModelChoice) -> Result<(), String> {
-        let changed = self
-            .lock()
+        let kept = Self::keep_model_locked(&mut self.lock(), session, model);
+        self.announce_model(kept)
+    }
+
+    /// Persist `model` as `session`'s choice under the lock the caller holds: whether it changed.
+    fn keep_model_locked(
+        inner: &mut Inner,
+        session: SessionId,
+        model: &ModelChoice,
+    ) -> Result<bool, String> {
+        inner
             .catalog
             .set_model(session, model)
-            .map_err(|why| why.to_string())?;
-        if changed {
+            .map_err(|why| why.to_string())
+    }
+
+    /// Broadcast the catalog when [`Self::keep_model_locked`] changed it, once the lock is free.
+    fn announce_model(&self, kept: Result<bool, String>) -> Result<(), String> {
+        if kept? {
             self.broadcast_catalog();
         }
         Ok(())
