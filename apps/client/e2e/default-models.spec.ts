@@ -170,6 +170,8 @@ for (const { name, locale, dir, text } of [
     await withDetails(page, async () => {
       await expect(newWorkers(page)).toContainText("(Haiku)");
       await expect(newWorkers(page)).toBeInViewport({ ratio: 1 });
+      // The panel keeps its width also where its button stands near the left edge: it was 91 px (#3072).
+      await expect.poll(async () => (await page.getByTestId("bar-details-panel").boundingBox())!.width).toBeGreaterThan(280);
     });
     expect(await fits(page)).toBe(true);
   });
