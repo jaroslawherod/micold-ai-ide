@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: spec
-next_step: "Act on the round 1 review of spec.md, then the clarify unit: the markers in FR-008 and FR-009"
+next_step: "Dispatch the round 2 review of spec.md (scoped, sonnet; prompt in the return of this unit), act on it, then the clarify unit: the markers in FR-008 and FR-009"
 prs: []
 milestones: []
 tasks:
@@ -45,12 +45,36 @@ decisions:
     answer: "The report is not accepted, with a reason of its own that says to report again (FR-011)"
     by: agent-resolved
     evidence: "issue #3061 Acceptance: refused while a required step is missing for its commit"
+  - id: D4
+    phase: spec
+    question: "One pull request of a task with several repositories is refused and another accepted: does the task go to CI?"
+    answer: "Not while the refusal stands; it ends when that pull request is accepted, merged or closed, or a newer one of its repository is accepted (FR-007, FR-016)"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board.rs observe: one reported_at moves the whole task; issue #3061 Acceptance"
+  - id: D5
+    phase: spec
+    question: "Does a refused report undo an earlier accepted one of the same pull request?"
+    answer: "No: it stays the task's own and its report is kept, but does not take the task to CI while the refusal stands (FR-007)"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/board_store.rs report: a refused report leaves the one it had"
+  - id: D6
+    phase: spec
+    question: "Which steps of a skipped or replaced check or review stay required?"
+    answer: "Those before and after a skipped action; the default step not when a replacing one passed for the commit (FR-008)"
+    by: agent-resolved
+    evidence: "specs/3060-project-flows/spec.md FR-002; flow/micold_flow/runner.py _does_not_apply"
 reviews:
   - review: Spec review
     round: 1
     scope: design
     snapshot: "1be0b81db75fd55a093aa18336f410df2467adc2:183b514c2ee738cf72253db40d82bad3d7509133"
-    head: 183b514c2ee738cf72253db40d82bad3d7509133
+    head: b69d6bc18b1169bc583d358cc969de373e312d29
+    verdict: "CHANGES: 7 MAJOR, 1 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "c42a1a6ae21d732137c069caacfaa7c320b129ba:b69d6bc18b1169bc583d358cc969de373e312d29"
+    head: b69d6bc18b1169bc583d358cc969de373e312d29
     verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: None.
