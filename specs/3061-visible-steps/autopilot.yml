@@ -177,6 +177,12 @@ reviews:
     snapshot: "a9d9671fde9db31567baabdb8dfd13c42f70e7f8:e36596a69bb4f979ba77672c54516f3b4af1d6e3"
     head: cbb2dfb74475ba03b6ad27dcfd999fbbe125462a
     verdict: "MINOR-ONLY: CLEAN with 2 MINOR, both fixed"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "ed3c5db3df96ede2c4d726941d5b0f0cb90dd7ef:5a828a39e4f5e5bfe94aac1084ed9dcc5fc7c596"
+    head: 5a828a39e4f5e5bfe94aac1084ed9dcc5fc7c596
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
@@ -187,3 +193,8 @@ phase_times:
     started_at: "2026-12-29T22:57:45Z"
     ended_at: "2026-12-29T23:16:40Z"
     wall_seconds: 1135
+  - phase: plan
+    kind: work
+    started_at: "2026-12-29T23:16:40Z"
+    ended_at: "2026-12-29T23:33:35Z"
+    wall_seconds: 1015
