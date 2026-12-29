@@ -189,11 +189,13 @@ struct PlayedListener {
     minter: Arc<FakeMinter>,
     /// How long the provisioner waits for a daemon, or for room for a worker's.
     enrol: Duration,
+    /// How long what is unsaved may take to be read.
+    unsaved_wait: Duration,
 }
 
 impl PlayedListener {
     /// A listener that runs every instance of the orchestrator on `socket`.
-    async fn start(socket: PathBuf, enrol: Duration) -> Arc<Self> {
+    async fn start(socket: PathBuf, enrol: Duration, unsaved_wait: Duration) -> Arc<Self> {
         let lease = Arc::new(MemoryLease::default());
         lease
             .put(&LeaseRecord {
@@ -225,6 +227,7 @@ impl PlayedListener {
             most: Default::default(),
             minter: FakeMinter::new(),
             enrol,
+            unsaved_wait,
         });
         let weak = Arc::downgrade(&listener);
         tokio::spawn(async move {
@@ -410,7 +413,7 @@ impl PlayedListener {
         state.set_config(crate::mcp::host_config(&room));
         super::support::keeps_flows(&state, &data);
         state.set_pasted_data_dir(data);
-        state.set_unsaved_deadline(UNSAVED_WAIT);
+        state.set_unsaved_deadline(self.unsaved_wait);
         state.recover_clones(None, Some(&clones));
         state.with_clones(|clones, _| {
             clones.set_base(self.base.lock().unwrap().clone());
@@ -537,8 +540,14 @@ impl Stand {
 
     /// [`Self::start`] with `enrol` as the bound of a start.
     async fn start_with(enrol: Duration) -> Self {
+        Self::start_as(enrol, UNSAVED_WAIT).await
+    }
+
+    /// [`Self::start_with`], where what is unsaved is read for `unsaved_wait` at most.
+    async fn start_as(enrol: Duration, unsaved_wait: Duration) -> Self {
         let dir = Arc::new(tempfile::tempdir().unwrap());
-        let listener = PlayedListener::start(dir.path().join("orchestrator.sock"), enrol).await;
+        let socket = dir.path().join("orchestrator.sock");
+        let listener = PlayedListener::start(socket, enrol, unsaved_wait).await;
         let templates = Arc::new(FakeTemplates::new());
         templates.put(TEMPLATE, template(4));
         Self::on(dir, listener, templates).await
@@ -581,7 +590,7 @@ impl Stand {
         let options = ApiOptions {
             pod_poll: LOOK,
             upkeep_poll: LOOK,
-            unsaved_wait: Some(UNSAVED_WAIT),
+            unsaved_wait: Some(listener.unsaved_wait),
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
             github_api: listener.github.base.clone(),

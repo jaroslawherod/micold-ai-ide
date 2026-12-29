@@ -201,13 +201,23 @@ fn pod_for_answer(env: &QueueEnv<'_>, row: &WorkerRecord) -> Result<(), Coordina
     if row.pod != PodAt::Away || row.wanted_since.is_some() {
         return Ok(());
     }
+    // A row that changed meanwhile is for the next look.
+    asks_for_pod(env, row)?;
+    Ok(())
+}
+
+/// Asks the driver of `row`'s worker to bring its pod back, with three new attempts. Not when the row changed
+/// meanwhile.
+pub(super) fn asks_for_pod(
+    env: &QueueEnv<'_>,
+    row: &WorkerRecord,
+) -> Result<bool, CoordinatorCallError> {
     let beside = Beside {
         pods: vec![PodWrite::put(row, row.wanted_by_hand(env.now))],
         ..Beside::default()
     };
-    // A row that changed meanwhile is for the next look.
-    change_beside(env, &Projects::default(), None, &beside, None, |_| ())?;
-    Ok(())
+    let asked = change_beside(env, &Projects::default(), None, &beside, None, |_| ())?;
+    Ok(asked.is_some())
 }
 
 /// Whether the worker of a finished item is still to be stopped: not parked yet, or parked with the

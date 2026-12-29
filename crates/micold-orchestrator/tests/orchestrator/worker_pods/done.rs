@@ -150,7 +150,12 @@ pub(super) async fn start_session(stand: &Stand, unit: &str) -> Value {
 impl Stand {
     /// [`Stand::with_clean_office`] whose workers' turns end, with `enrol` as the bound of a start.
     pub(super) async fn clean_with(enrol: Duration) -> (Self, Office) {
-        let (stand, office) = Self::start_with(enrol).await.furnished().await;
+        Self::start_with(enrol).await.clean().await
+    }
+
+    /// The stand with an [`Office`] as in [`Self::clean_with`].
+    pub(super) async fn clean(self) -> (Self, Office) {
+        let (stand, office) = self.furnished().await;
         let turn = crate::structured::fixture("text-turn.jsonl");
         let script = format!("on-message {}\n", turn.display());
         stand.listener.seed("acme/a", &script);

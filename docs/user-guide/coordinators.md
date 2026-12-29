@@ -552,7 +552,9 @@ also warns when the project counts pull requests without checks as green. The bo
 
 A task that is **Done** may still have a worker at work: it gets one more turn, the hand-off, checks the acceptance lines on the default
 branch, comments them on the issue and closes it. The task takes no place meanwhile, and the next ones go on. Its worker is closed, and
-its pod goes, once the hand-off is over. A project can change the steps, see
+its pod goes, once the hand-off is over. Where workers have pods of their own, the pod may have been given back while the task waited for its
+checks, a review or the merge. Then it comes back for the hand-off on the same files, with the same conversation; when all places are taken
+it waits for the next free one, as long as it takes. A project can change the steps, see
 [After the merge](project-flows.md#after-the-merge) in *Project flows*.
 
 **Messages.** Until the hand-off is over, what the coordinator sends the worker, and what the coordinator or you answer it, reaches it.
@@ -562,7 +564,7 @@ worker's session open yourself. What the worker had not read when the hand-off e
 `answer_undelivered`.
 
 **The pod.** It is removed when the hand-off is over and nothing in it is unsaved, as *Closing* above says. When you
-start the worker's session yourself, during the hand-off or after it, with **Start session** or with a message to it while it
+start the worker's session yourself, during the hand-off or after it, with **Start session**, also while its pod is on its way back, or with a message to it while it
 is down, the session and its pod are yours: Micold neither stops
 the session nor removes the pod, however long nothing runs in it and also when everything is saved. It takes the
 place of a worker until then. When you stop or delete the session, or a minute after it ended by itself, the
@@ -575,7 +577,7 @@ The coordinator is told only when something is left:
 | Event | Means | What to do |
 |---|---|---|
 | `issue_left_open` | The hand-off ended and the issue is open, or could not be read for 10 minutes (`unknown` says why). It has the worker's `outcome` and `report`. A task without an issue sends it when its worker says that something is left | See to what is left, for more work with a new task, and close the issue once nothing is |
-| `hand_off_given_up` | The worker did not finish the hand-off, with the `reason`. The task stays Done | Check the acceptance lines yourself and close the issue, or make a new task |
+| `hand_off_given_up` | The worker did not finish the hand-off, or its pod did not come back for it, with the `reason`. The task stays Done | Check the acceptance lines yourself and close the issue, or make a new task |
 | `answer_undelivered` | The hand-off is over, and the worker did not confirm that it read this answer or message; `text` is what was sent | Make a new task when it asked for more work |
 
 ### Pull requests

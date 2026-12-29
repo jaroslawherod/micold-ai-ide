@@ -626,7 +626,7 @@ impl WorkerPods {
                 let closed = unit.is_some_and(|u| u.record.state == UnitState::Done);
                 let at_rest =
                     unit.is_some_and(|u| u.is_parked() || u.record.state != UnitState::Running);
-                let by_person = unit.is_some_and(|u| u.person_since.is_some());
+                let by_person = super::worker_place::has_person(&of_task, &units);
                 let task = super::worker_place::task_seen(coordination, &of_task, &units)?;
                 Ok((removed, closed, at_rest, by_person, task))
             })

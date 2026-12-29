@@ -286,8 +286,8 @@ after = [{ run = "make sweep" }]
 Whatever ran, Micold reads the issue afterwards. When it is open, the coordinator gets the event `issue_left_open` with the worker's
 report. A step that leaves the issue open on purpose therefore tells the coordinator of each task.
 
-**While it runs** the task is in **Done**. It takes no place in a column, and the tasks that come after it can start. The worker's pod
-stays until the hand-off is over; then the unit is closed as before. A message for the worker reaches it until then and is refused
+**While it runs** the task is in **Done**. It takes no place in a column, and the tasks that come after it can start. A worker's pod
+that was given back while the task waited comes back for it, and stays until the hand-off is over; then the unit is closed as before. A message for the worker reaches it until then and is refused
 afterwards, and a session that you start yourself is yours: see
 [After the merge](coordinators.md#after-the-merge) in *Coordinators*.
 

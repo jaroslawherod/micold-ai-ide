@@ -1092,7 +1092,11 @@ fn a_pod_comes_back_for_a_hand_off_without_a_slot_and_without_its_session() {
         };
         for session in [SessionSeen::Idle, SessionSeen::Ended] {
             let stays = run(&worker, &hands_off(linked(5_000, Some(session))));
-            assert_eq!((stays.record, stays.effects), (at_work(), vec![]));
+            assert_eq!(
+                (stays.record.pod, stays.record.state),
+                (PodAt::Present, WorkerState::Running)
+            );
+            assert_eq!((stays.record.by_hand, stays.effects), (false, vec![]));
         }
     }
 }

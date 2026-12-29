@@ -131,6 +131,17 @@ pub(super) fn step(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepp
         record.state,
         WorkerState::Running | WorkerState::Unreachable
     );
+    if seen.unit_closed && is_open && asked_by_person(record, seen) {
+        return Stepped {
+            change: record.unsaved.is_some().then_some(Change::Kept),
+            ..Stepped::stay(&WorkerRecord {
+                state: WorkerState::Kept,
+                over: Some(Over::Closed),
+                over_at: Some(seen.now),
+                ..record.reached()
+            })
+        };
+    }
     if seen.unit_closed && is_open {
         return Stepped::stay(&WorkerRecord {
             state: WorkerState::Checking,
@@ -154,6 +165,12 @@ pub(super) fn step(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepp
     }
 }
 
+/// Whether its pod is on its way back for a person, whose session of a finished task goes on in it: also when
+/// its unit is over by then, and with nothing unsaved in it (#3060 FR-035).
+fn asked_by_person(record: &WorkerRecord, seen: &Seen) -> bool {
+    seen.by_person && record.by_hand && record.wanted_since.is_some()
+}
+
 fn suspending(record: &WorkerRecord, seen: &Seen) -> Stepped {
     if seen.away != Some(true) {
         return Stepped::ask(record, Effect::GiveBack);
@@ -173,7 +190,11 @@ fn away(record: &WorkerRecord, seen: &Seen) -> Stepped {
     // What was read last decides, without a pod (FR-011).
     let has_nothing = record.checked_at.is_some() && record.unsaved.is_none();
     match record.state {
-        WorkerState::Checking | WorkerState::Kept if has_nothing => released(record, seen),
+        WorkerState::Checking | WorkerState::Kept
+            if has_nothing && !asked_by_person(record, seen) =>
+        {
+            released(record, seen)
+        }
         WorkerState::Checking => Stepped {
             change: Some(Change::Kept),
             ..Stepped::stay(&WorkerRecord {
@@ -270,9 +291,11 @@ fn up(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
         unlinked_since: None,
         ..record.clone()
     };
+    // The hand-off resumes the session itself, or makes a new one where that fails (#3060 FR-031).
+    let hands_off = seen.task == Some(TaskSeen::HandsOff) && !seen.by_person;
     let is_back = match seen.session {
         Some(SessionSeen::InTurn | SessionSeen::Idle) => true,
-        Some(SessionSeen::Ended) => !record.by_hand && seen.at_rest,
+        Some(SessionSeen::Ended) => (!record.by_hand || hands_off) && seen.at_rest,
         None => false,
     };
     if is_back {
@@ -370,11 +393,13 @@ fn give_back(record: &WorkerRecord, seen: &Seen) -> Stepped {
 /// for something else than its worker (FR-004). `None`: it has work, or not all is over yet.
 pub(super) fn without_work(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Option<Stepped> {
     let on_hold = match seen.task? {
-        TaskSeen::HandsOff | TaskSeen::Other => return None,
-        TaskSeen::Wants | TaskSeen::OnHold if record.by_hand => {
+        // A person's session of a finished task is not the board's to end (#3060 FR-035).
+        _ if seen.by_person => return None,
+        TaskSeen::Other => return None,
+        TaskSeen::Wants | TaskSeen::HandsOff | TaskSeen::OnHold if record.by_hand => {
             return Some(Stepped::stay(&record.unwanted()))
         }
-        TaskSeen::Wants => return None,
+        TaskSeen::Wants | TaskSeen::HandsOff => return None,
         TaskSeen::OnHold => true,
         TaskSeen::Parked => false,
     };

@@ -12,7 +12,8 @@ impl Stand {
         no_github();
         let dir = Arc::new(tempfile::tempdir().unwrap());
         let socket = dir.path().join("orchestrator.sock");
-        let listener = PlayedListener::start(socket, Duration::from_millis(200)).await;
+        let listener =
+            PlayedListener::start(socket, Duration::from_millis(200), UNSAVED_WAIT).await;
         listener.seed("acme/a", "await-stdin\n");
         listener.play(play);
         let templates = Arc::new(FakeTemplates::new());

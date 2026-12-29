@@ -86,6 +86,8 @@ state, so a restart between the two loses none. An open hand-off keeps its unit;
 | `due` | the session is live, idle and has room | `running`, `tries + 1` | type the hand-off prompt |
 | `running` | `report_hand_off` | `ended` | read the issue; tell when open; close the unit |
 | `running` | the time limit passed, the session failed, or its turn ended without a report | `due` with `due_since` = now when `tries < 2`, else `given_up` | on `due`: the same conversation goes on, resumed when its session ended, and a new session takes its place only when its daemon does not know it any more; on `given_up`: tell the coordinator, close the unit |
+| `due` | its pod was given back (#2968): asked for once in each try, then on its way | the same; `due_since` = now while every place is taken | its driver brings the pod back, with three attempts; the session follows from there |
+| `due` | the pod gave up its three attempts in this try | `tries + 1`; `due` with `due_since` = now when `tries < 2`, else `given_up` | on `due`: the next try asks for the pod again, in the same conversation; on `given_up` as above |
 | `due` | the workspace is lost | `given_up` | tell, close |
 | `ended`, `given_up` | anything | same | |
 
@@ -99,6 +101,20 @@ ends within 2 hours, not counting the wait for room. That wait has no limit, as 
 
 A rejected, cancelled or failed item gets no row. Several pull requests give one row, since the item moves to
 Done once.
+
+### The pod of a worker with a hand-off
+
+A worker whose task waits for its checks, a review or the merge gives its pod back (#2968 M2, `specs/2968-free-pod-place/data-model.md`,
+*State table*), so it may have none when its task is Done. The driver sees such a task as `TaskSeen::HandsOff`, beside the lines there:
+
+| Row | Driver | Who writes the row |
+|---|---|---|
+| `present` | the pod stays; `by_hand` is 0 again | |
+| `away` | as one that a person wants: takes the next place, after coordinators and first tasks | `hand_offs.rs` writes the wish, once in each try, and runs a failed unit again |
+| `resuming` | back also with its session down, which the hand-off resumes or replaces; not when a person asked for it | |
+| not `present`, wanted, and `units.person_since` is set, when the unit ends | `Kept`, and the pod comes all the same, also with nothing unsaved in it | |
+
+What is unsaved takes a while to be read. After it `person_since` is read again, so that a session a person started meanwhile keeps its pod.
 
 ## Changed records
 

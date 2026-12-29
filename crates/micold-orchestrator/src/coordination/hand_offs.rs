@@ -13,6 +13,7 @@ use micold_core::coordination::hand_off::{
 use micold_core::coordination::message::{MessageKind, NewMessage};
 use micold_core::coordination::task_flow::{ContextIssue, PromptForm, TaskContext, TaskFlow};
 use micold_core::coordination::unit::{StoredUnit, UnitError, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::platform::client_api::messages::{Session, Snapshot};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
@@ -21,8 +22,8 @@ use micold_daemon::trackers::github_http::{GhRest as _, HttpGh};
 use serde_json::json;
 
 use super::board_sessions::{
-    replace, seen, task_so_far, workspace_is_lost, Held, Seen, SessionsEnv, LISTED_TRIES,
-    RESUME_SECS, RESUME_TRIES, STOP_SECS,
+    asks_for_pod, replace, seen, task_so_far, workspace_is_lost, Held, Seen, SessionsEnv,
+    LISTED_TRIES, RESUME_SECS, RESUME_TRIES, STOP_SECS,
 };
 use super::messages::{close_questions_of, event, pointers_of, store_event_for, unread_pointer};
 use super::operations::send_session_input::SESSION_INPUT_EVENT;
@@ -46,6 +47,8 @@ const READ_SECS: i64 = 10 * 60;
 const READ_EVERY: i64 = 30;
 /// Why a try failed whose session did not come up: a new one takes its place then (FR-028).
 const NOT_STARTED: &str = "its session did not start";
+/// Why a try failed whose pod did not come back: the next one asks for it again, in the same conversation.
+const NOT_BACK: &str = "its workspace did not come back";
 
 /// What the last look saw of each session, by the task: only what two looks agree on counts. `None` for a
 /// workspace that is gone.
@@ -54,6 +57,9 @@ pub struct HandOffLooks {
     last: Mutex<BTreeMap<String, Option<Seen>>>,
     settling: Mutex<()>,
     read: Mutex<BTreeMap<String, i64>>,
+    /// The try in which the pod of its worker was asked for, by the task. One that is forgotten with a restart
+    /// is asked for once more.
+    asked: Mutex<BTreeMap<String, u32>>,
 }
 
 /// Looks at the worker of each open hand-off. Whether one changed. **Blocking.**
@@ -64,6 +70,8 @@ pub fn look(
 ) -> Result<bool, CoordinatorCallError> {
     let open = store.open().map_err(internal)?;
     let last = || looks.last.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut asked = looks.asked.lock().unwrap_or_else(PoisonError::into_inner);
+    asked.retain(|task, _| open.contains_key(task));
     if open.is_empty() {
         last().clear();
         return Ok(false);
@@ -102,7 +110,7 @@ pub fn look(
         let failed = |error: CoordinatorCallError| {
             tracing::warn!(task = id, code = %error.code, "hand-off not looked at: {}", error.message);
         };
-        changed |= match one.look(&rows, &mut twice) {
+        changed |= match one.look(&rows, &mut twice, &mut asked) {
             Ok(changed) => changed,
             Err(error) => {
                 failed(error);
@@ -185,6 +193,7 @@ impl One<'_, '_> {
         &self,
         rows: &[WorkerRecord],
         twice: &mut dyn FnMut(Option<Seen>) -> bool,
+        asked: &mut BTreeMap<String, u32>,
     ) -> Result<bool, CoordinatorCallError> {
         // Its coordinator closed it, or was removed.
         let live = |u: &&StoredUnit| u.record.state != UnitState::Done;
@@ -200,6 +209,10 @@ impl One<'_, '_> {
         };
         if row.is_some_and(leaves) {
             return self.saw(Observation::Lost("its workspace is gone"));
+        }
+        // Whatever is still listed of it.
+        if let Some(row) = row.filter(|row| row.is_without_pod()) {
+            return self.brings_pod_back(unit, row, asked);
         }
         let at = self.at;
         if at != Seen::Unknown && workspace_is_lost(self.snapshot, unit, self.shown) {
@@ -264,6 +277,50 @@ impl One<'_, '_> {
         Ok(asks || unread_pointer(&env, coordinator, h.session)?.is_some())
     }
 
+    /// The pod of its worker was given back while the task was open (#2968): it is asked for, and waited for as
+    /// long as every place is taken. Its driver tries three times; after that this try has failed.
+    fn brings_pod_back(
+        &self,
+        unit: &StoredUnit,
+        row: &WorkerRecord,
+        asked: &mut BTreeMap<String, u32>,
+    ) -> Result<bool, CoordinatorCallError> {
+        let (id, this) = (&self.task.task.id, self.hand_off.tries);
+        let comes = row.pod == PodAt::Resuming && row.wanted_since.is_some();
+        if comes || row.pod == PodAt::Suspending {
+            return self.saw(Observation::Waits);
+        }
+        if row.by_hand && row.wanted_since.is_some() {
+            return self.saw(Observation::NoRoom);
+        }
+        // One that gave up before was the board's or a person's.
+        if row.gave_up() && asked.get(id) == Some(&this) {
+            return self.saw(Observation::Failed(NOT_BACK));
+        }
+        if !self.runs_again(unit)? {
+            return self.saw(Observation::Waits);
+        }
+        if asks_for_pod(&self.env.queue, row)? {
+            asked.insert(id.clone(), this);
+        }
+        Ok(true)
+    }
+
+    /// Whether `unit`, whose worker may have failed or been stopped before somebody else merged its work, is
+    /// running. Not while another worker has its worktree by now: this one waits for it, as long as a try may
+    /// take.
+    fn runs_again(&self, unit: &StoredUnit) -> Result<bool, CoordinatorCallError> {
+        if unit.record.state == UnitState::Running {
+            return Ok(true);
+        }
+        let units = self.env.queue.units;
+        match units.set_state(&unit.record.id, UnitState::Running) {
+            Ok(()) => Ok(true),
+            Err(UnitError::LiveUnitExists) => Ok(false),
+            Err(error) => Err(internal(error)),
+        }
+    }
+
     /// The worker is to get its prompt: at once when its session is live and in no turn, else once it was
     /// resumed. A session that did not come up is replaced by a new one in the same workspace.
     fn brings_back(&self, h: &Held<'_>, sure: bool) -> Result<bool, CoordinatorCallError> {
@@ -296,17 +353,12 @@ impl One<'_, '_> {
             // Somebody or its daemon starts it.
             return self.saw(Observation::Waits);
         }
-        if !(env.room)(&h.unit.daemon) {
+        // A pod of its own is there for it alone (#2968).
+        if h.pod.is_none() && !(env.room)(&h.unit.daemon) {
             return self.saw(Observation::NoRoom);
         }
-        if h.unit.record.state != UnitState::Running {
-            // Its worker failed or was stopped, and somebody else merged its work.
-            match env.queue.units.set_state(id, UnitState::Running) {
-                Ok(()) => {}
-                // Another worker has its worktree by now: this one waits for it, as long as a try may take.
-                Err(UnitError::LiveUnitExists) => return self.saw(Observation::Waits),
-                Err(error) => return Err(internal(error)),
-            }
+        if !self.runs_again(h.unit)? {
+            return self.saw(Observation::Waits);
         }
         store.park_unit(id, now).map_err(internal)?;
         if !store.claim_resume(id, now).map_err(internal)? {

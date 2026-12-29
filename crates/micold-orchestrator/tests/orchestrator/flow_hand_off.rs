@@ -320,12 +320,18 @@ impl Stand {
     }
 
     async fn is_put_away(&self, row: &WorkerRecord) {
-        until("its files are kept without a pod", async || {
-            let rows = self.workers().await;
-            rows.iter()
-                .any(|w| w.unit == row.unit && w.pod == PodAt::Away)
-        })
-        .await;
+        let is_away = |w: &WorkerRecord| w.unit == row.unit && w.pod == PodAt::Away;
+        for _ in 0..40 {
+            for _ in 0..40 {
+                if self.workers().await.iter().any(is_away) {
+                    return;
+                }
+                tokio::time::sleep(LOOK).await;
+            }
+            // What could not be read in time is read again after a while.
+            self.passes(30).await;
+        }
+        panic!("its files are not kept without a pod");
     }
 
     /// The pod of `row` is kept, with its session live and not parked, long after nothing ran in it.
@@ -467,12 +473,16 @@ async fn a_session_started_by_hand_outlives_the_hand_off() {
     tokio::task::spawn_blocking(move || state.stop_session(ends))
         .await
         .unwrap();
-    // Once it is seen down, and still down for longer than a start may take.
-    until("it is nobody's session any more", async || {
-        stand.passes(30).await;
-        stand.unit(&row).await.person_since.is_none()
-    })
-    .await;
+    // Once it is seen down, and still down for longer than a start may take. The board ticks each second and
+    // looks at the sessions when the clock is at a full ten alone, so it stands still there for a tick.
+    for _ in 0..20 {
+        if stand.unit(&row).await.person_since.is_none() {
+            break;
+        }
+        stand.passes(40 - stand.now().unsigned_abs() % 10).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
+    assert_eq!(stand.unit(&row).await.person_since, None);
     stand.passes(40).await;
     stand.nothing_left(&office).await;
 }
@@ -509,12 +519,14 @@ async fn a_prompt_of_a_person_starts_a_finished_worker_for_them() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_out_of_reach_that_its_person_ends_gives_its_pod_back() {
     for ends in ["stop_session", "end_session"] {
-        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        // A check that has begun waits for the daemon first, as long as it may take.
+        let (enrol, unsaved_wait) = (CrdBounds::default().enrol, Duration::from_secs(3));
+        let stand = Stand::start_as(enrol, unsaved_wait).await;
+        let (stand, office) = stand.clean().await;
         let (row, session) = stand.with_a_person(&office).await;
         let daemon = row.instance.clone().unwrap();
         stand.listener.kill(&daemon);
         stand.goes_offline(&daemon).await;
-        // A check that has begun waits for the daemon first.
         let is_away = |w: &WorkerRecord| w.unlinked_since.is_some();
         stand.worker_when("its pod is seen away", is_away).await;
         stand.passes(200).await;
@@ -531,7 +543,8 @@ async fn a_session_out_of_reach_that_its_person_ends_gives_its_pod_back() {
 // A worker that gave its pod back while its task waited for the merge (#2968 M2).
 
 impl Stand {
-    /// A worker of `office` without a pod, whose pull request `number` was merged since it was given back.
+    /// A worker of `office` without a pod, whose pull request `number` was merged since it was given back. The
+    /// played GitHub is one for all tests of a process, so each has a number of its own.
     async fn merged_without_a_pod(&self, office: &Office, number: u64) -> WorkerRecord {
         self.is_merged_later(office, number, async || {}).await
     }
@@ -585,7 +598,7 @@ async fn a_worker_without_a_pod_gets_it_back_for_its_hand_off() {
     stand.places(2);
     let mut blocks = String::new();
     let takes_it = async || blocks = stand.takes_the_place(&office, "two").await.1;
-    let row = stand.is_merged_later(&office, 680, takes_it).await;
+    let row = stand.is_merged_later(&office, 690, takes_it).await;
     let session = stand.session(&row).await;
     stand.waits_for_its_pod(&row).await;
     for _ in 0..3 {
@@ -610,11 +623,17 @@ async fn a_worker_without_a_pod_gets_it_back_for_its_hand_off() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hand_off_whose_pod_does_not_come_back_is_given_up() {
     let (stand, office) = Stand::clean_with(Duration::from_secs(1)).await;
-    let row = stand.merged_without_a_pod(&office, 681).await;
+    let row = stand.merged_without_a_pod(&office, 691).await;
     let daemon = row.instance.clone().unwrap();
     stand.listener.play_for(&daemon, Play::HoldBack);
     let gave_up = |w: &WorkerRecord| w.pod == PodAt::Away && w.attempts == 3;
     stand.row_that(&row.unit, "it gave up", gave_up).await;
+    let is_asked_again = |w: &WorkerRecord| w.wanted_since.is_some() && w.attempts < 3;
+    stand
+        .row_that(&row.unit, "it is asked for again", is_asked_again)
+        .await;
+    assert_eq!(stand.hand_off_at(&row).await, (HandOffState::Due, 1));
+    stand.row_that(&row.unit, "it gave up again", gave_up).await;
     until("the coordinator is told", async || {
         !stand.hand_off_events(&office).await.1.is_empty()
     })
@@ -640,7 +659,7 @@ async fn a_persons_start_outlives_a_hand_off_that_ends_without_a_pod() {
     stand.places(2);
     let mut blocks = String::new();
     let takes_it = async || blocks = stand.takes_the_place(&office, "two").await.1;
-    let row = stand.is_merged_later(&office, 682, takes_it).await;
+    let row = stand.is_merged_later(&office, 692, takes_it).await;
     let start = json!({"id": 1, "type": "start_worker_session", "unit": row.unit});
     let started = stand.web(start).await;
     assert_eq!(started["type"], "ok", "{started}");
