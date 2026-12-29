@@ -13,25 +13,24 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
-- [ ] Scope is clearly bounded
+- [x] Scope is clearly bounded
 - [x] Dependencies and assumptions identified
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-- Two markers are open for the clarify unit: FR-008 (which steps are required) and FR-009 (a way past a step that cannot
-  pass). The four open items above wait for them.
+- The clarify unit answered both markers (FR-008, FR-009); the tasks review confirms the four items ticked after it.
 - Tool, command and file names (`report_done`, `check`, `show`, `.micold/prompts/worker.md`) are the interface #3060 and #2900
   gave to workers and project developers, not implementation details.

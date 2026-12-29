@@ -11,10 +11,20 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
-phase: plan
-next_step: "Plan review round 3 (scoped, sonnet, the last one), then tasks unit"
+phase: tasks
+next_step: "Tasks review, then the design PR, then M1"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T028
+    tier: full
+    deliverable: "a pull request report is refused while a required step is missing, and the card lists each step's result"
+    state: queued
+  - id: M2
+    tasks: T029-T035
+    tier: full
+    deliverable: "a project's settings show the combined flow, its layers and its mistakes"
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 3061
@@ -26,6 +36,19 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: "a spec only, no code; the fresh review is its check"
+  - id: TASKS
+    unit: Tasks 3061
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: check-doc-set-complete
+        status: run
+        result: complete
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs only, no code"
 decisions:
   - id: D1
     phase: spec
@@ -152,8 +175,8 @@ reviews:
     round: 3
     scope: design
     snapshot: "a9d9671fde9db31567baabdb8dfd13c42f70e7f8:e36596a69bb4f979ba77672c54516f3b4af1d6e3"
-    head: e36596a69bb4f979ba77672c54516f3b4af1d6e3
-    verdict: pending
+    head: cbb2dfb74475ba03b6ad27dcfd999fbbe125462a
+    verdict: "MINOR-ONLY: CLEAN with 2 MINOR, both fixed"
 declined: []
 handover: None.
 escalation: None.
