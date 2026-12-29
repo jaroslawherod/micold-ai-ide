@@ -501,6 +501,11 @@ every check is green, the task is not blocked, and the task it comes after is do
 - **Who decides.** Only an owner approves. An owner or an operator can ask for changes, reject a task,
   or try a refused merge again. All but an approval need a note. The first decision counts; a later one
   is told who decided first. No agent tool can approve.
+- **Taking an approval back.** While the merge still waits, the owner can use **Withdraw approval** on
+  the task's card, or under **Needs you** once the task is overdue there. Nothing is merged and the
+  task waits for approval again. It is refused once the merge was sent to GitHub or a pull request of
+  the task is merged, and it is not offered where the project merges without approval. A draft that the
+  approval made ready for review stays ready.
 - **What is approved** is the exact commit of each pull request. A new commit makes the approval void,
   and so does anything else that takes the task out of **Review and ship**.
 - **Asking for changes** sends the task back to **Implement**, and its worker reads your note.

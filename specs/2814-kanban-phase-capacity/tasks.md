@@ -238,3 +238,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Verify**: `cargo test -p micold-orchestrator --test orchestrator worker_pods::away`, the same with `ws_coordinator_runtime`; the tests of `micold-core` and `micold-daemon`; the `workers` shard of `kube-e2e` (W5, W9)
 - **Depends on**: M5
 - **Tier**: full
+
+## Phase: #3158 — withdraw an approval (FR-057)
+
+- [ ] T080 Failing tests: `crates/micold-orchestrator/tests/orchestrator/merge_gate.rs` (withdrawn while waiting, refused once claimed or merged, approve again), board scenarios in `packages/protocol/tests/vectors/board-scenarios.json`, the client in `apps/client/tests/features/coordination/`. Verify: red.
+- [x] T081 `WithdrawApproval` in the core, the orchestrator, the protocol and the fake backend, void cause `withdrawn`. Verify: T080 green; `mise run api-types -- --check`.
+- [x] T082 "Withdraw approval" on the board card and the overdue card of Needs you, `en` and `pl` strings, user guide. Verify: the client tests.
+
+
+State of #3158: implemented; client typecheck and client and contract tests pass locally. The orchestrator
+tests of T080 were not built locally (pod memory); CI runs them.
