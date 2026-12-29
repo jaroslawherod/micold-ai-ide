@@ -258,7 +258,10 @@ impl Reader {
         let (Some(id), Some(usage)) = (id, usage_of(&message["usage"])) else {
             return vec![Event::Unreadable];
         };
-        if usage.total() == 0 {
+        // The CLI zeroes these four for a request it copies to a fork, and may leave the
+        // write kinds below them.
+        let written = number(&message["usage"], "cache_creation_input_tokens").unwrap_or(0);
+        if usage.input + usage.output + usage.read + written == 0 {
             return Vec::new();
         }
         let (index, event) = match self.by_id.get(id) {
@@ -415,8 +418,16 @@ mod tests {
         error["isApiErrorMessage"] = json!(true);
         let empty = json!({"type": "assistant", "message": {"id": "c", "model": "m",
             "usage": {"input_tokens": 0, "output_tokens": 0}}});
+        let mut zeroed: Value = serde_json::from_str(&answer("d", 0, T0)).unwrap();
+        for key in [
+            "input_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        ] {
+            zeroed["message"]["usage"][key] = json!(0);
+        }
         let mut r = Reader::default();
-        for line in [synthetic, error, empty] {
+        for line in [synthetic, error, empty, zeroed] {
             assert_eq!(r.read(&line.to_string()), vec![]);
         }
         assert!(r.requests().is_empty());

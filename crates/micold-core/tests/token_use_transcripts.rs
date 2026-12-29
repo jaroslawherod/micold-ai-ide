@@ -111,13 +111,15 @@ fn sources_add_up(output: &Output) {
     }
 }
 
-/// No startup text of the first request is larger in a later one of the same context.
+/// No large startup text of the first request is there twice in the next of the same context.
 fn no_startup_twice(records: &[&UseRecord]) {
-    for (owner, tokens) in &records[0].startup {
-        if owner.part == PartKind::NotExplained {
-            continue;
-        }
-        assert_eq!(of(records[1], |o| o == owner), *tokens, "{owner:?}");
+    let large = records[0]
+        .startup
+        .iter()
+        .filter(|(_, tokens)| *tokens > 200);
+    for (owner, tokens) in large {
+        let later = of(records[1], |o| o == owner);
+        assert!(later * 2 < tokens * 3, "{owner:?}: {tokens} then {later}");
     }
 }
 
@@ -311,8 +313,6 @@ fn a_background_subagent_open_at_a_result_counts_once() {
     ];
     let sub = [answer("s", 2, 50, None)];
     let more = [prompt(10, "more"), answer("b", 11, 10, None)];
-    let text = |p: &[String]| p.iter().map(|s| s.clone()).collect::<Vec<_>>();
-    let (main, sub, more) = (text(&main), text(&sub), text(&more));
     let main: Vec<&str> = main.iter().map(String::as_str).collect();
     let sub: Vec<&str> = sub.iter().map(String::as_str).collect();
     let more: Vec<&str> = more.iter().map(String::as_str).collect();

@@ -112,7 +112,7 @@ fn plus(a: Kinds, b: Kinds) -> Kinds {
 }
 
 /// The text a user typed or was sent; none for a record that starts no turn.
-fn prompt(record: &Value) -> Option<String> {
+pub(crate) fn prompt(record: &Value) -> Option<String> {
     if record["isMeta"] == true || record["isCompactSummary"] == true {
         return None;
     }
@@ -235,6 +235,12 @@ impl Turns {
         for call in seen.calls {
             self.calls.insert(call.to_owned(), request.turn);
         }
+    }
+
+    /// The opener of the turn of a request.
+    pub fn opener_of(&self, id: &str) -> Option<Opener> {
+        let request = &self.requests[*self.by_id.get(id)?];
+        self.turns[request.turn].opener
     }
 
     /// The request's figures are final; a subagent's goes out with it.

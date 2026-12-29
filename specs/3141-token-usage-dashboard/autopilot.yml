@@ -182,6 +182,18 @@ decisions:
     answer: "No: a returned task is an inbox event read through read_inbox, so only briefing.rs sentences and pointer_text"
     by: agent-resolved
     evidence: "micold-orchestrator/src/coordination/board.rs tell_returned stores an event with a JSON body"
+  - id: D43
+    phase: implement
+    question: "A fork's zeroed request keeps its write kinds under cache_creation; is it all figures 0?"
+    answer: "Yes: the four headline figures decide (contract updated)"
+    by: agent-resolved
+    evidence: "fixtures/transcripts/fork.jsonl c_msg_0003; analysis.md §7 says it is skipped"
+  - id: D44
+    phase: implement
+    question: "How does a replay from the noted excess give the same records again?"
+    answer: "Start.given (from which `given` sums count) and Excess.killed (where Killed was judged) are noted too (data-model.md updated)"
+    by: agent-resolved
+    evidence: "analysis.md §5: the same records come again after a restart"
 reviews:
   - review: spec
     round: 1
@@ -233,24 +245,12 @@ reviews:
     verdict: "CLEAN (same review, bound to the PR)"
 declined: []
 handover: |
-  M1 core analysis: T001-T012 done, committed, not pushed; core token_use tests green, clippy clean.
-  Next: T013/T014 (turns.rs), then up to T022.
-  Built: transcript::{Reader::new(copied).read(line)->Vec<Event{Begun(i),Grown(i),Record(v),Boundary{preserved,
-  trigger},CostState(usage),AgentEnded(call),Unreadable}>, end(), requests()->Request{id,at,last_at,model,effort,usage,
-  uuids,calls,copied,complete}, reading_usage, time_ms, notified_call}. context::{Setup{home,flow_steps,mask},
-  Context::new(index,agent_type,setup): launch(note), record(v), calls(calls) on Begun/Grown, begin(), is_open(),
-  fit(&Request)->Fitted{context,sources,startup,step}, compact(preserved), blocks() (Block{owner,tokens,added,
-  output:ToolResult{call,tool,input,hash,failed,is_return}}), is_runtime_text}. Driver (T018): on Begun(i) fit the
-  previous then begin; on Boundary fit first, then compact.
-  Design for turns.rs (thought through, not written): opener from text (pointer; is_runtime_text whole;
-  task-notification -> turn of the call); echo of a local command = text starting `<local-command-` or
-  `<command-name>`. API: user_turn, request(id,at,model,kinds,main,calls), complete, reading(at,usage), idle, gone,
-  launch -> Vec<Sent>. A Given is pushed by the reading and applied when its turn is sent (split again over its
-  requests: same records on replay); an own record at once if the turn was sent. Data-model additions needed:
-  Start.given (index in `given` from which sums count) and Excess.killed (request ids at which Killed was judged, so
-  a replay does not judge again). Writes without the 1h split: a model whose reported write_1h is 0 compares writes
-  as one sum, the excess is write_5m.
-  Fixtures: every message id has a_/c_/t_ prefix; api-request* lines dropped; script /tmp/s/mkfix.py.
+  M1 core analysis: T001-T018 done; core token_use tests green, clippy clean.
+  Next in the main worktree: merge of the side parts (T019-T026, T032, T033, T036-T039), then the rest of M1.
+  API: sessions::token_use::{State::new(conversation, Option<Excess> note, copied ids, context::Setup, first),
+  in_order(first_launch, inputs), analyze(&mut state, Input) -> Output{requests, entries, steps, excess, at_least,
+  unreadable}}. One State per conversation; its Launch goes to it before its lines. The daemon keeps Output.excess
+  (Excess has Start.given and `killed`) and passes it back as the note; None only for a conversation without one.
   The MIT notice names "the context-scope authors": its LICENSE could not be fetched from this session.
 escalation: None.
 followups: []

@@ -27,7 +27,7 @@ first line that is later than their `at`, but the first `Launch` of a conversati
 
 ## 1. Requests
 
-- Records `type: "assistant"` are grouped by `message.id` (else `requestId`); the figures are those of the record with the most `output_tokens`. Skipped: `model: "<synthetic>"`, `isApiErrorMessage`, all figures 0.
+- Records `type: "assistant"` are grouped by `message.id` (else `requestId`); the figures are those of the record with the most `output_tokens`. Skipped: `model: "<synthetic>"`, `isApiErrorMessage`, and a record whose `input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens` are all 0 (also with write kinds left under `cache_creation`).
 - `cache_creation.ephemeral_5m_input_tokens` and `…_1h_…` give the two write kinds; without them all of `cache_creation_input_tokens` is `write_5m`.
 - A request is *complete* when the next request of its context began, or its context ended. Only then is it fitted (§3) and may it be sent (§5): its largest `output_tokens`, the tools it was sent with and the `is_error` of its calls come in records after its first one, also behind a tool result.
 - A context *ended*: the conversation's when its turn is closed (§5); a subagent's when its `.meta.json` has `finished: true`, when the parent has the result of its foreground `Agent` call or its `<task-notification>`, or when the session has no process. The daemon looks every 10 s, so FR-002's 30 s hold. A subagent that goes on after that adds new requests; those before stay as they are.
