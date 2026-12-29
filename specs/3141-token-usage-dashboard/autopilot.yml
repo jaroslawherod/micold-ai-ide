@@ -15,7 +15,8 @@ next_step: "Run the scoped tasks review round 2 (/tmp/s/tasks-review-r2-prompt.t
 prs:
   - pr: 3148
     purpose: design
-    state: open
+    state: merged
+    merge_sha: 62eb45f401b37e263d312fc273b38b63f8466135
 milestones:
   - id: M1
     tasks: T001-T063
@@ -281,12 +282,12 @@ reviews:
     verdict: "CLEAN (same review, bound to the PR)"
 declined: []
 handover: |
-  M1: main merged (migration 0048, protocol 140); T001-T050 done and pushed. Next: T051-T063.
-  get_token_use: fleet/directory.rs token_use_view -> sessions/token_use/view.rs; feed change TokenUse via
-  LinkDirectory::pushed; TS Change kind "token-use" (order.ts ignores it). The mock backend does not serve
-  get_token_use yet. view types in client_api/token_use.rs (rows: a task's sessions).
-  e2e token_use_e2e.rs green (stand-in `turn <file>` directive). Orch test builds take 5 min: nohup + wait.
-  A flow worker's --plugin-dir skills/agents (micold framework, frozen flow) are not named in the launch note.
+  M1: T001-T059 and T061 done and pushed. Next: T060, T062, T063, then verify, gate, PR.
+  Page: apps/client/src/features/sessions/tokenUse/, route app/(app)/token-use.tsx, e2e/token-use.spec.ts (testids
+  token-use-*; e2e run here on chromium only, /opt/pw-browsers/chromium through a throwaway config). Worker rows
+  and viewer board cards now have a menu: visual baselines may differ (playwright.visual.config.ts, not run here).
+  Flow skills/agents are in the launch note (D50). e2e token_use_e2e.rs green (stand-in `turn <file>` directive).
+  Orch test builds take 5 min: nohup + wait.
 escalation: None.
 followups: []
 phase_times:
