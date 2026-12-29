@@ -53,6 +53,9 @@ pub trait PodPorts: Send + Sync {
     fn gone<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool>;
     /// Whether the daemon `id` is linked now; `None` when that cannot be told.
     fn linked<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<bool>>;
+    /// Whether a template change is replacing the pod of `id` (#2820); `None` when that cannot be
+    /// told.
+    fn rolling<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<bool>>;
     /// Whether the certificate of daemon `id` has expired (#3064); `false` when that cannot be told.
     fn expired<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool>;
     /// Whether linked `daemon` lists `session`; `None` when that cannot be told.
@@ -349,6 +352,7 @@ async fn observe(ports: &dyn PodPorts, record: &PodRecord, bounds: &Bounds) -> O
         place: None,
         instance: None,
         linked: None,
+        rolling: Some(false),
         expired: false,
         session_listed: None,
         answer: None,
@@ -385,6 +389,13 @@ async fn observe(ports: &dyn PodPorts, record: &PodRecord, bounds: &Bounds) -> O
                 (seen.linked, record.state, &record.session)
             {
                 seen.session_listed = ports.session_listed(id, session).await;
+            }
+            // Asked only where it decides something: a loss, a session's end or the rollout's mark.
+            let marked = record.cause.as_deref() == Some(PodCause::Rollout.key());
+            if record.state == PodState::Running
+                && (marked || seen.linked == Some(false) || seen.session_listed == Some(false))
+            {
+                seen.rolling = ports.rolling(id).await;
             }
         }
     }
@@ -506,6 +517,7 @@ mod tests {
         /// Seconds that go by while the next link is looked up.
         during_link: Mutex<i64>,
         expired: Mutex<bool>,
+        rolling: Mutex<bool>,
         inserted: Mutex<u32>,
         started: Mutex<Vec<String>>,
         removed: Mutex<Vec<String>>,
@@ -535,6 +547,7 @@ mod tests {
         fn new(template: TemplateSeen) -> Self {
             Self {
                 expired: Mutex::new(false),
+                rolling: Mutex::new(false),
                 record: Mutex::new(Some(PodRecord::dedicated(C, 100))),
                 template: Mutex::new(template),
                 place: Mutex::new(Some(true)),
@@ -675,6 +688,10 @@ mod tests {
             *self.clock.lock().unwrap() += std::mem::take(&mut *self.during_link.lock().unwrap());
             Box::pin(async move { Some(linked) })
         }
+        fn rolling<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<bool>> {
+            let rolling = *self.rolling.lock().unwrap();
+            Box::pin(async move { Some(rolling) })
+        }
         fn expired<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
             let expired = *self.expired.lock().unwrap();
             Box::pin(async move { expired })
@@ -756,6 +773,31 @@ mod tests {
             1,
             "a running coordinator is left alone"
         );
+    }
+
+    /// #2820: the pod is replaced by a rollout: the instance is kept past the relink bound, and the
+    /// session started on the new pod costs no attempt.
+    #[tokio::test]
+    async fn a_rolled_coordinator_keeps_its_instance_and_runs_again() {
+        let fake = Fake::running_on(InstanceSeen::Running);
+        *fake.rolling.lock().unwrap() = true;
+        *fake.linked.lock().unwrap() = false;
+        tick_once(&fake).await;
+        *fake.clock.lock().unwrap() += 3_600;
+        tick_once(&fake).await;
+        assert!(fake.retired.lock().unwrap().is_empty());
+
+        *fake.rolling.lock().unwrap() = false;
+        *fake.linked.lock().unwrap() = true;
+        *fake.listed.lock().unwrap() = Some(false);
+        *fake.answer.lock().unwrap() = Some(SessionAnswer::Started("s2".into()));
+        let record = tick_once(&fake).await;
+        assert_eq!(
+            (record.state, record.attempts, record.session.as_deref()),
+            (PodState::Running, 0, Some("s2"))
+        );
+        assert_eq!(record.cause, None);
+        assert_eq!(*fake.inserted.lock().unwrap(), 0);
     }
 
     /// #2915 FR-015: no row is made without a place, and one is made once there is one.

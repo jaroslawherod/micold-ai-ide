@@ -522,7 +522,22 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
     let Some(linked) = seen.linked else {
         return (record.clone(), Vec::new());
     };
+    let rolled = record.cause.as_deref() == Some(PodCause::Rollout.key());
     if !linked {
+        match seen.rolling {
+            None => return (record.clone(), Vec::new()),
+            // Its pod is being replaced on the same volume (#2820): not a loss, however long the new
+            // image takes. `unlinked_since` moves along, so the relink bound runs from the rollout's end.
+            Some(true) => {
+                let held = PodRecord {
+                    unlinked_since: Some(now),
+                    updated_at: now,
+                    ..record.waiting(PodCause::Rollout, None)
+                };
+                return (held, Vec::new());
+            }
+            Some(false) => {}
+        }
         // Its volume is not given up for the expiry: the bound runs from when it could link again. The
         // record is not changed otherwise while it is away, so `updated_at` says since when: told
         // once, as that passes the bound.
@@ -570,7 +585,22 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
     } else {
         record.clone()
     };
+    // The old pod may still be linked when its session ends under a rollout.
+    let rolling = seen.rolling == Some(true);
+    let marked = if rolling && seen.session_listed == Some(false) {
+        relinked.waiting(PodCause::Rollout, None)
+    } else {
+        relinked.clone()
+    };
     match &seen.answer {
+        // The session a rollout ended (#2820): neither a failure nor a fresh start.
+        Some(SessionAnswer::Started(session)) if rolled || rolling => {
+            let kept = PodRecord {
+                running_since: record.running_since,
+                ..running_on(record, session, now)
+            };
+            (kept, Vec::new())
+        }
         // The session ended with a restart of its kept daemon: not a failed attempt, or a few restarts
         // of the stack in a row would retire the instance with its volume (BUG-2829).
         Some(SessionAnswer::Started(session))
@@ -614,12 +644,22 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
         // The daemon relinked without the area: its volume is new (R9, D10).
         Some(SessionAnswer::AreaMissing) => lost(record, now, bounds, Some(instance)),
         None if seen.session_listed == Some(false) => (
-            relinked,
+            marked,
             vec![Effect::StartSession {
                 briefing: BriefingKind::AfterSessionEnd,
                 require_existing_area: true,
             }],
         ),
+        // The session outlived the rollout, or there was nothing to restart.
+        None if rolled && seen.session_listed == Some(true) && seen.rolling == Some(false) => {
+            let over = PodRecord {
+                cause: None,
+                cause_detail: None,
+                updated_at: now,
+                ..relinked
+            };
+            (over, Vec::new())
+        }
         None => (relinked, Vec::new()),
     }
 }
