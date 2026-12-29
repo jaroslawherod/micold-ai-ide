@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
 phase: milestones
-next_step: "Wait for CI of PR 3165 on the merge of main. On head 089afff23 no mutant survived: `mutants` 2/4 and 3/4 and `build + test` each stopped on one worker_pods test that ran out of its 20 s (see followups), so the mutants of 2/4 and 3/4 were never tested. T035 is open. No merge without the explicit approval of the user"
+next_step: "Wait for CI of PR 3165. Red round 2 of 3 (run 52558973850, mutants 3/4) had one survivor, board_store.rs `freed |=` to `&=`, killed by 44ae42c59; `wants_session_in` to `Ok(false)` got a test too. Only 2 of the 54 mutants of that shard fit its time budget. main up to 8281de43f is merged; the migration is 0049. T035 is open. No merge without the explicit approval of the user"
 prs:
   - pr: 3165
     purpose: "Milestone M1, design and code"
@@ -239,6 +239,7 @@ followups:
   - "Seen once each on 089afff23, cause unknown: worker_pods::away::a_kept_pod_whose_volume_is_gone_is_released_in_silence (build + test) and worker_pods::a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work (mutants 3/4). All three passed 60 of 60 locally each, 12 at a time, on the merge bd079eea0. Issue 3121 is about another test of that file. Tracked by issues 3185 (volume) and 3190 (discard); the volume test also failed in runs of PRs 3183 and 3179"
   - "Flaky, not ours: ws_session_token::restart_session_reholds_a_booked_location_after_an_unmapping_the_link_missed (baseline of mutants 2/4 and 3/4, run 52532714766). It fails before its restart, so not through note_session_restarted: since 79f1fa940 (PR 3171, on main) the relink sends the owed upstream order, and the test asserts the old entry is still there. A 500 ms delay before the assertion fails it every time; PR 3182 (client only) failed the same way. Issue 3191, fix in PR 3197; the failed jobs are rerun, no push"
   - "Flaky, not ours: kind check tuning::t5_without_the_listener_a_killed_worker_holds_until_its_larger_pod (workers2, job 162553780290 of run 52532714766), one worker_unreachable event where none is expected (tuning.rs:386). Same line and values on main at 54e151729 (job 162013990710), which has none of this code. Cause not found: the relink bound of that suite is 900 s and the test ran 139 s. Issue 3200; main with PR 3197 is merged and pushed instead of a rerun"
+  - "Not shown to be caught, beyond the time budget of mutants 3/4: in messages.rs, `!any` before set_daemon_looks(None) and daemon_looks to None passed the board, session, message and coordination unit tests (local run on 44ae42c59, stopped before the rest of the suite)"
 phase_times:
   - phase: clarify
     kind: work
