@@ -11,10 +11,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
-phase: plan
-next_step: "Plan review round 2 (scoped, sonnet; prompt /tmp/scratch-3180/plan-review-r2-prompt.txt): act on the findings, record the verdict, then the tasks unit."
+phase: tasks
+next_step: "Tasks review round 1 (opus; prompt /tmp/scratch-3180/tasks-review-prompt.txt): act on it, record the verdict, mark TASKS done; the main session opens the design PR; after its merge, M1."
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T019
+    tier: full
+    deliverable: "An agent in a connected session lists, describes and calls Micold's tools with micold in its shell, under the same rules as over MCP"
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 3180
@@ -41,9 +46,25 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 3180
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: doc-set-complete
+        status: run
+        result: pass
+      - gate: criteria-observables
+        status: run
+        result: pass
+      - gate: rust-build-and-tests
         status: excluded
         reason: documents only, no code to build or test
 decisions:
@@ -125,6 +146,18 @@ decisions:
     answer: "The text is left out and the session starts; nothing that starts today is refused. FR-015 says so"
     by: agent-resolved
     evidence: "FR-017; crates/micold-daemon/src/platform/state.rs MAX_ARGUMENT_BYTES; plan review round 1 F5"
+  - id: D14
+    phase: tasks
+    question: "May the command call a coordinator's delete_worktree, for which the orchestrator shows no dialog?"
+    answer: "No: it is MCP-only there (refused with the MCP call to use); spec, research, contract and tasks corrected"
+    by: agent-resolved
+    evidence: "speckit-analyze C1; crates/micold-daemon/src/platform/mcp/tools.rs coordinator_route sends it to the orchestrator before ask_user"
+  - id: D15
+    phase: tasks
+    question: "Why one milestone although it has 19 tasks and more than 800 changed lines?"
+    answer: "The command without the always-ask refusals is a way around them, and jaro wants as few PRs as possible"
+    by: agent-resolved
+    evidence: "milestones.md rules 3 and 9; spec US2"
 reviews:
   - review: Spec 3180
     round: 1
@@ -150,10 +183,17 @@ reviews:
     snapshot: "e0e626aac10fec6f38f65bd7ea8337c96ece8705:ac576d9d7ad1d6d113b8180da34ddc1582854f9d"
     head: ac576d9d7ad1d6d113b8180da34ddc1582854f9d
     verdict: pending
+  - review: Plan 3180
+    round: 2
+    scope: design
+    snapshot: "e0e626aac10fec6f38f65bd7ea8337c96ece8705:ac576d9d7ad1d6d113b8180da34ddc1582854f9d"
+    head: ac576d9d7ad1d6d113b8180da34ddc1582854f9d
+    verdict: "CLEAN (2 MINOR fixed in the tasks unit)"
 declined: []
 handover: None.
 escalation: None.
-followups: []
+followups:
+  - "To file: a coordinator session resumed after a daemon restart may get no [coordinator] permission rules in its settings file, so MCP would not ask (HookReceiver::coordinator_rules is in memory, set only by start_coordinator_session; read from the code, not run)."
 phase_times:
   - phase: spec
     kind: work
