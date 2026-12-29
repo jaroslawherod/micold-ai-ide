@@ -838,8 +838,15 @@ fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
 }
 
 fn close_unit(env: &GateEnv<'_>, unit: &UnitId) -> bool {
-    match env.queue.units.set_state(unit, UnitState::Done) {
-        Ok(_) => true,
+    // Its session stops later than its item ended, which raised the version then (#2958).
+    let closed = env.queue.units.set_state(unit, UnitState::Done);
+    match closed.map(|()| env.queue.queue.bump_capacity()) {
+        Ok(bumped) => {
+            if let Err(error) = bumped {
+                tracing::warn!(unit = unit.as_str(), %error, "merge gate: a close was not counted");
+            }
+            true
+        }
         Err(error) => {
             tracing::warn!(unit = unit.as_str(), %error, "merge gate: a unit was not closed");
             false
