@@ -1,0 +1,76 @@
+flow: feature
+issue: 3218
+slug: send-now
+input: "Issue #3218: \"Send now\" for messages pending to a busy worker. User decisions: deliver at the next pause between commands without interrupting; per message and all at once; a separate \"Interrupt and send now\" with a warning; structured sessions only; coordinator option (#3219) and merging (#3220) out."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:ui"
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-9fd9bc69
+started: 2026-12-29
+phase: clarify
+next_step: "Clarify unit: the hold of the other waiting messages after Interrupt and send now (US3 scenario 6, FR-015), then the plan unit"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec 3218
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: specification only, no code
+decisions:
+  - id: D1
+    phase: spec
+    question: "When is a message sent now delivered?"
+    answer: "At the worker's next pause between commands, without interrupting"
+    by: user
+    evidence: "issue #3218, Decided by the user"
+  - id: D2
+    phase: spec
+    question: "One message or all?"
+    answer: "Both: Send now on each waiting message and one control for all of them"
+    by: user
+    evidence: "coordinator, passed on in the unit's prompt"
+  - id: D3
+    phase: spec
+    question: "Is there an interrupting variant?"
+    answer: "Yes, a separate, clearly marked Interrupt and send now with a warning that the running command or subagent is cancelled"
+    by: user
+    evidence: "coordinator, passed on in the unit's prompt"
+  - id: D4
+    phase: spec
+    question: "Coordinator option, merging identical messages, terminal sessions?"
+    answer: "Not in this feature: #3219, #3220; structured sessions only"
+    by: user
+    evidence: "coordinator, passed on in the unit's prompt"
+  - id: D5
+    phase: spec
+    question: "What becomes of a handed-over message when the agent ends before it received it?"
+    answer: "It is a waiting message again, on hold, noted as possibly not received, and never sent again by itself"
+    by: agent-resolved
+    evidence: "specs/941-structured-prompt-input/spec.md FR-005, FR-021, FR-022"
+  - id: D6
+    phase: spec
+    question: "What does Stop do to a handed-over message?"
+    answer: "The worker receives it after the interrupted turn; the waiting ones go on hold"
+    by: agent-resolved
+    evidence: "specs/941-structured-prompt-input/research.md P-6; spec.md Clarifications Q2"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "3991d0be7fc811a784d6e11b7a61bc515c7cb016:3acdca4b929828de576f960993bc99199e23f06a"
+    head: ca3c6a0c15017b9c0c90d3985832001162ed25e6
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all fixed"
+declined: []
+handover: None.
+escalation: None.
+followups: []
