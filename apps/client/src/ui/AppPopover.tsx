@@ -38,17 +38,18 @@ export function AppPopover({ label, subject, anchor, children, testID }: AppPopo
   const shown = useRef(subject);
   // Stable: Paper takes its resize listener away when this changes, and adds none again.
   const close = useCallback(() => setOpen(false), [setOpen]);
-  /** Where the anchor's top, foot and trailing edge are. */
-  const [at, setAt] = useState({ top: 0, foot: 0, end: 0 });
+  /** Where the anchor's top, foot, left and right edge are. */
+  const [at, setAt] = useState({ top: 0, foot: 0, start: 0, end: 0 });
   // Once open: Paper wraps the anchor, so the node from before the press is gone.
   useEffect(() => {
-    if (open) anchorRef.current?.measureInWindow?.((x, y, w, h) => setAt({ top: y, foot: y + h, end: x + w }));
+    if (open) anchorRef.current?.measureInWindow?.((x, y, w, h) => setAt({ top: y, foot: y + h, start: x, end: x + w }));
   }, [open, height, anchorRef]);
   const low = at.foot > height / 2;
   const room = Math.min(height * 0.7, (low ? at.top : height - at.foot) - 2 * spacing.sm);
-  // Near the right edge Paper ends the panel where its anchor ends: it is no wider than the room left of that.
+  // Paper starts the panel at its anchor's left edge, or ends it at the right one where it does not fit: it is
+  // no wider than the larger room of the two (right to left, the anchor is near the left edge).
   const wide = Math.min(POPOVER_WIDTH, width - 2 * spacing.sm);
-  const panel = at.end > 0 && at.end + wide > width ? Math.min(wide, at.end - spacing.sm) : wide;
+  const panel = at.end > 0 && at.end + wide > width ? Math.min(wide, Math.max(at.end, width - at.start) - spacing.sm) : wide;
   useEffect(() => {
     if (shown.current !== subject) setOpen(false);
     shown.current = subject;
