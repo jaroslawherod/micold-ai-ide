@@ -3413,7 +3413,7 @@ fn the_waiting_item_enters_when_a_dead_worker_frees_its_place_after_a_restart_to
 fn a_worker_is_parked_only_while_its_item_needs_no_session() {
     each(|w| {
         let task = w.add("a", "one", None);
-        let unit = UnitId::new(&w.planned(&task));
+        let unit = UnitId::new(w.planned(&task));
         let units = w.units.units().unwrap();
         let parked = || w.units.units().unwrap().iter().any(StoredUnit::is_parked);
         // The look that asks for it is older than the return of the item.
