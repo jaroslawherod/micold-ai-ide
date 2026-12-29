@@ -1360,6 +1360,62 @@ fn the_worker_tuning_migration_adds_its_tables_and_keeps_one_row_where_one_may_b
 
 /// #2996 T086: a worker of before the migration reported nothing, and one failure of a script and one
 /// report of a setting are kept.
+/// #3141 T036: the tables of token use, their keys and indexes, and the time of a move in
+/// milliseconds, which a move of before does not have.
+#[test]
+fn the_token_use_migration_adds_its_tables_and_leaves_old_moves_without_milliseconds() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_token_use.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        target.execute(
+            "INSERT INTO board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at) \
+             VALUES ('default',1,'t1','todo','plan','started',100)",
+        );
+        drop(target.open().unwrap());
+        let old = "SELECT count(*) FROM board_moves WHERE at_ms IS NULL";
+        assert_eq!(target.int(old), 1, "{dialect}: an old move");
+
+        let takes = |sql: &'static str| {
+            target.with_pool(|pool| async move { sqlx::raw_sql(sql).execute(&pool).await.is_ok() })
+        };
+        for row in [
+            "INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, first_at, last_at) \
+             VALUES ('default','s','d',1,2)",
+            "INSERT INTO token_use_days (tenant_id, session_id, day, body) \
+             VALUES ('default','s',20000,'{}')",
+            "INSERT INTO token_use_requests (tenant_id, request_id, session_id) \
+             VALUES ('default','msg_1','s')",
+            "INSERT INTO token_use_marks (tenant_id, subject, subject_id, rule, key, state, \
+             set_by, set_at) VALUES ('default','project','p','r','k','done','u',1)",
+        ] {
+            assert!(
+                takes(row) && !takes(row),
+                "{dialect}: one row of a key: {row}"
+            );
+        }
+        let defaults = "SELECT count(*) FROM token_use_sessions WHERE terminal = 0 \
+             AND at_least = 0 AND project IS NULL AND incomplete IS NULL";
+        assert_eq!(target.int(defaults), 1, "{dialect}");
+        let indexes = match dialect {
+            "sqlite" => {
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' \
+                 AND name LIKE 'token_use_by_%'"
+            }
+            _ => {
+                "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() \
+                 AND indexname LIKE 'token_use_by_%'"
+            }
+        };
+        assert_eq!(target.int(indexes), 4, "{dialect}");
+    }
+}
+
 #[test]
 fn the_worker_script_migration_adds_its_tables_and_keeps_one_row_where_one_may_be() {
     for target in targets() {

@@ -69,7 +69,7 @@ pub enum Rule { OversizedOutput, ReadAgain, NeverUsed, CacheRebuilt, SubagentRet
 
 ### `DayUse`: the body of a `token_use_days` row
 
-Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, in `n`; everything else has its index there.
+Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, in `n`; everything else has its index there. A row of `n` is one string: the kind as a base-36 digit, then the name.
 
 | Field | Row | Limit |
 |---|---|---|
@@ -79,7 +79,7 @@ Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, i
 | `sa`, `x` | `Kinds` of all subagents; `Kinds` that R3 gave as excess (said as *estimated split*) | – |
 | `s` sources | `Owner`, `Kinds`, startup tokens, contexts with it at the start, uses | by names |
 | `o` tools | tool, calls, failed, added, carried, their two weighted sums, added + carried of failed calls | by names |
-| `g` savings | `Rule`, key (a name), owner, cases, tokens, weighted, id of the largest case | by names |
+| `g` savings | `Rule`, key (a name), owner, cases, tokens, weighted, id of the largest case and its size (of its first request) | by names |
 | `lo` outputs, `lr` reads, `lb` rebuilds, `lc` compactions, `la` agents | `Entry` | 20 each, the smallest go, and `cut` says so |
 | `k` peak | the largest context and its time (a maximum, not a sum) | – |
 
@@ -89,14 +89,14 @@ Serialized with `serde_json`, `"v": 1`, rows as arrays. Each name stands once, i
 
 | Field | Rows × bytes | Bytes |
 |---|---|---|
-| `n` | 6 × 101 × 70, 101 × 102, 50 models, efforts and steps × 54 | 56,200 |
+| `n` | 6 × 101 × 67, 101 × 99, 50 models, efforts and steps × 51 | 53,400 |
 | `p` | 100 × 76 | 7,600 |
 | `s` | 749 × 78 (6 things × 101, the outputs of 101 tools, 42 others) | 58,400 |
 | `o` | 101 × 79 | 8,000 |
-| `g` | 412 × 84 (tools, commands, files, agents × 101, 8 causes) | 34,600 |
+| `g` | 412 × 95 (tools, commands, files, agents × 101, 8 causes) | 39,100 |
 | lists | 100 × 302 | 30,200 |
 | `t`, `sa`, `x`, `k`, keys | | 400 |
-| **sum** | | **195,400** of 200,000 |
+| **sum** | | **197,100** of 200,000 |
 
 Commands stand in `n` and `g` only. A test builds this body and asserts the bound.
 
