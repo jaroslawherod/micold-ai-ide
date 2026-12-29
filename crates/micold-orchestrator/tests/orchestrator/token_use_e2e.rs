@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use super::*;
+use crate::ws_support::Ws;
 
 /// Texts that stand in the prompts, files, outputs and commands of the turns, and in no record.
 const MARKERS: [&str; 4] = [
@@ -153,8 +154,7 @@ impl Turns3 {
 }
 
 /// The token use of `subject`, as a browser reads it.
-async fn token_use(stand: &Stand, kind: &str, id: &str) -> Value {
-    let mut ws = stand.api.client().await;
+async fn token_use(ws: &mut Ws, kind: &str, id: &str) -> Value {
     let asked = json!({"id": 1, "type": "get_token_use",
         "subject": {"kind": kind, "id": id}, "period": "all"});
     let said = ws.ask(asked).await;
@@ -165,13 +165,14 @@ async fn token_use(stand: &Stand, kind: &str, id: &str) -> Value {
 /// The view of `task` once it has `total` tokens; within the 30 s of US1.5.
 async fn view_of(stand: &Stand, task: &str, total: u64) -> Value {
     let mut last = Value::Null;
+    let mut ws = stand.api.client().await;
     let read = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            last = token_use(stand, "task", task).await;
+            last = token_use(&mut ws, "task", task).await;
             if last["total"]["total"] == total {
                 return;
             }
-            tokio::time::sleep(LOOK * 5).await;
+            tokio::time::sleep(LOOK * 25).await;
         }
     });
     read.await
@@ -212,6 +213,25 @@ async fn to_implementation(stand: &Stand, office: &Office, worker: &WorkerRecord
     stand.call(office, "answer_question", answer).await.unwrap();
 }
 
+/// The worker reads and acknowledges its inbox, so that the next message is told to it.
+async fn reads_inbox(stand: &Stand, worker: &WorkerRecord) {
+    fn ids(value: &Value, found: &mut Vec<Value>) {
+        match value {
+            Value::Object(fields) => {
+                found.extend(fields.get("id").cloned());
+                fields.values().for_each(|v| ids(v, found));
+            }
+            Value::Array(items) => items.iter().for_each(|v| ids(v, found)),
+            _ => {}
+        }
+    }
+    let inbox = stand.worker_says(worker, "read_inbox", json!({})).await;
+    let mut found = Vec::new();
+    ids(&inbox.unwrap(), &mut found);
+    let ack = json!({ "ack": found });
+    stand.worker_says(worker, "read_inbox", ack).await.unwrap();
+}
+
 /// A commit on the worker's branch, so that there is something to report.
 fn commit(stand: &Stand, worker: &WorkerRecord, name: &str) {
     let at = stand.worktree(worker);
@@ -226,7 +246,7 @@ fn files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
         let path = entry.unwrap().path();
         if path.is_dir() {
             files(&path, found);
-        } else {
+        } else if path.is_file() {
             found.push(path);
         }
     }
@@ -244,6 +264,7 @@ async fn a_released_workers_task_keeps_its_figures() {
 
     to_implementation(&stand, &office, &worker).await;
     view_of(&stand, &task, PLAN + IMPLEMENTATION).await;
+    reads_inbox(&stand, &worker).await;
 
     commit(&stand, &worker, "one");
     let red = json!({"checks": [{"name": "test", "conclusion": "FAILURE"}]});
@@ -268,7 +289,8 @@ async fn a_released_workers_task_keeps_its_figures() {
     assert_eq!(view["incomplete"], json!([]), "{view}");
 
     let stand = stand.restart().await;
-    assert_eq!(token_use(&stand, "task", &task).await, view);
+    let mut ws = stand.api.client().await;
+    assert_eq!(token_use(&mut ws, "task", &task).await, view);
 }
 
 /// US2.1 to US2.3 and SC-007: the four sources add up to the reported total, each part marked as
@@ -321,8 +343,11 @@ async fn the_sources_sum_to_the_reported_total() {
 async fn the_largest_output_and_tool() {
     let turns = Turns3::new();
     let (stand, office) = Stand::with_office_scripted(&turns.script()).await;
-    let (_, task) = stand.briefed(&office).await;
-    let view = view_of(&stand, &task, PLAN).await;
+    let (worker, task) = stand.briefed(&office).await;
+    view_of(&stand, &task, PLAN).await;
+    // A later request carries the outputs.
+    to_implementation(&stand, &office, &worker).await;
+    let view = view_of(&stand, &task, PLAN + IMPLEMENTATION).await;
 
     let tools = view["tools"].as_array().unwrap();
     assert_eq!(tools[0]["tool"], "Read", "{view}");
@@ -379,6 +404,7 @@ async fn a_link_cut_in_a_turn_loses_and_repeats_nothing() {
     view_of(&stand, &task, PLAN + IMPLEMENTATION).await;
     // What would come twice comes with the next looks.
     tokio::time::sleep(TOKEN_USE_LOOK + Duration::from_secs(2)).await;
-    let view = token_use(&stand, "task", &task).await;
+    let mut ws = stand.api.client().await;
+    let view = token_use(&mut ws, "task", &task).await;
     assert_eq!(view["total"]["total"], PLAN + IMPLEMENTATION, "{view}");
 }

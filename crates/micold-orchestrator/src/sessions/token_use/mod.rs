@@ -4,6 +4,8 @@
 mod drain;
 mod ingest;
 mod store;
+mod view;
 
 pub use drain::DRAIN_LIMIT;
 pub use ingest::{Stored, TokenUse, Touched};
+pub use view::Listed;

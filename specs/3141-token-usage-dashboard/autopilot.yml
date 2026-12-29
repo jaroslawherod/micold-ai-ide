@@ -170,6 +170,24 @@ decisions:
     answer: "By time, a turn's result with the time it arrived: what a later look finds behind it is not counted as covered by it"
     by: agent-resolved
     evidence: "tasks review round 1 F2, F5; contracts/analysis.md head and 5"
+  - id: D47
+    phase: implement
+    question: "Where is US1.6 (two workers in turn) tested?"
+    answer: "In core view.rs (rows of two sessions): no cheap way to give a task a second worker on the e2e stand"
+    by: agent-resolved
+    evidence: "closing a unit ends its task"
+  - id: D48
+    phase: implement
+    question: "An output's entry did not keep its tool, which US3.2 lists"
+    answer: "Extra::Output {tool}, stored as the name's place in n (worst body stays under 200,000)"
+    by: agent-resolved
+    evidence: "data-model.md, day.rs test"
+  - id: D49
+    phase: implement
+    question: "When is nothing `before_recording`?"
+    answer: "A task that ran and ended and has no record"
+    by: agent-resolved
+    evidence: "US1.7"
   - id: D41
     phase: implement
     question: "The pure analysis cannot read the flow's step files, which Files (analysis.md §2) compares against; where do they come from?"
@@ -257,22 +275,12 @@ reviews:
     verdict: "CLEAN (same review, bound to the PR)"
 declined: []
 handover: |
-  M1: T001-T045 done (tick T040/T041 etc. as in tasks.md). Next: T046 (e2e), then T047-T063.
-  T044: drain in sessions/token_use/drain.rs (TokenUse::drain), asked by fleet/directory.rs drain_token_use;
-  callers PodHands::release_row (covers worker and coordinator) and provisioning remove via
-  DaemonProbe::drain_token_use. No separate coordinator_pods test: same function as the worker's (done.rs).
-  Run clippy -p micold-orchestrator --all-targets (not yet run). Test builds of orch take 5+ min: nohup + wait.
-  T046 notes: worker_pods.rs Stand::with_office_now; seeded() script is on-message only, so add a variant that
-  scripts `await-stdin` then `transcript <file>` (result lines go to stdout); module by #[path] at
-  worker_pods.rs ~line 75.
-  T050 leads: `store` returns Touched, dropped in fleet/link.rs store_token_use; feed only diffs snapshots, so
-  add ChangeKind::TokenUse plus a LinkDirectory method for pushed changes that Feed::pass appends;
-  DayUse::from_json reads token_use_days.
-  Daemon: DaemonState::start_token_use (orchestrated only) -> collector::Handle{tap, outbox, drain}.
-  FIRST: #3148 is merged, so `git fetch origin main && git merge origin/main`, then push. Not done (tried,
-  aborted): 13 conflicts incl. protocol version, routing/messages, schema_hash, role_prompt, work_order,
-  daemon server/state, fake_model, worker_pods.rs (keep both no_drain and no_flows) and v0047.sql fixtures
-  (main has its own migration 0047: renumber ours, both backends). Clippy of orch is clean.
+  M1: main merged (migration 0048, protocol 140); T001-T050 done and pushed. Next: T051-T063.
+  get_token_use: fleet/directory.rs token_use_view -> sessions/token_use/view.rs; feed change TokenUse via
+  LinkDirectory::pushed; TS Change kind "token-use" (order.ts ignores it). The mock backend does not serve
+  get_token_use yet. view types in client_api/token_use.rs (rows: a task's sessions).
+  e2e token_use_e2e.rs green (stand-in `turn <file>` directive). Orch test builds take 5 min: nohup + wait.
+  A flow worker's --plugin-dir skills/agents (micold framework, frozen flow) are not named in the launch note.
 escalation: None.
 followups: []
 phase_times:

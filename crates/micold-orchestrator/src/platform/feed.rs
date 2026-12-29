@@ -169,14 +169,17 @@ impl Feed {
     async fn pass(&self) {
         let _passing = self.passing.lock().await;
         let new = self.directory.list().await;
+        let pushed = self.directory.pushed();
         let mut inner = self.lock();
-        if let Some(old) = &inner.snapshot {
-            let kinds = diff(old, &new);
-            if !kinds.is_empty() {
-                let changes = inner.log.append(kinds);
-                // No receiver is not an error: the log keeps the changes for a resume.
-                let _ = self.batches.send(changes);
-            }
+        let mut kinds = match &inner.snapshot {
+            Some(old) => diff(old, &new),
+            None => Vec::new(),
+        };
+        kinds.extend(pushed);
+        if !kinds.is_empty() {
+            let changes = inner.log.append(kinds);
+            // No receiver is not an error: the log keeps the changes for a resume.
+            let _ = self.batches.send(changes);
         }
         inner.snapshot = Some(new);
     }

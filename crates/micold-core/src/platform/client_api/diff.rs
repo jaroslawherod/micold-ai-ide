@@ -335,6 +335,8 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     d.status = status;
                 }
             }
+            // In no snapshot (#3141).
+            ChangeKind::TokenUse { .. } => {}
             ChangeKind::DefaultModels { default_models } => {
                 out.default_models = Some(default_models);
             }

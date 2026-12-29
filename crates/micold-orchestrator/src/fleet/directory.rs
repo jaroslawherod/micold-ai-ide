@@ -15,15 +15,16 @@ use micold_core::platform::client_api::attach::prompt_image;
 use micold_core::platform::client_api::commands::CommandTracker;
 use micold_core::platform::client_api::content::Transcriber;
 use micold_core::platform::client_api::messages::{
-    AgentRow, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus, ErrorCode,
-    InterruptedTask, Location, LocationStatus, NewSessionKind, PendingConfirmation, PlanUsage,
-    PlanWindow, ProcessState, Project, ServerBody, ServerMessage, Session, SessionKind,
+    AgentRow, ChangeKind, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus,
+    ErrorCode, InterruptedTask, Location, LocationStatus, NewSessionKind, PendingConfirmation,
+    PlanUsage, PlanWindow, ProcessState, Project, ServerBody, ServerMessage, Session, SessionKind,
     SessionState, Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome,
     StartupRunReason, StartupRunReasonKind, StartupState, TerminalPosition,
 };
 use micold_core::platform::client_api::models::ModelTracker;
 use micold_core::platform::client_api::permission::PermissionChoice;
 use micold_core::platform::client_api::session_input::{QueueChange, TakenMessage, WholeInput};
+use micold_core::platform::client_api::token_use::{Subject, SubjectKind, TokenUseView};
 use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
 use micold_core::sessions::plan_usage::UsageReading;
 use micold_core::workspaces::project_identity::ProjectIdentity;
@@ -212,6 +213,18 @@ pub trait LinkDirectory: Send + Sync {
     /// Resolves when a daemon linked or left, or a daemon's catalogue changed, since the last
     /// call (the feed lists at once).
     fn changed(&self) -> BoxFuture<'_, ()>;
+    /// What is no difference of two lists and was not taken yet: the feed appends it (#3141).
+    fn pushed(&self) -> Vec<ChangeKind> {
+        Vec::new()
+    }
+    /// The token use of `subject` (#3141).
+    fn get_token_use<'a>(
+        &'a self,
+        subject: &'a Subject,
+    ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
+        let _ = subject;
+        async { Err(unsupported()) }.boxed()
+    }
     /// The feed polls: `list` may start watches (BUG-2213).
     fn start_watching(&self) {}
     /// Nobody subscribes to the feed any more: end the watches `list` started (BUG-2213).
@@ -1467,6 +1480,53 @@ async fn ask_drain(shared: &Arc<Shared>, daemon: &str) -> Option<u32> {
 }
 
 impl InProcess {
+    /// The token use of `subject`: its sessions' record, with what the list and the daemons say.
+    async fn token_use_view(&self, subject: &Subject) -> Result<TokenUseView, ApiError> {
+        use micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
+        let services = self.services.as_ref().ok_or_else(unsupported)?;
+        let records_none = self
+            .shared
+            .registry()
+            .list()
+            .into_iter()
+            .filter(|r| !r.capabilities.iter().any(|c| c == CAP_TOKEN_USE_DRAIN))
+            .map(|r| r.id.to_string())
+            .collect();
+        // A session that no unit and no record names is one the list has.
+        let listed = match subject.kind {
+            SubjectKind::Session => {
+                let list = self.list().await;
+                let found = list.sessions.iter().find(|s| s.id == subject.id);
+                found.map(|s| {
+                    let location = list.locations.iter().find(|l| l.id == s.location_id);
+                    let project =
+                        location.and_then(|l| list.projects.iter().find(|p| p.id == l.project_id));
+                    crate::sessions::token_use::Listed {
+                        name: s.name.clone(),
+                        daemon: project.map(|p| p.daemon_id.clone()),
+                    }
+                })
+            }
+            SubjectKind::Task => None,
+        };
+        let writer = Arc::clone(&services.token_use);
+        let asked = subject.clone();
+        let read =
+            tokio::task::spawn_blocking(move || writer.view(&asked, listed, &records_none)).await;
+        match read {
+            Ok(Ok(Some(view))) => Ok(view),
+            Ok(Ok(None)) => Err(ApiError::new(
+                ErrorCode::NotFound,
+                format!("nothing is known of {}", subject.id),
+            )),
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "token use was not read");
+                Err(ApiError::new(ErrorCode::Internal, "token use was not read"))
+            }
+            Err(error) => Err(ApiError::new(ErrorCode::Internal, error.to_string())),
+        }
+    }
+
     /// The directory over `shared`.
     pub fn new(shared: Arc<Shared>) -> Self {
         Self {
@@ -4321,6 +4381,12 @@ impl LinkDirectory for InProcess {
                 () = self.shared.changed() => {}
                 () = self.watches.changed() => {}
                 () = async {
+                    match LinkDirectory::services(self) {
+                        Some(services) => services.token_use.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
+                () = async {
                     match self.shared.provisioning() {
                         Some(service) => service.changed().await,
                         None => std::future::pending().await,
@@ -4335,6 +4401,29 @@ impl LinkDirectory for InProcess {
             }
         }
         .boxed()
+    }
+
+    fn pushed(&self) -> Vec<ChangeKind> {
+        let Some(services) = &self.services else {
+            return Vec::new();
+        };
+        let told = services.token_use.take_changes();
+        told.into_iter()
+            .map(|t| ChangeKind::TokenUse {
+                session: t.session,
+                task: t.task,
+                project: t.project,
+                coordinator: t.coordinator,
+                handed_by: t.handed_by,
+            })
+            .collect()
+    }
+
+    fn get_token_use<'a>(
+        &'a self,
+        subject: &'a Subject,
+    ) -> BoxFuture<'a, Result<TokenUseView, ApiError>> {
+        self.token_use_view(subject).boxed()
     }
 
     fn start_watching(&self) {

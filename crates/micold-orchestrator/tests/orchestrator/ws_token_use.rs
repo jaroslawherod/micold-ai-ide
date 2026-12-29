@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use micold_core::access::auth::Role;
 use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::token_use::transcript::reading_usage;
 use micold_core::sessions::token_use::{
     Incomplete, Kinds, LaunchNote, Opener, Owner, PartKind, Source, Thing, UseBatch, UseRecord,
 };
@@ -132,7 +133,7 @@ async fn view(ws: &mut Ws, kind: &str, id: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_and_a_session_read_their_tokens_and_a_viewer_reads_them_too() {
-    let api = Api::start_with(authed(Role::Viewer)).await;
+    let api = Api::start_with_tokens(authed(Role::Viewer), |_, _| {}).await;
     let dir = api.orchestrator.dir.path();
     task(dir, "t1", "implement", true, "d1", "s1").await;
     store(dir, "d1", "s1", vec![record("a", 40), record("b", 2)]).await;
@@ -151,7 +152,7 @@ async fn a_task_and_a_session_read_their_tokens_and_a_viewer_reads_them_too() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unknown_subject_is_not_found() {
-    let api = Api::start_with(fast()).await;
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let mut ws = api.client().await;
     for kind in ["task", "session"] {
         let said = view(&mut ws, kind, "nobody").await;
@@ -162,7 +163,7 @@ async fn an_unknown_subject_is_not_found() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_view_without_requests_says_why() {
-    let api = Api::start_with(fast()).await;
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let dir = api.orchestrator.dir.path();
     task(dir, "fresh", "implement", true, "d1", "s-fresh").await;
     task(dir, "old", "done", true, "d1", "s-old").await;
@@ -184,7 +185,7 @@ async fn a_view_without_requests_says_why() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_of_a_release_that_records_none_is_said_so() {
-    let api = Api::start_with(fast()).await;
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let catalog = catalog();
     let _old = api
         .daemon_lacking(
@@ -209,7 +210,8 @@ fn transcript(config: &Path, cwd: &Path, conversation: &str) {
         .collect();
     let dir = config.join("projects").join(key);
     std::fs::create_dir_all(&dir).unwrap();
-    let time = "2026-12-29T10:00:00.000Z";
+    // Before the reading, whatever the time of day.
+    let time = "2020-01-01T10:00:00.000Z";
     let user = json!({"type": "user", "timestamp": time, "message": {"content": "go"}});
     let answer = json!({"type": "assistant", "timestamp": time, "message": {"id": "msg_ws",
         "model": "m", "content": [], "usage": {"input_tokens": 7, "output_tokens": 3}}});
@@ -222,9 +224,15 @@ fn transcript(config: &Path, cwd: &Path, conversation: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stored_batch_is_told_as_a_change_and_stands_in_no_snapshot() {
-    let api = Api::start_with(fast()).await;
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let dir = api.orchestrator.dir.path();
-    let (_daemon, state) = api.daemon_and_state("d1", catalog()).await;
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let daemon = api
+        .daemon_with("d1", catalog(), move |state| {
+            state.start_token_use(&data, Duration::from_millis(100));
+        })
+        .await;
     task(dir, "t1", "implement", true, "d1", "s1").await;
     let mut ws = api.client().await;
     let subscribed = ws.ask(json!({"id": 1, "type": "subscribe"})).await;
@@ -233,14 +241,12 @@ async fn a_stored_batch_is_told_as_a_change_and_stands_in_no_snapshot() {
         "{subscribed}"
     );
 
-    let root = tempfile::tempdir().unwrap();
     let (cwd, config) = (root.path().join("repo"), root.path().join("config"));
     std::fs::create_dir_all(&cwd).unwrap();
     let cwd = cwd.canonicalize().unwrap();
     let conversation = "55555555-5555-5555-5555-555555555555";
     transcript(&config, &cwd, conversation);
-    state.start_token_use(&root.path().join("data"), Duration::from_millis(100));
-    let collector = state.token_use().expect("the collector");
+    let collector = daemon.state.token_use().expect("the collector");
     collector.tap(Tap::Launch {
         session: "s1".into(),
         note: Box::new(LaunchNote {
@@ -255,7 +261,7 @@ async fn a_stored_batch_is_told_as_a_change_and_stands_in_no_snapshot() {
     collector.tap(Tap::Reading {
         session: "s1".into(),
         at: unix_ms(),
-        usage: Default::default(),
+        usage: reading_usage(&json!({"m": {"inputTokens": 7, "outputTokens": 3}})),
     });
 
     let told = within("the change", async {

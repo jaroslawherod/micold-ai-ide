@@ -48,6 +48,9 @@ pub struct TokenUse {
     writer: Mutex<HashMap<(String, String), i64>>,
     /// The instances that were asked for their rest, each by one call.
     pub(super) asked: Mutex<HashMap<String, Arc<tokio::sync::OnceCell<()>>>>,
+    /// What was stored since the feed looked last, one for a session.
+    changes: Mutex<BTreeMap<String, Touched>>,
+    stored: tokio::sync::Notify,
 }
 
 impl TokenUse {
@@ -56,7 +59,27 @@ impl TokenUse {
             db,
             writer: Mutex::default(),
             asked: Mutex::default(),
+            changes: Mutex::default(),
+            stored: tokio::sync::Notify::new(),
         }
+    }
+
+    /// Keeps `touched` for the feed and wakes it.
+    pub(crate) fn tell(&self, touched: Touched) {
+        let mut changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        changes.insert(touched.session.clone(), touched);
+        self.stored.notify_one();
+    }
+
+    /// Resolves once something was told.
+    pub(crate) async fn changed(&self) {
+        self.stored.notified().await;
+    }
+
+    /// What was told since the last call.
+    pub(crate) fn take_changes(&self) -> Vec<Touched> {
+        let mut changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut *changes).into_values().collect()
     }
 
     /// Store `batch` of `daemon`, which arrived at `received` (Unix ms). **Blocking.**

@@ -81,6 +81,7 @@ pub const KINDS: &[&str] = &[
     "list_tickets",
     "get_settings",
     "get_plan_usage",
+    "get_token_use",
     "render_prompt_template",
     "get_startup",
     "get_startup_script",
@@ -195,6 +196,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
         | RequestBody::GetPlanUsage { .. }
+        | RequestBody::GetTokenUse { .. }
         | RequestBody::RenderPromptTemplate { .. }
         | RequestBody::GetStartup { .. }
         | RequestBody::GetJiraToken { .. }
@@ -437,6 +439,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::ListTickets { .. }
         | RequestBody::GetSettings { .. }
         | RequestBody::GetPlanUsage { .. }
+        | RequestBody::GetTokenUse { .. }
         | RequestBody::RefreshClaudeState { .. }
         | RequestBody::RenderPromptTemplate { .. }
         | RequestBody::UpdateSettings { .. }
@@ -525,6 +528,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "answer_permission" => {
             r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
         }
+        "get_token_use" => r#","subject":{"kind":"task","id":"t"}"#,
         "stop_turn" => r#","daemon":"d","session":"s","turn":1"#,
         "edit_queued" => {
             r#","daemon":"d","session":"s","entry":1,"text":"t","keep":[],"pictures":0"#
@@ -788,6 +792,7 @@ mod tests {
             "get_project_setup",
             "get_settings",
             "get_plan_usage",
+            "get_token_use",
             "render_prompt_template",
             "get_startup",
             "get_jira_token",

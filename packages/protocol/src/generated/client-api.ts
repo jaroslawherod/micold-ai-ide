@@ -878,6 +878,17 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * Which days count.
+       */
+      period?: Period & string;
+      /**
+       * Whose.
+       */
+      subject: Subject;
+      type: "get_token_use";
+    }
+  | {
+      /**
        * The daemon's id.
        */
       daemon: string;
@@ -1886,6 +1897,14 @@ export type ReviewSide = "new" | "old";
  */
 export type ReviewOutcome = "applied" | "answered";
 /**
+ * The days that count. Ignored for a task and a session.
+ */
+export type Period = "d7" | "d30" | "d90" | "all";
+/**
+ * Whose token use is asked for. A project's and a coordinator's come with M2.
+ */
+export type SubjectKind = "task" | "session";
+/**
  * See [`StartupScriptForm::on_failure`].
  */
 export type StartupOnFailure = "refuse" | "warn";
@@ -2610,6 +2629,13 @@ export type ServerMessage1 =
        * The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
        */
       usage?: PlanUsage | null;
+    }
+  | {
+      type: "token_use";
+      /**
+       * What was asked for.
+       */
+      view: TokenUseView;
     }
   | {
       /**
@@ -3441,6 +3467,29 @@ export type Change1 =
        */
       entity: EntityRef;
       kind: "remove";
+    }
+  | {
+      /**
+       * The coordinator whose session it is.
+       */
+      coordinator?: string | null;
+      /**
+       * The coordinator that handed out its task.
+       */
+      handed_by?: string | null;
+      kind: "token_use";
+      /**
+       * Its project.
+       */
+      project?: string | null;
+      /**
+       * The session.
+       */
+      session: string;
+      /**
+       * The task it works on.
+       */
+      task?: string | null;
     };
 /**
  * A row of one of the snapshot's lists.
@@ -3662,6 +3711,10 @@ export type ChangedFileStatus = "added" | "modified" | "deleted" | "renamed" | "
  * What a review comment's state means to the user (#2061 M5e2).
  */
 export type CommentStatus = "draft" | "sent" | "applied" | "answered";
+/**
+ * Why there is nothing to show.
+ */
+export type Nothing = "not_yet" | "before_recording" | "other_cli" | "old_daemon" | "none_in_period";
 /**
  * See [`StartupRun::outcome`].
  */
@@ -3916,6 +3969,19 @@ export interface ReviewPrAnchor {
    * The pull request's number, above 0.
    */
   number: number;
+}
+/**
+ * The thing whose token use this is.
+ */
+export interface Subject {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * What it is.
+   */
+  kind: SubjectKind;
 }
 /**
  * A daemon's start script and how it runs, as a client edits it (#2061 M6a3b): the `[startup]`
@@ -6837,6 +6903,330 @@ export interface PlanWindow {
    * The used percentage times ten, rounded; above 1000 when the plan is over its limit.
    */
   used_tenths: number;
+}
+/**
+ * The token use of a task or a session.
+ */
+export interface TokenUseView {
+  /**
+   * A session's figures are lower bounds.
+   */
+  at_least: boolean;
+  /**
+   * Sessions that lack something.
+   */
+  incomplete: IncompleteNote[];
+  /**
+   * Micold's tools' outputs, counted as conversation and named beside Micold.
+   */
+  micold_tool_outputs: number;
+  /**
+   * `outputs` is not all.
+   */
+  more_outputs: boolean;
+  /**
+   * `reads` is not all.
+   */
+  more_reads: boolean;
+  /**
+   * Its name.
+   */
+  name?: string | null;
+  /**
+   * Why there is nothing to show.
+   */
+  nothing?: Nothing | null;
+  /**
+   * The 20 largest outputs.
+   */
+  outputs: EntryRow[];
+  /**
+   * By part of the work, largest first.
+   */
+  parts: PartRow[];
+  /**
+   * The files read again, the 20 largest.
+   */
+  reads: EntryRow[];
+  /**
+   * It is gone and only its record is left.
+   */
+  removed: boolean;
+  /**
+   * A task's sessions.
+   */
+  rows: UseRow[];
+  /**
+   * Sessions that are not in `rows`.
+   */
+  rows_left: number;
+  /**
+   * By source, largest first.
+   */
+  sources: SourceRow[];
+  /**
+   * The part of `total` that subagents used.
+   */
+  subagents: Figures;
+  /**
+   * What it is of.
+   */
+  subject: Subject;
+  /**
+   * By tool, largest first.
+   */
+  tools: ToolRow[];
+  /**
+   * All requests.
+   */
+  total: Figures;
+}
+/**
+ * A session whose figures lack something.
+ */
+export interface IncompleteNote {
+  /**
+   * The last collected turn, in Unix milliseconds.
+   */
+  at?: number | null;
+  /**
+   * `unreadable`, `other_cli` or `lost`.
+   */
+  reason: string;
+  /**
+   * The session.
+   */
+  session: string;
+}
+/**
+ * One large output, or one file read again.
+ */
+export interface EntryRow {
+  /**
+   * When it began, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * Tokens they carried of it.
+   */
+  carried: number;
+  /**
+   * What it was called on.
+   */
+  label: string;
+  /**
+   * How often the file was read, for `reads`.
+   */
+  reads: number;
+  /**
+   * Requests that carried it.
+   */
+  requests: number;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * Its size.
+   */
+  tokens: number;
+  /**
+   * The tool.
+   */
+  tool: string;
+  /**
+   * Price-weighted.
+   */
+  weighted: number;
+}
+/**
+ * The tokens of one part of the work.
+ */
+export interface PartRow {
+  /**
+   * Its tokens.
+   */
+  figures: Figures;
+  /**
+   * By model and effort.
+   */
+  models: ModelRow[];
+  /**
+   * `plan`, `implementation`, `ci`, `ci_fixes`, `review_changes`, `conflict_fixes`,
+   * `review_and_ship` or `other` for a task.
+   */
+  part: string;
+  /**
+   * The round of `ci_fixes`, from 1.
+   */
+  round?: number | null;
+  /**
+   * Turns that started in it.
+   */
+  turns: number;
+}
+/**
+ * Tokens of requests, by kind.
+ */
+export interface Figures {
+  /**
+   * Input tokens neither written to nor read from the cache.
+   */
+  input: number;
+  /**
+   * Output tokens.
+   */
+  output: number;
+  /**
+   * Read from the cache.
+   */
+  read: number;
+  /**
+   * The part of `total` whose kinds and models are estimated.
+   */
+  split_estimated: number;
+  /**
+   * The sum of the four.
+   */
+  total: number;
+  /**
+   * The price-weighted figure.
+   */
+  weighted: number;
+  /**
+   * Written to the cache.
+   */
+  written: number;
+}
+/**
+ * The tokens of one model and effort.
+ */
+export interface ModelRow {
+  /**
+   * The effort, where it is known.
+   */
+  effort?: string | null;
+  /**
+   * Its tokens.
+   */
+  figures: Figures;
+  /**
+   * The model's id.
+   */
+  model: string;
+}
+/**
+ * One session of a task.
+ */
+export interface UseRow {
+  /**
+   * Its tokens.
+   */
+  figures: Figures;
+  /**
+   * The session.
+   */
+  id: string;
+  /**
+   * Its name, where it is known.
+   */
+  name?: string | null;
+  /**
+   * By part.
+   */
+  parts: RowPart[];
+  /**
+   * Its first request, in Unix milliseconds.
+   */
+  started: number;
+}
+/**
+ * The tokens of one part, in a row of the list of sessions.
+ */
+export interface RowPart {
+  /**
+   * Its tokens.
+   */
+  figures: Figures;
+  /**
+   * As in [`PartRow`].
+   */
+  part: string;
+  /**
+   * As in [`PartRow`].
+   */
+  round?: number | null;
+}
+/**
+ * The tokens one source put into the context.
+ */
+export interface SourceRow {
+  /**
+   * The sum of its items.
+   */
+  figures: Figures;
+  /**
+   * By name, largest first.
+   */
+  items: SourceItem[];
+  /**
+   * `micold`, `harness`, `claude_code` or `conversation`.
+   */
+  source: string;
+}
+/**
+ * One named thing under a source.
+ */
+export interface SourceItem {
+  /**
+   * The figures are an estimate.
+   */
+  estimated: boolean;
+  /**
+   * Its tokens.
+   */
+  figures: Figures;
+  /**
+   * Empty when there is one of its kind.
+   */
+  name: string;
+  /**
+   * `role_prompt`, `tool`, `instructions`, ...
+   */
+  part: string;
+  /**
+   * What the name names: `tool`, `server`, `skill`, `file`, ...
+   */
+  thing: string;
+}
+/**
+ * The outputs of one tool.
+ */
+export interface ToolRow {
+  /**
+   * Tokens its outputs added.
+   */
+  added: number;
+  /**
+   * Its calls.
+   */
+  calls: number;
+  /**
+   * Tokens later requests carried of them.
+   */
+  carried: number;
+  /**
+   * Those that failed.
+   */
+  failed: number;
+  /**
+   * `added` and `carried`.
+   */
+  sum: number;
+  /**
+   * The tool's name.
+   */
+  tool: string;
 }
 /**
  * A daemon's start script as its configuration file resolved it, and how the last run went

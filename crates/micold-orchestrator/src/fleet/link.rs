@@ -1095,9 +1095,16 @@ async fn store_token_use(
     tx: mpsc::Sender<Bytes>,
 ) {
     let n = batch.n;
+    let told = Arc::clone(&writer);
     let stored =
         tokio::task::spawn_blocking(move || writer.store(&tenant, &daemon, &batch, received)).await;
-    let stored = matches!(stored, Ok(crate::sessions::token_use::Stored::Done(_)));
+    let stored = match stored {
+        Ok(crate::sessions::token_use::Stored::Done(touched)) => {
+            told.tell(touched);
+            true
+        }
+        _ => false,
+    };
     match control_payload(&DaemonMsg::TokenUseStored { n, stored }) {
         // A closed link: the daemon sends the batch again on the next one.
         Ok(payload) => drop(tx.send(Bytes::from(payload)).await),
