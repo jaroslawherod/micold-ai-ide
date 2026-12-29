@@ -184,10 +184,11 @@ mod collector {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicI64, Ordering};
     use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
     use micold_core::sessions::token_use::transcript::time_ms;
     use micold_core::sessions::token_use::{Incomplete, Kinds, LaunchNote, UseBatch, UseRecord};
-    use micold_daemon::sessions::token_use::collector::{Collector, Outbox, Setting, Tap};
+    use micold_daemon::sessions::token_use::collector::{Collector, Handle, Outbox, Setting, Tap};
     use micold_daemon::sessions::token_use::state::SessionFile;
     use serde_json::json;
 
@@ -548,5 +549,56 @@ mod collector {
         assert!(stand.look().is_empty());
         stand.restart();
         assert!(stand.look().is_empty());
+    }
+
+    fn idle() -> Tap {
+        Tap::Idle {
+            session: SESSION.into(),
+            at: ms(4),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_turns_end_wakes_the_collector_and_a_full_channel_delays_nothing() {
+        let stand = Stand::new();
+        let setting = Setting {
+            dir: stand.state_dir(),
+            home: "/home/u".into(),
+            mask: Box::default_mask(),
+            clock: Box::new(|| ms(20)),
+        };
+        let handle = Handle::start(setting, Duration::from_secs(600));
+        // No task runs between these: the channel is full long before the last.
+        let started = Instant::now();
+        for _ in 0..5_000 {
+            handle.tap(idle());
+        }
+        assert!(started.elapsed() < Duration::from_secs(1));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let note = LaunchNote {
+            at: ms(1),
+            conversation: CONVERSATION.into(),
+            ..LaunchNote::default()
+        };
+        handle.tap(Tap::Launch {
+            session: SESSION.into(),
+            note: Box::new(note),
+            cwd: "/repo".into(),
+            config_dir: stand.root.path().join("config"),
+            project: None,
+        });
+        stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        let woken = Instant::now();
+        handle.tap(Tap::Reading {
+            session: SESSION.into(),
+            at: ms(4),
+            usage: BTreeMap::new(),
+        });
+        while handle.outbox().front().is_none() {
+            assert!(woken.elapsed() < Duration::from_secs(10), "no look");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(woken.elapsed() >= Duration::from_millis(900), "after 1 s");
     }
 }

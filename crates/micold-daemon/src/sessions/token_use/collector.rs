@@ -107,6 +107,34 @@ impl Outbox {
     }
 }
 
+/// How many taps may wait; a tap that finds no room is dropped, never waited for (FR-004).
+const TAPS: usize = 1024;
+
+/// The way to the collector's task.
+#[derive(Debug, Clone)]
+pub struct Handle {
+    taps: mpsc::Sender<Tap>,
+    outbox: Arc<Outbox>,
+}
+
+impl Handle {
+    /// Starts the collector's task.
+    #[must_use]
+    pub fn start(setting: Setting, interval: Duration) -> Self {
+        todo!("{:?} {interval:?} {TAPS}", setting.dir)
+    }
+
+    /// Says what happened. It never waits.
+    pub fn tap(&self, tap: Tap) {
+        todo!("{tap:?} {:?}", self.taps)
+    }
+
+    #[must_use]
+    pub fn outbox(&self) -> &Arc<Outbox> {
+        &self.outbox
+    }
+}
+
 /// What the collector takes from outside.
 pub struct Setting {
     /// `<data_dir>/token-use`.
