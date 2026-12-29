@@ -3447,6 +3447,7 @@ fn a_released_item_that_is_resumed_after_a_hold_runs_unless_its_machine_or_works
 #[test]
 fn a_worker_whose_pod_was_given_back_is_dead_only_while_a_mark_says_so() {
     each(|mut w| {
+        w.projects.ensure("a", "d1", "/a").unwrap();
         let task = w.add("a", "one", None);
         let unit = w.planned(&task);
         let id = UnitId::new(&unit);
