@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::fleet::record::TenantId;
-use micold_core::platform::client_api::token_use::{Nothing, Subject, SubjectKind, TokenUseView};
+use micold_core::platform::client_api::token_use::{
+    Nothing, Period, Subject, SubjectKind, TokenUseView,
+};
 use micold_core::sessions::token_use::day::DayUse;
 use micold_core::sessions::token_use::view::{view, SessionUse, SubjectUse};
 use sqlx::{AnyConnection, Row};
@@ -95,7 +97,8 @@ impl TokenUse {
                 last_at: r.last_at,
                 incomplete: r.incomplete.map(|why| (why, r.incomplete_at)),
                 at_least: r.at_least,
-                days,
+                task: None,
+                days: days.into_iter().map(|day| (0, day)).collect(),
             })
             .collect();
         Ok(Some(view(SubjectUse {
@@ -103,7 +106,12 @@ impl TokenUse {
             name,
             removed,
             nothing_if_empty: nothing,
+            period: Period::All,
+            today: 0,
             sessions,
+            tasks: BTreeMap::new(),
+            beside: Vec::new(),
+            coordinators: Vec::new(),
         })))
     }
 }
@@ -116,7 +124,7 @@ async fn read(
     subject: &Subject,
 ) -> Result<Read, sqlx::Error> {
     let task = match subject.kind {
-        SubjectKind::Session => None,
+        SubjectKind::Session | SubjectKind::Project | SubjectKind::Coordinator => None,
         SubjectKind::Task => sqlx::query(
             "SELECT title, phase, started_at FROM queue_tasks WHERE tenant_id = $1 AND id = $2",
         )
@@ -142,6 +150,10 @@ async fn read(
              FROM token_use_sessions WHERE tenant_id = $1 AND task_id = $2 \
              ORDER BY first_at, session_id",
         ),
+        // T069 selects a project's and a coordinator's.
+        SubjectKind::Project | SubjectKind::Coordinator => {
+            return Ok((None, Vec::new(), Vec::new()))
+        }
         SubjectKind::Session => (
             "SELECT daemon_id FROM units WHERE tenant_id = $1 AND session_id = $2",
             "SELECT session_id, first_at, last_at, at_least, incomplete, incomplete_at \

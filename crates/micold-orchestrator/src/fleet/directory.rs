@@ -1524,7 +1524,7 @@ impl InProcess {
                     }
                 })
             }
-            SubjectKind::Task => None,
+            SubjectKind::Task | SubjectKind::Project | SubjectKind::Coordinator => None,
         };
         let writer = Arc::clone(&services.token_use);
         let asked = subject.clone();

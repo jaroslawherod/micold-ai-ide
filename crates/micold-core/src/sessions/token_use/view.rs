@@ -6,8 +6,9 @@ use super::kinds::Kinds;
 use super::owner::{Owner, Part, PartKind, Source, Thing};
 use super::record::{Entry, EntryKind, Extra, Incomplete, ToolUse};
 use crate::platform::client_api::token_use::{
-    EntryRow, Figures, IncompleteNote, ModelRow, Nothing, PartRow, RowPart, SourceItem, SourceRow,
-    Subject, SubjectKind, TokenUseView, ToolRow, UseRow,
+    CoordinatorLink, EntryRow, Figures, IncompleteNote, Measures, ModelRow, Nothing, PartRow,
+    PeakRow, Period, RowPart, SourceItem, SourceRow, Subject, SubjectKind, TokenUseView, ToolRow,
+    UseRow,
 };
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -30,8 +31,10 @@ pub struct SessionUse {
     /// Why it lacks something, and its last collected turn.
     pub incomplete: Option<(String, Option<i64>)>,
     pub at_least: bool,
-    /// Its days, merged or not.
-    pub days: Vec<DayUse>,
+    /// The task it worked on.
+    pub task: Option<String>,
+    /// Its days, each with its number since 1970-01-01 UTC, merged or not.
+    pub days: Vec<(i64, DayUse)>,
 }
 
 /// What a view is made of.
@@ -42,7 +45,16 @@ pub struct SubjectUse {
     pub removed: bool,
     /// Said when no session has a request.
     pub nothing_if_empty: Nothing,
+    /// Which days of a project or coordinator count.
+    pub period: Period,
+    /// Today, in days since 1970-01-01 UTC.
+    pub today: i64,
     pub sessions: Vec<SessionUse>,
+    /// The titles of the tasks that rows name.
+    pub tasks: BTreeMap<String, String>,
+    /// Sessions whose figures stand beside the total and are not part of it.
+    pub beside: Vec<SessionUse>,
+    pub coordinators: Vec<CoordinatorLink>,
 }
 
 /// The reason of `incomplete` as a client reads it.
@@ -64,7 +76,7 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
     for session in &subject.sessions {
         let mut own = Sum::default();
         let (mut large, mut again) = (BTreeMap::new(), BTreeMap::new());
-        for day in &session.days {
+        for (_, day) in &session.days {
             own.add(day);
             latest(&mut large, &day.outputs);
             latest(&mut again, &day.reads);
@@ -72,7 +84,7 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         }
         outputs.extend(large.into_values().map(|e| entry_row(&session.id, e)));
         reads.extend(again.into_values().map(|e| entry_row(&session.id, e)));
-        for day in &session.days {
+        for (_, day) in &session.days {
             all.add(day);
         }
         if let Some((reason, at)) = &session.incomplete {
@@ -86,6 +98,7 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
             rows.push((
                 (session.last_at, session.first_at),
                 UseRow {
+                    kind: SubjectKind::Session,
                     id: session.id.clone(),
                     name: session.name.clone(),
                     started: session.first_at,
@@ -136,6 +149,9 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         more_reads,
         rows: rows.into_iter().take(ROWS).map(|(_, row)| row).collect(),
         rows_left,
+        measures: Measures::default(),
+        beside: None,
+        coordinators: Vec::new(),
         subject: subject.subject,
     }
 }
@@ -444,7 +460,7 @@ mod tests {
         SessionUse {
             id: id.into(),
             first_at,
-            days: vec![day],
+            days: vec![(DAY, day)],
             ..SessionUse::default()
         }
     }
@@ -458,9 +474,17 @@ mod tests {
             name: Some("one".into()),
             removed: false,
             nothing_if_empty: Nothing::NotYet,
+            period: Period::All,
+            today: DAY,
             sessions,
+            tasks: BTreeMap::new(),
+            beside: Vec::new(),
+            coordinators: Vec::new(),
         }
     }
+
+    /// Today in the tests.
+    const DAY: i64 = 20_000;
 
     /// A day with a plan request and a CI fix of a subagent.
     fn day() -> DayUse {
@@ -676,7 +700,7 @@ mod tests {
             .collect::<Vec<_>>();
         let mut sessions = sessions;
         for s in &mut sessions {
-            s.days = vec![day()];
+            s.days = vec![(DAY, day())];
         }
         let view = view(subject(sessions));
         assert_eq!((view.rows.len(), view.rows_left), (500, 1));
@@ -734,5 +758,206 @@ mod tests {
         d.excess = kinds(4, 0, 0, 0);
         let view = view(subject(vec![session("s1", 9, d)]));
         assert_eq!(view.total.split_estimated, 4);
+    }
+
+    /// A plan day of `input` tokens, a turn, a tool call, a read context and an output.
+    fn used_day(input: u64) -> DayUse {
+        let mut day = DayUse::default();
+        day.parts.insert(
+            cell(Part::Plan, "m1", None),
+            requests(kinds(input, 0, 0, 0)),
+        );
+        day.turns.insert(Part::Plan, 1);
+        day.sources.insert(
+            owner(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
+            source(kinds(input, 0, 0, 0)),
+        );
+        day.tools.insert(
+            "Read".into(),
+            ToolUse {
+                calls: 1,
+                added: input,
+                ..ToolUse::default()
+            },
+        );
+        day.outputs
+            .push(entry(&format!("o{input}"), "x", "Read", input));
+        day.peak = (input, input as i64);
+        day
+    }
+
+    fn of_task(id: &str, task: Option<&str>, days: Vec<(i64, DayUse)>) -> SessionUse {
+        SessionUse {
+            id: id.into(),
+            first_at: 1,
+            last_at: 2,
+            task: task.map(Into::into),
+            days,
+            ..SessionUse::default()
+        }
+    }
+
+    fn kind_of(kind: SubjectKind, period: Period, sessions: Vec<SessionUse>) -> SubjectUse {
+        let mut of = subject(sessions);
+        of.subject.kind = kind;
+        of.period = period;
+        of
+    }
+
+    #[test]
+    fn a_period_is_today_and_the_days_before_it_in_whole_utc_days() {
+        for (period, first) in [
+            (Period::D7, DAY - 6),
+            (Period::D30, DAY - 29),
+            (Period::D90, DAY - 89),
+        ] {
+            let days = vec![(first - 1, used_day(1)), (first, used_day(10))];
+            let view = view(kind_of(
+                SubjectKind::Project,
+                period,
+                vec![of_task("s1", None, days)],
+            ));
+            assert_eq!(view.total.total, 10, "{period:?}");
+        }
+    }
+
+    #[test]
+    fn every_section_is_of_the_period() {
+        let days = vec![(DAY - 7, used_day(100)), (DAY, used_day(10))];
+        let view = view(kind_of(
+            SubjectKind::Coordinator,
+            Period::D7,
+            vec![of_task("s1", None, days)],
+        ));
+        assert_eq!(view.total.total, 10);
+        assert_eq!(view.parts[0].figures.total, 10);
+        assert_eq!(view.parts[0].turns, 1, "turns by the day they started");
+        assert_eq!(view.sources[0].figures.total, 10);
+        assert_eq!(view.tools[0].calls, 1);
+        assert_eq!(view.outputs.len(), 1);
+        assert_eq!(view.outputs[0].tokens, 10);
+        assert_eq!(view.rows[0].figures.total, 10);
+        assert_eq!(view.measures.peak, Some(PeakRow { tokens: 10, at: 10 }));
+    }
+
+    #[test]
+    fn a_task_and_a_session_show_all_there_is() {
+        for kind in [SubjectKind::Task, SubjectKind::Session] {
+            let days = vec![(DAY - 400, used_day(100)), (DAY, used_day(10))];
+            let view = view(kind_of(kind, Period::D7, vec![of_task("s1", None, days)]));
+            assert_eq!(view.total.total, 110);
+        }
+    }
+
+    #[test]
+    fn the_peak_is_the_largest_of_all_days_and_not_their_sum() {
+        let days = vec![(DAY - 1, used_day(70)), (DAY, used_day(30))];
+        let view = view(subject(vec![of_task("s1", None, days)]));
+        assert_eq!(view.measures.peak, Some(PeakRow { tokens: 70, at: 70 }));
+    }
+
+    #[test]
+    fn a_period_without_requests_says_so() {
+        let days = vec![(DAY - 40, used_day(100))];
+        let view = view(kind_of(
+            SubjectKind::Project,
+            Period::D30,
+            vec![of_task("s1", Some("t"), days)],
+        ));
+        assert_eq!(view.nothing, Some(Nothing::NoneInPeriod));
+        assert_eq!(view.rows, []);
+        assert_eq!(view.parts, []);
+    }
+
+    #[test]
+    fn a_project_has_a_row_for_each_task_and_each_session_without_one() {
+        let sessions = vec![
+            of_task("s1", Some("t1"), vec![(DAY, used_day(1))]),
+            of_task("s2", Some("t1"), vec![(DAY, used_day(2))]),
+            of_task("s3", None, vec![(DAY, used_day(4))]),
+        ];
+        let mut of = kind_of(SubjectKind::Project, Period::All, sessions);
+        of.tasks.insert("t1".into(), "one".into());
+        let view = view(of);
+        let rows: Vec<_> = view
+            .rows
+            .iter()
+            .map(|r| (r.kind, r.id.as_str(), r.name.as_deref(), r.figures.total))
+            .collect();
+        assert!(
+            rows.contains(&(SubjectKind::Task, "t1", Some("one"), 3)),
+            "{rows:?}"
+        );
+        assert!(
+            rows.contains(&(SubjectKind::Session, "s3", None, 4)),
+            "{rows:?}"
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            view.rows.iter().map(|r| r.figures.total).sum::<u64>(),
+            view.total.total
+        );
+        let row = view.rows.iter().find(|r| r.id == "t1").unwrap();
+        assert_eq!(row.parts.len(), 1);
+        assert_eq!(row.parts[0].figures.total, 3);
+    }
+
+    #[test]
+    fn a_coordinator_has_its_sessions_and_the_tasks_it_handed_out() {
+        let mut of = kind_of(
+            SubjectKind::Coordinator,
+            Period::All,
+            vec![of_task("c1", None, vec![(DAY, used_day(5))])],
+        );
+        of.beside = vec![of_task("s1", Some("t1"), vec![(DAY, used_day(40))])];
+        let view = view(of);
+        assert_eq!(view.total.total, 5);
+        assert_eq!(view.beside.map(|b| b.total), Some(40));
+        let rows: Vec<_> = view
+            .rows
+            .iter()
+            .map(|r| (r.kind, r.id.as_str(), r.figures.total))
+            .collect();
+        assert!(rows.contains(&(SubjectKind::Session, "c1", 5)), "{rows:?}");
+        assert!(rows.contains(&(SubjectKind::Task, "t1", 40)), "{rows:?}");
+    }
+
+    #[test]
+    fn a_project_has_its_coordinators_beside_it_in_the_period() {
+        let link = CoordinatorLink {
+            id: "c".into(),
+            name: None,
+        };
+        let mut of = kind_of(
+            SubjectKind::Project,
+            Period::D7,
+            vec![of_task("s1", Some("t"), vec![(DAY, used_day(5))])],
+        );
+        of.beside = vec![of_task(
+            "c1",
+            None,
+            vec![(DAY - 7, used_day(100)), (DAY, used_day(40))],
+        )];
+        of.coordinators = vec![link.clone()];
+        let view = view(of);
+        assert_eq!(view.total.total, 5);
+        assert_eq!(view.beside.map(|b| b.total), Some(40));
+        assert_eq!(view.coordinators, [link]);
+        assert_eq!(view.rows.len(), 1, "a coordinator is no row of a project");
+    }
+
+    #[test]
+    fn a_task_and_a_session_have_nothing_beside() {
+        let view = view(subject(vec![session("s1", 9, day())]));
+        assert_eq!(view.beside, None);
+    }
+
+    #[test]
+    fn over_500_tasks_of_a_project_are_counted_as_left() {
+        let sessions = (0..501)
+            .map(|n| of_task(&format!("s{n}"), Some(&format!("t{n}")), vec![(DAY, day())]))
+            .collect();
+        let view = view(kind_of(SubjectKind::Project, Period::All, sessions));
+        assert_eq!((view.rows.len(), view.rows_left), (500, 1));
     }
 }

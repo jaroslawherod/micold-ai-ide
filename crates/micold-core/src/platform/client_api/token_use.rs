@@ -1,10 +1,10 @@
-//! The token use of a task or a session as a client reads it (#3141,
+//! The token use of a task, a session, a project or a coordinator as a client reads it (#3141,
 //! specs/3141-token-usage-dashboard/contracts/client-api.md §1). Numbers are whole tokens.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Whose token use is asked for. A project's and a coordinator's come with M2.
+/// Whose token use is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SubjectKind {
@@ -12,6 +12,10 @@ pub enum SubjectKind {
     Task,
     /// One session.
     Session,
+    /// A project, by its registry identity: its tasks and its sessions without a task.
+    Project,
+    /// A coordinator: its own sessions, with the tasks it handed out beside them.
+    Coordinator,
 }
 
 /// The thing whose token use this is.
@@ -188,10 +192,12 @@ pub struct RowPart {
     pub figures: Figures,
 }
 
-/// One session of a task.
+/// One task or session in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct UseRow {
-    /// The session.
+    /// `task` or `session`: what `id` names and which page it opens.
+    pub kind: SubjectKind,
+    /// The task or session.
     pub id: String,
     /// Its name, where it is known.
     pub name: Option<String>,
@@ -203,7 +209,32 @@ pub struct UseRow {
     pub parts: Vec<RowPart>,
 }
 
-/// The token use of a task or a session.
+/// A coordinator a project's or a task's page leads to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorLink {
+    /// Its id.
+    pub id: String,
+    /// Its name; `None` once it was removed.
+    pub name: Option<String>,
+}
+
+/// The largest context of the subject's sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PeakRow {
+    /// Its tokens.
+    pub tokens: u64,
+    /// When, in Unix milliseconds.
+    pub at: i64,
+}
+
+/// What helps to see why a session is expensive.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Measures {
+    /// The largest context; `None` without a request.
+    pub peak: Option<PeakRow>,
+}
+
+/// The token use of a task, a session, a project or a coordinator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TokenUseView {
     /// What it is of.
@@ -238,8 +269,15 @@ pub struct TokenUseView {
     pub more_outputs: bool,
     /// `reads` is not all.
     pub more_reads: bool,
-    /// A task's sessions.
+    /// The measurements.
+    pub measures: Measures,
+    /// A task's sessions; a project's tasks and sessions without one; a coordinator's sessions
+    /// and the tasks it handed out. The 500 newest.
     pub rows: Vec<UseRow>,
-    /// Sessions that are not in `rows`.
+    /// Rows that are not in `rows`.
     pub rows_left: u32,
+    /// Not part of `total`: a project's coordinators', or the tasks a coordinator handed out.
+    pub beside: Option<Figures>,
+    /// The coordinators of a project, or the one that handed out a task.
+    pub coordinators: Vec<CoordinatorLink>,
 }
