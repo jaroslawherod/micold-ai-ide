@@ -80,7 +80,7 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 - [x] T048 [US1] The view types in new `crates/micold-core/src/platform/client_api/token_use.rs` (M1's fields only) and `TU/view.rs`. Verify: T047 green.
 - [x] T049 [US1] Failing tests in new `crates/micold-orchestrator/tests/orchestrator/ws_token_use.rs`: a task, a session, a viewer may read, `not_found`, `nothing` as `not_yet`, `before_recording`, `other_cli`, `old_daemon`; the change `token_use` after a stored batch and in no snapshot. New request in `crates/micold-core/tests/{client_api_schema,client_api_vectors}.rs`. Verify: red.
 - [x] T050 [US1] `get_token_use` for a task and a session: `client_api/messages.rs`, `classify.rs`, `diff.rs`; `crates/micold-orchestrator/src/sessions/token_use/view.rs`, `platform/{ws,feed}.rs`; `scripts/dev/api-types.sh`. Verify: T049 and T046 green.
-- [ ] T051 [US1] The client's side of the wire: `packages/protocol/src/{wire,api}.ts` and `mock/`, with a mock task (all parts, two CI fix rounds, subagents, long names) and a mock session for each `nothing`; test first in `packages/protocol/tests/mockContract.test.ts`. Verify: `pnpm --filter @micold/protocol test`; `scripts/dev/api-types.sh --check`.
+- [x] T051 [US1] The client's side of the wire: `packages/protocol/src/{wire,api}.ts` and `mock/`, with a mock task (all parts, two CI fix rounds, subagents, long names) and a mock session for each `nothing`; test first in `packages/protocol/tests/mockContract.test.ts`. Verify: `pnpm --filter @micold/protocol test`; `scripts/dev/api-types.sh --check`.
 
 ## Phase 6: M1, the page (contracts/ui.md) 🎯
 
