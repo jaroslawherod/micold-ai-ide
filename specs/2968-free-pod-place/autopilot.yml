@@ -23,6 +23,9 @@ prs:
   - pr: 3153
     purpose: M2 (merged as 6542bfd09)
     state: merged
+  - pr: 3174
+    purpose: close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T034
