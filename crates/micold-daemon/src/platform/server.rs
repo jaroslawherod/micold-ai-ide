@@ -2699,7 +2699,9 @@ where
                     .into_iter()
                     .map(|(label, root)| (label, std::path::PathBuf::from(root)))
                     .collect();
-                let work = crate::workspaces::unsaved_work::check(repositories, saved).await;
+                let within = state.unsaved_deadline();
+                let work =
+                    crate::workspaces::unsaved_work::check(repositories, saved, within).await;
                 state.send(
                     id,
                     DaemonMsg::OperationOk {

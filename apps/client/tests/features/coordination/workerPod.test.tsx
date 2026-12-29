@@ -174,6 +174,52 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.getByTestId("child-pod-u1")).not.toHaveTextContent("revoked", { exact: false });
   });
 
+  // #2968 US2: the worker of an open task, which is held, paused or waits for its checks.
+  it("shows the worker of an open task without a pod in the user's group, with its session to start and nothing to discard", async () => {
+    const { mock, child, task, push } = await mounted("children");
+    const rests: WorkerPodView = { ...WITHOUT, state: "running", can_discard: false };
+    await push(
+      { type: "task", value: task("a", { unit: "u1", phase: "ci" }) },
+      { type: "task", value: task("b", { unit: "u3", hold: { by: { kind: "coordinator" }, since: 1 } }) },
+      { type: "child", value: child("u1", rests) },
+      { type: "child", value: child("u2", undefined, { last_activity: 99 }) },
+      { type: "child", value: child("u3", rests) },
+    );
+    expect(screen.getAllByTestId(/^child-line-/).map((e) => e.props.testID)).toEqual(["child-line-u1", "child-line-u3", "child-line-u2"]);
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent(/(?<!Closed: )its files are kept and take no place$/i);
+    expect(screen.getByTestId("kept-unsaved-u1")).toHaveTextContent(/notes\.md/);
+    expect(screen.queryByTestId("kept-discard-u1")).toBeNull();
+    // The server refuses the session of a held task until it is resumed.
+    expect(screen.queryByTestId("kept-start-u3")).toBeNull();
+    expect(screen.getByTestId("kept-held-u3")).toHaveTextContent(en["coordinator.worker.onHold"]);
+    expect(screen.queryByTestId("kept-held-u1")).toBeNull();
+    expect(screen.getByTestId("child-state-u3")).toHaveTextContent(en["child.state.onHold"]);
+    expect(screen.getByTestId("child-state-u1")).toHaveTextContent(en["child.state.working"]);
+    const start = jest.spyOn(mock.api.orchestrator, "startWorkerSession").mockResolvedValue(undefined as never);
+    await press(screen.getByTestId("kept-start-u1"));
+    expect(start).toHaveBeenCalledWith("u1");
+  });
+
+  it("leaves a task its own text on the board while its worker rests, and says once that it waits for room", async () => {
+    const { task, push } = await mounted("kanban");
+    const rests: WorkerPodView = { ...WITHOUT, state: "running", can_discard: false };
+    const waits: WorkerPodView = { ...rests, without_pod: { ...rests.without_pod!, coming_back: "waiting_for_room" } };
+    await push({ type: "task", value: task("a", { pod: rests, phase: "ci", waiting: { cause: "checks" } }) });
+    expect(screen.getByTestId("task-wait-a")).toHaveTextContent("Waits for the checks", { exact: false });
+    expect(screen.queryByTestId("task-pod-a")).toBeNull();
+    await push({ type: "task", value: task("a", { pod: waits, waiting: { cause: "machine" } }) });
+    expect(screen.getByTestId("task-wait-a")).toHaveTextContent("Paused: waits for room on its machine", { exact: false });
+    expect(screen.queryByTestId("task-pod-a")).toBeNull();
+    await push({ type: "task", value: task("a", { pod: { ...waits, cause: "worker.pod.no_node" }, waiting: { cause: "machine" } }) });
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("Waits for room, then its session starts: no node of the cluster has room for its pod", { exact: false });
+    // A session that the user started waits for room while the task still waits for its checks.
+    await push({ type: "task", value: task("a", { pod: waits, waiting: { cause: "checks" } }) });
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("Waits for room", { exact: false });
+    // It did not come back: the board says why.
+    await push({ type: "task", value: task("a", { pod: { ...rests, cause: "worker.pod.not_online" }, blocks: [{ cause: "worker_failed" }] }) });
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("It did not come back: its daemon did not come online in time", { exact: false });
+  });
+
   it("says it in Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { child, push } = await mounted("children");

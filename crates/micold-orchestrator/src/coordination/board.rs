@@ -12,6 +12,7 @@ use micold_core::coordination::board::{
 use micold_core::coordination::message::MAX_BODY_BYTES;
 use micold_core::coordination::pr_monitor::PrState;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::fleet::store::CoordinatorStore;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -20,6 +21,7 @@ use super::beside_store::Beside;
 use super::holds::Told;
 use super::messages::{ask_bounces, clipped, pointers_of, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
+use super::worker_pods::cause_text;
 use crate::coordination::board_store::{
     bounce_request, bounce_requests, Advanced, Loaded, PrReport, Reads,
 };
@@ -800,9 +802,15 @@ fn tell_mark(
         }
     };
     let after = task.task.after.as_deref().and_then(|a| board.task(a));
+    // A worker that did not come back on its files says why (#2968 FR-009).
+    let gave_up = |row: &&WorkerRecord| {
+        row.gave_up() && Some(&row.unit) == task.unit.as_ref() && cause == BlockCause::WorkerFailed
+    };
+    let why = board.workers.iter().find(gave_up).map(cause_text);
     let body = json!({
         "task": task_value(task, board),
         "cause": cause.as_str(),
+        "why": why,
         "after": task.task.after,
         "after_state": after.map(StoredTask::phase_text),
         "next": next,

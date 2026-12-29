@@ -45,9 +45,10 @@ pub fn quota_refusal(status: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Whether the quota that refused a pod with this `message` counts memory limits, so that the pod
-/// needs a smaller limit, not only a smaller request (#3110).
-pub fn quota_counts_limit(message: &str) -> bool {
+/// Whether the quota that refused a pod with this `message` counts limits of `resource` (`memory`
+/// or `cpu`), so that the pod needs a smaller limit, not only a smaller request (#3110, #3143).
+pub fn quota_counts_limit(message: &str, resource: &str) -> bool {
+    let limit = format!("limits.{resource}");
     let Some((_, refusal)) = message.split_once("exceeded quota: ") else {
         return false;
     };
@@ -55,7 +56,7 @@ pub fn quota_counts_limit(message: &str) -> bool {
     let requested = requested.and_then(|rest| rest.split_once(", used: "));
     requested.is_some_and(|(requested, _)| {
         let mut names = requested.split(',').filter_map(|one| one.split_once('='));
-        names.any(|(name, _)| name.trim() == "limits.memory")
+        names.any(|(name, _)| name.trim() == limit)
     })
 }
 
@@ -148,7 +149,7 @@ mod tests {
             "limits.memory=8Gi,requests.memory=6Gi",
             "limits.cpu=4,limits.memory=8Gi",
         ] {
-            assert!(quota_counts_limit(&refused(counts)), "{counts}");
+            assert!(quota_counts_limit(&refused(counts), "memory"), "{counts}");
         }
         for other in [
             "requests.memory=6Gi",
@@ -156,13 +157,25 @@ mod tests {
             "limits.cpu=4",
             "pods=1",
         ] {
-            assert!(!quota_counts_limit(&refused(other)), "{other}");
+            assert!(!quota_counts_limit(&refused(other), "memory"), "{other}");
         }
-        assert!(!quota_counts_limit("exceeded quota: limits.memory=8Gi"));
-        assert!(!quota_counts_limit(
-            "0/1 nodes are available: 1 Insufficient memory."
-        ));
-        assert!(!quota_counts_limit(""));
+        // #3143: each resource answers for itself.
+        for (requested, cpu) in [
+            ("limits.cpu=4", true),
+            ("limits.cpu=4,limits.memory=8Gi", true),
+            ("limits.memory=8Gi", false),
+            ("requests.cpu=4", false),
+        ] {
+            let counted = quota_counts_limit(&refused(requested), "cpu");
+            assert_eq!(counted, cpu, "{requested}");
+        }
+        for none in [
+            "exceeded quota: limits.memory=8Gi",
+            "0/1 nodes are available: 1 Insufficient memory.",
+            "",
+        ] {
+            assert!(!quota_counts_limit(none, "memory"), "{none}");
+        }
     }
 
     /// #2996: a pod at its scheduling gate has not been looked at; it does not lack room.

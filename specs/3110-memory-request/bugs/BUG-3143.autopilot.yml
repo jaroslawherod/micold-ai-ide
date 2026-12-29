@@ -1,0 +1,101 @@
+flow: bugfix
+issue: 3143
+slug: cpu-limit-above-request
+input: "Bugfix 3143: a daemon template's CPU limit may be above its request"
+labels:
+  - bug
+  - "flow:bugfix"
+  - "area:k8s"
+effort: low
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-539ck2
+started: 2026-12-28
+phase: done
+next_step: handoff
+prs:
+  - pr: 3142
+    purpose: "Bugfix BUG-3143 with #3139"
+    state: ci
+milestones:
+  - id: M2
+    tasks: T033-T039
+    tier: full
+    deliverable: "a template's CPU limit may be above its request, and pods get both as written"
+    state: ci
+tasks:
+  - id: B
+    unit: Bugfix unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs only, no code changed"
+  - id: T033-T039
+    unit: Milestone unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "fmt ok; clippy -D warnings ok (core, orchestrator, e2e); orchestrator tests ok; core tests ok but settings and worktree_leftovers cases that cannot pass as root"
+      - gate: e2e-inventory
+        status: run
+        result: ok
+      - gate: kind
+        status: excluded
+        reason: "CI, label run-e2e"
+decisions:
+  - id: D1
+    phase: bugfix
+    question: "How do CPU request and limit behave in a template, and what is the project's CPU value"
+    answer: "Limit at or above request, absent means request; the project value is the limit; no per-project request; a coordinator gets limits.cpu only when above its request"
+    by: agent-resolved
+    evidence: "specs/3110-memory-request/spec.md#FR-023"
+  - id: D2
+    phase: bugfix
+    question: "Bugfix flow although the patch changes a rule the spec of #3110 stated"
+    answer: "bugfix: the user reported the rule as a bug and the dispatch fixes the flow and design; 7 fix tasks"
+    by: agent-resolved
+    evidence: "specs/3110-memory-request/bugs/BUG-3143.md"
+reviews:
+  - review: "Bug rubric"
+    round: 1
+    scope: "BUG-3143 patch"
+    head: a52054e766178f4b74440a57186f07a8bef697ee
+    snapshot: "f5256e1aaefe703b9e367a154dbcace21655978f:a52054e766178f4b74440a57186f07a8bef697ee"
+    verdict: "CLEAN, 1 MINOR fixed, prose only"
+  - review: A code-review medium
+    round: 2
+    scope: M2
+    snapshot: "17677bbe3ff81ba7839525d43062f30a6f45702e:05558a0427ce0041270d923f5b5dda1466ba21e2"
+    head: 05558a0427ce0041270d923f5b5dda1466ba21e2
+    verdict: CLEAN
+  - review: A code-review medium
+    round: 1
+    scope: M2
+    snapshot: "147d6f5e896cc49c9a289e874f9e9456a58f6f46:8b4696da2e0b0a403c79fd67ca78e86e5505a2e4"
+    head: 8b4696da2e0b0a403c79fd67ca78e86e5505a2e4
+    verdict: "CHANGES: 1 MAJOR fixed (CPU wait for room), 1 pre-existing left as followup"
+  - review: A code-review medium
+    round: 2
+    scope: M2
+    snapshot: "17677bbe3ff81ba7839525d43062f30a6f45702e:05558a0427ce0041270d923f5b5dda1466ba21e2"
+    head: 05558a0427ce0041270d923f5b5dda1466ba21e2
+    verdict: CLEAN
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "Pre-existing (#3110): a confirmed memory raise that lifts a memory request previously cut to the limit, where the template sets it below its limit, is not reported as waiting for room (worker_resize.rs larger_as_confirmed)"
+phase_times:
+  - phase: bugfix
+    kind: work
+    started_at: "2026-12-28T21:30:14Z"
+    ended_at: "2026-12-28T22:43:02Z"
+    wall_seconds: 4368

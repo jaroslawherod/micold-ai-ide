@@ -28,7 +28,7 @@ use micold_core::platform::protocol::messages::{
 };
 use micold_core::sessions::session::SessionId;
 use micold_orchestrator::coordination::board::{
-    advance, record_plan, reported, tell_missed, wall_ms, Projects,
+    advance, record_plan, reported, tell_missed, Projects,
 };
 use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks, SessionsEnv};
 use micold_orchestrator::coordination::board_store::{Loaded, Reads};
@@ -63,6 +63,7 @@ use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
+use super::board::report_ms;
 use super::store_support::{dialect_handles, text_rows};
 use super::support::claim;
 
@@ -442,9 +443,7 @@ impl World {
         let Registered::Monitor(m) = made else {
             panic!("watched elsewhere");
         };
-        // Later than any read before it, which would count as made for it.
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        reported(&self.env(), unit, wall_ms()).unwrap();
+        reported(&self.env(), unit, report_ms()).unwrap();
         m.id
     }
 

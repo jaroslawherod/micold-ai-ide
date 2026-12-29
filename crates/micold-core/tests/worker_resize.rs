@@ -6,8 +6,8 @@ use micold_core::coordination::worker_pod::{
     Stepped, WorkerCause, WorkerRecord, WorkerState,
 };
 use micold_core::coordination::worker_resize::{
-    answer, restarts_for, Answer, Because, Confirmed, EndSeen, HeldSeen, HoldSeen, Resize, Size,
-    SizesSeen,
+    answer, restarts_for, Answer, Because, Confirmed, Counted, EndSeen, HeldSeen, HoldSeen, Resize,
+    Size, SizesSeen,
 };
 use micold_core::fleet::daemon_instance::{
     AppliedSettings, DaemonInstanceStatus, EndReason, Phase, Reason, Termination,
@@ -27,6 +27,15 @@ const fn with_request(memory_mib: u64, request_mib: u64, cpu_milli: u64) -> Size
         memory_mib,
         request_mib,
         cpu_milli,
+        cpu_request_milli: cpu_milli,
+    }
+}
+
+/// A quota that counts memory limits, or one that does not.
+const fn memory_limit(counted: bool) -> Counted {
+    Counted {
+        memory: counted,
+        cpu: false,
     }
 }
 
@@ -663,6 +672,7 @@ fn the_sizes_are_read_from_the_status() {
             memory: memory.into(),
             memory_request: None,
             cpu: "2".into(),
+            cpu_request: None,
         })
     };
     let up = DaemonInstanceStatus {
@@ -749,8 +759,16 @@ fn a_pod_asks_for_more_by_its_request_and_its_processor() {
         (with_request(10240, 2048, 1000), false, true),
         (with_request(6144, 2048, 2000), false, false),
     ] {
-        assert_eq!(next.asks_more_than(had, false), node, "{next:?}");
-        assert_eq!(next.asks_more_than(had, true), quota_of_limits, "{next:?}");
+        assert_eq!(
+            next.asks_more_than(had, memory_limit(false)),
+            node,
+            "{next:?}"
+        );
+        assert_eq!(
+            next.asks_more_than(had, memory_limit(true)),
+            quota_of_limits,
+            "{next:?}"
+        );
     }
 }
 
@@ -762,6 +780,7 @@ fn the_request_and_the_quota_are_read_from_the_status() {
         memory: "8Gi".into(),
         memory_request: request.map(str::to_owned),
         cpu: "2".into(),
+        cpu_request: None,
     };
     assert_eq!(Size::of(&applied(None)), Some(LARGE));
     let lower = Size::of(&applied(Some("2147483648")));
@@ -773,7 +792,9 @@ fn the_request_and_the_quota_are_read_from_the_status() {
             message: Some(message.into()),
             ..DaemonInstanceStatus::new(Phase::Starting).with_reason(reason)
         };
-        SizesSeen::of(Some(LARGE), false, Some(&status)).counts_limit
+        SizesSeen::of(Some(LARGE), false, Some(&status))
+            .counted
+            .memory
     };
     let of_limits = "pods \"a\" is forbidden: exceeded quota: q, requested: limits.memory=8Gi, \
                      used: limits.memory=8Gi, limited: limits.memory=12Gi";
@@ -826,7 +847,8 @@ fn a_wait_for_room_names_what_found_none() {
     let small = with_request(8192, 2048, 2000);
     let seen = |wanted: Size, counts_limit, confirmed: (bool, bool)| {
         with(no_room(T0 + 180), |s| {
-            (s.applied, s.wanted, s.counts_limit) = (Some(small), Some(wanted), counts_limit);
+            (s.applied, s.wanted, s.counted) =
+                (Some(small), Some(wanted), memory_limit(counts_limit));
             s.confirmed = Confirmed {
                 memory: confirmed.0,
                 request: confirmed.1,
@@ -876,7 +898,7 @@ fn a_wait_for_the_room_of_a_limit_goes_on_while_no_refusal_is_named() {
     let seen = |now, wanted, refused, counts_limit| {
         with(no_room(now), |s| {
             (s.applied, s.wanted) = (Some(small), Some(wanted));
-            (s.no_room, s.counts_limit) = (refused, counts_limit);
+            (s.no_room, s.counted) = (refused, memory_limit(counts_limit));
         })
     };
     let larger_limit = with_request(10_240, 2048, 2000);
@@ -952,4 +974,77 @@ fn a_session_that_stays_down_in_its_new_pod_is_started_or_says_why_not() {
         ..down(T0 + 60)
     };
     assert_eq!(run(&starting, &at_rest).effects, []);
+}
+
+/// #3143 FR-023: a node has to have room for the processor request; the limit counts only for a
+/// quota that names it, and the wait names what found none.
+#[test]
+fn a_pod_waits_for_the_processor_it_requests_and_a_counted_limit() {
+    let had = Size {
+        cpu_request_milli: 1000,
+        ..size(8192, 2000)
+    };
+    let higher_request = Size {
+        cpu_request_milli: 1500,
+        ..had
+    };
+    let higher_limit = Size {
+        cpu_milli: 4000,
+        ..had
+    };
+    let quota = Counted {
+        memory: false,
+        cpu: true,
+    };
+    for counted in [Counted::default(), quota] {
+        assert!(higher_request.asks_more_than(had, counted));
+    }
+    assert!(!higher_limit.asks_more_than(had, Counted::default()));
+    assert!(higher_limit.asks_more_than(had, quota));
+    assert_eq!(
+        higher_limit.cpu(Counted::default()),
+        had.cpu(Counted::default())
+    );
+    assert_ne!(higher_limit.cpu(quota), had.cpu(quota));
+
+    let applied = AppliedSettings {
+        settings_hash: "h".into(),
+        memory: "8Gi".into(),
+        memory_request: None,
+        cpu: "2".into(),
+        cpu_request: Some("1".into()),
+    };
+    assert_eq!(Size::of(&applied), Some(had));
+    let refusal = "pods \"a\" is forbidden: exceeded quota: q, requested: limits.cpu=4, \
+                   used: limits.cpu=4, limited: limits.cpu=6";
+    let status = DaemonInstanceStatus {
+        message: Some(refusal.into()),
+        ..DaemonInstanceStatus::new(Phase::Starting).with_reason(Reason::QuotaExceeded)
+    };
+    assert_eq!(
+        SizesSeen::of(Some(had), false, Some(&status)).counted,
+        quota
+    );
+}
+
+/// #3143 FR-023: a confirmed processor limit that was below the template's request cuts it. Raising
+/// that limit raises the request again, and a pod that finds no room for it is waited for.
+#[test]
+fn a_raised_processor_limit_that_frees_the_templates_request_is_waited_for() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..worker()
+    };
+    let of = |request, limit| Size {
+        cpu_request_milli: request,
+        ..size(8192, limit)
+    };
+    let seen = with(no_room(T0 + 180), |s| {
+        (s.applied, s.wanted) = (Some(of(500, 500)), Some(of(1000, 4000)));
+        s.confirmed = Confirmed {
+            cpu: true,
+            ..Confirmed::default()
+        };
+    });
+    assert_eq!(run(&down, &seen).change, Some(Change::WaitingForRoom));
 }

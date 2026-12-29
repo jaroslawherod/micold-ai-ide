@@ -5,33 +5,60 @@ use super::*;
 
 impl Stand {
     /// A tool call of the worker of `row`.
-    async fn worker_calls(&self, row: &WorkerRecord, tool: &str, args: Value) {
+    pub(super) async fn worker_calls(&self, row: &WorkerRecord, tool: &str, args: Value) {
         let (daemon, session) = (row.instance.as_ref().unwrap(), self.session(row).await);
         let called = self.call_from(daemon, &session, tool, args).await;
         called.unwrap_or_else(|e| panic!("{tool}: {}", e.message));
     }
 
     /// A worker that committed a file and reported pull request 7 of its task, with the task.
-    async fn with_pull_request(&self, office: &Office) -> (WorkerRecord, String) {
+    pub(super) async fn with_pull_request(&self, office: &Office) -> (WorkerRecord, String) {
         let (row, task) = self.at_work(office).await;
-        let at = self.worktree(&row);
+        self.makes_pull_request(office, &row, &task, 7).await;
+        (row, task)
+    }
+
+    /// The worker of `row` commits a file and reports pull request `number` of its `task`.
+    pub(super) async fn makes_pull_request(
+        &self,
+        office: &Office,
+        row: &WorkerRecord,
+        task: &str,
+        number: u64,
+    ) {
+        self.commits(row);
+        self.reports_pull_request(office, row, task, number).await;
+    }
+
+    /// The worker of `row` commits a file and pushes it.
+    pub(super) fn commits(&self, row: &WorkerRecord) {
+        let at = self.worktree(row);
         std::fs::write(at.join("mine"), "").unwrap();
         git(&at, &["add", "mine"]);
         git(&at, &["commit", "-qm", "work"]);
         self.push(&at);
+    }
+
+    /// The worker of `row` reports pull request `number` of its `task`, which then waits for its checks.
+    pub(super) async fn reports_pull_request(
+        &self,
+        office: &Office,
+        row: &WorkerRecord,
+        task: &str,
+        number: u64,
+    ) {
         let plan = json!({"plan": "do it"});
-        self.worker_calls(&row, "record_plan", plan).await;
+        self.worker_calls(row, "record_plan", plan).await;
         until("its plan is taken", async || {
-            self.task(office, &task).await["phase"] == "implement"
+            self.task(office, task).await["phase"] == "implement"
         })
         .await;
-        self.worker_calls(&row, "report_pr", json!({"number": 7}))
+        self.worker_calls(row, "report_pr", json!({"number": number}))
             .await;
         until("it waits for its checks", async || {
-            self.task(office, &task).await["phase"] == "ci"
+            self.task(office, task).await["phase"] == "ci"
         })
         .await;
-        (row, task)
     }
 
     /// Somebody merges pull request 7 on GitHub and the runtime reads it.
@@ -44,25 +71,22 @@ impl Stand {
     }
 }
 
-/// US2.12, FR-035: a worker whose task waits for its checks keeps its pod and its conversation; once
-/// somebody merged its pull request on GitHub, the pod goes with no call of the coordinator.
+/// US2.12, FR-035: the conversation of a worker whose task waits for its checks is kept, without a pod
+/// (#2968); once somebody merged its pull request on GitHub, its files go too, with no call of the
+/// coordinator and no new pod (FR-011).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_merge_on_github_gives_the_pod_back_and_waiting_for_checks_does_not() {
+async fn a_merge_on_github_removes_the_files_of_a_worker_without_a_pod() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let (row, task) = stand.with_pull_request(&office).await;
-    until("its worker is parked", async || {
-        stand.unit(&row).await.is_parked()
-    })
-    .await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    let [waits] = &stand.workers().await[..] else {
-        panic!("its pod stays while it waits")
-    };
+    let at = stand.worktree(&row);
+    let waits = stand.is_away(&row).await;
     assert_eq!((waits.state, waits.over), (WorkerState::Running, None));
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Running);
+    assert!(at.exists());
 
     stand.merged_on_github().await;
     stand.nothing_left(&office).await;
+    assert!(!at.exists());
     assert_eq!(stand.task(&office, &task).await["phase"], "done");
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
     assert!(stand.kept_told(&office).await.is_empty());
@@ -96,7 +120,7 @@ async fn a_task_that_is_done_without_a_pull_request_gives_its_pod_back() {
 }
 
 /// Every client's row of the worker `unit`.
-async fn shown(stand: &Stand, office: &Office, unit: &str) -> Value {
+pub(super) async fn shown(stand: &Stand, office: &Office, unit: &str) -> Value {
     let mut ws = stand.api.client().await;
     let ask = json!({"id":1,"type":"list_children","coordinator":office.coordinator});
     let children = ws.ask(ask).await;
@@ -120,7 +144,7 @@ pub(super) async fn start_session(stand: &Stand, unit: &str) -> Value {
 
 impl Stand {
     /// [`Stand::with_clean_office`] whose workers' turns end, with `enrol` as the bound of a start.
-    async fn clean_with(enrol: Duration) -> (Self, Office) {
+    pub(super) async fn clean_with(enrol: Duration) -> (Self, Office) {
         let (stand, office) = Self::start_with(enrol).await.furnished().await;
         let turn = crate::structured::fixture("text-turn.jsonl");
         let script = format!("on-message {}\n", turn.display());
@@ -129,7 +153,7 @@ impl Stand {
     }
 
     /// The row of `unit` once `holds` holds of it.
-    async fn row_that(
+    pub(super) async fn row_that(
         &self,
         unit: &str,
         what: &str,

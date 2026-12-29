@@ -6,6 +6,8 @@
 
 **Status**: Draft
 
+**Bugfix**: 2026-12-28 — [BUG-3143] A template's processor limit may be above its request (FR-023, SC-009).
+
 **Input**: User description: "allow to tune memory that request memory will be different than limit" (issue #3110)
 
 ## Terms
@@ -145,7 +147,7 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
 **Which values a pod gets**
 
 - **FR-001**: A template MUST be able to give a memory limit above the memory request, for each role on its own. Without a limit, the limit MUST be the request.
-  A limit below the request, or one that is no quantity, MUST make the template refused, naming the role and the field. The rule for the processor stays: its limit equals its request.
+  A limit below the request, or one that is no quantity, MUST make the template refused, naming the role and the field. ~~The rule for the processor stays: its limit equals its request.~~ (superseded by FR-023, BUG-3143)
 - **FR-002**: Every pod made from a template MUST have the memory request and the memory limit that are in force for its role. For a coordinator these are the
   template's.
 - **FR-003**: For a worker, the memory limit in force MUST be the project's own limit, else the template's. The memory request in force MUST be, in this order, the project's
@@ -209,12 +211,18 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
   Tests below that level MUST cover both roles of a template and the case without a request.
 - **FR-022**: The user guide MUST describe the two values: in the templates' values, in the worker settings of a project, in a coordinator's proposals, and in the room that pods need. The last MUST say that room is counted by the request, that
   a node whose pods together may use more than it has can evict them, those above their request first, and that a quota can count both.
+- **FR-023** (BUG-3143): A template MUST be able to give a processor limit at or above the processor request, for each role on its own; without one the
+  limit is the request. A limit below the request, or one that is no quantity, MUST make the template refused with `roles.<role>.cpu.limits must be a quantity
+  not below requests`. A project's processor value is the limit. A worker's processor request is the template's request, cut to the limit in force, where the
+  template sets its limit above its request, else the limit in force. A coordinator's pod has the template's request, and a processor limit only where the
+  template's is above it. A worker waits for room by the processor request, and by the limit only when a quota refused it. FR-004 and FR-007 hold for the
+  processor too.
 
 ### What changes from earlier specs
 
 | Rule | Now |
 |---|---|
-| #2689 FR-007 and the template's check "memory.limits must equal requests" | The memory limit may be above the request (FR-001). The processor's rule stays. |
+| #2689 FR-007 and the template's check "memory.limits must equal requests" | The memory limit may be above the request (FR-001). ~~The processor's rule stays.~~ The processor limit may be above its request too (FR-023, BUG-3143). |
 | #2996, assumption: a confirmed memory is the pod's request and limit alike | It is the limit. The request follows it unless the project or the template sets one (FR-003). |
 | #2996 FR-016: a proposal is outdated when its old value no longer holds | An open proposal for the request stays when only the limit changed and it is still allowed (FR-013). |
 | #2996 FR-013: a peak above 90% of the limit is evidence for more memory | For the limit only. The request needs an eviction or a kill for want of memory (FR-017). |
@@ -242,10 +250,12 @@ memory request of 2 GiB. The user confirms it on the card; the limit stays 6 GiB
 - **SC-006**: An upgrade with unchanged templates and project values replaces 0 pods because of this feature.
 - **SC-007**: After a change of either value, 0 running workers are restarted, apart from one that was killed under a smaller limit.
 - **SC-008**: In 100% of the tested cases, a worker that waits for room starts after a confirmed or reverted request that fits, without any other action.
+- **SC-009** (BUG-3143): A template with a worker processor request of 1 and limit of 4 makes worker pods with exactly these two values, and no worker stays gated because of it.
 
 ## Out of scope
 
-- Separate processor requests and limits.
+- ~~Separate processor requests and limits.~~ A project's own processor request, and a field or proposal for it (BUG-3143: a template sets the two apart, FR-023).
+- Pods without any processor limit for a worker.
 - Changing the memory of coordinators' pods in the app (#3084); a template sets it.
 - A field in the app to type either memory value, or any other worker setting, without a proposal.
 - Another default in the chart: its templates keep an equal request and limit.

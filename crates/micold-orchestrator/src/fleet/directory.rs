@@ -588,7 +588,7 @@ pub trait LinkDirectory: Send + Sync {
 /// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a daemon has to say what is unsaved on it (#2915 research R9).
-const UNSAVED_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
+pub(crate) const UNSAVED_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
 /// How long a worker's daemon has to say whether it holds (#2996); it only looks at its sessions.
 const HOLD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long a state-area request may take: a first start creates a repository and a session.
@@ -1429,6 +1429,8 @@ pub struct InProcess {
     services: Option<Arc<crate::platform::runtime::Services>>,
     /// The GitHub API the reads go to (#2126, FR-018).
     github_api: String,
+    /// How long a daemon has to say what is unsaved on it.
+    unsaved_wait: std::time::Duration,
     /// Where the orchestrator reads a project's Jira tickets with its token (#2341).
     jira: crate::trackers::jira_api::JiraReader,
     /// Each project's setup command, by daemon and project id (#2061 M6a2), when there is no
@@ -1552,6 +1554,7 @@ impl InProcess {
             serials: Mutex::default(),
             services: None,
             github_api: micold_daemon::trackers::github_http::base_url(),
+            unsaved_wait: UNSAVED_DEADLINE,
             jira: crate::trackers::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
@@ -1693,6 +1696,12 @@ impl InProcess {
         services: Option<Arc<crate::platform::runtime::Services>>,
     ) -> Self {
         self.services = services;
+        self
+    }
+
+    /// This directory, waiting `wait` for a daemon to say what is unsaved on it.
+    pub fn with_unsaved_wait(mut self, wait: std::time::Duration) -> Self {
+        self.unsaved_wait = wait;
         self
     }
 
@@ -3582,7 +3591,7 @@ impl InProcess {
                 saved,
             };
             let reason = |kind, _| refusal_reason(kind);
-            Self::operation_with(&mut conversation, &request, UNSAVED_DEADLINE, reason).await
+            Self::operation_with(&mut conversation, &request, self.unsaved_wait, reason).await
         };
         match asked.await {
             Ok(OperationResult::UnsavedWork(work)) => work,

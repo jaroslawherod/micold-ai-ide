@@ -8,15 +8,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
-    absorb, answer_resumes, merged_without_approval, observe, settle, wants_session, AutoFix,
-    BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark, Given, HoldEnd, Item,
-    ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState,
-    Trouble, TroubleRecord, Want, Worker,
+    absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, observe, settle,
+    wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark,
+    Given, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
+    ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::flow_refusal::FlowRefusal;
@@ -160,9 +161,12 @@ pub struct Loaded {
     pub(super) answered: Option<GivenAnswer>,
     /// How the wait of an item for the user's go-ahead ended in this step, by task.
     pub(super) hold_ends: BTreeMap<String, HoldEnd>,
-    /// The worker pods that are starting, by task, and what a hold makes of them (#2956 FR-031).
+    /// The worker pods that are starting, by task, and what this change makes of those and of the pods
+    /// that were given back (#2956 FR-031, #2968).
     pub(super) starting: BTreeMap<String, WorkerRecord>,
     pub(super) pods: Vec<PodWrite>,
+    /// The rows of the workers' pods, once the host was looked at.
+    pub(super) workers: Vec<WorkerRecord>,
 }
 
 impl Loaded {
@@ -176,6 +180,17 @@ impl Loaded {
         self.board
             .item(id)
             .is_some_and(|i| wants_session(i, self.judged(id)))
+    }
+
+    /// [`Self::wants_session`] of a board that was only read, whose reports nobody has judged yet: one that GitHub
+    /// was not read for since asks for no session.
+    pub(super) fn wants_session_as_read(&self, id: &str) -> bool {
+        self.board.item(id).is_some_and(|item| {
+            let facts = self.facts.get(id).cloned().unwrap_or_default();
+            let judged = observe(&self.board, item, &facts)
+                .map_or_else(|| self.judged(id), |seen| seen.judged);
+            wants_session(item, judged)
+        })
     }
 
     /// Whether an unread answer resumes the parked worker of the item `id` (#2899).
@@ -208,6 +223,26 @@ impl Loaded {
             }
             wants_session(&item, self.judged(id))
         })
+    }
+
+    /// Whether the item `id` asks for the pod of its worker, or would once that runs again: then the
+    /// board brings it back, with its slot (#2968, plan *Design* 3).
+    pub fn brings_back(&self, id: &str) -> bool {
+        let Some(at) = self.board.items.iter().position(|i| i.id == id) else {
+            return false;
+        };
+        let mut board = self.board.clone();
+        if let Some(open) = board.items[at].open_mut() {
+            open.blocks.remove(&BlockCause::WorkerFailed);
+            if !open.blocks.is_empty() {
+                return false;
+            }
+        }
+        if let Some(rooms) = &mut board.rooms {
+            rooms.gone.insert(id.to_owned());
+            rooms.gave_up.remove(id);
+        }
+        asks_for_pod(&board, &board.items[at])
     }
 
     /// How the last report of the item `id` stands.
@@ -503,7 +538,41 @@ impl Loaded {
                 self.left_review(item, *cause, reads.now);
             }
         }
+        if reads.fresh {
+            self.pods_wanted(reads.now);
+        }
         changes
+    }
+
+    /// What this run decided about the workers without a pod (#2968, data-model.md *State table*): one
+    /// that was given its place comes back, and one whose item lacks nothing but the place keeps the next
+    /// one from new starts. A user's **Start session** is its driver's.
+    fn pods_wanted(&mut self, now: i64) {
+        let Some(rooms) = &self.board.rooms else {
+            return;
+        };
+        for row in &self.workers {
+            let is_boards = row.pod == PodAt::Away && !row.by_hand && row.over.is_none();
+            let task = self
+                .tasks
+                .iter()
+                .find(|t| is_boards && t.is_open() && t.unit.as_deref() == Some(row.unit.as_str()));
+            let Some(item) = task.and_then(|t| self.board.item(&t.task.id)) else {
+                continue;
+            };
+            let new = if rooms.brought.contains(&item.id) {
+                row.admitted_by_board(now)
+            } else {
+                let waits = lacks_pod_only(&self.board, item);
+                WorkerRecord {
+                    wanted_since: row.wanted_since.or(Some(now)).filter(|_| waits),
+                    ..row.clone()
+                }
+            };
+            if new != *row {
+                self.pods.push(PodWrite::put(row, new));
+            }
+        }
     }
 
     /// Keeps what a move of the rules rests on: the evidence, so that it returns the item once, and
@@ -978,6 +1047,7 @@ impl SqlQueueStore {
         let rooms = self
             .rooms_in(&mut *conn, &tasks, &items, reads, now, quiet_until)
             .await?;
+        let (rooms, workers) = rooms.unzip();
         let starts = |t: &StoredTask| t.is_open() && t.unit.is_none() && !t.place_in(Phase::Todo);
         let mut starting = BTreeMap::new();
         if tasks.iter().any(starts) {
@@ -995,6 +1065,7 @@ impl SqlQueueStore {
         let mut loaded = Loaded {
             unstopped,
             starting,
+            workers: workers.unwrap_or_default(),
             approval_off,
             auto_fix,
             let_go,
@@ -1316,6 +1387,11 @@ impl SqlQueueStore {
                     loaded.judged.insert(item.id.clone(), seen.judged);
                 }
             }
+            for item in &mut loaded.board.items {
+                if let Some(judged) = loaded.judged.get(&item.id) {
+                    item.judged = *judged;
+                }
+            }
             Ok(loaded)
         })
     }
@@ -1328,7 +1404,7 @@ impl SqlQueueStore {
             let mut loaded = self.load(&mut conn, reads).await?;
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             loaded.step(reads);
-            let still = loaded.write_back(&before, reads.now).is_empty();
+            let still = loaded.write_back(&before, reads.now).is_empty() && loaded.pods.is_empty();
             Ok((still && loaded.decisions == decided).then_some(loaded))
         })?;
         match still {
@@ -1349,10 +1425,7 @@ impl SqlQueueStore {
     ) -> Result<(R, Advanced), StoreError> {
         let (out, done, _) = self
             .change_beside(reads, &Beside::default(), f)?
-            .ok_or_else(|| {
-                self.db
-                    .corrupt("a board change that writes no pod was refused")
-            })?;
+            .ok_or_else(|| self.db.corrupt("a pod changed under a board change"))?;
         Ok((out, done))
     }
 
@@ -1376,6 +1449,11 @@ impl SqlQueueStore {
                 return Ok(None);
             };
             let mut loaded = self.load(&mut tx, reads).await?;
+            if let Some(unit) = &beside.at_rest {
+                if !super::worker_place::rests_in(&mut tx, &tenant, &loaded, unit).await? {
+                    return Ok(None);
+                }
+            }
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             let auto_fix = loaded.auto_fix.clone();
             let out = f(&mut loaded);
@@ -1383,7 +1461,7 @@ impl SqlQueueStore {
             let ids = loaded.write_back(&before, reads.now);
             let plan = loaded.plan_write.take();
             let same = loaded.decisions == decided && loaded.auto_fix == auto_fix;
-            if ids.is_empty() && plan.is_none() && same {
+            if ids.is_empty() && plan.is_none() && same && loaded.pods.is_empty() {
                 if !beside.is_empty() {
                     tx.commit().await?;
                 }
@@ -1455,7 +1533,10 @@ impl SqlQueueStore {
             self.store_auto_fix(&mut tx, &auto_fix, &loaded.auto_fix)
                 .await?;
             for write in &loaded.pods {
-                super::worker_pods_store::write_in(&mut tx, &tenant, write).await?;
+                // Another row than the one it was decided on: all of it is decided again.
+                if !super::worker_pods_store::write_in(&mut tx, &tenant, write).await? {
+                    return Ok(None);
+                }
             }
             self.store_decisions(&mut tx, &decided, &loaded.decisions)
                 .await?;
@@ -1572,14 +1653,8 @@ impl SqlQueueStore {
             fresh: false,
             now: 0,
         };
-        let mut loaded = self.load(conn, reads).await?;
-        if let Some(item) = loaded.board.item(task) {
-            let facts = loaded.facts.get(task).cloned().unwrap_or_default();
-            if let Some(seen) = observe(&loaded.board, item, &facts) {
-                loaded.judged.insert(task.to_owned(), seen.judged);
-            }
-        }
-        Ok(loaded.wants_session(task))
+        let loaded = self.load(conn, reads).await?;
+        Ok(loaded.wants_session_as_read(task))
     }
 
     async fn store_moves(

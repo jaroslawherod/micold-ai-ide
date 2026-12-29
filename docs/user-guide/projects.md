@@ -130,6 +130,9 @@ the smallest and largest value that the administrator allows. A text is named by
 **Memory limit** is the most that a worker may use: above it, it is killed. **Memory request** is what the cluster keeps free
 for it, so it says how many workers find room. While nobody set a request, it says *The same as the limit* and changes with the limit.
 
+**Processor limit** is the most that a worker may use: above it, it is slowed down. The processor request is not shown: the
+administrator's [template](daemon-templates.md#a-projects-own-values) sets it.
+
 Under the start-up script stands how it ran last, in the newest worker that has it: whether it ended well, after how long, and the
 end of its output.
 
