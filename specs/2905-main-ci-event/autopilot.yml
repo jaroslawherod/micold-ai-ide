@@ -183,7 +183,7 @@ reviews:
     verdict: "MINOR-ONLY: 3 MINOR, all fixed, prose only"
 declined: []
 handover: |
-  Done, committed and pushed: M1 (T001 to T022, reviews A and B); of the close: the audit of the tests, its findings 2 and 4 closed with two new tests, the drift check, the close review (3 MINOR, fixed). `origin/main` merged at 24f2d13e3.
+  Done, committed and pushed: M1 (T001 to T022, reviews A and B); of the close: the audit of the tests, its findings 2 and 4 closed with two new tests, the drift check, the close review (3 MINOR, fixed). `origin/main` merged at 0d2dde5f8, and the gate of the touched crates is green on it (2026-12-29 15:40). The question was sent again as c69071b5-bbd1-4a81-a622-7bc567cb4319.
   The audit says FAIL (tdd/verification.md) for one thing that cannot be made good: the fake GitHub (U2) was written together with its tests. Its finding 3 (nothing asserts that the coordinator's session is woken) is open too.
   Next: the answer to `escalation`. Then the change it asks for, test first, with a new round of review A for that diff; merge `origin/main`; set the Status of spec.md; phase done; the one PR. NO PR before the answer.
   Tools: one build at a time (6Gi), CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0, TMPDIR=/tmp (with another TMPDIR under /var/lib/micold-daemon a test of worker_pods::resize fails, for the word "daemon"). MICOLD_TEST_POSTGRES_URL is not set here.
