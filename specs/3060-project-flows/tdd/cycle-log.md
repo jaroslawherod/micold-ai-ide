@@ -590,7 +590,7 @@ Test first: the commit "red tests for the review of the hand-off without a pod" 
 
 | Finding | Test | Red |
 |---|---|---|
-| F1: `flow_hand_off::a_session_that_a_person_starts_during_the_last_read_keeps_its_pod` waited a fixed time after the read | itself; it waits for the row to be `Kept` now | a flaky test, the code is as before: 7 of 12 failed with 4 copies at once in the review, 16 of 16 passed since |
+| F1: `flow_hand_off::a_session_that_a_person_starts_during_the_last_read_keeps_its_pod` waited a fixed time after the read | itself; it waits for the row to be `Kept` now | a flaky test, the code is as before: 7 of 12 failed with 4 copies at once in the review, 28 of 28 passed since, 4 copies at once |
 | F2: the pod of a worker that was not parked, whose session is down | core `worker_place::a_pod_comes_back_for_a_hand_off_without_a_slot_and_without_its_session`, with `at_rest` false | `(Resuming, Some(100000))` instead of `(Present, None)` |
 | F3: a refused restart makes the session a person's | `flow_hand_off::a_refused_restart_makes_a_session_without_a_pod_nobodys` | `left: Some(1700000030)`, `right: None` for `person_since` |
 | F4: a person started the session anew, or ended it, since the look began | none: nothing in a test can come between the read and the write of one look | |
