@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
 phase: milestones
-next_step: "Wait for CI of PR 3165. Red round 2 of 3 (run 52558973850, mutants 3/4) had one survivor, board_store.rs `freed |=` to `&=`, killed by 44ae42c59; `wants_session_in` to `Ok(false)` got a test too. Only 2 of the 54 mutants of that shard fit its time budget. 418374a41 fixed two board.rs tests (a needless borrow clippy refused, and a unit parked only in memory). main up to 691739d10 (#2903) is merged, only .specify/feature.json conflicted; the migration is still 0049. T035 is open. No merge without the explicit approval of the user"
+next_step: "Wait for CI of PR 3165. Red round 2 of 3 (run 52558973850, mutants 3/4) had one survivor, board_store.rs `freed |=` to `&=`, killed by 44ae42c59; `wants_session_in` to `Ok(false)` got a test too. Only 2 of the 54 mutants of that shard fit its time budget. 418374a41 fixed two board.rs tests (a needless borrow clippy refused, and a unit parked only in memory). main up to 691739d10 (#2903), then 08c3b26e0 (#3218, docs only), is merged; only .specify/feature.json conflicted each time, so it now has the content of main (pass SPECIFY_FEATURE_DIRECTORY to spec-kit scripts); the migration is still 0049. T035 is open. No merge without the explicit approval of the user"
 prs:
   - pr: 3165
     purpose: "Milestone M1, design and code"
