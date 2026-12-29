@@ -2192,7 +2192,11 @@ async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
     std::fs::write(at.join("draft"), "").unwrap();
     let args = json!({"session": row.unit});
     let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
-    assert_eq!(kept["state"], "kept", "{kept}");
+    // What is unsaved may take longer to read than the call waits for it (FR-033).
+    let state = kept["state"].as_str().unwrap();
+    assert!(["kept", "checking"].contains(&state), "{kept}");
+    let is_kept = |w: &WorkerRecord| w.state == WorkerState::Kept && w.unsaved.is_some();
+    stand.worker_when("its work is kept", is_kept).await;
     stand.sql(COUNT_REVIVED).await;
     // At such a second every tick of the capacity watch looks at the sessions of ended workers.
     // The daemon is silent until it is asked after the leap.
