@@ -33,15 +33,15 @@ struct Item {
     failed: bool,
     /// The rule it breaks by its own size, with that rule's key.
     large: Option<(Rule, String)>,
-    /// The key of the read it repeats.
-    repeats: Option<String>,
+    /// The read it repeats: its key and the first read's id, so a later state of the file
+    /// takes nothing of it.
+    repeats: Option<(String, String)>,
     entry: Entry,
 }
 
-/// The identical reads of one file since the last compaction.
+/// The identical reads of one file since the last compaction; one for each content it had.
 #[derive(Debug, Clone)]
 struct Reads {
-    hash: [u8; 32],
     reads: u64,
     /// What the repeats would save, until the third read reports them.
     waiting: (u64, u64),
@@ -59,7 +59,8 @@ struct Last {
 
 /// What one request does to one output.
 struct Sending {
-    call: String,
+    /// [`output_key`] of the output.
+    key: String,
     tokens: u64,
     added: bool,
 }
@@ -105,6 +106,16 @@ fn save(
     saving.cases += cases;
     saving.tokens += tokens;
     saving.weighted += weighted;
+}
+
+/// A return is an output beside the call's own result: a background subagent's launch result
+/// and its return carry one call id.
+fn output_key(output: &ToolResult) -> String {
+    if output.is_return {
+        format!("{}:return", output.call)
+    } else {
+        output.call.clone()
+    }
 }
 
 fn agent_type(input: &Value) -> &str {
@@ -158,9 +169,12 @@ impl Outputs {
         self.reads.clear();
     }
 
-    /// The size at which the output of this call came in; 0 when there is none.
+    /// The size at which the output of this call came in, its return's when it has one; 0 when
+    /// there is none.
     pub fn size_of(&self, call: &str) -> u64 {
-        self.items.get(call).map_or(0, |item| item.entry.tokens)
+        let item = self.items.get(&format!("{call}:return"));
+        let item = item.or_else(|| self.items.get(call));
+        item.map_or(0, |item| item.entry.tokens)
     }
 
     /// The entries that changed since this was last asked.
@@ -274,23 +288,24 @@ impl Outputs {
 
         // One output may be several blocks.
         let mut sendings: Vec<Sending> = Vec::new();
-        let mut at: HashMap<&str, usize> = HashMap::new();
+        let mut at: HashMap<String, usize> = HashMap::new();
         for block in context.blocks() {
             let Some(output) = &block.output else {
                 continue;
             };
-            let index = *at.entry(output.call.as_str()).or_insert_with(|| {
+            let key = output_key(output);
+            let index = *at.entry(key.clone()).or_insert_with(|| {
                 sendings.push(Sending {
-                    call: output.call.clone(),
+                    key: key.clone(),
                     tokens: 0,
                     added: block.added,
                 });
                 sendings.len() - 1
             });
             sendings[index].tokens += block.tokens;
-            if block.added && !self.items.contains_key(&output.call) {
+            if block.added && !self.items.contains_key(&key) {
                 let entry = Entry {
-                    id: output.call.clone(),
+                    id: key.clone(),
                     request_id: request.id.clone(),
                     began_at: request.at,
                     label: label(context, &output.tool, &output.input),
@@ -304,7 +319,7 @@ impl Outputs {
                     },
                 };
                 self.items.insert(
-                    output.call.clone(),
+                    key,
                     Item {
                         tool: context.labels().name(&output.tool),
                         owner: block.owner.clone(),
@@ -321,7 +336,7 @@ impl Outputs {
                 .blocks()
                 .iter()
                 .filter_map(|b| b.output.as_ref())
-                .find(|o| o.call == sending.call);
+                .find(|o| output_key(o) == sending.key);
             if let (true, Some(output)) = (sending.added, output) {
                 self.came_in(context, output, sending.tokens);
             }
@@ -358,7 +373,7 @@ impl Outputs {
 
     /// What a new output is: a repeat, an oversized output, a large return, or none of them.
     fn came_in(&mut self, context: &Context, output: &ToolResult, tokens: u64) {
-        let Some(item) = self.items.get_mut(&output.call) else {
+        let Some(item) = self.items.get_mut(&output_key(output)) else {
             return;
         };
         if output.is_return {
@@ -370,18 +385,20 @@ impl Outputs {
         }
         if output.tool == "Read" && !output.failed {
             let key = format!(
-                "{} {} {}",
-                output.input["file_path"], output.input["offset"], output.input["limit"]
+                "{} {} {} {:?}",
+                output.input["file_path"],
+                output.input["offset"],
+                output.input["limit"],
+                output.hash
             );
             match self.reads.get_mut(&key) {
-                Some(reads) if reads.hash == output.hash => {
+                Some(reads) => {
                     reads.reads += 1;
-                    item.repeats = Some(key);
+                    item.repeats = Some((key, reads.entry.id.clone()));
                     return;
                 }
-                _ => {
+                None => {
                     let reads = Reads {
-                        hash: output.hash,
                         reads: 1,
                         waiting: (0, 0),
                         entry: item.entry.clone(),
@@ -409,7 +426,7 @@ impl Outputs {
         tools: &mut BTreeMap<String, ToolUse>,
         savings: &mut Savings,
     ) {
-        let Some(item) = self.items.get_mut(&sending.call) else {
+        let Some(item) = self.items.get_mut(&sending.key) else {
             return;
         };
         let size = sending.tokens;
@@ -456,7 +473,11 @@ impl Outputs {
             );
         }
         let entry = item.entry.clone();
-        if let Some(reads) = item.repeats.as_ref().and_then(|k| self.reads.get_mut(k)) {
+        let reads = item.repeats.as_ref().and_then(|(key, first)| {
+            let reads = self.reads.get_mut(key)?;
+            (reads.entry.id == *first).then_some(reads)
+        });
+        if let Some(reads) = reads {
             let first = &mut reads.entry;
             if sending.added {
                 first.tokens += size;
@@ -551,13 +572,13 @@ mod tests {
                 .collect();
             self.c.begin();
             self.c.calls(&calls);
-            for (call, (_, _, size)) in calls.iter().zip(asks) {
+            for (call, (_, input, size)) in calls.iter().zip(asks) {
                 let text = "x".repeat(*size as usize * 2);
                 let content = json!([{"type": "tool_result", "tool_use_id": call.id, "content": text,
                     "is_error": *size == 7}]);
-                self.c.record(
-                    &json!({"type": "user", "cwd": "/repo", "message": {"content": content}}),
-                );
+                let launched = json!({"isAsync": input["run_in_background"] == true});
+                self.c.record(&json!({"type": "user", "cwd": "/repo", "toolUseResult": launched,
+                    "message": {"content": content}}));
             }
             let request = Request {
                 id: format!("r{}", self.n),
@@ -818,5 +839,44 @@ mod tests {
         let next = run.step(17, &[]);
         let bash = &next.tools.iter().find(|(n, _)| n == "Bash").unwrap().1;
         assert!(bash.failed_tokens > 0 && bash.failed_tokens == bash.added);
+    }
+
+    /// A background subagent's launch result and its return carry one call id.
+    #[test]
+    fn a_background_return_is_an_output_of_its_own_and_large() {
+        let mut run = Run::new();
+        let mut all = vec![run.send(
+            100,
+            100,
+            &[(
+                "Agent",
+                json!({"subagent_type": "reviewer", "run_in_background": true}),
+                10,
+            )],
+        )];
+        all.push(run.step(10, &[]));
+        let text = format!(
+            "<task-notification>\n<tool-use-id>t1</tool-use-id>\n<result>{}</result>\n</task-notification>",
+            "x".repeat(18_000)
+        );
+        run.c
+            .record(&json!({"type": "user", "cwd": "/repo", "message": {"content": text}}));
+        all.push(run.step(9_000, &[]));
+        let (cases, saved, _) = sum(&all, Rule::SubagentReturn);
+        assert_eq!(cases, 1);
+        assert!(saved > 2_000, "{saved}");
+        assert!(run.o.size_of("t1") > RETURN_OVER);
+    }
+
+    #[test]
+    fn a_repeat_stays_with_its_own_first_read_after_the_file_changes() {
+        let mut run = Run::new();
+        run.send(100, 100, &[read("/repo/a.rs", 1_000)]);
+        run.step(1_000, &[read("/repo/a.rs", 1_000)]);
+        run.step(1_000, &[read("/repo/a.rs", 1_001)]);
+        run.step(1_001, &[]);
+        run.step(0, &[]);
+        let firsts: Vec<String> = run.entry(EntryKind::Read).into_iter().map(|e| e.id).collect();
+        assert_eq!(firsts, ["t1"]);
     }
 }

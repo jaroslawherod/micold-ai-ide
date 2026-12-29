@@ -73,7 +73,7 @@ The CLI writes them again, after the first answer and after each compaction. A k
 - another text: the old block goes, the new one is among the *new* blocks;
 - `prompt_snapshot.tools` comes first in the snapshot *after* the first answer, though the first request sent them: they belong to the first request, which is not fitted yet. In a later snapshot a tool without a block is skipped: tools loaded later come in by `tool_reference`.
 
-A block that is a tool result is also a *tool output* of its tool, whatever its owner (FR-012, FR-014). The return of an `Agent` call and a `<task-notification>` with its `<result>` are the subagent's *return*.
+A block that is a tool result is also a *tool output* of its tool, whatever its owner (FR-012, FR-014). The return of an `Agent` call and a `<task-notification>` with its `<result>` are the subagent's *return*. A return is an output of its own, id `<call>:return`: a background subagent's launch result and its return carry one call id.
 
 ## 3. Fitting to the reported figures
 
