@@ -38,7 +38,7 @@ This replaces 3001's rule that a phone keeps the three icons on the row: five ta
 | refused | the card's existing notice, with the text of [client-api.md](client-api.md) (R-STATE-3); the message stays |
 | disconnected, or the transcript not live | every control disabled |
 | older daemon (`handed` absent), reader | none of the three controls; a reader sees both groups and all sentences |
-| daemon of M1 to M3 (`handed` present, `interrupt_and_send` absent) | no **Interrupt and send now** item |
+| daemon of M1 or M2 (`handed` present, `interrupt_and_send` absent) | no **Interrupt and send now** item |
 | the message is edited in this window | the edit form in its place, without these controls; **Send all now** disabled with `queue.editBusy` |
 | edited in another window | the save says `queue.gone`; the typed text stays |
 | on hold | the hint reads "The waiting messages are not sent until you press Send queued." |

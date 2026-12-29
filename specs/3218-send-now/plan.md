@@ -15,7 +15,7 @@ Claude Code takes a user message during a turn, gives it to the model when the r
 4. adds two requests, `send_now` and `interrupt_and_send`, from the client through the orchestrator to the daemon;
 5. adds the controls and the handed-over group to the queue card.
 
-Four milestones, each one pull request (*Delivery*).
+Three milestones, each one pull request (*Delivery*).
 
 ## Technical Context
 
@@ -42,7 +42,7 @@ mock, and one Playwright spec against a real orchestrator and daemon (`playwrigh
 
 | Principle | Before research | After design |
 |---|---|---|
-| I. Test-First | PASS: each rule starts with a failing test | PASS: *Test strategy*; every milestone has a test over real sockets, M3 one from the browser |
+| I. Test-First | PASS: each rule starts with a failing test | PASS: *Test strategy*; every milestone has a test over real sockets, M2 one from the browser |
 | II. Multi-Session | PASS: queue and turn are per session | PASS: every request names its session; N7 runs two |
 | III. Worktrees | PASS: none touched | PASS |
 | IV. Kubernetes, user-owned data | PASS: no new runtime or store | PASS: state stays in the daemon's files; no message text in a log (*Privacy*) |
@@ -61,7 +61,7 @@ specs/3218-send-now/
 ├── spec.md  plan.md  research.md  data-model.md  quickstart.md
 ├── contracts/client-api.md    # /api/ws requests, refusals, view; the daemon wire
 ├── contracts/ui.md            # the card: layout, states, texts, rule anchors
-├── mockups/                   # made by M3's first client task, before the code
+├── mockups/                   # made by M2's first client task, before the code
 └── tasks.md                   # tasks unit
 ```
 
@@ -71,19 +71,20 @@ Files exist unless marked new.
 
 ```text
 crates/micold-core/src/
-├── coordination/work_order.rs                # CAP_SEND_NOW = "send-now/1" (M1), CAP_INTERRUPT_AND_SEND = "send-now/2" (M4)
+├── coordination/work_order.rs                # CAP_SEND_NOW = "send-now/1" (M1), CAP_INTERRUPT_AND_SEND = "send-now/2" (M3)
 ├── sessions/structured/
 │   ├── input.rs                              # `handed`, send_now, interrupt_and_send, step, received
 │   ├── turn.rs                               # written hand-overs; the turn the CLI starts by itself
 │   ├── user_message.rs                       # `uuid` in the line
 │   ├── receipt.rs                            # new: Receipt, from a `command_lifecycle` line
 │   └── saved_queue.rs                        # version 2
-├── platform/protocol/{messages,version}.rs   # SendNow, InterruptAndSend, StructuredInput.handed; protocol 141 (M1), 142 (M4)
+├── platform/protocol/{messages,version}.rs   # SendNow, InterruptAndSend, StructuredInput.handed; protocol 141 (M1), 142 (M3)
 └── platform/client_api/{session_input,messages,classify,content}.rs
 crates/micold-daemon/src/
 ├── sessions/structured/backend.rs            # `uuid` to encode_user_message; receipts in a line's outcome
 ├── sessions/structured.rs                    # write_hand_over, reader, write_interrupt's check
 ├── sessions/input_queues.rs                  # snapshot and restore of the marked messages
+├── fleet/orchestrator_link/mod.rs            # announces send-now/1 (M1), send-now/2 (M3)
 └── platform/{state,server}.rs                # send_now, interrupt_and_send, receipts; dispatch
 crates/micold-orchestrator/src/
 ├── fleet/directory.rs                        # both operations; the capability check
@@ -228,24 +229,23 @@ No new log line carries text or a picture's name. `Debug` of `HandedView` prints
 | N6 | the process ends with a message handed over: back at the head, on hold, `unsure`; nothing on the new process's stdin until a press |
 | N7 | two sessions: every action in one leaves the other's state and stdin untouched |
 | N8 | **Stop** with a message handed over: received once after the turn; the rest on hold; a held worker (#2956) refuses `send_now` |
-| N9 (M4) | `interrupt_and_send`: the turn is marked interrupted, the same process gets the message next, the rest on hold; a turn that ended is `turn_ended` and changes nothing; a slash command works |
+| N9 (M3) | `interrupt_and_send`: the turn is marked interrupted, the same process gets the message next, the rest on hold; a turn that ended is `turn_ended` and changes nothing; a slash command works |
 
 ## Documentation
 
 `docs/user-guide/web-client.md`, *Structured agent sessions*: **Send now**, **Send all now** and when a message is received, and what
-becomes of it when the worker stops (M3); **Interrupt and send now** (M4).
+becomes of it when the worker stops (M2); **Interrupt and send now** (M3).
 
 ## Delivery
 
 | Milestone | Content | Ends with |
 |---|---|---|
-| M1 | core, daemon and orchestrator: `send_now` and receipts (US1 and US2 without the view) | N1 to N5, N7 |
-| M2 | core, daemon and orchestrator: process end, **Stop**, restart (US4 without the view) | N6, N8 |
-| M3 | protocol package, client and guide for **Send now** and **Send all now** | the browser-to-daemon test |
-| M4 | **Interrupt and send now** through all layers (US3) | N9 and its Playwright story |
+| M1 | core, daemon and orchestrator: `send_now`, receipts, restart (US1, US2 and US4 without the view) | N1 to N8 |
+| M2 | protocol package, client and guide for **Send now** and **Send all now** | the browser-to-daemon test |
+| M3 | **Interrupt and send now** through all layers (US3) | N9 and its Playwright story |
 
-M1 and M2 add nothing a user sees: the service side of US1, US2 and US4 is too large for one pull request and splits along US4. M3 and
-M4 run with the `run-e2e` label, so that the three engines run before the merge.
+M1 adds nothing a user sees; it is apart because the whole of US1 is more than one working day. M2 and M3 run with the `run-e2e` label,
+so that the three engines run before the merge.
 
 ## Complexity Tracking
 
