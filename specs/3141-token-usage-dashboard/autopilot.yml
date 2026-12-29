@@ -365,6 +365,24 @@ reviews:
     snapshot: "6582d9cf5cfa55d98123fe7d15e523dee517f741:b5a10a1e7bfa2ccbb12160083004dd2d593d4112"
     head: b5a10a1e7bfa2ccbb12160083004dd2d593d4112
     verdict: "CHANGES 8 findings (3 major, 5 minor) and one axe check, all fixed; axe finds nothing with label-content-name-mismatch on"
+  - review: A
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: pending
+  - review: B
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: pending
+  - review: ui
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
