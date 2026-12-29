@@ -1166,7 +1166,9 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "report_done",
         description: "Report your unit's outcome to your coordinator (workers only), with the \
-            pull requests you opened. The unit stays running until the coordinator closes it.",
+            pull requests you opened. The unit stays running: once your task is Done the runtime \
+            may ask you for its hand-off, and closes the unit after it; any other unit the \
+            coordinator closes.",
         properties: || {
             json!({
                 "outcome": {"type": "string", "enum": ["succeeded", "failed"]},
@@ -1238,7 +1240,8 @@ const TOOLS: &[Tool] = &[
             lists; a kept worker keeps its files and takes no place, and its pod comes back for a \
             session that is started in it; it is released by itself once its work is pushed; lost says \
             that its work was gone already. On a worker that is \
-            still starting it cancels the start.",
+            still starting it cancels the start. The runtime itself closes the unit of a task that is \
+            Done; a call before that cancels the hand-off of its issue.",
         properties: session_property,
         required: &["session"],
         read_only: false,

@@ -82,15 +82,20 @@ state, so a restart between the two loses none. An open hand-off keeps its unit;
 | none | the item moved to Done by merge or by `DoneWithoutPr`, and has a stored flow | `due`, `due_since` = now | |
 | `due` | the session waits for room | `due`, `due_since` = now | |
 | `due` | the start failed: the resume or the new session was refused, or was not live 60 s after it was asked for (`RESUME_SECS`) | `tries + 1`; `due` with `due_since` = now when `tries < 2`, else `given_up` | on `due`: the next start makes a new session in the same workspace; on `given_up`: tell the coordinator, close the unit |
-| `due` | 30 minutes passed since `due_since`: never idle, or its daemon does not answer | the same | the same, but a session that is live is kept and waited for |
+| `due` | 30 minutes passed since `due_since`: never idle, or its daemon does not answer | the same | the next start resumes the same session; one that is live is kept and waited for; on `given_up` as above |
 | `due` | the session is live, idle and has room | `running`, `tries + 1` | type the hand-off prompt |
 | `running` | `report_hand_off` | `ended` | read the issue; tell when open; close the unit |
-| `running` | the time limit passed, the session failed, or its turn ended without a report | `due` with `due_since` = now when `tries < 2`, else `given_up` | on `given_up`: tell the coordinator, close the unit |
+| `running` | the time limit passed, the session failed, or its turn ended without a report | `due` with `due_since` = now when `tries < 2`, else `given_up` | on `due`: the same conversation goes on, resumed when its session ended, and a new session takes its place only when its daemon does not know it any more; on `given_up`: tell the coordinator, close the unit |
 | `due` | the workspace is lost | `given_up` | tell, close |
 | `ended`, `given_up` | anything | same | |
 
 In the rows, `tries < 2` is read after the count. So every state but the last two has an exit by time: a hand-off
 ends within 2 hours, not counting the wait for room. That wait has no limit, as for any worker today.
+
+- A session that stands at a permission prompt or a question for the user is in its turn: no end of it, and nothing is typed.
+- A look that fails for one hand-off, or finds another worker in its worktree, leaves the others alone, and its time runs on.
+- A hand-off that is over while its unit is parked and its session starts or runs sets `units.stop_due` and, as the moment of
+  that start, `resume_started_at`: the session is stopped once it is idle, also one that comes up within 5 minutes (`LATE_SECS`).
 
 A rejected, cancelled or failed item gets no row. Several pull requests give one row, since the item moves to
 Done once.

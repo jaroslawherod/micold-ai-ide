@@ -6,7 +6,7 @@ use micold_core::coordination::unit::StoredUnit;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
-use crate::coordination::hand_offs::MAX_REPORT_BYTES;
+use crate::coordination::hand_offs::{stops_later, MAX_REPORT_BYTES};
 use crate::coordination::hand_offs_store::SqlHandOffsStore;
 use crate::coordination::queue::{internal, refusal, QueueEnv};
 
@@ -62,6 +62,12 @@ pub fn run(
         let reported = next.state == HandOffState::Ended && next != hand_off;
         if !same && !reported {
             return Err(none());
+        }
+        // One that was brought back for another try and answers the first one is parked yet, and nobody looks
+        // at its hand-off after this.
+        let now = units.iter().find(|u| u.record.id == unit.record.id);
+        if let Some(unit) = now.filter(|_| reported) {
+            stops_later(env, unit)?;
         }
         if same || store.change(task, &hand_off, &next).map_err(internal)? {
             return Ok(json!({

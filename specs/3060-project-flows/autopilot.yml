@@ -997,6 +997,24 @@ decisions:
     answer: "No: the task is Done and takes no place. The wait is not counted as a try"
     by: agent-resolved
     evidence: "hand_offs.rs brings_back; FR-030"
+  - id: D92
+    phase: milestones
+    question: "How long is a session waited for that was starting when its hand-off ended?"
+    answer: "5 minutes after the end: it is stopped when it comes up by then, and one that comes up later runs on, since a person started it"
+    by: agent-resolved
+    evidence: "LATE_SECS; review A M4a, A5"
+  - id: D93
+    phase: milestones
+    question: "What does at done do in a flow that is in Done already?"
+    answer: "It gives the step in hand its time again and keeps what passed; a stop because the step was late goes, any other stop stays"
+    by: agent-resolved
+    evidence: "runner.py at; review A M4a, A6"
+  - id: D94
+    phase: milestones
+    question: "What if another worker has the worktree of a failed worker that is to hand off?"
+    answer: "It waits for that one, no longer than the tries take, and is then given up"
+    by: agent-resolved
+    evidence: "hand_offs.rs brings_back; review A M4a, A3"
 reviews:
   - review: Spec 3060
     round: 1

@@ -46,6 +46,10 @@ pub(super) const LISTED_TRIES: u32 = 3;
 /// How long a stop may take to show, in seconds: then the session is taken as running.
 pub(super) const STOP_SECS: i64 = 30;
 
+/// How long the session of a unit that was needed no more while it started may still come up, in seconds: it
+/// is stopped then (#3060 FR-030).
+pub(super) const LATE_SECS: i64 = 5 * 60;
+
 /// What the last look at the sessions saw: a session is parked or back, and a workspace lost, only
 /// when two looks agree. A CLI that fails a second into its start is seen up at most once.
 #[derive(Debug, Default)]
@@ -693,6 +697,8 @@ fn stop_closed(
             Seen::Live { idle: true } if twice(&env.looks.idle, &mut now.idle, session) => {
                 stop = Some(session);
             }
+            // `SqlQueueStore::stop_later`: it was starting when it was needed no more.
+            Seen::Down if unit.parking.stop_due && started(unit, queue.now) => return Ok(()),
             Seen::Down => {}
             Seen::Live { .. } | Seen::Starting | Seen::Unknown => return Ok(()),
         }
@@ -723,6 +729,12 @@ fn stop_closed(
         "board: worker of an item that is over stopped"
     );
     Ok(())
+}
+
+/// Whether a start of the session of `unit` was asked for so lately that it may still come up.
+fn started(unit: &StoredUnit, now: i64) -> bool {
+    let claimed = unit.parking.resume_started_at;
+    claimed.is_some_and(|at| now - at < LATE_SECS)
 }
 
 /// Tells the live worker of `unit` to go on; the stored mark that it is due goes once the send

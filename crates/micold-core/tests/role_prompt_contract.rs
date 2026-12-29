@@ -318,6 +318,38 @@ fn the_coordinator_prompt_says_how_to_answer_a_worker_question() {
     }
 }
 
+/// #3060 FR-030, FR-032: a task without a pull request is Done with the report of its worker, whose hand-off a
+/// `close_unit` would cancel.
+#[test]
+fn a_coordinator_does_not_close_the_unit_of_a_task_that_is_done() {
+    let text = include_str!("../prompts/coordinator.md");
+    let line = |start: &str| {
+        let found = text.lines().find(|line| line.starts_with(start));
+        found.unwrap_or_else(|| panic!("no line {start}"))
+    };
+    let done = line("- done:");
+    for part in ["leave the unit alone", "the runtime closes the unit after"] {
+        assert!(done.contains(part), "`{part}` is missing: {done}");
+    }
+    let close = line("- `close_unit(session)`");
+    for part in [
+        "Do not call it for a task that is Done",
+        "cancels the hand-off",
+    ] {
+        assert!(close.contains(part), "`{part}` is missing: {close}");
+    }
+    let event = line("- event:");
+    assert!(event.contains("a task is Done, but its issue"), "{event}");
+    let listing = catalog();
+    let tools = listing.as_array().or(listing["tools"].as_array()).unwrap();
+    let report = tools.iter().find(|tool| tool["name"] == "report_done");
+    let said = report.unwrap()["description"].as_str().unwrap();
+    assert!(
+        said.contains("the runtime may ask you for its hand-off"),
+        "{said}"
+    );
+}
+
 /// #2996 FR-036: what a coordinator can propose, and what tells it that a script failed.
 #[test]
 fn the_coordinator_prompt_names_every_setting_it_can_propose() {

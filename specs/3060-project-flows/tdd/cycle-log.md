@@ -491,3 +491,36 @@ starts: nothing within 20s`. The next task had started; the stand's `passes` wai
 
 - T076: `f1` did not run here, as there is no cluster. Its three new rules did, against `claude` 2.1.358 with the prompt that `hand_offs.rs` types, a flow frozen from the test's project, the built `micold-fake-github`,
   `gh` over the socket of `gh_forward.py` and a stand-in for `report_hand_off`: 4 requests; the issue `closed`, one comment with a line for each acceptance line, `finished` reported.
+
+### M4a, after the reviews
+
+T071, T073 and T074 were not written test first: the driver, the report and their tests came together, and only the rows above were seen red.
+What follows is red proof after the fact. Each production path was disabled by a temporary switch in the built code (`MUT=<name>`, never
+committed), and the test that names the behaviour was run against it. The same build without a switch passed all of them.
+
+| Behaviour | Disabled | Test | Red |
+|---|---|---|---|
+| US6.1 | the look at open hand-offs | `flow_hand_off::the_worker_settles_the_issue_after_the_merge_…` | `it is asked for its hand-off: nothing within 20s` |
+| US6.1, one session | the same | `board_sessions::hand_off::a_parked_worker_is_resumed_…` | `left: []`, `right: ["restart s-…"]` |
+| US6.2, US6.11 | the message about an open issue | `flow_hand_off::an_issue_that_a_projects_own_hand_off_leaves_open_…` | `the coordinator is told: nothing within 20s` |
+| US6.3 | `Loaded::hands_off`: the unit is closed with the merge | `flow_hand_off::the_worker_settles_the_issue_after_the_merge_…` | `it is asked for its hand-off: nothing within 20s` |
+| US6.4 | the message about a hand-off that was given up | `flow_hand_off::a_hand_off_that_is_not_reported_…` | `the coordinator is told: nothing within 20s` |
+| US6.5 | the limit to tasks that ended Done | `board_sessions::hand_off::a_task_that_did_not_get_done_…` | `RejectClose`: it has a hand-off |
+| US6.10 | the look at tasks without a pull request | `flow_hand_off::a_hand_off_that_is_not_reported_…`; `board_sessions::hand_off::a_worker_without_a_pull_request_…` | `it is asked for its hand-off: nothing within 20s`; `one prompt: []` |
+| US2.11 | the index in the prompt | `flow_hand_off::a_worker_with_the_projects_own_instructions_…` | `left: 0`, `right: 1` tables |
+| US3.4 | nothing: no code reads the flow again, so none could be disabled. The project had the changed flow already when the task started | `flow_hand_off::an_issue_that_a_projects_own_hand_off_leaves_open_…` | the step printed `announced: second` |
+
+The fixes of the review findings, the same way for the Rust ones, and against the old `runner.py` for A6:
+
+| Finding | Disabled | Test | Red |
+|---|---|---|---|
+| A2 | `at_prompt` | `nothing_is_typed_into_a_session_that_asks_the_user` | a call `before the prompt` |
+| A3 | the look goes on after an error; the wait for another worker | `a_hand_off_that_fails_leaves_the_others_alone`, `a_worker_whose_worktree_another_one_has_…` | the look ends with `internal`, in both |
+| A4 | only a failed start is replaced | `a_session_that_ends_in_its_turn_is_resumed_and_not_replaced` | `left: ["create …"]`, `right: ["restart …"]` |
+| A5 | `stops_later` | `a_session_that_comes_up_after_the_end_…`, `a_worker_that_does_not_come_up_…` | `left: []`, `right: ["stop …"]` |
+| A6 | the old runner | `test_a_hand_off_that_is_asked_for_again_has_its_time_again`, both cases | `stop: ask your coordinator` instead of `passed: hand-off/2` and of the step |
+| B2 | the 10 minutes; the message after them | `an_issue_that_cannot_be_read_is_told_after_ten_minutes` | told at once; `once: []` |
+| B3 | the limit of the report | `a_report_that_is_too_long_is_refused` | `Ok(…"ended"…)`. A coordinator that calls `report_hand_off` is refused in `the_worker_settles_…`; that was green at once |
+
+`a_coordinator_does_not_close_the_unit_of_a_task_that_is_done` (A1, B4) came after its text; the text before has none of the phrases that it
+looks for. `a_session_that_its_daemon_forgot_in_its_turn_is_replaced` came after its code and was not seen red.

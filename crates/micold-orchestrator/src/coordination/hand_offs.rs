@@ -12,9 +12,9 @@ use micold_core::coordination::hand_off::{
 };
 use micold_core::coordination::message::{MessageKind, NewMessage};
 use micold_core::coordination::task_flow::{ContextIssue, PromptForm, TaskContext, TaskFlow};
-use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::unit::{StoredUnit, UnitError, UnitState};
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
-use micold_core::platform::client_api::messages::Snapshot;
+use micold_core::platform::client_api::messages::{Session, Snapshot};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::trackers::github::GithubRepo;
 use micold_daemon::trackers::github_http::{GhRest as _, HttpGh};
@@ -43,6 +43,8 @@ const BEGIN_SECS: i64 = 30;
 const READ_SECS: i64 = 10 * 60;
 /// How often it is tried again, in seconds.
 const READ_EVERY: i64 = 30;
+/// Why a try failed whose session did not come up: a new one takes its place then (FR-028).
+const NOT_STARTED: &str = "its session did not start";
 
 /// What the last look saw of each session, by the task: only what two looks agree on counts. `None` for a
 /// workspace that is gone.
@@ -75,6 +77,11 @@ pub fn look(
         let Some(task) = board.task(&id) else {
             continue;
         };
+        let of_it = |u: &&StoredUnit| Some(u.record.id.as_str()) == task.unit.as_deref();
+        let unit = units.iter().find(of_it);
+        let session = unit.and_then(|u| u.session_id.as_deref());
+        let of_it = |s: &&Session| Some(s.id.as_str()) == session;
+        let shown = snapshot.sessions.iter().find(of_it);
         let one = One {
             env,
             store,
@@ -82,15 +89,52 @@ pub fn look(
             snapshot: &snapshot,
             task,
             hand_off,
+            unit,
+            shown,
+            at: unit.map_or(Seen::Unknown, |unit| at_prompt(&snapshot, unit, shown)),
         };
         let mut twice = |seen: Option<Seen>| {
             now_seen.insert(id.clone(), seen);
             last().get(&id) == Some(&seen)
         };
-        changed |= one.look(&units, &rows, &mut twice)?;
+        // One that cannot go on holds up no other, and its own time runs on.
+        let failed = |error: CoordinatorCallError| {
+            tracing::warn!(task = id, code = %error.code, "hand-off not looked at: {}", error.message);
+        };
+        changed |= match one.look(&rows, &mut twice) {
+            Ok(changed) => changed,
+            Err(error) => {
+                failed(error);
+                let waits = one.saw(Observation::Waits);
+                waits.map_err(failed).unwrap_or_default()
+            }
+        };
     }
     *last() = now_seen;
     Ok(changed)
+}
+
+/// [`seen`], but a session that asks the user something is in its turn: a text that is typed there would be
+/// taken for the answer.
+fn at_prompt(snapshot: &Snapshot, unit: &StoredUnit, shown: Option<&Session>) -> Seen {
+    match seen(snapshot, unit, shown) {
+        Seen::Live { .. } if shown.is_some_and(|s| s.paused_on_user) => Seen::Live { idle: false },
+        at => at,
+    }
+}
+
+/// The hand-off of `unit` is over while its session starts, or runs before it was told anything. A parked
+/// unit counts as stopped, so what is still to be stopped is noted. The driver of a pod does it by itself.
+pub(super) fn stops_later(
+    queue: &QueueEnv<'_>,
+    unit: &StoredUnit,
+) -> Result<(), CoordinatorCallError> {
+    let id = &unit.record.id;
+    let rows = queue.queue.worker_rows().map_err(internal)?;
+    if unit.is_parked() && !rows.iter().any(|row| row.unit == id.as_str()) {
+        queue.queue.stop_later(id, queue.now).map_err(internal)?;
+    }
+    Ok(())
 }
 
 /// One open hand-off.
@@ -101,6 +145,10 @@ struct One<'a, 'e> {
     snapshot: &'a Snapshot,
     task: &'a StoredTask,
     hand_off: HandOff,
+    unit: Option<&'a StoredUnit>,
+    /// Its session, when it is listed.
+    shown: Option<&'a Session>,
+    at: Seen,
 }
 
 impl One<'_, '_> {
@@ -109,6 +157,12 @@ impl One<'_, '_> {
         let next = step(self.hand_off.clone(), seen, self.env.queue.now);
         if next == self.hand_off {
             return Ok(false);
+        }
+        let runs = |u: &&StoredUnit| u.parking.resume_started_at.is_some() || self.at != Seen::Down;
+        let given_up = next.state == HandOffState::GivenUp;
+        if let Some(unit) = self.unit.filter(|_| given_up).filter(runs) {
+            // Before the end is stored: nobody looks at the session after it.
+            stops_later(&self.env.queue, unit)?;
         }
         let id = self.task.task.id.as_str();
         let stored = self.store.change(id, &self.hand_off, &next);
@@ -128,29 +182,26 @@ impl One<'_, '_> {
 
     fn look(
         &self,
-        units: &[StoredUnit],
         rows: &[WorkerRecord],
         twice: &mut dyn FnMut(Option<Seen>) -> bool,
     ) -> Result<bool, CoordinatorCallError> {
-        let id = self.task.unit.as_deref();
-        let unit = units.iter().find(|u| Some(u.record.id.as_str()) == id);
         // Its coordinator closed it, or was removed.
-        let Some(unit) = unit.filter(|u| u.record.state != UnitState::Done) else {
+        let live = |u: &&StoredUnit| u.record.state != UnitState::Done;
+        let Some(unit) = self.unit.filter(live) else {
             return self.saw(Observation::Lost("its worker was closed"));
         };
         let Some(session) = unit.session_id.as_deref() else {
             return self.saw(Observation::Lost("its worker has no session"));
         };
-        let row = rows.iter().find(|row| Some(row.unit.as_str()) == id);
+        let row = rows.iter().find(|row| row.unit == unit.record.id.as_str());
         let leaves = |row: &WorkerRecord| {
             row.over.is_some() || row.state == WorkerState::Releasing || row.is_lost()
         };
         if row.is_some_and(leaves) {
             return self.saw(Observation::Lost("its workspace is gone"));
         }
-        let shown = self.snapshot.sessions.iter().find(|s| s.id == session);
-        let at = seen(self.snapshot, unit, shown);
-        if at != Seen::Unknown && workspace_is_lost(self.snapshot, unit, shown) {
+        let at = self.at;
+        if at != Seen::Unknown && workspace_is_lost(self.snapshot, unit, self.shown) {
             let sure = twice(None);
             let gone = Observation::Lost("its workspace is gone");
             return self.saw(if sure { gone } else { Observation::Waits });
@@ -164,19 +215,19 @@ impl One<'_, '_> {
             picks: row.map(|row| &row.session.picks),
         };
         match self.hand_off.state {
-            HandOffState::Due => self.brings_back(&held, at, sure),
-            _ => self.ends(&held, at, sure),
+            HandOffState::Due => self.brings_back(&held, sure),
+            _ => self.ends(&held, sure),
         }
     }
 
     /// The prompt was typed: how its turn ends.
-    fn ends(&self, h: &Held<'_>, at: Seen, sure: bool) -> Result<bool, CoordinatorCallError> {
+    fn ends(&self, h: &Held<'_>, sure: bool) -> Result<bool, CoordinatorCallError> {
         let now = self.env.queue.now;
         let begun = self
             .hand_off
             .prompted_at
             .is_none_or(|at| now - at >= BEGIN_SECS);
-        let ended = match at {
+        let ended = match self.at {
             Seen::Down if sure => Some("its session ended"),
             Seen::Live { idle: true } if sure && begun && !self.waits(h)? => {
                 Some("its turn ended without a report")
@@ -203,13 +254,9 @@ impl One<'_, '_> {
     }
 
     /// The worker is to get its prompt: at once when its session is live and in no turn, else once it was
-    /// resumed. A session that did not come back is replaced by a new one in the same workspace.
-    fn brings_back(
-        &self,
-        h: &Held<'_>,
-        at: Seen,
-        sure: bool,
-    ) -> Result<bool, CoordinatorCallError> {
+    /// resumed. A session that did not come up is replaced by a new one in the same workspace.
+    fn brings_back(&self, h: &Held<'_>, sure: bool) -> Result<bool, CoordinatorCallError> {
+        let at = self.at;
         let (env, id) = (self.env, &h.unit.record.id);
         let (store, now) = (env.queue.queue, env.queue.now);
         let parking = h.unit.parking;
@@ -232,7 +279,7 @@ impl One<'_, '_> {
             if !store.resume_failed(id, claimed).map_err(internal)? {
                 return Ok(false);
             }
-            return self.saw(Observation::Failed("its session did not start"));
+            return self.saw(Observation::Failed(NOT_STARTED));
         }
         if at == Seen::Starting {
             // Somebody or its daemon starts it.
@@ -243,20 +290,23 @@ impl One<'_, '_> {
         }
         if h.unit.record.state != UnitState::Running {
             // Its worker failed or was stopped, and somebody else merged its work.
-            env.queue
-                .units
-                .set_state(id, UnitState::Running)
-                .map_err(internal)?;
+            match env.queue.units.set_state(id, UnitState::Running) {
+                Ok(()) => {}
+                // Another worker has its worktree by now: this one waits for it, as long as a try may take.
+                Err(UnitError::LiveUnitExists) => return self.saw(Observation::Waits),
+                Err(error) => return Err(internal(error)),
+            }
         }
         store.park_unit(id, now).map_err(internal)?;
         if !store.claim_resume(id, now).map_err(internal)? {
             return Ok(false);
         }
-        if self.hand_off.tries > 0 {
+        // The conversation cannot go on either when its daemon does not know it any more.
+        let gone = self.hand_off.tries > 0 && self.shown.is_none();
+        if gone || self.hand_off.note.as_deref() == Some(NOT_STARTED) {
             // One that was made and not stored is not waited for: this is the last try.
             let failures = RESUME_TRIES + LISTED_TRIES;
-            let shown = self.snapshot.sessions.iter().find(|s| s.id == h.session);
-            replace(env, h, self.snapshot, shown, at, failures)?;
+            replace(env, h, self.snapshot, self.shown, at, failures)?;
         } else {
             let resumed = env.directory.restart_session(&h.unit.daemon, h.session);
             if let Err(error) = env.handle.block_on(resumed) {

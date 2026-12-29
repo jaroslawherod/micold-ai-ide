@@ -20,7 +20,7 @@ ends with 0, but `run` with 1 when the command did.
 | `failed <id> <reason>` | It is not |
 | `flow <name>` | `choose-flow` chose this flow. Accepted while a step of `choose-flow` is in hand or was the last one, and in a journal that knows of no choice, because it was lost after it |
 | `returned red\|changes\|conflict` | The task came back to Implement: opens the matching action and starts new counts |
-| `at todo\|plan\|implement\|done` | The task stands in this column: opens its first action and starts new counts. Where the flow is there already, nothing |
+| `at todo\|plan\|implement\|done` | The task stands in this column: opens its first action and starts new counts. Where the flow is there already, nothing; but `at done` gives the step in hand its time again, also after a stop because it was late, and keeps what passed: the runtime asks for a hand-off a second time |
 | `answered` | The coordinator answered a `stop`: the step is given again and its count starts anew |
 | `report` | What ran, what was skipped or did not apply and why, for the pull request and the reports |
 

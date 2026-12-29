@@ -3,6 +3,7 @@
 //! flow of its start, and only then its pod goes.
 
 use micold_core::coordination::unit::UnitState;
+use micold_orchestrator::coordination::hand_offs_store::SqlHandOffsStore;
 
 use super::flow_start::{publish, FLOW, LIGHT};
 use super::flow_worker::{commits, events, names, put, Launched, WORKER};
@@ -70,6 +71,9 @@ async fn the_worker_settles_the_issue_after_the_merge_and_then_its_pod_goes() {
     let github = &stand.listener.github;
     github.issue_is("acme/a", ISSUE, "closed");
     let report = json!({"outcome": "finished", "body": "- blue: holds, blue.txt is on main"});
+    let of_another = stand.call(&office, "report_hand_off", report.clone()).await;
+    let refused = of_another.unwrap_err();
+    assert_eq!(refused.code, "coordinator_not_ready", "{refused:?}");
     let said = stand.worker_says(&row, "report_hand_off", report).await;
     assert_eq!(said.unwrap()["hand_off"], "ended");
     until("its pod went", async || {
@@ -128,6 +132,53 @@ async fn an_issue_that_a_projects_own_hand_off_leaves_open_is_told_once() {
         (&json!("finished"), &json!("announced"))
     );
     assert!(given_up.is_empty(), "{given_up:?}");
+}
+
+/// FR-029, D90: an issue that GitHub does not give after the report is read again for 10 minutes. Then the
+/// coordinator is told once, with why nobody knows of it; and nothing when it was closed and is read in time.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issue_that_cannot_be_read_is_told_after_ten_minutes() {
+    for (issue, back) in [(690, false), (691, true)] {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        let (row, _) = stand.by_flow(&office, &announces("it"), Some(issue)).await;
+        let done = json!({"outcome": "succeeded", "body": "nothing to change"});
+        stand.worker_says(&row, "report_done", done).await.unwrap();
+        stand.is_asked(&row, 1).await;
+        let github = &stand.listener.github;
+        let path = format!("/repos/acme/a/issues/{issue}");
+        github.fail(&path, 503);
+        let report = json!({"outcome": "finished", "body": "announced"});
+        let said = stand.worker_says(&row, "report_hand_off", report).await;
+        said.unwrap();
+        stand.nothing_left(&office).await;
+        stand.passes(560).await;
+        assert_eq!(stand.hand_off_events(&office).await, (vec![], vec![]));
+        if back {
+            github.issue_is("acme/a", issue, "closed");
+            github.fail(&path, 200);
+        }
+        stand.passes(60).await;
+        until("its end is settled", async || {
+            let left = read(stand.dir(), |db| {
+                SqlHandOffsStore::new(db, TenantId::default()).unsettled()
+            });
+            left.await.unwrap().is_empty()
+        })
+        .await;
+        stand.passes(60).await;
+        let (open, given_up) = stand.hand_off_events(&office).await;
+        assert!(given_up.is_empty(), "{given_up:?}");
+        if back {
+            assert!(open.is_empty(), "{open:?}");
+            continue;
+        }
+        let [told] = &open[..] else {
+            panic!("once: {open:?}")
+        };
+        assert_eq!(told["issue"], format!("acme/a#{issue}"));
+        let why = told["unknown"].as_str().unwrap();
+        assert!(why.contains("503"), "{why}");
+    }
 }
 
 /// US6.4, FR-031, over a new pod too: a worker whose turn ends without a report is asked once more, then its
