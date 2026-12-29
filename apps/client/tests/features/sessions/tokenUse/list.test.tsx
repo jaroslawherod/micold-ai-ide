@@ -15,8 +15,8 @@ describe("Token use: a project", () => {
     expect(asked).toHaveBeenCalledWith(PROJECT, "d7");
     await press(screen.getByRole("button", { name: "Period: Last 7 days" }));
     await settle();
-    for (const name of ["Last 7 days", "Last 30 days", "Last 90 days", "All"]) expect(screen.getByRole("menuitem", { name })).toBeTruthy();
-    await press(screen.getByRole("menuitem", { name: "Last 90 days" }));
+    for (const p of ["d7", "d30", "d90", "all"]) expect(screen.getByTestId(`token-use-period-${p}`)).toBeTruthy();
+    await press(screen.getByTestId("token-use-period-d90"));
     expect(onPeriod).toHaveBeenCalledWith("d90");
   });
 
@@ -63,7 +63,7 @@ describe("Token use: a project", () => {
     await show(PROJECT);
     expect(within(screen.getByTestId("token-use-tools")).getByText(ENTRY_LINE)).toBeTruthy();
     expect(within(screen.getByTestId("token-use-measures")).getByText(ENTRY_LINE)).toBeTruthy();
-    expect(screen.getByText("Project harness")).toBeTruthy();
+    expect(within(screen.getByTestId("token-use-sources")).getByText("Project harness")).toBeTruthy();
   });
 });
 

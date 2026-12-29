@@ -20,7 +20,7 @@ async function show(props: Partial<TokenUsePageProps> = {}, mock = createMockApi
   const onSort = jest.fn();
   await renderWithApi(
     <SnapshotProvider>
-      <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={onBack} onOpen={onOpen} sort="total" onSort={onSort} {...props} />
+      <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={onBack} onOpen={onOpen} sort="total" onSort={onSort} period="d30" onPeriod={() => undefined} {...props} />
     </SnapshotProvider>,
     mock,
   ).view;
@@ -80,9 +80,10 @@ describe("Token use: what a task's page shows", () => {
     await show();
     for (const s of ["micold", "harness", "claude_code", "conversation"]) expect(screen.getByTestId(`token-use-source-${s}`)).toBeTruthy();
     expect(screen.getByText("Its tools' outputs, 34,000 tokens, count as conversation.")).toBeTruthy();
-    expect(screen.queryByText("Instructions: CLAUDE.md")).toBeNull();
+    const sources = within(screen.getByTestId("token-use-sources"));
+    expect(sources.queryByText("Instructions: CLAUDE.md")).toBeNull();
     await act(async () => void fireEvent.press(screen.getByRole("button", { name: "Named parts of Project harness (4)" })));
-    expect(screen.getByText("Instructions: CLAUDE.md")).toBeTruthy();
+    expect(sources.getByText("Instructions: CLAUDE.md")).toBeTruthy();
     expect(within(screen.getByTestId("token-use-source-harness")).getAllByText("estimate").length).toBeGreaterThanOrEqual(4);
   });
 
@@ -234,7 +235,7 @@ describe("Token use: live", () => {
     mock.control.pushChange({ kind: "upsert", entity: { type: "task", value: { id: "t-1", title: "Fix", project: "p", coordinator: "c", phase: "ci" } as never } });
     await renderWithApi(
       <SnapshotProvider>
-        <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={() => undefined} onOpen={() => undefined} sort="total" onSort={() => undefined} />
+        <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={() => undefined} onOpen={() => undefined} sort="total" onSort={() => undefined} period="d30" onPeriod={() => undefined} />
       </SnapshotProvider>,
       mock,
     ).view;

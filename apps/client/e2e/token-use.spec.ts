@@ -143,7 +143,7 @@ test("from the project card: a period and sorting, a row, and Back to the same l
   await projectPage(page);
   await expect(page.getByTestId("token-use-title")).toHaveText("Token use: app");
   await page.getByTestId("token-use-period").click();
-  await page.getByRole("menuitem", { name: "Last 7 days" }).click();
+  await page.getByTestId("token-use-period-d7").click();
   await expect(page).toHaveURL(/period=d7/);
   await page.getByRole("button", { name: "Sort by Plan" }).click();
   await expect(page).toHaveURL(/sort=plan/);

@@ -1,7 +1,7 @@
 // The page Token use (#3141, contracts/ui.md): one bar with the way back and the title, then the
 // notes and a card for each section.
-import type { TokenSubject, TokenUseView } from "@micold/protocol";
-import React from "react";
+import type { Period, TokenSubject, TokenUseView } from "@micold/protocol";
+import React, { useRef } from "react";
 import { ScrollView, View } from "react-native";
 import { useTheme } from "react-native-paper";
 import { AppBanner, AppText, EmptyState, ReadNote } from "../../../ui";
@@ -9,28 +9,35 @@ import { BACK_ICON, IconAction } from "../../../ui/IconAction";
 import { useT } from "../../../i18n/IntlProvider";
 import { useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
+import { Beside } from "./Beside";
 import { wireMessage } from "./format";
+import { MeasuresCard } from "./MeasuresCard";
 import { PartsCard } from "./PartsCard";
-import { SessionsCard } from "./SessionsCard";
+import { PeriodField } from "./PeriodField";
 import { SourcesCard } from "./SourcesCard";
 import { ToolsCard } from "./ToolsCard";
 import { TotalCard } from "./TotalCard";
+import { UseList } from "./UseList";
 import { useTokenUse } from "./useTokenUse";
 
 export interface TokenUsePageProps {
   subject: TokenSubject;
-  /** How the sessions of a task are sorted: `total`, `started` or a part. */
+  /** Of a project or a coordinator; the others show all. */
+  period: Period;
+  onPeriod(period: Period): void;
+  /** How the tasks and sessions are sorted: `total`, `started` or a part. */
   sort: string;
   onSort(sort: string): void;
   onBack(): void;
   onOpen(subject: TokenSubject): void;
 }
 
-export function TokenUsePage({ subject, sort, onSort, onBack, onOpen }: TokenUsePageProps) {
+export function TokenUsePage({ subject, period, onPeriod, sort, onSort, onBack, onOpen }: TokenUsePageProps) {
   const t = useT();
   const theme = useTheme();
   const { wide } = useLayout();
-  const read = useTokenUse(subject);
+  const periodic = subject.kind === "project" || subject.kind === "coordinator";
+  const read = useTokenUse(subject, periodic ? period : "all");
   const view = read.value;
   const title = view?.name ? t("tokenUse.titleOf", { name: view.name }) : t("tokenUse.title");
   const gutter = wide ? spacing.xl : spacing.md;
@@ -43,17 +50,22 @@ export function TokenUsePage({ subject, sort, onSort, onBack, onOpen }: TokenUse
             {title}
           </AppText>
         </View>
+        {periodic ? <PeriodField period={period} onPeriod={onPeriod} /> : null}
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: gutter, gap: spacing.lg }}>
         <ReadNote read={read} name={t("tokenUse.title")} testID="token-use" onRetry={read.reload} />
-        {view ? <Content view={view} sort={sort} onSort={onSort} onOpen={onOpen} /> : null}
+        {view ? <Content view={view} periodic={periodic} sort={sort} onSort={onSort} onOpen={onOpen} /> : null}
       </ScrollView>
     </View>
   );
 }
 
-function Content({ view, sort, onSort, onOpen }: { view: TokenUseView } & Pick<TokenUsePageProps, "sort" | "onSort" | "onOpen">) {
+function Content({ view, periodic, sort, onSort, onOpen }: { view: TokenUseView; periodic: boolean } & Pick<TokenUsePageProps, "sort" | "onSort" | "onOpen">) {
   const t = useT();
+  const handedOut = useRef<React.ComponentRef<typeof View>>(null);
+  // The DOM's own, which React Native's types do not name.
+  const showTasks = () => (handedOut.current as unknown as { scrollIntoView?(): void } | null)?.scrollIntoView?.();
+  const { kind } = view.subject;
   if (view.nothing) return <EmptyState testID={`token-use-empty-${view.nothing}`} icon="chart-box-outline" title={t(wireMessage("empty", view.nothing))} text={t(wireMessage("emptyText", view.nothing))} />;
   return (
     <>
@@ -62,11 +74,14 @@ function Content({ view, sort, onSort, onOpen }: { view: TokenUseView } & Pick<T
       ))}
       {view.at_least ? <AppBanner tone="info" testID="token-use-at-least" text={t("tokenUse.note.atLeast")} /> : null}
       {view.removed ? <AppBanner tone="info" testID="token-use-removed" text={t("tokenUse.note.removed")} /> : null}
-      <TotalCard total={view.total} subagents={view.subagents} />
-      <PartsCard parts={view.parts} total={view.total.total} />
-      <SourcesCard sources={view.sources} total={view.total.total} micoldOutputs={view.micold_tool_outputs} />
-      <ToolsCard tools={view.tools} outputs={view.outputs} reads={view.reads} moreOutputs={view.more_outputs} moreReads={view.more_reads} />
-      {view.subject.kind === "task" ? <SessionsCard rows={view.rows} sort={sort} onSort={onSort} onOpen={onOpen} /> : null}
+      <TotalCard total={view.total} subagents={view.subagents}>
+        <Beside view={view} onOpen={onOpen} onShowTasks={showTasks} />
+      </TotalCard>
+      <PartsCard parts={view.parts} total={view.total.total} coordinator={kind === "coordinator"} />
+      <SourcesCard sources={view.sources} total={view.total.total} micoldOutputs={view.micold_tool_outputs} coordinator={kind === "coordinator"} />
+      <ToolsCard tools={view.tools} outputs={view.outputs} reads={view.reads} moreOutputs={view.more_outputs} moreReads={view.more_reads} periodic={periodic} />
+      <MeasuresCard measures={view.measures} periodic={periodic} coordinator={kind === "coordinator"} />
+      {kind === "session" ? null : <UseList of={kind} rows={view.rows} left={view.rows_left} sort={sort} onSort={onSort} onOpen={onOpen} handedOutRef={handedOut} />}
     </>
   );
 }
