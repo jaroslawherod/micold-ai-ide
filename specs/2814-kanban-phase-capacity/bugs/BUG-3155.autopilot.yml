@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-1vfsfv
 started: 2026-12-29
 phase: bugfix
-next_step: "Re-review the bug patch (round 2, scoped), then milestone M7"
+next_step: "Re-review the bug patch (round 2, sonnet, /tmp/bug3155-review/prompt-r2.md), then milestone M7"
 prs: []
 milestones:
   - id: M7
@@ -61,6 +61,18 @@ reviews:
     snapshot: "24246692feac529a24a5e7ce4b3038afe8abfc3f:02af0e8cb7bfd968a6ec381980111ed206a8b661"
     head: 02af0e8cb7bfd968a6ec381980111ed206a8b661
     verdict: "pending: prompt at /tmp/bug3155-review/prompt.md"
+  - review: Review bug patch
+    round: 1
+    scope: M7
+    snapshot: "24246692feac529a24a5e7ce4b3038afe8abfc3f:02af0e8cb7bfd968a6ec381980111ed206a8b661"
+    head: 02af0e8cb7bfd968a6ec381980111ed206a8b661
+    verdict: "CHANGES (6 findings, all fixed in ef01542)"
+  - review: Review bug patch
+    round: 2
+    scope: M7
+    snapshot: "1311c44a8b1a59414639987a225dc3fa08c27ae9:ef015424779f5219bc445813562521f1309fd0fc"
+    head: ef015424779f5219bc445813562521f1309fd0fc
+    verdict: "pending: prompt at /tmp/bug3155-review/prompt-r2.md"
 declined: []
 handover: None.
 escalation: None.
