@@ -145,6 +145,8 @@ struct PlayedListener {
     plays: Mutex<(Play, BTreeMap<String, Play>)>,
     /// Its daemons are of a release that cannot be asked for unsaved work.
     old: std::sync::atomic::AtomicBool,
+    /// Daemons linked from now on do not announce `token-use-drain/1` (#3141).
+    no_drain: std::sync::atomic::AtomicBool,
     pods: Mutex<BTreeMap<String, Pod>>,
     /// The volumes whose instance is gone, until nothing of them is left.
     left: Mutex<Vec<tempfile::TempDir>>,
@@ -181,6 +183,7 @@ impl PlayedListener {
             base: Mutex::new(base),
             plays: Mutex::default(),
             old: Default::default(),
+            no_drain: Default::default(),
             pods: Mutex::default(),
             left: Mutex::default(),
             lingers: Default::default(),
@@ -375,6 +378,10 @@ impl PlayedListener {
     fn link(&self, id: &str, state: Arc<DaemonState>) -> LinkedDaemon {
         let config = config(id, &self.socket);
         let mut announced = announcement(&config);
+        if self.no_drain.load(std::sync::atomic::Ordering::SeqCst) {
+            let new = micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
+            announced.capabilities.retain(|c| c != new);
+        }
         if self.old.load(std::sync::atomic::Ordering::SeqCst) {
             let new = micold_core::coordination::work_order::CAP_UNSAVED_WORK;
             announced.capabilities.retain(|c| c != new);

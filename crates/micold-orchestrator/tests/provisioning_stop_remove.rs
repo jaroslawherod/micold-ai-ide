@@ -340,3 +340,20 @@ fn only_the_owner_stops_or_removes() {
     assert!(!audit_of(&rig, "provision.remove").contains(&"allowed".to_owned()));
     assert_eq!(audit_of(&rig, "provision.stop").len(), 2);
 }
+
+/// #3141 FR-003: the daemon is asked for its token use before anything of it is deleted.
+#[test]
+fn a_confirmed_remove_drains_the_daemon_first() {
+    let rig = rig();
+    rig.running("d1");
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (cluster, at) = (Arc::clone(&rig.cluster), Arc::clone(&seen));
+    rig.probe.on_drain(move |daemon| {
+        let pods = cluster.names(ObjectKind::Pod).len();
+        at.lock().unwrap().push((daemon.to_owned(), pods));
+    });
+    rig.owner("d1", remove(false)).unwrap();
+    assert_eq!(*seen.lock().unwrap(), [], "nothing is asked before the confirmation");
+    rig.owner("d1", remove(true)).unwrap();
+    assert_eq!(*seen.lock().unwrap(), [("d1".to_owned(), 1)]);
+}

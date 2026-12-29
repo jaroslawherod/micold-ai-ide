@@ -361,9 +361,17 @@ impl EnrollmentMinter for FakeMinter {
 #[derive(Default)]
 pub struct FakeProbe {
     sessions: Mutex<HashMap<String, Option<Vec<String>>>>,
+    on_drain: Mutex<Option<OnDrain>>,
 }
 
+type OnDrain = Box<dyn Fn(&str) + Send>;
+
 impl FakeProbe {
+    /// What happens when a daemon is drained.
+    pub fn on_drain(&self, then: impl Fn(&str) + Send + 'static) {
+        *self.on_drain.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(then));
+    }
+
     /// A probe where no daemon runs a session.
     pub fn new() -> Arc<Self> {
         Arc::default()
@@ -380,6 +388,13 @@ impl FakeProbe {
 }
 
 impl super::DaemonProbe for FakeProbe {
+    fn drain_token_use<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, ()> {
+        if let Some(then) = &*self.on_drain.lock().unwrap_or_else(|p| p.into_inner()) {
+            then(daemon);
+        }
+        Box::pin(async {})
+    }
+
     fn sessions<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>> {
         let answer = self
             .sessions

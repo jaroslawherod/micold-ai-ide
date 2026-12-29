@@ -42,10 +42,12 @@ pub enum Stored {
 
 /// The one writer of the token-use tables.
 pub struct TokenUse {
-    db: Arc<StoreHandle>,
+    pub(super) db: Arc<StoreHandle>,
     /// Held for a whole batch: one writes at a time. The sessions that wait for their unit, by
     /// tenant and session, with the arrival of their first batch.
     writer: Mutex<HashMap<(String, String), i64>>,
+    /// The instances that were asked for their rest, each by one call.
+    pub(super) asked: Mutex<HashMap<String, Arc<tokio::sync::OnceCell<()>>>>,
 }
 
 impl TokenUse {
@@ -53,6 +55,7 @@ impl TokenUse {
         Self {
             db,
             writer: Mutex::default(),
+            asked: Mutex::default(),
         }
     }
 
