@@ -82,6 +82,8 @@ impl WorkerPods {
         let took = self
             .db(move |coordination| {
                 let env = coordination.queue_env();
+                // Read before what is kept: a later write makes the booking wait.
+                let seen = coordination.worker_pods.board_version().map_err(text)?;
                 let kept = || super::queue::kept_host_room(&env, None);
                 let kept = coordination.queue.with_cluster(&cluster, kept);
                 let kept = kept.transpose().map_err(|e| e.message)?;
@@ -90,7 +92,7 @@ impl WorkerPods {
                     return Ok(TookPlace::Waits);
                 }
                 let now = coordination.now();
-                let took = coordination.worker_pods.take_place(&asked, &cluster, now);
+                let took = coordination.worker_pods.take_place(&asked, &cluster, now, seen);
                 took.map_err(text)
             })
             .await;

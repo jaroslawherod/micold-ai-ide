@@ -645,7 +645,11 @@ fn a_worker_without_a_pod_frees_its_place_and_takes_it_again_in_its_turn() {
         store(&away, &wanted);
         let kept = Inserted::NoPlace(Refused::ComesBack);
         assert_eq!(rig.insert("u2", 2), kept);
-        let take = |limit| rig.pods.take_place(&wanted, &places(limit), 260).unwrap();
+        let take_as_of = |limit, seen| {
+            let cluster = places(limit);
+            rig.pods.take_place(&wanted, &cluster, 260, seen).unwrap()
+        };
+        let take = |limit| take_as_of(limit, rig.pods.board_version().unwrap());
         assert_eq!(take(1), TookPlace::Waits);
         // A first task that was started a moment ago has its phase, and its pod's row comes next.
         let first = rig.started_task();
@@ -657,6 +661,13 @@ fn a_worker_without_a_pod_frees_its_place_and_takes_it_again_in_its_turn() {
         mark("1");
         assert_eq!(take(2), TookPlace::Waits, "it goes first");
         mark("NULL");
+        // #3193: what its caller read is from before a write of the board, which may have marked a
+        // task first.
+        let read = rig.pods.board_version().unwrap();
+        rig.queue
+            .change_beside(reads(255), &Beside::default(), |_| ())
+            .unwrap();
+        assert_eq!(take_as_of(2, read), TookPlace::Waits, "the board moved on");
         assert_eq!(take(2), TookPlace::Done);
         assert_eq!(take(3), TookPlace::Changed, "once");
         assert_eq!(rig.pods.get("u1").unwrap().unwrap().pod, PodAt::Resuming);

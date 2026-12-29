@@ -236,19 +236,45 @@ impl SqlWorkerPodStore {
         })
     }
 
+    /// How often the board was written: what [`Self::take_place`] is given of what its caller read.
+    pub fn board_version(&self) -> Result<i64, StoreError> {
+        self.db.run(async {
+            let version: Option<i64> =
+                sqlx::query_scalar("SELECT version FROM board_versions WHERE tenant_id = $1")
+                    .bind(self.tenant())
+                    .fetch_optional(self.db.pool())
+                    .await?;
+            Ok(version.unwrap_or(0))
+        })
+    }
+
     /// Take a place in `cluster` for the worker of `row`, which is away and whose session a user
     /// started, in one transaction: not in a quiet time, in which a pod would find no node, and not
     /// while a first task that was just started has its phase and not yet its pod's row.
+    ///
+    /// `seen` is the [`Self::board_version`] from before the caller read that no first task keeps the
+    /// place: where the board was written since, a task may be marked first and the place be free
+    /// only now, so it waits for the next look (#3193).
     pub fn take_place(
         &self,
         row: &WorkerRecord,
         cluster: &Cluster,
         now: i64,
+        seen: i64,
     ) -> Result<TookPlace, StoreError> {
         self.db.run(async {
             let tenant = self.tenant();
             let mut tx = self.db.begin_write().await?;
             super::board_store::lock_board_in(&mut tx, &tenant).await?;
+            let locked: i64 =
+                sqlx::query_scalar("SELECT version FROM board_versions WHERE tenant_id = $1")
+                    .bind(tenant.clone())
+                    .fetch_one(&mut *tx)
+                    .await?;
+            // The lock itself counted as one write.
+            if locked != seen + 1 {
+                return Ok(TookPlace::Waits);
+            }
             let quiet: Option<i64> = sqlx::query_scalar(
                 "SELECT quiet_until FROM room_backoff WHERE tenant_id = $1 AND quiet_until > $2",
             )
