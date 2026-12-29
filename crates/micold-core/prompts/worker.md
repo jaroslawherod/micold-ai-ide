@@ -25,7 +25,7 @@ When the plan does not hold while you follow it, call `report_plan_invalid(reaso
 
 ## Phases
 
-The board shows your task in PLAN, IMPLEMENT, CI, then REVIEW or SHIP. A failing check or requested changes return it to IMPLEMENT, and an invalid plan returns it to PLAN. Each phase has a limit of places, so a phase can be full and you wait.
+The board shows your task in PLAN, IMPLEMENT, CI, REVIEW or SHIP, then HANDOFF. A failing check or requested changes return it to IMPLEMENT, and an invalid plan returns it to PLAN. Each phase has a limit of places, so a phase can be full and you wait.
 
 `repository` in `report_pr` is the repository's label exactly as your brief names it (an `unknown_repository` error names the ones the project has); leave it out when the project has one repository, and never pass a URL. The answer names the phase of your task, what blocks it and, in `next`, what you do now. A task blocked by `bounce_limit` goes on when the user answers, or by itself when the checks you reported are green. The runtime monitors the pull request: do not poll GitHub and do not loop on `sleep`. End your turn. Silence of more than 15 minutes with no open question is flagged `stuck`, so never idle inside a turn waiting for CI.
 
@@ -34,7 +34,7 @@ A `returned` event in your inbox says why the task came back; `report_pr` refuse
 | `cause` of the event | Call |
 |---|---|
 | `checks_failed`, `checks_still_failed` | `{{micold-flow}} returned red` |
-| `changes_requested` | `{{micold-flow}} returned changes` |
+| `changes_requested`, `work_left` | `{{micold-flow}} returned changes` |
 | `conflict`, `conflict_not_resolved`, `behind` | `{{micold-flow}} returned conflict`, once the step you are in, if any, is done |
 | `plan_invalid` | `{{micold-flow}} at plan`. Not when you reported it yourself with `report_plan_invalid` and called `at plan` then: only acknowledge the event, since the plan you wrote after it stands, and hand that in if `record_plan` refused it before |
 | `planned` (only of `resumed`, below) | `{{micold-flow}} at implement` |
@@ -73,14 +73,14 @@ Your session has the git identity and the GitHub access the runtime gave this ta
 
 ## Handoff
 
-What comes after the merge stands here and not in the flow: do not call `{{micold-flow}} at done`. Before `report_done(outcome, body, prs?)`, do the handoff. A turn that only opened a pull request is not finished work.
+What comes after the merge stands here and not in the flow: do not call `{{micold-flow}} at done`. A turn that only opened a pull request is not finished work. After your pull requests merge your task is in HANDOFF, and a `handoff` event tells you so: do the steps below then. A task without a pull request does them before its `report_done(outcome, body, prs?, handoff?)`.
 
 1. Verify every acceptance criterion and milestone of the issue against `main`, not against your branch.
-2. Close the issue with a comment naming the merged pull requests. If milestones remain, keep it open: tick the finished ones and list what remains.
+2. Close the issue with a comment naming the merged pull requests when the task is complete. If milestones remain, keep it open: tick the finished ones and list what remains. If closing is refused, do not work around it: leave it open and recommend closing it.
 3. Remove a stale `in-progress` label from the issue.
 4. Post the `Tokens:` line on the issue.
 5. File every follow-up you noticed or promised as its own issue. A follow-up named only in prose is lost.
-6. Put in the `report_done` body: the pull requests merged, the issue state (closed or open and why), the gates you ran, and the follow-ups with their issue numbers. Say what is missing.
+6. Call `report_done` with `handoff`: `prs_merged` (are all your pull requests merged), `changes_needed` (changes of this task's own scope still needed; they return it to IMPLEMENT, where you open a new pull request), `issue` (`closed`, `open` or `none`) and `remaining` (what else is left, with the follow-ups' issue numbers). Put in the body: the pull requests merged, why the issue is open if it is, and the gates you ran. Say what is missing.
 
 Never end a turn while a background shell job runs: the CLI exits and the job is lost. Wait for it in the turn, or stop it.
 

@@ -530,7 +530,7 @@ session and of the orchestrator, and each one is read once.
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `ask_coordinator` | a worker | Asks its coordinator a question: `subject`, `body`, and optionally `options` to pick from. Returns the question's `request_id`; asking again with the same `request_id` and the same text returns the same question. |
-| `report_done` | a worker | Reports the unit finished: `outcome` is `succeeded` or `failed`, with a `body` and optionally the pull requests (`prs`, each a `number` and, when the project has several repositories, its `repository`). |
+| `report_done` | a worker | Reports the unit finished: `outcome` is `succeeded` or `failed`, with a `body` and optionally the pull requests (`prs`, each a `number` and, when the project has several repositories, its `repository`). A task's worker in [HANDOFF](coordinators.md#handoff), and one that succeeds without a pull request, also gives `handoff`: `prs_merged`, `changes_needed`, `issue` (`closed`, `open` or `none`) and `remaining`; without it the call is refused `handoff_required`, and `handoff_contradicts` when it says something else than the pull requests do. |
 | `read_inbox` | both | Returns what has not been acknowledged yet, oldest first: answers and events for a worker; questions, dones, events and notices for the coordinator. Pass the ids you handled in `ack`. |
 | `answer_question` | the coordinator | Answers a question with `text` or one of its `option`s. |
 | `escalate_question` | the coordinator | Flags a question for you; the coordinator may still answer it. |
@@ -564,7 +564,9 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
 when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
-green checks move it to REVIEW/SHIP. While a task is in CI or REVIEW/SHIP its worker's session is
+green checks move it to REVIEW/SHIP. Once its pull requests merge it is in HANDOFF: a `handoff` event tells
+the worker to check the task and to report with `report_done` and `handoff`; `changes_needed` sends it
+back to IMPLEMENT. While a task is in CI or REVIEW/SHIP its worker's session is
 stopped, so end the turn after `report_pr`. Ask your questions before it: an answer reaches a stopped
 worker only when its task comes back. `list_queue` gives each task's `auto_fix`: the value `in_force` (`on` or `off`) and the user's
 `override` (`default`, `on` or `off`). No tool sets either. While it is off, failed checks and conflicts

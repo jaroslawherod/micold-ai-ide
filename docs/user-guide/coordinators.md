@@ -332,7 +332,8 @@ are in the **⋮** menu of its card; what it waits for, a block, a refusal and a
 | **Implement** | Its worker changes the code and opens a pull request. | 2 |
 | **CI** | The checks of the pull request run. | 6 |
 | **Review and ship** | The checks are green; the pull request waits for the owner's approval and its merge. | 10 |
-| **Done** | The pull request merged, or the task ended another way (*failed*, *cancelled*, *rejected*). | none |
+| **Handoff** | The pull requests merged; the worker checks whether the task is complete and reports ([Handoff](#handoff)). | none |
+| **Done** | The worker's handoff report is in, or the task ended another way (*failed*, *cancelled*, *rejected*). | none |
 
 `2/3` in a column's header means two of its three places are taken. The limits belong to the project
 and count the tasks of all its coordinators; a task of another coordinator says so. A column with no
@@ -342,6 +343,22 @@ nothing stops then, but nothing enters until there is room.
 The coordinator starts the tasks in **To do**; from there on a task moves by itself, and only when
 the next column has a free place. Until then it is **paused**: it stays where it is, says what it
 waits for, and its worker is told when it may go on. You cannot drag a task to another column.
+
+### Handoff
+
+A merged task is not done yet. It moves to **Handoff**, where its worker (brought back if it was stopped)
+checks the task against the base branch, closes the issue when nothing is left, files follow-ups, and
+reports three answers: whether all pull requests are merged, whether changes are still needed, and
+whether the issue was closed or stays open. The card shows them with what is left, and the coordinator
+reads them in the worker's `done` message.
+
+- Changes that belong to the task return it to **Implement**, where the worker opens a new pull request.
+- Anything else becomes a follow-up issue, and the task is **Done**.
+- When the worker may not close the issue, it leaves it open and recommends closing it. Micold never
+  closes issues itself.
+- A task without a pull request goes straight to **Done** with the same answers in its report.
+- When the worker is closed or the coordinator removed before it reports, the task is **Done** and says
+  *Done without a handoff report*.
 
 - A task that comes after another one can start when that one is in **CI**. When its own checks are
   green first, it is paused without a place until the other one is in **Review and ship**, so it

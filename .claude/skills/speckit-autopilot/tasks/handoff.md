@@ -2,6 +2,9 @@
 
 When: the run's last PR has merged (the close PR, the bugfix's fix PR, or the bug or chore PR).
 
+In a session that is a Micold task's worker, this is the task's HANDOFF phase (#3159): these steps run
+there, and they end with `report_done` and its `handoff` answers, filled from the fields of step 5.
+
 1. `scripts/autopilot/handoff-check.sh <ledger> --close [--done <done.yml>]` (the ledger is Markdown or
    YAML; `--done` is the unit's `done` message, whose `prs` and `sha` fields it reads instead of
    matching text: each PR must read `MERGED` and each sha be on `origin/main`). It checks the tree is clean, every commit is on

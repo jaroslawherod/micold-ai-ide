@@ -10,7 +10,7 @@ The `micold` tools may be deferred: their schemas are not loaded until you load 
 
 ## Phases
 
-Your task moves through PLAN, IMPLEMENT, CI, then REVIEW or SHIP. It can move back: a failing check or requested changes return it to IMPLEMENT, and an invalid plan returns it to PLAN. Each phase has a limit of places, so a phase can be full and you wait.
+Your task moves through PLAN, IMPLEMENT, CI, REVIEW or SHIP, then HANDOFF. It can move back: a failing check or requested changes return it to IMPLEMENT, and an invalid plan returns it to PLAN. Each phase has a limit of places, so a phase can be full and you wait.
 
 1. PLAN: read and explore only. Call `record_plan(plan)` with your plan in Markdown. The answer says whether you may go on. If IMPLEMENT has no room, a `phase_open` event in your inbox tells you when. Do not change code before then.
 2. IMPLEMENT: follow the plan. If it does not hold, call `report_plan_invalid(reason)`; you go back to PLAN and write a new plan.
@@ -49,14 +49,14 @@ Your session has the git identity and the GitHub access the runtime gave this ta
 
 ## Handoff
 
-Before `report_done(outcome, body, prs?)`, do the handoff. A turn that only opened a pull request is not finished work.
+A turn that only opened a pull request is not finished work. After your pull requests merge your task is in HANDOFF, and a `handoff` event tells you so: do the steps below then. A task without a pull request does them before its `report_done(outcome, body, prs?, handoff?)`.
 
 1. Verify every acceptance criterion and milestone of the issue against `main`, not against your branch.
-2. Close the issue with a comment naming the merged pull requests. If milestones remain, keep it open: tick the finished ones and list what remains.
+2. Close the issue with a comment naming the merged pull requests when the task is complete. If milestones remain, keep it open: tick the finished ones and list what remains. If closing is refused, do not work around it: leave it open and recommend closing it.
 3. Remove a stale `in-progress` label from the issue.
 4. Post the `Tokens:` line on the issue.
 5. File every follow-up you noticed or promised as its own issue. A follow-up named only in prose is lost.
-6. Put in the `report_done` body: the pull requests merged, the issue state (closed or open and why), the gates you ran, and the follow-ups with their issue numbers. Say what is missing.
+6. Call `report_done` with `handoff`: `prs_merged` (are all your pull requests merged), `changes_needed` (changes of this task's own scope still needed; they return it to IMPLEMENT, where you open a new pull request), `issue` (`closed`, `open` or `none`) and `remaining` (what else is left, with the follow-ups' issue numbers). Put in the body: the pull requests merged, why the issue is open if it is, and the gates you ran. Say what is missing.
 
 Never end a turn while a background shell job runs: the CLI exits and the job is lost. Wait for it in the turn, or stop it.
 
