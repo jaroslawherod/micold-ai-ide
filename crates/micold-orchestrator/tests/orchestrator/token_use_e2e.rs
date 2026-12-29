@@ -637,6 +637,9 @@ async fn a_coordinators_parts_sources_and_outputs() {
 
     let (worker, task) = stand.briefed(&office).await;
     view_of(&stand, &task, PLAN).await;
+    // It is told that the worker started.
+    total = session_total(&stand, &office.session, total + PLAIN).await;
+    coordinator_reads_inbox(&stand, &office).await;
     let says =
         async |tool: &str, args: Value| stand.worker_says(&worker, tool, args).await.unwrap();
     says("record_plan", json!({"plan": "do it"})).await;
@@ -646,6 +649,7 @@ async fn a_coordinators_parts_sources_and_outputs() {
     )
     .await;
     total = session_total(&stand, &office.session, total + PLAIN).await;
+    coordinator_reads_inbox(&stand, &office).await;
     stand
         .call(
             &office,
@@ -654,7 +658,6 @@ async fn a_coordinators_parts_sources_and_outputs() {
         )
         .await
         .unwrap();
-    coordinator_reads_inbox(&stand, &office).await;
     view_of(&stand, &task, PLAN + IMPLEMENTATION).await;
     reads_inbox(&stand, &worker).await;
 
@@ -698,6 +701,7 @@ async fn a_coordinators_parts_sources_and_outputs() {
         ("worker_questions", 1),
         ("returned_work", 1),
         ("worker_reports", 1),
+        ("other_events", 1),
     ] {
         let found = row(&view, "parts", "part", part);
         assert!(found["turns"].as_u64().unwrap() >= turns, "{part}: {view}");
