@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
 phase: close
-next_step: "T025 (cancelled runs, D6; see handover), the gate, round 3 of review A; then the ONE pull request for spec and code. Never merge it, never enable auto-merge, never push to main"
+next_step: "The answer to the escalation; then the ONE pull request for spec and code. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones:
   - id: M1
@@ -70,7 +70,7 @@ tasks:
     gates:
       - gate: scoped-gate
         status: run
-        result: "green (GATE_EXIT=0): core coordination 441; fmt, clippy (core, e2e, orchestrator) and mise run check; orchestrator lib 510 (2 ignored), main_ci 1, unreported_pr 3, filtered orchestrator tests 123 (1 ignored), fake_github 15. PostgreSQL not run locally"
+        result: "green (GATE_EXIT=0): core coordination 441; fmt, clippy (core, e2e, orchestrator) and mise run check; orchestrator lib 510 (2 ignored), main_ci 1, unreported_pr 3, filtered orchestrator tests 123 (1 ignored), fake_github 15. PostgreSQL not run locally. After T023 to T025: fmt and clippy (core, orchestrator) green, core coordination 458 and main_ci 38, orchestrator main_ci 26, end to end 1"
       - gate: visual
         status: excluded
         reason: no client change
@@ -187,14 +187,24 @@ reviews:
     snapshot: "4fad6b3de4302726e763439d48bd7baea71aa148:cf9904f726b68a397d77f53634efc6f36aaa845f"
     head: b714a998365ee6090fc2e47a587497ede86afa66
     verdict: "MINOR-ONLY: 3 MINOR, all fixed, prose only"
+  - review: Review A M1
+    round: 3
+    scope: M1
+    snapshot: "fe0460406580e6c7d8176f7790148b6d185e6a6d:95bdfd6f59cd6e7dd4fb2e8ef67c8c99bfebf6c7"
+    head: 991f157d40431617dc74f8cbb3966e31b8e10740
+    verdict: "CHANGES: 1 MAJOR (a test that passed without its behaviour), 1 MINOR, both fixed; the fixes not re-reviewed (round limit), escalated"
 declined: []
 handover: |
-  Done: T001 to T026; T025 pushed in e85c698a7 (26 orchestrator tests of main_ci green, red by mutants, tdd/cycle-log.md cycle 10).
-  Next: end to end test of main_ci, core coordination tests, fmt, clippy of micold-core and micold-orchestrator; round 3 of review A (tasks/review-rounds.md, sonnet) on `git diff 1bc0c7e7c..HEAD`, its snapshot and verdict into `reviews`, its findings fixed.
-  Then: the Status of spec.md, phase done, the one PR (made by the orchestrator's next unit).
+  Done: T001 to T026 and the local checks. Round 3 of review A: 1 MAJOR (a test that passed without its behaviour) and 1 MINOR (wording of FR-008), both fixed; the fix is not re-reviewed (round limit), see `escalation`.
+  Next: the answer to `escalation`; then the Status of spec.md, phase done, the one PR (made by the orchestrator's next unit).
   Known: tdd/verification.md says FAIL for one thing that cannot be made good (the fake GitHub was written with its tests); its finding 3 (nothing asserts that the coordinator's session is woken) is open.
   Tools: one build at a time (6Gi), CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0, TMPDIR=/tmp (with another TMPDIR under /var/lib/micold-daemon a test of worker_pods::resize fails, for the word "daemon"). MICOLD_TEST_POSTGRES_URL is not set here.
-escalation: None.
+escalation: |
+  Category 5 (non-convergence): round 3 of review A, the last one the rules allow, still found a MAJOR.
+  Question: may the PR be opened with the fixes of this round not re-reviewed?
+  Finding: the core test `nothing_is_told_while_a_cancelled_run_is_not_read` passed also without the behaviour it names. No fault in the code was found. The MINOR: FR-008 did not say that the newest passed or failed run, too, is searched only among the newest 30 of its kind.
+  Option 1 (recommended): go on with the fixes as they are. Evidence: only a test, one clause of FR-008 and one line of research.md changed after the review; the new test fails under the mutant the reviewer named (37 passed, 1 failed) and passes with the code (38 passed); tdd/cycle-log.md cycle 11.
+  Option 2: one more scoped review round, beyond the limit, on the commit after 95bdfd6f5.
 followups: []
 phase_times:
   - phase: spec
