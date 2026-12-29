@@ -791,6 +791,9 @@ mod tests {
     #[test]
     fn every_kind_is_classified_and_only_the_session_drivers_write() {
         const READ: &[&str] = &[
+            "list_state_files",
+            "read_state_file",
+            "get_implementation_rules",
             "ping",
             "list_daemons",
             "list_daemon_details",
