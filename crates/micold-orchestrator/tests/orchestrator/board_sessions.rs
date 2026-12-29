@@ -2546,6 +2546,11 @@ impl World {
     /// The worker of `task` ends as `state`, is seen down, and its item gives its place up.
     fn die(&mut self, task: &str, unit: &str, state: UnitState) {
         self.fake.state(&format!("s-{task}"), SessionState::Stopped);
+        self.give_place_up(task, unit, state);
+    }
+
+    /// The worker of `task` ends as `state`, whatever its session is, and its item gives its place up.
+    fn give_place_up(&mut self, task: &str, unit: &str, state: UnitState) {
         self.units.set_state(&UnitId::new(unit), state).unwrap();
         advance(&self.env(), &Projects::default()).unwrap();
         self.look();
@@ -2884,7 +2889,13 @@ fn a_restart_that_fails_or_is_refused_leaves_the_worker_dead() {
         for state in [UnitState::Stopped, UnitState::Failed] {
             let (task, unit) = w.implementing();
             let session = format!("s-{task}");
-            w.die(&task, &unit, state);
+            if state == UnitState::Failed {
+                // Marked as failed while its session is live, and never seen down.
+                w.fake.state(&session, SessionState::Idle);
+                w.give_place_up(&task, &unit, state);
+            } else {
+                w.die(&task, &unit, state);
+            }
             let is = |w: &World| (w.slot(&task), w.blocks(&task), w.dead_since(&task));
             let before = is(&w);
             assert!(before.1.len() == 1 && before.2.is_some(), "{before:?}");
@@ -2896,12 +2907,11 @@ fn a_restart_that_fails_or_is_refused_leaves_the_worker_dead() {
                 is(w)
             };
             assert_eq!(refusal(&w, Named::Unit(&unit)), None);
-            if state == UnitState::Failed {
-                // The restart ends this one, and brings none up.
-                w.fake.state(&session, SessionState::Idle);
-            }
+            assert_eq!(looked(&w), before, "nobody restarted it");
             let again = w.fake.restart_session("d1", &session);
             w.runtime.block_on(again).unwrap();
+            // What the orchestrator notes with each restart it orders.
+            w.queue.note_session_restarted("d1", &session).unwrap();
             assert_eq!(looked(&w), before, "it did not come up");
 
             w.hold(&task);

@@ -809,8 +809,8 @@ describe("a dead worker (#2904)", () => {
     await push(task("a", "implement", 0, { unit: "u1", holds_slot: false, waits_since: 1_700_000_000, waiting: { cause: "phase", phase: "implement" } }));
     expect(screen.queryByTestId("task-released-a")).toBeNull();
     expect(screen.queryByTestId("task-block-a-worker_stopped")).toBeNull();
-    expect(screen.getByTestId("task-resumed-a")).toHaveTextContent(/waits for a free place$/);
-    expect(screen.getByTestId("task-wait-a")).toHaveTextContent(/waits for a free place in Implement$/);
+    expect(screen.getByTestId("task-resumed-a")).toHaveTextContent(/Waits for a free place$/);
+    expect(screen.getByTestId("task-wait-a")).toHaveTextContent(/Paused: waits for a free place in Implement$/);
   });
 
   it("offers the restart for a stopped or failed worker only, on another coordinator's item too", async () => {
