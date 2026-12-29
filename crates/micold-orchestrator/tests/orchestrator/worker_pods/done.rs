@@ -316,7 +316,8 @@ async fn a_released_workers_daemon_is_drained_first() {
                 .unwrap()
         })
         .await;
-        assert_eq!(lost, i64::from(old), "old daemon: {old}");
+        // The row written here and the worker's own session, of which nothing was heard.
+        assert_eq!(lost, 2 * i64::from(old), "old daemon: {old}");
     }
 }
 

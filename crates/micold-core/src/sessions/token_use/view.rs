@@ -105,7 +105,9 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
     }
     rows.sort_by_key(|(at, row)| (Reverse(*at), row.id.clone()));
     let rows_left = rows.len().saturating_sub(ROWS) as u32;
-    let nothing = (all.total == Kinds::default()).then_some(subject.nothing_if_empty);
+    // A loss is said on the page itself, also when nothing of the session was ever stored.
+    let lost = incomplete.iter().any(|note| note.reason == "lost");
+    let nothing = (all.total == Kinds::default() && !lost).then_some(subject.nothing_if_empty);
     let micold_tool_outputs = all
         .sources
         .iter()
@@ -700,6 +702,16 @@ mod tests {
         assert_eq!(view.nothing, Some(Nothing::NotYet));
         assert_eq!(view.total, Figures::default());
         assert_eq!(view.rows, []);
+    }
+
+    /// A worker lost in its first turn: the page says so, not that nothing was recorded yet.
+    #[test]
+    fn a_lost_session_without_a_request_is_said_to_be_lost() {
+        let mut lost = session("s1", 9, DayUse::default());
+        lost.incomplete = Some(("lost".into(), Some(9)));
+        let view = view(subject(vec![lost]));
+        assert_eq!(view.nothing, None);
+        assert_eq!(view.incomplete.len(), 1);
     }
 
     #[test]

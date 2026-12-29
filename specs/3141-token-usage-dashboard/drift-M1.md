@@ -120,6 +120,18 @@ Smoke check (T062): its judge, named there through the shell script, and its lin
 - scripts/checks/token-use-smoke.py
 - scripts/ci/ci-e2e-map.txt
 
+## Changed by the fixes of review round 1
+
+The phone's Workers view got the same *Token use* item as the desk's (one component for both), numeric columns and row links needed two kit options, and the terminal teardown paths have a test target of their own.
+
+- apps/client/src/features/coordination/ChildrenPane.tsx
+- apps/client/src/features/coordination/WorkerTokenMenu.tsx
+- apps/client/src/ui/AppText.tsx
+- apps/client/src/ui/TextLink.tsx
+- apps/client/tests/features/coordination/desk/workersTable.test.tsx
+- crates/micold-daemon/Cargo.toml
+- crates/micold-daemon/tests/token_use_teardown.rs
+
 ## Named and not changed
 
 These are references in the task lines (contracts and design documents to read, short forms like `TU/x.rs` or `x.json` of a pattern, scripts to run for **Verify**, and existing files that were to be compared with or that turned out to need no change). The files named `TU/...` and `tests/...json...` are changed under their full paths above. T044 names `worker_pods.rs` and `coordinator_hooks.rs` as drain callers: both removals go through `coordination/pod_ports.rs` `release_row`, so the drain stands there, once, beside the one in `fleet/provisioning/service.rs`.

@@ -87,5 +87,4 @@ only the largest are listed.
 - **Removed**: the task or session is gone; only its record is left.
 
 A page with nothing to show says why: no turn has ended yet, the worker was gone before recording
-began, the session is not Claude Code, its daemon is older than the orchestrator, or there were no
-requests in the period.
+began, the session is not Claude Code, or its daemon is older than the orchestrator.

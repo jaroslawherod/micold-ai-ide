@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M1 implemented (T001-T063): run reviews A, B and UI, fix findings, open the PR (label visual-update)."
+next_step: "M1 review round 1 fixed (A1-A8, B1-B5, U1-U8); run round 2 scoped to the diff since b5a10a1 (/tmp/s/m1-review-r2-prompt.txt), then the PR (labels visual-update, run-e2e)."
 prs:
   - pr: 3148
     purpose: design
@@ -72,6 +72,9 @@ tasks:
       - gate: client-visual
         status: excluded
         reason: "the look changes on purpose: label visual-update; baselines are git-ignored and CI captures its own"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "Firefox and WebKit are not installed here (Chromium 1243 only). CI runs Chromium alone on a pull request and all three on main, the nightly and under the run-e2e or full-ci label (ci.yml, job client-e2e matrix), so the PR takes run-e2e"
 decisions:
   - id: D1
     phase: spec
@@ -277,6 +280,24 @@ decisions:
     answer: "Nothing is asked before the first snapshot"
     by: agent-resolved
     evidence: "token_use_in_the_browser; useTokenUse.ts"
+  - id: D54
+    phase: milestones
+    question: "Which name of a modelUsage entry matches the requests' message.model (review A1)?"
+    answer: "The key without a trailing [..]; canonicalModel is not used (contracts/analysis.md §1 updated)"
+    by: agent-resolved
+    evidence: "canonicalModel is the CLI's short name, which can drop the date that message.model has"
+  - id: D55
+    phase: milestones
+    question: "How is an open turn kept when a provisioned daemon is removed (review A2)?"
+    answer: "Its sessions are stopped before the drain, as contracts/link.md already says; a stop closes the turn and its requests are handed over"
+    by: agent-resolved
+    evidence: "a_remove_ends_the_sessions_before_it_drains"
+  - id: D56
+    phase: milestones
+    question: "A session lost before its first batch now has a row (review A3); what does its page show?"
+    answer: "The page with the lost note instead of an empty state; the released-worker test counts the worker's own session too"
+    by: agent-resolved
+    evidence: "a_lost_session_without_a_request_is_said_to_be_lost; a_released_workers_daemon_is_drained_first"
 reviews:
   - review: spec
     round: 1
@@ -326,6 +347,24 @@ reviews:
     snapshot: "03382e551e907a04bc8253d7f13bbeb29757850a:6ae86d9f25fe2e530f332e7784fee92d69a86f09"
     head: 6ae86d9f25fe2e530f332e7784fee92d69a86f09
     verdict: "CLEAN (same review, bound to the PR)"
+  - review: A
+    round: 1
+    scope: M1
+    snapshot: "6582d9cf5cfa55d98123fe7d15e523dee517f741:b5a10a1e7bfa2ccbb12160083004dd2d593d4112"
+    head: b5a10a1e7bfa2ccbb12160083004dd2d593d4112
+    verdict: "CHANGES 8 findings (7 major, 1 minor), all fixed; A1 keys by the name without [..], not canonicalModel (D54)"
+  - review: B
+    round: 1
+    scope: M1
+    snapshot: "6582d9cf5cfa55d98123fe7d15e523dee517f741:b5a10a1e7bfa2ccbb12160083004dd2d593d4112"
+    head: b5a10a1e7bfa2ccbb12160083004dd2d593d4112
+    verdict: "CHANGES 5 findings (3 major, 2 minor), all fixed"
+  - review: ui
+    round: 1
+    scope: M1
+    snapshot: "6582d9cf5cfa55d98123fe7d15e523dee517f741:b5a10a1e7bfa2ccbb12160083004dd2d593d4112"
+    head: b5a10a1e7bfa2ccbb12160083004dd2d593d4112
+    verdict: "CHANGES 8 findings (3 major, 5 minor) and one axe check, all fixed; axe finds nothing with label-content-name-mismatch on"
 declined: []
 handover: None.
 escalation: None.
