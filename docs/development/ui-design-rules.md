@@ -278,6 +278,7 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
 | `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`, `size` `small`/`large`/`wide` (900 px, for long text); `AppDialogScroll` is its scrolling part; Escape and scrim close it unless `busy` | R-DIALOG-1 |
 | `AppTable` | a header row and rows of cells that share the width; stacked rows where narrow | R-TABLE-1 |
+| `ShareBar` | how large a part is, beside its number: `outline` on `surfaceContainer`, `spacing.xs` high, `shape.full`; `share` 0 to 1, clamped; decorative (`aria-hidden`) | R-COLOR-1/2/4 |
 | `AppTabs`, `AppTabPanel` | a row of tabs, the selected one `bodyStrong` over a 2 px `primary` line, and the panel each shows; the row is one tab stop, arrows move the focus and Enter or Space opens; a panel not shown stays mounted | R-DENS-1, R-COLOR-1/4 |
 | `AppPopover` | free content in a panel beside its anchor, a labelled dialog; Escape or an outside press closes it and returns the keyboard to the anchor | R-MENU-1 |
 | `OverflowMenu`, `SelectField` | the two menus: actions behind a button, and a labelled dropdown field; both draw `AppMenu` | R-MENU-1 |

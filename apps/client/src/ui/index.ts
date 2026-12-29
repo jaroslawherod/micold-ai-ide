@@ -17,5 +17,6 @@ export { AppTextField, type AppTextFieldProps } from "./AppTextField";
 export { CutText, type CutTextProps } from "./CutText";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { ReadNote, type ReadNoteProps } from "./ReadNote";
+export { ShareBar, type ShareBarProps } from "./ShareBar";
 export { StateIndicator } from "./StateIndicator";
 export { StateMark, type StateMarkProps, type StateTone } from "./StateMark";

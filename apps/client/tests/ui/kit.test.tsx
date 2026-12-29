@@ -8,7 +8,7 @@ import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
 import { ChoiceGroup } from "../../src/ui/ChoiceGroup";
-import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote } from "../../src/ui";
+import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote, ShareBar } from "../../src/ui";
 
 const flat = (el: { props: { style?: unknown } }) => StyleSheet.flatten(el.props.style as object) as Record<string, unknown>;
 
@@ -300,6 +300,30 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     it("leaves the caret alone when no selection is given", async () => {
       await show(<AppTextField label="Prompt" value="abc" onChangeText={jest.fn()} />, scheme);
       expect("selection" in screen.getByLabelText("Prompt").props).toBe(false);
+    });
+  });
+
+  describe("ShareBar", () => {
+    const fill = () => flat(screen.getByTestId("bar-fill", { includeHiddenElements: true }));
+
+    it.each([
+      [0.25, "25%"],
+      [1, "100%"],
+      [0, "0%"],
+      [1.5, "100%"],
+      [-1, "0%"],
+    ])("fills %s of the track as %s", async (share, width) => {
+      await show(<ShareBar share={share} label="Plan" testID="bar" />, scheme);
+      expect(fill().width).toBe(width);
+    });
+
+    it("is outline on surfaceContainer, xs high and round, and hidden from a screen reader", async () => {
+      await show(<ShareBar share={0.5} label="Plan" testID="bar" />, scheme);
+      const track = screen.getByTestId("bar", { includeHiddenElements: true });
+      expect(flat(track)).toMatchObject({ height: spacing.xs, borderRadius: shape.full, backgroundColor: c.surfaceContainer });
+      expect(fill().backgroundColor).toBe(c.outline);
+      expect(track.props["aria-hidden"]).toBe(true);
+      expect(screen.queryByTestId("bar")).toBeNull();
     });
   });
 
