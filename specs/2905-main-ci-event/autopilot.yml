@@ -189,9 +189,8 @@ reviews:
     verdict: "MINOR-ONLY: 3 MINOR, all fixed, prose only"
 declined: []
 handover: |
-  The escalation is answered (D6). `origin/main` is merged again (1bc0c7e7c, 65 tests of the store and of main_ci green); main_ci is migration 0049 now.
-  Done: T023, T024, T026: the documents and the core code for cancelled runs, 37 core tests green, red run in tdd/cycle-log.md cycle 9.
-  Next: T025, tests in tests/orchestrator/main_ci.rs (`World`, `is_other`): a cancelled run with a failed job is told in one cycle; 30 replaced runs (no jobs) cost 30 requests once, none again after `w.memory = Memory::default()`, and a failure beside them is told; cancelled runs in the runs of `at_most_300_requests_...`. Log the red run (by a mutant, as the code is there). Add U9 to tdd/test-list.md. Then the tests of main_ci (orchestrator, end to end, core coordination), fmt, clippy of micold-core and micold-orchestrator; commit, push; round 3 of review A (tasks/review-rounds.md, sonnet) on `git diff 1bc0c7e7c..HEAD`, its snapshot and verdict into `reviews`, its findings fixed.
+  Done: T001 to T026; T025 pushed in e85c698a7 (26 orchestrator tests of main_ci green, red by mutants, tdd/cycle-log.md cycle 10).
+  Next: end to end test of main_ci, core coordination tests, fmt, clippy of micold-core and micold-orchestrator; round 3 of review A (tasks/review-rounds.md, sonnet) on `git diff 1bc0c7e7c..HEAD`, its snapshot and verdict into `reviews`, its findings fixed.
   Then: the Status of spec.md, phase done, the one PR (made by the orchestrator's next unit).
   Known: tdd/verification.md says FAIL for one thing that cannot be made good (the fake GitHub was written with its tests); its finding 3 (nothing asserts that the coordinator's session is woken) is open.
   Tools: one build at a time (6Gi), CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0, TMPDIR=/tmp (with another TMPDIR under /var/lib/micold-daemon a test of worker_pods::resize fails, for the word "daemon"). MICOLD_TEST_POSTGRES_URL is not set here.

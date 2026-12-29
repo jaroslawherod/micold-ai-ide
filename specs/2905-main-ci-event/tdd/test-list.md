@@ -23,3 +23,4 @@ The behaviors are those that `tasks.md` names in each test task; this list says 
 | U6 | The *Transitions* table: told jobs, new jobs, two coordinators, what is dropped | T014 | DONE | `core/main_ci.rs` tests |
 | U7 | A restart, an outage, a lost pointer | T015 | DONE | `tests/orchestrator/main_ci.rs` |
 | U8 | The recovery event | T018 | DONE | `core/main_ci.rs` tests |
+| U9 | Cancelled runs: told by their jobs, read once, within the budget | T023, T025 | DONE | `core/main_ci.rs` tests, `tests/orchestrator/main_ci.rs` |

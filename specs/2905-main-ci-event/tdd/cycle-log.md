@@ -59,3 +59,9 @@ Append only. Newest last. Commands run through `scripts/dev/build-lock.sh`.
 - test: 5 new tests in `core/main_ci.rs`; two older ones no longer give a cancelled run a failed job
 - red: `cargo test -p micold-core --lib coordination::main_ci`, before `Outcome`: `32 passed; 5 failed`, the 5 new ones, as no jobs of a cancelled run were read
 - green: the same command, `37 passed; 0 failed`
+
+## Cycle 10: cancelled runs over the store (T025)
+
+- test: `a_cancelled_run_with_a_failed_job_is_told_in_one_cycle` and `a_replaced_run_costs_one_request_once_and_hides_no_failure` in `tests/orchestrator/main_ci.rs`, and cancelled runs in `at_most_300_requests_are_sent_in_any_hour_also_over_a_restart`; the code was there before them (cycle 9)
+- red: by mutants, `cargo test -p micold-orchestrator --test orchestrator main_ci::`. A cancelled run that has no `Outcome`: `23 passed; 3 failed`, these three. A cancelled run that is not noted in `seen`: `25 passed; 1 failed`, `none is read again`
+- green: the same command, `26 passed; 0 failed`

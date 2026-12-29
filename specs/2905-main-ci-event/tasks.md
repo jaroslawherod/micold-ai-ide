@@ -130,7 +130,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   nothing and its jobs are read once; a cancelled attempt keeps an earlier one that is not read yet; nothing is told while
   a cancelled run is unread; the first read without a run that passed or failed takes the cancelled ones after the newest that did
 - [X] T024 `Outcome` in place of `Unread::failed` in `core/main_ci.rs`, as `data-model.md` and `research.md` R4 and R5 say, so that T023 passes
-- [ ] T025 Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` (FR-004, FR-013): a cancelled run with a failed job is told in
+- [X] T025 Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` (FR-004, FR-013): a cancelled run with a failed job is told in
   one cycle over the store; each replaced run costs one request, once, over a restart too, and with a day of them the
   failure is still told; the hour of at most 300 requests has cancelled runs in it
 - [X] T026 The user guide says it (`docs/user-guide/agent-tools.md`, FR-015)
