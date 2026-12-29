@@ -10,10 +10,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-d57s6o
+worktree_branch: claude/project-thread-nq64er
 started: 2026-12-27
-phase: milestones
-next_step: "close unit in a fresh thread (PR 3188 merged)"
+phase: close
+next_step: "review of the close diff, then the close PR"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -95,6 +95,31 @@ milestones:
     state: merged
     pr: 3188
 tasks:
+  - id: CLOSE
+    unit: Close 3060
+    model: opus
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: "speckit-tdd-verify"
+        status: run
+        result: "FAIL for test order alone (D110); 8 of 8 deliberate mutants caught; every acceptance line of the issue has an end-to-end test"
+      - gate: "plan-drift of each milestone over the merge commit of its PR"
+        status: run
+        result: "unrecorded paths added to drift-M1d.md, drift-M3c.md and drift-M4b.md with their reasons"
+      - gate: "orchestrator, flow_ (53) and flow.test.sh"
+        status: run
+        result: "passed; the corrected test of flow_worker passed after the change; fmt clean"
+      - gate: "e2e: f1 on kind, flow-refusal in three browsers"
+        status: run
+        result: "in CI run 52617806052 on adf131e90, the merged head of PR 3188: passed"
+      - gate: "scoped-gate"
+        status: excluded
+        reason: "one assertion of one test is removed; that test ran, CI runs the rest"
+      - gate: "ui-review"
+        status: excluded
+        reason: "nothing visible changes; M2b has its verdict"
   - id: T078-T082
     unit: M4b
     model: opus
@@ -1151,6 +1176,18 @@ decisions:
     answer: "Those that came after the prompt. The prompt names what was unread before, so a turn that leaves that unread is a try like any other; before, one unread event held the pod for both limits, an hour"
     by: agent-resolved
     evidence: "CI run 52544483465, workers::rows::w2; hand_offs.rs waits; board_sessions::hand_off::only_what_came_after_the_prompt_keeps_an_ended_turn_open"
+  - id: D110
+    phase: close
+    question: "tdd-verify says FAIL: seven of 14 groups of behaviour (M1a, M2a, M2b, M3a, M3c, the driver of M4a, most of M4b) have no red from before their code. Does that keep the feature open?"
+    answer: "No. History cannot give the red any more, and rewriting it is no option. The cycle log has reds made after the fact for these groups, by switching the behaviour off (T008 of M1a has none), and the audit's own 8 mutants were all caught. The verdict stays FAIL in the record, and the close PR says so to the owner. D102 said it of M4b alone"
+    by: agent-resolved
+    evidence: "tdd/verification.md; tdd/cycle-log.md; D102; constitution, Test-First"
+  - id: D111
+    phase: close
+    question: "Is the visual pass on a local stack (quickstart C) still open?"
+    answer: "Yes, and it is left to the owner: no session here had a cluster. The card has M2b's ui-review with pictures of four variants and three browsers in CI; C3 to C5 are in flow_hand_off, C3 also in f1 on kind"
+    by: agent-resolved
+    evidence: "quickstart.md, Results at the close"
 reviews:
   - review: Spec 3060
     round: 1
@@ -1611,18 +1648,19 @@ reviews:
   - review: "Review of PR 3134: the CI fix, the merges of main after M3c, the notes of M3c"
     round: 1
     scope: M3c
+    snapshot: "not recorded"
     head: 6ee823c00a4733ce875efa59854c4bb442a50618
     verdict: "pending: reviewer not dispatched yet"
   - review: Review PR 3134
     round: 1
     scope: "3134"
-    snapshot: ""
+    snapshot: "not recorded"
     head: 6ee823c00a4733ce875efa59854c4bb442a50618
     verdict: "CLEAN: 2 MINOR (comments), left for PR 3"
   - review: "Review PR 3134, second CI fix"
     round: 1
     scope: "3134"
-    snapshot: ""
+    snapshot: "not recorded"
     head: 21fc3e96bf1e21535e1217d60a6c99f53301e38a
     verdict: "CLEAN: 1 MINOR (test temp dirs left as non-root), optional"
   - review: Review A M4a
@@ -1680,7 +1718,7 @@ reviews:
     head: d11b57c349e76d301ff150df641fced29e55dcf8
     verdict: "CHANGES: 2 MAJOR (F1, F2), 2 MINOR (F3, F4), all fixed; F4 without a test"
 declined: []
-handover: "PR 3188 (M4a, M4b) merged as 273fd2a47; every milestone is merged. Next: the close unit (flow feature). Check whether the T047 visual pass on a local stack is still open; tell D95 and D102 in the report, kind logs green on run 52617806052. Older notes: M4a (T070 to T077) and M4b (T078 to T082) are on claude/project-thread-d57s6o, pushed, without a pull request. Main with #2968 M2 (#3153) is merged in (0da35cd02), and a worker without a pod gets it back for its hand-off (D105 to D108; data-model.md, The pod of a worker with a hand-off). The findings of the review of 8ec9134e2..c49ea0949 are fixed, and main is merged in again. NEXT: the re-review of c49ea0949..HEAD without what came from main; then PR 3 for both milestones with the text in /tmp/scratch-3060/pr-body.md (fill in REREVIEW) and the label run-e2e: the case f1 in crates/micold-e2e/tests/workers/flow.rs has the hand-off and has not run on kind yet. For the user to know: D95 keeps the pod of a Done task whose session a person started, where #2968 FR-010 gave it back after ten idle minutes. Flaky here and not touched: access::auth_http::tests::a_refused_local_link_…_logged_without_the_token (lib) fails 1 of 4. M4b: message_to_finished in core hand_off.rs; holds.rs takes_messages asks it for every message to a worker; units.person_since is set in web.rs admit (worker_loss.rs person_starts) for a Done task alone and cleared by person_ended or board_sessions.rs persons_left; Seen.by_person carries it to the rules in worker_pod.rs checking and worker_place.rs kept. Tests: worker_pods.rs has is_asked and hands_off (a task by a flow does not close its unit before that), board_sessions/hand_off.rs plays the directory with its own clock, and board_sessions.rs World has hands_off (false: its tasks have no stored flow). A test that writes a pull request's state into the store also sets version = version + 1, else a read of GitHub in flight writes over it. The stand's daemons have an open start gate, since the load of the machine else holds every resume. No literal README.md in a test. PostgreSQL 16 is installed here: the whole suite orchestrator ran with MICOLD_TEST_POSTGRES_URL on a server under /tmp (a password in the URL is needed by one store_slow test). flow_worker.rs: by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), returned (what it reads of its task that came back), reports (push, script and report a pull request), is_merged, Launched (step, asks, calls, walks, shown) and, on a machine without pods, Rig with once_from and folder; a worktree of the stand is a clone of another repository than the start reads. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, failed in a third of the runs under load before M4a; it passed in both whole runs since. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a), and micold-core streaming_child dropping_it_without_run on CI. As root alone settings_refuses_save_over_failed_read and settings_write_is_logged fail. A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released. This container runs the tests as root, CI does not: the folders of a frozen flow are 0500, so try what deletes or writes there without root's rights (capsh --drop=cap_dac_override,cap_dac_read_search -- -c '<test binary>'). Stand of flow_hand_off.rs: merged_without_a_pod gives a worker whose pod went before the merge, and each such test needs a pull request number of its own (690 to 693 are taken), for the played GitHub is one per process. Its clock moves with passes, leaps and later alone; the board ticks each second and looks at sessions when the clock is at a full ten. Stand::start_reading sets how long unsaved work may take to be read, and with_slow_reads makes that 600 s for a SlowRead (which holds the driver when a daemon dies meanwhile; the usual bounds else, since #3174). Read the stdin of a worker at a path taken while its pod is there: stdin_of and worktree panic once the pod is away."
+handover: "None."
 escalation: None.
 followups:
   - "#3072: the worker's auto-fix rule is held only in memory, so a worker resumed before orders arrive can get 'fix without asking' though the user turned it off (crates/micold-daemon/src/platform/state.rs, flow_launch / held_fix_rules)."

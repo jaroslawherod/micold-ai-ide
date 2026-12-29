@@ -25,3 +25,12 @@ After the merge of main with #2968 M2, for a worker whose pod was given back bef
 |---|---|
 | `crates/micold-orchestrator/src/coordination/worker_place.rs` | New with #2968 M2: what the driver knows of a worker's task. It has the hand-off too now, and reads again whether a person has the session. |
 | `crates/micold-orchestrator/tests/orchestrator/worker_pods.rs`, `crates/micold-orchestrator/tests/orchestrator/worker_pods/done.rs`, `crates/micold-orchestrator/tests/orchestrator/flow_worker.rs`, `crates/micold-orchestrator/tests/orchestrator/user_daemon_e2e.rs` | The stand of `flow_hand_off.rs`: a wait of its own for what is unsaved, a pod that was given back before the merge, and the new argument of the listener. |
+
+## At the close, over all of PR #3188
+
+`plan-drift.sh` for M4a and M4b with the parent of `273fd2a47` and `273fd2a47` itself. Changed after both milestones, for the kind jobs of the pull request (cycle log, *M4, the kind jobs of PR 3188*):
+
+| Path | Reason |
+|---|---|
+| `crates/micold-e2e/tests/workers/rows.rs`, `crates/micold-e2e/tests/coordinator/board.rs` | W2 and K3 expected no worker after the merge; the hand-off comes first now, and the tests report it. |
+| `crates/micold-e2e/src/platform/mcp_tools.rs` | A call of a tool whose session may have ended meanwhile, for those reports. |
