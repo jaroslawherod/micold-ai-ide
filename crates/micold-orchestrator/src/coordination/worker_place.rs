@@ -177,7 +177,7 @@ pub(super) async fn rests_in(
     let Some(task) = open.find(|t| t.unit.as_deref() == Some(unit)) else {
         return Ok(false);
     };
-    if task.on_hold() || board.wants_session(&task.task.id) {
+    if task.on_hold() || board.wants_session_as_read(&task.task.id) {
         return Ok(task.on_hold());
     }
     let parked = sqlx::query(

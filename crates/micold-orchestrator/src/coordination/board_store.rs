@@ -182,6 +182,17 @@ impl Loaded {
             .is_some_and(|i| wants_session(i, self.judged(id)))
     }
 
+    /// [`Self::wants_session`] of a board that was only read, whose reports nobody has judged yet: one that GitHub
+    /// was not read for since asks for no session.
+    pub(super) fn wants_session_as_read(&self, id: &str) -> bool {
+        self.board.item(id).is_some_and(|item| {
+            let facts = self.facts.get(id).cloned().unwrap_or_default();
+            let judged = observe(&self.board, item, &facts)
+                .map_or_else(|| self.judged(id), |seen| seen.judged);
+            wants_session(item, judged)
+        })
+    }
+
     /// Whether an unread answer resumes the parked worker of the item `id` (#2899).
     pub fn answer_resumes(&self, id: &str) -> bool {
         self.board.item(id).is_some_and(answer_resumes)
@@ -1642,14 +1653,8 @@ impl SqlQueueStore {
             fresh: false,
             now: 0,
         };
-        let mut loaded = self.load(conn, reads).await?;
-        if let Some(item) = loaded.board.item(task) {
-            let facts = loaded.facts.get(task).cloned().unwrap_or_default();
-            if let Some(seen) = observe(&loaded.board, item, &facts) {
-                loaded.judged.insert(task.to_owned(), seen.judged);
-            }
-        }
-        Ok(loaded.wants_session(task))
+        let loaded = self.load(conn, reads).await?;
+        Ok(loaded.wants_session_as_read(task))
     }
 
     async fn store_moves(
