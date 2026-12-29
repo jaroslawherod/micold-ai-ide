@@ -88,32 +88,56 @@ fn run(
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> i32 {
+    let mut called = false;
     let done = parse_args(args).and_then(|request| {
         if request == Request::Usage {
             return Ok(None);
         }
+        called = matches!(request, Request::Call { .. });
         answer(request, binding, limits, stdin).map(Some)
     });
     let (outcome, _connection) = match done {
         Ok(None) => {
-            print(stdout, USAGE);
-            return 0;
+            return match print(stdout, USAGE) {
+                Ok(()) => 0,
+                Err(error) => not_written(stderr, called, &error),
+            };
         }
         Ok(Some((outcome, connection))) => (outcome, Some(connection)),
         Err(error) => (Outcome::failure(&error), None),
     };
     // The connection is still open: the server ends a session that ends itself only once it closes.
     if outcome.is_success() {
-        print(stdout, &outcome.line());
+        if let Err(error) = print(stdout, &outcome.line()) {
+            return not_written(stderr, called, &error);
+        }
     } else {
-        print(stderr, &outcome.line());
+        // Without standard error there is nowhere to say more than the exit status does.
+        let _ = print(stderr, &outcome.line());
     }
     outcome.exit_status()
 }
 
 /// Print `text`. A reader that is gone (`| head`) is no error of the command.
-fn print(out: &mut dyn Write, text: &str) {
-    let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+fn print(out: &mut dyn Write, text: &str) -> io::Result<()> {
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        done => done,
+    }
+}
+
+/// Say on standard error that a success could not be written whole to standard output, and that a
+/// call was `called` all the same; returns the exit status.
+fn not_written(stderr: &mut dyn Write, called: bool, error: &io::Error) -> i32 {
+    let made = if called {
+        "the call was made, but its result"
+    } else {
+        "the text"
+    };
+    let why = format!("{made} could not be written to standard output: {error}");
+    let failure = Outcome::failure(&OpError::service_error(why).with_code("output_not_written"));
+    let _ = print(stderr, &failure.line());
+    failure.exit_status()
 }
 
 /// Send `request` and read its answer; the connection stays open with the caller.
@@ -468,15 +492,48 @@ mod tests {
         served.join().unwrap();
     }
 
-    /// Standard output whose reader is gone.
-    struct Closed;
-    impl Write for Closed {
+    /// Standard output that takes nothing: its reader is gone, or its disk is full.
+    struct Failing(io::ErrorKind);
+    impl Write for Failing {
         fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-            Err(io::ErrorKind::BrokenPipe.into())
+            Err(self.0.into())
         }
         fn flush(&mut self) -> io::Result<()> {
-            Err(io::ErrorKind::BrokenPipe.into())
+            Err(self.0.into())
         }
+    }
+
+    #[test]
+    fn an_output_that_cannot_be_written_is_an_error_that_does_not_invite_a_repeat() {
+        let (file, _dir, served) = server(vec![success(json!({})), result(json!({"tools": []}))]);
+        for (args, made) in [
+            (&["call", "t"][..], true),
+            (&["tools"], false),
+            (&["help"], false),
+        ] {
+            let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+            let mut err = Vec::new();
+            let status = run(
+                &args,
+                Some(&file),
+                &SHORT,
+                &mut io::empty(),
+                &mut Failing(io::ErrorKind::StorageFull),
+                &mut err,
+            );
+            let err = String::from_utf8(err).unwrap();
+            assert_eq!((status, err.lines().count()), (1, 1), "{args:?}: {err}");
+            let error = &serde_json::from_str::<Value>(&err).unwrap()["error"];
+            assert_eq!(error["code"], "output_not_written");
+            let message = error["message"].as_str().unwrap();
+            assert_eq!(
+                message.starts_with("the call was made, but "),
+                made,
+                "{message}"
+            );
+            assert!(error["next"].as_str().unwrap().starts_with("do not repeat"));
+        }
+        served.join().unwrap();
     }
 
     #[test]
@@ -489,7 +546,7 @@ mod tests {
             Some(&file),
             &SHORT,
             &mut io::empty(),
-            &mut Closed,
+            &mut Failing(io::ErrorKind::BrokenPipe),
             &mut err,
         );
         assert_eq!((status, err.as_slice()), (0, &b""[..]));

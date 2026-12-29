@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
 phase: milestones
-next_step: "M1 built (T001-T019) and pushed: reviews A and B of the diff, run by the coordinator; then the one PR for spec, plan, tasks and build."
+next_step: "Round 1 of reviews A and B is fixed and pushed: round 2 of both, scoped to the fix diff, run by the coordinator; then the one PR for spec, plan, tasks and build."
 prs: []
 milestones:
   - id: M1
@@ -236,7 +236,7 @@ declined: []
 handover: None.
 escalation: None.
 followups:
-  - "To file: a coordinator session resumed after a daemon restart may get no [coordinator] permission rules in its settings file, so MCP would not ask (HookReceiver::coordinator_rules is in memory, set only by start_coordinator_session; read from the code, not run)."
+  - "Done in M1 (review A round 1, A6), not to file: a coordinator session resumed after a daemon restart got no [coordinator] permission rules in its settings file, so MCP did not ask. hook_settings_file resolves them again; test a_coordinator_resumed_by_a_new_daemon_keeps_its_permission_rules."
 phase_times:
   - phase: spec
     kind: work

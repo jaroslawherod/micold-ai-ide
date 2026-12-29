@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use mcp_support::*;
 use micold_core::platform::mcp::binding::BindingNotice;
-use micold_core::platform::mcp::command::AGENT_TEXT;
+use micold_core::platform::mcp::command::{AGENT_TEXT, BINDING_VAR};
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLifecycle, TerminalMode};
 use micold_core::sessions::terminal::LaunchMode;
@@ -103,6 +103,8 @@ impl Sandbox {
             ),
             ("CLAUDE_CONFIG_DIR", None),
             ("COPILOT_HOME", None),
+            ("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", None),
+            (BINDING_VAR, None),
             ("PI_CODING_AGENT_DIR", Some(home.path().join(".pi").into())),
         ]);
         Self {
@@ -1361,6 +1363,66 @@ async fn a_bound_copilot_session_is_told_by_an_instructions_directory() {
     let [_, again, _] = sandbox.launched_env(AiCli::Copilot, 1).await;
     kill(&state, id);
     assert_eq!(again, format!("/mine,{}", dir.display()));
+}
+
+/// The configuration names directories, and so does an allowlisted variable of the daemon: the later
+/// one is the session's, with the command as without it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copilot_session_keeps_the_instructions_directories_it_would_have() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let _own = Env::set(&[("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", Some("/allowed".into()))]);
+    let id = sid(0x3180_0106);
+    let state = sandbox.state(vec![session(id, None, TerminalMode::AiCli, AiCli::Copilot)]);
+    state.set_config(open_gate_config(
+        "[session]\nenv_allowlist = [\"COPILOT_CUSTOM_INSTRUCTIONS_DIRS\"]\n\
+         [[ai.cli]]\nid = \"copilot\"\n\
+         env = { COPILOT_CUSTOM_INSTRUCTIONS_DIRS = \"/configured\" }\n",
+    ));
+
+    // Not connected yet: what the session gets without the command.
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let [_, before, _] = sandbox.launched_env(AiCli::Copilot, 0).await;
+    assert_eq!(before, "/allowed");
+    quit(&state, id).await;
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let [_, dirs, _] = sandbox.launched_env(AiCli::Copilot, 1).await;
+    kill(&state, id);
+    assert!(dirs.starts_with("/allowed,"), "{dirs}");
+}
+
+/// A daemon that starts again holds no rules of the coordinators it resumes. Their settings file has
+/// them all the same: without the `ask` rules, `close_unit` would run unasked over MCP.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_resumed_by_a_new_daemon_keeps_its_permission_rules() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let (coordinator, worker) = (sid(0x3180_0107), sid(0x3180_0108));
+    let state = sandbox.state(vec![
+        with_standing(claude(0x3180_0107, None), coordinator_standing()),
+        with_standing(claude(0x3180_0108, Some("b")), worker_standing()),
+    ]);
+    state.set_config(open_gate_config(
+        "[coordinator]\nask = [\"mcp__micold__close_unit\", \"mcp__micold__start_task\"]\n",
+    ));
+    let (hooks, _listener) =
+        micold_daemon::sessions::hooks::HookReceiver::bind(sandbox.store.path().join("hooks"))
+            .await
+            .unwrap();
+    state.set_hooks(hooks);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    for (n, id) in [coordinator, worker].into_iter().enumerate() {
+        state.start_session(id, LaunchMode::Resume).unwrap();
+        let args = sandbox.launch(AiCli::ClaudeCode, n).await;
+        kill(&state, id);
+        let at = args.iter().position(|a| a == "--settings").unwrap();
+        let file: Value = serde_json::from_slice(&std::fs::read(&args[at + 1]).unwrap()).unwrap();
+        let ask = json!(["mcp__micold__close_unit", "mcp__micold__start_task"]);
+        let expected = if id == coordinator { ask } else { Value::Null };
+        assert_eq!(file["permissions"]["ask"], expected, "{file}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

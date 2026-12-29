@@ -455,6 +455,53 @@ async fn a_coordinators_tools_without_a_dialog_are_for_mcp_only() {
     }
 }
 
+/// The link to the orchestrator comes up right after the command's call was checked: the call goes on
+/// without the orchestrator, which would delete unasked, and so shows the dialog. One blocking
+/// thread and this one thread of the runtime put the steps in that order.
+#[test]
+fn a_link_that_comes_up_during_the_check_does_not_skip_the_dialog() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let f = fixture("").await;
+        let mut window = fake_window(&f.state);
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let hold = tokio::task::spawn_blocking(move || held.recv().unwrap());
+        let call = tokio::spawn(micold_daemon::platform::mcp::tools::call_by_command(
+            Arc::clone(&f.state),
+            sid(COORDINATOR),
+            "delete_worktree".to_owned(),
+            delete("a"),
+            Default::default(),
+        ));
+        // The call runs until its check waits for the blocking thread.
+        tokio::task::yield_now().await;
+        let orchestrator = Arc::new(Orchestrator {
+            own: WireDaemonId::new("d1").unwrap(),
+            asked: Mutex::default(),
+        });
+        let (state, gateway) = (Arc::clone(&f.state), orchestrator.clone());
+        let (linked, link) = std::sync::mpsc::channel();
+        tokio::task::spawn_blocking(move || {
+            state.set_peer_gateway(Some(gateway));
+            linked.send(()).unwrap();
+        });
+        release.send(()).unwrap();
+        link.recv().unwrap();
+        hold.await.unwrap();
+
+        let id = prompt_id(&next_confirmation(&mut window).await);
+        f.state.answer_confirmation(id, false);
+        let (result, _) = within("the answer", call).await.unwrap();
+        assert!(result.is_err(), "{result:?}");
+        assert!(orchestrator.asked.lock().unwrap().is_empty());
+        assert!(f.has_worktree("a"));
+    });
+}
+
 /// Without an orchestrator a coordinator's `delete_worktree` shows the dialog, and a tool with a
 /// dialog always does.
 #[tokio::test]

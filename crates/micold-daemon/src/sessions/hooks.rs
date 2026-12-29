@@ -217,6 +217,14 @@ impl HookReceiver {
             .insert(session.0, rules);
     }
 
+    /// Whether `session` has permission rules here ([`Self::set_coordinator_rules`]).
+    pub fn holds_coordinator_rules(&self, session: SessionId) -> bool {
+        self.coordinator_rules
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(&session.0)
+    }
+
     /// Whether the rules held for `session` always ask about Micold's `tool` (#3180); `None` when none
     /// are held.
     pub fn always_asks(&self, session: SessionId, tool: &str) -> Option<bool> {

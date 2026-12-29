@@ -1048,6 +1048,7 @@ category and the only code for it). The more specific codes are the role rules a
 | `mcp_only` | `refused_by_policy` | the [`micold` command](#from-the-shell-the-micold-command) was used for a tool that asks you over MCP; nothing was done. Call the MCP tool that `next` names |
 | `not_connected` | `service_error` | the `micold` command found no way to Micold's tools in this session; nothing was called |
 | `outcome_unknown` | `service_error` | the `micold` command got no complete answer; the change may have been made. Look before repeating the call |
+| `output_not_written` | `service_error` | the result of the `micold` command could not be written, for example to a full disk. A call was made all the same: do not repeat one that changes something |
 
 
 ## From the shell: the `micold` command

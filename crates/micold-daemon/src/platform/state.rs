@@ -187,6 +187,9 @@ pub struct DaemonState {
     /// signal. When present, `start_session` writes each AI-CLI session a `--settings` file pointing
     /// `claude`'s lifecycle hooks at it.
     hooks: std::sync::OnceLock<crate::sessions::hooks::HookReceiver>,
+    /// This daemon's program, as it was at its start: once an update replaced the file, asking again
+    /// gives a path that is not there. `None` when it is not known.
+    program: Option<PathBuf>,
     /// Whether the last spawn's environment has the `micold` command on its `PATH` (#3180).
     command_in_place: AtomicBool,
     /// The configuration file in force and the machinery that reloads it (#1524); absent when the
@@ -1114,9 +1117,12 @@ fn bin_data_dir() -> Option<PathBuf> {
 /// A directory named by `var` as the session will see it: its launch environment first (an
 /// environment-include script may set it), then this process's. Empty counts as unset.
 fn session_dir_var(env: &[(String, String)], var: &str) -> Option<PathBuf> {
-    env.iter()
-        .find(|(name, _)| name == var)
-        .map(|(_, value)| OsString::from(value))
+    session_dir(env.iter().find(|(name, _)| name == var), var)
+}
+
+/// `set`, the entry of `var` in a launch environment, or without one this process's value.
+fn session_dir(set: Option<&(String, String)>, var: &str) -> Option<PathBuf> {
+    set.map(|(_, value)| OsString::from(value))
         .or_else(|| std::env::var_os(var))
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
@@ -1449,6 +1455,7 @@ impl DaemonState {
             setup: RankedMutex::new(ranks::SETUP, setup_runs),
             setup_store,
             hooks: std::sync::OnceLock::new(),
+            program: std::env::current_exe().ok(),
             command_in_place: AtomicBool::new(false),
             config: std::sync::OnceLock::new(),
             own_author: Default::default(),
@@ -1616,10 +1623,10 @@ impl DaemonState {
         if cli.api_key_file.is_none() || !uses_api_key_helper(cli.id) {
             return None;
         }
-        let exe = std::env::current_exe().ok()?;
+        let exe = self.program.as_deref()?;
         Some(format!(
             "{} ai-key {}",
-            crate::sessions::hooks::shell_quoted(&exe),
+            crate::sessions::hooks::shell_quoted(exe),
             crate::access::ai_key::cli_arg(which),
         ))
     }
@@ -2924,7 +2931,12 @@ impl DaemonState {
         match written {
             Ok(dir) => {
                 let dir = dir.to_string_lossy().into_owned();
-                let own = session_dir_var(&spec.env, COPILOT_INSTRUCTIONS_VAR);
+                // Of several entries the program gets the last.
+                let set = spec
+                    .env
+                    .iter()
+                    .rfind(|(n, _)| n == COPILOT_INSTRUCTIONS_VAR);
+                let own = session_dir(set, COPILOT_INSTRUCTIONS_VAR);
                 let dirs = own.map_or(dir.clone(), |own| format!("{},{dir}", own.display()));
                 set_env(&mut spec.env, COPILOT_INSTRUCTIONS_VAR, dirs);
             }
@@ -3219,6 +3231,14 @@ impl DaemonState {
 
     fn hook_settings_file(&self, id: SessionId, spec: &LaunchSpec) -> Option<PathBuf> {
         let receiver = self.hooks.get()?;
+        // A coordinator's rules are held in memory only, so one resumed by a new daemon has none
+        // (#3180): without them its settings file would let every tool run unasked.
+        if self.role_of_launch(id, &spec.cwd)
+            == Some(micold_core::workspaces::depth::Role::Coordinator)
+            && !receiver.holds_coordinator_rules(id)
+        {
+            receiver.set_coordinator_rules(id, self.coordinator_config().rules(&spec.cwd));
+        }
         // Decided here, once per launch: the deny rules go into the file below and the hook guard
         // is frozen with the same answer (feature 1210, FR-008, R7).
         let guard = if self
@@ -3360,9 +3380,9 @@ impl DaemonState {
     /// launch, and `micold-apt`, and the environment the package prefix it unpacks into
     /// (#2597, [`crate::platform::apt_prefix`]).
     fn with_gh_shim_path(&self, mut resolved: ResolvedEnv) -> ResolvedEnv {
-        let written = bin_data_dir().zip(std::env::current_exe().ok());
+        let written = bin_data_dir().zip(self.program.as_deref());
         let written = written.and_then(|(data_dir, exe)| {
-            let bin_dir = crate::access::gh_shim::write_shim(&data_dir.join("bin"), &exe).ok()?;
+            let bin_dir = crate::access::gh_shim::write_shim(&data_dir.join("bin"), exe).ok()?;
             Some((data_dir, exe, bin_dir))
         });
         let command = written.as_ref().is_some_and(|(_, exe, bin_dir)| {

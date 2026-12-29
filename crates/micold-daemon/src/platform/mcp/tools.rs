@@ -82,13 +82,25 @@ pub async fn call(
     state: Arc<DaemonState>,
     caller: SessionId,
     name: String,
+    arguments: Value,
+    hangup: CancellationToken,
+) -> (Result<Value, OpError>, Option<Deferred>) {
+    let gateway = state.peer_gateway();
+    call_through(gateway, state, caller, name, arguments, hangup).await
+}
+
+/// [`call`], routed by `gateway`.
+async fn call_through(
+    // #1727: with a gateway, a qualified ref names a session of another daemon of the project.
+    gateway: Option<Arc<dyn PeerGateway>>,
+    state: Arc<DaemonState>,
+    caller: SessionId,
+    name: String,
     mut arguments: Value,
     hangup: CancellationToken,
 ) -> (Result<Value, OpError>, Option<Deferred>) {
     // The first-prompt bound is counted from here, the request (FR-017).
     let asked = tokio::time::Instant::now();
-    // #1727: with a gateway, a qualified ref names a session of another daemon of the project.
-    let gateway = state.peer_gateway();
     if let Some(gateway) = &gateway {
         // A ref this daemon listed with its own prefix goes back to every tool in its local form.
         strip_own_prefix(&mut arguments, gateway.own_daemon());
@@ -255,8 +267,11 @@ pub async fn call_by_command(
     arguments: Value,
     hangup: CancellationToken,
 ) -> (Result<Value, OpError>, Option<Deferred>) {
-    match is_mcp_only(&state, caller, &name).await {
-        Ok(false) => call(state, caller, name, arguments, hangup).await,
+    // Read once: a link that comes up after the check would take the call past the dialog that the
+    // check counted on.
+    let gateway = state.peer_gateway();
+    match is_mcp_only(&state, gateway.is_some(), caller, &name).await {
+        Ok(false) => call_through(gateway, state, caller, name, arguments, hangup).await,
         Ok(true) => {
             let error = OpError::mcp_only(&name);
             if is_mutating_tool(&name) {
@@ -276,9 +291,11 @@ pub async fn call_by_command(
     }
 }
 
-/// Whether only the MCP call can ask the user about `tool`, for `caller` (#3180, research R4).
+/// Whether only the MCP call can ask the user about `tool`, for `caller` (#3180, research R4), when
+/// the call is routed with an orchestrator (`linked`) or without.
 async fn is_mcp_only(
     state: &Arc<DaemonState>,
+    linked: bool,
     caller: SessionId,
     tool: &str,
 ) -> Result<bool, OpError> {
@@ -290,7 +307,7 @@ async fn is_mcp_only(
         let (who, project) = resolve_caller(&st, caller)?;
         let coordinator = who.role == micold_core::workspaces::depth::Role::Coordinator;
         // The orchestrator serves this one before any dialog (`coordinator_route`).
-        let no_dialog = coordinator && name == "delete_worktree" && st.peer_gateway().is_some();
+        let no_dialog = coordinator && name == "delete_worktree" && linked;
         let asks_itself = DIALOG_TOOLS.contains(&name.as_str()) && !no_dialog;
         Ok(!asks_itself && st.always_asks(caller, coordinator, &project.path, &name))
     })

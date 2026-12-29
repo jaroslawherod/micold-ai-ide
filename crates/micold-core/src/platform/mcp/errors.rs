@@ -574,6 +574,12 @@ pub const REFUSALS: &[Refusal] = &[
         "the call was sent and no complete answer came",
         "read the target's state before calling again: the change may have been made",
     ),
+    row(
+        "output_not_written",
+        ErrorCategory::ServiceError,
+        "standard output did not take the whole result, as on a full disk; a call was made all the same",
+        "do not repeat a call that changes something: the change is made. Send the output to where it fits, and read the target's state",
+    ),
 ];
 
 /// The table row for `code`, if there is one.
@@ -948,6 +954,11 @@ mod tests {
                 "outcome_unknown",
                 ErrorCategory::ServiceError,
                 "read the target's state",
+            ),
+            (
+                "output_not_written",
+                ErrorCategory::ServiceError,
+                "do not repeat",
             ),
         ] {
             let row = refusal(code).unwrap_or_else(|| panic!("no row for {code}"));

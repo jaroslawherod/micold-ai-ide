@@ -9,13 +9,14 @@ use std::time::{Duration, Instant};
 
 use futures_util::SinkExt;
 use micold_core::fleet::connect::{connect, Connected};
+use micold_core::platform::mcp::command::BINDING_VAR;
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::ClientMsg;
 use micold_core::sessions::session::{AiCli, Session, SessionId, TerminalMode};
 use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
 use serde_json::{json, Value};
 
-use crate::daemon_process::{start_with, Daemon};
+use crate::daemon_process::{start_program, Daemon, DAEMON_BIN};
 use crate::mcp;
 use crate::support::{record_when, WITHIN};
 use crate::ws_support::Api;
@@ -53,6 +54,16 @@ impl Rig {
     /// The daemon with `sessions` in one project, `programs` (name and script) first on its `PATH`,
     /// and `config` after the link in its configuration.
     pub async fn start(sessions: Vec<Session>, programs: &[(&str, String)], config: &str) -> Self {
+        Self::start_program(DAEMON_BIN.as_ref(), sessions, programs, config).await
+    }
+
+    /// [`Self::start`], with `daemon` as the daemon's program.
+    pub async fn start_program(
+        daemon: &Path,
+        sessions: Vec<Session>,
+        programs: &[(&str, String)],
+        config: &str,
+    ) -> Self {
         let api = Api::start().await;
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path().join("p");
@@ -80,8 +91,13 @@ impl Rig {
             "[orchestrator_link]\nenabled = true\nsocket = '{}'\n{config}",
             api.orchestrator.socket.display()
         );
-        let env = [("PATH", path.as_os_str()), ("MICOLD_LOG", "debug".as_ref())];
-        let (daemon, endpoint) = start_with(dir.path(), &body, &env);
+        let env = [
+            ("PATH", path.as_os_str()),
+            ("MICOLD_LOG", "debug".as_ref()),
+            // As if the daemon was started from inside a session: it is no session's binding here.
+            (BINDING_VAR, "/another/sessions/binding.json".as_ref()),
+        ];
+        let (daemon, endpoint) = start_program(daemon, dir.path(), &body, &env);
         record_when(&api.orchestrator, "proc", |r| r["health"] == "online").await;
         let started = Instant::now();
         while !matches!(
@@ -140,6 +156,12 @@ impl Rig {
         )
     }
 
+    /// The daemon's log, which has to be there.
+    pub fn log(&self) -> String {
+        let found = find(self.dir.path(), "micold-daemon.log");
+        std::fs::read_to_string(found.expect("the daemon's log")).unwrap()
+    }
+
     pub fn has_worktree(&self, name: &str) -> bool {
         self.dir
             .path()
@@ -147,6 +169,18 @@ impl Rig {
             .join(name)
             .is_dir()
     }
+}
+
+/// The file named `name` under `dir`.
+fn find(dir: &Path, name: &str) -> Option<PathBuf> {
+    std::fs::read_dir(dir).unwrap().flatten().find_map(|entry| {
+        let path = entry.path();
+        if entry.file_type().unwrap().is_dir() {
+            find(&path, name)
+        } else {
+            (entry.file_name() == name).then_some(path)
+        }
+    })
 }
 
 /// Wait for `file` and read it.

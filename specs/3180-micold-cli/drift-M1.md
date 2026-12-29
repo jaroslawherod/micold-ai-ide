@@ -10,6 +10,7 @@ Changed, and `plan-drift.sh` finds no task that names it.
 | `crates/micold-orchestrator/tests/support/command_rig.rs` | the setup that `command_e2e` and `command_real_cli` share (T017, T018) |
 | `docs/development/ci-pipeline.md` | names the new step of `test-extras` (T018) |
 | `scripts/checks/platform-imports.baseline` | one entry less: `state.rs` no longer calls `coordinator_permissions::resolve` (T010) |
+| `scripts/dev/test-env.sh`, `scripts/tests/test-env.test.sh` | tests run inside a session do not see its two new variables (review A round 1, A5) |
 | `.specify/feature.json` | the feature under work |
 
 Named and not changed: `contracts/command.md` and `data-model.md` (references in a task), and `agent-instructions/.github/instructions/micold.instructions.md`, a file that the daemon writes in its data directory.

@@ -102,10 +102,14 @@ impl Job {
 
 impl Stand {
     async fn start(more: u128, config: &str) -> Self {
+        Self::start_program(daemon_process::DAEMON_BIN.as_ref(), more, config).await
+    }
+
+    async fn start_program(daemon: &Path, more: u128, config: &str) -> Self {
         let _jobs = tempfile::tempdir().unwrap();
         let jobs = _jobs.path().to_owned();
         let programs = [("claude", agent(&jobs)), ("pi", agent(&jobs))];
-        let rig = Rig::start(sessions(more), &programs, config).await;
+        let rig = Rig::start_program(daemon, sessions(more), &programs, config).await;
         Self { rig, jobs, _jobs }
     }
 
@@ -343,6 +347,9 @@ async fn a_deletion_asks_the_user_and_follows_the_answer() {
     stand.run(WORKER, &again).await.json();
     assert!(!stand.rig.has_worktree("y"));
 
+    // The search below covers the daemon's log, which has these calls.
+    let log = stand.rig.log();
+    assert!(log.contains("tool call") && log.contains("op=delete_worktree"));
     let binding = stand.rig.binding_file(mcp::sid(WORKER));
     assert_eq!(files_with(stand.rig.dir.path(), &secret), [binding]);
     assert_eq!(files_with(&stand.jobs, &secret), Vec::<PathBuf>::new());
@@ -383,7 +390,13 @@ async fn a_coordinators_mcp_only_tools_name_the_mcp_call() {
 /// US4.1: a session of a CLI that is not connected finds the command, which says so.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_that_is_not_connected_gets_a_clear_message() {
-    let stand = Stand::start(0, "").await;
+    // The start script shows what the daemon hands its own children.
+    let own = tempfile::tempdir().unwrap();
+    let (script, seen) = (own.path().join("start.sh"), own.path().join("seen"));
+    let print = "printf '%s' \"${MICOLD_TOOLS_BINDING-unset}\"";
+    std::fs::write(&script, format!("{print} > '{}'\n", seen.display())).unwrap();
+    let config = format!("[startup]\nscript_file = '{}'\n", script.display());
+    let stand = Stand::start(0, &config).await;
     let arguments = stand.session(PI).await;
     assert!(
         !arguments.join("\n").contains("micold tools"),
@@ -395,9 +408,25 @@ async fn a_session_that_is_not_connected_gets_a_clear_message() {
         let message = refusal["error"]["message"].as_str().unwrap();
         assert!(message.contains("not connected to Micold's tools"));
     }
+    // The rig starts the daemon with another session's binding, which it drops.
+    assert_eq!(std::fs::read_to_string(&seen).unwrap(), "unset");
+    assert_eq!(stand.run(PI, print).await.out, "unset");
     let usage = stand.run(PI, "micold").await;
     assert_eq!((usage.status, usage.err.as_str()), (0, ""));
     assert!(usage.out.contains("Exit status"), "{}", usage.out);
+}
+
+/// The daemon's program is replaced while it runs, as an update does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_started_after_an_update_of_the_program_has_the_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("micold-daemon");
+    daemon_process::link_program(&program);
+    let stand = Stand::start_program(&program, 0, "").await;
+    daemon_process::link_program(&program);
+    stand.session(WORKER).await;
+    let whoami = stand.run(WORKER, "micold call whoami").await.json();
+    assert_eq!(whoami["session"], mcp::sid(WORKER).0.to_string());
 }
 
 fn median(mut times: Vec<Duration>) -> Duration {

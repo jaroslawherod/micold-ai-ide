@@ -26,7 +26,8 @@ One JSON document and a line break. On success it goes to standard output and st
 | failure | `{"error": {"category", "code", "message", "next", and the optional "confirmation", "access", "full"}}`, the MCP refusal's `structuredContent` |
 
 The first sentence ends at the first `.`, `!` or `?` that white space or the end follows, except after `e.g` and `i.e`.
-A closed standard output is not an error of the command: it ends without a message and with the call's status.
+A standard output whose reader is gone is not an error of the command: it ends without a message and with the call's status. One that takes no more for another
+reason, such as a full disk, is `output_not_written` with exit status 1; what was written before stays there.
 
 ## Exit status
 
@@ -55,6 +56,7 @@ A closed standard output is not an error of the command: it ends without a messa
 | `mcp_only` | `refused_by_policy` | the user is asked about this tool before each call, which only the MCP call can do | names the call: "call the MCP tool `mcp__micold__<tool>` with the same inputs" |
 | `not_connected` | `service_error` | no binding, the server cannot be reached, or it does not accept the credential (401) | use the session's MCP tools if it has them; otherwise tell the user |
 | `outcome_unknown` | `service_error` | the call was sent and no complete answer came | read the target's state before calling again: the change may have been made |
+| `output_not_written` | `service_error` | standard output did not take the whole result; a call was made all the same | do not repeat a call that changes something |
 
 `not_connected` always says "this session is not connected to Micold's tools", and the reason after it. A list or description that gets no answer is `not_connected`.
 Messages never hold the credential or the content of the binding file. An `mcp_only` answer carries its own `next`, which names the tool, in place of the general text of its row (`OpError::next`, plan design 2). No other refusal
