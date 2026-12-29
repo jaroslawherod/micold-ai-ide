@@ -169,6 +169,10 @@ fn a_waiting_come_back_goes_before_a_start_and_after_a_first_task_and_a_coordina
     book.waiting = vec![waiting("c", 99)];
     assert_eq!(book.judge(Asks::ComeBack("b")), Err(Refused::Hold));
     assert_eq!(book.judge(Asks::Coordinator("c")), Ok(()));
+    book.limit = 1;
+    let first = book.judge(Asks::Coordinator("c"));
+    assert_eq!(first, Ok(()), "nothing is kept from a coordinator");
+    book.limit = 3;
     book.waiting.clear();
     book.claims = vec![Claim::Unnamed; 3];
     let full = Err(Refused::Full { limit: 3 });

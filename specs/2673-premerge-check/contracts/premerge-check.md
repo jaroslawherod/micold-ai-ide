@@ -17,7 +17,7 @@ exactly one last line `reason=<slug>`. The table is copied into the script heade
 | Slug | Exit | Condition (spec Background) | Detail line |
 |---|---|---|---|
 | `ok` | 0 | every required review approved for the head, or for a head differing only in ledger files | none |
-| `carried` | 0 | approved verdict over a clean replay; no comment posted (FR-006) | `carried <H> -> <P>` |
+| `carried` | 0 | approved verdict over a replay or a conflict-free merge of main (#2725); no comment posted (FR-006) | `carried <H> -> <P>` |
 | `unguarded` | 0 | C2: no ledger names the branch and no `<unit>` ledger | none |
 | `usage` | 2 | empty or missing argument | usage text |
 | `gh-failed` | 10 | C1: `gh pr view` fails, head not 40-hex, or branch empty | `PR head unreadable ...` |
@@ -26,7 +26,7 @@ exactly one last line `reason=<slug>`. The table is copied into the script heade
 | `verdict-not-approved` | 13 | C5 | `<review> round <n> is not approved (<verdict>)` |
 | `head-invalid` | 14 | C6 | `<review> round <n> has no valid head` |
 | `head-unreachable` | 15 | C7, after one fetch | `... reviewed head or current head unreachable` |
-| `verdict-stale` | 16 | C8 | `... head changed since the review` / `... has a merge commit or no change` |
+| `verdict-stale` | 16 | C8 | `... head changed since the review` / `... has no change` |
 | `heads-incomparable` | 17 | C9 | `... heads cannot be compared` / `... base unreadable` |
 | `ledger-invalid` | 18 | C12: an invalid field outside the repairable set | first `invalid <field>: <why>` |
 | `ledger-repairable` | 19 | the only invalid line is `invalid worktree_branch: missing` | that line |

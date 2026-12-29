@@ -96,4 +96,17 @@ move_base() {
   git switch -q main; echo "base$RANDOM" > "base$RANDOM.txt"; git add -A; git commit -qm base; git push -q origin main
   git switch -q wt; git rebase -q main >/dev/null 2>&1; git push -q -f origin wt
 }
+# Commit <text> as <file> on main and push it; wt stays checked out.
+advance_main() { # advance_main <file> <text>
+  git switch -q main; echo "$2" > "$1"; git add -A; git commit -qm "main $1"; git push -q origin main; git switch -q wt
+}
+# Merge main into wt and push; with <text>, the merge conflicts in code.txt and is resolved to it.
+merge_main() { # merge_main [<text>]
+  if [ -n "${1:-}" ]; then
+    git merge -q --no-ff main -m "merge main" >/dev/null 2>&1; echo "$1" > code.txt; git add -A; git commit -qm "merge main"
+  else
+    git merge -q --no-ff main -m "merge main" >/dev/null 2>&1
+  fi
+  git push -q origin wt
+}
 comments() { [ -f "$d/fx/comments.log" ] && wc -l < "$d/fx/comments.log" || echo 0; }

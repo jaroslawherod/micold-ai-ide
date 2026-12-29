@@ -439,7 +439,10 @@
 /// announcing `task-flow/1`),
 /// `OperationResult::TaskFlowStored` and `SessionSummary.flow_missing` (`MIN_COMPATIBLE_PROTOCOL_VERSION`
 /// stays at 97).
-pub const PROTOCOL_VERSION: u32 = 139;
+///
+/// And 139 → 140 for #2679's upstreams ahead of a start: `WorkOrderKind::Upstreams` (sent only to
+/// a daemon announcing `project-upstreams/1`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 140;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;
