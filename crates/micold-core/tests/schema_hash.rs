@@ -410,7 +410,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 138 → 139 for #3060's flow of a task (`ClientMsg::PutTaskFlow`, `{SessionCreate,
 /// WorkspaceProvision}.flow`, `OperationResult::TaskFlowStored`, `SessionSummary.flow_missing`).
 /// 139 → 140 for #2679's upstreams ahead of a start (`WorkOrderKind::Upstreams`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 140;
+/// 140 → 141 for #3178's feedback on a task's changes (`ClientMsg::{ReviewRender, ReviewMarkSent}`,
+/// `OperationResult::ReviewRendered`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 141;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
