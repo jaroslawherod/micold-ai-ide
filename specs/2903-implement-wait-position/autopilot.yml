@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-a7a32059
 started: 2026-12-28
 phase: milestones
-next_step: "milestone M1 from T021: US1 but T021, US2 and US3 are done (see handover). The whole feature ships as ONE pull request at the end; open none before, never merge it"
+next_step: "milestone M1: tasks/verify.md, reviews A and B and ui-review (see handover). The whole feature ships as ONE pull request at the end; open none before, never merge it"
 prs: []
 milestones:
   - id: M1
@@ -70,13 +70,13 @@ tasks:
     gates:
       - gate: scoped-gate
         status: run
-        result: not run yet
+        result: "RED on 5 tests outside the diff: fmt and clippy pass; all 1475 orchestrator tests pass; in this pod these fail and were not compared with origin/main: core terminal_history_store the_directory_is_0700 (mode 2700), daemon oom_tests an_adopted_child, history_damaged a24, structured_session forwards_subagent_text, worktree_processes a_worktree_removed_outside"
       - gate: client-test
         status: run
-        result: not run yet
+        result: "3523 tests in 295 suites passed; Jest then did not exit (open handles) and was ended by hand, so the task exit code was 143"
       - gate: client-e2e
         status: run
-        result: not run yet
+        result: "only the 8 new shots of T020, Chromium: passed; the whole suite, Firefox and WebKit are left to CI"
       - gate: full-gate
         status: excluded
         reason: CI runs it on the pull request
@@ -141,29 +141,18 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  Done, committed, pushed: all of M1 but T021 and T020. US3 (T014-T019) was seen red, then green: `-p micold-orchestrator --test
-  orchestrator board` (145), `--lib` of board, holds and coordinator_calls, `-p micold-daemon --test mcp` (whoami, capacity),
-  `-p micold-core --lib room`. origin/main is merged. No pull request; a close unit opens it later.
-  Not run yet: the core tests of the tool catalogue after the new description of whoami (tests/mcp_tools_catalog.rs is a module of a
-  grouped target, not a target); go_on after the merge; clippy. The scoped gate runs all of them.
-  Next: T021, T020, then tasks/verify.md (scoped gate, reviews A, B, ui-review).
-  T021 go_on_e2e.rs (register beside `mod go_on` in tests/orchestrator/main.rs, cfg(unix)):
-  - `Crew` of tests/orchestrator/worker_news.rs is private: make Crew, its fields api, d2 and _dir's users, start, at_work, call, passes,
-    until and PROJECT pub(super). children_quiet() first, as its tests do. Crew::call asks as the coordinator on d1; a worker's call is
-    the same with crew.d2.state.peer_gateway() and the worker's session id; whoami of the worker is
-    micold_daemon::platform::mcp::tools::call(crew.d2.state, session, "whoami", {}, CancellationToken) (see `asks` in the daemon's
-    tests/mcp/mcp_read_tools.rs).
-  - IMPLEMENT limited to 1: ws `update_project` with patch {"kanban": rules}, as tests/orchestrator/flow_worker.rs:688 does.
-  - The stand-in's TURN never ends (`await-stdin`, `pause`), so the second worker needs another script, written with
-    structured::stream_script into its folder and a new start, or a script in the repo: `on-message <text-turn.jsonl>` answers each
-    typed line and ends its turn. structured::stdin_lines(folder) has what was typed; the go-on line contains "call `read_inbox`".
-  - Window: crew.api.client(), Ws::ask_seeing / changes give the feed. Free the place with close_unit of the first task's unit. The test
-    clock is moved by crew.passes; the 5 s are real time.
-  - The test should be seen red once: remove the call of go_on::look or the position for a run, then restore it.
-  T020: a card with an IMPLEMENT position in apps/client/e2e/screenshots.spec.ts, wide and narrow, en and pl.
+  Done, committed, pushed: all of M1, T001-T022. origin/main is merged. No pull request; a close unit opens it later.
+  T021 (go_on_e2e.rs) passes in 2 s; seen red ("not in time: it is told to go on") with the phase_open event of a planned move taken
+  out. The position was not taken out of this test: its red runs are those of the unit tests. worker_news passed (4) before
+  spawn_input_driver was added to its Crew; the scoped gate is its run after that.
+  T020: 8 shots in apps/client/e2e/screenshots-out/implement-position-*.png (git-ignored), two looked at (1280 pl light, 390 pl dark).
+  Scoped gate (it stops at the first failure, so its crates were run again with --no-fail-fast): RED on 5 tests outside the diff: fmt and clippy pass; all 1475 orchestrator tests pass; in this pod these fail and were not compared with origin/main: core terminal_history_store the_directory_is_0700 (mode 2700), daemon oom_tests an_adopted_child, history_damaged a24, structured_session forwards_subagent_text, worktree_processes a_worktree_removed_outside
+  Next: run those 5 tests on origin/main's code (or read its CI) to tell pod from regression; then tasks/verify.md: review A (code-review high, fresh subagent) on origin/main...HEAD, review B (conformance, sonnet), ui-review
+  (visual-change.sh). None of them has started.
+  For the pull request: quickstart part B (by hand on the kind stack) was not done; T020's shots cover its point 4 against the mock.
+  Open: Jest did not exit after its last test under `mise run client-test`; not looked into whether origin/main does the same.
   Tools: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH" CARGO_BUILD_JOBS=4; no foreground call over 250 s: start a
-  build with setsid nohup and wait with scripts/autopilot/hold.sh. The LSP tool is not there.
-  Open findings: none.
+  build with setsid nohup and wait with scripts/autopilot/hold.sh. dist-mock is built; playwright chromium is installed.
 escalation: None.
 followups: []
 phase_times:

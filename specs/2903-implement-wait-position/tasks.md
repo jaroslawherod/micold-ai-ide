@@ -86,7 +86,7 @@ Nothing: existing crates, client and test targets.
 
 ## Phase 6: Polish
 
-- [ ] T020 Run [quickstart.md](quickstart.md) §A; in `apps/client/e2e/screenshots.spec.ts` add a card with an IMPLEMENT position, wide and narrow, in `en` and in `pl` (`startInLocale`), and check the shots (`mise run client-e2e`, the visual pass of §B); record in the pull request what of §B was left undone
+- [X] T020 Run [quickstart.md](quickstart.md) §A; in `apps/client/e2e/screenshots.spec.ts` add a card with an IMPLEMENT position, wide and narrow, in `en` and in `pl` (`startInLocale`), and check the shots (`mise run client-e2e`, the visual pass of §B); record in the pull request what of §B was left undone
 
 ## Dependencies & Execution Order
 
