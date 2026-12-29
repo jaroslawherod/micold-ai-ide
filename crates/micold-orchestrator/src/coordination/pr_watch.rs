@@ -642,6 +642,7 @@ pub(super) fn reason_of(outcome: &RunOutcome) -> CiReason {
 }
 
 /// The GitHub repository and token to read monitor `m` with: `None` token is `no_token`.
+#[derive(Default)]
 pub struct Source {
     /// The repository on GitHub.
     pub repo: Option<GithubRepo>,
@@ -849,8 +850,14 @@ pub fn repository_url_of(
         row.repositories
             .iter()
             .find(|r| r.label == label)
-            .and_then(|r| r.url.clone())
-            .or_else(|| row.repository_url.clone())
+            .map_or_else(
+                || row.repository_url.clone(),
+                |r| {
+                    // The row's own URL is that of the harness repository.
+                    let of_row = row.repository_url.clone().filter(|_| r.harness);
+                    r.url.clone().or(of_row)
+                },
+            )
     })
     .filter(|url| !url.trim().is_empty())
     .or_else(|| {
@@ -896,7 +903,7 @@ fn cycle(
     };
     let rows = coordination.projects().rows.list().unwrap_or_default();
     let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
-    let base = micold_daemon::trackers::github_http::base_url();
+    let base = coordination.github_api();
     let runner_of = |token| -> Box<dyn GhRunner> {
         Box::new(micold_daemon::trackers::github_http::HttpGh::new(
             &base, token,
@@ -939,7 +946,7 @@ pub(crate) fn reported_fresh(
     if super::board::returned_before(&queue, unit)? {
         let rows = coordination.projects().rows.list().unwrap_or_default();
         let source_of = |m: &Monitor| source_in(coordination, &rows, &m.project, &m.repository);
-        let base = micold_daemon::trackers::github_http::base_url();
+        let base = coordination.github_api();
         let runner_of = |token| -> Box<dyn GhRunner> {
             Box::new(micold_daemon::trackers::github_http::HttpGh::new(
                 &base, token,

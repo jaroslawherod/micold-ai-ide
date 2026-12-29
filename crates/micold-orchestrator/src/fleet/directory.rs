@@ -32,13 +32,13 @@ use micold_core::workspaces::unsaved::{UnsavedWork, Why};
 use crate::workspaces::projects_store::{ProjectRow, Reconcile};
 use micold_core::coordination::work_order::{
     build_work_order, OrderRequest, TaskId, WorkOrder, WorkspaceAccess, CAP_PERMISSION_AUTO,
-    CAP_WORKSPACE_ACCESS, CAP_WORKSPACE_PROVISION, CAP_WORK_ORDER,
+    CAP_TASK_FLOW, CAP_WORKSPACE_ACCESS, CAP_WORKSPACE_PROVISION, CAP_WORK_ORDER,
 };
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, ListRows,
     OperationResult, ProjectSnapshot, PromptId, QueueEntryId, SessionProcess, SessionSummary,
-    StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, TurnId, WireLifecycle,
-    WorktreeSnapshot, WorktreeStatus,
+    StartupScriptForm, StructuredReadRefusal, TaskFlowRef, TerminalLogCursor, TurnId,
+    WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::platform::protocol::routing::{ListKind, MissingReason, WireDaemonId};
 use micold_core::platform::protocol::version::QUEUE_EDIT_CHECK_PROTOCOL_VERSION;
@@ -60,7 +60,9 @@ use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
 use crate::access::project_access::{foreign_repositories, unit_at_location};
 use crate::coordination::auto_fix::FixRuleChange;
 use crate::coordination::coordinator_runtime::{blocking, internal};
+use crate::coordination::start_flow::DAEMON_TOO_OLD;
 use crate::coordination::task_book::TaskRow;
+use crate::coordination::task_flows_store::HandedFlow;
 use crate::trackers::github_api::Issues;
 use crate::trackers::host::{self as tracker_host, GithubReads, TokenHandover, TokenHolders};
 use crate::trackers::lagging::TrackerSupport;
@@ -171,6 +173,8 @@ pub struct CreateOptions<'a> {
     /// What a coordinator's worker starts on (#2811), in place of `model`. Unlike it, never a
     /// reason to refuse: dropped where the session or its daemon takes none (FR-003a, FR-004a).
     pub picks: Option<&'a SessionPicks>,
+    /// The flow a worker runs by (#3060), which its daemon was given before.
+    pub flow: Option<&'a TaskFlowRef>,
 }
 
 /// What the client API asks of the daemons.
@@ -571,7 +575,7 @@ pub trait LinkDirectory: Send + Sync {
 /// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a daemon has to say what is unsaved on it (#2915 research R9).
-const UNSAVED_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
+pub(crate) const UNSAVED_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
 /// How long a worker's daemon has to say whether it holds (#2996); it only looks at its sessions.
 const HOLD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long a state-area request may take: a first start creates a repository and a session.
@@ -788,6 +792,10 @@ impl RestartHost for InProcess {
         summary: &SessionSummary,
     ) -> Result<bool, ApiError> {
         self.hold_if_workspace(daemon, project, summary).await
+    }
+
+    async fn give_flow(&self, daemon: &str, summary: &SessionSummary) -> Result<(), ApiError> {
+        self.give_missing_flow(daemon, summary).await
     }
 
     fn has_work_order(&self, daemon: &str, project: &ProjectSnapshot, dir: &str) -> bool {
@@ -1408,6 +1416,8 @@ pub struct InProcess {
     services: Option<Arc<crate::platform::runtime::Services>>,
     /// The GitHub API the reads go to (#2126, FR-018).
     github_api: String,
+    /// How long a daemon has to say what is unsaved on it.
+    unsaved_wait: std::time::Duration,
     /// Where the orchestrator reads a project's Jira tickets with its token (#2341).
     jira: crate::trackers::jira_api::JiraReader,
     /// Each project's setup command, by daemon and project id (#2061 M6a2), when there is no
@@ -1440,6 +1450,7 @@ impl InProcess {
             serials: Mutex::default(),
             services: None,
             github_api: micold_daemon::trackers::github_http::base_url(),
+            unsaved_wait: UNSAVED_DEADLINE,
             jira: crate::trackers::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
@@ -1581,6 +1592,12 @@ impl InProcess {
         services: Option<Arc<crate::platform::runtime::Services>>,
     ) -> Self {
         self.services = services;
+        self
+    }
+
+    /// This directory, waiting `wait` for a daemon to say what is unsaved on it.
+    pub fn with_unsaved_wait(mut self, wait: std::time::Duration) -> Self {
+        self.unsaved_wait = wait;
         self
     }
 
@@ -2076,14 +2093,14 @@ impl InProcess {
         if summary_is_hosted(&summary.lifecycle) {
             return Ok(());
         }
-        if self.hold_if_workspace(daemon, project, summary).await? {
-            return Ok(());
+        if !self.hold_if_workspace(daemon, project, summary).await? {
+            let dir = summary.worktree_dir.as_deref().unwrap_or("");
+            let (id, placed) = (project_id(project), Placed::of(project));
+            self.hold_location(conversation, daemon, &id, &placed, dir, Hold::Begin)
+                .await?;
         }
-        let dir = summary.worktree_dir.as_deref().unwrap_or("");
-        let (id, placed) = (project_id(project), Placed::of(project));
-        self.hold_location(conversation, daemon, &id, &placed, dir, Hold::Begin)
-            .await?;
-        Ok(())
+        // Last: a session that waited for its flow resumes as soon as the daemon has it.
+        self.give_missing_flow(daemon, summary).await
     }
 
     /// Hand `summary`'s session its access again when it is a unit's over several repositories
@@ -3291,7 +3308,7 @@ impl InProcess {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         // Held until the daemon has them, as for a location (#2780).
         let _no_change = self.shared.token_changes.read().await;
-        let access = match &self.working_for {
+        let access = match ask.project.as_ref().or(self.working_for.as_ref()) {
             Some(project) => {
                 let labels = ask
                     .worktrees
@@ -3323,6 +3340,89 @@ impl InProcess {
             },
         )
         .await
+    }
+
+    /// `HandFlow`: refused before any conversation when the daemon would not decode the flow. One
+    /// that runs flows of a later release reads this one's too, so the release it needs is this
+    /// orchestrator's.
+    async fn put_task_flow_on(&self, daemon: &str, handed: &HandedFlow) -> Result<(), ApiError> {
+        self.online(daemon)?;
+        if !self.announced(daemon, CAP_TASK_FLOW) {
+            return Err(ApiError::refused(
+                DAEMON_TOO_OLD,
+                format!(
+                    "the project's workers run by its flow, which the host is too old for: it needs \
+                     micold {} or later",
+                    micold_core::platform::protocol::version::PACKAGE_VERSION
+                ),
+            ));
+        }
+        let request = ClientMsg::PutTaskFlow {
+            req: REQ,
+            task: handed.flow.task.clone(),
+            digest: handed.flow.digest.clone(),
+            bundle: handed.bundle.clone(),
+            context: handed.context.clone(),
+        };
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        Self::operation(&mut conversation, &request, CREATE_DEADLINE).await?;
+        Ok(())
+    }
+
+    /// Give `daemon` again the flow that `summary`'s session runs by and that it
+    /// lost (#3060, FR-015). Another flow than the session has is none: a later start of its task
+    /// fixed it, and the daemon goes on refusing the session's start.
+    async fn give_missing_flow(
+        &self,
+        daemon: &str,
+        summary: &SessionSummary,
+    ) -> Result<(), ApiError> {
+        let (Some(missing), Some(services)) = (&summary.flow_missing, self.services.clone()) else {
+            return Ok(());
+        };
+        let task = missing.task.clone();
+        let read =
+            tokio::task::spawn_blocking(move || services.coordination.flows.handed(task.as_str()));
+        match read.await {
+            Ok(Ok(Some(handed))) if handed.flow == **missing => {
+                self.put_task_flow_on(daemon, &handed).await
+            }
+            Ok(Ok(_)) => {
+                tracing::warn!(session = %summary.id, "the flow a session runs by is not stored any more");
+                Ok(())
+            }
+            Ok(Err(error)) => {
+                tracing::warn!(session = %summary.id, %error, "the flow a session runs by was not read");
+                Ok(())
+            }
+            Err(_) => Ok(()),
+        }
+    }
+
+    /// Give `daemon`, which linked, every flow that its sessions run by and that it lost (#3060). Its
+    /// sessions that waited for one resume then. A flow that it refuses keeps no other session waiting.
+    pub(crate) async fn give_missing_flows(&self, daemon: &str) {
+        if self.services.is_none() || !self.announced(daemon, CAP_TASK_FLOW) {
+            return;
+        }
+        let given = past_a_cut_link(HOLD_TRIES, || async {
+            let (_, catalog) = self.welcome(daemon).await?;
+            for summary in catalog.projects.iter().flat_map(|p| &p.sessions) {
+                match self.give_missing_flow(daemon, summary).await {
+                    Err(error) if link_was_cut(&error) || error.code == ErrorCode::Timeout => {
+                        return Err(error);
+                    }
+                    Err(error) => {
+                        tracing::warn!(%daemon, session = %summary.id, error = %error.message, "the flow a session runs by was refused")
+                    }
+                    Ok(()) => {}
+                }
+            }
+            Ok(())
+        });
+        if let Err(error) = given.await {
+            tracing::warn!(%daemon, error = %error.message, "a session was not given the flow it runs by");
+        }
     }
 
     /// The answer of `daemon` to one message about its hold; `None` when it knows none.
@@ -3387,7 +3487,7 @@ impl InProcess {
                 saved,
             };
             let reason = |kind, _| refusal_reason(kind);
-            Self::operation_with(&mut conversation, &request, UNSAVED_DEADLINE, reason).await
+            Self::operation_with(&mut conversation, &request, self.unsaved_wait, reason).await
         };
         match asked.await {
             Ok(OperationResult::UnsavedWork(work)) => work,
@@ -5153,6 +5253,7 @@ mod tests {
             interrupted_at: None,
             state_since: None,
             auto_unavailable: false,
+            flow_missing: None,
         };
         let reason = "Claude Code isn't in micold-daemon:dev.";
         let mut project = project_with(vec![]);

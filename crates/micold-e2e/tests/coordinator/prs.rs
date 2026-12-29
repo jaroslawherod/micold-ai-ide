@@ -14,11 +14,8 @@ use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::messages::worker_on_first_daemon;
-use crate::rig::{assert_no_daemon_names, end_workers, ready_on_both, refusal, Running};
+use crate::rig::{assert_no_daemon_names, end_workers, ready_on_both, refusal, Running, REPO};
 use crate::support::{claude_sessions_lock, ok, Api, IDENTITY};
-
-/// The fake GitHub repository behind `IDENTITY`.
-const REPO: &str = "octo/repo";
 
 fn events(inbox: &Value, kind: &str) -> Vec<Value> {
     inbox["events"]

@@ -3,19 +3,24 @@
 //! [`micold_core::coordination::worker_place`], how its place is taken again, and what it was given.
 
 use micold_core::coordination::board::Pool;
+use micold_core::coordination::message::NewMessage;
 use micold_core::coordination::placement::PlacedRepository;
-use micold_core::coordination::unit::StoredUnit;
+use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
-    Failure, InstanceSeen, Seen, WorkerCause, WorkerRecord,
+    Failure, InstanceSeen, Seen, TaskSeen, WorkerCause, WorkerRecord, WorkerState,
 };
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::messages::Snapshot;
 use micold_core::workspaces::repository::identity_label;
 
+use serde_json::json;
+use sqlx::AnyConnection;
+
 use super::placing::placed_of;
-use super::worker_pods::{text, WorkerPods};
+use super::worker_pods::{of_worker, ref_of, text, WorkerPods, PUT_AWAY_EVENT};
 use super::worker_pods_store::TookPlace;
+use crate::coordination::board_store::Loaded;
 use crate::coordination::service::CoordinationService;
 use crate::fleet::link_start::project_holding;
 use crate::workspaces::projects_store::ProjectRow;
@@ -40,6 +45,24 @@ impl WorkerPods {
                 }
             }
             PodAt::Present | PodAt::Away => {}
+        }
+    }
+
+    /// Read again what a worker of an open task is asked for and does, once its unsaved work was read: that
+    /// takes a while, in which it may have been given work.
+    pub(super) async fn look_again(&self, row: &WorkerRecord, seen: &mut Seen) {
+        if seen.task.is_none() {
+            return;
+        }
+        let of_task = row.clone();
+        let asked = self.db(move |coordination| {
+            let units = coordination.units.units().map_err(text)?;
+            task_seen(coordination, &of_task, &units)
+        });
+        // One that cannot be read now has work, as far as anybody knows.
+        seen.task = asked.await.unwrap_or(None);
+        if let Some(daemon) = row.instance.as_deref().filter(|_| seen.session.is_some()) {
+            seen.session = self.sessions(daemon).await;
         }
     }
 
@@ -107,6 +130,89 @@ impl WorkerPods {
             tracing::warn!(unit = row.unit, error = %error.message, "worker pod: its session does not run yet");
         }
     }
+}
+
+/// What the task of `row`'s worker asks of it (data-model.md *State table*); `None` once its unit is over.
+/// The board is read only where that can end or bring back a pod. **Blocking.**
+pub(super) fn task_seen(
+    coordination: &CoordinationService,
+    row: &WorkerRecord,
+    units: &[StoredUnit],
+) -> Result<Option<TaskSeen>, String> {
+    if !matches!(row.state, WorkerState::Running | WorkerState::Unreachable) {
+        return Ok(None);
+    }
+    let unit = units.iter().find(|u| u.record.id.as_str() == row.unit);
+    let unit = unit.filter(|_| row.task.is_some());
+    let Some(unit) = unit else {
+        return Ok(Some(TaskSeen::Other));
+    };
+    let parked = unit.record.state == UnitState::Running && unit.is_parked();
+    let works = unit.record.state == UnitState::Running && !parked;
+    if works && row.unlinked_since.is_none() && !row.by_hand && !row.is_without_pod() {
+        return Ok(Some(TaskSeen::Other));
+    }
+    let board = coordination.queue.board(units).map_err(text)?;
+    let mut open = board.tasks.iter().filter(|t| t.is_open());
+    let task = open.find(|t| t.unit.as_deref() == Some(row.unit.as_str()));
+    Ok(Some(match task {
+        Some(task) if task.on_hold() => TaskSeen::OnHold,
+        Some(task) if board.wants_session(&task.task.id) => TaskSeen::Wants,
+        // It was brought back to read an answer, and the board has it again.
+        Some(_) if works && row.by_hand => TaskSeen::Wants,
+        Some(_) if parked => TaskSeen::Parked,
+        _ => TaskSeen::Other,
+    }))
+}
+
+/// Whether the open task of `unit` still has no work for it, as the caller's transaction, which holds the lock of
+/// the board, sees both: it is on hold, or asks for no session and its unit is parked.
+pub(super) async fn rests_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    board: &Loaded,
+    unit: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut open = board.tasks.iter().filter(|t| t.is_open());
+    let Some(task) = open.find(|t| t.unit.as_deref() == Some(unit)) else {
+        return Ok(false);
+    };
+    if task.on_hold() || board.wants_session_as_read(&task.task.id) {
+        return Ok(task.on_hold());
+    }
+    let parked = sqlx::query(
+        "SELECT id FROM units WHERE tenant_id = $1 AND id = $2 AND state = 'running' \
+         AND parked_at IS NOT NULL",
+    )
+    .bind(tenant.to_owned())
+    .bind(unit.to_owned())
+    .fetch_optional(conn)
+    .await?;
+    Ok(parked.is_some())
+}
+
+/// What the coordinator reads once the pod of a worker that it was told is unreachable, or waits for
+/// room, was given back (FR-004). `old` is the row before.
+pub(super) fn put_away(
+    coordination: &CoordinationService,
+    old: &WorkerRecord,
+    new: &WorkerRecord,
+) -> NewMessage {
+    let since = old.unlinked_since.unwrap_or(new.updated_at);
+    let body = json!({
+        "task": new.task,
+        "ref": ref_of(coordination, new),
+        "cause": "its task has no work for it now, so its workspace was put away: its files are kept and \
+                  take no place",
+        "next": "nothing: it comes back on its files when its task needs it. Do not start its work again",
+    });
+    of_worker(
+        new,
+        &format!("{PUT_AWAY_EVENT}:{}:{since}", new.unit),
+        PUT_AWAY_EVENT,
+        "a worker is no longer unreachable: it was put away",
+        &body,
+    )
 }
 
 /// Give the rows from before #2968 their project's repositories as what they received (research R6).

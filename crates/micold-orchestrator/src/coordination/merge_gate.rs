@@ -17,7 +17,7 @@ use micold_core::trackers::github::GithubRepo;
 
 use super::board::{change, wall_ms, Projects};
 use super::pr_watch::{apply_read_since, PrEnv};
-use super::queue::{attempt_branch, internal, refusal, QueueEnv};
+use super::queue::{internal, refusal, start_of, QueueEnv};
 use crate::coordination::board_store::Loaded;
 use crate::coordination::decisions_store::{DecideRefusal, NewDecision, StoredDecision};
 use crate::coordination::pr_monitors_store::{Monitor, SqlPrStore};
@@ -674,7 +674,7 @@ pub(crate) fn carried_out<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec
         };
         let kind = d.decision.kind;
         let attempt = attempts.entry(&d.task).or_insert(1);
-        let branch = attempt_branch(&d.task, *attempt);
+        let about = *attempt;
         if kind == DecisionKind::RejectTodo {
             *attempt += 1;
         }
@@ -685,14 +685,19 @@ pub(crate) fn carried_out<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec
         if d.decision.open || !over {
             continue;
         }
-        let unit = units.iter().find(|u| {
-            u.record.project == task.task.project
-                && if kind == DecisionKind::RejectTodo {
-                    u.record.worktree == branch
-                } else {
-                    task.unit.as_deref() == Some(u.record.id.as_str())
-                }
-        });
+        let mut of_project = units
+            .iter()
+            .filter(|u| u.record.project == task.task.project);
+        let unit = if kind == DecisionKind::RejectTodo {
+            // The last start of the attempt: the task was not ready for the ones before it.
+            let of_it = of_project.filter_map(|u| {
+                let (attempt, again) = start_of(&u.record.worktree, &d.task)?;
+                (attempt == about).then_some((again, u))
+            });
+            of_it.max_by_key(|(again, _)| *again).map(|(_, u)| u)
+        } else {
+            of_project.find(|u| task.unit.as_deref() == Some(u.record.id.as_str()))
+        };
         found.push(CarriedOut {
             decision: d,
             task,
@@ -771,7 +776,7 @@ fn close_unit(env: &GateEnv<'_>, unit: &UnitId) -> bool {
 /// [`run`] over the orchestrator's stores. **Blocking.**
 pub(crate) fn run_tokens(coordination: &crate::coordination::service::CoordinationService) {
     let rows = coordination.projects().rows.list().unwrap_or_default();
-    let base = micold_daemon::trackers::github_http::base_url();
+    let base = coordination.github_api();
     let target = |project: &str, label: &str| {
         let source = super::pr_watch::source_in(coordination, &rows, project, label);
         match (source.repo, source.token) {

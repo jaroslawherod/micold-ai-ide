@@ -4,8 +4,9 @@ A worker takes its task from the issue to the pull request in fixed **actions**:
 check, review, open the pull request, and so on. What happens in an action is a **step**. Micold brings default steps, the
 *light preset*. A project keeps them, or puts its own steps in its repository.
 
-This page describes the project's files and the commands that check them. Workers do not follow these files yet: the release
-that starts them with a project's flow says so here.
+This page describes the project's files and the commands that check them; an example from the first file to the first task is
+[further below](#a-flow-of-your-own-from-the-first-file-to-the-first-task). Every start of a task reads and checks these files, see
+[When a task starts](#when-a-task-starts), and its worker works by them. One action, `hand-off`, cannot be changed yet.
 
 ## The actions
 
@@ -19,20 +20,21 @@ that starts them with a project's flow says so here.
 
 A project cannot add an action or a column. For each action it can put steps **before** and **after** it, **replace** it, or
 **skip** it with a reason. `write-plan`, `build`, `open-pr`, `on-red`, `on-changes`, `on-conflict` and `hand-off` can be replaced but not
-skipped.
+skipped. `hand-off` is the exception for now: its own steps are not run yet, so a worker does what the table below says for it by the
+instructions that Micold gives it, and `flow.toml` cannot change it.
 
 The light preset does this:
 
 | Action | Default step |
 |---|---|
-| `ready` | The issue has a goal, a scope and acceptance lines. Without an issue, the brief says what is to be done |
+| `ready` | The issue has a goal, a scope and acceptance lines. Without an issue, the brief says what is to be done. If not, see [A task that is not ready](#a-task-that-is-not-ready) |
 | `write-plan` | A short plan in Markdown |
 | `build` | Follow the plan; for code, the test first |
 | `review` | A fresh reviewer reads the change |
 | `open-pr` | Rules for the title, the text and the draft state |
 | `on-red` | Decide whether the code, a flaky test or CI is at fault, then act |
 | `on-changes` | Answer each comment of the review |
-| `on-conflict` | Merge the default branch in |
+| `on-conflict` | Merge the branch that the pull request goes into |
 | `hand-off` | Check the acceptance lines on the default branch, file follow-ups, close the issue |
 
 `choose-flow`, `prepare`, `review-plan` and `check` do nothing until the project says what they do.
@@ -113,8 +115,108 @@ The `[harness]` table is optional:
 **Never put a secret into a step.** The files are stored with every task and shown to the worker. Name the variable in `env`, or as
 `${NAME}` in `.mcp.json`, and set its value for the project's workers.
 
-A project's additions to the worker's instructions in `.micold/prompts/worker.md` belong to these files as well. When its first
-line is `<!-- micold: replace -->`, it takes the place of every action but `hand-off`, and there can be no `flow.toml` beside it.
+### The worker's instructions
+
+A project can also give its workers instructions in plain text, in `.micold/prompts/worker.md` of the harness repository. It has two forms.
+
+**Added.** The text follows Micold's own instructions and the list of the flow's steps, and the flow runs as usual:
+
+```markdown
+Write commit messages in English. The tests of this project need the variable `TRACKER_URL`.
+```
+
+**Replacing.** The first line is `<!-- micold: replace -->`. The rest of the file takes the place of Micold's instructions, and with
+them of every action: the worker gets no list of steps, and there can be no `flow.toml` beside it. The text has to say all that a worker
+needs, the tools it calls (`record_plan`, `report_pr`, `report_done`, …) and what it does after the merge included:
+
+```markdown
+<!-- micold: replace -->
+You are a worker of the project {{project}}, your task is {{task}}.
+Record your plan with `record_plan(plan)` before you change code. …
+```
+
+Both forms know the placeholders `{{project}}`, `{{task}}` and `{{fix_rule}}`, which says whether the worker fixes
+[failed checks and conflicts](coordinators.md#failed-checks-and-conflicts) without asking. `{{fix_rule}}` needs a
+`micold-flow.pyz` of a release after 0.19.0. With the second form, the worker's first message still ends with the
+request to call `record_plan` before it changes code.
+
+## When a task starts
+
+`start_task`, auto-start and **Run first** read the files of this page from GitHub, from the newest commit of the default branch of the
+project's **harness repository**, with the project's token. What stands in the other repositories of the project, on other branches or
+only on somebody's machine does not count. A repository without these files gives the preset.
+
+The task keeps the flow it got: a later commit, or the choice of another harness repository, is for the tasks that start after it. See
+[What a branch can change](#what-a-branch-can-change).
+
+A start is refused, and the task stays in **To do**, when
+
+- **the files have a mistake** (`flow_mistakes`): the coordinator reads all of them, in the words of [`check`](#check), with the
+  commit they were found in. Of very many it reads the first 100 and how many more there are; `check` prints all. Correct them on
+  the default branch, or set the variable that a worker lacks for the project's workers, and start the task again;
+- **something could not be read** (`flow_unreadable`): GitHub did not answer in time (10 seconds; 5 where each worker has a pod of
+  its own), refused the token or has no such branch, or the labels of the task's issue could not be read. A later start tries again. When the
+  issue's repository is no longer one of the project's, add it again or queue the task anew. An issue that was transferred to
+  another repository is not read there: queue the task anew with the issue as it is now;
+- **the harness repository is not on github.com** (`flow_unreadable`), or another repository of the project is not and Micold does
+  not know its default branch: Micold reads a flow and a default branch from GitHub only. Choose a repository on github.com as the
+  [harness repository](projects.md#the-harness-repository). Remove each other one from the project, or
+  [enter its default branch](#the-default-branch-of-a-repository-that-is-not-on-githubcom). A project without a repository on
+  github.com cannot start tasks.
+
+The card of the task in **To do** says the same, until a start succeeds:
+
+| The card says | Below it |
+|---|---|
+| **Not started: the flow files have mistakes.** | Each mistake as `check` prints it, `file:line: reason`, how many more there are when it does not list all, and the commit that was read |
+| **Not started: the project's flow could not be read.** | What stood in the way, what was read and GitHub's answer. For a refused token, a repository that is not there, one that is not on github.com and labels that could not be read also a link to the project's settings |
+
+After such a refusal Micold does not start the task by itself again, with auto-start or **Run first**. The coordinator is told the
+reason once, and starts the task again or moves it in its queue. Nothing of the project runs during the check: no command, no hook and
+no module of it.
+
+Two more refusals come from the host of the worker. Only the coordinator reads them, as an answer to its start, or a little later as a
+start that failed where each worker has a pod of its own. **The card shows no reason for them**, so ask the coordinator when a task stays in
+**To do** without one:
+
+- **the host is too old** (`daemon_too_old`): it cannot run flows. The coordinator reads the release it needs; update the host, and start
+  the task again;
+- **the host does not take the flow** (`flow_refused`), for example because it cannot store it. The coordinator reads what the host said.
+
+A worker that was started and whose session cannot run by the flow says so on the session. One reason is that its instructions are too
+long: those of the flow and the [instructions you added to the project's workers](coordinators.md) are one text with room for 131,071 bytes,
+although each may be within its own limit. The message has the size of both; shorten one of them.
+
+### The default branch of a repository that is not on github.com
+
+The project's settings have one field for it, **Default branch of …**, and it is that of the harness repository. Each repository keeps
+the branch that was saved while it was the harness, so:
+
+1. Under **Repositories**, make the repository the harness.
+2. Enter its default branch and save. When the field already shows the right name, it is the one of the repository before: clear it,
+   save, enter it again and save.
+3. Make the repository on github.com the harness again. When the field now shows the branch of the other one, enter the right one and
+   save.
+
+Two repositories cannot be put right this way, so [remove them from the project](projects.md):
+
+- one that was added by its path and has no URL, since the harness needs one;
+- one on another host, when the project's **GitHub issues** tracker names its own repository: such a tracker works with a harness on
+  its host only, so step 2 does not save.
+
+## A task that is not ready
+
+The first action of a worker, `ready`, looks whether the task says enough to be done. When it does not, the worker says what is
+missing and stops, before it writes a plan:
+
+- The task is back in **To do**, and its card says **Back in To do: the issue is not ready.** with each missing part below.
+- The coordinator is told once, with the same list. The worker's session is stopped, and its place is free for another task.
+- Micold does not start the task by itself again, and a mark **First** on it is gone.
+
+Complete the issue, then ask the coordinator to start the task again, or choose **Run first**; when auto-start is on, moving the task in
+its queue is enough too. It starts anew, with a new worker, a new branch whose name ends in `-r2`, `-r3` and so on, and the flow that the
+default branch has then. The brief of a task cannot be changed: for a task without an issue, have the coordinator queue a new one that says
+what was missing. Once a plan is recorded, a task counts as ready: a worker that finds something missing later asks its coordinator.
 
 ## How a flow runs
 
@@ -123,7 +225,8 @@ on its memory.
 
 **Order.** The actions run in the order of the table above. In an action first the steps `before` it run, then the action or what
 replaces it, then those `after` it. Within `before` and `after`, Micold's own come first and the project's last. Steps around a skipped
-or replaced action run all the same. A task on the [fast path](coordinators.md) runs no action of Plan, and no step that is put around one.
+or replaced action run all the same. A task on the [fast path](coordinators.md) runs no action of Plan, and no step that is put around one,
+unless its worker reports that the way it chose does not hold: then the task goes to Plan and gets a plan as any other does.
 
 **When a step passes** depends on its kind:
 
@@ -146,7 +249,8 @@ files. When there is a new commit before the pull request is opened, they run ag
 a failure of `check` or `review` is not: the failure was counted already. So a check should
 not leave files behind that Git does not ignore, and a step that changes files belongs before `check`.
 
-**Long commands.** A command may take up to 120 minutes, when `minutes` says so. At its limit it is ended with everything it started, and
+**Long commands.** A command may take up to 120 minutes, when `minutes` says so. A worker with a flow gets its longest shell call from there, at
+least 10 minutes: `BASH_MAX_TIMEOUT_MS` in the project's `.claude/settings.json` does not hold for it, neither a lower nor a higher one. At its limit it is ended with everything it started, and
 the worker asks its coordinator. What it leaves running when it exits is ended too. When a restart of the worker cuts it off, it runs
 again.
 
@@ -161,9 +265,24 @@ again.
 | `MICOLD_FLOW_STEP` | the folder of the step, or empty for a `run` entry |
 | `MICOLD_FLOW_REPOS` | a JSON list with `label`, `path`, `base` and `head` of each repository of the task |
 
-**A command that calls the project's code follows the branch.** `run = "make test"` is fixed when the task starts, but the `Makefile` it reads is
-the one on the worker's branch, and the worker can change it. Put what must not change into a script in the step's folder and call it
-as `$MICOLD_FLOW_STEP/<file>`: the files of the step are fixed too.
+## What a branch can change
+
+A worker runs by a copy of the flow, made when its task starts and kept outside its worktree. It also has that copy after a
+restart, in a new pod and when its session is replaced. A worker that has lost it does not go on before it has the same copy again.
+
+| Changed on the worker's branch, or merged while it works | The worker that runs |
+|---|---|
+| `.micold/flow/`: the flow, a step, its rubric, instructions or script | keeps the copy |
+| `.micold/prompts/worker.md` | keeps the copy |
+| A skill in `.claude/skills/` or a server in `.mcp.json` that a step names | the step keeps the copy |
+| `CLAUDE.md`, `.claude/settings.json`, and the skills and servers of the worktree for the worker's own use | follows the branch, as in any session |
+| The project's code, its `Makefile`, its tests, and whatever else a command of a step calls | follows the branch |
+
+So `run = "make test"` is fixed when the task starts, but the `Makefile` it reads is the one on the worker's branch, and the worker can
+change it. Put what must not change into a script in the step's folder and call it as `$MICOLD_FLOW_STEP/<file>`. Whoever reviews the
+pull request sees the changes to everything else.
+
+To try another flow, merge it and start a new task.
 
 ## The commands
 
@@ -235,6 +354,92 @@ files are in another folder than the checkout's top, name it with `with: { root:
 
 In any other CI, load the file and run `python3 micold-flow.pyz check`.
 
+## A flow of your own, from the first file to the first task
+
+A small Python project has a test script, `test.sh`. Its owner wants three things: the test script as the check, a reviewer that
+recounts by hand, and a look at the licences when something under `vendor/` changes. All else is to stay as the light preset has it.
+You need a checkout of the [harness repository](projects.md) and the program from [The commands](#the-commands).
+
+**1. Start with a copy of the default reviewer.** In the checkout:
+
+```sh
+python3 micold-flow.pyz copy review --as count
+```
+
+It writes `.micold/flow/steps/count/` with `step.toml` and `rubric.md`, and prints the lines that put the step in use. Keep of
+`rubric.md` what suits you, and add your own rule to it:
+
+```markdown
+Take one file of the tests, count its words by hand, and compare with what the program prints.
+```
+
+In `step.toml`, say how the reviewer runs. It may run commands that look at the change, and nothing else:
+
+```toml
+kind = "review"
+rubric = "rubric.md"
+
+[harness]
+model = "claude-sonnet-5"
+effort = "high"
+tools = ["Read", "Grep", "Bash(git diff:*)"]
+```
+
+**2. Write the step for the licences** as a folder with a script, so that no branch can change what it does.
+`.micold/flow/steps/licences/step.toml`:
+
+```toml
+kind = "command"
+run = 'sh "$MICOLD_FLOW_STEP/licences.sh"'
+```
+
+`.micold/flow/steps/licences/licences.sh`, which ends with 1 and names each folder without a licence:
+
+```sh
+missing="$(find vendor -mindepth 1 -maxdepth 1 -type d ! -exec test -e {}/LICENSE \; -print)"
+[ -z "$missing" ] || { echo "no LICENSE in: $missing"; exit 1; }
+```
+
+**3. Put the steps in their places**, in `.micold/flow/flow.toml`:
+
+```toml
+framework = 1
+preset = "light"
+
+[actions.check]
+replace = { run = "sh test.sh" }
+
+[actions.review]
+replace = { step = "count" }
+after = [{ step = "licences", paths = ["vendor/**"] }]
+```
+
+**4. Check and read it.** `python3 micold-flow.pyz check` names each mistake, and `show` prints what a worker will do. These are the
+actions that changed:
+
+```text
+check (implement)
+  1. sh test.sh  command  project
+review (implement)
+  1. count  review  project
+  2. licences  command  project  when paths vendor/**
+```
+
+**5. Merge the files into the default branch**, by a pull request like any other change. A start reads them from there only.
+
+**6. Start a task.** Its worker works in this order:
+
+1. `ready`, `write-plan` and `build`, as the preset has them.
+2. `sh test.sh`. When it ends with 1 the worker corrects the code, commits, and the script runs again. With any other code it
+   could not run, 127 for a program that is not there for example: the worker stops and asks its coordinator.
+3. A fresh agent with your rubric, your model, effort and tools. When it finds something, the worker corrects it, `sh test.sh` runs for the
+   new commit, and another fresh agent reviews that.
+4. `licences`, if the task changed a file under `vendor/`. If not, the worker's report says that the step did not apply.
+5. `open-pr`, and the pull request waits for its checks and for you.
+
+To change the flow later, change the files and merge again. The tasks that run keep theirs, see
+[What a branch can change](#what-a-branch-can-change).
+
 ## Mistakes
 
 | The text says | What to do |
@@ -252,14 +457,15 @@ In any other CI, load the file and run `python3 micold-flow.pyz check`.
 | `… is not the name of a tool`, `a skill`, `an MCP server` or `a variable` | One name for each entry. Tools and variables begin with a letter or `_`; a skill has at most 64 letters, digits, `.`, `_` and `-` and does not begin with `.` or `-`, a server only letters, digits, `_` and `-` |
 | `… does not exist` | The step, file or skill is not in the repository |
 | `reaches outside the step's folder` | Copy the file into the folder. Links, `..` and absolute paths are refused |
+| `hand-off cannot be changed yet` | Take the entries of `hand-off` out of `flow.toml`; a later release runs them |
 | `… cannot be skipped`, `skip needs a reason`, `replace and skip contradict each other` | See [The actions](#the-actions) |
 | `a … cannot state …` | That kind of step does not know this key; see the table of kinds |
 | `a review cannot have the editing tool …` | Take the tool out: a reviewer changes nothing |
 | `the project has not set up the MCP server …` | Add the server to `.mcp.json` of the harness repository |
 | `the MCP server … must be an object with command or url` | Correct its entry in `.mcp.json` |
 | `mcp does not name the server of the tool …` | Add the server to `mcp` of the step, or take the tool out |
-| `a worker has no variable …` | Set the variable for the project's workers |
+| `a worker has no variable …` | Set the variable for the project's workers. Only a start says this, and only where each worker has a pod of its own |
 | `replaces the worker's instructions, …` | Remove the first line of `worker.md`, or `flow.toml` |
-| `unknown placeholder`, `a placeholder is not closed` | `worker.md` knows `{{project}}` and `{{task}}` |
+| `unknown placeholder`, `a placeholder is not closed` | `worker.md` knows `{{project}}`, `{{task}}` and `{{fix_rule}}`; `{{fix_rule}}` needs a `micold-flow.pyz` of a release after 0.19.0 |
 | `minutes must be …` | A whole number from 1 to 120, on a step of `hand-off` to 30 |
 | `is larger than …`, `at most …` | A file may have 256 KiB, a flow 200 files and 1 MiB. The texts of the steps that run as an agent may have 120 KiB together, and `worker.md` with the list of steps 96 KiB |

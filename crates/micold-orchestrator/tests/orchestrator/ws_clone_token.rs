@@ -70,7 +70,7 @@ pub(crate) async fn daemon_with_room(api: &Api, s: &Stand) -> crate::linked_daem
     .await
 }
 
-async fn daemon_set_up(
+pub(crate) async fn daemon_set_up(
     api: &Api,
     s: &Stand,
     older: bool,

@@ -7,7 +7,7 @@ import { useT } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppButton, AppListRow, AppText, StateMark } from "../../../ui";
 import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
-import { childMark, childStateKey, isFinished, sortChildren } from "../child";
+import { childShown, isFinished, sortChildren } from "../child";
 import { projectLabel } from "../coordinatorCauseKey";
 import { findPr, PrChip } from "../PrChip";
 import { isUsers } from "../worker";
@@ -48,7 +48,8 @@ function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
   const title = workerTitle(c, tasks, projects);
   // A pod that only the user can decide about waits for them, whatever its worker did last.
   const state: ChildState = isUsers(c.pod) ? "waiting_on_user" : c.state;
-  const word = t(childStateKey(state));
+  const { word: key, ...mark } = childShown(c, tasks?.find((x) => x.unit === c.unit), state);
+  const word = t(key);
   return (
     <View style={{ gap: spacing.xs }}>
       <AppListRow
@@ -57,7 +58,7 @@ function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
         tooltip={title}
         accessibilityLabel={t("child.open", { name: title, state: word })}
         onPress={onOpen}
-        meta={<StateMark {...childMark(state)} label={word} textTestID={`desk-worker-state-${c.unit}`} />}
+        meta={<StateMark {...mark} label={word} textTestID={`desk-worker-state-${c.unit}`} />}
       />
       {c.prs.length > 0 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, paddingStart: spacing.sm }}>

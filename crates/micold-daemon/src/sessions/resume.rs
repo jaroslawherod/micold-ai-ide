@@ -62,6 +62,10 @@ pub const REASON_SWITCHED_OFF: &str = "daemon.auto_resume_on_restart is off";
 pub const REASON_NO_CONVERSATION: &str =
     "no recorded conversation found for it (or its AI CLI's config directory could not be resolved), so there is nothing to resume";
 
+/// Why a session that was running waits: it runs by its task's flow over several repositories (#3060).
+pub const REASON_NO_REPOSITORIES: &str =
+    "this daemon does not know yet where the repositories of its task are: the orchestrator names them for the session that works on the task now, which resumes then; one that was replaced, or was started beside it, stays down";
+
 /// Record why each session that was running (`was_running`) and is not queued for a resume is left
 /// down: the sweep is off, or the presentation found no conversation (it stayed `Idle`) (#2479).
 fn note_skipped(state: &DaemonState, enabled: bool) {
@@ -188,10 +192,24 @@ async fn pass_where(
 ) -> Outcome {
     let _one_at_a_time = state.sweeps().pass.lock().await;
     // Out-of-scope candidates are left out of the plan; the live sessions still count for the cap.
+    // So is one that could not start yet: a try that is known to fail would spend its budget.
+    let planned = |s: &Session| {
+        if !micold_core::sessions::resume::is_candidate(s) {
+            return true;
+        }
+        if !only(s) {
+            return false;
+        }
+        let waits = state.awaits_repositories(s.id);
+        if waits {
+            state.note_resume_skip(s.id, REASON_NO_REPOSITORIES);
+        }
+        !waits
+    };
     let sessions: Vec<Session> = state
         .sessions_for_resume()
         .into_iter()
-        .filter(|s| only(s) || !micold_core::sessions::resume::is_candidate(s))
+        .filter(planned)
         .collect();
     let plan = plan_resume(&sessions, snapshot, oom_lost, max_attempts);
     let mut outcome = Outcome::default();

@@ -172,6 +172,7 @@ fn child_side() -> bool {
         model: Default::default(),
         effort: Default::default(),
         cli_args: Vec::new(),
+        flow: None,
     };
     let ai = PtySession::spawn_ai_cli(
         SessionId::new(),

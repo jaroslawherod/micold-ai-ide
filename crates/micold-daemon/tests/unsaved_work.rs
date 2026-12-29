@@ -60,7 +60,7 @@ impl Repo {
     }
 
     async fn check_knowing(&self, saved: &[String]) -> UnsavedWork {
-        check(vec![("api".into(), self.root())], saved.to_vec()).await
+        check(vec![("api".into(), self.root())], saved.to_vec(), None).await
     }
 }
 
@@ -196,16 +196,16 @@ async fn a_repository_without_a_commit_is_read() {
     let dir = tempfile::tempdir().unwrap();
     git(dir.path(), &["init", "-q", "-b", "main"]);
     let of = || vec![("api".to_owned(), dir.path().to_path_buf())];
-    assert!(check(of(), vec![]).await.is_empty());
+    assert!(check(of(), vec![], None).await.is_empty());
     std::fs::write(dir.path().join("draft"), "").unwrap();
-    assert_eq!(files(&check(of(), vec![]).await).len(), 1);
+    assert_eq!(files(&check(of(), vec![], None).await).len(), 1);
 }
 
 #[tokio::test]
 async fn what_cannot_be_read_is_unknown_and_never_nothing() {
     let missing = tempfile::tempdir().unwrap();
     let gone = missing.path().join("not-there");
-    let work = check(vec![("api".into(), gone)], vec![]).await;
+    let work = check(vec![("api".into(), gone)], vec![], None).await;
     assert_eq!(work, UnsavedWork::unknown(Why::GitFailed));
 
     // One broken repository makes the whole answer unknown.
@@ -215,7 +215,7 @@ async fn what_cannot_be_read_is_unknown_and_never_nothing() {
         ("good".to_owned(), good.root()),
         ("broken".to_owned(), broken.root()),
     ];
-    let work = check(both, vec![]).await;
+    let work = check(both, vec![], None).await;
     assert_eq!(work, UnsavedWork::unknown(Why::GitFailed));
     // So does an object that is missing where the commits are walked.
     let holed = Repo::new();

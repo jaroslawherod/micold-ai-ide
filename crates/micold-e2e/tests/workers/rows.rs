@@ -125,8 +125,8 @@ fn w2_a_closed_worker_whose_work_is_pushed_gives_its_place_to_the_next_task() {
     merged_on_github(&crew, &tasks[2], &third);
 }
 
-/// The worker of `task` on `daemon` reports a pull request: its pod stays while that waits for its review, and goes once
-/// somebody merged it on GitHub, with no call of the coordinator.
+/// The worker of `task` on `daemon` reports a pull request: its pod goes while that waits for its review and its claim
+/// stays (#2968 US2). Once somebody merged it on GitHub the claim goes too, with no call of the coordinator.
 fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     let api = crew.api;
     let is = |state: &str| {
@@ -139,7 +139,12 @@ fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
             (crew.task(task)?["phase"] == phase).then_some(())
         });
     };
-    let pod = crew.pod(daemon);
+    let selector = format!("micold.dev/daemon={daemon}");
+    let of_worker = |kind: &str| {
+        let ask = ["get", kind, "-l", &selector, "-o", "name"];
+        kubectl(&api.cluster, &ask)
+    };
+    assert!(crew.pod(daemon).is_some(), "it works in its pod");
     is("OPEN");
     let binding = binding_files_in(&api.cluster, daemon).remove(0);
     let (worker, forward) = tools_in(&api.cluster, api, daemon, &binding);
@@ -147,12 +152,15 @@ fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     worker.call("report_pr", json!({"number":MERGED_PR}));
     drop((worker, forward));
     reached("review_ship");
-    // More than one look of the driver.
-    std::thread::sleep(Duration::from_secs(15));
-    assert!(
-        pod.is_some() && crew.pod(daemon) == pod,
-        "it waits in {pod:?}"
+    api.until("its pod gone while it waits", RELEASED, || {
+        of_worker("pods").is_empty().then_some(())
+    });
+    assert_eq!(
+        crew.task(task).expect("the task")["phase"],
+        "review_ship",
+        "it still waits"
     );
+    assert!(!of_worker("pvc").is_empty(), "its claim stays");
     is("MERGED");
     reached("done");
     crew.gone(daemon, RELEASED);

@@ -90,6 +90,7 @@ pub(crate) async fn run<H: CreateHost>(
         permission_mode,
         model,
         picks,
+        flow,
     } = options;
     if structured == Some(true) && *kind == NewSessionKind::Terminal {
         return Err(ApiError::refused(
@@ -207,6 +208,7 @@ pub(crate) async fn run<H: CreateHost>(
         first_prompt,
         model,
         effort,
+        flow: flow.cloned(),
     };
     let created = host.start(&mut conversation, &request).await;
     let created = match created {

@@ -8,17 +8,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
-    absorb, answer_resumes, merged_without_approval, observe, settle, wants_session, AutoFix,
-    BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark, Given, HoldEnd, Item,
-    ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble, ReviewClock, Slot, StartState,
-    Trouble, TroubleRecord, Want, Worker,
+    absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, observe, settle,
+    wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark,
+    Given, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
+    ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::StoreError;
+use micold_core::platform::client_api::flow_refusal::FlowRefusal;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
@@ -27,6 +29,7 @@ use super::decisions_store::StoredDecision;
 use super::go_ahead_store::GivenAnswer;
 use super::messages::BOUNCE_QUESTION;
 use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::task_flows_store::FixedFlow;
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
 
@@ -137,6 +140,8 @@ pub struct Loaded {
     pub(crate) decisions: Vec<StoredDecision>,
     moves: Vec<Change>,
     plan_write: Option<(String, String)>,
+    /// The flow of the task that is claimed (#3060).
+    flow_write: Option<(String, FixedFlow)>,
     /// How the last report of each item stands.
     judged: BTreeMap<String, Judged>,
     /// The latest pull requests of each item.
@@ -147,6 +152,8 @@ pub struct Loaded {
     let_go: BTreeSet<String>,
     /// The items whose plan does not hold any more.
     plan_dropped: Vec<String>,
+    /// The units whose worker is done with, although their item is not (#3060 FR-013).
+    closed_units: Vec<String>,
     /// What a person's orders tell and leave in the audit log, stored with them (#2956).
     pub(super) told: Vec<NewMessage>,
     pub(super) audited: Vec<NewAuditEntry>,
@@ -154,9 +161,12 @@ pub struct Loaded {
     pub(super) answered: Option<GivenAnswer>,
     /// How the wait of an item for the user's go-ahead ended in this step, by task.
     pub(super) hold_ends: BTreeMap<String, HoldEnd>,
-    /// The worker pods that are starting, by task, and what a hold makes of them (#2956 FR-031).
+    /// The worker pods that are starting, by task, and what this change makes of those and of the pods
+    /// that were given back (#2956 FR-031, #2968).
     pub(super) starting: BTreeMap<String, WorkerRecord>,
     pub(super) pods: Vec<PodWrite>,
+    /// The rows of the workers' pods, once the host was looked at.
+    pub(super) workers: Vec<WorkerRecord>,
 }
 
 impl Loaded {
@@ -170,6 +180,17 @@ impl Loaded {
         self.board
             .item(id)
             .is_some_and(|i| wants_session(i, self.judged(id)))
+    }
+
+    /// [`Self::wants_session`] of a board that was only read, whose reports nobody has judged yet: one that GitHub
+    /// was not read for since asks for no session.
+    pub(super) fn wants_session_as_read(&self, id: &str) -> bool {
+        self.board.item(id).is_some_and(|item| {
+            let facts = self.facts.get(id).cloned().unwrap_or_default();
+            let judged = observe(&self.board, item, &facts)
+                .map_or_else(|| self.judged(id), |seen| seen.judged);
+            wants_session(item, judged)
+        })
     }
 
     /// Whether an unread answer resumes the parked worker of the item `id` (#2899).
@@ -202,6 +223,26 @@ impl Loaded {
             }
             wants_session(&item, self.judged(id))
         })
+    }
+
+    /// Whether the item `id` asks for the pod of its worker, or would once that runs again: then the
+    /// board brings it back, with its slot (#2968, plan *Design* 3).
+    pub fn brings_back(&self, id: &str) -> bool {
+        let Some(at) = self.board.items.iter().position(|i| i.id == id) else {
+            return false;
+        };
+        let mut board = self.board.clone();
+        if let Some(open) = board.items[at].open_mut() {
+            open.blocks.remove(&BlockCause::WorkerFailed);
+            if !open.blocks.is_empty() {
+                return false;
+            }
+        }
+        if let Some(rooms) = &mut board.rooms {
+            rooms.gone.insert(id.to_owned());
+            rooms.gave_up.remove(id);
+        }
+        asks_for_pod(&board, &board.items[at])
     }
 
     /// How the last report of the item `id` stands.
@@ -316,6 +357,11 @@ impl Loaded {
         Ok(())
     }
 
+    /// Keeps `flow` as that of the start of `id`, stored with the claim or not at all (#3060, FR-015).
+    pub fn fix_flow(&mut self, id: &str, flow: FixedFlow) {
+        self.flow_write = Some((id.to_owned(), flow));
+    }
+
     /// The failed checks and conflicts of the item `id` as they were read last. A conflict its worker
     /// knows of counts while GitHub computes it anew. While the user decides first (#3072), only what
     /// was handed over before counts.
@@ -364,6 +410,33 @@ impl Loaded {
         self.facts.entry(id.to_owned()).or_default().plan_invalid = true;
         if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
             t.plan_invalid = Some(reason.to_owned());
+        }
+    }
+
+    /// Puts the item `id` back into TODO, as its worker says that `missing` keeps it from being planned
+    /// (#3060 FR-013): that worker is done with, and nothing starts the item before its coordinator or a
+    /// person acts, not as first either.
+    pub fn not_ready(&mut self, id: &str, missing: Vec<String>, now: i64) {
+        self.enter(id, Phase::Todo, MoveCause::NotReady, now);
+        if let Some(item) = self.item_mut(id) {
+            (item.first, item.start) = (None, StartState::Failed);
+        }
+        let facts = self.facts.entry(id.to_owned()).or_default();
+        // What is known of the item without the worker that it had.
+        *facts = Facts {
+            no_unit: true,
+            approval_off: facts.approval_off,
+            coordinator_removed: facts.coordinator_removed,
+            project_unselected: facts.project_unselected,
+            project_removed: facts.project_removed,
+            decisions: std::mem::take(&mut facts.decisions),
+            ..Facts::default()
+        };
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            self.closed_units.extend(t.unit.clone());
+            starts_anew(t);
+            t.held = true;
+            t.flow_refusal = Some(FlowRefusal::NotReady { missing });
         }
     }
 
@@ -465,7 +538,41 @@ impl Loaded {
                 self.left_review(item, *cause, reads.now);
             }
         }
+        if reads.fresh {
+            self.pods_wanted(reads.now);
+        }
         changes
+    }
+
+    /// What this run decided about the workers without a pod (#2968, data-model.md *State table*): one
+    /// that was given its place comes back, and one whose item lacks nothing but the place keeps the next
+    /// one from new starts. A user's **Start session** is its driver's.
+    fn pods_wanted(&mut self, now: i64) {
+        let Some(rooms) = &self.board.rooms else {
+            return;
+        };
+        for row in &self.workers {
+            let is_boards = row.pod == PodAt::Away && !row.by_hand && row.over.is_none();
+            let task = self
+                .tasks
+                .iter()
+                .find(|t| is_boards && t.is_open() && t.unit.as_deref() == Some(row.unit.as_str()));
+            let Some(item) = task.and_then(|t| self.board.item(&t.task.id)) else {
+                continue;
+            };
+            let new = if rooms.brought.contains(&item.id) {
+                row.admitted_by_board(now)
+            } else {
+                let waits = lacks_pod_only(&self.board, item);
+                WorkerRecord {
+                    wanted_since: row.wanted_since.or(Some(now)).filter(|_| waits),
+                    ..row.clone()
+                }
+            };
+            if new != *row {
+                self.pods.push(PodWrite::put(row, new));
+            }
+        }
     }
 
     /// Keeps what a move of the rules rests on: the evidence, so that it returns the item once, and
@@ -485,9 +592,7 @@ impl Loaded {
         let counted = given.by.is_none();
         t.trouble.moved(to, cause, given);
         if cause == MoveCause::RejectedToTodo {
-            // The next start has a branch, a unit and pull requests of its own (research R8).
-            t.evidence = Evidence::default();
-            (t.reported_at, t.unit, t.hold_note) = (None, None, None);
+            starts_anew(t);
             t.attempt += 1;
             t.reject_note = note;
             return;
@@ -717,6 +822,13 @@ pub(crate) async fn lock_board_in(
     .map(|_| ())
 }
 
+/// Forgets the last start of `t`: the next one has a branch, a unit and pull requests of its own
+/// (research R8).
+fn starts_anew(t: &mut StoredTask) {
+    t.evidence = Evidence::default();
+    (t.reported_at, t.unit, t.hold_note) = (None, None, None);
+}
+
 /// Whether `t`, which was `old`, goes on after a hold; one that ended leaves its worker alone.
 fn goes_on(t: &StoredTask, old: &StoredTask) -> bool {
     old.on_hold() && !t.on_hold() && t.is_open()
@@ -935,6 +1047,7 @@ impl SqlQueueStore {
         let rooms = self
             .rooms_in(&mut *conn, &tasks, &items, reads, now, quiet_until)
             .await?;
+        let (rooms, workers) = rooms.unzip();
         let starts = |t: &StoredTask| t.is_open() && t.unit.is_none() && !t.place_in(Phase::Todo);
         let mut starting = BTreeMap::new();
         if tasks.iter().any(starts) {
@@ -952,6 +1065,7 @@ impl SqlQueueStore {
         let mut loaded = Loaded {
             unstopped,
             starting,
+            workers: workers.unwrap_or_default(),
             approval_off,
             auto_fix,
             let_go,
@@ -1273,6 +1387,11 @@ impl SqlQueueStore {
                     loaded.judged.insert(item.id.clone(), seen.judged);
                 }
             }
+            for item in &mut loaded.board.items {
+                if let Some(judged) = loaded.judged.get(&item.id) {
+                    item.judged = *judged;
+                }
+            }
             Ok(loaded)
         })
     }
@@ -1285,7 +1404,7 @@ impl SqlQueueStore {
             let mut loaded = self.load(&mut conn, reads).await?;
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             loaded.step(reads);
-            let still = loaded.write_back(&before, reads.now).is_empty();
+            let still = loaded.write_back(&before, reads.now).is_empty() && loaded.pods.is_empty();
             Ok((still && loaded.decisions == decided).then_some(loaded))
         })?;
         match still {
@@ -1306,10 +1425,7 @@ impl SqlQueueStore {
     ) -> Result<(R, Advanced), StoreError> {
         let (out, done, _) = self
             .change_beside(reads, &Beside::default(), f)?
-            .ok_or_else(|| {
-                self.db
-                    .corrupt("a board change that writes no pod was refused")
-            })?;
+            .ok_or_else(|| self.db.corrupt("a pod changed under a board change"))?;
         Ok((out, done))
     }
 
@@ -1333,6 +1449,11 @@ impl SqlQueueStore {
                 return Ok(None);
             };
             let mut loaded = self.load(&mut tx, reads).await?;
+            if let Some(unit) = &beside.at_rest {
+                if !super::worker_place::rests_in(&mut tx, &tenant, &loaded, unit).await? {
+                    return Ok(None);
+                }
+            }
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             let auto_fix = loaded.auto_fix.clone();
             let out = f(&mut loaded);
@@ -1340,7 +1461,7 @@ impl SqlQueueStore {
             let ids = loaded.write_back(&before, reads.now);
             let plan = loaded.plan_write.take();
             let same = loaded.decisions == decided && loaded.auto_fix == auto_fix;
-            if ids.is_empty() && plan.is_none() && same {
+            if ids.is_empty() && plan.is_none() && same && loaded.pods.is_empty() {
                 if !beside.is_empty() {
                     tx.commit().await?;
                 }
@@ -1406,10 +1527,16 @@ impl SqlQueueStore {
                     done.no_checks.push(t.task.id.clone());
                 }
             }
+            for unit in std::mem::take(&mut loaded.closed_units) {
+                super::units_store::close_in(&mut tx, &tenant, &unit).await?;
+            }
             self.store_auto_fix(&mut tx, &auto_fix, &loaded.auto_fix)
                 .await?;
             for write in &loaded.pods {
-                super::worker_pods_store::write_in(&mut tx, &tenant, write).await?;
+                // Another row than the one it was decided on: all of it is decided again.
+                if !super::worker_pods_store::write_in(&mut tx, &tenant, write).await? {
+                    return Ok(None);
+                }
             }
             self.store_decisions(&mut tx, &decided, &loaded.decisions)
                 .await?;
@@ -1447,6 +1574,9 @@ impl SqlQueueStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            if let Some((task, flow)) = loaded.flow_write.take() {
+                super::task_flows_store::write_in(&mut tx, &tenant, &task, flow, reads.now).await?;
+            }
             done.moves = self.store_moves(&mut tx, changes, reads.now).await?;
             // A place in a phase opened, or a dependency got far enough (FR-016). A start that
             // failed gives back a place another coordinator may have been refused meanwhile; one
@@ -1463,6 +1593,11 @@ impl SqlQueueStore {
                     cause: MoveCause::StartFailed,
                     ..
                 } => false,
+                // Its start succeeded, so its place is news for its own coordinator too.
+                Change::Moved {
+                    cause: MoveCause::NotReady,
+                    ..
+                } => true,
                 Change::Moved { from, to, .. } => *from > Phase::Plan || *to > Phase::Plan,
                 Change::Ended { from, .. } => *from != Phase::Todo,
                 Change::Slot { .. } => false,
@@ -1518,14 +1653,8 @@ impl SqlQueueStore {
             fresh: false,
             now: 0,
         };
-        let mut loaded = self.load(conn, reads).await?;
-        if let Some(item) = loaded.board.item(task) {
-            let facts = loaded.facts.get(task).cloned().unwrap_or_default();
-            if let Some(seen) = observe(&loaded.board, item, &facts) {
-                loaded.judged.insert(task.to_owned(), seen.judged);
-            }
-        }
-        Ok(loaded.wants_session(task))
+        let loaded = self.load(conn, reads).await?;
+        Ok(loaded.wants_session_as_read(task))
     }
 
     async fn store_moves(
@@ -1633,8 +1762,9 @@ impl SqlQueueStore {
              told_at = CASE WHEN $31 = 1 THEN NULL ELSE told_at END, \
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
-             auto_start_held = CASE WHEN $41 = 1 THEN 0 ELSE auto_start_held END, \
-             trouble = $42, auto_fix = $43 \
+             auto_start_held = COALESCE($41, auto_start_held), \
+             trouble = $42, auto_fix = $43, \
+             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1664,7 +1794,7 @@ impl SqlQueueStore {
         .bind(t.review.since)
         .bind(t.review.waited)
         .bind(i64::from(t.merged_without_approval))
-        .bind(i64::from(t.attempt != old.attempt))
+        .bind(i64::from(old.unit.is_some() && t.unit.is_none()))
         .bind(t.task.after.clone())
         .bind(i64::from(t.place_in(Phase::Todo)))
         // A claim: what the task was told and how its last start ended are over.
@@ -1685,13 +1815,18 @@ impl SqlQueueStore {
         .bind(some_json(t.first.as_ref().map(|f| &f.by))?)
         .bind(t.first.as_ref().map(|f| f.at))
         .bind(t.orders)
-        // Marked first again: the start that failed is over (#2956 FR-015).
-        .bind(i64::from(old.held && !t.held))
+        // Marked first again: the start that failed is over (#2956 FR-015). Not ready: nothing starts it.
+        .bind((old.held != t.held).then_some(i64::from(t.held)))
         .bind(json_text(
             &t.trouble,
             t.trouble == TroubleRecord::default(),
         )?)
         .bind((t.auto_fix != AutoFix::Default).then(|| t.auto_fix.as_str()))
+        .bind(some_json(
+            t.flow_refusal
+                .as_ref()
+                .filter(|_| t.flow_refusal != old.flow_refusal),
+        )?)
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

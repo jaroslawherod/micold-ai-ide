@@ -628,6 +628,7 @@ fn a_created_session_records_the_cli_the_client_chose() {
             model: Default::default(),
             effort: Default::default(),
             cli_args: Vec::new(),
+            flow: None,
         })
     };
     assert_eq!(
