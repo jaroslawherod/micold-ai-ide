@@ -1,0 +1,9 @@
+framework = 1
+preset = "light"
+
+[actions.check]
+replace = { run = "sh test.sh" }
+
+[actions.review]
+replace = { step = "count" }
+after = [{ run = "echo licences of the default branch" }]

@@ -105,6 +105,7 @@ impl Rig {
         let state = mcp::state_over(vec![(repo, true, vec![])], home.path());
         let room = "id = \"d1\"\n[session.start_gate]\nmax_load = 1000000.0\n";
         state.set_config(mcp::host_config(room));
+        support::keeps_flows(&state, home.path());
         // It reads what the workers' processes write, as the daemon's own server does.
         micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
         let daemon = Daemon::link_state(&api.orchestrator, "d1", state);

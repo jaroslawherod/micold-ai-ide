@@ -10,64 +10,69 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-ktcp82
+worktree_branch: claude/project-thread-f0w5zp
 started: 2026-12-27
 phase: milestones
-next_step: "Re-review of the last fix diff; when it is clean, mark PR 3077 ready"
+next_step: "M4a in a fresh thread (PR 3)"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
-    state: open
+    state: merged
+    sha: 2d614b0a92b60184b8d889dc0b42699e5c8759de
+  - pr: 3134
+    purpose: "M2a to M3c"
+    state: merged
+    sha: 37e10c28d78f4bcc280db44ebaf250393e44e49b
 milestones:
   - id: M1a
     tasks: T001-T012
     tier: full
     deliverable: "images hold the plugin and CI proves the real claude loads it"
-    state: in-review
+    state: merged
     pr: 3077
   - id: M1b
     tasks: T013-T021
     tier: full
     deliverable: "check, show and copy a project's flow in a plain checkout"
-    state: in-review
+    state: merged
     pr: 3077
   - id: M1c
     tasks: T022-T029
     tier: full
     deliverable: "a script drives a flow to its end in a git repository"
-    state: in-review
+    state: merged
     pr: 3077
   - id: M1d
     tasks: T030-T035
     tier: full
     deliverable: "the packed file and the action check a foreign checkout"
-    state: in-review
+    state: merged
     pr: 3077
   - id: M2a
-    tasks: "T036-T045, T039a"
+    tasks: "T036-T045, T039a, T049"
     tier: full
     deliverable: "a start with a mistake is refused with file and line"
-    state: queued
+    state: done
   - id: M2b
-    tasks: T046-T051
+    tasks: "T046-T048, T050, T051"
     tier: full
     deliverable: "the card shows every mistake in three browsers"
-    state: queued
+    state: done
   - id: M3a
     tasks: T052-T058
     tier: full
     deliverable: "an edit on the worker's branch changes nothing in its run"
-    state: queued
+    state: done
   - id: M3b
     tasks: T059-T065
     tier: full
     deliverable: "an issue that is not ready is back in To do"
-    state: queued
+    state: done
   - id: M3c
     tasks: T066-T069
     tier: full
     deliverable: "the three end-to-end cases pass over real sockets and on kind"
-    state: queued
+    state: in-review
   - id: M4a
     tasks: T070-T077
     tier: full
@@ -79,12 +84,236 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: T066-T069
+    unit: M3c
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify A5: orchestrator, flow_"
+        status: run
+        result: "flow_start, flow_worker, flow_refusal and store_migrations with the merge of main; T066 and T067 green, reds in tdd/cycle-log.md"
+      - gate: "Verify B2: the kind suite workers"
+        status: excluded
+        reason: "no cluster here; CI runs f1 on PR 2. Its script ran here against the pinned CLI (tdd/cycle-log.md)"
+      - gate: "orchestrator: worker_pods, pr_monitors, merge_gate, board, flow_start, ws_default_models"
+        status: run
+        result: "414 with one test corrected after the run (worker_pods::merged), green since"
+      - gate: "orchestrator lib and hold_and_first"
+        status: run
+        result: "471 and 14 passed"
+      - gate: "core main, daemon lib and the targets of the flow, e2e lib"
+        status: run
+        result: "daemon 12 and 25, e2e lib 55, core main green but settings_refuses_save_over_failed_read, which fails here because this machine runs as root"
+      - gate: "flow/tests"
+        status: run
+        result: "189 passed, 1 skipped"
+      - gate: "clippy, fmt, check-platform-imports"
+        status: run
+        result: "core, daemon, orchestrator, e2e, all targets, -D warnings: clean; fmt clean"
+      - gate: "client: jest, tsc, eslint, for the merge"
+        status: run
+        result: "jest features/coordination and i18n 687 passed; tsc and eslint on the changed files clean"
+      - gate: "documentation-set, check-doc-set-complete, page-set, e2e-inventory, e2e-images, e2e-kind"
+        status: run
+        result: "passed but e2e-kind: 1 or 2 of its 66 cases fail here, others each run, and so on main 6b66f7d0 alone; CI decides"
+      - gate: "links in the documents"
+        status: excluded
+        reason: "lychee is not installed; docs check in CI"
+      - gate: "the store on Postgres, the whole workspace"
+        status: excluded
+        reason: "no server here; rules/gate.md: a unit runs the touched parts, CI runs all"
+      - gate: "client-e2e, ui-review"
+        status: excluded
+        reason: "M3c changes no file of the client; the merge takes main's and keeps the card of M2b"
+  - id: T059-T065
+    unit: M3b
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify: orchestrator flow_worker, core role_prompt_contract"
+        status: run
+        result: "flow_worker 8 passed, role_prompt_contract 11 passed; reds and mutations in tdd/cycle-log.md"
+      - gate: "orchestrator lib, coordination"
+        status: run
+        result: "195 passed"
+      - gate: "orchestrator, the touched modules of its suite"
+        status: run
+        result: "flow_start, flow_worker, merge_gate, board, holds 196 passed; board_sessions, coordinator_calls, start_flow, worker_pods, queue, auto_start, ws_default_models 357 passed, 1 failed as before M3a (worker_pods, a close after a restart: 11 of 24 runs, 8 at a time)"
+      - gate: "daemon lib and mcp targets"
+        status: run
+        result: "lib task_flows, mcp and role 59; mcp_audit_log 13, mcp_binding_spawn 24, task_flows 6"
+      - gate: "core lib and main: role prompts, board, tools, errors, mcp, task_flow"
+        status: run
+        result: "164 and 158 passed"
+      - gate: "flow.test.sh"
+        status: run
+        result: "passed; micold-flow check on this repository finds no mistake"
+      - gate: "clippy, fmt, check-platform-imports, check-ci-paths"
+        status: run
+        result: "core, daemon, orchestrator, e2e, all targets, -D warnings: clean; fmt clean; no new import"
+      - gate: "documentation-set, agent-tools-parent-docs, check-doc-set-complete, check-user-guide-updated, ci-plan-select"
+        status: run
+        result: "passed; ci-plan was stopped after 280 s without a failure, no file of it changed"
+      - gate: "after the fixes of round 1"
+        status: run
+        result: "orchestrator lib coordination 197; of its suite board, queue, auto_start, flow_start, flow_worker, merge_gate, holds, coordinator_calls, worker_news 317 passed, 1 failed for a mistake of its test, then board and flow_worker 84 passed; core role_prompt_contract 12; flow 188; clippy of core and orchestrator, fmt, documentation-set, check-doc-set-complete clean"
+      - gate: "the store on Postgres"
+        status: excluded
+        reason: "no server here; store_task has two new COALESCE, which CI runs on Postgres on PR 2"
+      - gate: "tests of the whole workspace, the whole suite orchestrator"
+        status: excluded
+        reason: "rules/gate.md: a unit runs the touched parts, CI runs all"
+      - gate: "kind suites"
+        status: excluded
+        reason: "no cluster here; M3c has the case on kind, and CI runs them on PR 2"
+      - gate: "client-e2e, ui-review"
+        status: excluded
+        reason: "no file of the client changes; the card's text for not ready is M2b's"
+  - id: T052-T058
+    unit: M3a
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify: orchestrator flow_worker"
+        status: run
+        result: "5 passed; its red by mutation is in tdd/cycle-log.md"
+      - gate: "orchestrator, suite orchestrator"
+        status: run
+        result: "whole once: 1309 passed, 5 failed; 4 in worker_news fixed and green, 1 (ws_turn_queue, a take back) failed once and passed 70 times since, cause not known; flow_start, flow_worker and worker_pods again at the end: 204 passed"
+      - gate: "orchestrator lib, hold_and_first"
+        status: run
+        result: "460 and 9 passed"
+      - gate: "daemon lib and the targets of sessions, holds, launches, hooks, connection"
+        status: run
+        result: "556 and 15 targets passed; one test of sessions fails as root alone, passed as another user"
+      - gate: "core, all targets"
+        status: run
+        result: "passed; four tests fail as root alone, passed as another user"
+      - gate: "clippy, fmt, check-platform-imports"
+        status: run
+        result: "core, daemon, orchestrator, e2e, all targets, -D warnings: clean; fmt clean; no new import"
+      - gate: "suites of the changed declarations"
+        status: run
+        result: "documentation-set, ci-plan, check-ci-paths, e2e-inventory green"
+      - gate: "after the fixes of round 1"
+        status: run
+        result: "daemon lib 557, task_flows 5 and 12 targets of sessions, holds, hooks and launches; core protocol and mcp 104; orchestrator lib 460, hold_and_first 9; the touched modules of its suite 235 passed, 1 failed under load as before M3a (worker_pods, a close after a restart); clippy, fmt, imports, documentation-set clean"
+      - gate: "after the fixes of round 2"
+        status: run
+        result: "daemon task_flows 6, auto_resume 12, hold_resume and session_records_restore, lib tests of resume, workspace, hold and flow 73; orchestrator board_sessions, flow_worker, ws_session_token, workspace_access 90; clippy of core, daemon and orchestrator, fmt, imports clean"
+      - gate: "tests of the whole workspace, the whole suite orchestrator again"
+        status: excluded
+        reason: "rules/gate.md: a unit runs the touched parts, CI runs all"
+      - gate: "kind suites"
+        status: excluded
+        reason: "no cluster here; M3c has the case on kind, and CI runs them on PR 2"
+      - gate: "Windows and macOS"
+        status: excluded
+        reason: "no such machine here; the arms for not(unix) in task_flows.rs are built in CI"
+      - gate: "client-e2e, ui-review"
+        status: excluded
+        reason: "nothing visible changes in M3a"
+  - id: "T046-T048, T050, T051"
+    unit: M2b
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify: quickstart A6, flow-refusal in Chromium"
+        status: run
+        result: "with coordinator-board and worker-tuning 28 passed, wide and 390 px"
+      - gate: a refused start in the browser against a real orchestrator
+        status: run
+        result: "client-e2e-real's two tests by hand with the installed Chromium: 2 passed"
+      - gate: "Verify: Firefox and WebKit"
+        status: excluded
+        reason: "not installed here; client-e2e runs them in CI on PR 2"
+      - gate: after the fixes of round 1
+        status: run
+        result: "jest features/coordination and i18n 664, orchestrator flow_start 19, core flow 17, flow-refusal in Chromium 4, clippy of both crates, fmt, tsc, eslint: green"
+      - gate: a real orchestrator again after the fixes
+        status: excluded
+        reason: "only a timeout of that case changed"
+      - gate: orchestrator flow_start and worker_tuning
+        status: run
+        result: "108 passed"
+      - gate: daemon github_http
+        status: run
+        result: "9 passed, the fix of the two minor findings of M2a"
+      - gate: client and protocol
+        status: run
+        result: "jest features/coordination, i18n, lint: 701 passed; protocol 498 passed; tsc and eslint clean, one suppression fewer"
+      - gate: ui-review
+        status: run
+        result: "CLEAN, no finding; pictures of four variants in two languages"
+      - gate: clippy, fmt
+        status: run
+        result: "micold-orchestrator and -daemon, all targets, -D warnings: clean; cargo fmt --check clean"
+      - gate: suites of the changed declarations
+        status: run
+        result: "ci-plan, documentation-set, check-doc-set-complete, no-new-images green"
+      - gate: tests of the whole workspace, kind suites
+        status: excluded
+        reason: "rules/gate.md: a unit runs the touched parts, CI runs all"
+  - id: "T036-T045, T039a, T049"
+    unit: M2a
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify: orchestrator flow_start"
+        status: run
+        result: "17 passed, after the fixes of round 2"
+      - gate: suites of the touched crates
+        status: run
+        result: "after the fixes of round 1: orchestrator suite 1300, lib 460, hold_and_first 9, bounce_limit 3; core task_flow, client_api, errors, mcp 169; daemon github 25; e2e lib fake_github 10"
+      - gate: targeted tests of the fixes of round 2
+        status: run
+        result: "orchestrator flow_start 17 and issues 21, daemon lib github, e2e lib fake_github: green; the whole suite not repeated"
+      - gate: protocol suite
+        status: run
+        result: "pnpm --filter @micold/protocol test: 498 passed in 45 suites"
+      - gate: PostgreSQL 16
+        status: run
+        result: "before round 1: store_migrations, board and the store tests of flow_start: 116 passed; no store code changed since"
+      - gate: clippy, fmt
+        status: run
+        result: "micold-core, -daemon, -e2e, -orchestrator, all targets, -D warnings: clean; cargo fmt --check clean"
+      - gate: generated client types
+        status: run
+        result: "api-types.sh: schema and types written, vectors unchanged; tsc --noEmit of packages/protocol and apps/client clean"
+      - gate: suites of the changed declarations
+        status: run
+        result: "e2e-inventory, ci-plan, e2e-kind, check-ci-paths, documentation-set, check-doc-set-complete green"
+      - gate: kind suites
+        status: excluded
+        reason: "no cluster here; access::refusal changed (a silent GitHub refuses a start) and is first proven in CI on PR 2, whose shard scripts/ci/ci-kind-checks.txt names"
+      - gate: build of the web client
+        status: excluded
+        reason: "the generated types only grew and tsc passed; no client code changed; CI builds it"
+      - gate: tests of the whole workspace
+        status: excluded
+        reason: "rules/gate.md: a unit runs the touched crates, CI runs all"
+      - gate: Windows and macOS
+        status: excluded
+        reason: "no such machine here; the arms for not(unix) in flow_program.rs are built in CI"
+      - gate: client-e2e
+        status: excluded
+        reason: "nothing visible changes before M2b"
   - id: T030-T035
     unit: M1d
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: merged
     gates:
       - gate: flow.test.sh
         status: run
@@ -109,7 +338,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: merged
     gates:
       - gate: flow.test.sh
         status: run
@@ -128,7 +357,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: merged
     gates:
       - gate: flow.test.sh
         status: run
@@ -147,7 +376,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: merged
     gates:
       - gate: scoped-gate
         status: run
@@ -441,6 +670,246 @@ decisions:
     answer: "Both: GitHub's archive of the branch is 23 MB, 204 MB before"
     by: agent-resolved
     evidence: "measured with the API's tarball and zipball; research.md R3"
+  - id: D43
+    phase: milestones
+    question: "Which number has the migration?"
+    answer: "0043: 0042 went to #2996 in the meantime"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/migrations"
+  - id: D44
+    phase: milestones
+    question: "When does a card lose its flow refusal?"
+    answer: "When a judge lets the start through, or the task leaves To do. A refusal by the queue's rules or for access says nothing about the flow and leaves it"
+    by: agent-resolved
+    evidence: "FR-020; data-model.md"
+  - id: D45
+    phase: milestones
+    question: "Whose refused start holds a task back from auto-start and First?"
+    answer: "Every one, the coordinator's own too, until the coordinator acts"
+    by: agent-resolved
+    evidence: "FR-013's rule, FR-022; tasks.md T045"
+  - id: D46
+    phase: milestones
+    question: "Which variables does a worker have?"
+    answer: "In a pod: the basics, MICOLD_FLOW_*, what the template sets and the project lets through, and what a user confirmed. On a machine they are not checked: only its daemon knows its allowlist"
+    by: agent-resolved
+    evidence: "FR-021"
+  - id: D47
+    phase: milestones
+    question: "Which default branch counts?"
+    answer: "That of the project's settings, else GitHub's"
+    by: agent-resolved
+    evidence: "research.md R4"
+  - id: D48
+    phase: milestones
+    question: "What bounds the read where a worker gets a pod?"
+    answer: "The start's own bound of 8 s, when that is less than 10 s. On a machine the access check does not use up the 10 s"
+    by: agent-resolved
+    evidence: "START_LIMIT, #2915"
+  - id: D49
+    phase: milestones
+    question: "What names a reason that is told once?"
+    answer: "The mistakes without the commit, so the same mistake at another commit is not told again"
+    by: agent-resolved
+    evidence: "T039a"
+  - id: D50
+    phase: milestones
+    question: "Does the control of #2816, a start with a silent GitHub, still go through?"
+    answer: "No: the token still does not count as missing, but the flow cannot be read. The kind case and the guide say so"
+    by: agent-resolved
+    evidence: "FR-023; micold-e2e access::refusal"
+  - id: D51
+    phase: milestones
+    question: "At which URL is a project's own repository read when another one is the harness?"
+    answer: "At its identity, not at the harness's URL. A fault from before, corrected in repository_url_of"
+    by: agent-resolved
+    evidence: "tests/orchestrator/flow_start.rs, US7"
+  - id: D52
+    phase: milestones
+    question: "Does a refusal keep every mistake (FR-022), however many there are?"
+    answer: "The first 100, up to 32 KiB, a text of one up to 1 KiB, and how many more there are. A flow.toml of 208 KB made 2 MB of them on the card and in the answer; check prints all"
+    by: agent-resolved
+    evidence: "review A of M2a, F6; FlowRefusal::of_mistakes"
+  - id: D53
+    phase: milestones
+    question: "How is a pod's start of 8 s shared between GitHub, the check and its place?"
+    answer: "GitHub has 5 s, then the check at least 1 s and at most 3 s, then the place 2 s. A slow GitHub is told as flow_unreadable, never as no_capacity. Refines D48"
+    by: agent-resolved
+    evidence: "review A of M2a, F3; START_LIMIT, SC-008"
+  - id: D54
+    phase: milestones
+    question: "Does a read follow a renamed or transferred repository?"
+    answer: "Yes, GET alone, at most 3 times and only below the same API address, so that no other host sees the token. An issue is followed only to the same number of the same repository, never to one it was transferred to. A write is refused and says that the repository's address is to be corrected"
+    by: agent-resolved
+    evidence: "review A of M2a, F1, and of round 2, A-F1 and A-F2; HttpGh::goes_on, Target::refused"
+  - id: D55
+    phase: milestones
+    question: "May M2a send flow_refusal to the client (T049, M2b)?"
+    answer: "Kept and recorded: T040 regenerates the client types, which have FlowRefusal only through a message. T049 is ticked; T048 sees its tests red with the field set to None for one run"
+    by: agent-resolved
+    evidence: "review B of M2a, F1; drift-M2a.md"
+  - id: D56
+    phase: milestones
+    question: "What is the answer to a read of a moved issue when GitHub refuses the look at the repository's name?"
+    answer: "That refusal, with its status: 401, 403 and 429 as for any read, and 5xx too, in place of no answer"
+    by: agent-resolved
+    evidence: "review A of M2a, round 3; HttpGh::goes_on"
+  - id: D57
+    phase: milestones
+    question: "What does the card show beside the coordinator's text?"
+    answer: "The reason of an unreadable flow in the user's language over the server's own sentence, the project's settings where they can put it right, and the guide. Not the action or step of a mistake: check's text has none"
+    by: agent-resolved
+    evidence: "design/card.md; FR-022: the same text"
+  - id: D58
+    phase: milestones
+    question: "Does CI run the card against a real orchestrator?"
+    answer: "No: client-e2e-real, on demand, as for #2996. CI has the row over the socket (flow_start) and the card on the mock in three browsers"
+    by: agent-resolved
+    evidence: "tasks.md T047, as worker_tuning_e2e.rs does"
+  - id: D59
+    phase: milestones
+    question: "What names a flow in a start and on the daemon?"
+    answer: "The board's task ID and the digest of both texts. A daemon keeps a flow until its workspace goes; one that never ran goes with the next start of its task"
+    by: agent-resolved
+    evidence: "contracts/runtime.md; task_flows.rs"
+  - id: D60
+    phase: milestones
+    question: "When is the flow handed, and what does an old daemon do?"
+    answer: "Before a worktree is made. A daemon without task-flow/1 is passed over; only when no host runs flows the start is refused, daemon_too_old, with the orchestrator's own release as the one that is needed. A pod's start fails with that cause after its attempts"
+    by: agent-resolved
+    evidence: "FR-016; start_flow.rs, worker_pods.rs"
+  - id: D61
+    phase: milestones
+    question: "Who notices that a daemon lost a flow?"
+    answer: "The daemon: SessionSummary.flow_missing, also for texts that were changed. The orchestrator gives it again when the daemon links, before a resume and before a restart, and only the one of the same digest"
+    by: agent-resolved
+    evidence: "FR-015; directory.rs give_missing_flow"
+  - id: D62
+    phase: milestones
+    question: "Can a branch name another flow through .claude/settings.json?"
+    answer: "No: its env wins over variables of the process, so all five MICOLD_FLOW_* are also in the file of --settings, which wins over it"
+    by: agent-resolved
+    evidence: "US3.1; tests/task_flows.rs of the daemon"
+  - id: D63
+    phase: milestones
+    question: "Do the servers of a flow and Micold's own both start?"
+    answer: "Yes: two --mcp-config add up, tried with Claude Code 2.1.358. --agents and --mcp-config are given only when the flow has some"
+    by: agent-resolved
+    evidence: "tdd/cycle-log.md, M3a"
+  - id: D64
+    phase: milestones
+    question: "What if the session's flow cannot be stored with it, or the session is replaced?"
+    answer: "It is removed, as it would go on without its flow after a restart. The session that replaces one gets the same flow first"
+    by: agent-resolved
+    evidence: "state.rs keep_flow; board_sessions.rs"
+  - id: D65
+    phase: milestones
+    question: "What of {{task}} and the index in the worker's text?"
+    answer: "{{task}} is the board's task ID; the index goes in as it was written, nothing in it is replaced"
+    by: agent-resolved
+    evidence: "role_prompt.rs render_flow"
+  - id: D66
+    phase: milestones
+    question: "The flow's instructions and those added to the project's workers can be longer together than one argument: lower a limit or measure?"
+    answer: "Measure at each launch and refuse with both sizes; each limit stays, as both are in use"
+    by: agent-resolved
+    evidence: "review A round 1 of M3a, A-F4; state.rs ai_cli_extra"
+  - id: D67
+    phase: milestones
+    question: "BASH_MAX_TIMEOUT_MS for every flow, although it replaces a higher limit of the project (A-F8)?"
+    answer: "Yes, documented: without it the branch could lower the limit and end a step that is within its time"
+    by: agent-resolved
+    evidence: "T005; contracts/runner.md, Long commands"
+  - id: D68
+    phase: milestones
+    question: "No attempt is counted when a task is not ready: which branch has the next start?"
+    answer: "The attempt's branch with -r2, -r3 behind it: on a shared daemon the worktree of the start before is there still, and a branch of it may be pushed. What looks for a worker of an attempt knows these names"
+    by: agent-resolved
+    evidence: "research.md R7; queue.rs start_of, next_branch"
+  - id: D69
+    phase: milestones
+    question: "Does the program's action done run before M4?"
+    answer: "No: worker.md keeps its Handoff section and says not to call at done, the index leaves hand-off out, and combine.py refuses an entry on it by one constant, FIXED, which M4a removes"
+    by: agent-resolved
+    evidence: "T061, T062"
+  - id: D70
+    phase: milestones
+    question: "The first message without its PLAN paragraph (R11): also for a project that replaces the worker's text?"
+    answer: "No: such a worker has no list of steps, so nobody else would tell it to record a plan. This repository is one, and its workers read what they read before (FR-019)"
+    by: agent-resolved
+    evidence: "start_task.rs first_prompt"
+  - id: D71
+    phase: milestones
+    question: "What if the answer to report_not_ready is lost?"
+    answer: "A repeat gets the same answer, found by the event it left, so the tool has no request_id as the contract had it"
+    by: agent-resolved
+    evidence: "contracts/runtime.md; report_not_ready.rs said_before"
+  - id: D72
+    phase: milestones
+    question: "How long can missing be?"
+    answer: "20 texts of 1 KiB, 12 KiB together as JSON: the event of the coordinator has 16 KiB"
+    by: agent-resolved
+    evidence: "report_not_ready.rs checked"
+  - id: D73
+    phase: milestones
+    question: "How does the worker's text name the program?"
+    answer: "{{micold-flow}}, filled with the full path in the seed. Only the runtime's text knows it; in a project's worker.md it stays an unknown placeholder"
+    by: agent-resolved
+    evidence: "T061; role_prompt.rs PROGRAM"
+  - id: D74
+    phase: milestones
+    question: "Up to when is a task not ready?"
+    answer: "Until a plan was recorded; on the fast path, which has no plan, until its worker reported a pull request or work. Later report_plan_invalid or a question fits"
+    by: agent-resolved
+    evidence: "FR-013; report_not_ready.rs not_begun"
+  - id: D75
+    phase: milestones
+    question: "What does a task on the fast path do when its worker reports that the plan does not hold?"
+    answer: "It plans as any other: the board has it in Plan until record_plan, so the runner gives the actions of Plan after an explicit at plan, and leaves them out again after it"
+    by: agent-resolved
+    evidence: "review A M3b round 1; contracts/runner.md; runner.py _without_plan"
+  - id: D76
+    phase: milestones
+    question: "This repository's .micold/prompts/worker.md has the section on what comes after the merge: does it go?"
+    answer: "It stays until T075: the hand-off does not run by the flow before M4a, and these workers read what they read before (FR-019)"
+    by: agent-resolved
+    evidence: "review B M3b round 1; T061, T075"
+  - id: D77
+    phase: milestones
+    question: "main took protocol 137 and migration 0043 for #3072: which are ours?"
+    answer: "138 and 0044, renamed in the merge: neither was released. Main then took 0044 for #2900, so ours is 0045 since the second merge. Text of earlier milestones that says 0043 or 0044 means 0045. #3110 then took 0045, so ours is 0046; #2968 then took 0046, so ours is 0047, which is what 0043 to 0046 in that text mean. #2901 then took protocol 138, so ours is 139"
+    by: agent-resolved
+    evidence: "the merge of main before M3c; version.rs; 0045_task_flows.sql"
+  - id: D78
+    phase: milestones
+    question: "Does a worker by a flow follow the auto-fix setting (#3072)?"
+    answer: "Yes: worker.md has its rule, the daemon fills it in at each launch, and a project's worker.md may name it as {{fix_rule}}, counted with its longest text, 400 bytes"
+    by: agent-resolved
+    evidence: "combine.py FIX_RULE; task_flows.rs auto_fix; role_prompt_contract.rs"
+  - id: D79
+    phase: milestones
+    question: "What does a worker by a flow read when a check failed and the branch conflicts?"
+    answer: "The program's step for the cause, and the other trouble beside it in the runtime's words: a step knows one cause and not the base of the pull request"
+    by: agent-resolved
+    evidence: "board.rs next_by_flow"
+  - id: D80
+    phase: milestones
+    question: "Who answers as the model on kind?"
+    answer: "The fake GitHub, by the rules and the code of micold-fake-model. The pods reach it already; a server of its own needs an image, a chart value and a network exception. The project names it in its .claude/settings.json: a variable ANTHROPIC_* is refused as a worker's setting, and in the release's values it would sign every test's sessions in"
+    by: agent-resolved
+    evidence: "T068; workers/flow.rs; fake_github.rs model"
+  - id: D81
+    phase: milestones
+    question: "How do the tools of that session run unasked?"
+    answer: "By a PreToolUse hook of the test's project. Workers run in the mode auto, whose check needs the real API and which drops broad allow rules"
+    by: agent-resolved
+    evidence: "tried against claude 2.1.358 here"
+  - id: D82
+    phase: milestones
+    question: "Where does the coordination read GitHub?"
+    answer: "At one address, coordination.github_api(), also for the monitors, the merge, the plan comments and the issue tools. In a deployment it is the same as before; only so a test in one process takes a task to its merge"
+    by: agent-resolved
+    evidence: "service.rs github_api; pr_watch.rs, merge_gate.rs, queue.rs, coordinator_calls.rs"
 reviews:
   - review: Spec 3060
     round: 1
@@ -658,7 +1127,265 @@ reviews:
     snapshot: "f9f1fcab773d0bccb4f61e12f515146f7f0b3373:fcba5fcc5c9052961515d4376c7412afdee054b8"
     head: fcba5fcc5c9052961515d4376c7412afdee054b8
     verdict: "CLEAN: 3 MINOR left"
+  - review: Review A M2a
+    round: 1
+    scope: M2a
+    snapshot: "9742982bcbc0552f29e3365758ce9b8ab422d7f7:f99119c790b4f31afa3c4d043641d674393a8f27"
+    head: f99119c790b4f31afa3c4d043641d674393a8f27
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M2a
+    round: 1
+    scope: M2a
+    snapshot: "9742982bcbc0552f29e3365758ce9b8ab422d7f7:f99119c790b4f31afa3c4d043641d674393a8f27"
+    head: f99119c790b4f31afa3c4d043641d674393a8f27
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M2a
+    round: 1
+    scope: M2a
+    snapshot: "9742982bcbc0552f29e3365758ce9b8ab422d7f7:f99119c790b4f31afa3c4d043641d674393a8f27"
+    head: 195ada2ff00fbbfed80bcd15fc37fc92f26ca643
+    verdict: "CHANGES: 6 MAJOR, 2 MINOR (A-F1 to A-F8), all fixed"
+  - review: Review B M2a
+    round: 1
+    scope: M2a
+    snapshot: "9742982bcbc0552f29e3365758ce9b8ab422d7f7:f99119c790b4f31afa3c4d043641d674393a8f27"
+    head: 195ada2ff00fbbfed80bcd15fc37fc92f26ca643
+    verdict: "CHANGES: 4 MAJOR (B-F1 to B-F4), all fixed"
+  - review: Review A M2a
+    round: 2
+    scope: M2a
+    snapshot: "179637af1e1c1dc4321427e303d3e6bf8fbf3a4d:195ada2ff00fbbfed80bcd15fc37fc92f26ca643"
+    head: 195ada2ff00fbbfed80bcd15fc37fc92f26ca643
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M2a
+    round: 2
+    scope: M2a
+    snapshot: "179637af1e1c1dc4321427e303d3e6bf8fbf3a4d:195ada2ff00fbbfed80bcd15fc37fc92f26ca643"
+    head: 195ada2ff00fbbfed80bcd15fc37fc92f26ca643
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M2a
+    round: 2
+    scope: M2a
+    snapshot: "179637af1e1c1dc4321427e303d3e6bf8fbf3a4d:195ada2ff00fbbfed80bcd15fc37fc92f26ca643"
+    head: c1c0fff8219991d9204d803c51170083edf745cb
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR (A-F1, A-F2), all fixed"
+  - review: Review B M2a
+    round: 2
+    scope: M2a
+    snapshot: "179637af1e1c1dc4321427e303d3e6bf8fbf3a4d:195ada2ff00fbbfed80bcd15fc37fc92f26ca643"
+    head: c1c0fff8219991d9204d803c51170083edf745cb
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR (B-F1 to B-F3), all fixed"
+  - review: Review A M2a
+    round: 3
+    scope: M2a
+    snapshot: "5d76a1eec8f7b5d7de354796f85a90ebe4c0565c:c1c0fff8219991d9204d803c51170083edf745cb"
+    head: c1c0fff8219991d9204d803c51170083edf745cb
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M2a
+    round: 3
+    scope: M2a
+    snapshot: "5d76a1eec8f7b5d7de354796f85a90ebe4c0565c:c1c0fff8219991d9204d803c51170083edf745cb"
+    head: c1c0fff8219991d9204d803c51170083edf745cb
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M2a
+    round: 3
+    scope: M2a
+    snapshot: "5d76a1eec8f7b5d7de354796f85a90ebe4c0565c:c1c0fff8219991d9204d803c51170083edf745cb"
+    head: c1c0fff8219991d9204d803c51170083edf745cb
+    verdict: "CLEAN: 2 MINOR (a refusal of the by-name look, and its 5xx, untested), fixed in M2b"
+  - review: Review B M2a
+    round: 3
+    scope: M2a
+    snapshot: "5d76a1eec8f7b5d7de354796f85a90ebe4c0565c:c1c0fff8219991d9204d803c51170083edf745cb"
+    head: c1c0fff8219991d9204d803c51170083edf745cb
+    verdict: CLEAN
+  - review: Review A M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: "pending: reviewer not dispatched yet"
+  - review: UI review M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: CLEAN
+  - review: Review A M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR (A-F1 to A-F6), all fixed in 38444b33"
+  - review: Review B M2b
+    round: 1
+    scope: M2b
+    snapshot: "96de25bf14f3762683400b62cba7e61029e23120:2d5014563b2ace5ea84dd5eacf40c439a9f3ce11"
+    head: 2d5014563b2ace5ea84dd5eacf40c439a9f3ce11
+    verdict: "MINOR-ONLY: 2 MINOR (B-F1 = A-F6, fixed; B-F2, the place of the pictures, in the handover)"
+  - review: Review A M2b
+    round: 2
+    scope: M2b
+    snapshot: "bb14144124a7f12564eed86cd3b5f689efc7fad2:38444b3309b7bb423194c304afe5b9f258cee663"
+    head: 38444b3309b7bb423194c304afe5b9f258cee663
+    verdict: "CLEAN: 2 MINOR (the guide: a repository without a URL, and a tracker with a repository of its own), fixed, prose only"
+  - review: Review A M3a
+    round: 1
+    scope: M3a
+    snapshot: "b5284286f95b4ad3a3adc6d748a757bb66cbe721:8dcbfffd7ad6c02e14202abf10c7ab604ad73b17"
+    head: 8dcbfffd7ad6c02e14202abf10c7ab604ad73b17
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M3a
+    round: 1
+    scope: M3a
+    snapshot: "b5284286f95b4ad3a3adc6d748a757bb66cbe721:8dcbfffd7ad6c02e14202abf10c7ab604ad73b17"
+    head: 8dcbfffd7ad6c02e14202abf10c7ab604ad73b17
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M3a
+    round: 1
+    scope: M3a
+    snapshot: "b5284286f95b4ad3a3adc6d748a757bb66cbe721:8dcbfffd7ad6c02e14202abf10c7ab604ad73b17"
+    head: 6225dff50d026a0b4a067228503b8ba028fc6dbd
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR (A-F1 to A-F8), all fixed; A-F8 by documenting the exception"
+  - review: Review B M3a
+    round: 1
+    scope: M3a
+    snapshot: "b5284286f95b4ad3a3adc6d748a757bb66cbe721:8dcbfffd7ad6c02e14202abf10c7ab604ad73b17"
+    head: 6225dff50d026a0b4a067228503b8ba028fc6dbd
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR (B-F1 to B-F4), all fixed"
+  - review: Review A M3a
+    round: 2
+    scope: M3a
+    snapshot: "9d29efa6e0f139f5f08fd5739ba4b00f31e67f35:6225dff50d026a0b4a067228503b8ba028fc6dbd"
+    head: 6225dff50d026a0b4a067228503b8ba028fc6dbd
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M3a
+    round: 2
+    scope: M3a
+    snapshot: "9d29efa6e0f139f5f08fd5739ba4b00f31e67f35:6225dff50d026a0b4a067228503b8ba028fc6dbd"
+    head: 6225dff50d026a0b4a067228503b8ba028fc6dbd
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M3a
+    round: 2
+    scope: M3a
+    snapshot: "9d29efa6e0f139f5f08fd5739ba4b00f31e67f35:6225dff50d026a0b4a067228503b8ba028fc6dbd"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (A-F1 to A-F3), all fixed; A-F3 by limiting the sentence of the contract"
+  - review: Review B M3a
+    round: 2
+    scope: M3a
+    snapshot: "9d29efa6e0f139f5f08fd5739ba4b00f31e67f35:6225dff50d026a0b4a067228503b8ba028fc6dbd"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (B-F1 to B-F3), all fixed"
+  - review: Review A M3a
+    round: 3
+    scope: M3a
+    snapshot: "8b04c686e940834a7039e0f39a8fce314fe91238:c1d07237f5f05e850ef299079702b253e5477e27"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M3a
+    round: 3
+    scope: M3a
+    snapshot: "8b04c686e940834a7039e0f39a8fce314fe91238:c1d07237f5f05e850ef299079702b253e5477e27"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M3a
+    round: 3
+    scope: M3a
+    snapshot: "8b04c686e940834a7039e0f39a8fce314fe91238:c1d07237f5f05e850ef299079702b253e5477e27"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: "CLEAN: 2 MINOR (the reason of a session that waits promises a resume that another session of the root never gets; list_sessions says it in the root's own list alone), both fixed, prose only"
+  - review: Review B M3a
+    round: 3
+    scope: M3a
+    snapshot: "8b04c686e940834a7039e0f39a8fce314fe91238:c1d07237f5f05e850ef299079702b253e5477e27"
+    head: c1d07237f5f05e850ef299079702b253e5477e27
+    verdict: CLEAN
+  - review: Review A M3b
+    round: 1
+    scope: M3b
+    snapshot: "155262149da34af950d510866fe45b78937c6cf7:6ec276d07408960563c7c0ca30304d907079d6b1"
+    head: 6ec276d07408960563c7c0ca30304d907079d6b1
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M3b
+    round: 1
+    scope: M3b
+    snapshot: "155262149da34af950d510866fe45b78937c6cf7:6ec276d07408960563c7c0ca30304d907079d6b1"
+    head: 6ec276d07408960563c7c0ca30304d907079d6b1
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M3b
+    round: 1
+    scope: M3b
+    snapshot: "155262149da34af950d510866fe45b78937c6cf7:6ec276d07408960563c7c0ca30304d907079d6b1"
+    head: 1835b9da77167c313734e77d3ad5948a60fd17ab
+    verdict: "CHANGES: 3 MAJOR, 1 MINOR (F1 to F4), all fixed"
+  - review: Review B M3b
+    round: 1
+    scope: M3b
+    snapshot: "155262149da34af950d510866fe45b78937c6cf7:6ec276d07408960563c7c0ca30304d907079d6b1"
+    head: 1835b9da77167c313734e77d3ad5948a60fd17ab
+    verdict: "MINOR-ONLY: 3 MINOR (F1 to F3), all fixed; F2 by decision D76"
+  - review: Review A M3b
+    round: 2
+    scope: M3b
+    snapshot: "df53527def44ab9b412d6fac65de83e6cd2aa749:1835b9da77167c313734e77d3ad5948a60fd17ab"
+    head: 1835b9da77167c313734e77d3ad5948a60fd17ab
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M3b
+    round: 2
+    scope: M3b
+    snapshot: "df53527def44ab9b412d6fac65de83e6cd2aa749:1835b9da77167c313734e77d3ad5948a60fd17ab"
+    head: 1835b9da77167c313734e77d3ad5948a60fd17ab
+    verdict: "CLEAN: 2 MINOR (which start failed, in daemon-configuration.md, fixed, prose only; the key of auto_start_failed for each attempt, declined: intended)"
+  - review: Review A M3c
+    round: 1
+    scope: M3c
+    snapshot: "f7705d8fbf4cde81daa143c1a22994c1475e5cb1:099f913591470817e73e0ce64a2ac056cad5f301"
+    head: 099f913591470817e73e0ce64a2ac056cad5f301
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M3c
+    round: 1
+    scope: M3c
+    snapshot: "f7705d8fbf4cde81daa143c1a22994c1475e5cb1:099f913591470817e73e0ce64a2ac056cad5f301"
+    head: 099f913591470817e73e0ce64a2ac056cad5f301
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M3c
+    round: 1
+    scope: M3c
+    snapshot: "f7705d8fbf4cde81daa143c1a22994c1475e5cb1:099f913591470817e73e0ce64a2ac056cad5f301"
+    head: 099f913591470817e73e0ce64a2ac056cad5f301
+    verdict: CLEAN
+  - review: Review B M3c
+    round: 1
+    scope: M3c
+    snapshot: "f7705d8fbf4cde81daa143c1a22994c1475e5cb1:099f913591470817e73e0ce64a2ac056cad5f301"
+    head: 099f913591470817e73e0ce64a2ac056cad5f301
+    verdict: CLEAN
+  - review: "Review of PR 3134: the CI fix, the merges of main after M3c, the notes of M3c"
+    round: 1
+    scope: M3c
+    head: 6ee823c00a4733ce875efa59854c4bb442a50618
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review PR 3134
+    round: 1
+    scope: "3134"
+    snapshot: ""
+    head: 6ee823c00a4733ce875efa59854c4bb442a50618
+    verdict: "CLEAN: 2 MINOR (comments), left for PR 3"
+  - review: "Review PR 3134, second CI fix"
+    round: 1
+    scope: "3134"
+    snapshot: ""
+    head: 21fc3e96bf1e21535e1217d60a6c99f53301e38a
+    verdict: "CLEAN: 1 MINOR (test temp dirs left as non-root), optional"
 declined: []
-handover: "PR 1 (M1a to M1d) is reviewed clean and marked ready; waiting for ci complete, then squash-merge. PR 2 then starts with M2a (T036). For M3a and M3b: T061 names the full path of bin/micold-flow and D35. Minor, left open from the last review: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released."
+handover: "PR 3134 (M2a to M3c) is merged. Next is PR 3: M4a (T070 to T077), then M4b (T078 to T082), in a fresh thread; check #2968 first. Also fix in PR 3: service.rs:50 still names migration 0044 (ours is 0047); crates/micold-e2e/src/trackers/fake_github.rs:1735 a new test sits between the #2816 doc comment and its test. micold-core streaming_child dropping_it_without_run failed once on CI (passed on rerun). Older notes: M2a to M3c were PR 3134, main is merged up to #3140, our migration is 0047 and our protocol 139. flow_worker.rs: by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), returned (what it reads of its task that came back), reports (push, script and report a pull request), is_merged, Launched (step, asks, calls, walks, shown) and, on a machine without pods, Rig with once_from and folder; a worktree of the stand is a clone of another repository than the start reads. T076's kind case goes into crates/micold-e2e/tests/workers/flow.rs: more rules in flow/rules.json, which can be tried without a cluster against the installed claude and the fake GitHub's /__model. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. For M4a: FIXED in combine.py, opens_the_hand_off in flow/tests/support.py, the mistake case hand-off-changed, the sentence on at done in worker.md, and the guide's text on hand-off go; Handoff goes from worker.md and the repository's file, not from worker_before_flows.md, and the contract test that keeps the two equal changes with it. person_since and task_hand_offs have columns and no code yet (M4). worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released. This container runs the tests as root, CI does not: the folders of a frozen flow are 0500, so try what deletes or writes there without root's rights (capsh --drop=cap_dac_override,cap_dac_read_search -- -c '<test binary>')."
 escalation: None.
-followups: []
+followups:
+  - "#3072: the worker's auto-fix rule is held only in memory, so a worker resumed before orders arrive can get 'fix without asking' though the user turned it off (crates/micold-daemon/src/platform/state.rs, flow_launch / held_fix_rules)."

@@ -5,7 +5,7 @@ import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import { ApiError } from "@micold/protocol";
-import type { BlockCause, FirstLacks, FirstRoom, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
+import type { BlockCause, FirstLacks, FirstRoom, FlowRefusal, FlowUnread, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { BLOCK_KEY, boardOf, boardProjects, LACKS_KEY, mayDecide, mayRetry, movesOf, OUTSIDE_KEY, PHASE_KEY, reachedCap, stillShort, WAIT_KEY } from "../../../src/features/coordination/board";
 import { Desk } from "../../../src/features/coordination/desk/Desk";
@@ -16,7 +16,7 @@ import { SnapshotProvider } from "../../../src/features/platform/sidebar/Snapsho
 import en from "../../../src/i18n/en.json";
 import pl from "../../../src/i18n/pl.json";
 import { localeStore } from "../../../src/i18n/localeStore";
-import { DAEMON_AUTHOR_DOCS_URL } from "../../../src/platform/docs";
+import { DAEMON_AUTHOR_DOCS_URL, FLOW_MISTAKES_DOCS_URL, FLOW_START_DOCS_URL } from "../../../src/platform/docs";
 import { openProjectSettings } from "../../../src/features/workspaces/openProjectSettings";
 import { openExternalLink } from "../../../src/platform/openLink";
 import { renderWithApi } from "../../support/renderWithApi";
@@ -461,6 +461,72 @@ describe("a start refused for the project's access (#2816 FR-018)", () => {
   });
 });
 
+describe("a start refused for the project's flow (#3060 FR-013, FR-022, FR-023)", () => {
+  // Typed as a complete record: a new reason of the wire does not compile without a line here.
+  const reasons: Record<FlowUnread, { en: RegExp; pl: RegExp; settings: boolean }> = {
+    not_on_github: { en: /not on github\.com/, pl: /nie jest na github\.com/, settings: true },
+    no_answer: { en: /GitHub gave no answer in time/, pl: /GitHub nie odpowiedział na czas/, settings: false },
+    refused: { en: /GitHub refused to answer/, pl: /GitHub odmówił odpowiedzi/, settings: true },
+    not_found: { en: /does not exist, or the project's token does not see it/, pl: /nie istnieje albo token projektu/, settings: true },
+    // GitHub may not have been asked: the issue's repository can have left the project, or have no token.
+    labels_unread: { en: /The labels of the task's issue could not be read/, pl: /Nie udało się odczytać etykiet zgłoszenia/, settings: true },
+    check_failed: { en: /could not be checked/, pl: /nie udało się ich sprawdzić/, settings: false },
+  };
+  const refused = (flow_refusal: FlowRefusal): Partial<TaskRow> => ({ flow_refusal });
+  const mistakes = (over: object = {}): Partial<TaskRow> =>
+    refused({ kind: "mistakes", commit: "1a2b3c4d5e6f", mistakes: [{ file: "flow.toml", line: 4, where: "chek", reason: "unknown action" }, { file: "worker.md", reason: "not closed" }], ...over });
+
+  beforeEach(() => {
+    width(1280);
+    localeStore.getState().setLocale("en");
+    (openProjectSettings as jest.Mock).mockClear();
+    (openExternalLink as jest.Mock).mockClear();
+  });
+
+  it.each(["en", "pl"] as const)("says in %s what could not be read, with the server's own words", async (locale) => {
+    localeStore.getState().setLocale(locale);
+    const { task, push, press } = await mounted();
+    const all = Object.keys(reasons) as FlowUnread[];
+    await push(...all.map((reason, at) => task(reason, "todo", at, refused({ kind: "unreadable", reason, detail: `the detail of ${reason}` }))));
+    for (const reason of all) {
+      const shown = screen.getByTestId(`task-flow-refusal-${reason}`);
+      expect(shown).toHaveTextContent(reasons[reason][locale]);
+      expect(shown).toHaveTextContent(new RegExp(`the detail of ${reason}`));
+      expect(screen.queryByTestId(`task-flow-settings-${reason}`) !== null).toBe(reasons[reason].settings);
+    }
+    await press("task-flow-settings-refused");
+    expect(openProjectSettings).toHaveBeenCalledTimes(1);
+    await press("task-flow-docs-refused");
+    expect(openExternalLink).toHaveBeenCalledWith(FLOW_START_DOCS_URL);
+  });
+
+  it("names each mistake as the check does, and how many more there are", async () => {
+    const { task, push, press } = await mounted();
+    await push(task("a", "todo", 0, mistakes()), task("b", "todo", 1, mistakes({ more: 1 })));
+    expect(screen.getAllByTestId(/^task-flow-mistake-a-/)).toHaveLength(2);
+    expect(screen.getByTestId("task-flow-mistake-a-0")).toHaveTextContent("flow.toml:4: unknown action");
+    expect(screen.getByTestId("task-flow-mistake-a-1")).toHaveTextContent("worker.md: not closed");
+    expect(screen.getByTestId("task-flow-refusal-a")).toHaveTextContent(/Read at commit 1a2b3c4\./);
+    // Not every mistake is one of the files: a variable that no worker has is set for the project's workers.
+    expect(screen.getByTestId("task-flow-refusal-a")).toHaveTextContent(/or set what the project's workers lack/);
+    expect(screen.getByTestId("task-flow-refusal-a")).not.toHaveTextContent(/more/);
+    expect(screen.getByTestId("task-flow-refusal-b")).toHaveTextContent(/and 1 more mistake\./);
+    await press("task-flow-docs-a");
+    expect(openExternalLink).toHaveBeenCalledWith(FLOW_MISTAKES_DOCS_URL);
+  });
+
+  it("names what an issue lacks, beside a refusal for access, and both go with a good start", async () => {
+    const { task, push } = await mounted();
+    const access: MissingItem = { item: "author" };
+    await push(task("a", "todo", 0, { ...refused({ kind: "not_ready", missing: ["No goal", "No scope"] }), start_refusal: { project: "app", missing: [access] } }));
+    expect(screen.getByTestId("task-flow-refusal-a")).toHaveTextContent(/the issue is not ready.*No goal.*No scope/);
+    expect(screen.getByTestId("task-refusal-a")).toHaveTextContent(/No Git author/);
+    await push(task("a", "plan", 0));
+    expect(screen.queryByTestId("task-flow-refusal-a")).toBeNull();
+    expect(screen.queryByTestId("task-refusal-a")).toBeNull();
+  });
+});
+
 describe("every phase, cause and wait has words in both languages (#2814 SC-007)", () => {
   beforeEach(() => width(1280));
   // Typed as complete records: a new cause of the wire does not compile without a line here.
@@ -554,8 +620,11 @@ describe("tasks on hold and first tasks (#2956 US4)", () => {
     expect(screen.getByTestId("task-hold-mark-a")).toHaveTextContent(/On hold · jaro · so that Task b runs first$/);
     expect(screen.getByTestId("task-hold-stopping-a")).toBeTruthy();
     expect(screen.getByTestId("task-hold-mark-d")).toHaveTextContent(/the coordinator$/);
-    expect(screen.getByTestId("task-hold-pod-d")).toBeTruthy();
-    expect(screen.getByTestId("task-resumed-c")).toHaveTextContent(/waits for a free place$/);
+    expect(screen.getByTestId("task-d")).not.toHaveTextContent(/keeps its place/);
+    expect(screen.getByTestId("task-resumed-c")).toHaveTextContent(/Waits for a free place$/);
+    // Its worker did not come back: it waits for the user, not for a place (#2968 FR-009).
+    await push(task("c", "implement", 2, { holds_slot: false, waits_since: 1_700_000_000, blocks: [{ cause: "worker_failed" }] }));
+    expect(screen.queryByTestId("task-resumed-c")).toBeNull();
     // The column is not empty, though nothing counts in it.
     expect(inColumn("plan").queryByText("No items")).toBeNull();
     const resume = jest.spyOn(mock.api.orchestrator, "resumeTask");

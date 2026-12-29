@@ -16,6 +16,7 @@ use micold_core::workspaces::unsaved::UnsavedWork;
 
 use super::coordinator_hooks::AreaRestore;
 use super::coordinator_runtime::AreaAsk;
+use super::task_flows_store::HandedFlow;
 use crate::fleet::directory::{ApiError, CreateOptions};
 use crate::fleet::link_start::WorkspaceAsk;
 use crate::fleet::provisioning::ProvisioningService;
@@ -83,6 +84,12 @@ pub trait RestartSession: Send + Sync {
 /// Kill a session and delete its record; one that is not there is ended.
 pub trait EndSession: Send + Sync {
     fn end_session<'a>(&'a self, daemon: &'a str, session: &'a str) -> Answer<'a, ()>;
+}
+
+/// Give a daemon the flow of a task (#3060), before a session that runs by it starts there; refused
+/// `daemon_too_old`, naming the release needed, for a daemon that did not announce `task-flow/1`.
+pub trait HandFlow: Send + Sync {
+    fn put_task_flow<'a>(&'a self, daemon: &'a str, flow: &'a HandedFlow) -> Answer<'a, ()>;
 }
 
 /// Create and start a session. Its id.
@@ -191,11 +198,11 @@ macro_rules! joined {
 
 joined!(
     /// What starting a worker's worktrees and session asks, and undoing it.
-    StartHost: MakeWorktree, RemoveWorktree, LayOutWorkspace, OpenSession, EndSession
+    StartHost: HandFlow, MakeWorktree, RemoveWorktree, LayOutWorkspace, OpenSession, EndSession
 );
 joined!(
     /// What the board's look at its workers' sessions asks.
-    BoardHost: SendPrompt, StopSession, RestartSession, OpenSession
+    BoardHost: SendPrompt, StopSession, RestartSession, HandFlow, LayOutWorkspace, OpenSession
 );
 joined!(
     /// What running a coordinator asks.

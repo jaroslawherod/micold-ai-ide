@@ -307,8 +307,13 @@ pub async fn delete_worktree(
             // Gated on the git delete having succeeded (main `d88c7a1`): only now archive the
             // worktree's sessions durably and kill their live processes (outside the lock).
             let (archiving, at, dir) = (Arc::clone(state), project.clone(), dir_name.clone());
+            let gone = procs.clone();
             let archived = tokio::task::spawn_blocking(move || {
-                archiving.archive_and_remove_worktree_sessions(&at, &dir)
+                let archived = archiving.archive_and_remove_worktree_sessions(&at, &dir);
+                for folder in &gone {
+                    archiving.forget_flows_in(folder);
+                }
+                archived
             });
             let archived = archived.await.unwrap_or_else(|e| Err(io::Error::other(e)));
             let killed_any = match archived {

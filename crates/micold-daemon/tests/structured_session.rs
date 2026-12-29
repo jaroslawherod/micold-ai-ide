@@ -449,6 +449,7 @@ fn create(req: u64, project: &Path, provider: AiCli, kind: Option<SessionKind>) 
         first_prompt: None,
         model: Default::default(),
         effort: Default::default(),
+        flow: None,
     }
 }
 
@@ -1151,6 +1152,7 @@ fn collected_process(
         model: Default::default(),
         effort: Default::default(),
         cli_args: Vec::new(),
+        flow: None,
     };
     let events: Arc<Mutex<Vec<StructuredEvent>>> = Arc::default();
     let sink = Arc::clone(&events);

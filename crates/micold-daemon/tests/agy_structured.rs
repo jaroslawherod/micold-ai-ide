@@ -66,6 +66,7 @@ impl Run {
             model: ModelChoice::Default,
             effort: None,
             cli_args: Vec::new(),
+            flow: None,
         };
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&events);

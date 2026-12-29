@@ -20,8 +20,8 @@ use super::messages::{Caller, Pointer};
 use super::operations::workers::{ProjectFacts, Workers};
 use super::operations::{
     create_session, create_worktree, delete_worktree, get_session, list_sessions, neighbourhood,
-    read_session_output, record_plan, report_done, report_plan_invalid, send_session_input,
-    start_capacity, start_session, start_task,
+    read_session_output, record_plan, report_done, report_not_ready, report_plan_invalid,
+    send_session_input, start_capacity, start_session, start_task,
 };
 use super::placing::{candidates_for, fresh_facts};
 use super::queue::QueueEnv;
@@ -349,7 +349,7 @@ pub async fn answer(
         return serve_queue(shared, coordination, directory, caller, rows, tool, args).await;
     }
     if ISSUE_TOOLS.contains(&tool.as_str()) {
-        let base = micold_daemon::trackers::github_http::base_url();
+        let base = coordination.github_api();
         return tokio::task::spawn_blocking(move || {
             crate::trackers::issues::serve(&coordination, &base, &session, &tool, &args)
         })
@@ -358,6 +358,9 @@ pub async fn answer(
     }
     if tool == "report_plan_invalid" {
         return serve_plan_invalid(coordination, directory, caller, session, args).await;
+    }
+    if tool == "report_not_ready" {
+        return serve_not_ready(coordination, directory, caller, session, args).await;
     }
     if tool == "record_plan" {
         return serve_plan(coordination, directory, caller, session, args).await;
@@ -714,6 +717,50 @@ async fn serve_plan(
     Ok(answer)
 }
 
+/// Serve `report_not_ready` (#3060 FR-013) of a worker: its task is back in TODO and its unit closed, which
+/// gives its place to the next one; the driver of its pod ends it.
+async fn serve_not_ready(
+    coordination: Arc<CoordinationService>,
+    directory: Arc<dyn Daemons>,
+    caller: CallerRole,
+    session: String,
+    args: String,
+) -> Result<String, CoordinatorCallError> {
+    let handle = Handle::current();
+    let (served, daemons) = (Arc::clone(&coordination), Arc::clone(&directory));
+    let (answer, unit) = tokio::task::spawn_blocking(move || {
+        let Caller::Worker { unit, .. } = caller_of(&served, caller, session)? else {
+            return Err(refusal(
+                "coordinator_not_ready",
+                "only the worker of a task says that the task is not ready",
+            ));
+        };
+        let missing = missing_of(&args_of(&args)?)?;
+        let (value, pointers) = report_not_ready::run(&served.queue_env(), &unit, missing)?;
+        served.messages_changed();
+        deliver_or_park(&served, &*daemons, &handle, &pointers);
+        Ok((value.to_string(), unit.record.id.as_str().to_owned()))
+    })
+    .await
+    .map_err(internal)??;
+    if let Some(pods) = coordination.worker_service() {
+        pods.drive(&unit);
+    }
+    capacity_changed_in_background(coordination, directory);
+    Ok(answer)
+}
+
+/// The texts of `missing`.
+fn missing_of(args: &Value) -> Result<Vec<String>, CoordinatorCallError> {
+    let texts = args["missing"].as_array().map(|all| {
+        let texts = all.iter().map(|one| one.as_str().map(str::to_owned));
+        texts.collect::<Option<Vec<_>>>()
+    });
+    texts
+        .flatten()
+        .ok_or_else(|| refusal("invalid_argument", "missing must be a list of texts"))
+}
+
 /// Serve `report_plan_invalid` (#2814 FR-006) of a worker about its own item, or of a coordinator
 /// about a task of its queue.
 async fn serve_plan_invalid(
@@ -1014,6 +1061,7 @@ pub fn serve_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coordination::task_flows_store::FixedFlow;
 
     #[test]
     fn a_call_names_a_project_by_identity_name_or_the_label_the_client_shows() {
@@ -1176,7 +1224,15 @@ mod tests {
         .unwrap();
         let task = made["id"].as_str().unwrap().to_owned();
         let selection = ["p".to_owned(), "q".to_owned()];
-        start_task::claim(&env, id.as_str(), &selection, &task, false).unwrap();
+        start_task::claim(
+            &env,
+            id.as_str(),
+            &selection,
+            &task,
+            false,
+            FixedFlow::of_a_test(),
+        )
+        .unwrap();
         let unit = NewUnit::new("p", queue::task_branch(&task), "d1")
             .unwrap()
             .for_coordinator(CoordinatorId::new(id.as_str()))

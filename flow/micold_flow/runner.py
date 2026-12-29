@@ -127,7 +127,7 @@ class _Runner:
             first = next(iter(self.actions.values()))
             self.journal = {
                 "format": FORMAT, "column": first["column"], "returned": None, "flow": "default", "current": None, "running": None,
-                "marks": {}, "attempts": {}, "corrected": False, "stop": None, "visit": 1, "log": [],
+                "marks": {}, "attempts": {}, "corrected": False, "stop": None, "planning": False, "visit": 1, "log": [],
             }
         else:
             self.journal = _document(_read(self.path, "The journal of the flow"), "The journal of the flow")
@@ -168,7 +168,8 @@ class _Runner:
             self.journal["log"].append(entry)
 
     def _visit(self, column, returned=None):
-        self.journal.update(column=column, returned=returned, current=None, running=None, marks={}, attempts={}, corrected=False, stop=None)
+        self.journal.update(column=column, returned=returned, current=None, running=None, marks={}, attempts={}, corrected=False, stop=None,
+                            planning=False)
         self.journal["visit"] += 1
         if column == "done":
             self.journal["merged"] = True
@@ -319,6 +320,10 @@ class _Runner:
 
     # Which step is next
 
+    def _without_plan(self):
+        """Whether the actions of Plan are left out: on the fast path, until the worker says that its task went back to Plan."""
+        return self.fast_path and not self.journal.get("planning")
+
     def _stage(self):
         """The actions from the first one of the column to the next report, in their order."""
         journal = self.journal
@@ -327,7 +332,7 @@ class _Runner:
         columns = [journal["column"]]
         if journal["column"] == "todo":
             columns.append("plan")
-        if self.fast_path and columns[-1] == "plan":
+        if self._without_plan() and columns[-1] == "plan":
             columns.append("implement")
         return [name for name, action in self.actions.items() if action["column"] in columns and name not in RETURNS.values()]
 
@@ -335,7 +340,7 @@ class _Runner:
         """The first step that is neither done nor passed over."""
         for name in self._stage():
             action = self.actions[name]
-            if self.fast_path and action["column"] == "plan":
+            if self._without_plan() and action["column"] == "plan":
                 self._note(action, None, "left out", "the task is on the fast path")
                 continue
             if action["skipped"]:
@@ -422,7 +427,7 @@ class _Runner:
         column = self.journal["column"]
         if column == "done":
             return "action done: hand-off\nThe flow is at its end. Report the hand-off, as your instructions say."
-        if column in ("todo", "plan") and not self.fast_path:
+        if column in ("todo", "plan") and not self._without_plan():
             return (f"wait: hand in the plan\nHand it in as your instructions say, unless you did. When you may go on, call `{self.program} at implement` "
                     f"and then `{self.program} next`.")
         again = " again" if self.journal["returned"] else ""
@@ -538,6 +543,7 @@ class _Runner:
             if journal["column"] != column:
                 self._settle()
                 self._visit(column)
+            journal["planning"] = column == "plan"
             return 0, f"at: {column}\n{self._then_next(column != 'todo')}"
 
     def answered(self):
