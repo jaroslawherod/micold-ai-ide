@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: tasks
-next_step: "Tasks review, then the design PR, then M1"
+next_step: "Tasks review round 2, then M1 (the design ships in its PR)"
 prs: []
 milestones:
   - id: M1
@@ -181,7 +181,19 @@ reviews:
     round: 1
     scope: design
     snapshot: "ed3c5db3df96ede2c4d726941d5b0f0cb90dd7ef:5a828a39e4f5e5bfe94aac1084ed9dcc5fc7c596"
-    head: 5a828a39e4f5e5bfe94aac1084ed9dcc5fc7c596
+    head: a70699bf6e7b8798a1a9ff4425fd928544821b0b
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "780eb8f92aba3f629b0f205ed4e4756784699a77:a70699bf6e7b8798a1a9ff4425fd928544821b0b"
+    head: a70699bf6e7b8798a1a9ff4425fd928544821b0b
+    verdict: pending
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "780eb8f92aba3f629b0f205ed4e4756784699a77:a70699bf6e7b8798a1a9ff4425fd928544821b0b"
+    head: a70699bf6e7b8798a1a9ff4425fd928544821b0b
     verdict: pending
 declined: []
 handover: None.
