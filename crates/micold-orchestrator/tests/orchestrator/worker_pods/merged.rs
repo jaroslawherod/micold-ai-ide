@@ -355,3 +355,206 @@ async fn an_answer_brings_a_parked_worker_back_for_its_turn() {
         "once for one answer"
     );
 }
+
+impl Stand {
+    /// The worker of `row` reports pull request `number`, with `more_follows` when it is given.
+    async fn reports_part(&self, row: &WorkerRecord, number: u64, more: Option<bool>) {
+        let mut args = json!({ "number": number });
+        if let Some(more) = more {
+            args["more_follows"] = json!(more);
+        }
+        self.worker_calls(row, "report_pr", args).await;
+    }
+
+    /// The bodies of the `returned` events about parts that merged.
+    async fn parts_told(&self, office: &Office) -> Vec<Value> {
+        let id = office.coordinator.clone();
+        let all = read(self.dir(), move |db| {
+            SqlMessageStore::new(db, TenantId::default())
+                .list(&id)
+                .unwrap()
+        })
+        .await;
+        let returned = |m: &micold_core::coordination::message::StoredMessage| {
+            m.message.event_type.as_deref() == Some("returned")
+        };
+        let told = all.iter().map(|(m, _)| m).filter(|m| returned(m));
+        told.map(|m| serde_json::from_str::<Value>(&m.message.body).unwrap())
+            .filter(|body| body["cause"] == "part_merged")
+            .collect()
+    }
+
+    /// The bodies of every `returned` and `resumed` event.
+    async fn messages_of(&self, office: &Office) -> Vec<String> {
+        let id = office.coordinator.clone();
+        let all = read(self.dir(), move |db| {
+            SqlMessageStore::new(db, TenantId::default())
+                .list(&id)
+                .unwrap()
+        })
+        .await;
+        all.into_iter().map(|(m, _)| m.message.body).collect()
+    }
+
+    /// The types of the coordinator's events.
+    async fn events_of(&self, office: &Office) -> Vec<String> {
+        let id = office.coordinator.clone();
+        let all = read(self.dir(), move |db| {
+            SqlMessageStore::new(db, TenantId::default())
+                .list(&id)
+                .unwrap()
+        })
+        .await;
+        all.into_iter()
+            .filter_map(|(m, _)| m.message.event_type)
+            .collect()
+    }
+
+    /// Whether `list_prs` calls a unit of pull request `number` ready to close.
+    async fn ready_to_close(&self, office: &Office, number: u64) -> bool {
+        let listed = self.call(office, "list_prs", json!({})).await.unwrap();
+        let prs = listed["prs"].as_array().unwrap();
+        let pr = prs.iter().find(|p| p["number"] == number).unwrap();
+        let units = pr["units"].as_array().unwrap();
+        units.iter().any(|u| u["ready_to_close"] == true)
+    }
+
+    /// A task whose first pull request, 7, merged with more to follow: the worker that goes on, and
+    /// the task.
+    async fn after_the_first_part(&self, office: &Office) -> (WorkerRecord, String) {
+        let (row, task) = self.with_pull_request(office).await;
+        self.reports_part(&row, 7, Some(true)).await;
+        self.is_away(&row).await;
+        github_says(self, 7, MERGED).await;
+        self.phase_is(office, &task, "implement").await;
+        (self.is_back(&row).await, task)
+    }
+}
+
+const MERGED: &str = "state = 'merged', ci = 'passing'";
+
+/// FR-039, SC-014: a task with two pull requests in a row goes back to its worker after the first and
+/// is done after the second.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_pull_requests_in_a_row_end_the_task_after_the_second() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.after_the_first_part(&office).await;
+    let item = stand.task(&office, &task).await;
+    assert_eq!(item["holds_slot"], true, "{item}");
+    let told = stand.parts_told(&office).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["prs"][0]["pr"], "a#7", "{told:?}");
+    assert!(!stand.ready_to_close(&office, 7).await);
+
+    // The merged one reported again, by its worker or the coordinator, changes nothing.
+    let daemon = row.instance.clone().unwrap();
+    let session = stand.session(&row).await;
+    let again = json!({"number": 7, "more_follows": false});
+    let answer = stand.call_from(&daemon, &session, "report_pr", again).await;
+    let answer = answer.unwrap();
+    let next = answer["next"].as_str().unwrap();
+    assert!(next.contains("merged"), "{next}");
+    let watched = json!({"project": A, "number": 7, "task": task});
+    stand.call(&office, "watch_pr", watched).await.unwrap();
+    stand.some_looks().await;
+    assert_eq!(stand.task(&office, &task).await["phase"], "implement");
+
+    stand.reports_part(&row, 8, None).await;
+    stand.phase_is(&office, &task, "ci").await;
+    github_says(&stand, 8, MERGED).await;
+    stand.phase_is(&office, &task, "done").await;
+    assert_eq!(stand.parts_told(&office).await.len(), 1);
+}
+
+/// FR-039: the flag, and that a merge was handed back, outlive the orchestrator.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_between_two_pull_requests_keeps_the_task() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.with_pull_request(&office).await;
+    stand.reports_part(&row, 7, Some(true)).await;
+    let stand = stand.restart().await;
+    github_says(&stand, 7, MERGED).await;
+    stand.phase_is(&office, &task, "implement").await;
+    let stand = stand.restart().await;
+    stand.some_looks().await;
+    assert_eq!(stand.task(&office, &task).await["phase"], "implement");
+    assert_eq!(stand.parts_told(&office).await.len(), 1);
+}
+
+/// FR-039, FR-047: a part merged on GitHub goes on with and without required approval; only with it
+/// is the task marked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_part_merged_outside_the_runtime_goes_on() {
+    for required in [true, false] {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        if !required {
+            stand
+                .sql("UPDATE project_registry SET require_approval = 0")
+                .await;
+        }
+        stand.after_the_first_part(&office).await;
+        let marked = async || {
+            let told = stand.events_of(&office).await;
+            told.iter().any(|event| event == "merged_without_approval")
+        };
+        if required {
+            until("the merge is marked", marked).await;
+        } else {
+            stand.some_looks().await;
+            assert!(!marked().await);
+        }
+    }
+}
+
+/// FR-039, #2956: a held task whose part merged stays on hold; it goes on with the resume.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_task_goes_on_with_its_next_part_after_the_resume() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.with_pull_request(&office).await;
+    stand.reports_part(&row, 7, Some(true)).await;
+    stand.order("hold_task", &task).await;
+    github_says(&stand, 7, MERGED).await;
+    stand.some_looks().await;
+    let item = stand.task(&office, &task).await;
+    assert_eq!(item["phase"], "ci", "{item}");
+    assert!(stand.parts_told(&office).await.is_empty());
+
+    stand.order("resume_task", &task).await;
+    stand.phase_is(&office, &task, "implement").await;
+    until("its worker was told", async || {
+        let told = stand.messages_of(&office).await;
+        told.iter().any(|body| body.contains("part_merged"))
+    })
+    .await;
+    stand.some_looks().await;
+    let told = stand.messages_of(&office).await;
+    let of_the_part = told.iter().filter(|body| body.contains("part_merged"));
+    assert_eq!(of_the_part.count(), 1, "one message: {told:?}");
+}
+
+/// FR-039: `done` with success says that nothing follows, after the first part and before its merge.
+#[tokio::test(flavor = "multi_thread")]
+async fn done_with_success_ends_a_task_with_all_its_parts_merged() {
+    let done = json!({"outcome": "succeeded"});
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.after_the_first_part(&office).await;
+    stand.worker_calls(&row, "report_done", done.clone()).await;
+    stand.phase_is(&office, &task, "done").await;
+
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.with_pull_request(&office).await;
+    stand.reports_part(&row, 7, Some(true)).await;
+    stand.worker_calls(&row, "report_done", done).await;
+    assert_eq!(stand.task(&office, &task).await["phase"], "ci");
+    github_says(&stand, 7, MERGED).await;
+    stand.phase_is(&office, &task, "done").await;
+}
+
+/// FR-039: a unit closed before the last part ends the task failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_the_unit_between_two_parts_fails_the_task() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.after_the_first_part(&office).await;
+    stand.close(&office, &row).await;
+    stand.phase_is(&office, &task, "failed").await;
+}

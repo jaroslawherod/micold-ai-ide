@@ -30,7 +30,7 @@ no tool takes a phase to move to (FR-007).
 | `capacity_free` | coordinator | each startable task now has `target`, the phase it would enter | M1 |
 | `no_checks` | coordinator | task, PRs | M1 |
 | `phase_open` | worker | "your plan is recorded and IMPLEMENT has room: go on" | M1 |
-| `returned` | worker | cause; per failing PR its number, head and failing checks with links; or the note or review link; or the conflict; or the plan's reason | M2 |
+| `returned` | worker | cause (`part_merged`: `prs` names the merged ones, BUG-3155); per failing PR its number, head and failing checks with links; or the note or review link; or the conflict; or the plan's reason | M2 |
 | `item_blocked` | coordinator | task and cause; replaces `task_blocked`, for every phase | M2 |
 | `bounce_question_closed` | coordinator | task and `request_id` of the bounce question, closed without an answer: green checks, or the item is over (BUG-2936) | bugfix |
 | `worker_interrupted` | coordinator | task, `ref`, cause and `next`: the worker is back, but a restart cut off its turn; send it on (BUG-2995) | bugfix |

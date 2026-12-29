@@ -344,7 +344,8 @@ phone width, by keyboard and with a screen reader.
 **Resuming**
 
 - **FR-011**: On a resume the runtime MUST decide from the facts of that moment which phase the task needs: IMPLEMENT when its
-  checks failed, changes were requested or a conflict came up; the next phase when it is ready for it; otherwise the phase it is
+  checks failed, changes were requested or a conflict came up, or a part was merged and more follows (#2814 FR-039,
+  BUG-3155); the next phase when it is ready for it; otherwise the phase it is
   in. The task MUST go on there when all the room it needs is free, taking it together, and otherwise wait without a slot and
   without host room, showing what it waits for. It needs host room only where its worker has something to do. A return due at the
   resume follows the rules for returns (overflow, count of failed checks, #2814 FR-014 and FR-035). Otherwise it is admitted only

@@ -10,7 +10,7 @@ use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
     absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, observe, settle,
     wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark,
-    Given, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
+    Follow, Given, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
     ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
@@ -518,6 +518,9 @@ impl Loaded {
                     t.evidence.add(seen.tell_conflict.clone());
                     t.trouble.clone_from(&seen.record);
                 }
+                if !seen.part.is_empty() {
+                    self.hand_part(id, &seen.part, reads.now);
+                }
                 found.insert(id.clone(), (seen.evidence.clone(), seen.given.clone()));
                 changes.extend(absorb(&mut self.board, id, &seen, reads.now));
             }
@@ -542,6 +545,23 @@ impl Loaded {
             self.pods_wanted(reads.now);
         }
         changes
+    }
+
+    /// The pull requests `merged` of the item `id` are over with more to follow (#2814 FR-039): it is
+    /// reported no more, the rules read them no more, and what decided their merge is carried out.
+    fn hand_part(&mut self, id: &str, merged: &[String], now: i64) {
+        let handed = Evidence::earlier_part(merged);
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.follow.hand(merged, now);
+            t.evidence.add(handed.clone());
+            t.reported_at = None;
+            (t.trouble.returned, t.trouble.told) = (None, None);
+        }
+        if let Some(facts) = self.facts.get_mut(id) {
+            (facts.more_follows, facts.reported_at) = (false, None);
+            facts.evidence.add(handed);
+        }
+        self.edit_decision(id, |d| d.finished_at = Some(now));
     }
 
     /// What this run decided about the workers without a pod (#2968, data-model.md *State table*): one
@@ -826,6 +846,7 @@ pub(crate) async fn lock_board_in(
 /// (research R8).
 fn starts_anew(t: &mut StoredTask) {
     t.evidence = Evidence::default();
+    t.follow = Follow::default();
     (t.reported_at, t.unit, t.hold_note) = (None, None, None);
 }
 
@@ -835,6 +856,57 @@ fn goes_on(t: &StoredTask, old: &StoredTask) -> bool {
 }
 
 impl SqlQueueStore {
+    /// What the worker of `unit` says about the pull requests that follow (#2814 FR-039): `more` of a
+    /// report, or with none a successful `done`.
+    pub(crate) fn said_follows(&self, unit: &str, more: Option<bool>) -> Result<(), StoreError> {
+        let Some(task) = self.of_unit(unit)? else {
+            return Ok(());
+        };
+        self.edit_follow(&task.task.id, |follow| match more {
+            Some(more) => follow.say(more),
+            None => follow.done(),
+        })
+    }
+
+    /// The worker of the task `id` was told of its last part by the message after a resume.
+    pub(crate) fn part_told(&self, id: &str) -> Result<(), StoreError> {
+        self.edit_follow(id, |follow| follow.merged.clear())
+    }
+
+    /// Under the board's lock, as a run writes it too.
+    fn edit_follow(&self, id: &str, edit: impl FnOnce(&mut Follow)) -> Result<(), StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            lock_board_in(&mut tx, &self.tenant()).await?;
+            let read = "SELECT follow FROM queue_tasks WHERE tenant_id = $1 AND id = $2";
+            let row = sqlx::query(read)
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .fetch_optional(&mut *tx)
+                .await?;
+            let Some(row) = row else {
+                return Ok(());
+            };
+            let stored: Option<String> = row.try_get("follow")?;
+            let before: Follow = stored
+                .map(|text| serde_json::from_str(&text).map_err(|e| bad(e.to_string())))
+                .transpose()?
+                .unwrap_or_default();
+            let mut follow = before.clone();
+            edit(&mut follow);
+            if follow == before {
+                return Ok(());
+            }
+            sqlx::query("UPDATE queue_tasks SET follow = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .bind(json_text(&follow, follow == Follow::default())?)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await
+        })
+    }
+
     /// The defaults of the install (`[kanban]`), for every project without its own.
     pub fn set_kanban(&self, defaults: KanbanDefaults) {
         *self
@@ -1301,6 +1373,7 @@ impl SqlQueueStore {
                 evidence: t.evidence.clone(),
                 trouble: t.trouble.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
+                more_follows: t.follow.more,
                 no_unit: t.unit.is_none(),
                 coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
                 project_unselected: selection.is_some_and(|s| !s.contains(&t.task.project)),
@@ -1352,7 +1425,9 @@ impl SqlQueueStore {
                     let linked = t.reported_at.is_some_and(|r| r >= at.saturating_mul(1000));
                     let linking =
                         *named && f.prs.is_empty() && f.worker == Worker::Running && !linked;
-                    f.done = outcome.filter(|_| !linking);
+                    // A success from before the worker said that more follows counts no more.
+                    let void = t.follow.done_void && *outcome == Some(Outcome::Succeeded);
+                    f.done = outcome.filter(|_| !linking && !void);
                 }
             }
             facts.insert(t.task.id.clone(), f);
@@ -1763,7 +1838,7 @@ impl SqlQueueStore {
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
              auto_start_held = COALESCE($41, auto_start_held), \
-             trouble = $42, auto_fix = $43, \
+             trouble = $42, auto_fix = $43, follow = $45, \
              flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END \
              WHERE tenant_id = $1 AND id = $2",
         )
@@ -1827,6 +1902,7 @@ impl SqlQueueStore {
                 .as_ref()
                 .filter(|_| t.flow_refusal != old.flow_refusal),
         )?)
+        .bind(json_text(&t.follow, t.follow == Follow::default())?)
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

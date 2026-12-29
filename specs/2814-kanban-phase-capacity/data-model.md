@@ -59,7 +59,11 @@ unreadable cycle leaves it. A stored result moves an item on only when `facts_at
   worker's, so that a run after a crash or a lost answer finds that one and takes no session of a user.
 - `queue_tasks`: `bounces` (bigint, default 0); `failure_log` (text, JSON: the summaries since the last reset, at most
   `max_ci_bounces`); `return_evidence` (text, JSON, null: below); `machine_wait` (bigint 0/1);
-  `plan_invalid` (text, null: why the plan does not hold, until the next plan is recorded).
+  `plan_invalid` (text, null: why the plan does not hold, until the next plan is recorded);
+  `follow` (text, JSON, null; BUG-3155, FR-039): `more` (more pull requests follow the current part), `done_void`
+  (that was said after the latest successful `done`), `parts` (how many merged with more to follow), `part_at`
+  (seconds) and `merged` (the pull requests of the last one). A pull request of an earlier part has `part: true` in
+  `return_evidence`, and no rule reads it.
 - `pr_monitors`: `check_details` (text, JSON: name, link), `checks_at` (text: newest start of a failed check), `changes_review` (text,
   JSON: id, link), `mergeable` (text), `merge_state` (text), `draft` (bigint 0/1).
 
@@ -111,7 +115,7 @@ Phase       = Todo | Plan | Implement | Ci | ReviewShip
 Ending      = Done | Failed | Cancelled | Rejected
 ItemState   = Open { phase, holds_slot, want: Option<Want>, blocks: Set<BlockCause> } | Ended(Ending)
 Want        = { to: Phase, cause: MoveCause, since }
-MoveCause   = Started | FastPath | Planned | Reported | Green | Merged
+MoveCause   = Started | FastPath | Planned | Reported | Green | Merged | PartMerged (return, BUG-3155)
             | ChecksFailed | ChangesRequested | Conflict | PlanInvalid          (returns)
             | NewHead | Behind | RejectedToTodo | Rejected | ...endings
 BlockCause  = Question | Dependency | ProjectUnselected | ProjectRemoved                (M1)

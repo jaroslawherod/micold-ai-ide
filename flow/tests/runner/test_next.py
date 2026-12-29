@@ -75,6 +75,26 @@ after = [{ run = "echo 6" }]
         stand.call("at", "todo")
         self.assertEqual(stand.passes()[0], ["ready/1", "build/1", "review/1", "open-pr/1"])
 
+    def test_a_part_of_the_task_merged_and_more_follows(self):
+        whole = ["build/1", "review/1", "open-pr/1"]
+        stand = Stand(self)
+        stand.to("build/1")
+        self.assertEqual(stand.passes()[0], whole)
+        self.assertIn("returned merged", stand.call("next")[1])
+        self.assertIn("returned: merged", stand.call("returned", "merged")[1])
+        self.assertEqual(stand.passes()[0], whole)
+        # From a return, and from its report, too.
+        stand.call("returned", "red")
+        stand.call("returned", "merged")
+        self.assertEqual(stand.passes()[0], whole)
+
+    def test_a_merged_part_while_the_flow_plans(self):
+        stand = Stand(self)
+        stand.to("build/1")
+        stand.call("at", "plan")
+        stand.call("returned", "merged")
+        self.assertEqual(stand.next(), "write-plan/1")
+
     def test_the_column_where_the_flow_is_changes_nothing(self):
         stand = Stand(self)
         stand.to("review/1")

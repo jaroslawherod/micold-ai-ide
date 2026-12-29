@@ -869,3 +869,96 @@ fn what_is_full_is_read_back_from_the_refusals_text() {
     assert_eq!(Full::read("every daemon is full (2/2)"), None);
     assert_eq!(Full::read("no daemon has room"), None);
 }
+
+// A task with several pull requests (#2814 FR-039).
+
+/// Facts of an item whose worker said that more follows, with `prs` reported.
+fn more(prs: Vec<PrFacts>) -> Facts {
+    Facts {
+        more_follows: true,
+        ..reported(prs)
+    }
+}
+
+fn merged(repository: &str, number: u64) -> PrFacts {
+    pr(repository, number, PrState::Merged, Ci::Passing)
+}
+
+#[test]
+fn a_part_with_more_to_follow_brings_the_item_back_and_ends_nothing() {
+    let back = Some((Phase::Implement, MoveCause::PartMerged));
+    for phase in [Phase::Ci, Phase::ReviewShip] {
+        let seen = see(phase, &more(vec![merged("a", 7)]));
+        assert_eq!((seen.ending, seen.want), (None, back), "{phase:?}");
+        assert_eq!(seen.part, ["a#7"]);
+    }
+    for phase in [Phase::Plan, Phase::Implement] {
+        let seen = see(phase, &more(vec![merged("a", 7)]));
+        assert_eq!((seen.ending, seen.want), (None, None), "{phase:?}");
+        assert_eq!(seen.part, ["a#7"]);
+    }
+}
+
+#[test]
+fn a_part_is_over_when_the_latest_of_every_repository_merged() {
+    let open = pr("b", 2, PrState::Open, Ci::Passing);
+    let seen = see(Phase::Ci, &more(vec![merged("a", 7), open]));
+    assert!(seen.part.is_empty(), "{seen:?}");
+    let older = pr("a", 6, PrState::Open, Ci::Passing);
+    let seen = see(Phase::Ci, &more(vec![older, merged("a", 7)]));
+    assert_eq!((seen.ending, seen.part.len()), (None, 0));
+    let seen = see(Phase::Ci, &more(vec![merged("a", 7), merged("b", 2)]));
+    assert_eq!(seen.part, ["a#7", "b#2"]);
+}
+
+#[test]
+fn the_rules_read_no_pull_request_of_an_earlier_part() {
+    let handed = |prs: Vec<PrFacts>| Facts {
+        evidence: Evidence::earlier_part(&["a#7".to_owned()]),
+        ..reported(prs)
+    };
+    // Waiting for room in IMPLEMENT, it still wants back.
+    let back = Some((Phase::Implement, MoveCause::PartMerged));
+    assert_eq!(see(Phase::Ci, &handed(vec![merged("a", 7)])).want, back);
+    let seen = see(Phase::Implement, &handed(vec![merged("a", 7)]));
+    assert_eq!((seen.ending, seen.want, seen.part.len()), (None, None, 0));
+    // The next one, which says nothing, ends it.
+    let prs = vec![merged("a", 7), merged("a", 8)];
+    let done = Some((Ending::Done, MoveCause::Merged));
+    assert_eq!(see(Phase::Ci, &handed(prs)).ending, done);
+}
+
+#[test]
+fn done_with_success_ends_an_item_whose_parts_all_merged() {
+    let facts = Facts {
+        done: Some(Outcome::Succeeded),
+        evidence: Evidence::earlier_part(&["a#7".to_owned()]),
+        prs: vec![merged("a", 7)],
+        ..Facts::default()
+    };
+    let done = Some((Ending::Done, MoveCause::Merged));
+    for phase in [Phase::Implement, Phase::Ci, Phase::ReviewShip] {
+        assert_eq!(see(phase, &facts).ending, done, "{phase:?}");
+    }
+    let closed = Facts {
+        done: None,
+        worker: Worker::Closed,
+        ..facts
+    };
+    let failed = Some((Ending::Failed, MoveCause::Closed));
+    assert_eq!(see(Phase::Implement, &closed).ending, failed);
+}
+
+#[test]
+fn the_latest_word_of_a_worker_decides_whether_more_follows() {
+    let mut follow = Follow::default();
+    follow.say(true);
+    follow.done();
+    assert_eq!(follow, Follow::default(), "done withdraws it");
+    follow.say(true);
+    assert!(follow.more && follow.done_void, "the earlier done is void");
+    follow.say(false);
+    assert!(!follow.more && follow.done_void);
+    follow.hand(&["a#7".to_owned()], 5);
+    assert_eq!((follow.parts, follow.more, follow.part_at), (1, false, 5));
+}

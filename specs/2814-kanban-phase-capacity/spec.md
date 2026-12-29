@@ -430,8 +430,9 @@ keyboard and with a screen reader; no action depends on dragging.
   - **A part** is the pull requests of the task that no earlier part held. It is over when the latest of every repository
     in it is merged, as in FR-006 (an older one still open holds it as before). When the part then says that more follows,
     the task does not end. This happens once for each merged pull request, also across restarts.
-  - **An earlier part's pull request** reported again with `report_pr` changes nothing: no phase, no report, no flag. The
-    answer's `next` says that it was merged and that the next one is the one to report.
+  - **An earlier part's pull request** reported again with `report_pr`, or watched again with a coordinator's `watch_pr`,
+    changes nothing: no phase, no report, no flag. The `next` of `report_pr` says that it was merged and that the next
+    one is the one to report.
   - **The task goes on.** An item in CI or REVIEW/SHIP returns to IMPLEMENT: a return of FR-014, so it waits, marked as
     returning, when IMPLEMENT is full; no bounce. An item in IMPLEMENT or PLAN stays where it is. Its report is cleared, so it
     goes to CI again only when a pull request is reported.
