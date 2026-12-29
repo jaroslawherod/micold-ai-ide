@@ -1059,7 +1059,72 @@ category and the only code for it). The more specific codes are the role rules a
 | `removed` | `refused_by_policy` | the coordinator is being removed; nothing was created |
 | `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
 | `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
+| `mcp_only` | `refused_by_policy` | the [`micold` command](#from-the-shell-the-micold-command) was used for a tool that asks you over MCP; nothing was done. Call the MCP tool that `next` names |
+| `not_connected` | `service_error` | the `micold` command found no way to Micold's tools in this session; nothing was called |
+| `outcome_unknown` | `service_error` | the `micold` command got no complete answer; the change may have been made. Look before repeating the call |
+| `output_not_written` | `service_error` | the result of the `micold` command could not be written, for example to a full disk. A call was made all the same: do not repeat one that changes something |
 
+
+## From the shell: the `micold` command
+
+A connected assistant can also call its Micold tools from its shell, with the command `micold`. Use it
+when only a part of a long answer matters: the assistant passes the answer to a filter or a script, and
+only what that prints enters its context. It is also handy to combine or repeat calls. For one small call,
+the MCP tool is as good. The assistant is told about the command when its session starts.
+
+```sh
+micold                                        # how to use it
+micold tools                                  # every tool with a short description
+micold tools create_worktree                  # one tool's description and inputs
+micold call list_sessions | grep -o '"label":"[^"]*"'
+micold call get_session '{"session":"6f1c..."}'
+micold call send_session_input - < input.json  # the inputs from a file, for long texts
+```
+
+The inputs are one JSON object, in one quoted argument or on standard input with `-`. Claude Code asks
+about a here-document (`- <<'EOF'`) that holds JSON, whatever the command is; a file avoids that.
+
+A success prints one JSON document on standard output, the same as the tool's MCP answer. Anything else
+leaves standard output empty and prints the refusal on standard error, as
+`{"error": {"category", "code", "message", "next"}}`.
+
+| Exit status | Means |
+|---|---|
+| `0` | Success |
+| `1` | A refusal or an error, also when the session is not connected or the command line is wrong |
+| `3` | You can still answer the dialog: repeat the call with the `confirmation_id` the refusal names |
+
+The command waits up to 120 seconds for an answer. The AI CLI's own time limit for shell commands can end it
+earlier; a dialog that had no answer yet then closes and nothing is done.
+
+### What the command may do
+
+It acts as the session it runs in. The [role rules](#role-rules), the
+[requests that wait for you](#requests-that-wait-for-you) and the [log](#what-the-log-records) are the same
+as for an MCP call. The assistant may run it without a permission question, as it may use the MCP tools; what
+it runs beside the command, such as `jq`, stays under the session's own rules.
+
+**Some tools work over MCP only.** When a coordinator's rules say that a tool
+[always asks](daemon-configuration.md#coordinator), Claude Code asks you about the MCP call. It cannot see which
+tool a shell command calls, so the command refuses such a tool with the code `mcp_only`, unless Micold shows a
+dialog of its own for it. With the built-in rules these are `delete_worktree`, `close_unit` and
+`cancel_task` in a coordinator's session, and none in other sessions.
+
+**Your own rules for the MCP tools do not cover the command.** A rule such as `mcp__micold__create_session` in
+your Claude Code or Copilot settings, or a sub-agent's list of tools, says nothing about the shell. So:
+
+- A tool that you deny or want to be asked about over MCP can still be called with the command.
+- A sub-agent that has a shell can use the command, also when its list has no Micold tool.
+
+To withhold the command, write a rule for the shell: deny `Bash(micold:*)` in Claude Code's settings, or give
+Copilot the arguments `--deny-tool` and `shell(micold:*)` (`args` of the [AI CLI's configuration](daemon-configuration.md)). To withhold single tools, withhold the command and keep your
+rules for the MCP tools.
+
+### Where it does not work
+
+In a regular terminal, in a session of an AI CLI that is [not connected](#which-sessions-are-connected), and in
+a session that started without its tools, the command ends with status `1` and the code `not_connected`. It
+never offers the tools of your other MCP servers.
 
 ## Which sessions are connected
 
@@ -1105,7 +1170,8 @@ when you stop using the application.
 
 The assistant is allowed to use the `micold` tools without asking you each time. They reach
 nothing outside the project the session already works in, and they change only what you could
-change from the sidebar.
+change from the sidebar. The same holds for the [`micold` command](#from-the-shell-the-micold-command): it is
+allowed, and Copilot is told of it, with arguments and variables of the session alone.
 
 ## What the log records
 

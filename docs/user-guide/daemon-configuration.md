@@ -124,6 +124,8 @@ A list set here **replaces** that list of the defaults; leave a key out to keep 
 `ask = []` removes every always-ask rule. The rules are in Claude Code's own syntax
 (`Bash(git status:*)`, `mcp__micold__list_sessions`). See
 [Permissions of a coordinator's session](coordinators.md#permissions-of-a-coordinators-session).
+The [`micold` command](agent-tools.md#what-the-command-may-do) refuses a tool that an `ask` rule covers, unless Micold
+shows its own dialog for it; the assistant then uses the MCP tool, which asks.
 
 ### Git author of a session
 

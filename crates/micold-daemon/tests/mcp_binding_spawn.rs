@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use mcp_support::*;
 use micold_core::platform::mcp::binding::BindingNotice;
+use micold_core::platform::mcp::command::{AGENT_TEXT, BINDING_VAR};
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLifecycle, TerminalMode};
 use micold_core::sessions::terminal::LaunchMode;
@@ -102,6 +103,8 @@ impl Sandbox {
             ),
             ("CLAUDE_CONFIG_DIR", None),
             ("COPILOT_HOME", None),
+            ("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", None),
+            (BINDING_VAR, None),
             ("PI_CODING_AGENT_DIR", Some(home.path().join(".pi").into())),
         ]);
         Self {
@@ -141,7 +144,10 @@ impl Sandbox {
                 .ok()
                 .and_then(|body| body.lines().nth(n).map(str::to_string))
             {
-                return line.split('\t').map(str::to_string).collect();
+                return line
+                    .split('\t')
+                    .map(|arg| arg.replace('\u{1f}', "\n"))
+                    .collect();
             }
             assert!(
                 Instant::now() < deadline,
@@ -152,14 +158,46 @@ impl Sandbox {
     }
 }
 
+impl Sandbox {
+    /// What the `n`th launch of `cli` found: `MICOLD_TOOLS_BINDING`,
+    /// `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` and the program that `micold` names.
+    async fn launched_env(&self, cli: AiCli, n: usize) -> [String; 3] {
+        self.launch(cli, n).await;
+        let file = format!("{}.env", cli.provider().command());
+        let body = std::fs::read_to_string(self.bin.path().join(file)).unwrap();
+        let line: Vec<String> = body
+            .lines()
+            .nth(n)
+            .unwrap()
+            .split('\t')
+            .map(Into::into)
+            .collect();
+        line.try_into().unwrap()
+    }
+
+    /// Where the daemon writes the `micold` command.
+    fn command(&self) -> PathBuf {
+        self.home
+            .path()
+            .join(".local/share/micold-ai-ide/bin/micold")
+    }
+}
+
 /// A CLI that appends its arguments, tab separated, to `<bin>/<command>.launches`, then waits on
-/// its terminal so it is still a live session when the record is read.
+/// its terminal so it is still a live session when the record is read. A line break within an
+/// argument is recorded as US (0x1f), so a launch is one line. Before that it appends what it finds
+/// in its environment ([`Sandbox::launched_env`]) to `<bin>/<command>.env`.
 fn install_recording_cli(bin: &Path, command: &str) {
     let path = bin.join(command);
     std::fs::write(
         &path,
         format!(
-            "#!/bin/sh\nIFS=\"$(printf '\\t')\"\nprintf '%s\\n' \"$*\" >> '{}'\ncat > /dev/null\n",
+            "#!/bin/sh\nIFS=\"$(printf '\\t')\"\n\
+             printf '%s\\t%s\\t%s\\n' \"$MICOLD_TOOLS_BINDING\" \
+             \"$COPILOT_CUSTOM_INSTRUCTIONS_DIRS\" \"$(command -v micold)\" >> '{}'\n\
+             line=$(printf '%s' \"$*\" | tr '\\n' '\\037')\n\
+             printf '%s\\n' \"$line\" >> '{}'\ncat > /dev/null\n",
+            bin.join(format!("{command}.env")).display(),
             bin.join(format!("{command}.launches")).display()
         ),
     )
@@ -212,12 +250,13 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
     let file = sandbox.binding_dir().join(format!("{}.json", sid(3).0));
     let file_arg = file.display().to_string();
     assert_eq!(
-        args[args.len() - 4..],
+        args[args.len() - 5..],
         [
             "--mcp-config",
             file_arg.as_str(),
             "--allowedTools",
-            "mcp__micold"
+            "mcp__micold",
+            "Bash(micold:*)"
         ],
         "the binding comes last: {args:?}"
     );
@@ -342,12 +381,14 @@ async fn a_copilot_session_ends_with_the_additional_mcp_config_arguments() {
     let file = sandbox.binding_dir().join(format!("{}.json", sid(2).0));
     let file_arg = format!("@{}", file.display());
     assert_eq!(
-        args[args.len() - 4..],
+        args[args.len() - 6..],
         [
             "--additional-mcp-config",
             file_arg.as_str(),
             "--allow-tool",
-            "micold"
+            "micold",
+            "--allow-tool",
+            "shell(micold:*)"
         ]
     );
     let (_, bearer) = binding_of(&file);
@@ -588,7 +629,7 @@ async fn a_crash_respawn_reuses_the_credential_and_rewrites_the_file() {
     kill(&state, id);
 
     assert_eq!(args[..2], ["--resume", id.0.to_string().as_str()]);
-    assert_eq!(args[args.len() - 4], "--mcp-config");
+    assert_eq!(args[args.len() - 5], "--mcp-config");
     assert!(file.exists(), "the respawn rewrote the binding file");
     let (_, second) = binding_of(&file);
     assert_eq!(second, first, "the same credential");
@@ -878,8 +919,19 @@ fn write_role_file(dir: &Path, file: &str, text: &str) {
     .unwrap();
 }
 
-/// The text after `--append-system-prompt` in a launch's arguments.
+/// The text after `--append-system-prompt` in a launch's arguments, without what the agent of a
+/// bound session is told of the `micold` command at its end (#3180).
 fn role_prompt_of(args: &[String]) -> Option<&str> {
+    let text = system_prompt_of(args)?;
+    match text.strip_suffix(AGENT_TEXT) {
+        Some("") => None,
+        Some(role) => role.strip_suffix("\n\n"),
+        None => Some(text),
+    }
+}
+
+/// The whole text after `--append-system-prompt`.
+fn system_prompt_of(args: &[String]) -> Option<&str> {
     let at = args.iter().position(|a| a == "--append-system-prompt")?;
     args.get(at + 1).map(String::as_str)
 }
@@ -1197,7 +1249,7 @@ async fn each_launch_gets_the_additions_and_the_worktree_stays_clean() {
     let ran = async |count: usize| {
         for _ in 0..400 {
             let text = std::fs::read_to_string(&record).unwrap_or_default();
-            if text.matches("BE SHORT\t").count() == count {
+            if text.matches("BE SHORT").count() == count && text.ends_with('\n') {
                 return text;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -1214,7 +1266,7 @@ async fn each_launch_gets_the_additions_and_the_worktree_stays_clean() {
     for launch in [first.as_str(), &second[first.len()..]] {
         assert!(launch.contains(&given), "{launch}");
         assert!(
-            launch.contains("WORKER ROLE\n\n## Added instructions\n"),
+            launch.contains("WORKER ROLE\u{1f}\u{1f}## Added instructions\u{1f}"),
             "{launch}"
         );
         assert_eq!(launch.matches("--append-system-prompt").count(), 1);
@@ -1238,7 +1290,182 @@ async fn each_launch_gets_the_additions_and_the_worktree_stays_clean() {
     kill(&state, plain);
     let third = &third[second.len()..];
     assert!(
-        third.contains("--append-system-prompt\t## Added instructions\n"),
+        third.contains("--append-system-prompt\t## Added instructions\u{1f}"),
         "{third}"
     );
+}
+
+// --- #3180: the `micold` command (contracts/command.md *Launch*) ---
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bound_claude_session_has_the_command_on_every_launch() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x3180_0101);
+    let state = sandbox.state(vec![claude(0x3180_0101, None)]);
+    let addr = serve_tool_server(&state, sandbox.binding_dir()).await;
+    let file = sandbox.binding_dir().join(format!("{}.json", id.0));
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    sandbox.launch(AiCli::ClaudeCode, 0).await;
+    crash(&state, id).await;
+    sandbox.launch(AiCli::ClaudeCode, 1).await;
+    kill(&state, id);
+
+    for n in [0, 1] {
+        let args = sandbox.launch(AiCli::ClaudeCode, n).await;
+        assert_eq!(args.last().map(String::as_str), Some("Bash(micold:*)"));
+        assert_eq!(system_prompt_of(&args), Some(AGENT_TEXT));
+        let [binding, copilot, command] = sandbox.launched_env(AiCli::ClaudeCode, n).await;
+        assert_eq!(binding, file.display().to_string());
+        assert_eq!(copilot, "", "nothing of Copilot's");
+        assert_eq!(command, sandbox.command().display().to_string());
+    }
+    let (_, bearer) = binding_of(&file);
+    let who = call_ok(addr, &bearer, "whoami", json!({})).await;
+    assert_eq!(who["session"], id.0.to_string(), "the binding still works");
+    let script = std::fs::read_to_string(sandbox.command()).unwrap();
+    assert!(script.contains(" agent-tools \"$@\""), "{script}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bound_copilot_session_is_told_by_an_instructions_directory() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let own = Env::set(&[("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", Some("/mine".into()))]);
+    let copilot = |n| session(sid(n), None, TerminalMode::AiCli, AiCli::Copilot);
+    let state = sandbox.state(vec![copilot(0x3180_0102)]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+    let id = sid(0x3180_0102);
+    let dir = sandbox
+        .home
+        .path()
+        .join(".local/share/micold-ai-ide/agent-instructions");
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let [binding, dirs, command] = sandbox.launched_env(AiCli::Copilot, 0).await;
+    assert_eq!(dirs, format!("/mine,{}", dir.display()));
+    assert_eq!(
+        binding,
+        sandbox
+            .binding_dir()
+            .join(format!("{}.json", id.0))
+            .display()
+            .to_string()
+    );
+    assert_eq!(command, sandbox.command().display().to_string());
+    let file = dir.join(".github/instructions/micold.instructions.md");
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(text.starts_with("---\napplyTo: \"**\"\n---\n") && text.contains(AGENT_TEXT));
+
+    crash(&state, id).await;
+    drop(own);
+    let [_, again, _] = sandbox.launched_env(AiCli::Copilot, 1).await;
+    kill(&state, id);
+    assert_eq!(again, format!("/mine,{}", dir.display()));
+}
+
+/// The configuration names directories, and so does an allowlisted variable of the daemon: the later
+/// one is the session's, with the command as without it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copilot_session_keeps_the_instructions_directories_it_would_have() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let _own = Env::set(&[("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", Some("/allowed".into()))]);
+    let id = sid(0x3180_0106);
+    let state = sandbox.state(vec![session(id, None, TerminalMode::AiCli, AiCli::Copilot)]);
+    state.set_config(open_gate_config(
+        "[session]\nenv_allowlist = [\"COPILOT_CUSTOM_INSTRUCTIONS_DIRS\"]\n\
+         [[ai.cli]]\nid = \"copilot\"\n\
+         env = { COPILOT_CUSTOM_INSTRUCTIONS_DIRS = \"/configured\" }\n",
+    ));
+
+    // Not connected yet: what the session gets without the command.
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let [_, before, _] = sandbox.launched_env(AiCli::Copilot, 0).await;
+    assert_eq!(before, "/allowed");
+    quit(&state, id).await;
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let [_, dirs, _] = sandbox.launched_env(AiCli::Copilot, 1).await;
+    kill(&state, id);
+    assert!(dirs.starts_with("/allowed,"), "{dirs}");
+}
+
+/// A daemon that starts again holds no rules of the coordinators it resumes. Their settings file has
+/// them all the same: without the `ask` rules, `close_unit` would run unasked over MCP.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_resumed_by_a_new_daemon_keeps_its_permission_rules() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let (coordinator, worker) = (sid(0x3180_0107), sid(0x3180_0108));
+    let state = sandbox.state(vec![
+        with_standing(claude(0x3180_0107, None), coordinator_standing()),
+        with_standing(claude(0x3180_0108, Some("b")), worker_standing()),
+    ]);
+    state.set_config(open_gate_config(
+        "[coordinator]\nask = [\"mcp__micold__close_unit\", \"mcp__micold__start_task\"]\n",
+    ));
+    let (hooks, _listener) =
+        micold_daemon::sessions::hooks::HookReceiver::bind(sandbox.store.path().join("hooks"))
+            .await
+            .unwrap();
+    state.set_hooks(hooks);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    for (n, id) in [coordinator, worker].into_iter().enumerate() {
+        state.start_session(id, LaunchMode::Resume).unwrap();
+        let args = sandbox.launch(AiCli::ClaudeCode, n).await;
+        kill(&state, id);
+        let at = args.iter().position(|a| a == "--settings").unwrap();
+        let file: Value = serde_json::from_slice(&std::fs::read(&args[at + 1]).unwrap()).unwrap();
+        let ask = json!(["mcp__micold__close_unit", "mcp__micold__start_task"]);
+        let expected = if id == coordinator { ask } else { Value::Null };
+        assert_eq!(file["permissions"]["ask"], expected, "{file}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_that_is_not_connected_finds_the_command_and_is_not_told_of_it() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let state = sandbox.state(vec![
+        session(sid(0x3180_0103), None, TerminalMode::AiCli, AiCli::Pi),
+        claude(0x3180_0104, Some("b")),
+    ]);
+
+    // No tool server yet: Claude Code starts unbound too.
+    for (n, cli) in [(0x3180_0103, AiCli::Pi), (0x3180_0104, AiCli::ClaudeCode)] {
+        state.start_session(sid(n), LaunchMode::Fresh).unwrap();
+        let args = sandbox.launch(cli, 0).await;
+        let env = sandbox.launched_env(cli, 0).await;
+        kill(&state, sid(n));
+        let command = sandbox.command().display().to_string();
+        assert_eq!(env, [String::new(), String::new(), command]);
+        let all = args.join(" ");
+        assert!(
+            !all.contains(AGENT_TEXT) && !all.contains("micold:*"),
+            "{all}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bound_session_without_the_command_in_place_starts_as_before() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    // A directory in its place: the script cannot be written.
+    std::fs::create_dir_all(sandbox.command().join("x")).unwrap();
+    let id = sid(0x3180_0105);
+    let state = sandbox.state(vec![claude(0x3180_0105, None)]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    let [binding, ..] = sandbox.launched_env(AiCli::ClaudeCode, 0).await;
+    kill(&state, id);
+
+    assert_eq!(args.last().map(String::as_str), Some("mcp__micold"));
+    assert_eq!(system_prompt_of(&args), None, "{args:?}");
+    assert_eq!(binding, "");
 }

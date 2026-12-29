@@ -282,7 +282,8 @@ async fn a_bound_structured_launch_names_the_prompt_tool() {
         .iter()
         .position(|a| *a == "--mcp-config")
         .expect("bound");
-    assert_eq!(config_at, args.len() - 4, "the binding is last: {args:#?}");
+    // Its file, the allowed tools and the `micold` command (#3180) follow.
+    assert_eq!(config_at, args.len() - 5, "the binding is last: {args:#?}");
     assert_eq!(args[tool_at + 1], "mcp__micold__permission_prompt");
     assert!(tool_at < config_at, "before the binding: {args:#?}");
     let binding: serde_json::Value =

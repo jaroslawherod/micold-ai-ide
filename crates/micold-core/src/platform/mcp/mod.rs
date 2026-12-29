@@ -9,6 +9,7 @@
 //! wiring) and `contracts/mcp-tools.md` (tools, rows, results).
 
 pub mod binding;
+pub mod command;
 pub mod errors;
 pub mod jsonrpc;
 pub mod peer;

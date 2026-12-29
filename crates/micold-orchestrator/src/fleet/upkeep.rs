@@ -185,8 +185,10 @@ impl Loop {
                 return Ok(None);
             }
             let kind = row.state.kind();
-            let ask =
-                matches!(kind, StateKind::Running | StateKind::Failed) && !linked.contains(&row.id);
+            let ask = matches!(
+                kind,
+                StateKind::Running | StateKind::VersionMismatch | StateKind::Failed
+            ) && !linked.contains(&row.id);
             let target = match ask {
                 true => service.supervisor().target(&row.id).await,
                 false => TargetState::Present,
@@ -247,6 +249,12 @@ impl Loop {
         audited.retain(|id, _| look.rows.iter().any(|row| row.id == *id));
         if let Some(service) = self.service.as_ref().filter(|_| look.told) {
             service.set_lost(look.seen.lost());
+            // Before one is made: its pod holds the room the new one needs (#3156).
+            for row in look.seen.rows.iter().filter(|row| row.emptied) {
+                if service.supervisor().give_up_emptied(&row.id).await {
+                    service.notify_changed();
+                }
+            }
         }
         for effect in upkeep.step(&look.seen) {
             let done = match &effect {

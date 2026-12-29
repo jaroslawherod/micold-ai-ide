@@ -34,7 +34,7 @@ problems() {
       esac
     done
   fi
-  if ! printf '%s\n' "$tools" | grep -qE '^[[:space:]]*uv[[:space:]]*='; then
+  if ! grep -qE '^[[:space:]]*uv[[:space:]]*=' <<<"$tools"; then
     echo "[tools] declares no uv"
   fi
 }
@@ -49,7 +49,10 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 sed 's/,rust-analyzer//; s/rust-analyzer,//' mise.toml >"$tmp/mise.toml"
-if problems "$tmp/mise.toml" | grep -q 'rust-analyzer'; then
+# Captured first: `grep -q` leaves at the first match, and under `pipefail` the broken pipe of a
+# `problems` still writing would fail the case.
+out="$(problems "$tmp/mise.toml")"
+if grep -q 'rust-analyzer' <<<"$out"; then
   pass "a mise.toml whose rust lacks rust-analyzer is refused"
 else
   fail "a mise.toml whose rust lacks rust-analyzer is not refused"
