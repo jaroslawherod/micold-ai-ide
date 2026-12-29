@@ -564,6 +564,65 @@ async fn a_mismatched_daemon_with_its_certificate_is_not_replaced() {
     );
 }
 
+/// #3156: the row says why before the pod goes: with a refused write the pod stays, so that a later look does both.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_emptied_daemon_whose_row_cannot_be_written_keeps_its_pod_until_it_can() {
+    let given = Given {
+        rows: vec![mismatched("prov-mismatched")],
+        ..Given::default()
+    };
+    let rig = Rig::with(given).await;
+    let dir = rig.given.dir.path();
+    let refuse = "CREATE TRIGGER refuse BEFORE UPDATE ON provisioned_daemons \
+                  WHEN OLD.id = 'prov-mismatched' BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    run_sql(dir, refuse).await;
+    rig.given
+        .fake
+        .target_of("prov-mismatched", TargetState::Emptied);
+    some_looks().await;
+    let calls = rig.given.fake.calls();
+    assert!(
+        !calls.iter().any(|call| call == "stop prov-mismatched"),
+        "{calls:?}"
+    );
+    run_sql(dir, "DROP TRIGGER refuse").await;
+    within("the row is written and the pod stopped", async {
+        loop {
+            let rows = rig.rows().await;
+            let failed = rows
+                .iter()
+                .any(|r| r.id == "prov-mismatched" && r.state.kind() == StateKind::Failed);
+            let calls = rig.given.fake.calls();
+            if failed && calls.iter().any(|call| call == "stop prov-mismatched") {
+                return;
+            }
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
+}
+
+/// #3156: what a look saw may be over by the time the daemon is given up: the target is asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_is_no_longer_emptied_is_not_given_up() {
+    let given = Given {
+        rows: vec![mismatched("prov-mismatched")],
+        ..Given::default()
+    };
+    let rig = Rig::with(given).await;
+    rig.service
+        .supervisor()
+        .give_up_emptied("prov-mismatched")
+        .await;
+    let row = rig.only_in(StateKind::VersionMismatch).await;
+    assert_eq!(row.desired, Desired::Running);
+    let calls = rig.given.fake.calls();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("stop")),
+        "{calls:?}"
+    );
+}
+
 /// Daemon `id`, made by the orchestrator, that linked running an unsupported version.
 fn mismatched(id: &str) -> ProvisionedRow {
     let mut row = added(id, "orchestrator");

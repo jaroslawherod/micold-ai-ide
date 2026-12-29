@@ -597,12 +597,15 @@ c_unlinked() {
 }
 # L29 (#3156): the user's daemon as an upgrade found it: recorded as running an unsupported version, its instance made again on a
 # volume without its certificate. The orchestrator that starts over that volume makes another and stops the broken one, keeping its
-# claim. The coordinator's pod is stopped first: the runner holds one pod of the template's size.
+# claim. The coordinator is removed first: the runner holds one pod of the template's size, and its daemon takes no stop of its own.
 c_lost_mismatched() {
-  local old="$co_users" claim i rows new=""
+  local old="$co_users" claim i rows reply new=""
   e2e_owner_signin "$NS" || return 1
-  PROV_ID="$co_daemon" && stop_user_daemon && e2e_owner_signin "$NS" || return 1
-  e2e_client_call "{\"id\": 1, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$old\"}" >/dev/null || return 1
+  reply="$(e2e_client_call "{\"id\": 1, \"type\": \"remove_coordinator\", \"coordinator\": \"$co_id\"}")"
+  jq -e '.runtime.state == "removed"' >/dev/null <<<"$reply" || { say "remove_coordinator answered: $reply" >&2; return 1; }
+  e2e_wait_gone "$NS" pod "micold.dev/daemon=$co_daemon" || { say "the removed coordinator's daemon still has a pod" >&2; co_diagnose; return 1; }
+  reply="$(e2e_client_call "{\"id\": 1, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$old\"}")"
+  [ "$(jq -r .type <<<"$reply")" = ok ] || { say "the start of the user's daemon answered: $reply" >&2; return 1; }
   co_daemon="$old"
   for i in $(seq 1 60); do [ "$(co_daemon_status)" = online ] && break; sleep 2; done
   [ "$(co_daemon_status)" = online ] || { say "the user's daemon $old did not come back" >&2; co_diagnose; return 1; }

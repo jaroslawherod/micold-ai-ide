@@ -251,7 +251,9 @@ impl Loop {
             service.set_lost(look.seen.lost());
             // Before one is made: its pod holds the room the new one needs (#3156).
             for row in look.seen.rows.iter().filter(|row| row.emptied) {
-                service.supervisor().give_up_emptied(&row.id).await;
+                if service.supervisor().give_up_emptied(&row.id).await {
+                    service.notify_changed();
+                }
             }
         }
         for effect in upkeep.step(&look.seen) {
