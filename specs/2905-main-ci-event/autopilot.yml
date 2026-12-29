@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
 phase: milestones
-next_step: "milestone unit M1 again, from handover: T012 is next. ONE pull request for spec and code together; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
+next_step: "milestone unit M1 again, from handover: T022, the scoped gate and the reviews are next. ONE pull request for spec and code together; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones:
   - id: M1
@@ -159,14 +159,9 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  Done, committed and pushed: T001 to T011 (each ticked). main_ci_watch.rs is complete but for pointer_again (T015/T017) and is not started yet (T013), so it warns of dead code. `tests/main_ci.rs` (the rig and the test of T012) is written but NOT wired, NOT compiled and NOT ticked.
-  Next, T012: add `[[test]] name = "main_ci" path = "tests/main_ci.rs"` to crates/micold-orchestrator/Cargo.toml with a comment as its neighbours have, run it red (nothing is told in 60 s). T013: `main_ci_watch::watch(Arc::downgrade(&shared), Arc::clone(coordination));` after `pr_watch::watch(...)` in platform/runtime.rs (about line 1940); the same test green.
-  T014, core tests on the `Hub` of core/main_ci.rs (`read()` gives the events for c1; for a second coordinator use read_part(999), state.tell with another Reader, prune): the same run read again, re-run and failed again (`again` then `end`), a newer run failing in the same or fewer jobs: none; jobs "a" known and "z" new: order +z, a, already_failing true, run = the newest with a new job; a told job that passes and fails again: none; two failed runs between two reads: one event; c1 told, c2 not; after 31 days passed results that nobody was told of are gone, told and failed ones stay, told of a gone coordinator is gone.
-  T017/T020, `tell`: known = clone of told[coordinator][workflow] (do not take it out of `self.told`: settled reads it); broken empty and known not empty: About::recovered(known), drop the entry; else about.failed(&broken, &known), and extend the entry by broken. recovered: newest_run over the known jobs, event(RECOVERED_EVENT, run, {"meaning"}) as contracts/events.md gives it.
-  T015: World in tests/orchestrator/main_ci.rs; a stop between the transaction and the pointer: store an event by SqlMainCiStore::save without a pointer, then one round gives the pointer and no second message. In cycle_once: a flag in Memory (default: to do), at the first round and after pointers_of failed: messages.list of each coordinator of the ways, unread events of the two types, `messages::pointer_again` (pub(super)); make it pub(super)-reachable, it is in the same module tree. pointers_of errors are dropped today with unwrap_or_default: set the flag there. "Two failure events about one run are both stored": attempt 2 fails in a further job.
-  T016 and T019 in tests/main_ci.rs, by events and not by time: script attempt 2 of run 1 failing again together with a failing run of another workflow (8, "Docs"); when the event of Docs is there, CI still has one, as both are told in one cycle. Then a newer run 2 of CI that passes: one main_ci_recovered, still two failed. T018: see the task.
-  Then T021 (docs), T022, the scoped gate and the reviews of tasks/verify.md. NO PR: the close unit opens it.
-  Tools: /tmp/m1/go.sh <name> <cargo args> starts one cargo run detached (2 jobs) with its summary in /tmp/m1/<name>.sum, then `scripts/autopilot/hold.sh /tmp/m1/<name>.sum`; if /tmp is gone: `mise exec -- scripts/dev/build-lock.sh cargo ...` with CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0. One orchestrator test build takes about 6 minutes, so write the tests of several tasks before a build. One build at a time: 4Gi. MICOLD_TEST_POSTGRES_URL is not set here. Main moved the migration number once: check that 0048 is still free after a merge. Milestone gates: scoped-gate; excluded: visual (no client change), mutants and e2e-kind (on demand).
+  Done, committed and pushed: T001 to T021, all tests of the feature green (core 31, orchestrator 22, end-to-end 1).
+  Next: T022 (quickstart section A, by the scoped gate), then the scoped gate and the reviews A and B of tasks/verify.md. NO PR: the close unit opens it.
+  Tools: one build at a time (4Gi, peak seen 3.8), `mise exec -- scripts/dev/build-lock.sh cargo ...` with CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0. Check that migration 0048 is still free after a merge of main. MICOLD_TEST_POSTGRES_URL is not set here. Gates: scoped-gate; excluded: visual, mutants and e2e-kind.
 escalation: None.
 followups: []
 phase_times:

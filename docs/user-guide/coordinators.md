@@ -562,6 +562,16 @@ task that is **Done**, also when somebody merged the pull request on GitHub, and
 over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
 merged; it becomes *done* when the coordinator closes it.
 
+### CI on the default branch
+
+The runtime tells a running coordinator when GitHub Actions fails on the default branch of a repository of its
+selected projects (`main_ci_failed`), and when the jobs that failed have passed again (`main_ci_recovered`), each
+once and within about a minute of the end of the run. The same failure in the next run is not told again; a job
+that newly breaks is. The runtime starts no fix by itself: the coordinator decides what to do, or asks you.
+There is nothing to switch on, but the project's GitHub token needs *Actions: Read-only* and
+*Metadata: Read-only*; without them the coordinator is told nothing of it.
+[CI on the default branch](agent-tools.md#ci-on-the-default-branch) says what is in the events and when none comes.
+
 ### When a worker needs more
 
 A coordinator can read how each of its workers is doing: its memory and processor use beside their limits, its free disk,

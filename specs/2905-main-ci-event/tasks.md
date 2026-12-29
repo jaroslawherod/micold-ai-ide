@@ -77,7 +77,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   `crates/micold-orchestrator/Cargo.toml`, the rig of `unreported_pr.rs`): wait for the first
   `main_ci_failed` that a failed run puts into `read_inbox` and assert its run, commit and jobs; that there is no
   further one is T016
-- [ ] T013 [US1] Start `main_ci_watch::watch` beside `pr_watch::watch` in
+- [X] T013 [US1] Start `main_ci_watch::watch` beside `pr_watch::watch` in
   `crates/micold-orchestrator/src/platform/runtime.rs`; T012 passes
 
 ## Phase 4: User Story 2 - The same failure is told once (P1)
@@ -86,18 +86,18 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 
 **Independent Test**: raise the event, read again, restart, re-run and fail again, and count the events.
 
-- [ ] T014 [US2] Core tests in `core/main_ci.rs` for the *Transitions* table of `data-model.md` and FR-006:
+- [X] T014 [US2] Core tests in `core/main_ci.rs` for the *Transitions* table of `data-model.md` and FR-006:
   same run read again; re-run failing in the same or fewer jobs; newer run failing in them; a new job gives one
   event with `already_failing` and `new`; a told job that passes and fails again before a recovery; several
   failed runs between two reads; told entries of one coordinator do not count for another; passed results older
   than 30 days that are no told job are dropped, told entries of coordinators that no longer exist too (R6); in the body, the new jobs first
-- [ ] T015 [US2] Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` (FR-007, FR-010): store reopened
+- [X] T015 [US2] Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` (FR-007, FR-010): store reopened
   gives no further event, on both databases; two failure events about one run are both stored; a stop between
   the transaction and the pointer: `pointer_again` in the first cycle, no second message; an outage and then the
   same failure gives none
-- [ ] T016 [US2] Extend `orch-tests/main_ci.rs`: exactly one event after further cycles; read again,
+- [X] T016 [US2] Extend `orch-tests/main_ci.rs`: exactly one event after further cycles; read again,
   re-run and fail again: no further one
-- [ ] T017 [US2] Make T014, T015 and T016 pass in `core/main_ci.rs` and `orch/main_ci_watch.rs`
+- [X] T017 [US2] Make T014, T015 and T016 pass in `core/main_ci.rs` and `orch/main_ci_watch.rs`
 
 ## Phase 5: User Story 3 - The coordinator learns that main is well again (P2)
 
@@ -105,17 +105,17 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 
 **Independent Test**: after a failure event, let a newer run or the re-run pass and read the inbox.
 
-- [ ] T018 [US3] Core tests in `core/main_ci.rs` (FR-003): newer run passes; the re-run passes; another
+- [X] T018 [US3] Core tests in `core/main_ci.rs` (FR-003): newer run passes; the re-run passes; another
   workflow, a waiting, running or cancelled run give none; an older passed run with the failed one re-running
   gives none; a broken job skipped gives none, then one; the nameless job; two passed runs between two reads
   name the newer; never told gives none; a later failure after a recovery is told again; body of
   `main_ci_recovered` with `meaning`
-- [ ] T019 [US3] Extend `orch-tests/main_ci.rs`: a newer run passes: one `main_ci_recovered`
-- [ ] T020 [US3] Make T018 and T019 pass in `core/main_ci.rs`
+- [X] T019 [US3] Extend `orch-tests/main_ci.rs`: a newer run passes: one `main_ci_recovered`
+- [X] T020 [US3] Make T018 and T019 pass in `core/main_ci.rs`
 
 ## Phase 6: Documentation
 
-- [ ] T021 [P] Name both events, when they come and when not, and that the project's token needs
+- [X] T021 [P] Name both events, when they come and when not, and that the project's token needs
   *Actions: Read-only* and *Metadata*, in `docs/user-guide/coordinators.md`, `docs/user-guide/agent-tools.md`
   and `docs/user-guide/projects.md` (FR-015)
 - [ ] T022 Run `quickstart.md` section A; `mise run check`, `cargo fmt --check` and the clippy of the touched

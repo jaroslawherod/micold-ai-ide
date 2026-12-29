@@ -762,6 +762,38 @@ repository), `not_in_unit` (a repository of the project that the worker's unit d
 watched), `wrong_phase` (the task is in PLAN: `record_plan` comes first), `coordinator_report_pr`
 and `worker_pr` (the other role's tool).
 
+### CI on the default branch
+
+While a coordinator runs, the runtime also watches GitHub Actions on the default branch of each GitHub
+repository of its selected projects. Nobody has to ask for it. The coordinator gets one message per
+change through `read_inbox`; a worker gets none.
+
+| Event | Means |
+|---|---|
+| `main_ci_failed` | a workflow fails on the default branch. It names the `workflow`, the `run` with its number and page, the `commit` and up to 20 `failed_jobs`, with the number of the others in `more_failed_jobs`. A job with `new: true` is one you were not told of before; a job whose `name` is `null` stands for a run that failed without a failed job, as one that could not start. `already_failing` says that you were told before that this workflow fails |
+| `main_ci_recovered` | each job of the workflow that was failing has passed since, in the `run` named or an earlier one. A later failure is told again |
+
+The runtime starts no fix: the coordinator looks at the run and decides. An event comes within about a
+minute of the end of the run.
+
+No event comes for:
+
+- the same failure again: the next run fails in the same jobs or in fewer, a run started again fails again, or the
+  orchestrator starts again. A job that newly breaks is told with one more `main_ci_failed`;
+- a run that waits, is in progress, was cancelled or was skipped. A run that passes without having run the
+  broken job is no recovery;
+- a workflow that does not run on pushes, such as a nightly one of its own, and runs of pull requests;
+- a failure that was over before the coordinator was told of it;
+- a job that failed more than 24 hours before the runtime first read the repository and that no run has run since,
+  unless the newest run with a result is that one;
+- a broken job that was renamed or removed: no later run proves that it passes, so its `main_ci_recovered` does
+  not come;
+- a repository that is not on GitHub, or CI outside GitHub Actions.
+
+When GitHub cannot be read, no event comes, what is known stays, and the reason is in the orchestrator's log; a failure
+that is still there afterwards is told then. The project's token must be allowed to read *Actions*
+([GitHub access and Git author](projects.md#github-access-and-git-author)).
+
 ### GitHub issues
 
 A coordinator reads and writes the issues of its selected projects without a token of its own: the
