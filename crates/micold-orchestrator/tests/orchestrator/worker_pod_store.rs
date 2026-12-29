@@ -596,6 +596,20 @@ fn a_look_without_the_cluster_does_not_hide_the_first_task() {
             asked
         });
         assert_eq!(answer, Some(2));
+        // #3193: one that knows none and then one that knows it again, both while the board is read.
+        let mut asked = 0;
+        let answer = rig.queue.with_cluster(&places(1), || {
+            asked += 1;
+            if asked == 1 {
+                rig.queue.saw(look());
+                rig.queue.saw(Look {
+                    cluster: Some(places(1)),
+                    ..look()
+                });
+            }
+            asked
+        });
+        assert_eq!(answer, Some(2));
     });
 }
 
@@ -664,9 +678,7 @@ fn a_worker_without_a_pod_frees_its_place_and_takes_it_again_in_its_turn() {
         // #3193: what its caller read is from before a write of the board, which may have marked a
         // task first.
         let read = rig.pods.board_version().unwrap();
-        rig.queue
-            .change_beside(reads(255), &Beside::default(), |_| ())
-            .unwrap();
+        rig.started_task();
         assert_eq!(take_as_of(2, read), TookPlace::Waits, "the board moved on");
         assert_eq!(take(2), TookPlace::Done);
         assert_eq!(take(3), TookPlace::Changed, "once");

@@ -4,6 +4,7 @@
 //! look made just before it, gives it; every other one reads the last look to judge what is kept.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use micold_core::coordination::board::{wants_session, Item, Judged, Phase};
@@ -127,6 +128,9 @@ impl SqlQueueStore {
     /// Keeps what the daemons were just seen to have.
     pub fn saw(&self, look: Look) {
         let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref().is_some_and(|old| old.cluster != look.cluster) {
+            self.cluster_changes.fetch_add(1, Ordering::Relaxed);
+        }
         *last = Some(Arc::new(look));
     }
 
@@ -134,18 +138,20 @@ impl SqlQueueStore {
     /// has no cluster when no first task waited at it: one that was marked since then keeps its place
     /// from who read this. A look that began before `cluster` was read may end while `ask` reads the
     /// board, and bring back none or an older one, in which a place that is free now is still taken and
-    /// so kept for nobody: then it is asked once more. One caller at a time, under the place lock.
+    /// so kept for nobody: then it is asked once more, also when a later look has `cluster` again by
+    /// the end (#3193). One caller at a time, under the place lock.
     pub fn with_cluster<T>(&self, cluster: &Cluster, mut ask: impl FnMut() -> T) -> Option<T> {
         loop {
-            {
+            let before = {
                 let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
                 let look = last.as_mut()?;
                 Arc::make_mut(look).cluster = Some(cluster.clone());
-            }
+                self.cluster_changes.load(Ordering::Relaxed)
+            };
             let answer = ask();
-            let last = self.look.read().unwrap_or_else(|e| e.into_inner());
-            let knew = |look: &Arc<Look>| look.cluster.as_ref() == Some(cluster);
-            if last.as_ref().is_none_or(knew) {
+            // Under the lock, so that no look is between its count and its write.
+            let _last = self.look.read().unwrap_or_else(|e| e.into_inner());
+            if self.cluster_changes.load(Ordering::Relaxed) == before {
                 return Some(answer);
             }
         }
