@@ -106,17 +106,13 @@ async fn n1_a_message_sent_now_is_received_after_the_running_command() {
     assert!(paused.elapsed() < SHOWN);
     received_is(dir, &["m1", "q1"]).await;
     // The first command's end, the message, the second command.
-    let kinds: Vec<_> = one
-        .entries
-        .iter()
-        .map(|e| (&e["role"], &e["kind"]))
-        .collect();
-    let at = one
-        .entries
-        .iter()
-        .position(|e| e["text"] == "q1")
-        .expect("q1");
-    assert_eq!(one.entries[at + 1]["kind"], "tool_call", "{kinds:?}");
+    let after = |w: &Window| {
+        let at = w.entries.iter().position(|e| e["text"] == "q1")?;
+        Some(w.entries.get(at + 1)?["kind"].clone())
+    };
+    one.until("the second command", |w| after(w).is_some())
+        .await;
+    assert_eq!(after(&one), Some(json!("tool_call")), "{:?}", one.entries);
     rig.end_turn(1);
     delivered_is(dir, &["m1", "q1", "q2"]).await;
 }
