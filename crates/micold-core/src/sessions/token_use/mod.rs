@@ -13,6 +13,7 @@ pub mod record;
 pub mod split;
 pub mod transcript;
 pub mod turns;
+pub mod view;
 
 pub use kinds::Kinds;
 pub use owner::{Opener, Owner, Part, PartKind, Rule, Source, Thing};

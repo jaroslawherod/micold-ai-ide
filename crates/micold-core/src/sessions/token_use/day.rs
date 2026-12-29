@@ -468,10 +468,16 @@ impl Names {
     }
 }
 
-fn entry_row(e: &Entry) -> EntryRow {
+/// An output's tool is its place in `n`, where the tools stand already; a folded one is *other*.
+fn entry_row(e: &Entry, names: &mut Names) -> EntryRow {
     use serde_json::Value;
     let extra: Vec<Value> = match &e.extra {
         Extra::None => vec![],
+        Extra::Output { tool } => {
+            let kind = code(&THINGS, &Thing::Tool);
+            let known = names.index.contains_key(&(kind, tool.clone()));
+            vec![names.of(kind, if known { tool } else { OTHER }).into()]
+        }
         Extra::Rebuild { cause, owner } => vec![cause.clone().into(), owner.clone().into()],
         Extra::Compaction {
             before,
@@ -505,7 +511,11 @@ fn entry_row(e: &Entry) -> EntryRow {
     )
 }
 
-fn entry(kind: EntryKind, row: EntryRow) -> Entry {
+fn entry<'a>(
+    kind: EntryKind,
+    row: EntryRow,
+    name: &impl Fn(u32) -> Result<(u8, &'a str), serde_json::Error>,
+) -> Result<Entry, serde_json::Error> {
     let (id, request_id, began_at, label, context, tokens, requests, carried, weighted, x) = row;
     let text = |i: usize| {
         x.get(i)
@@ -516,7 +526,9 @@ fn entry(kind: EntryKind, row: EntryRow) -> Entry {
     let num = |i: usize| x.get(i).and_then(|v| v.as_u64()).unwrap_or_default();
     let extra = match kind {
         _ if x.is_empty() => Extra::None,
-        EntryKind::Output => Extra::None,
+        EntryKind::Output => Extra::Output {
+            tool: name(num(0) as u32)?.1.to_owned(),
+        },
         EntryKind::Rebuild => Extra::Rebuild {
             cause: text(0),
             owner: text(1),
@@ -534,7 +546,7 @@ fn entry(kind: EntryKind, row: EntryRow) -> Entry {
         },
         EntryKind::Read => Extra::Read { reads: num(0) },
     };
-    Entry {
+    Ok(Entry {
         id,
         request_id,
         began_at,
@@ -545,7 +557,7 @@ fn entry(kind: EntryKind, row: EntryRow) -> Entry {
         carried,
         weighted,
         extra,
-    }
+    })
 }
 
 impl DayUse {
@@ -623,7 +635,7 @@ impl DayUse {
                 )
             })
             .collect();
-        let rows = |list: &[Entry]| list.iter().map(entry_row).collect();
+        let mut rows = |list: &[Entry]| list.iter().map(|e| entry_row(e, &mut names)).collect();
         let body = Body {
             v: VERSION,
             p,
@@ -741,7 +753,8 @@ impl DayUse {
             .into_iter()
             .zip([body.lo, body.lr, body.lb, body.lc, body.la])
         {
-            *day.list_mut(kind) = rows.into_iter().map(|r| entry(kind, r)).collect();
+            let read: Result<Vec<_>, _> = rows.into_iter().map(|r| entry(kind, r, &name)).collect();
+            *day.list_mut(kind) = read?;
         }
         for c in body.cut {
             day.cut.push(*LISTS.get(c as usize).ok_or_else(bad)?);

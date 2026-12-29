@@ -705,6 +705,13 @@ mod tests {
         assert_eq!(sum(&all, Rule::ReadAgain).1, 45_000);
         let entry = &run.entry(EntryKind::Read)[0];
         assert_eq!((entry.id.as_str(), entry.label.as_str()), ("t1", "a.rs"));
+        let output = &run.entry(EntryKind::Output)[0];
+        assert_eq!(
+            output.extra,
+            Extra::Output {
+                tool: "Read".into()
+            }
+        );
         assert_eq!(
             (entry.tokens, entry.extra.clone()),
             (18_000, Extra::Read { reads: 3 })

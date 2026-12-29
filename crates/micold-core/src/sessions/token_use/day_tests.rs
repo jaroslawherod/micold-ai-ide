@@ -222,7 +222,9 @@ fn every_variant_survives_the_compact_json() {
         });
     }
     let extras = [
-        Extra::None,
+        Extra::Output {
+            tool: "*other*".into(),
+        },
         Extra::Read { reads: 4 },
         Extra::Rebuild {
             cause: "c".into(),
@@ -382,10 +384,13 @@ fn the_worst_body_is_at_most_200_000_bytes() {
                 requests: 1000,
                 carried: big,
                 weighted: wide,
-                extra: if kind == EntryKind::Agent {
-                    extra.clone()
-                } else {
-                    Extra::None
+                extra: match kind {
+                    EntryKind::Agent => extra.clone(),
+                    // A tool's name is a label: at most 64 bytes.
+                    EntryKind::Output => Extra::Output {
+                        tool: day.tools.keys().next().cloned().unwrap_or_default(),
+                    },
+                    _ => Extra::None,
                 },
             };
             day.add_entry(kind, &e);

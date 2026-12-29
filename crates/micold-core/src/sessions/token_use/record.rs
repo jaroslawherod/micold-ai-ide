@@ -127,6 +127,10 @@ pub enum Extra {
         returned: u64,
         model: String,
     },
+    Output {
+        /// The tool that was called.
+        tool: String,
+    },
     Read {
         reads: u64,
     },
