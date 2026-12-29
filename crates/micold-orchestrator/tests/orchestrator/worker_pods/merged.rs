@@ -3,6 +3,7 @@
 
 use super::away::blocks;
 use super::done::{shown, start_session};
+use super::hold::SlowRead;
 use super::*;
 
 /// The unit is closed after `report_done` with a merged pull request: its place on the host is free,
@@ -113,6 +114,51 @@ async fn failed_checks_bring_it_back_before_a_new_start() {
     assert!(at.join("draft").exists());
     assert_eq!(stand.task(&office, &later).await["phase"], "todo");
     assert!(stand.listener.most() <= 2, "{}", stand.listener.most());
+}
+
+/// Spec *Concurrency*: checks that fail while the pod still goes bring the worker back once that is gone, so
+/// there is one pod at a time.
+#[tokio::test(flavor = "multi_thread")]
+async fn checks_that_fail_while_its_pod_goes_bring_it_back_after_that() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.places(2);
+    stand.listener.lingers(true);
+    let (row, task) = stand.with_pull_request(&office).await;
+    let session = stand.session(&row).await;
+    let leaves = |w: &WorkerRecord| w.pod == PodAt::Suspending;
+    stand.row_that(&row.unit, "its pod ends", leaves).await;
+    github_says(&stand, 7, FAILED).await;
+    stand.some_looks().await;
+    assert_eq!(stand.workers().await[0].pod, PodAt::Suspending);
+    let item = stand.task(&office, &task).await;
+    assert_eq!(item["phase"], "ci", "it waits for its pod: {item}");
+
+    stand.listener.lingers(false);
+    stand.is_back(&row).await;
+    stand.phase_is(&office, &task, "implement").await;
+    stand.is_parked_no_more(&row).await;
+    assert_eq!(stand.session(&row).await, session);
+    assert!(stand.listener.most() <= 2, "{}", stand.listener.most());
+}
+
+/// FR-004: the same while what is unsaved is still read: the pod does not go at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn checks_that_fail_while_its_work_is_read_keep_its_pod() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    stand.commits(&row);
+    let slow = SlowRead::of(&stand.worktree(&row));
+    stand.listener.lingers(true);
+    stand.reports_pull_request(&office, &row, &task, 7).await;
+    until("it is parked", async || stand.unit(&row).await.is_parked()).await;
+    stand.some_looks().await;
+    github_says(&stand, 7, FAILED).await;
+    stand.phase_is(&office, &task, "implement").await;
+    slow.ends();
+    stand.some_looks().await;
+    assert_eq!(stand.workers().await[0].pod, PodAt::Present);
+    stand.is_parked_no_more(&row).await;
+    assert_eq!(stand.workers().await[0].pod, PodAt::Present);
 }
 
 /// US2.6, FR-016: green checks give a REVIEW/SHIP slot with no free place and no pod; a conflict then

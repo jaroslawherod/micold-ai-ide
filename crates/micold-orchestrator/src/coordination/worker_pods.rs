@@ -947,6 +947,7 @@ impl WorkerPods {
             }
             Effect::Check => {
                 seen.unsaved = Some(self.unsaved(row).await);
+                self.look_again(row, seen).await;
                 return true;
             }
         }
@@ -1686,6 +1687,10 @@ fn store_change(
             || old.pod == PodAt::Resuming && new.pod == PodAt::Present,
         ..Beside::default()
     };
+    let goes = old.pod == PodAt::Present && new.pod == PodAt::Suspending;
+    if goes && new.state == WorkerState::Running {
+        beside.at_rest = Some(new.unit.clone());
+    }
     let mut unit = None;
     let mut end: Option<NoWorker> = None;
     match change {

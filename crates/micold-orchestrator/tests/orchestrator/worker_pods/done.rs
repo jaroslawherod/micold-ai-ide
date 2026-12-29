@@ -26,11 +26,27 @@ impl Stand {
         task: &str,
         number: u64,
     ) {
+        self.commits(row);
+        self.reports_pull_request(office, row, task, number).await;
+    }
+
+    /// The worker of `row` commits a file and pushes it.
+    pub(super) fn commits(&self, row: &WorkerRecord) {
         let at = self.worktree(row);
         std::fs::write(at.join("mine"), "").unwrap();
         git(&at, &["add", "mine"]);
         git(&at, &["commit", "-qm", "work"]);
         self.push(&at);
+    }
+
+    /// The worker of `row` reports pull request `number` of its `task`, which then waits for its checks.
+    pub(super) async fn reports_pull_request(
+        &self,
+        office: &Office,
+        row: &WorkerRecord,
+        task: &str,
+        number: u64,
+    ) {
         let plan = json!({"plan": "do it"});
         self.worker_calls(row, "record_plan", plan).await;
         until("its plan is taken", async || {

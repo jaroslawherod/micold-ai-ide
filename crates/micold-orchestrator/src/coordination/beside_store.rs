@@ -55,6 +55,8 @@ pub struct Beside {
     pub failed: Option<String>,
     /// A failed unit that runs again, parked: a user started its session (#2968).
     pub revived: Option<String>,
+    /// A unit whose pod goes as its open task has no work for it: one that has takes everything back (#2968).
+    pub at_rest: Option<String>,
     /// A task, how its start ended, and the cause.
     pub ended_start: Option<(String, LastStart, Option<String>)>,
     /// Tasks that a refusal for want of room leaves to be told again.
@@ -93,6 +95,7 @@ impl Beside {
             && self.stop.is_none()
             && self.failed.is_none()
             && self.revived.is_none()
+            && self.at_rest.is_none()
             && self.ended_start.is_none()
             && self.untold.is_empty()
             && self.forgotten.is_empty()

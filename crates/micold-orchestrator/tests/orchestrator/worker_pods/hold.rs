@@ -5,6 +5,10 @@ use super::away::blocks;
 use super::done::{shown, start_session};
 use super::room::{no_node, ENROL};
 use super::*;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::depth::{Depth, Standing};
+use micold_daemon::workspaces::ops::{create_session_with_prompt, NewSession};
 
 impl Stand {
     /// A user's order about `task`.
@@ -67,6 +71,44 @@ impl Drop for NoAnswer {
         drop(open.read(true).write(true).open(&self.head));
         let _ = std::fs::remove_file(&self.head);
         let _ = std::fs::write(&self.head, &self.was);
+    }
+}
+
+/// What is unsaved in a worktree is read until [`Self::ends`]: `git status` waits for the file of what the
+/// repository ignores.
+pub(super) struct SlowRead {
+    ignores: PathBuf,
+}
+
+impl SlowRead {
+    /// Of the worktree `at`, where the git of the test has nothing more to do.
+    pub(super) fn of(at: &Path) -> Self {
+        let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let ignores = Path::new(git(at, &common).trim()).join("info/exclude");
+        std::fs::create_dir_all(ignores.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_file(&ignores);
+        let made = std::process::Command::new("mkfifo").arg(&ignores).status();
+        assert!(made.unwrap().success());
+        Self { ignores }
+    }
+
+    /// The read goes on, which was waiting.
+    pub(super) fn ends(self) {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let mut open = std::fs::OpenOptions::new();
+        // Refused while nobody reads.
+        let writes = open.write(true).custom_flags(libc::O_NONBLOCK);
+        writes.open(&self.ignores).expect("its work was being read");
+    }
+}
+
+impl Drop for SlowRead {
+    fn drop(&mut self) {
+        let mut open = std::fs::OpenOptions::new();
+        let waits = open.read(true).write(true).open(&self.ignores);
+        let _ = std::fs::remove_file(&self.ignores);
+        let _ = std::fs::write(&self.ignores, "");
+        drop(waits);
     }
 }
 
@@ -420,6 +462,76 @@ async fn held_and_parked_workers_of_before_give_their_pods_back() {
         assert_eq!(away.state, WorkerState::Running);
         assert!(away.unsaved.unwrap().contains("draft"));
     }
+}
+
+/// FR-004: a held worker whose task is resumed while what it has unsaved is still read works on in the pod
+/// that it has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_resumed_while_its_work_is_read_keeps_its_pod() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    let slow = SlowRead::of(&stand.worktree(&row));
+    // A pod that is given back would be seen.
+    stand.listener.lingers(true);
+    stand.order("hold_task", &task).await;
+    until("it is parked", async || stand.unit(&row).await.is_parked()).await;
+    stand.some_looks().await;
+    stand.order("resume_task", &task).await;
+    until("it goes on", async || {
+        let item = stand.task(&office, &task).await;
+        item["on_hold"].is_null() && item["holds_slot"] == true
+    })
+    .await;
+    slow.ends();
+    stand.some_looks().await;
+    assert_eq!(stand.workers().await[0].pod, PodAt::Present);
+    stand.is_parked_no_more(&row).await;
+    assert_eq!(stand.workers().await[0].pod, PodAt::Present);
+    assert_eq!(stand.listener.there(), 2);
+}
+
+/// FR-004: a held worker with another session on its daemon, one that it started itself and that is quiet at
+/// its prompt, gives its pod back too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_worker_with_a_second_idle_session_gives_its_pod_back() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    let session = stand.session(&row).await;
+    let state = stand.state_of(row.instance.as_ref().unwrap());
+    let at = stand.worktree(&row);
+    let project = state.catalog_snapshot().projects[0].path.clone();
+    let new = NewSession {
+        project: &project,
+        worktree_dir: at.file_name().unwrap().to_str().unwrap(),
+        cwd: &at,
+        cli: AiCli::ClaudeCode,
+        structured: Some(true),
+        additional: Additional::Yes,
+        parameters: None,
+        standing: Standing::worker(Depth(1)),
+    };
+    let (_, typed) = create_session_with_prompt(&state, new, None).await.unwrap();
+    typed.unwrap();
+    state.broadcast_catalog();
+    drop(state);
+    until("both are quiet", async || {
+        let mut feed = stand.api.client().await;
+        let shown = feed.ask(json!({"id": 1, "type": "subscribe"})).await;
+        let shown = shown["snapshot"]["sessions"].as_array().unwrap().clone();
+        let own = shown.iter().find(|s| s["id"] == session.as_str());
+        let at = own.map(|s| s["location_id"].clone());
+        let quiet = |s: &&Value| {
+            Some(&s["location_id"]) == at.as_ref()
+                && (s["state"] == "idle" || s["state"] == "waiting")
+        };
+        shown.iter().filter(quiet).count() == 2
+    })
+    .await;
+
+    stand.order("hold_task", &task).await;
+    let away = stand.is_away(&row).await;
+    assert_eq!(away.state, WorkerState::Running);
+    assert_eq!(stand.listener.there(), 1, "the coordinator's");
 }
 
 /// Spec *Concurrency*: a hold and a resume in quick succession, also over a restart, never give two pods

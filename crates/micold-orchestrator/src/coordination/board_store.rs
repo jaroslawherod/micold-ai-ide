@@ -1438,6 +1438,11 @@ impl SqlQueueStore {
                 return Ok(None);
             };
             let mut loaded = self.load(&mut tx, reads).await?;
+            if let Some(unit) = &beside.at_rest {
+                if !super::worker_place::rests_in(&mut tx, &tenant, &loaded, unit).await? {
+                    return Ok(None);
+                }
+            }
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             let auto_fix = loaded.auto_fix.clone();
             let out = f(&mut loaded);

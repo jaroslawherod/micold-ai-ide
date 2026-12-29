@@ -700,7 +700,6 @@ fn a_held_and_a_parked_worker_give_their_pod_back_once_no_turn_runs() {
     }
     let still = [
         (TaskSeen::OnHold, SessionSeen::InTurn),
-        (TaskSeen::OnHold, SessionSeen::Idle),
         (TaskSeen::Parked, SessionSeen::InTurn),
         (TaskSeen::Wants, SessionSeen::Ended),
         (TaskSeen::Other, SessionSeen::Idle),
@@ -714,6 +713,20 @@ fn a_held_and_a_parked_worker_give_their_pod_back_once_no_turn_runs() {
             "{task:?}"
         );
     }
+}
+
+/// FR-004: the board stops the session of a held worker alone, so any other one that is left idle on its
+/// daemon is ended here, and the pod goes then.
+#[test]
+fn a_session_left_idle_beside_that_of_a_held_worker_is_ended_first() {
+    let held = |session| asked_of(TaskSeen::OnHold, linked(5, Some(session)));
+    let idle = run(&at_work(), &held(SessionSeen::Idle));
+    assert_eq!(
+        (idle.record, &idle.effects[..]),
+        (at_work(), &[Effect::EndSession][..])
+    );
+    let gone = read(&at_work(), &held(SessionSeen::Ended), UnsavedSeen::Nothing);
+    assert_eq!(gone.record.pod, PodAt::Suspending);
 }
 
 /// FR-004: one that cannot be reached goes after the bound, marks nobody, and clears a mark once.

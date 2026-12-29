@@ -400,13 +400,12 @@ pub(super) fn without_work(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) 
     if record.by_hand {
         return in_use(record, session, seen, bounds);
     }
-    let rests = match session {
-        SessionSeen::InTurn => false,
-        // The board stops the session of a held one.
-        SessionSeen::Idle => !on_hold,
-        SessionSeen::Ended => true,
-    };
-    rests.then(|| put_aside(record, seen))
+    match session {
+        SessionSeen::InTurn => None,
+        // The board stops the session of its unit alone, and any other one may be left at its prompt.
+        SessionSeen::Idle if on_hold => Some(Stepped::ask(record, Effect::EndSession)),
+        SessionSeen::Idle | SessionSeen::Ended => Some(put_aside(record, seen)),
+    }
 }
 
 /// A user runs the session of a parked worker: its pod stays until no turn ran in it for a while

@@ -15,10 +15,12 @@ use micold_core::platform::client_api::messages::Snapshot;
 use micold_core::workspaces::repository::identity_label;
 
 use serde_json::json;
+use sqlx::AnyConnection;
 
 use super::placing::placed_of;
 use super::worker_pods::{of_worker, ref_of, text, WorkerPods, PUT_AWAY_EVENT};
 use super::worker_pods_store::TookPlace;
+use crate::coordination::board_store::Loaded;
 use crate::coordination::service::CoordinationService;
 use crate::fleet::link_start::project_holding;
 use crate::workspaces::projects_store::ProjectRow;
@@ -43,6 +45,24 @@ impl WorkerPods {
                 }
             }
             PodAt::Present | PodAt::Away => {}
+        }
+    }
+
+    /// Read again what a worker of an open task is asked for and does, once its unsaved work was read: that
+    /// takes a while, in which it may have been given work.
+    pub(super) async fn look_again(&self, row: &WorkerRecord, seen: &mut Seen) {
+        if seen.task.is_none() {
+            return;
+        }
+        let of_task = row.clone();
+        let asked = self.db(move |coordination| {
+            let units = coordination.units.units().map_err(text)?;
+            task_seen(coordination, &of_task, &units)
+        });
+        // One that cannot be read now has work, as far as anybody knows.
+        seen.task = asked.await.unwrap_or(None);
+        if let Some(daemon) = row.instance.as_deref().filter(|_| seen.session.is_some()) {
+            seen.session = self.sessions(daemon).await;
         }
     }
 
@@ -143,6 +163,32 @@ pub(super) fn task_seen(
         Some(_) if parked => TaskSeen::Parked,
         _ => TaskSeen::Other,
     }))
+}
+
+/// Whether the open task of `unit` still has no work for it, as the caller's transaction, which holds the lock of
+/// the board, sees both: it is on hold, or asks for no session and its unit is parked.
+pub(super) async fn rests_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    board: &Loaded,
+    unit: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut open = board.tasks.iter().filter(|t| t.is_open());
+    let Some(task) = open.find(|t| t.unit.as_deref() == Some(unit)) else {
+        return Ok(false);
+    };
+    if task.on_hold() || board.wants_session(&task.task.id) {
+        return Ok(task.on_hold());
+    }
+    let parked = sqlx::query(
+        "SELECT id FROM units WHERE tenant_id = $1 AND id = $2 AND state = 'running' \
+         AND parked_at IS NOT NULL",
+    )
+    .bind(tenant.to_owned())
+    .bind(unit.to_owned())
+    .fetch_optional(conn)
+    .await?;
+    Ok(parked.is_some())
 }
 
 /// What the coordinator reads once the pod of a worker that it was told is unreachable, or waits for
