@@ -11,15 +11,15 @@ model: opus
 supervised: false
 worktree_branch: task-7b8c3845
 started: 2026-12-28
-phase: milestones
-next_step: "milestone unit M1 again, from handover: T022, the scoped gate and the reviews are next. ONE pull request for spec and code together; no design PR, no close PR. Never merge it, never enable auto-merge, never push to main"
+phase: close
+next_step: "wait for the answer to `escalation` (review A, F1); then the change, its review and the ONE pull request for spec and code. Never merge it, never enable auto-merge, never push to main"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T022
     tier: full
     deliverable: main_ci_failed and main_ci_recovered reach the coordinator's inbox
-    state: handover
+    state: done
 tasks:
   - id: SPEC
     unit: Spec 2905
@@ -66,7 +66,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: scoped-gate
         status: run
@@ -175,12 +175,18 @@ reviews:
     snapshot: "f8800b09cffc49001d3715bb3a1defbe477dcff2:ec23bbdbb5cb82f5841ad7aee6b28252303800f0"
     head: c601c4aa40ddeaed7aa475a9c23a16c97037a9ec
     verdict: "CHANGES: 2 MAJOR (the red run of U2, the gate result in the ledger), both records fixed; no code change"
+  - review: Close review
+    round: 1
+    scope: M1
+    snapshot: "4fad6b3de4302726e763439d48bd7baea71aa148:cf9904f726b68a397d77f53634efc6f36aaa845f"
+    head: b714a998365ee6090fc2e47a587497ede86afa66
+    verdict: "MINOR-ONLY: 3 MINOR, all fixed, prose only"
 declined: []
 handover: |
-  Done, committed and pushed: T001 to T021; review A rounds 1 and 2 (round 2 clean); main merged at c68fe60b7.
-  Next: the final gate (/var/lib/micold-daemon/home/m1run/gate2.sh, log beside it; it covers quickstart section A), tick T022, review B. NO PR.
-  Gate of 2026-12-29 11:50: 2 orchestrator tests failed, neither ours. `worker_pods::resize::a_session_that_its_new_pod_left_down_is_started_in_its_conversation`: the TMPDIR of the gate lay under /var/lib/micold-daemon and the test forbids the word "daemon" in the text; it fails each time there and passes with TMPDIR=/tmp. `worker_pods::away::a_kept_pod_whose_volume_is_gone_is_released_in_silence`: "nothing within 20s" once under load; since then green alone (4 of 4), with all 257 worker_pods tests, and 48 of 48 with 12 copies at once.
-  Tools: one build at a time (6Gi), CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0, TMPDIR=/tmp. MICOLD_TEST_POSTGRES_URL is not set here.
+  Done, committed and pushed: M1 (T001 to T022, reviews A and B); of the close: the audit of the tests, its findings 2 and 4 closed with two new tests, the drift check, the close review (3 MINOR, fixed). `origin/main` merged at 24f2d13e3.
+  The audit says FAIL (tdd/verification.md) for one thing that cannot be made good: the fake GitHub (U2) was written together with its tests. Its finding 3 (nothing asserts that the coordinator's session is woken) is open too.
+  Next: the answer to `escalation`. Then the change it asks for, test first, with a new round of review A for that diff; merge `origin/main`; set the Status of spec.md; phase done; the one PR. NO PR before the answer.
+  Tools: one build at a time (6Gi), CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0, TMPDIR=/tmp (with another TMPDIR under /var/lib/micold-daemon a test of worker_pods::resize fails, for the word "daemon"). MICOLD_TEST_POSTGRES_URL is not set here.
 escalation: |
   Category 6, the plan proved false and the fix changes requirements (review A of M1, F1, MAJOR, open).
   Question: a job of a main run hits its time limit (`timeout-minutes`). Is the coordinator told?
@@ -216,6 +222,11 @@ phase_times:
     started_at: "2026-12-28T22:18:06Z"
     ended_at: "2026-12-28T22:33:25Z"
     wall_seconds: 919
+  - phase: milestones
+    kind: work
+    started_at: "2026-12-28T22:33:25Z"
+    ended_at: "2026-12-29T14:59:04Z"
+    wall_seconds: 59139
 tokens:
   - phase: spec
     kind: unit
@@ -831,4 +842,349 @@ tokens:
     wall_s: 13220
     tool_calls: 117
     rebuilds: 3
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 224
+    cache_read: 11023638
+    cache_write: 335399
+    output: 34674
+    cost_eq: 1946756
+    wall_s: 60032
+    tool_calls: 140
+    rebuilds: 3
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 2905 [a078f8]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 402592
+    cache_write: 95294
+    output: 7212
+    cost_eq: 195453
+    wall_s: 53429
+    tool_calls: 16
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 2905 [a12e40]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 2
+    cache_read: 216491
+    cache_write: 2197
+    output: 526
+    cost_eq: 27027
+    wall_s: 14
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 2905 part 7 [a139fd]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 44
+    cache_read: 1757668
+    cache_write: 224894
+    output: 18374
+    cost_eq: 548798
+    wall_s: 50908
+    tool_calls: 34
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 2905 part 2 [a1e62e]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 38
+    cache_read: 1865526
+    cache_write: 152506
+    output: 56841
+    cost_eq: 661428
+    wall_s: 3836
+    tool_calls: 33
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M1 2905 [a37766]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 953756
+    cache_write: 109490
+    output: 8623
+    cost_eq: 275381
+    wall_s: 50716
+    tool_calls: 27
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a3b721]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 14
+    cache_read: 434228
+    cache_write: 131193
+    output: 10433
+    cost_eq: 259593
+    wall_s: 795
+    tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "TDD verify 2905 [a757c9]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 2
+    cache_read: 0
+    cache_write: 17653
+    output: 697
+    cost_eq: 25553
+    wall_s: 4
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 2905 part 3 [a76731]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 52
+    cache_read: 3140357
+    cache_write: 373702
+    output: 53115
+    cost_eq: 1046790
+    wall_s: 37279
+    tool_calls: 52
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "general-purpose [a7a78f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 34
+    cache_read: 1897469
+    cache_write: 186140
+    output: 37771
+    cost_eq: 611311
+    wall_s: 1389
+    tool_calls: 34
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 2905 part 8 [a7d5cd]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 52
+    cache_read: 1655597
+    cache_write: 206305
+    output: 20066
+    cost_eq: 523823
+    wall_s: 54438
+    tool_calls: 39
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 2905 part 5 [a875b0]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 669612
+    cache_write: 117811
+    output: 20156
+    cost_eq: 315023
+    wall_s: 39312
+    tool_calls: 25
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Close review 2905 [a894a6]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 66449
+    cache_write: 75999
+    output: 4489
+    cost_eq: 124095
+    wall_s: 22823
+    tool_calls: 9
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 2905 part 4 [a92700]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 34
+    cache_read: 1921135
+    cache_write: 163064
+    output: 22749
+    cost_eq: 509722
+    wall_s: 38930
+    tool_calls: 40
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 2905 [a98103]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 14
+    cache_read: 311190
+    cache_write: 107604
+    output: 11961
+    cost_eq: 225443
+    wall_s: 1539
+    tool_calls: 19
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "TDD verify 2905 [ab8ef0]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 32
+    cache_read: 1458294
+    cache_write: 160530
+    output: 14363
+    cost_eq: 418339
+    wall_s: 22656
+    tool_calls: 34
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M1 2905 part 6 [abe92a]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 46
+    cache_read: 2064485
+    cache_write: 266326
+    output: 27737
+    cost_eq: 678087
+    wall_s: 41156
+    tool_calls: 40
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "TDD verify 2905 [acf165]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 28
+    cache_read: 1275205
+    cache_write: 145261
+    output: 21957
+    cost_eq: 418910
+    wall_s: 21472
+    tool_calls: 30
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Close 2905 [ada4da]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 62
+    cache_read: 1511394
+    cache_write: 627846
+    output: 20612
+    cost_eq: 1039069
+    wall_s: 60248
+    tool_calls: 44
+    rebuilds: 6
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M1 2905 round 2 [ae65ba]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 18
+    cache_read: 357254
+    cache_write: 69767
+    output: 10380
+    cost_eq: 174852
+    wall_s: 90
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 1110
+    cache_read: 42836971
+    cache_write: 4956622
+    output: 685713
+    cost_eq: 14225417
+    wall_s: 584982
+    tool_calls: 960
+    rebuilds: 23
+    review_rounds: "12"
+  - phase: milestones
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 582
+    cache_read: 23653290
+    cache_write: 3406349
+    output: 495610
+    cost_eq: 9101896
+    wall_s: 362568
+    tool_calls: 561
+    rebuilds: 17
+    review_rounds: -
+  - phase: milestones
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 528
+    cache_read: 19183681
+    cache_write: 1550273
+    output: 190103
+    cost_eq: 5123521
+    wall_s: 222414
+    tool_calls: 399
+    rebuilds: 6
     review_rounds: -
