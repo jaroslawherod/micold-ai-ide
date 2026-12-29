@@ -121,7 +121,11 @@ test("a dead worker is restarted from its card, by pointer and by keyboard, on a
   for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
     await dies();
-    if (viewport.width < 600) await page.getByTestId(`board-${BOARD_PROJECT}-show-implement`).click();
+    if (viewport.width < 600) {
+      // A phone has no tabs: the narrowed desk shows the chat until its board view is opened.
+      await openDeskPart(page, "kanban");
+      await page.getByTestId(`board-${BOARD_PROJECT}-show-implement`).click();
+    }
     await expect(page.getByTestId("task-released-a")).toContainText("Holds no place");
     await expect(page.getByTestId(`${boardColumn("implement")}-released`)).toHaveText("1 without a place");
     const card = await new AxeBuilder({ page }).include('[data-testid="task-a"]').withRules(["color-contrast"]).analyze();
