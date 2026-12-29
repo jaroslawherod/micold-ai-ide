@@ -775,10 +775,10 @@ fn an_item_without_a_pod_gets_slot_and_place_together() {
         }
         item
     };
-    let conflict = || {
+    let returned_for = |cause| {
         let mut item = returns(item("a", Phase::ReviewShip), Phase::Implement, 1);
         if let Some(want) = item.open_mut().and_then(|o| o.want.as_mut()) {
-            want.cause = MoveCause::Conflict;
+            want.cause = cause;
         }
         item
     };
@@ -788,7 +788,8 @@ fn an_item_without_a_pod_gets_slot_and_place_together() {
             Phase::Ci,
         ),
         (blocked(), Phase::Ci),
-        (conflict(), Phase::ReviewShip),
+        (returned_for(MoveCause::Conflict), Phase::ReviewShip),
+        (returned_for(MoveCause::ChangesRequested), Phase::ReviewShip),
         (
             item("a", Phase::Plan).wants(Phase::Implement, 1),
             Phase::Plan,
