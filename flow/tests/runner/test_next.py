@@ -279,7 +279,6 @@ before = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen", paths
             stand.call("returned", "red")
 
     def test_a_done_step_sees_the_paths_of_every_part(self):
-        opens_the_hand_off(self)
         stand = Stand(self, flow('[actions.hand-off]\nbefore = [{ run = "echo $MICOLD_FLOW_BASE > ../../seen", paths = ["one.txt"] }]\n'))
         base = stand.head()
         stand.to("build/1")
