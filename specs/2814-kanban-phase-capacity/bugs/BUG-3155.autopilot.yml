@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-1vfsfv
 started: 2026-12-29
 phase: implement
-next_step: "Review A of M7 (medium, /tmp/bug3155-review/review-a-M7.md), then open the PR from /tmp/bug3155-review/pr-title.txt and pr-body.md"
+next_step: "Review A M7 round 2 (scoped, /tmp/bug3155-review/review-a-M7-r2.md), then open the PR from /tmp/bug3155-review/pr-title.txt and pr-body.md"
 prs: []
 milestones:
   - id: M7
@@ -54,6 +54,9 @@ tasks:
       - gate: "visual pass"
         status: excluded
         reason: "visual-change.sh exits 1"
+      - gate: "review A round 1 fixes (F1-F8): clippy -D warnings (core, orchestrator, e2e, daemon), cargo fmt --check, micold-core and micold-orchestrator tests, flow.test.sh"
+        status: run
+        result: "green but the 4 core tests that fail for root; failed once each and passed again: a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work, auth_http a_refused_local_link; a_kept_pod_whose_volume_is_gone_is_released_in_silence fails on origin/main too"
 decisions:
   - id: D1
     phase: bugfix
@@ -91,8 +94,14 @@ reviews:
     scope: M7
     snapshot: "45c985fc73362be00b0ba409eb4cbe8578ef01f6:bf02599d336e75f8dd3a451f588ed4f6e09fcbe7"
     head: bf02599d336e75f8dd3a451f588ed4f6e09fcbe7
-    verdict: "pending: prompt at /tmp/bug3155-review/review-a-M7.md"
+    verdict: "CHANGES (8 findings: 5 MAJOR, 3 MINOR)"
 declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: bugfix
+    kind: work
+    started_at: "2026-12-29T07:44:35Z"
+    ended_at: "2026-12-29T09:47:50Z"
+    wall_seconds: 7395
