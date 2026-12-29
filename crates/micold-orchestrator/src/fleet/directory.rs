@@ -1451,6 +1451,14 @@ pub struct InProcess {
     task: Option<String>,
 }
 
+/// Stop session `session` of a daemon that is being removed.
+pub(crate) async fn stop_session(shared: &Arc<Shared>, daemon: &str, session: &str) {
+    let directory = InProcess::new(Arc::clone(shared));
+    if let Err(error) = directory.stop(daemon, session).await {
+        tracing::warn!(daemon, error = %error.message, "a removed daemon's session was not stopped");
+    }
+}
+
 /// Ask `daemon` for the rest of its token use before its instance is deleted (#3141 FR-003).
 pub(crate) async fn drain_token_use(shared: &Arc<Shared>, daemon: &str) {
     if let Some(services) = shared.services() {

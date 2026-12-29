@@ -361,3 +361,19 @@ fn a_confirmed_remove_drains_the_daemon_first() {
     rig.owner("d1", remove(true)).unwrap();
     assert_eq!(*seen.lock().unwrap(), [("d1".to_owned(), 1)]);
 }
+
+/// #3141 A2: a turn still open hands over nothing, so the sessions end before the drain.
+#[test]
+fn a_remove_ends_the_sessions_before_it_drains() {
+    let rig = rig();
+    rig.running("d1");
+    rig.probe.set("d1", Some(vec!["s1"]));
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (ended, drained) = (Arc::clone(&seen), Arc::clone(&seen));
+    rig.probe
+        .on_end(move |daemon| ended.lock().unwrap().push(format!("end {daemon}")));
+    rig.probe
+        .on_drain(move |daemon| drained.lock().unwrap().push(format!("drain {daemon}")));
+    rig.owner("d1", remove(true)).unwrap();
+    assert_eq!(*seen.lock().unwrap(), ["end d1", "drain d1"]);
+}

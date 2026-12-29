@@ -2122,6 +2122,17 @@ impl<T> Drop for AbortOnDrop<T> {
 struct SessionProbe(std::sync::Weak<Shared>);
 
 impl provisioning::DaemonProbe for SessionProbe {
+    fn end_sessions<'a>(&'a self, daemon: &'a str) -> futures_util::future::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let live = self.probe(daemon, list::Probed::Live).await;
+            if let Some(shared) = self.0.upgrade() {
+                for session in live.into_iter().flatten() {
+                    crate::fleet::directory::stop_session(&shared, daemon, &session).await;
+                }
+            }
+        })
+    }
+
     fn drain_token_use<'a>(&'a self, daemon: &'a str) -> futures_util::future::BoxFuture<'a, ()> {
         Box::pin(async move {
             if let Some(shared) = self.0.upgrade() {
