@@ -3304,9 +3304,12 @@ fn a_dead_worker_frees_its_place_after_fifteen_minutes_for_each_cause() {
             emit_capacity_free(&w.env(), &running, true).unwrap();
             assert_eq!(slot(&w.stored(&first)), Slot::Taken, "{cause:?}");
             assert!(w.events("capacity_free").is_empty());
+            // The mark alone opens no place; the release opens one, also for who was told before.
+            assert_eq!(w.queue.capacity_version().unwrap(), 0, "{cause:?}");
             w.now = 1_900;
             advance(&w.env(), &seen).unwrap();
             assert_eq!(slot(&w.stored(&first)), Slot::Released, "{cause:?}");
+            assert_eq!(w.queue.capacity_version().unwrap(), 1, "{cause:?}");
             emit_capacity_free(&w.env(), &running, true).unwrap();
             emit_capacity_free(&w.env(), &running, true).unwrap();
             assert_eq!(w.events("capacity_free").len(), 1, "{cause:?}");
