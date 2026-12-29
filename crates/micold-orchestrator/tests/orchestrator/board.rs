@@ -23,6 +23,7 @@ use micold_core::coordination::worker_pod::{Accepted, WorkerRecord, WorkerState}
 use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
+use micold_core::platform::client_api::flow_refusal::FlowUnread;
 use micold_core::platform::client_api::messages::{FirstRoom, RoomKind};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::trackers::github::GithubRepo;
@@ -35,6 +36,7 @@ use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
+use micold_orchestrator::coordination::flow_source::Repository;
 use micold_orchestrator::coordination::holds::{self, OrderedBy};
 use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{serve as serve_message, Caller, MessageEnv};
@@ -42,30 +44,31 @@ use micold_orchestrator::coordination::messages_store::SqlMessageStore;
 use micold_orchestrator::coordination::operations::auto_start::{
     auto_start_next, first_start_next, tell_auto_start,
 };
-use micold_orchestrator::coordination::operations::start_task::{admit, claim, link_start};
+use micold_orchestrator::coordination::operations::start_task::{admit, link_start};
 use micold_orchestrator::coordination::operations::{
-    answer_question, cancel_task, clear_task_first, hold_task, remove_dependency, resume_task,
-    run_task_first, watch_pr, Asker,
+    answer_question, cancel_task, clear_task_first, hold_task, remove_dependency, report_not_ready,
+    resume_task, run_task_first, watch_pr, Asker,
 };
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::plan_comment::{marker, post_due, Target};
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
 use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv, ProjectRepos};
 use micold_orchestrator::coordination::queue::{
-    boot, close_coordinator, emit_capacity_free, kept_host_room, serve, settle, task_branch,
+    boot, close_coordinator, emit_capacity_free, kept_host_room, next_branch, serve, settle,
     QueueEnv,
 };
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
+use micold_orchestrator::coordination::task_flows_store::FixedFlow;
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
 use micold_orchestrator::platform::store::StoreHandle;
-use micold_orchestrator::trackers::github_writes::labels;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
 use super::store_support::{dialect_handles, text_rows};
+use super::support::claim;
 
 pub(super) struct World {
-    db: Arc<StoreHandle>,
+    pub(super) db: Arc<StoreHandle>,
     pub(super) queue: SqlQueueStore,
     pub(super) messages: SqlMessageStore,
     pub(super) prs: SqlPrStore,
@@ -76,7 +79,7 @@ pub(super) struct World {
     pub(super) now: i64,
 }
 
-fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
+pub(super) fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
     World {
         db: handle.clone(),
         queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
@@ -106,8 +109,14 @@ fn limits(plan: u32, implement: u32, ci: u32, review_ship: u32) -> KanbanDefault
 
 /// The time of a report made now: later than any read before it, which would count as made for it.
 pub(super) fn report_ms() -> i64 {
-    std::thread::sleep(std::time::Duration::from_millis(2));
-    wall_ms()
+    let before = wall_ms();
+    loop {
+        let now = wall_ms();
+        if now > before {
+            return now;
+        }
+        std::thread::yield_now();
+    }
 }
 
 impl World {
@@ -144,7 +153,9 @@ impl World {
 
     /// Starts `task` with its unit; the unit's id.
     pub(super) fn start(&self, task: &str) -> String {
-        let t = self.queue.get(task).unwrap().unwrap().task;
+        let stored = self.queue.get(task).unwrap().unwrap();
+        let branch = next_branch(&stored, &self.units.units().unwrap());
+        let t = stored.task;
         claim(
             &self.env(),
             &t.coordinator,
@@ -153,7 +164,7 @@ impl World {
             false,
         )
         .unwrap();
-        let unit = NewUnit::new(&t.project, task_branch(task), "d1")
+        let unit = NewUnit::new(&t.project, branch, "d1")
             .unwrap()
             .for_coordinator(CoordinatorId::new(&t.coordinator))
             .with_session(format!("s-{task}"));
@@ -382,7 +393,7 @@ fn a_failed_auto_start_tells_once_holds_the_task_and_start_or_reorder_release_it
         assert_eq!(next(&w).as_deref(), Some(task.as_str()));
         tell_auto_start(&w.env(), &stored, Err(&refused)).unwrap();
         let sel = ["a".to_owned()];
-        let mut judge = |_: &str| Ok(());
+        let mut judge = |_: &str| Ok(FixedFlow::of_a_test());
         admit(&w.env(), "c1", &sel, &task, false, &mut judge).unwrap();
         assert!(
             !w.queue.get(&task).unwrap().unwrap().held,
@@ -401,6 +412,37 @@ fn an_auto_start_is_told_once_per_start() {
             tell_auto_start(&w.env(), &stored, Ok("unit-1")).unwrap();
         }
         assert_eq!(w.events("auto_started").len(), 1);
+    });
+}
+
+/// #3060 FR-013: a task that was not ready starts again in the same attempt, with another worker.
+#[test]
+fn an_auto_start_after_a_task_was_not_ready_is_told_too() {
+    each(|w| {
+        w.queue.set_kanban(auto(3));
+        let task = w.add("a", "one", None);
+        let auto_starts = || {
+            assert_eq!(next(&w).as_deref(), Some(&*task));
+            let unit = w.start(&task);
+            tell_auto_start(&w.env(), &w.stored(&task), Ok(&unit)).unwrap();
+            unit
+        };
+        let first = auto_starts();
+        let units = w.units.units().unwrap();
+        let worker = units.iter().find(|u| u.record.id.as_str() == first);
+        let missing = vec!["a goal".to_owned()];
+        report_not_ready::run(&w.env(), worker.unwrap(), missing).unwrap();
+        // The units of this world are not in its database.
+        w.units
+            .set_state(&UnitId::new(&*first), UnitState::Done)
+            .unwrap();
+        assert_eq!(next(&w), None, "it waits for its coordinator");
+        let moved = json!({"task": task, "position": 0});
+        w.call("c1", "reorder_task", moved).unwrap();
+        let second = auto_starts();
+        let told = w.bodies("auto_started", None);
+        let told: Vec<_> = told.iter().map(|body| body["unit"].clone()).collect();
+        assert_eq!(told, [json!(first), json!(second)]);
     });
 }
 
@@ -744,6 +786,51 @@ fn capacity_free_names_the_phase_and_comes_once_per_free_place() {
     });
 }
 
+/// #3060 FR-013: a task that waits for its coordinator is not named, until that one tries to start it.
+#[test]
+fn capacity_free_leaves_out_a_task_that_is_not_ready() {
+    each(|w| {
+        let (task, other) = (w.add("a", "one", None), w.add("a", "two", None));
+        w.start(&task);
+        let session = format!("s-{task}");
+        let units = w.units.units().unwrap();
+        let worker = units
+            .iter()
+            .find(|u| u.session_id.as_deref() == Some(&*session));
+        let missing = vec!["a goal".to_owned()];
+        report_not_ready::run(&w.env(), worker.unwrap(), missing).unwrap();
+        let named = || {
+            w.queue.mark_capacity_refused("c1", w.now).unwrap();
+            emit_capacity_free(&w.env(), &["c1".to_owned()], true).unwrap();
+            let told = w.bodies("capacity_free", None);
+            for (m, _) in w.messages.list("c1").unwrap() {
+                let acked = StatePatch {
+                    acked_at: Some(w.now),
+                    ..Default::default()
+                };
+                w.messages.patch(&m.id, &acked).unwrap();
+            }
+            let last = told.last().map(|body| body["tasks"].clone());
+            let ids = last.map(|tasks| tasks.as_array().unwrap().clone());
+            let ids = ids.unwrap_or_default().into_iter();
+            (told.len(), ids.map(|t| t["id"].clone()).collect::<Vec<_>>())
+        };
+        assert_eq!(named(), (1, vec![json!(other)]));
+        let unit = w.start(&other);
+        assert_eq!(named().0, 1, "nothing else can start");
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        let judged = |_: &str| Ok(FixedFlow::of_a_test());
+        let sel = ["a".to_owned()];
+        let refused = admit(&w.env(), "c1", &sel, &task, false, &mut { judged }).unwrap_err();
+        assert_eq!(refused.code, "no_capacity");
+        w.units
+            .set_state(&UnitId::new(unit), UnitState::Done)
+            .unwrap();
+        settle(&w.env()).unwrap();
+        assert_eq!(named(), (2, vec![json!(task)]));
+    });
+}
+
 /// The kind case `queue::the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees` in
 /// process: a closed unit's place is told only after a start was refused for it (#2883).
 #[test]
@@ -943,9 +1030,18 @@ fn the_labels_of_an_issue_are_read_and_a_refusal_names_its_class() {
         Ok((403, json!({"message": "API rate limit exceeded"}))),
     ));
     drop(answers);
-    assert_eq!(labels(&*issue, &repo, 7).unwrap(), ["fast-path", "bug"]);
-    assert_eq!(labels(&*issue, &repo, 7), Err(CiReason::TokenRefused));
-    assert_eq!(labels(&*issue, &repo, 7), Err(CiReason::RateLimited));
+    let github = Repository {
+        repo: &repo,
+        gh: &*issue,
+    };
+    assert_eq!(github.labels(7).unwrap(), ["fast-path", "bug"]);
+    assert_eq!(github.labels(7).unwrap_err().reason, FlowUnread::Refused);
+    let limited = github.labels(7).unwrap_err();
+    assert_eq!(limited.reason, FlowUnread::Refused);
+    assert_eq!(
+        limited.detail,
+        "the labels of issue #7 of github.com/octo/repo: GitHub answered 403: API rate limit exceeded"
+    );
     assert_eq!(
         issue.sent.lock().unwrap()[0],
         "GET repos/octo/repo/issues/7"
@@ -1685,55 +1781,83 @@ fn the_dependency_of_a_started_item_is_changed_by_its_coordinator_and_removed_by
     });
 }
 
+/// Makes the database refuse `event` on `table` where `when` holds, until [`allow`].
+fn refuse(handle: &StoreHandle, dialect: &str, (event, table, when): (&str, &str, &str)) {
+    let sql = match dialect {
+        "sqlite" => vec![format!(
+            "CREATE TRIGGER refused BEFORE {event} ON {table} {when} \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )],
+        _ => vec![
+            "CREATE FUNCTION refused() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN RAISE EXCEPTION 'refused'; END $$"
+                .to_owned(),
+            format!(
+                "CREATE TRIGGER refused BEFORE {event} ON {table} FOR EACH ROW {when} \
+                 EXECUTE FUNCTION refused()"
+            ),
+        ],
+    };
+    for sql in sql {
+        run_sql(handle, &sql);
+    }
+}
+
+/// Drops what [`refuse`] made on `table`.
+fn allow(handle: &StoreHandle, dialect: &str, table: &str) {
+    if dialect == "sqlite" {
+        run_sql(handle, "DROP TRIGGER refused");
+    } else {
+        run_sql(handle, &format!("DROP TRIGGER refused ON {table}"));
+        run_sql(handle, "DROP FUNCTION refused()");
+    }
+}
+
+fn run_sql(handle: &StoreHandle, sql: &str) {
+    let done = handle.block_on(async { sqlx::query(sql).execute(handle.pool()).await });
+    done.unwrap().unwrap();
+}
+
 /// The client's feed reads at any moment: an edge that is gone while its mark still holds, or the
-/// other way round, was seen on `ws_board_contract` under load.
+/// other way round, was seen on `ws_board_contract` under load. Either half that cannot be written
+/// keeps the other: written in two transactions, one of them would stay.
 #[test]
 fn a_dependency_goes_together_with_the_mark_it_made() {
-    for (dialect, handle, _keep) in dialect_handles() {
-        let w = on(&handle, Arc::default());
-        let (a, b) = (w.add("a", "one", None), w.add("a", "two", None));
-        w.planned(&a);
-        w.planned(&b);
-        w.call("c1", "set_task_after", json!({"task": b, "after": a}))
-            .unwrap();
-        let first = w.queue.get(&a).unwrap().unwrap().unit.unwrap();
-        w.units
-            .set_state(&UnitId::new(first), UnitState::Done)
-            .unwrap();
-        w.advance();
-        assert_eq!(w.blocks(&b), ["dependency"]);
-        let other = on(&handle, w.units.clone());
-        let units = w.units.units().unwrap();
-        let reads = Reads {
-            units: &units,
-            selections: &Default::default(),
-            registry: None,
-            removed: None,
-            lost: None,
-            fresh: false,
-            now: w.now,
-        };
-        let gate = std::sync::Barrier::new(2);
-        std::thread::scope(|s| {
-            // Another run holds the board while the user removes the dependency.
-            w.queue
-                .change(reads, |_| {
-                    s.spawn(|| {
-                        gate.wait();
-                        remove_dependency::run(&other.env(), &b).unwrap()
-                    });
-                    let read = s.spawn(|| {
-                        gate.wait();
-                        std::thread::sleep(std::time::Duration::from_millis(500));
-                        let row = other.queue.get(&b).unwrap().unwrap();
-                        (row.task.after.clone(), row.blocks().len())
-                    });
-                    assert_eq!(read.join().unwrap(), (Some(a.clone()), 1), "{dialect}");
-                })
+    let halves = [
+        ("DELETE", "task_blocks", ""),
+        (
+            "UPDATE",
+            "queue_tasks",
+            "WHEN (OLD.after_task IS NOT NULL AND NEW.after_task IS NULL)",
+        ),
+    ];
+    for half in halves {
+        for (dialect, handle, _keep) in dialect_handles() {
+            let w = on(&handle, Arc::default());
+            let (a, b) = (w.add("a", "one", None), w.add("a", "two", None));
+            w.planned(&a);
+            w.planned(&b);
+            w.call("c1", "set_task_after", json!({"task": b, "after": a}))
                 .unwrap();
-        });
-        let row = w.queue.get(&b).unwrap().unwrap();
-        assert_eq!((row.task.after.clone(), row.blocks().len()), (None, 0));
+            let first = w.queue.get(&a).unwrap().unwrap().unit.unwrap();
+            w.units
+                .set_state(&UnitId::new(first), UnitState::Done)
+                .unwrap();
+            w.advance();
+            assert_eq!(w.blocks(&b), ["dependency"]);
+            let edge_and_marks = || {
+                let row = w.queue.get(&b).unwrap().unwrap();
+                (row.task.after.clone(), row.blocks().len())
+            };
+
+            refuse(&handle, dialect, half);
+            remove_dependency::run(&w.env(), &b).unwrap_err();
+            assert_eq!(edge_and_marks(), (Some(a.clone()), 1), "{dialect} {half:?}");
+
+            allow(&handle, dialect, half.1);
+            remove_dependency::run(&w.env(), &b).unwrap();
+            assert_eq!(edge_and_marks(), (None, 0), "{dialect} {half:?}");
+        }
     }
 }
 
@@ -2446,10 +2570,10 @@ fn the_room_of_a_machine_is_read_from_the_look_and_the_units_of_the_transaction(
     });
 }
 
-/// FR-019, the scenario `all_pods_taken`: a hold of a worker that runs keeps its pod, so it makes no room;
-/// one that is still starting gives its pod back.
+/// FR-019, the scenario `all_pods_taken`: a hold makes room for a pod, of a worker that runs (#2968) as of
+/// one that is still starting.
 #[test]
-fn no_worker_that_runs_makes_room_for_a_pod() {
+fn a_worker_that_runs_or_starts_makes_room_for_a_pod() {
     each(|w| {
         w.queue.set_kanban(limits(5, 5, 6, 10));
         w.projects.ensure("a", "d1", "/a").unwrap();
@@ -2472,8 +2596,8 @@ fn no_worker_that_runs_makes_room_for_a_pod() {
         };
         w.pod("p1", Some(&one), WorkerState::Running);
         w.pod("p2", Some(&two), WorkerState::Running);
-        let none = [(one.clone(), vec![]), (two.clone(), vec![])];
-        assert_eq!(frees(&w.first_room(&first)), none.into());
+        let each = [(one.clone(), vec![0]), (two.clone(), vec![0])];
+        assert_eq!(frees(&w.first_room(&first)), each.into());
     });
     each(|w| {
         w.queue.set_kanban(limits(5, 5, 6, 10));
@@ -2542,8 +2666,39 @@ fn the_place_of_a_held_task_whose_pod_still_starts_is_kept_for_a_first_task() {
         w.first(&first);
         let pods = w.rooms().pools[&Pool::Pods].clone();
         assert_eq!((pods.free, pods.leaving), (0, 1));
-        assert!(pods.holders.is_empty() && pods.starting.is_empty());
+        assert!(pods.holders.is_empty());
         let kept = kept_host_room(&w.env(), None).unwrap();
+        assert_eq!(kept.get(&Pool::Pods).map(String::as_str), Some("First"));
+    });
+}
+
+/// #2968 FR-007: a look that read the cluster while a pod was still there may end while who takes the
+/// place of that pod asks whom it is kept for. The first task keeps it all the same.
+#[test]
+fn a_look_from_before_a_pod_went_does_not_hide_the_first_task() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let first = w.add("a", "First", None);
+        w.runs("c1");
+        w.first(&first);
+        let before = Look {
+            own_pods: true,
+            cluster: Some(Cluster {
+                instances: ["gone".to_owned()].into(),
+                ..pods_for(1)
+            }),
+            ..Look::default()
+        };
+        w.queue.saw(before.clone());
+        let mut looks = Some(before);
+        let kept = w.queue.with_cluster(&pods_for(1), || {
+            if let Some(look) = looks.take() {
+                w.queue.saw(look);
+            }
+            kept_host_room(&w.env(), None).unwrap()
+        });
+        let kept = kept.unwrap();
         assert_eq!(kept.get(&Pool::Pods).map(String::as_str), Some("First"));
     });
 }
@@ -2554,7 +2709,9 @@ fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
         w.queue.set_kanban(limits(5, 5, 6, 10));
         w.projects.ensure("a", "d1", "/a").unwrap();
         let [starts, runs, held, waits] = ["1", "2", "3", "4"].map(|t| w.add("a", t, None));
-        for task in [&starts, &runs, &held] {
+        // Its unit is written once its worker runs.
+        claim(&w.env(), "c1", &["a".to_owned()], &starts, false).unwrap();
+        for task in [&runs, &held] {
             w.start(task);
         }
         let look = |cluster| {
@@ -2580,12 +2737,14 @@ fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
         w.order(|b| assert!(b.hold(&held, &jaro(), None, w.now)));
         let rooms = w.rooms();
         assert_eq!(rooms.needs[&waits], HostNeed::OneOf([Pool::Pods].into()));
+        // The pod of one that starts is there, or comes (#2968).
+        assert_eq!(rooms.needs[&starts], HostNeed::Has);
         assert!(!rooms.coordinator_waits);
         let pods = &rooms.pools[&Pool::Pods];
-        assert_eq!((pods.free, pods.leaving), (1, 1));
+        // The kept one and the held one give their pods back (#2968).
+        assert_eq!((pods.free, pods.leaving), (1, 3));
         assert_eq!(pods.holders, [starts.clone(), runs].into());
-        assert_eq!(pods.starting, [starts].into());
-        assert_eq!(pods.outside, [Outside::KeptPods].into());
+        assert!(pods.outside.is_empty());
     });
 }
 

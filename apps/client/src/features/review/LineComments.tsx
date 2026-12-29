@@ -110,7 +110,7 @@ export function commentAt(t: ReturnType<typeof useT>, comment: ReviewComment): s
 export function AddCommentButton({ at, onPress }: { at: CommentLine; onPress: (shift: boolean) => void }) {
   const t = useT();
   const theme = useTheme();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   return (
     <Pressable
       testID="diff-comment-line"

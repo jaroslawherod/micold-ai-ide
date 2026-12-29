@@ -3,9 +3,9 @@
 // in the overlay stack, so Escape closes it alone, even over a dialog; closing returns the keyboard to
 // the button. Destructive items show in the error colour. An item with `choices` shows them in place of the
 // items (#3030): a choice is two presses away.
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useImperativeHandle, useState } from "react";
 import type { View } from "react-native";
-import { useMenuOverlay } from "./useMenuOverlay";
+import { useMenuOverlay, type MenuHandle } from "./useMenuOverlay";
 import { AppMenu } from "./AppMenu";
 import { IconAction } from "./IconAction";
 
@@ -45,13 +45,24 @@ export interface OverflowMenuProps {
   /** The 32 px button (see IconAction), for a tree row. */
   compact?: boolean;
   testID?: string;
+  menu?: React.Ref<MenuHandle>;
 }
 
-export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, plain = false, compact, testID }: OverflowMenuProps) {
+export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, plain = false, compact, testID, menu }: OverflowMenuProps) {
   // The ref is Paper's button container; on the web the focusable pressable is inside it.
   const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>();
   const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} plain={plain} compact={compact} testID={testID} />;
   const [choosing, setChoosing] = useState<string | null>(null);
+  useImperativeHandle(
+    menu,
+    () => ({
+      open: (item?: string) => {
+        setChoosing(item ?? null);
+        setOpen(true);
+      },
+    }),
+    [setOpen],
+  );
   // Escape closes the menu through the overlay stack: it opens on its items again.
   useEffect(() => {
     if (!open) setChoosing(null);

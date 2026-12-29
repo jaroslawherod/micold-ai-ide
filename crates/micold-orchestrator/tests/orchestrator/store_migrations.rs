@@ -1250,6 +1250,31 @@ fn the_hold_migration_leaves_every_task_as_never_held_and_gives_running_pods_the
     }
 }
 
+/// #2968 T002: a worker of before has its pod, and nobody knows what it was given.
+#[test]
+fn the_worker_places_migration_leaves_every_pod_where_it_is() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_worker_places.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        target.execute(
+            "INSERT INTO worker_pods (tenant_id, unit_id, coordinator, project, branch, worktree, \
+             start_id, state, created_at, updated_at) \
+             VALUES ('default','u1','c1','p','b','w','s1','kept',100,100)",
+        );
+        drop(target.open().unwrap());
+        let kept = "SELECT count(*) FROM worker_pods WHERE pod = 'present' AND by_hand = 0 \
+             AND away_since IS NULL AND active_at IS NULL AND wanted_since IS NULL \
+             AND received IS NULL";
+        assert_eq!(target.int(kept), 1, "{dialect}");
+    }
+}
+
 /// #2996 T024: the tables of the workers' values start empty, and what one row per setting or per
 /// repeat rests on is refused by the store itself.
 #[test]
@@ -1363,5 +1388,45 @@ fn the_worker_script_migration_adds_its_tables_and_keeps_one_row_where_one_may_b
         let report = "INSERT INTO worker_setting_reports (tenant_id, project, setting, unit, \
              value_hash, reported_at) VALUES ('default','p','env:A','u1','v',100)";
         assert!(takes(report) && !takes(report), "{dialect}: the newest");
+    }
+}
+
+/// #3060 T038: a task, its worker and its card of before the migration have no flow, and a task has one
+/// flow and one hand-off.
+#[test]
+fn the_task_flows_migration_adds_its_tables_and_leaves_what_runs_without_a_flow() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_task_flows.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/orchestrator")
+            .join(dialect)
+            .join("v0046.sql");
+        target.execute(&std::fs::read_to_string(fixture).unwrap());
+        drop(target.open().unwrap());
+        for kept in [
+            "SELECT count(*) FROM queue_tasks WHERE flow_refusal IS NULL",
+            "SELECT count(*) FROM units WHERE person_since IS NULL",
+        ] {
+            assert!(target.int(kept) > 0, "{dialect}: {kept}");
+        }
+        assert_eq!(target.int("SELECT count(*) FROM task_flows"), 0);
+        let takes = |sql: &'static str| {
+            target.with_pool(|pool| async move { sqlx::raw_sql(sql).execute(&pool).await.is_ok() })
+        };
+        let flow = "INSERT INTO task_flows VALUES ('default','t',1,'app','c',1,'0.18.0','d','{}','{}',100)";
+        assert!(takes(flow) && !takes(flow), "{dialect}: one for a task");
+        let due = "INSERT INTO task_hand_offs (tenant_id, task_id, state, due_since) \
+             VALUES ('default','t','due',100)";
+        assert!(takes(due) && !takes(due), "{dialect}: one for a task");
+        let fresh = "SELECT count(*) FROM task_hand_offs WHERE tries = 0 AND told = 0 \
+             AND prompted_at IS NULL";
+        assert_eq!(target.int(fresh), 1, "{dialect}");
     }
 }

@@ -12,6 +12,7 @@ use micold_core::coordination::message::{MessageKind, MessageStore as _, NewMess
 use micold_core::coordination::places::Refused;
 use micold_core::coordination::queue::Enqueue;
 use micold_core::coordination::unit::{CoordinatorId, NewUnit};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     Accepted, Ended, Over, StartStep, WorkerRecord, WorkerState,
 };
@@ -23,11 +24,12 @@ use micold_orchestrator::coordination::beside_store::{Beside, LastStart};
 use micold_orchestrator::coordination::board_store::Reads;
 use micold_orchestrator::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore;
 use micold_orchestrator::coordination::coordinators_store::SqlCoordinatorStore;
+use micold_orchestrator::coordination::host_room::Look;
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::coordination::worker_pods_store::{
-    Cluster, Inserted, PodWrite, SqlWorkerPodStore,
+    Cluster, Inserted, PodThen, PodWrite, SqlWorkerPodStore, TookPlace,
 };
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::workspaces::projects_store::{Reconcile, RowDelete, SqlProjectStore};
@@ -185,6 +187,7 @@ impl Rig {
                 }),
                 expected: WorkerState::Starting,
                 instance: None,
+                then: PodThen::default(),
             }],
             unit: Some((row.unit.clone(), unit)),
             link: Some((task.to_owned(), row.unit.clone())),
@@ -242,6 +245,12 @@ fn a_row_reads_back_as_it_was_written() {
             resize: Resize::WaitingForRoom,
             resize_memory: Some("8Gi".into()),
             resize_cpu: Some("2".into()),
+            pod: PodAt::Resuming,
+            away_since: Some(216),
+            active_at: Some(217),
+            wanted_since: Some(218),
+            by_hand: true,
+            received: Some(vec!["api".into(), "web".into()]),
             updated_at: 215,
             ..rig.row("u1", None)
         };
@@ -250,6 +259,7 @@ fn a_row_reads_back_as_it_was_written() {
                 row: Box::new(full.clone()),
                 expected: WorkerState::Starting,
                 instance: None,
+                then: PodThen::default(),
             }],
             ..Beside::default()
         };
@@ -330,6 +340,7 @@ fn a_project_with_a_worker_pod_is_not_deleted() {
             row: Box::new(released),
             expected: WorkerState::Starting,
             instance: None,
+            then: PodThen::default(),
         }]);
         assert!(rig
             .queue
@@ -423,6 +434,7 @@ fn a_row_in_another_state_takes_everything_back() {
                 row: Box::new(cancelled.clone()),
                 expected: WorkerState::Starting,
                 instance: None,
+                then: PodThen::default(),
             }],
             ..Beside::default()
         };
@@ -510,6 +522,161 @@ fn the_end_of_a_start_is_kept_until_the_task_is_claimed_again() {
     });
 }
 
+/// #2968: a wish that a user made meanwhile, or a place that was taken, is not written over.
+#[test]
+fn a_write_over_another_place_or_wish_takes_everything_back() {
+    each(|rig| {
+        let row = rig.row("u1", None);
+        rig.pods.insert(&row, &places(9)).unwrap();
+        let put = |old: &WorkerRecord, new: &WorkerRecord| {
+            let beside = Beside {
+                pods: vec![PodWrite::put(old, new.clone())],
+                ..Beside::default()
+            };
+            let done = rig.queue.change_beside(reads(250), &beside, |_| ());
+            done.unwrap().is_some()
+        };
+        let away = WorkerRecord {
+            state: WorkerState::Kept,
+            step: None,
+            pod: PodAt::Away,
+            ..row.clone()
+        };
+        assert!(put(&row, &away));
+        let wanted = away.wanted_by_hand(240);
+        assert!(put(&away, &wanted));
+        assert!(!put(&away, &away), "the wish would be forgotten");
+        assert!(put(&wanted, &wanted.admitted(241)));
+        assert!(!put(&wanted, &wanted), "the place would be");
+
+        // Its pod is there and it was asked for before: only when it was asked for again is new.
+        let row = rig.row("u2", None);
+        rig.pods.insert(&row, &places(9)).unwrap();
+        let kept = WorkerRecord {
+            state: WorkerState::Kept,
+            step: None,
+            by_hand: true,
+            active_at: Some(100),
+            ..row.clone()
+        };
+        assert!(put(&row, &kept));
+        let again = kept.wanted_by_hand(800);
+        assert_eq!((again.pod, again.by_hand), (kept.pod, kept.by_hand));
+        assert!(put(&kept, &again));
+        let suspends = WorkerRecord {
+            pod: PodAt::Suspending,
+            by_hand: false,
+            ..kept.clone()
+        };
+        assert!(
+            !put(&kept, &suspends),
+            "its pod would go under the session that was just started"
+        );
+    });
+}
+
+/// #2968 FR-007: a look that began before a task was marked to run first knows no cluster. When it ends
+/// while who takes a place reads the board, the board is read again: the first task keeps its place.
+#[test]
+fn a_look_without_the_cluster_does_not_hide_the_first_task() {
+    each(|rig| {
+        let look = || Look {
+            own_pods: true,
+            ..Look::default()
+        };
+        let mut asked = 0;
+        assert_eq!(rig.queue.with_cluster(&places(1), || asked += 1), None);
+        assert_eq!(asked, 0, "nothing was looked at yet");
+        rig.queue.saw(look());
+        let answer = rig.queue.with_cluster(&places(1), || {
+            asked += 1;
+            if asked == 1 {
+                rig.queue.saw(look());
+            }
+            asked
+        });
+        assert_eq!(answer, Some(2));
+    });
+}
+
+/// #2968 FR-005, FR-007: one without a pod takes no place, keeps one once it is wanted, and takes it
+/// in the order of the book.
+#[test]
+fn a_worker_without_a_pod_frees_its_place_and_takes_it_again_in_its_turn() {
+    each(|rig| {
+        let store = |old: &WorkerRecord, new: &WorkerRecord| {
+            let beside = Beside {
+                pods: vec![PodWrite::put(old, new.clone())],
+                ..Beside::default()
+            };
+            let done = rig.queue.change_beside(reads(250), &beside, |_| ());
+            assert!(done.unwrap().is_some());
+        };
+        let full = Inserted::NoPlace(Refused::Full { limit: 2 });
+        assert_eq!(rig.insert("u1", 2), Inserted::Done);
+        let row = rig.row("u1", None);
+        let going = WorkerRecord {
+            state: WorkerState::Kept,
+            step: None,
+            on_node: true,
+            pod: PodAt::Suspending,
+            ..row.clone()
+        };
+        store(&row, &going);
+        assert_eq!(rig.insert("u2", 2), full, "its pod may still run");
+        rig.queue
+            .change_beside(
+                reads(250),
+                &Beside {
+                    quiet: true,
+                    ..Beside::default()
+                },
+                |_| (),
+            )
+            .unwrap();
+        let away = WorkerRecord {
+            on_node: false,
+            pod: PodAt::Away,
+            ..going.clone()
+        };
+        store(&going, &away);
+        assert_eq!(rig.pods.quiet_until().unwrap(), None, "its node is free");
+        let wanted = away.wanted_by_hand(240);
+        store(&away, &wanted);
+        let kept = Inserted::NoPlace(Refused::ComesBack);
+        assert_eq!(rig.insert("u2", 2), kept);
+        let take = |limit| rig.pods.take_place(&wanted, &places(limit), 260).unwrap();
+        assert_eq!(take(1), TookPlace::Waits);
+        // A first task that was started a moment ago has its phase, and its pod's row comes next.
+        let first = rig.started_task();
+        let mark = |order: &str| {
+            let sql = format!("UPDATE queue_tasks SET first_order = {order} WHERE id = '{first}'");
+            let run = async { sqlx::query(&sql).execute(rig.db.pool()).await };
+            rig.db.block_on(run).unwrap().unwrap();
+        };
+        mark("1");
+        assert_eq!(take(2), TookPlace::Waits, "it goes first");
+        mark("NULL");
+        assert_eq!(take(2), TookPlace::Done);
+        assert_eq!(take(3), TookPlace::Changed, "once");
+        assert_eq!(rig.pods.get("u1").unwrap().unwrap().pod, PodAt::Resuming);
+        assert_eq!(rig.insert("u2", 2), full);
+    });
+}
+
+/// #2968 research R6.
+#[test]
+fn what_a_worker_of_before_received_is_filled_in_once() {
+    each(|rig| {
+        rig.insert("u1", 4);
+        let received = || rig.pods.get("u1").unwrap().unwrap().received;
+        assert_eq!(received(), None);
+        rig.pods.fill_received("u1", &["web".to_owned()]).unwrap();
+        rig.pods.fill_received("u1", &["other".to_owned()]).unwrap();
+        assert_eq!(received(), Some(vec!["web".to_owned()]));
+    });
+}
+
 #[test]
 fn the_quiet_time_doubles_and_ends_with_a_pod_that_had_a_node() {
     each(|rig| {
@@ -553,6 +720,7 @@ fn the_quiet_time_doubles_and_ends_with_a_pod_that_had_a_node() {
                     row: Box::new(row),
                     expected: WorkerState::Starting,
                     instance: None,
+                    then: PodThen::default(),
                 },
                 PodWrite::Delete(unit.to_owned()),
             ];

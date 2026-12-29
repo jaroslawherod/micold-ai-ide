@@ -13,12 +13,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use micold_core::coordination::work_order::TaskId;
+use micold_core::fleet::record::TenantId;
+use micold_core::platform::protocol::messages::TaskFlowRef;
 use micold_daemon::access::task_tokens::Answer;
+use micold_daemon::platform::task_flows::{FlowLaunch, LaunchParts, TaskFlows};
+use micold_orchestrator::platform::store::StoreHandle;
 use serde_json::{json, Value};
 
 use crate::mcp::{git, init_repo};
 use crate::structured::{fake_stream_cli, stdin_lines, stream_script, structured_session};
-use crate::ws_clone_token::{add_org_token, daemon, daemon_holding, stand, ORG_TOKEN};
+use crate::ws_clone_token::{
+    add_org_token, daemon, daemon_holding, daemon_set_up, stand, ORG_TOKEN,
+};
 use crate::ws_support::{fast, Api, Ws};
 
 const ACME_TOKEN: &str = "fake-good-token-for-acme";
@@ -206,6 +212,122 @@ async fn a_prompt_that_resumes_a_session_hands_its_location_the_token_again() {
         1,
         "one task for the location"
     );
+}
+
+/// Keeps no flow, and notes at each one it is handed whether its location had the project's token then.
+/// It refuses that of task `t-0`.
+#[derive(Default)]
+struct HeldFirst {
+    state: Mutex<Option<Arc<micold_daemon::platform::state::DaemonState>>>,
+    held: Mutex<Vec<bool>>,
+    handed: Mutex<Vec<String>>,
+}
+
+/// The orchestrator of `api` has the flow `d1` of `task` stored.
+async fn store_flow(api: &Api, task: &'static str) {
+    let dir = api.orchestrator.dir.path().to_owned();
+    let stored = tokio::task::spawn_blocking(move || {
+        let db = StoreHandle::open_sqlite(&dir).unwrap();
+        db.block_on(async {
+            sqlx::query(
+                "INSERT INTO task_flows (tenant_id, task_id, start_no, harness, commit_sha, \
+                 framework, release, digest, bundle, context, created_at) \
+                 VALUES ($1, $2, 1, 'app', 'c0', 1, '0.0.0', 'd1', '{}', '{}', 1)",
+            )
+            .bind(TenantId::default().as_str().to_owned())
+            .bind(task)
+            .execute(db.pool())
+            .await
+        })
+    });
+    stored.await.unwrap().unwrap().unwrap();
+}
+
+fn runs_by(task: &str) -> micold_core::sessions::session::Session {
+    let mut one = structured_session(micold_core::sessions::session::SessionLocation::Default);
+    one.flow = Some(TaskFlowRef {
+        task: TaskId::new(task),
+        digest: "d1".to_owned(),
+    });
+    one
+}
+
+/// #3060: a flow that the daemon refuses when it links keeps no other session from its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_flow_keeps_no_other_session_waiting() {
+    let s = stand();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    for task in ["t-0", "t-1"] {
+        store_flow(&api, task).await;
+    }
+    let flows = Arc::new(HeldFirst::default());
+    let keeper = Arc::clone(&flows) as Arc<dyn TaskFlows>;
+    let sessions = vec![runs_by("t-0"), runs_by("t-1")];
+    let _d = daemon_set_up(&api, &s, false, sessions, |state| {
+        state.set_task_flows(keeper)
+    })
+    .await;
+    let handed = || flows.handed.lock().unwrap().clone();
+    eventually("both flows are handed", || handed() == ["t-0", "t-1"]).await;
+}
+
+impl TaskFlows for HeldFirst {
+    fn put(&self, flow: &TaskFlowRef, _: &str, _: &str) -> Result<(), String> {
+        let task = flow.task.as_str().to_owned();
+        self.handed.lock().unwrap().push(task.clone());
+        if let Some(state) = self.state.lock().unwrap().clone() {
+            let held = !state.task_tokens().held().is_empty();
+            self.held.lock().unwrap().push(held);
+        }
+        (task != "t-0")
+            .then_some(())
+            .ok_or_else(|| "it cannot be read".to_owned())
+    }
+
+    fn has(&self, _: &TaskFlowRef) -> bool {
+        false
+    }
+
+    fn launch(&self, _: &TaskFlowRef, _: &FlowLaunch<'_>) -> Result<LaunchParts, String> {
+        Err("it keeps none".to_owned())
+    }
+
+    fn remove(&self, _: &Path, _: &[TaskFlowRef]) {}
+}
+
+/// #3060: a daemon resumes a session that waited for its flow as soon as it has it, so the orchestrator
+/// hands the location its token first, before a prompt and before a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_without_its_flow_has_its_token_before_it_gets_the_flow() {
+    for ask in [
+        json!({"id":4,"type":"send_prompt","daemon":"d1","text":"go on"}),
+        json!({"id":4,"type":"restart_session","daemon":"d1"}),
+    ] {
+        fake_stream_cli();
+        let s = stand();
+        with_origin(s.home.path(), "https://github.com/max-speed/max-speed.git");
+        let one = runs_by("t-1");
+        let id = one.id.to_string();
+        let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+        let d = daemon_holding(&api, &s, false, vec![one]).await;
+        let flows = Arc::new(HeldFirst {
+            state: Mutex::new(Some(Arc::clone(&d.state))),
+            ..HeldFirst::default()
+        });
+        d.state
+            .set_task_flows(Arc::clone(&flows) as Arc<dyn TaskFlows>);
+        let mut ws = api.client().await;
+        project_of(&mut ws, "max-speed/max-speed").await;
+        add_org_token(&mut ws, "org", ORG_TOKEN).await;
+        store_flow(&api, "t-1").await;
+        let mut asked = ask.clone();
+        asked["session"] = json!(id);
+        // It does not start: this daemon keeps no flow.
+        ws.ask(asked).await;
+        let held = flows.held.lock().unwrap().clone();
+        assert_eq!(held.last(), Some(&true), "{ask}: {held:?}");
+        flows.state.lock().unwrap().take();
+    }
 }
 
 /// A daemon that does not take task tokens gets no location order: its sessions start as before

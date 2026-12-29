@@ -2,7 +2,7 @@
 // workers' summary and titles, and the queue.
 import type { ChildRow, Project, QuestionRow, Snapshot, TaskRow } from "@micold/protocol";
 import { overdueItems } from "../board";
-import { isFinished, needsYouQuestions } from "../child";
+import { isFinished, needsYouQuestions, restsOnHold } from "../child";
 import { projectLabel } from "../coordinatorCauseKey";
 import { isUsers } from "../worker";
 
@@ -58,7 +58,7 @@ export interface WorkersSummary {
 }
 
 /** The phone's row (FR-018). */
-export function workersSummary(snapshot: Pick<Snapshot, "children"> | null | undefined, coordinator: string): WorkersSummary {
+export function workersSummary(snapshot: Pick<Snapshot, "children" | "tasks"> | null | undefined, coordinator: string): WorkersSummary {
   const live = unfinished(snapshot, coordinator);
   const waits = (c: ChildRow) => c.state === "waiting_on_user" || isUsers(c.pod);
   const rest = live.filter((c) => !waits(c));
@@ -67,7 +67,7 @@ export function workersSummary(snapshot: Pick<Snapshot, "children"> | null | und
     total: live.length,
     waiting: live.length - rest.length,
     ready: rest.filter((c) => c.state === "ready_for_review").length,
-    working: rest.filter((c) => c.state === "working").length,
+    working: rest.filter((c) => c.state === "working" && !restsOnHold(c, snapshot?.tasks?.find((t) => t.unit === c.unit))).length,
   };
 }
 

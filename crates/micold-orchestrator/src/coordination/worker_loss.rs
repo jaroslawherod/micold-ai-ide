@@ -8,7 +8,7 @@ use std::sync::Arc;
 use micold_core::access::audit::{NewAuditEntry, MAX_DETAIL_BYTES};
 use micold_core::coordination::board::{Ending, MoveCause};
 use micold_core::coordination::unit::UnitState;
-use micold_core::coordination::worker_pod::{Ended, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_pod::{Ended, TaskSeen, WorkerRecord, WorkerState};
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::classify::{changes_daemon, Changes};
 use micold_core::platform::client_api::messages::{ErrorCode, RequestBody, ServerBody, WorkerLoss};
@@ -19,6 +19,7 @@ use super::board::{change_beside, Projects};
 use super::coordinator_runtime::{blocking, internal};
 use super::daemons::{ListSessions, Provisioning, RestartSession};
 use super::holds::{guard, units_at, wakes, Named};
+use super::worker_place::task_seen;
 use super::worker_pods::WorkerPods;
 use super::worker_pods_store::PodWrite;
 use crate::coordination::service::CoordinationService;
@@ -41,9 +42,21 @@ pub enum Accept {
     Settled,
 }
 
-/// What `row` would lose; its unsaved work is read now.
+/// What was unsaved in `row`'s worker when it was read last.
+fn last_read(row: &WorkerRecord) -> UnsavedWork {
+    match (&row.unsaved, row.checked_at) {
+        (None, Some(_)) => UnsavedWork::read(Vec::new()),
+        (left, _) => left
+            .as_deref()
+            .and_then(|left| serde_json::from_str(left).ok())
+            .unwrap_or_else(|| UnsavedWork::unknown(Why::Offline)),
+    }
+}
+
+/// What `row` would lose; its unsaved work is read now, or was when it still had a pod (#2968).
 async fn loss_of(pods: Option<&Arc<WorkerPods>>, row: &WorkerRecord) -> WorkerLoss {
     let (unsaved, in_turn) = match pods {
+        _ if row.is_without_pod() => (last_read(row), false),
         Some(pods) => tokio::join!(pods.unsaved_work(row), pods.in_turn(row)),
         // Nothing that could ask its daemon runs here.
         None => (UnsavedWork::unknown(Why::NotSupported), false),
@@ -325,15 +338,70 @@ pub(crate) async fn discard(
     Err(busy())
 }
 
-/// `start_worker_session`: the session of `unit` runs again, in a kept pod too, so that its work
-/// can be saved (FR-019).
+/// The row of a worker once a user asked for its session (#2968 FR-008 to FR-010); `None` when the pod
+/// that is there stays for its work anyhow. The board brings back what its task asks for now, with its
+/// slot, and the driver any other. **Blocking.**
+fn wanted_row(
+    coordination: &CoordinationService,
+    row: &WorkerRecord,
+    now: i64,
+) -> Result<Option<WorkerRecord>, ApiError> {
+    if row.state == WorkerState::Kept {
+        return Ok(Some(row.wanted_by_hand(now)));
+    }
+    let failed = |e: String| ApiError::new(ErrorCode::Internal, e);
+    let units = coordination.units.units();
+    let units = units.map_err(|e| failed(e.to_string()))?;
+    if !row.is_without_pod() {
+        let task = task_seen(coordination, row, &units).map_err(failed)?;
+        return Ok((task == Some(TaskSeen::Parked)).then(|| row.wanted_by_hand(now)));
+    }
+    let board = coordination.queue.board(&units).map_err(internal)?;
+    let by_board = row.task.as_deref().is_some_and(|id| board.brings_back(id));
+    Ok(Some(if by_board {
+        row.tried_again(now)
+    } else {
+        row.wanted_by_hand(now)
+    }))
+}
+
+/// Ask for the session of the worker of `unit` for a user: whether its pod has to come back for it.
+/// **Blocking.**
+fn want_back(coordination: &CoordinationService, unit: &str) -> Result<bool, ApiError> {
+    let env = coordination.queue_env();
+    for _ in 0..TRIES {
+        let Some(row) = coordination.worker_pods.get(unit).map_err(internal)? else {
+            return Ok(false);
+        };
+        let Some(wanted) = wanted_row(coordination, &row, env.now)? else {
+            return Ok(false);
+        };
+        let beside = Beside {
+            pods: vec![PodWrite::put(&row, wanted)],
+            // One whose come-back failed for good is no longer failed.
+            revived: (row.gave_up() && row.over.is_none()).then(|| row.unit.clone()),
+            ..Beside::default()
+        };
+        let stored = change_beside(&env, &Projects::default(), None, &beside, None, |_| ());
+        let stored = stored.map_err(|e| ApiError::new(ErrorCode::Internal, e.message))?;
+        if stored.is_some() {
+            coordination.messages_changed();
+            return Ok(row.is_without_pod());
+        }
+    }
+    Err(busy())
+}
+
+/// `start_worker_session`: the session of `unit` runs again, in a kept worker too, so that its work
+/// can be saved (FR-019). One without a pod gets it back first, when there is room, with no further
+/// call (#2968).
 pub(crate) async fn start_session(
     directory: &dyn RestartSession,
     coordination: Arc<CoordinationService>,
     unit: String,
 ) -> Result<ServerBody, ApiError> {
-    let (daemon, session) = blocking({
-        let coordination = Arc::clone(&coordination);
+    let (daemon, session, comes_back) = blocking({
+        let (coordination, unit) = (Arc::clone(&coordination), unit.clone());
         move || {
             let units = coordination.units.units();
             let units = units.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
@@ -345,19 +413,24 @@ pub(crate) async fn start_session(
                 Some(row) => matches!(row.state, WorkerState::Running | WorkerState::Kept),
                 None => stored.record.state != UnitState::Done,
             };
-            match stored.session_id.filter(|_| may) {
-                Some(session) => Ok((stored.daemon, session)),
-                None => Err(not_kept()),
-            }
+            let session = stored.session_id.filter(|_| may).ok_or_else(not_kept)?;
+            let comes_back = want_back(&coordination, &unit)?;
+            Ok((stored.daemon, session, comes_back))
         }
     })
     .await?;
-    directory.restart_session(&daemon, &session).await?;
+    if let Some(pods) = coordination.worker_service() {
+        pods.drive(&unit);
+    }
+    if !comes_back {
+        directory.restart_session(&daemon, &session).await?;
+    }
     Ok(ServerBody::Ok)
 }
 
 /// `request` refused when it starts, or puts input into, the session of a worker whose task is on hold
-/// or waits for room after it (#2956 FR-005). Only a request about a location asks the daemons.
+/// or waits for room after it (#2956 FR-005). Only a request about a location asks the daemons. A worker
+/// without a pod may be asked for while it waits: that starts nothing (#2968).
 pub(crate) async fn refuse_on_hold(
     coordination: &Arc<CoordinationService>,
     directory: &dyn ListSessions,
@@ -382,10 +455,18 @@ pub(crate) async fn refuse_on_hold(
                 .collect(),
             (named, _) => named.into_iter().collect(),
         };
+        let is_gone = match &request {
+            RequestBody::StartWorkerSession { unit } => {
+                let row = coordination.worker_pods.get(unit).map_err(internal)?;
+                row.is_some_and(|row| row.is_without_pod())
+            }
+            _ => false,
+        };
         let mut refused = named
             .into_iter()
             .map(|n| guard(&coordination.queue, &*coordination.units, n));
         let refused = refused.find_map(Result::err);
+        let refused = refused.filter(|e| !(is_gone && e.code == "waits_for_room"));
         refused.map_or(Ok(()), |e| {
             Err(match e.code.as_str() {
                 "on_hold" | "waits_for_room" => ApiError::refused(&e.code, e.message),

@@ -10,6 +10,7 @@ use micold_core::access::worker_access::{AuthorAccess, ProjectAccess};
 use micold_core::coordination::coordinator::{CoordinatorChoices, NewCoordinator, SessionPicks};
 use micold_core::coordination::placement::{Candidate, PlacedRepository};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitState, UnitWorkspace};
+use micold_core::coordination::work_order::TaskId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{
     CoordinatorStore, MemoryCoordinatorStore, MemoryUnitStore, UnitStore,
@@ -17,7 +18,9 @@ use micold_core::fleet::store::{
 use micold_core::platform::client_api::messages::{
     ContentEntry, CoordinatorChoicesWire, ErrorCode, Location, NewSessionKind, Project, Snapshot,
 };
-use micold_core::platform::protocol::messages::{ClientMsg, CoordinatorCallError, OperationResult};
+use micold_core::platform::protocol::messages::{
+    ClientMsg, CoordinatorCallError, OperationResult, TaskFlowRef,
+};
 use micold_core::sessions::structured::model::ModelChoice;
 use micold_core::workspaces::multi_repository::{Warning, WorkspacePlan};
 use micold_orchestrator::coordination::coordinator_calls::{
@@ -31,6 +34,7 @@ use micold_orchestrator::coordination::operations::workers::ProjectFacts;
 use micold_orchestrator::coordination::placing::apply_room;
 use micold_orchestrator::coordination::reservations_store::{Reserve, SqlReservationStore};
 use micold_orchestrator::coordination::start_flow::{StartOps, INTERNAL_CAUSE};
+use micold_orchestrator::coordination::task_flows_store::HandedFlow;
 use micold_orchestrator::fleet::directory::{ApiError, CreateOptions};
 use micold_orchestrator::fleet::link_start::{
     project_holding, root_name, LinkStartOps, WorkspaceAsk,
@@ -132,6 +136,18 @@ impl RemoveWorktree for Fake {
     }
 }
 
+impl HandFlow for Fake {
+    fn put_task_flow<'a>(
+        &'a self,
+        daemon: &'a str,
+        flow: &'a HandedFlow,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.note(format!("put_task_flow {daemon} {}", flow.flow.digest));
+        let out = self.check("put_task_flow");
+        async move { out }.boxed()
+    }
+}
+
 impl OpenSession for Fake {
     fn create_session<'a>(
         &'a self,
@@ -142,8 +158,12 @@ impl OpenSession for Fake {
         options: CreateOptions<'a>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         self.note(format!(
-            "create_session {daemon} {project} {location} {kind:?} prompt={:?}",
-            options.prompt
+            "create_session {daemon} {project} {location} {kind:?} prompt={:?}{}",
+            options.prompt,
+            options
+                .flow
+                .map(|flow| format!(" flow={:?}", Some(&flow.digest)))
+                .unwrap_or_default()
         ));
         let out = self.check("create_session").map(|()| "sess-1".to_owned());
         async move { out }.boxed()
@@ -448,6 +468,7 @@ impl World {
             messages: None,
             lost: self.lost.lock().unwrap().clone(),
             queue: None,
+            outbox: None,
         };
         serve_tool(&env, &self.handle(), caller, tool, args)
     }
@@ -649,6 +670,7 @@ fn a_workspace_start_without_a_harness_or_a_root_or_an_answer_is_refused() {
 #[test]
 fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
     let ask = WorkspaceAsk {
+        project: None,
         unit: "root".to_owned(),
         name: "shop / feat".to_owned(),
         provider: micold_core::sessions::session::AiCli::ClaudeCode,
@@ -656,6 +678,8 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
         worktrees: vec![("api".to_owned(), "/w/api".to_owned())],
         harness: "api".to_owned(),
         picks: Default::default(),
+        flow: Some(flow().flow),
+        replaces: true,
     };
     let ClientMsg::WorkspaceProvision {
         req,
@@ -664,6 +688,8 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
         first_prompt,
         worktrees,
         harness,
+        flow: named,
+        allow_additional_session,
         ..
     } = ask.into_message(7, None)
     else {
@@ -675,6 +701,44 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
     );
     assert_eq!(worktrees, [("api".to_owned(), "/w/api".to_owned())]);
     assert_eq!(harness, "api");
+    assert_eq!(named, Some(flow().flow));
+    assert!(allow_additional_session);
+}
+
+/// The flow of a task.
+fn flow() -> HandedFlow {
+    HandedFlow {
+        flow: TaskFlowRef {
+            task: TaskId::new("t-1"),
+            digest: "d1ge57".to_owned(),
+        },
+        bundle: "{}".to_owned(),
+        context: "{}".to_owned(),
+    }
+}
+
+/// #3060 (FR-015): the daemon has the flow before anything is made there, and the session names it,
+/// over one repository and over several.
+#[test]
+fn a_start_hands_the_flow_first_and_its_session_names_it() {
+    let w = World::new();
+    let ops = w.ops(None).with_flow(Some(flow()));
+    ops.hand_flow("d1").unwrap();
+    let made = ops.create_worktree("d1", &api(), "feat").unwrap();
+    ops.start_session("d1", &[made]).unwrap();
+    let log = w.dir.log();
+    assert_eq!(log[0], "put_task_flow d1 d1ge57");
+    assert!(log[2].ends_with("flow=Some(\"d1ge57\")"), "{log:?}");
+    let two = ["a".to_owned(), "b".to_owned()];
+    ops.prepare_workspace("u", &two, Some("a"));
+    ops.start_session("d1", &two).unwrap();
+    let asked = w.dir.asks.lock().unwrap().pop().unwrap();
+    assert_eq!(asked.flow, Some(flow().flow));
+
+    w.dir.fail("put_task_flow");
+    assert!(ops.hand_flow("d1").is_err());
+    let without = w.ops(None);
+    without.hand_flow("d1").unwrap();
 }
 
 #[test]

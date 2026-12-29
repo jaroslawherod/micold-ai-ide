@@ -16,6 +16,7 @@ no tool takes a phase to move to (FR-007).
 | `close_unit` | coordinator | the item ends DONE after a succeeded `done` with no unmerged PR, else failed. M2: `session` also takes the `unit` of `list_queue`, which is all that is listed of a stopped worker | as built | M1, M2 |
 | `report_plan_invalid { reason, task? }` | worker (its own item), coordinator (`task` required) | IMPLEMENT to PLAN | `wrong_phase`, `invalid_argument` | M2 |
 | `set_task_after` | coordinator | also on a started item | `task_finished`, as built | M2 |
+| `get_session` (BUG-2899) | coordinator | adds `answers: [{request_id, delivery}]`, `delivery` one of `read`, `typed`, `queued`, `parked`, `undelivered` | | bugfix |
 | `answer_question` | coordinator | refused for the bounce question | adds `user_only`, which names where the user answers (BUG-2936) | M2 |
 | `read_inbox`, `escalate_question` (BUG-2936) | coordinator | the row of the bounce question has `user_only: true`; escalating it answers where the user answers | | bugfix |
 

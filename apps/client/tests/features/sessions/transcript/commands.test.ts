@@ -1,5 +1,5 @@
 // #2061 T231: the commands fallback list and the slash query over a draft.
-import { FALLBACK_COMMANDS, narrow, paletteQuery, terminalOnlyOf } from "../../../../src/features/sessions/transcript/commands";
+import { appCommandOf, FALLBACK_COMMANDS, narrow, paletteQuery, terminalOnlyOf } from "../../../../src/features/sessions/transcript/commands";
 
 describe("paletteQuery", () => {
   it("is the name typed after a leading slash, while the draft is only that", () => {
@@ -38,5 +38,17 @@ describe("the fallback list", () => {
   it("holds the built-ins, then the terminal-only commands with a reason each", () => {
     expect(FALLBACK_COMMANDS.filter((c) => !c.terminalOnly).map((c) => c.name)).toEqual(["clear", "compact", "context", "init", "usage"]);
     expect(FALLBACK_COMMANDS.filter((c) => c.terminalOnly).map((c) => c.name)).toEqual(["config", "mcp", "agents", "login", "logout"]);
+  });
+});
+
+describe("appCommandOf", () => {
+  it("is /model or /effort with the rest of the draft, trimmed, as its argument", () => {
+    expect(appCommandOf("/model")).toEqual({ name: "model", arg: "" });
+    expect(appCommandOf("/effort   \n")).toEqual({ name: "effort", arg: "" });
+    expect(appCommandOf("/model  opus ")).toEqual({ name: "model", arg: "opus" });
+    expect(appCommandOf("/effort high on")).toEqual({ name: "effort", arg: "high on" });
+  });
+  it("is null for another command, another case, or a draft that does not start with the slash", () => {
+    for (const text of ["/models", "/Model", "/compact", " /model", "say /effort", "model"]) expect(appCommandOf(text)).toBeNull();
   });
 });

@@ -40,7 +40,8 @@ Rules it applies:
   plus uncommitted files, in each worktree. In Done the merge base and the head are those from before the merge, which the journal
   keeps: afterwards the default branch holds the branch, and Git tells no difference. `labels` are matched against the context's, in any case; `flow`
   against the name of `flow`.
-- With `fast_path` in the context no action of Plan is given.
+- With `fast_path` in the context no action of Plan is given, until the worker says `at plan`: what it does on the fast path does not
+  hold, the board has the task in Plan, and it takes a plan as any other task does. That lasts until the flow leaves Plan.
 - An attempt fails on: exit 1, verdict `changes`, a changed worktree after a review, `failed`. The third for one
   step in one visit gives `stop`, for a command with the end of its output. Exit 2, another code or the time limit gives `stop` at once.
 - The time limit of a step that is no command counts from the `next` or `begin` that gave it out; a `done` or
@@ -61,7 +62,8 @@ moved to the background after 10. A command step may take up to 120 minutes. So:
 
 - The daemon sets `BASH_MAX_TIMEOUT_MS` to the largest `minutes` of the bundle's command steps plus one, at least
   10 minutes. It writes it into `env` of the settings file it already gives with `--settings`: a variable of the
-  process loses to `.claude/settings.json` of the branch, the settings file wins (research.md R13). The default
+  process loses to `.claude/settings.json` of the branch, the settings file wins (research.md R13). It is written for
+  every flow, so the branch cannot lower it; a higher limit of the project does not hold for these workers either. The default
   for a call without a limit stays 2 minutes, so a hanging command of the worker's own is still ended.
 - `next` prints for a command step the whole call: the command line and the `timeout` to give it, in
   milliseconds, which is `minutes` plus 30 seconds. So the runner's own limit always comes first.
@@ -91,5 +93,6 @@ Format 1, a JSON object. A reader of a later version goes on from it (bundle.md,
 | `attempts` | by step: the attempts that failed in this visit |
 | `corrected` | whether a step of `check` or `review` failed or stopped since the last one that passed |
 | `branches` | by label: `base` and `head`, the merge base and the head as they were in Implement; absent before |
+| `planning` | whether `at plan` was called and the flow is in Plan since; absent in a journal from before |
 | `stop` | `id` and `reason` of the stop that waits for `answered`, or null |
 | `visit`, `log` | the number of the visit, and what `report` tells: `visit`, `action`, `id`, `name`, `kind`, `result`, `reason`, `commit` |

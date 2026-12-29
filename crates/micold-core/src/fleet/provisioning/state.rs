@@ -110,6 +110,8 @@ impl ProvisionState {
             (Stopped | Failed, Starting)
                 | (Starting, Running | Failed | Stopping | VersionMismatch)
                 | (Running, Stopping | VersionMismatch)
+                // What a failed start left is suspended, not removed (#2968).
+                | (Failed, Stopping)
                 | (VersionMismatch, Stopping)
                 | (Stopping, Stopped)
                 | (Stopped | Failed | Running | VersionMismatch, Removing)
@@ -165,7 +167,7 @@ mod tests {
         Removing,
     ];
 
-    const ALLOWED: [(StateKind, StateKind); 14] = [
+    const ALLOWED: [(StateKind, StateKind); 15] = [
         (Stopped, Starting),
         (Failed, Starting),
         (Starting, Running),
@@ -178,6 +180,7 @@ mod tests {
         (Stopping, Stopped),
         (Stopped, Removing),
         (Failed, Removing),
+        (Failed, Stopping),
         (Running, Removing),
         (VersionMismatch, Removing),
     ];

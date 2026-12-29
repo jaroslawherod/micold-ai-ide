@@ -123,6 +123,8 @@ pub enum MoveCause {
     StartCancelled,
     /// It was put on hold while its worker started; it is back in TODO, on hold (#2956 FR-031).
     HeldAtStart,
+    /// Its worker said that something is missing (#3060 FR-013); it is back in TODO without a worker.
+    NotReady,
     /// Its plan is recorded.
     Planned,
     /// Its pull requests are reported.
@@ -161,13 +163,14 @@ pub enum MoveCause {
 
 impl MoveCause {
     /// Every cause.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Started,
         Self::FastPath,
         Self::StartFailed,
         Self::NoRoom,
         Self::StartCancelled,
         Self::HeldAtStart,
+        Self::NotReady,
         Self::Planned,
         Self::Reported,
         Self::Green,
@@ -210,6 +213,7 @@ impl MoveCause {
             Self::NoRoom => "no_room",
             Self::StartCancelled => "start_cancelled",
             Self::HeldAtStart => "held_at_start",
+            Self::NotReady => "not_ready",
             Self::Planned => "planned",
             Self::Reported => "reported",
             Self::Green => "green",
@@ -1815,6 +1819,30 @@ fn apply(board: &mut Board, at: usize, now: i64, changes: &mut Vec<Change>) {
     changes.extend(apply_to(item, limits, now));
 }
 
+/// Takes the slot from the item `at`, whose worker is without a pod: it got no place for it, or its
+/// come-back failed for good (#2956 FR-029, #2968 FR-009). From `now` it waits for slot and place together;
+/// while it is BLOCKED it asks for nothing.
+fn drop_slot(board: &mut Board, at: usize, now: i64, changes: &mut Vec<Change>) {
+    let item = &mut board.items[at];
+    let id = item.id.clone();
+    if let Some(open) = item.open_mut() {
+        open.slot = Slot::AfterHold { since: now };
+        changes.push(Change::Slot {
+            item: id,
+            holds: false,
+        });
+    }
+}
+
+/// The first item with a slot whose worker's come-back failed for good.
+fn gave_up(board: &Board) -> Option<usize> {
+    let rooms = board.rooms.as_ref()?;
+    board.items.iter().position(|item| {
+        let failed = |o: &Open| o.holds_slot() && o.blocks.contains(&BlockCause::WorkerFailed);
+        rooms.gave_up.contains(&item.id) && item.open().is_some_and(failed)
+    })
+}
+
 /// Carries out the first ask that fits and that no first task holds up (#2956 FR-013, FR-017).
 fn admit(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
     let Some(ask) = room::admit(board) else {
@@ -1823,6 +1851,7 @@ fn admit(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
     let id = board.items[ask.at].id.clone();
     match ask.step {
         room::Step::Move => apply(board, ask.at, now, changes),
+        room::Step::Pod => {}
         room::Step::Slot | room::Step::Elsewhere => {
             if let Some(open) = board.items[ask.at].open_mut() {
                 open.slot = Slot::Taken;
@@ -1901,13 +1930,21 @@ fn exchange(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
 /// that run first, returns, items without a slot, forward moves (#2814 FR-008, #2956 FR-013), and
 /// when no phase has room the circles (FR-009). A forward move never puts a phase over its limit, a
 /// return never over its bound. It ends: each round gives one slot or makes moves, a move clears its
-/// want, and nothing in a round gives back what an ask took.
+/// want, and nothing in a round gives back what an ask took: a slot that is given up for want of a pod
+/// (#2968) is taken again only together with one.
 pub fn settle(board: &mut Board, now: i64) -> Vec<Change> {
     let mut changes = Vec::new();
     loop {
         take_slots(board, &mut changes);
-        if !admit(board, now, &mut changes) && !exchange(board, now, &mut changes) {
-            return changes;
+        while let Some(at) = gave_up(board) {
+            drop_slot(board, at, now, &mut changes);
+        }
+        if admit(board, now, &mut changes) || exchange(board, now, &mut changes) {
+            continue;
+        }
+        match room::slot_without_pod(board) {
+            Some(at) => drop_slot(board, at, now, &mut changes),
+            None => return changes,
         }
     }
 }
@@ -1936,7 +1973,7 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
         {
             return Some(dependency());
         }
-        if resumed && room::waits_for_host(board, item) {
+        if (resumed || room::asks_for_pod(board, item)) && room::waits_for_host(board, item) {
             return Some(WaitCause::Machine);
         }
         if open.want.is_some() || !open.holds_slot() {
@@ -1968,25 +2005,44 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
 /// there is done or judged, a user is asked about its failed checks, or its worker is lost.
 /// `judged` is what the last [`observe`] said of its report.
 pub fn wants_session(item: &Item, judged: Judged) -> bool {
-    let lost = [
-        BlockCause::BounceLimit,
-        BlockCause::WorkerFailed,
-        BlockCause::WorkerStopped,
-        BlockCause::WorkspaceLost,
-    ];
     item.open().is_some_and(|open| {
         matches!(open.phase, Phase::Plan | Phase::Implement)
             && open.holds_slot()
             && open.want.is_none()
             && judged != Judged::Unread
-            && !lost.iter().any(|cause| open.blocks.contains(cause))
+            && !stays_stopped(open)
     })
+}
+
+/// Whether an unread answer resumes the parked worker of `item` for one turn (#2899): its item waits
+/// for checks, a review or its merge, so it needs no session of its own. One that waits for room, or
+/// is on hold, lost or bounced too often, stays stopped.
+pub fn answer_resumes(item: &Item) -> bool {
+    item.open().is_some_and(|open| {
+        matches!(open.phase, Phase::Ci | Phase::ReviewShip)
+            && !open.on_hold()
+            && open.want.is_none()
+            && !stays_stopped(open)
+    })
+}
+
+/// Whether a mark of the item says that no session of its worker is to be resumed.
+fn stays_stopped(open: &Open) -> bool {
+    [
+        BlockCause::BounceLimit,
+        BlockCause::WorkerFailed,
+        BlockCause::WorkerStopped,
+        BlockCause::WorkspaceLost,
+    ]
+    .iter()
+    .any(|cause| open.blocks.contains(cause))
 }
 
 mod room;
 pub use room::{
-    comes_after, first_room, host_order, host_room, keepers, kept_pools, lacks, obstacle,
-    FirstRoom, FullKind, HostNeed, Kind, Lacks, Obstacle, Outside, Pool, PoolRoom, Rooms, Taker,
+    asks_for_pod, comes_after, first_room, host_order, host_room, keepers, kept_pools, lacks,
+    lacks_pod_only, obstacle, FirstRoom, FullKind, HostNeed, Kind, Lacks, Obstacle, Outside, Pool,
+    PoolRoom, Rooms, Taker,
 };
 
 mod decision;

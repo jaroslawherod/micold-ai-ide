@@ -428,7 +428,7 @@ async fn the_newest_report_of_the_values_in_force_is_shown_with_the_projects_set
 /// SC-007: the daemon knows the shape of a credential only; the orchestrator knows this one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_known_secret_in_the_output_of_the_script_is_nowhere() {
-    const SECRET: &str = "plain-looking-2996-secret";
+    const SECRET: &str = "fake-good-plain-2996-secret";
     let log = crate::mcp::log();
     let (stand, office) = Stand::start().await.furnished_over(&[(A, SECRET)]).await;
     stand

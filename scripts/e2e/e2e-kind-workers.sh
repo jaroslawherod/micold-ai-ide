@@ -8,7 +8,9 @@
 #       the third start is refused `no_capacity` naming 3, and no coordinator's pod holds a worker.
 #   W2  a closed unit whose commits are pushed: pod, claim and Secrets gone, and the third task is announced once and runs.
 #       Its pull request waits for a review: its pod stays; then somebody merges it on GitHub: its pod goes, with no close_unit.
-#   W3  a closed unit with an uncommitted file: the pod stays and the file is named, until the owner discards it.
+#   W3  two places, one for the coordinator: a closed unit with an uncommitted file (#2968): its pod goes, its claim stays and the file
+#       is named; its place runs another worker. Start session then waits for a place, and the same conversation goes on over the
+#       file, until the owner discards it.
 #   W4  a size no node has, then a full quota, then an image that never enrols (three instances): the task is in TODO each time
 #       with the cause, and nothing is left.
 #   W5  a worker's pod deleted, its claim kept: the uncommitted file is there and the same conversation goes on, nothing told.
@@ -34,14 +36,18 @@
 #
 # CI runs T1 to T8 in a shard of their own, `workers2` (scripts/ci/ci-kube-shards.json).
 #
+#   F1  a project in another language with its own flow (#3060, specs/3060-project-flows/quickstart.md B2): from its issue to the merged
+#       pull request in the order `micold-flow show` prints, with the default branch's check and reviewer although the worker changed
+#       them on its branch; then, without the flow files, the light preset. Its model is a script that the fake GitHub answers by.
+#
 #   R1  from the pods of a coordinator, a worker and a daemon a user added: what the network policy names opens, and nothing else (#3015).
 #   R2  the policy off, on and with an exception more, by `helm upgrade`: running pods follow and none restarts.
 #   R3  the check (`helm test`): enforced, the policy deleted, the network not enforcing it, the target closed to everybody.
 #
 # R1 to R3 use the stand-ins of scripts/e2e/e2e-kind-outside.sh as addresses outside the cluster.
 #
-# A worker's CLI is signed out here and records no conversation, and without one nothing is resumed: W5 to W9 write the one it would
-# have recorded (record_conversation of crates/micold-e2e/src/platform/mcp_tools.rs).
+# A worker's CLI is signed out here, except in F1, and records no conversation, and without one nothing is resumed: W5 to W9 write
+# the one it would have recorded (record_conversation of crates/micold-e2e/src/platform/mcp_tools.rs).
 #
 # The sessions namespace is this release's own: the ones before it may have left instances whose listener is gone.
 

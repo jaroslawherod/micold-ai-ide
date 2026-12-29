@@ -1467,6 +1467,18 @@ mod tests {
         assert_eq!(recheck(&raise, Some(&cpu), &template()), Ok(None));
     }
 
+    /// #3143 FR-023: where the template sets the two processor numbers apart, its value of the
+    /// processor is the limit.
+    #[test]
+    fn the_template_value_of_the_processor_is_the_limit() {
+        let mut apart = template();
+        apart.roles.worker.cpu.requests = "1".into();
+        apart.roles.worker.cpu.limits = Some("4".into());
+        let of = |t| in_force(&Setting::Cpu, None, t);
+        assert!(of(&apart).is_some());
+        assert_eq!(of(&apart), of(&template()));
+    }
+
     /// FR-016: another value is in force than the user was shown.
     #[test]
     fn a_proposal_is_outdated_by_another_old_value() {

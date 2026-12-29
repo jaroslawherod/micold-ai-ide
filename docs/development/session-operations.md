@@ -72,7 +72,7 @@ with a test of its rule:
 | the queue | `enqueue_task`, `list_queue`, `start_task`, `start_capacity`, `reorder_task`, `set_task_after`, `remove_dependency`, `cancel_task` |
 | holds and the first task | `hold_task`, `resume_task`, `run_task_first`, `clear_task_first` |
 | messages | `ask_coordinator`, `answer_question`, `escalate_question`, `dismiss_question`, `read_inbox`, `record_parent_input`, `report_done`, `close_unit` |
-| a worker's plan | `record_plan`, `report_plan_invalid` |
+| a worker's plan | `record_plan`, `report_plan_invalid`, `report_not_ready` |
 | pull requests | `report_pr`, `watch_pr`, `list_prs`, `get_pr` |
 | workers | `create_worktree`, `delete_worktree`, `create_session`, `start_session`, `send_session_input`, `get_session`, `list_sessions`, `read_session_output`, `neighbourhood` |
 

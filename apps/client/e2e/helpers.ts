@@ -250,6 +250,9 @@ export async function enterTaskAction(page: Page, id: string, name: string): Pro
   await page.keyboard.press("Enter");
 }
 
+/** Where the real orchestrator is, when a Rust test plays the installation and runs the spec with `playwright.real.config.ts`. */
+export const REAL = process.env.MICOLD_REAL_ORCHESTRATOR;
+
 /**
  * Takes the export of a `real orchestrator` case to the harness's orchestrator at `address`, which has no
  * sign-in page. The export is built for the local stack's port, and the harness allows one origin

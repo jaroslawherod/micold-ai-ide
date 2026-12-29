@@ -11,7 +11,8 @@ use micold_core::coordination::worker_resize::{
 use micold_core::coordination::worker_tuning::{memory_mib_of, EvidenceKind, WorkerFailure};
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::worker_settings::{
-    effective_cpu, effective_memory, effective_request, EffectiveSize, SizeOf,
+    effective_cpu, effective_cpu_request, effective_memory, effective_request, EffectiveSize,
+    SizeOf,
 };
 use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
 use micold_core::platform::protocol::messages::HoldAnswer;
@@ -30,6 +31,7 @@ impl Cluster {
             memory_mib: effective_memory(self.spec(), template)?.size >> 20,
             request_mib: effective_request(self.spec(), template)?.size >> 20,
             cpu_milli: effective_cpu(self.spec(), template)?.size,
+            cpu_request_milli: effective_cpu_request(self.spec(), template)?,
         })
     }
 
@@ -50,12 +52,13 @@ impl Cluster {
 
 /// Whether the size of its pods can decide something about `row` now.
 fn is_of_interest(row: &WorkerRecord) -> bool {
+    if row.is_without_pod() {
+        return false;
+    }
     match row.state {
         WorkerState::Running | WorkerState::Unreachable => true,
-        WorkerState::Checking | WorkerState::Kept => {
-            matches!(row.resize, Resize::Suspending | Resize::Starting)
-        }
-        WorkerState::Starting | WorkerState::Releasing => false,
+        WorkerState::Checking => matches!(row.resize, Resize::Suspending | Resize::Starting),
+        WorkerState::Starting | WorkerState::Kept | WorkerState::Releasing => false,
     }
 }
 

@@ -1,8 +1,11 @@
 // A link written as plain text (#1952, #2816): focusable and read as a link; the caller says where it goes.
 import React from "react";
-import { Pressable, type GestureResponderEvent } from "react-native";
+import { Pressable, useWindowDimensions, type GestureResponderEvent } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { useFocusRing } from "../platform/focusRing";
+import { BREAKPOINT } from "../theme/layout";
+import { TOUCH_TARGET } from "./IconAction";
+
 
 export interface TextLinkProps {
   /** The link's text, already translated. */
@@ -12,11 +15,14 @@ export interface TextLinkProps {
   /** Goes there. */
   onPress(): void;
   testID?: string;
+  /** The link is the title of what holds it: set in the title's size, with a touch target on a phone. */
+  title?: boolean;
 }
 
-export function TextLink({ label, href, onPress, testID }: TextLinkProps) {
+export function TextLink({ label, href, onPress, testID, title = false }: TextLinkProps) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
+  const phone = useWindowDimensions().width < BREAKPOINT;
   return (
     <Pressable
       accessibilityRole="link"
@@ -30,9 +36,9 @@ export function TextLink({ label, href, onPress, testID }: TextLinkProps) {
       }}
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
-      style={[{ alignSelf: "flex-start" }, ring.style]}
+      style={[{ alignSelf: "flex-start", maxWidth: "100%" }, title && phone ? { minHeight: TOUCH_TARGET } : null, ring.style]}
     >
-      <Text variant="bodySmall" style={{ color: theme.colors.primary, textDecorationLine: "underline" }}>
+      <Text variant={title ? "titleSmall" : "bodySmall"} style={{ color: theme.colors.primary, textDecorationLine: "underline" }}>
         {label}
       </Text>
     </Pressable>

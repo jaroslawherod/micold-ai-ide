@@ -21,6 +21,7 @@ fn runs_with(memory: &str, cpu: &str, ended: Option<i64>) -> DaemonInstanceStatu
             memory: memory.into(),
             memory_request: None,
             cpu: cpu.into(),
+            cpu_request: None,
         }),
         restarts: Some(2),
         pod_name: Some("micold-prov-1-abc".into()),
@@ -243,6 +244,26 @@ async fn a_newer_value_of_the_project_waits_beside_the_one_in_force() {
     assert_eq!(unread["value"], "8Gi", "of its pod: {unread}");
     assert_eq!(unread.get("source"), None, "{unread}");
     assert_eq!(setting(&listed().await, "memory")["value"], "unknown");
+}
+
+/// #3143 FR-023: the processor that a worker has from a template that sets a request below the
+/// limit is that limit, and is told as the template's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_shows_the_processor_limit_of_its_template() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let mut apart = template(4);
+    apart.roles.worker.cpu.requests = "1".into();
+    apart.roles.worker.cpu.limits = Some("4".into());
+    stand.templates.put(TEMPLATE, apart);
+    let (row, _) = stand.briefed(&office).await;
+    stand.says(&row, runs_with("128Mi", "4000m", None));
+    until("the pod's processor is read", async || {
+        let now = stand.diagnostics(&office, &row.unit).await;
+        setting(&now, "cpu")["source"] == "template"
+    })
+    .await;
+    let now = stand.diagnostics(&office, &row.unit).await;
+    assert_eq!(setting(&now, "cpu")["value"], "4", "{now}");
 }
 
 /// #3110 FR-019: both memory values of a worker, each with its source and what waits for the next pod.
@@ -473,11 +494,20 @@ async fn a_worker_that_is_over_is_read_until_its_pod_is_released() {
     std::fs::write(&draft, "x").unwrap();
     stand.close(&office, &row).await;
     stand
-        .worker_when("it is kept", |w| w.state == WorkerState::Kept)
+        .worker_when("it is kept without its pod", |w| {
+            w.state == WorkerState::Kept && w.pod == PodAt::Away
+        })
         .await;
     let kept = stand.diagnostics(&office, &row.unit).await;
     assert_eq!(kept["unit"], *row.unit);
     assert_eq!(kept["over"], "closed", "{kept}");
+    // Its work is saved once its session was started again.
+    let ask = json!({"id": 1, "type": "start_worker_session", "unit": row.unit});
+    let started = stand.api.client().await.ask(ask).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    stand
+        .worker_when("its pod is back", |w| w.pod == PodAt::Present)
+        .await;
     std::fs::remove_file(draft).unwrap();
     stand.push(&stand.worktree(&row));
     until("it is released", async || {

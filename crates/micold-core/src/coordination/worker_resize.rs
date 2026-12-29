@@ -50,8 +50,19 @@ pub struct Size {
     pub memory_mib: u64,
     /// Its memory request, which is what a node or a quota has to have room for (#3110).
     pub request_mib: u64,
-    /// Its processor, in thousandths of a core.
+    /// Its processor limit, in thousandths of a core.
     pub cpu_milli: u64,
+    /// Its processor request, which is what a node or a quota has to have room for (#3143).
+    pub cpu_request_milli: u64,
+}
+
+/// The limits that the quota that refused a pod counts, so that room is counted by them too.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counted {
+    /// The memory limit (#3110).
+    pub memory: bool,
+    /// The processor limit (#3143).
+    pub cpu: bool,
 }
 
 impl Size {
@@ -59,20 +70,23 @@ impl Size {
     #[must_use]
     pub fn of(applied: &AppliedSettings) -> Option<Self> {
         let request = applied.memory_request.as_ref().unwrap_or(&applied.memory);
+        let cpu_request = applied.cpu_request.as_ref().unwrap_or(&applied.cpu);
         Some(Self {
             memory_mib: memory_mib_of(&applied.memory)?,
             request_mib: memory_mib_of(request)?,
             cpu_milli: parse_cpu_milli(applied.cpu.trim())?.into(),
+            cpu_request_milli: parse_cpu_milli(cpu_request.trim())?.into(),
         })
     }
 
-    /// Whether it asks for more memory or more processor than `other`; of its memory the request,
-    /// and the limit only where the quota that refused it `counts_limit` (#3110).
+    /// Whether it asks for more memory or more processor than `other`: the requests, and a limit
+    /// only where the quota that refused it has it `counted` (#3110, #3143).
     #[must_use]
-    pub fn asks_more_than(self, other: Self, counts_limit: bool) -> bool {
+    pub fn asks_more_than(self, other: Self, counted: Counted) -> bool {
         self.request_mib > other.request_mib
-            || self.cpu_milli > other.cpu_milli
-            || (counts_limit && self.memory_mib > other.memory_mib)
+            || self.cpu_request_milli > other.cpu_request_milli
+            || (counted.memory && self.memory_mib > other.memory_mib)
+            || (counted.cpu && self.cpu_milli > other.cpu_milli)
     }
 
     /// Its memory limit as a quantity.
@@ -82,20 +96,31 @@ impl Size {
     }
 
     /// The memory that has to be free for it, as a quantity: its request, or its limit where the
-    /// quota that refused it `counts_limit` (#3110).
+    /// quota that refused it has that `counted` (#3110).
     #[must_use]
-    pub fn room(self, counts_limit: bool) -> String {
-        memory_value(if counts_limit {
+    pub fn room(self, counted: Counted) -> String {
+        memory_value(if counted.memory {
             self.memory_mib
         } else {
             self.request_mib
         })
     }
 
-    /// Its processor as a quantity.
+    /// Its processor limit as a quantity.
     #[must_use]
-    pub fn cpu(self) -> String {
+    pub fn cpu_limit(self) -> String {
         cpu_value(self.cpu_milli)
+    }
+
+    /// The processor that has to be free for it, as a quantity: its request, or its limit where the
+    /// quota that refused it has that `counted` (#3143).
+    #[must_use]
+    pub fn cpu(self, counted: Counted) -> String {
+        if counted.cpu {
+            self.cpu_limit()
+        } else {
+            cpu_value(self.cpu_request_milli)
+        }
     }
 }
 
@@ -136,8 +161,8 @@ pub struct SizesSeen {
     pub bound: bool,
     /// The next one finds no node, or the quota refused it.
     pub no_room: bool,
-    /// The quota that refused it counts memory limits (#3110).
-    pub counts_limit: bool,
+    /// The limits that the quota that refused it counts.
+    pub counted: Counted,
     /// The next one is kept away by something that room does not change.
     pub fails: bool,
     /// The instance is to have no pod.
@@ -181,8 +206,16 @@ impl SizesSeen {
                 Some(Reason::QuotaExceeded) => pod.is_none(),
                 _ => false,
             },
-            counts_limit: reason == Some(Reason::QuotaExceeded)
-                && status.message.as_deref().is_some_and(quota_counts_limit),
+            counted: {
+                let refusal = status.message.as_deref();
+                let refusal = refusal.filter(|_| reason == Some(Reason::QuotaExceeded));
+                let counts =
+                    |resource| refusal.is_some_and(|message| quota_counts_limit(message, resource));
+                Counted {
+                    memory: counts("memory"),
+                    cpu: counts("cpu"),
+                }
+            },
             // The last two are said beside a pod that comes.
             fails: reason.is_some_and(|reason| {
                 !reason.is_room()
@@ -297,7 +330,7 @@ impl SizesSeen {
     fn larger(&self) -> Option<Size> {
         let wanted = self.wanted?;
         wanted
-            .asks_more_than(self.applied?, self.counts_limit)
+            .asks_more_than(self.applied?, self.counted)
             .then_some(wanted)
     }
 
@@ -307,9 +340,15 @@ impl SizesSeen {
         // A request that is the limit is as large as a confirmed limit made it.
         let of_limit = of.memory && wanted.request_mib == wanted.memory_mib;
         let request = (of.request || of_limit) && wanted.request_mib > applied.request_mib;
-        let limit = of.memory && self.counts_limit && wanted.memory_mib > applied.memory_mib;
-        let cpu = of.cpu && wanted.cpu_milli > applied.cpu_milli;
-        (request || limit || cpu).then_some(wanted)
+        let limit = of.memory && self.counted.memory && wanted.memory_mib > applied.memory_mib;
+        // The processor request is never the project's own: it follows the confirmed limit, or
+        // was cut to it before (#3143).
+        let of_cpu_limit = of.cpu
+            && (wanted.cpu_request_milli == wanted.cpu_milli
+                || applied.cpu_request_milli == applied.cpu_milli);
+        let cpu = of_cpu_limit && wanted.cpu_request_milli > applied.cpu_request_milli;
+        let cpu_limit = of.cpu && self.counted.cpu && wanted.cpu_milli > applied.cpu_milli;
+        (request || limit || cpu || cpu_limit).then_some(wanted)
     }
 }
 
@@ -418,7 +457,7 @@ fn suspend(record: &WorkerRecord, seen: &Seen, size: Size) -> Stepped {
     let record = WorkerRecord {
         resize: Resize::Suspending,
         resize_memory: Some(size.memory()),
-        resize_cpu: Some(size.cpu()),
+        resize_cpu: Some(size.cpu_limit()),
         unlinked_since: Some(seen.now),
         online_at: None,
         ..record.clone()
@@ -449,22 +488,22 @@ fn suspending(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
 fn waiting_or_away(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     let away = unlinked(record, seen, bounds);
     let larger = seen.sizes.as_ref().filter(|sizes| sizes.no_room);
-    let larger = larger.and_then(|sizes| Some((sizes.larger_as_confirmed()?, sizes.counts_limit)));
+    let larger = larger.and_then(|sizes| Some((sizes.larger_as_confirmed()?, sizes.counted)));
     match larger {
-        Some((size, counts_limit)) if away.record.state == WorkerState::Unreachable => Stepped {
+        Some((size, counted)) if away.record.state == WorkerState::Unreachable => Stepped {
             change: Some(Change::WaitingForRoom),
-            ..Stepped::stay(&no_room_for(&away.record, size, counts_limit))
+            ..Stepped::stay(&no_room_for(&away.record, size, counted))
         },
         _ => away,
     }
 }
 
-fn no_room_for(record: &WorkerRecord, size: Size, counts_limit: bool) -> WorkerRecord {
-    let words = format!("{}, {} CPU", size.room(counts_limit), size.cpu());
+fn no_room_for(record: &WorkerRecord, size: Size, counted: Counted) -> WorkerRecord {
+    let words = format!("{}, {} CPU", size.room(counted), size.cpu(counted));
     WorkerRecord {
         resize: Resize::WaitingForRoom,
-        resize_memory: Some(size.room(counts_limit)),
-        resize_cpu: Some(size.cpu()),
+        resize_memory: Some(size.room(counted)),
+        resize_cpu: Some(size.cpu(counted)),
         ..record.with_cause(WorkerCause::WaitingForRoom, Some(words))
     }
 }
@@ -476,16 +515,20 @@ fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
         return Stepped::stay(record);
     };
     // While no refusal is named, as after each change of a value, nobody knows yet whether a quota
-    // counts the limit: one that is larger goes on waiting.
-    let counts_limit = sizes.counts_limit || !sizes.no_room;
+    // counts the limits: one that is larger goes on waiting.
+    let counted = Counted {
+        memory: sizes.counted.memory || !sizes.no_room,
+        cpu: sizes.counted.cpu || !sizes.no_room,
+    };
     let not_larger = matches!((sizes.wanted, sizes.applied),
-        (Some(wanted), Some(applied)) if !wanted.asks_more_than(applied, counts_limit));
+        (Some(wanted), Some(applied)) if !wanted.asks_more_than(applied, counted));
     let fails = sizes.fails && !sizes.no_room;
     if sizes.bound || not_larger || fails {
         // What waited was the request; what is under way is a pod with this limit.
         let next = sizes.wanted.or(sizes.applied.filter(|_| sizes.bound));
         return Stepped::stay(&WorkerRecord {
             resize_memory: next.map(Size::memory).or(record.resize_memory.clone()),
+            resize_cpu: next.map(Size::cpu_limit).or(record.resize_cpu.clone()),
             state: WorkerState::Running,
             cause: None,
             cause_detail: None,
@@ -495,7 +538,7 @@ fn waiting(record: &WorkerRecord, seen: &Seen) -> Stepped {
         });
     }
     match sizes.larger() {
-        Some(size) => Stepped::stay(&no_room_for(record, size, sizes.counts_limit)),
+        Some(size) => Stepped::stay(&no_room_for(record, size, sizes.counted)),
         None => Stepped::stay(record),
     }
 }
@@ -533,7 +576,7 @@ fn back(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     stepped
 }
 
-fn without_resize(record: WorkerRecord) -> WorkerRecord {
+pub(super) fn without_resize(record: WorkerRecord) -> WorkerRecord {
     WorkerRecord {
         resize: Resize::None,
         resize_memory: None,
@@ -566,7 +609,12 @@ pub(super) fn released(mut stepped: Stepped, was: &WorkerRecord, seen: &Seen) ->
         stepped.record = without_resize(stepped.record);
     }
     if seen.linked == Some(true) && seen.held.is_some() {
-        let begins = |effect: &Effect| matches!(effect, Effect::StartSession | Effect::SendPrompt);
+        let begins = |effect: &Effect| {
+            matches!(
+                effect,
+                Effect::StartSession | Effect::SendPrompt | Effect::RestartSession
+            )
+        };
         stepped.effects.retain(|effect| !begins(effect));
         stepped.effects.push(Effect::Resume);
     }

@@ -25,12 +25,14 @@ import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { approvalObstacle, BLOCK_KEY, CHECK_WAITS, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
+import { workerHref } from "./desk/address";
 import { Mark } from "./Mark";
 import { PrChip } from "./PrChip";
-import { StartRefusal } from "./StartRefusal";
+import { FlowRefused, StartRefusal } from "./StartRefusal";
 import { TaskAutoFix } from "./TaskAutoFix";
 import { useItemText } from "./useItemText";
 import { WorkerPodState } from "./WorkerPod";
+import { podOnBoard } from "./worker";
 
 export interface BoardItemProps {
   task: TaskRow;
@@ -106,9 +108,13 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
     <AppCard testID={`task-${id}`} label={task.title} padding="sm" gap="xs">
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <AppText role="bodyStrong" testID={`task-title-${id}`}>
-            {task.title}
-          </AppText>
+          {child?.session ? (
+            <TextLink title label={task.title} href={workerHref(child.coordinator, child.unit)} testID={`task-title-${id}`} onPress={() => onOpenChild(child)} />
+          ) : (
+            <AppText role="bodyStrong" testID={`task-title-${id}`}>
+              {task.title}
+            </AppText>
+          )}
         </View>
         {items.length > 0 ? <OverflowMenu label={t("board.actions", { title: task.title })} items={items} compact={!phone} plain testID={`task-menu-${id}`} /> : null}
       </View>
@@ -142,7 +148,6 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         </View>
       ) : null}
       {task.hold?.stopping ? <Mark testID={`task-hold-stopping-${id}`} icon="timer-sand" text={t("board.hold.stopping")} /> : null}
-      {task.hold && task.pod ? <Mark testID={`task-hold-pod-${id}`} icon="server-outline" text={t("board.hold.pod")} /> : null}
       {first ? <Mark testID={`task-first-mark-${id}`} icon="flag-outline" text={first} /> : null}
       {lacks ? <Mark testID={`task-first-lacks-${id}`} icon="timer-sand" text={lacks} /> : null}
       {holders.map((h) => (
@@ -160,14 +165,15 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         />
       ))}
       {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
-      <WorkerPodState pod={task.pod} ended={task.start_cause} testID={`task-pod-${id}`} />
+      {task.flow_refusal ? <FlowRefused task={id} refusal={task.flow_refusal} /> : null}
+      <WorkerPodState pod={podOnBoard(task)} ended={task.pod ? null : task.start_cause} testID={`task-pod-${id}`} />
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
       {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}
       {task.merged_without_approval ? <Mark testID={`task-unapproved-${id}`} icon="shield-alert-outline" tone="danger" text={t("board.mergedWithoutApproval")} /> : null}
       {decision ? <Mark testID={`task-decision-${id}`} icon="account-check-outline" text={decision} /> : null}
       {task.decision?.merging ? <Mark testID={`task-merging-${id}`} icon="source-merge" text={t("board.merging")} /> : null}
       {task.phase === "review_ship" && task.review_overdue ? <Mark testID={`task-overdue-${id}`} icon="bell-outline" text={t("board.overdue")} /> : null}
-      {task.waits_since != null && !lacks ? <Mark testID={`task-resumed-${id}`} icon="timer-sand" text={t("board.hold.waits")} /> : null}
+      {task.waits_since != null && !lacks && !task.blocks?.length ? <Mark testID={`task-resumed-${id}`} icon="timer-sand" text={t("board.hold.waits")} /> : null}
       {wait && (!task.hold || CHECK_WAITS.has(task.waiting!.cause)) ? <Mark testID={`task-wait-${id}`} icon="timer-sand" text={wait} /> : null}
       {error ? <Mark testID={`task-decision-error-${id}`} icon="alert-circle-outline" text={error} /> : null}
       {task.parked ? <Mark testID={`task-parked-${id}`} icon="sleep" text={t("board.parked")} /> : null}

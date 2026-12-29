@@ -102,6 +102,9 @@ pub struct Observed<'a> {
     /// Whether another pod of the instance may still use the volume: it has not ended, and the
     /// time it had to go is not over.
     pub others_run: bool,
+    /// Whether a pod of the instance is there that has not ended, one that terminates or is on a
+    /// lost node included (#2968).
+    pub pod_left: bool,
     /// The instance's volume claim as made, when it exists, for storage drift.
     pub claim: Option<Claim<'a>>,
     /// The Deployment's pod, only for failure reasons.
@@ -229,7 +232,8 @@ impl<'a> Made<'a> {
             settings.memory_bytes = values.memory_request_bytes;
             settings.memory_limit_bytes =
                 apart(Some(values.memory_bytes), values.memory_request_bytes);
-            settings.cpu_milli = values.cpu_milli;
+            settings.cpu_milli = values.cpu_request_milli;
+            settings.cpu_limit_milli = apart(Some(values.cpu_milli), values.cpu_request_milli);
         }
         Self {
             template,
@@ -297,6 +301,9 @@ pub fn plan(
     let mut set = |out: &mut Vec<Action>, mut next: DaemonInstanceStatus| {
         next.observed_generation = Some(observed.generation);
         next.pod_name = observed.pod_name.map(str::to_owned);
+        // A workload that is not at 0 replicas yet may make a pod at any moment.
+        let may_make = observed.workload.is_some_and(|w| w.replicas != 0);
+        next.pod_left = (spec.role == Role::Worker).then_some(observed.pod_left || may_make);
         next.applied = observed.applied.clone().or_else(|| prev.applied.clone());
         let waits = observed.place != Place::Bound && !spec.suspended && !observed.deleting;
         next.wanted = next
@@ -358,14 +365,20 @@ pub fn plan(
             out.push(Action::ScaleWorkload { replicas: 0 });
         }
         set(&mut out, carry(&prev, Phase::Suspended, None));
+        let scaled = observed.workload.is_none_or(|w| w.replicas == 0);
+        if spec.role == Role::Worker && (observed.pod_left || !scaled) {
+            // Its place is free only once the pod is gone (#2968).
+            out.push(Action::RequeueAfter(STARTING_POLL));
+        }
         return out;
     }
     // A worker's volume may hold the only copy of its work (#2915 FR-024): no empty one takes its
     // place, and `Failed` is where the listener stops, so the orchestrator finds the loss however
-    // late it looks. Any phase but `Pending` says that the claim was made.
+    // late it looks. Any phase but `Pending` says that the claim was made, and so does a workload.
+    let was_made = prev.phase != Phase::Pending || observed.workload.is_some();
     if spec.role == Role::Worker
         && !observed.volumes_persist
-        && (observed.pvc_deleting || (!observed.pvc && prev.phase != Phase::Pending))
+        && (observed.pvc_deleting || (!observed.pvc && was_made))
     {
         if observed.workload.is_some() {
             out.push(Action::DeleteWorkload);
@@ -405,6 +418,18 @@ pub fn plan(
         .filter(|(t, _)| t.refusal().is_none())
         .map(|t| Made::of(t, spec.role, observed.settings));
     if workload.replicas == 0 {
+        // One that gave its place back needs one again (#2968).
+        let full = observed
+            .template
+            .is_some_and(|(t, _)| observed.others_counted >= t.max_instances);
+        if worker && !prev.counts() && full {
+            set(
+                &mut out,
+                carry(&prev, Phase::Pending, Some(Reason::TemplateFull)),
+            );
+            out.push(Action::RequeueAfter(STARTING_POLL));
+            return out;
+        }
         if unreadable {
             set(&mut out, unread(&prev, Phase::Starting));
             out.push(Action::RequeueAfter(STARTING_POLL));
@@ -459,15 +484,17 @@ pub fn plan(
         }
     };
     if gated && made.is_none() && !unreadable && !right {
-        let reason = match observed.template {
-            None => Reason::TemplateMissing,
-            Some(_) => Reason::TemplateInvalid,
+        let (reason, why) = match observed.template.and_then(|(t, _)| t.refusal()) {
+            Some(rule) => (Reason::TemplateInvalid, invalid(&rule)),
+            None => (
+                Reason::TemplateMissing,
+                Reason::TemplateMissing.message().to_owned(),
+            ),
         };
         let mut next = carry(&prev, Phase::Starting, Some(reason));
         next.message = Some(format!(
-            "{}; the project's worker settings changed since the waiting pod was made, so it \
-             waits until the template is repaired",
-            reason.message()
+            "{why}; the project's worker settings changed since the waiting pod was made, so it \
+             waits until the template is repaired"
         ));
         set(&mut out, next);
         out.push(Action::RequeueAfter(STARTING_POLL));
@@ -572,8 +599,10 @@ fn apply(
     let Some((template, generation)) = observed.template else {
         return set(out, pending(Reason::TemplateMissing));
     };
-    if template.refusal().is_some() {
-        return set(out, pending(Reason::TemplateInvalid));
+    if let Some(rule) = template.refusal() {
+        let mut next = pending(Reason::TemplateInvalid);
+        next.message = Some(invalid(&rule));
+        return set(out, next);
     }
     if !prev.counts() && observed.others_counted >= template.max_instances {
         return set(out, pending(Reason::TemplateFull));
@@ -600,6 +629,11 @@ fn apply(
     });
     set(out, next);
     out.push(Action::RequeueAfter(STARTING_POLL));
+}
+
+/// The status message for a template that breaks `rule` (#3139).
+fn invalid(rule: &str) -> String {
+    format!("{}: {rule}", Reason::TemplateInvalid.message())
 }
 
 /// `prev` moved to `phase`, where it waits for the project's values (#2996). Without a status the
@@ -683,6 +717,7 @@ mod tests {
             pod_stamp: PodStamp::default(),
             applied: None,
             others_run: false,
+            pod_left: false,
             claim: None,
             pod: PodState::Absent,
             pod_detail: None,
@@ -1413,6 +1448,7 @@ mod tests {
     fn told(o: &Observed<'_>, phase: Phase) -> DaemonInstanceStatus {
         DaemonInstanceStatus {
             template_hash: o.workload_hash.map(str::to_owned),
+            pod_left: Some(true),
             pod_name: o.pod_name.map(str::to_owned),
             applied: o.applied.clone(),
             wanted: o.wanted.clone().filter(|_| o.place != Place::Bound),
@@ -1724,6 +1760,31 @@ mod tests {
         assert_eq!(settings.memory_bytes, 8 * GIB);
         assert_eq!(*values, Marks::of(&edited, Some(&eight)).values);
         assert_eq!(phase, Phase::Updating);
+    }
+
+    /// #2968: a pod is left until none is seen and none can come any more.
+    #[test]
+    fn a_suspended_worker_says_whether_a_pod_is_left() {
+        let t = template();
+        let marks = Marks::of(&t, None);
+        let suspended = DaemonInstanceSpec {
+            suspended: true,
+            ..worker()
+        };
+        for (replicas, pod_left, says) in [(1, false, true), (0, true, true), (0, false, false)] {
+            let mut o = marks.seen(&t, None, Place::Nowhere);
+            o.workload = workload(replicas, false);
+            o.pod_left = pod_left;
+            let a = plan(&suspended, Some(&told(&o, Phase::Ready)), &o);
+            let status = written(&a).unwrap();
+            assert_eq!(
+                (status.phase, status.pod_left),
+                (Phase::Suspended, Some(says))
+            );
+            assert_eq!(status.counts(), says);
+            let again = a.contains(&Action::RequeueAfter(STARTING_POLL));
+            assert_eq!(again, says, "looked at until it is gone: {a:?}");
+        }
     }
 
     #[test]

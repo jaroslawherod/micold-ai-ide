@@ -9,25 +9,28 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-cngpjj
+worktree_branch: claude/project-thread-w82vdb
 started: 2026-12-27
-phase: tasks
-next_step: "Design PR #3082 merges, then milestone M1 (T001-T034). Pushed branch claude/project-thread-cngpjj."
+phase: milestones
+next_step: "M2: CI of the PR, then auto-merge."
 prs:
   - pr: 3082
-    purpose: design
-    state: open
+    purpose: design (merged as d3e6bfa52)
+    state: merged
+  - pr: 3108
+    purpose: M1 (merged as 6adbbde4f)
+    state: merged
 milestones:
   - id: M1
     tasks: T001-T034
     tier: full
     deliverable: finished workers give their pod back and come back on their files
-    state: queued
+    state: merged
   - id: M2
     tasks: T035-T056
     tier: full
     deliverable: held, paused and waiting workers likewise, slot and place taken together
-    state: queued
+    state: in-review
 tasks:
   - id: SPEC
     unit: Spec 2968
@@ -39,6 +42,83 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: M1
+    unit: Milestone M1 2968
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: core-tests
+        status: run
+        result: "before review round 1: 4223 passed; 4 failed only because this container runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers twice). After the fixes: the worker rules (74) and lib tests of coordination (342) passed. After the merge of main: the worker rules (74) and lib tests of coordination (354) passed"
+      - gate: orchestrator-tests
+        status: run
+        result: "--test orchestrator on the fixed code: 1297 passed, 0 failed. Before review round 1, all targets: 2100 passed, 1 failed: access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token, a flaky log capture in code that this branch does not touch; it passes alone. After the merge of main: --test orchestrator 1307 passed, 0 failed, 71 ignored; the PostgreSQL ones on a scratch server of version 16: 69 passed"
+      - gate: clippy-fmt
+        status: run
+        result: "clippy -D warnings on micold-core, micold-orchestrator and micold-e2e with all targets, and cargo fmt: clean, also after the fixes and after the merge of main"
+      - gate: client
+        status: run
+        result: "before review round 1: 292 suites, 3195 tests passed; typecheck and lint clean; api-types --check: current. After the fixes: the coordination tests (387), typecheck and lint. After the merge of main: the coordination tests (451), typecheck and lint; api-types --check: current"
+      - gate: client-e2e
+        status: run
+        result: "Playwright on Chromium: coordinator-workers 8 passed, desk passed. After the merge of main: coordinator-workers and desk, 57 passed, with Chromium 1243 of the container instead of the pinned 1255"
+      - gate: client-e2e-firefox-webkit
+        status: excluded
+        reason: "this container has Chromium only; CI runs them"
+      - gate: kind-workers
+        status: excluded
+        reason: "no cluster in this container: row W3 is compiled (cargo check) and runs in CI"
+      - gate: tests-first
+        status: run
+        result: "Deviation: the tests of the core rules, the driver, the listener and the provisioner were written with or after the code. Each was then run against a fault in what it is about and failed; recorded in tdd/cycle-log.md. a_suspended_coordinator_counts_as_before guards unchanged code and had no fault run"
+      - gate: workspace-tests
+        status: excluded
+        reason: "left to CI, per the unit's instructions"
+  - id: M2
+    unit: Milestone M2 2968
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: core-tests
+        status: run
+        result: "micold-core, all targets, after the merge of main: all passed but 4 that fail only because this container runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers twice)"
+      - gate: orchestrator-tests
+        status: run
+        result: "after the merge of main, with the PostgreSQL tests on a scratch server of version 16: lib 494 passed; --test orchestrator 1463 passed, 2 failed: a new assertion of board::the_places_for_pods_are_counted_from_the_rows_of_the_transaction that was wrong (fixed, passes), and store_slow::a_save_lost_with_the_database_is_reported_on_stderr_without_the_password, which needs a password in the URL that the scratch server did not have"
+      - gate: clippy-fmt
+        status: run
+        result: "clippy -D warnings on micold-core, micold-orchestrator and micold-e2e with all targets, and cargo fmt: clean"
+      - gate: client
+        status: run
+        result: "after the merge of main: 295 suites, 3486 tests passed with a test timeout of 60 s (at the default 5 s some timed out in this container, which is slow); typecheck and lint clean; the schema of the client API regenerated"
+      - gate: client-e2e
+        status: run
+        result: "Playwright on Chromium 1243 of the container: coordinator-workers and coordinator-board passed after the merge of main; desk before it"
+      - gate: client-e2e-firefox-webkit
+        status: excluded
+        reason: "this container has Chromium only; CI runs them"
+      - gate: kind-workers
+        status: excluded
+        reason: "no cluster in this container; the plan has no new kind row for M2, W3 of M1 runs in CI"
+      - gate: fix-round-1
+        status: run
+        result: "after the fixes of review round 1 and the merge of #3060: micold-core board and worker_place passed; micold-orchestrator --test orchestrator with worker_pods, board, board_sessions, auto_fix, flow_worker, holds and unit_supervision: 441 passed on SQLite, 3 ignored; clippy -D warnings of the three crates and fmt clean; 711 Jest tests of coordination and i18n, typecheck, lint. PostgreSQL not run again"
+      - gate: fix-round-2
+        status: run
+        result: "after the fixes of review round 2, on SQLite: --test orchestrator worker_pods:: twice in a row, 256 passed each, 2 ignored; board, holds, auto_fix, flow_worker and unit_supervision 208 passed; micold-core board and worker_place, micold-daemon unsaved_work passed; clippy -D warnings of the four crates and fmt clean; 712 Jest tests of coordination and i18n, typecheck, lint. PostgreSQL and Playwright not run again; no separate ui-review of the mark for a held worker, round 3 looks at it"
+      - gate: quickstart-b
+        status: run
+        result: "visual pass on the mock in Chromium, 1280 and 390 px, en and pl, items 1 to 4: 4 runs passed, 40 screenshots; by hand on a cluster: not done, none at hand"
+      - gate: tests-first
+        status: run
+        result: "Deviation: only the client's tests came first. The others were written with or after the code; each was then run against a fault in what it is about, recorded in tdd/cycle-log.md. a_starting_worker_keeps_its_slot_without_a_free_place guards behaviour from before and fails with none of the faults"
+      - gate: workspace-tests
+        status: excluded
+        reason: "left to CI, per the unit's instructions"
 decisions:
   - id: D1
     phase: spec
@@ -143,7 +223,109 @@ reviews:
     snapshot: "0ba13865cdeaca5212b77672c849ec63177c6fb6:7e4553d6a93db091f4cd091ab0deed306695bdc7"
     head: 7e4553d6a93db091f4cd091ab0deed306695bdc7
     verdict: MINOR-ONLY one wording fix applied
-declined: []
+  - review: code-review
+    round: 1
+    scope: M1
+    snapshot: "f0dd8ec1afc19733edff54d278c795ea90ea76ba:aa530b5f26e58d0697513d3ac0e606da1dab912f"
+    head: 295054a9bfbeb32634d8a0a60a8c5562e28dfd41
+    verdict: "CHANGES: A1-A2 major, A3-A4 minor; A1-A3 fixed, A4 is a followup"
+  - review: conformance
+    round: 1
+    scope: M1
+    snapshot: "f0dd8ec1afc19733edff54d278c795ea90ea76ba:aa530b5f26e58d0697513d3ac0e606da1dab912f"
+    head: 295054a9bfbeb32634d8a0a60a8c5562e28dfd41
+    verdict: "CHANGES: B1-B4 major, B5 minor; all fixed"
+  - review: ui-review
+    round: 1
+    scope: M1
+    snapshot: "f0dd8ec1afc19733edff54d278c795ea90ea76ba:aa530b5f26e58d0697513d3ac0e606da1dab912f"
+    head: 295054a9bfbeb32634d8a0a60a8c5562e28dfd41
+    verdict: "CHANGES: U1 blocker, U2-U3 minor; all fixed"
+  - review: code-review
+    round: 2
+    scope: M1
+    snapshot: "7b075aa4ea235c6e937dbd8ac86a42bf5fbbf794:91cc0d5563a20a374d3306eff5911866a1b0a1ee"
+    head: 91cc0d5563a20a374d3306eff5911866a1b0a1ee
+    verdict: "MINOR-ONLY: one flaky test run, recorded as a followup"
+  - review: conformance
+    round: 2
+    scope: M1
+    snapshot: "7b075aa4ea235c6e937dbd8ac86a42bf5fbbf794:91cc0d5563a20a374d3306eff5911866a1b0a1ee"
+    head: 91cc0d5563a20a374d3306eff5911866a1b0a1ee
+    verdict: "MINOR-ONLY: one flaky test run, recorded as a followup"
+  - review: ui-review
+    round: 2
+    scope: M1
+    snapshot: "7b075aa4ea235c6e937dbd8ac86a42bf5fbbf794:91cc0d5563a20a374d3306eff5911866a1b0a1ee"
+    head: 91cc0d5563a20a374d3306eff5911866a1b0a1ee
+    verdict: "MINOR-ONLY: one flaky test run, recorded as a followup"
+  - review: conformance
+    round: 3
+    scope: M1
+    snapshot: "f6e23ba2245d60547e73a27c0c652686d95eb83e:82315cf32e5933dfc41a8647afb35ef20cc229b0"
+    head: 82315cf32e5933dfc41a8647afb35ef20cc229b0
+    verdict: "CHANGES: F1 major (drift record) fixed, F2 minor is a followup"
+  - review: conformance
+    round: 4
+    scope: M1
+    snapshot: "f6e23ba2245d60547e73a27c0c652686d95eb83e:fd8646dfa0a1d1d19340ffc39b8e8fabe6cf715a"
+    head: fd8646dfa0a1d1d19340ffc39b8e8fabe6cf715a
+    verdict: "CLEAN: F1-F2 minor are followups"
+  - review: code-review
+    round: 1
+    scope: M2
+    snapshot: "a6bd05a5a5dfb20dd79a4744ef5ff22525ce26b6:c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e"
+    head: c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e
+    verdict: "CHANGES: F1-F4 major, F5 minor; all fixed"
+  - review: conformance
+    round: 1
+    scope: M2
+    snapshot: "a6bd05a5a5dfb20dd79a4744ef5ff22525ce26b6:c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e"
+    head: c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e
+    verdict: "CHANGES: F1 blocker, F2-F3 major, F4-F5 minor; F1, F2, F4, F5 fixed, F3 cannot be redone and is a known limit"
+  - review: ui-review
+    round: 1
+    scope: M2
+    snapshot: "a6bd05a5a5dfb20dd79a4744ef5ff22525ce26b6:c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e"
+    head: c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e
+    verdict: "CLEAN: F1 minor fixed"
+  - review: code-review
+    round: 2
+    scope: M2
+    snapshot: "f99b0abbfbbe117b23748ad0fa23bdcf63fba71b:2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb"
+    head: 2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb
+    verdict: "CHANGES: F1 major, F2 minor; both fixed"
+  - review: conformance
+    round: 2
+    scope: M2
+    snapshot: "f99b0abbfbbe117b23748ad0fa23bdcf63fba71b:2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb"
+    head: 2c11b9c6ccedd4ca90d3ddc48a31137a52e7d0eb
+    verdict: "CHANGES: F1-F2 major, F3-F4 minor; all fixed"
+  - review: code-review
+    round: 3
+    scope: M2
+    snapshot: "ffa861dd3ed9c77466d21a3c9a28f4b0f83ceb36:e6371a1d9e614f53c175abdc1beb9b739c699b2c"
+    head: e6371a1d9e614f53c175abdc1beb9b739c699b2c
+    verdict: "CLEAN"
+  - review: conformance
+    round: 3
+    scope: M2
+    snapshot: "ffa861dd3ed9c77466d21a3c9a28f4b0f83ceb36:e6371a1d9e614f53c175abdc1beb9b739c699b2c"
+    head: e6371a1d9e614f53c175abdc1beb9b739c699b2c
+    verdict: "CLEAN"
+declined:
+  - milestone: M2
+    review: B
+    finding: "Round 1 F3 (MAJOR): the tests of the rules, the board and the driver were not written first"
+    why: "It cannot be redone; it is in the PR body under Known limits. Of the fixes of round 1, those of review A F1, F2, F3 and F5 were red first; two client tests came after the fix and were run against the old code; those of B F4 and F5 guard what was there; kind row W2 was compiled only"
 handover: None.
 escalation: None.
-followups: []
+followups:
+  - "Flaky test, not of this branch: micold-orchestrator access::auth_http a_refused_local_link_and_a_refused_origin_are_logged_without_the_token misses a log line when it runs beside others (2 of 3 runs of `--lib auth_http`)"
+  - "Review A4 of M1, a gap in plan Design 3: a kept worker whose pod can never be scheduled (no node, quota) and whose session is started keeps starting the tenant-wide quiet time and reserves a place, because no room is no failed attempt"
+  - "Round 3 review F2: the post-link `seen.now = now()` in worker_pods.rs has no test of its own (the coordinator twin has one)"
+  - "Round 4 review F1, minor: the retry loop of SqlQueueStore::with_cluster (host_room.rs) has no bound in theory; it asks again while other looks keep replacing the caller's cluster"
+  - "Round 4 review F2, minor, inferred and not reproduced: between accept and undo in worker_calls.rs a come-back can take the place of a first task whose start is refused"
+  - "Resolved in M2 (is_away counts a worker without a pod): For M2, from the merge with #3116: WorkerRecord::is_away does not count a Running row whose pod is not present. In M1 only finished units have none, which the exit watch does not settle; once held and parked workers give theirs back, the exit watch and the look at the session of a Running row that comes back must take them into account"
+  - "Merge of main after #3097 (#3072 took migration 0043): ours is now 0044_worker_places; auto-fix reaches only open tasks, whose workers keep their pods in M1, so no start on a given-back pod"
+  - "CI, not of this branch: the shard local-d of the production path takes 23 to 24.5 min on main too, against its limit of 25 (#2657 SC-008); on fd8646dfa it was cancelled after its script had printed ok"

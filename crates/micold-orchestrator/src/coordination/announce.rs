@@ -98,7 +98,10 @@ fn place_free(
     cluster: &Cluster,
 ) -> Result<bool, CoordinatorCallError> {
     let book = coordination.worker_pods.book(cluster).map_err(internal)?;
-    Ok(book.judge(Asks::Worker).is_ok())
+    // What is kept for a worker that comes back is kept from every task but a first one (#2968),
+    // which the board tells apart ([`micold_core::coordination::board::PoolRoom::reserved`]).
+    let first = coordination.queue.has_first().map_err(internal)?;
+    Ok(book.judge(Asks::Worker { first }).is_ok())
 }
 
 /// Whether nothing is started or announced yet, after a start without room. **Blocking.**

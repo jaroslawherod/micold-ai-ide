@@ -109,6 +109,9 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 - **R-COLOR-3** Text and icons read at least 4.5:1, borders and focus rings at least 3:1 (the
   contrast tests of the token crate enforce the pairs).
 - **R-COLOR-4** Never rely on colour alone: a status also has an icon or a word.
+- **R-COLOR-5** The focus ring is a 2 px `primary` outline (`useFocusRing`), 2 px outside its control. A control that
+  fills a bar, a row or a card draws it `inset` (icon buttons, the home link, list and tree rows): 1 px inside its edge. Outside, it
+  would be cut off (`e2e/focus-ring.spec.ts`). Chips draw it 1 px outside, to fit the top bar on a phone.
 
 ## Density
 

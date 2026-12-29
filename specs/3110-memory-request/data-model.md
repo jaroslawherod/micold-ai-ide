@@ -6,7 +6,9 @@ Extends [#2996's](../2996-coordinator-worker-tuning/data-model.md). What is not 
 
 | Object | Field | Meaning and rule |
 |---|---|---|
-| `DaemonTemplate` | `roles.<role>.memory.limits` | may be above `requests`; below it, or no quantity: refused with `roles.<role>.memory.limits must be a quantity not below requests`. The schema of the CRD does not change. The processor's rule stays |
+| `DaemonTemplate` | `roles.<role>.memory.limits` | may be above `requests`; below it, or no quantity: refused with `roles.<role>.memory.limits must be a quantity not below requests`. The schema of the CRD does not change. ~~The processor's rule stays~~ (BUG-3143, below) |
+| `DaemonTemplate` | `roles.<role>.cpu.limits` | BUG-3143: may be above `requests`; below it, or no quantity: refused with `roles.<role>.cpu.limits must be a quantity not below requests` |
+| `DaemonInstance` | `status.applied` / `status.wanted`: `cpuRequest?` | BUG-3143: the pod's processor request; absent: the same as `cpu`, its limit |
 | `WorkerSettings` | `spec.memory` | the project's memory limit |
 | | `spec.memoryRequest?` | NEW: the project's request, `{value, aboveLimit?}` |
 | `DaemonInstance` | `status.applied` / `status.wanted`: `memoryRequest?` | NEW: the pod's request; absent: the same as `memory`, its limit |
@@ -14,6 +16,9 @@ Extends [#2996's](../2996-coordinator-worker-tuning/data-model.md). What is not 
 | | `status.lastTermination.forMemory?` | NEW: true for an eviction for want of memory (R5) |
 
 `spec.changes[]` names the setting `memory_request`.
+
+BUG-3143, the processor in force: the limit is the project's `cpu` (held to the allowed range), else the template's limit; `PodValues` also has the request,
+`min(template request, limit)` where the template sets its limit above its request, else the limit.
 
 ## Values in force (pure, `fleet/daemon_instance/worker_settings.rs`)
 
@@ -53,4 +58,4 @@ The order is that of #2996; the rule "each other" comes before the allowed range
 
 ## States
 
-No new state. A worker waits for room (`waiting_for_room`) when its next pod asks for a larger request or processor than the last one, or for a larger limit under a quota that counts limits.
+No new state. A worker waits for room (`waiting_for_room`) when its next pod asks for a larger memory or processor request than the last one, or a larger limit under a quota that counts that resource's limit (BUG-3143).

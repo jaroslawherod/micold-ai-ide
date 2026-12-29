@@ -104,7 +104,7 @@ pub(in super::super) fn check_settled(board: &Board) {
     for keeper in &keepers {
         let need = &keeper.need;
         for kind in need.kinds.iter().filter(|k| !k.unknown()) {
-            if r.free(kind, need.returning) > 0 {
+            if r.free(kind, need) > 0 {
                 continue;
             }
             let holders = r.holders(kind);
@@ -728,31 +728,221 @@ fn the_takers_of_each_full_kind_are_named_and_the_task_it_comes_after_cannot_be_
     assert_eq!(first_room(&free, "t"), FirstRoom::default());
 }
 
-/// Plan review round 3 F2: the pod of a worker that has run stays while its task is on hold.
+/// #2968: a hold of a task gives back the pod of its worker, whether that starts or runs, as it ends the
+/// session on a shared machine.
 #[test]
-fn a_taker_frees_a_place_for_a_pod_only_while_its_worker_starts() {
-    let items = vec![
-        item("t", Phase::Todo),
-        item("a", Phase::Implement),
-        item("b", Phase::Ci).at(1),
-    ];
-    let mut board = with_pool(tight(items, 8), &Pool::Pods, 0, &["a", "b"]);
-    let frees = |board: &Board| {
-        let room = first_room(board, "t");
+fn a_hold_of_a_taker_frees_its_place_wherever_that_is() {
+    for pool in [Pool::Pods, machine()] {
+        let items = vec![item("t", Phase::Todo), item("a", Phase::Implement)];
+        let board = with_pool(tight(items, 8), &pool, 0, &["a"]);
+        let room = first_room(&board, "t");
         assert_eq!((room.full.len(), room.full[0].short), (1, 1));
-        let takers = room.takers.into_iter();
-        takers.map(|t| (t.task, t.frees)).collect::<Vec<_>>()
+        assert_eq!(room.takers[0].frees, [0], "{pool:?}");
+    }
+}
+
+/// `items` whose workers gave their pods back, with `free` places.
+fn without_pods(items: Vec<Item>, free: u32) -> Board {
+    let ids = items.iter().map(|i| i.id.clone()).collect();
+    let mut board = with_pool(tight(items, 8), &Pool::Pods, free, &[]);
+    rooms(&mut board).gone = ids;
+    board
+}
+
+/// How `id` stands after a settle: its phase, its slot, whether its pod was given a place and whether
+/// that place is all it lacks.
+fn settled(board: &mut Board, id: &str) -> (Phase, Slot, bool, bool) {
+    settle(board, NOW);
+    check_settled(board);
+    let brought = rooms(board).brought.contains(id);
+    let item = board.item(id).unwrap();
+    let open = item.open().unwrap();
+    (open.phase, open.slot, brought, lacks_pod_only(board, item))
+}
+
+fn shows(board: &Board, id: &str) -> Option<WaitCause> {
+    wait_cause(board, board.item(id).unwrap(), Checks::NotReported)
+}
+
+/// #2968 FR-004, FR-007: a return, a resume and an admission get their slot only together with the place
+/// of the pod, and show that they wait for room.
+#[test]
+fn an_item_without_a_pod_gets_slot_and_place_together() {
+    let blocked = || {
+        let mut item = returns(item("a", Phase::Ci), Phase::Implement, 1);
+        if let Some(open) = item.open_mut() {
+            open.blocks.insert(BlockCause::Dependency);
+        }
+        item
     };
-    let none = [("a".to_owned(), vec![]), ("b".to_owned(), vec![])];
-    assert_eq!(frees(&board), none);
-    let pods = rooms(&mut board).pools.get_mut(&Pool::Pods).unwrap();
-    pods.starting.insert("a".into());
-    let one = [("a".to_owned(), vec![0]), ("b".to_owned(), vec![])];
-    assert_eq!(frees(&board), one);
-    // The session on a shared machine is over with the hold.
-    let items = vec![item("t", Phase::Todo), item("a", Phase::Implement)];
-    let shared = with_pool(tight(items, 8), &machine(), 0, &["a"]);
-    assert_eq!(first_room(&shared, "t").takers[0].frees, [0]);
+    let returned_for = |cause| {
+        let mut item = returns(item("a", Phase::ReviewShip), Phase::Implement, 1);
+        if let Some(want) = item.open_mut().and_then(|o| o.want.as_mut()) {
+            want.cause = cause;
+        }
+        item
+    };
+    let cases = [
+        (
+            returns(item("a", Phase::Ci), Phase::Implement, 1),
+            Phase::Ci,
+        ),
+        (blocked(), Phase::Ci),
+        (returned_for(MoveCause::Conflict), Phase::ReviewShip),
+        (returned_for(MoveCause::ChangesRequested), Phase::ReviewShip),
+        (
+            item("a", Phase::Plan).wants(Phase::Implement, 1),
+            Phase::Plan,
+        ),
+        (item("a", Phase::Implement).slot(BACK), Phase::Implement),
+        (
+            item("a", Phase::Implement).slot(Slot::Paused),
+            Phase::Implement,
+        ),
+    ];
+    for (case, was) in cases {
+        let before = case.open().unwrap().slot;
+        let mut none = without_pods(vec![case.clone()], 0);
+        assert_eq!(
+            settled(&mut none, "a"),
+            (was, before, false, true),
+            "{case:?}"
+        );
+        if case.open().unwrap().blocks.is_empty() {
+            assert_eq!(shows(&none, "a"), Some(WaitCause::Machine), "{case:?}");
+        }
+        let mut one = without_pods(vec![case.clone()], 1);
+        let gets = (Phase::Implement, Slot::Taken, true, false);
+        assert_eq!(settled(&mut one, "a"), gets, "{case:?}");
+        assert_eq!(rooms(&mut one).pools[&Pool::Pods].free, 0);
+        // Only a look that was made for it gives a place.
+        let mut old = without_pods(vec![case.clone()], 1);
+        rooms(&mut old).fresh = false;
+        assert!(!settled(&mut old, "a").2, "{case:?}");
+    }
+}
+
+/// FR-016: what needs no worker needs no pod.
+#[test]
+fn an_item_without_a_pod_moves_on_without_one_when_its_worker_has_no_work() {
+    let cases = [
+        (
+            item("a", Phase::Ci).wants(Phase::ReviewShip, 1),
+            Phase::ReviewShip,
+        ),
+        (item("a", Phase::ReviewShip).slot(BACK), Phase::ReviewShip),
+        (
+            item("a", Phase::ReviewShip).slot(Slot::Paused),
+            Phase::ReviewShip,
+        ),
+        (item("a", Phase::Implement).wants(Phase::Ci, 1), Phase::Ci),
+    ];
+    for (case, to) in cases {
+        let mut board = without_pods(vec![case.clone()], 0);
+        assert_eq!(
+            settled(&mut board, "a"),
+            (to, Slot::Taken, false, false),
+            "{case:?}"
+        );
+    }
+    // The failure that reaches the limit asks the user, not the worker.
+    let mut last = returns(item("a", Phase::Ci), Phase::Implement, 1);
+    last.bounces = Limits::default().max_ci_bounces - 1;
+    let mut board = without_pods(vec![last], 0);
+    let (phase, _, brought, lacks) = settled(&mut board, "a");
+    assert_eq!((phase, brought, lacks), (Phase::Implement, false, false));
+}
+
+/// #2956 FR-029: a slot whose worker has no pod gets one, or is given up for others; one of a BLOCKED
+/// item, of a worker that still starts and of one of which nothing is known stays.
+#[test]
+fn a_slot_without_a_pod_is_given_up() {
+    let works = || item("a", Phase::Implement);
+    let mut one = without_pods(vec![works()], 1);
+    let gets = (Phase::Implement, Slot::Taken, true, false);
+    assert_eq!(settled(&mut one, "a"), gets);
+
+    let waits = Slot::AfterHold { since: NOW };
+    let mut none = without_pods(vec![works()], 0);
+    let gives = (Phase::Implement, waits, false, true);
+    assert_eq!(settled(&mut none, "a"), gives);
+    // While the pod still goes nothing is asked of the cluster.
+    let mut going = without_pods(vec![works()], 1);
+    rooms(&mut going).needs = [("a".to_owned(), HostNeed::Unreachable)].into();
+    assert_eq!(settled(&mut going, "a").1, waits);
+
+    let mut asks = works();
+    asks.open_mut().unwrap().blocks.insert(BlockCause::Question);
+    let mut blocked = without_pods(vec![asks.clone()], 0);
+    let keeps = (Phase::Implement, Slot::Taken, false, true);
+    assert_eq!(settled(&mut blocked, "a"), keeps);
+    assert!(settled(&mut without_pods(vec![asks], 1), "a").2);
+
+    let mut starts = with_pool(tight(vec![works()], 8), &Pool::Pods, 0, &["a"]);
+    assert_eq!(settled(&mut starts, "a").1, Slot::Taken);
+    rooms(&mut starts).needs.clear();
+    assert_eq!(settled(&mut starts, "a").1, Slot::Taken);
+}
+
+/// FR-007: a wish of a user for the one place goes before an older return, which waits for the next.
+#[test]
+fn a_return_leaves_the_place_that_a_user_waits_for() {
+    let back = returns(item("a", Phase::Ci), Phase::Implement, 1);
+    let mut board = without_pods(vec![back], 1);
+    rooms(&mut board)
+        .pools
+        .get_mut(&Pool::Pods)
+        .unwrap()
+        .reserved = 1;
+    assert_eq!(
+        settled(&mut board, "a"),
+        (Phase::Ci, Slot::Taken, false, true)
+    );
+}
+
+/// A phase without a slot is what a return lacks then, so that it keeps no place from others.
+#[test]
+fn an_item_that_lacks_a_slot_too_does_not_wait_for_its_pod_alone() {
+    let mut full: Vec<Item> = (0..3)
+        .map(|n| item(&format!("h{n}"), Phase::Implement).at(n + 1))
+        .collect();
+    full.insert(0, item("a", Phase::Implement).slot(BACK));
+    let mut board = without_pods(full, 0);
+    let holders = ["h0", "h1", "h2"];
+    rooms(&mut board)
+        .gone
+        .retain(|id| !holders.contains(&&**id));
+    let limits = board.limits.values_mut();
+    limits.for_each(|l| l.implement = 3);
+    assert!(!settled(&mut board, "a").3);
+    let phase = Phase::Implement;
+    assert_eq!(shows(&board, "a"), Some(WaitCause::Phase { phase }));
+}
+
+/// FR-009: the third failed come-back leaves neither slot nor place, a hold stays a hold, and a second
+/// settle changes nothing.
+#[test]
+fn a_come_back_that_failed_for_good_drops_the_slot() {
+    let failed = |slot| {
+        let mut item = item("a", Phase::Implement).slot(slot);
+        let open = item.open_mut().unwrap();
+        open.blocks.insert(BlockCause::WorkerFailed);
+        item
+    };
+    for (was, then) in [
+        (Slot::Taken, Slot::AfterHold { since: NOW }),
+        (Slot::OnHold, Slot::OnHold),
+    ] {
+        let mut board = without_pods(vec![failed(was)], 1);
+        rooms(&mut board).gave_up = ["a".to_owned()].into();
+        assert_eq!(
+            settled(&mut board, "a"),
+            (Phase::Implement, then, false, false)
+        );
+    }
+    // One that died in a pod that is there keeps its slot.
+    let mut board = with_pool(tight(vec![failed(Slot::Taken)], 8), &Pool::Pods, 1, &["a"]);
+    assert_eq!(settled(&mut board, "a").1, Slot::Taken);
 }
 
 #[test]

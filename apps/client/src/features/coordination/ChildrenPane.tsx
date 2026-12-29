@@ -9,14 +9,15 @@ import { useT } from "../../i18n/IntlProvider";
 import { AppButton, AppTable, AppText, StateMark, useTableStacked, type AppTableColumn, type AppTableRow } from "../../ui";
 import { LIST_ROW_MIN_HEIGHT } from "../../ui/AppListRow";
 import { TOUCH_TARGET } from "../../ui/IconAction";
+import { RelativeTime } from "../../ui/RelativeTime";
 import { PR_COLUMN_MIN_WIDTH, TIME_COLUMN_MIN_WIDTH, WORKERS_TABLE_MIN_WIDTH } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { childMark, childStateKey, isFinished, shownChoice, sortChildren } from "./child";
+import { childShown, isFinished, shownChoice, sortChildren } from "./child";
 import { effortLabel, modelLabel } from "../sessions/transcript/sessionChoices";
 import { projectLabel } from "./coordinatorCauseKey";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
-import { isUsers } from "./worker";
+import { isOffered } from "./worker";
 import { PrChip, PrsList, findPr } from "./PrChip";
 
 export interface ChildrenPaneProps {
@@ -42,10 +43,13 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
   ];
   const row = (c: ChildRow): AppTableRow => {
     const project = projectLabel(c.project, snapshot?.projects);
-    const name = snapshot?.tasks?.find((task) => task.unit === c.unit)?.title ?? project;
+    const task = snapshot?.tasks?.find((x) => x.unit === c.unit);
+    const name = task?.title ?? project;
     const session = snapshot?.sessions.find((x) => x.id === c.session);
     const runsOn = session ? shownChoice(session) : null;
-    const state = t(childStateKey(c.state));
+    const { word, ...mark } = childShown(c, task);
+    const state = t(word);
+    const lastActive = c.pod?.without_pod?.last_active;
     return {
       key: c.unit,
       testID: `child-line-${c.unit}`,
@@ -58,11 +62,11 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
             </AppText>
           </Opener>
           <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
-          {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={project} /> : null}
+          {isOffered(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={project} held={task?.hold != null} /> : null}
         </React.Fragment>,
         // Its chip and button keep their own width.
         <View key="state" style={{ alignItems: "flex-start", gap: spacing.xs }}>
-          <StateMark {...childMark(c.state)} label={state} textTestID={`child-state-${c.unit}`} />
+          <StateMark {...mark} label={state} textTestID={`child-state-${c.unit}`} />
           {c.ready_to_close ? (
             // Words, not a pill: they wrap in a narrow column.
             <AppText role="caption" tone="accent" testID={`child-ready-${c.unit}`}>
@@ -79,9 +83,14 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
             {t("child.choices", { model: modelLabel(t, runsOn.model), effort: effortLabel(t, runsOn.effort) })}
           </AppText>
         ) : null,
-        <AppText key="activity" role="caption">
-          {c.last_activity > 0 ? new Date(c.last_activity * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : t("child.noActivity")}
-        </AppText>,
+        // Of one without a pod it can be days ago.
+        lastActive ? (
+          <RelativeTime key="activity" at={lastActive * 1000} testID={`child-time-${c.unit}`} />
+        ) : (
+          <AppText key="activity" role="caption" testID={`child-time-${c.unit}`}>
+            {c.last_activity > 0 ? new Date(c.last_activity * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : t("child.noActivity")}
+          </AppText>
+        ),
         c.prs.length > 0 ? (
           <View key="prs" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
             {c.prs.map((pr) => (

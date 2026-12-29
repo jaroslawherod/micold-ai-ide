@@ -1,16 +1,18 @@
 // Where a worker with a pod of its own stands (#2915 FR-027, FR-029): starting and which attempt, closed
-// and kept for its unsaved work, not to be reached, or being removed; and why the last start of a task made
+// and kept for its unsaved work, with or without a pod (#2968), not to be reached, or being removed; and why the last start of a task made
 // none. Icon and words, in a live region that is there before there is anything to say. A kept pod is
 // discarded, or its session started again to save the work, by who may change things; one that cannot be
 // reached can only be discarded.
 import React, { useState } from "react";
 import { View } from "react-native";
-import type { StartEnd, WorkerLoss, WorkerPodView } from "@micold/protocol";
+import type { StartEnd, WithoutPod, WorkerLoss, WorkerPodView } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useChangingState, useMayChange } from "../../platform/api/useMayChange";
+import { AppBanner } from "../../ui/AppBanner";
 import { AppButton } from "../../ui/AppButton";
 import { AppText } from "../../ui/AppText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { RelativeTime } from "../../ui/RelativeTime";
 import { UnsavedWorkList } from "../../ui/UnsavedWorkList";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -25,7 +27,8 @@ export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | n
   const because = (cause: string, detail?: string | null) => (detail ? `${t(podCauseKey(cause))} (${detail})` : t(podCauseKey(cause)));
   const text = mark
     ? pod?.cause
-      ? t("coordinator.worker.because", { state: t(mark.text, mark.values), cause: because(pod.cause, pod.cause_detail) })
+      ? // One that nobody asks for any more says why it did not come back.
+        t(pod.without_pod && !pod.without_pod.coming_back ? "coordinator.worker.notBack" : "coordinator.worker.because", { state: t(mark.text, mark.values), cause: because(pod.cause, pod.cause_detail) })
       : t(mark.text, mark.values)
     : ended && !pod
       ? t(ended.no_room ? "coordinator.worker.noRoom" : "coordinator.worker.startFailed", { cause: because(ended.cause ?? "") })
@@ -39,8 +42,34 @@ export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | n
   );
 }
 
-/** The kept or unreachable pod of `unit`, a worker on the project shown as `project`: what is unsaved, and what to do. */
-export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodView; project: string }) {
+/** Since when `unit`'s worker has no pod, and how old what is said of its unsaved work is. When it last worked stands with its row. */
+function Times({ unit, without }: { unit: string; without: WithoutPod }) {
+  const t = useT();
+  const times = [
+    ["coordinator.worker.withoutPodSince", without.since],
+    ["coordinator.worker.unsavedRead", without.checked_at],
+  ] as const;
+  return (
+    <View testID={`without-pod-${unit}`} style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm }}>
+      {times.map(([text, at]) =>
+        at ? (
+          <View key={text} style={{ flexDirection: "row", gap: spacing.xs }}>
+            <AppText role="caption" tone="muted">
+              {t(text)}
+            </AppText>
+            <RelativeTime at={at * 1000} tone="muted" />
+          </View>
+        ) : null,
+      )}
+    </View>
+  );
+}
+
+/**
+ * The worker of `unit`, on the project shown as `project`, that is kept, without a pod or out of reach: what is unsaved, and
+ * what to do. The session of a task that is on hold (`held`) cannot be started.
+ */
+export function KeptPod({ unit, pod, project, held = false }: { unit: string; pod: WorkerPodView; project: string; held?: boolean }) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -61,21 +90,28 @@ export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodVi
   const start = () => {
     if (!busy) run(() => orchestrator.startWorkerSession(unit), () => {});
   };
+  const starts = (pod.state === "kept" || pod.without_pod != null) && !pod.without_pod?.coming_back && !held;
   return (
     <View testID={`kept-${unit}`} style={{ gap: spacing.xs }}>
-      {pod.unsaved ? <UnsavedWorkList work={pod.unsaved} testID={`kept-unsaved-${unit}`} /> : null}
-      {mayChange && pod.can_discard ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-          {pod.state === "kept" ? (
-            <AppButton emphasis="tonal" testID={`kept-start-${unit}`} accessibilityLabel={t("coordinator.worker.startSessionOf", { project })} onPress={start} label={t("coordinator.worker.startSession")} />
-          ) : null}
-          <AppButton emphasis="tonal" testID={`kept-discard-${unit}`} accessibilityLabel={t("coordinator.worker.discardOf", { project })} onPress={() => discard("")} label={t("coordinator.worker.discard")} />
-        </View>
-      ) : null}
       {failure && !asked ? (
-        <AppText role="caption" tone="danger" accessibilityRole="alert" testID={`kept-failure-${unit}`}>
-          {t(failure)}
+        <AppBanner tone="error" testID={`kept-failure-${unit}`} text={t(failure)} />
+      ) : null}
+      {pod.without_pod ? <Times unit={unit} without={pod.without_pod} /> : null}
+      {pod.without_pod && held ? (
+        <AppText role="caption" tone="muted" testID={`kept-held-${unit}`}>
+          {t("coordinator.worker.onHold")}
         </AppText>
+      ) : null}
+      {pod.unsaved ? <UnsavedWorkList work={pod.unsaved} testID={`kept-unsaved-${unit}`} /> : null}
+      {mayChange && (pod.can_discard || starts) ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+          {pod.can_discard ? (
+            <AppButton testID={`kept-discard-${unit}`} label={t("coordinator.worker.discard")} accessibilityLabel={t("coordinator.worker.discardOf", { project })} onPress={() => discard("")} />
+          ) : null}
+          {starts ? (
+            <AppButton testID={`kept-start-${unit}`} label={t("coordinator.worker.startSession")} accessibilityLabel={t("coordinator.worker.startSessionOf", { project })} onPress={start} />
+          ) : null}
+        </View>
       ) : null}
       {asked ? (
         <ConfirmDialog

@@ -831,6 +831,7 @@ fn user_daemon(settings: &config::ProvisioningSettings, none: bool) -> Option<Ki
         storage_size: "10Gi".to_owned(),
         storage_class: None,
         cpu_milli: 2000,
+        cpu_limit_milli: None,
         memory_bytes: 4 << 30,
         memory_limit_bytes: None,
         allowed_secrets: Vec::new(),
@@ -1826,6 +1827,12 @@ async fn serve(
     served
 }
 
+/// How long a daemon has to say what is unsaved on it.
+fn unsaved_wait(options: &super::ws::ApiOptions) -> std::time::Duration {
+    let usual = crate::fleet::directory::UNSAVED_DEADLINE;
+    options.unsaved_wait.unwrap_or(usual)
+}
+
 /// [`serve`], accepting daemon links over TLS WebSocket on `link` too (#1730).
 #[allow(clippy::too_many_arguments)] // `serve`'s listeners, each optional
 async fn serve_all(
@@ -1905,6 +1912,9 @@ async fn serve_all(
     if let Some(services) = &services {
         shared.keep_env_notices_in(Arc::clone(services));
         let coordination = &services.coordination;
+        if let Some(api) = &api {
+            coordination.read_github_at(api.options.github_api.clone());
+        }
         // A worker whose process exits by itself settles its unit and questions (#2778 FR-036).
         // The queue's boot (#2778 M5): a task left `running` without a unit is linked or requeued;
         // nothing starts.
@@ -1971,6 +1981,7 @@ async fn serve_all(
                 }))
                 .with_services(services)
                 .with_github_api(api.options.github_api.clone())
+                .with_unsaved_wait(unsaved_wait(&api.options))
                 .with_jira(api.options.jira.clone()),
         );
         // #2460 M2: a created coordinator starts its own daemon where the backend makes them.
@@ -1985,6 +1996,7 @@ async fn serve_all(
                 service,
                 enrollment.as_ref(),
                 pod_poll,
+                unsaved_wait(&api.options),
             );
             let coordinators = coordinator_hooks::DedicatedPods::install(
                 &services.coordination,

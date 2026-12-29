@@ -14,7 +14,7 @@ impl Stand {
     }
 
     /// The template gets places for `max` pods.
-    fn places(&self, max: u32) {
+    pub(super) fn places(&self, max: u32) {
         self.templates.put(TEMPLATE, template(max));
     }
 
@@ -231,7 +231,7 @@ impl Stand {
     }
 
     /// The tasks that each `capacity_free` of `office`'s coordinator names, oldest first.
-    async fn announced(&self, office: &Office) -> Vec<Vec<String>> {
+    pub(super) async fn announced(&self, office: &Office) -> Vec<Vec<String>> {
         let all = self.events(office, FREE).await;
         all.into_iter()
             .map(|body| {
@@ -245,7 +245,7 @@ impl Stand {
     }
 
     /// `office`'s coordinator was told `count` times by now, the last time of `tasks`.
-    async fn told_of(&self, office: &Office, count: usize, tasks: &[&String]) {
+    pub(super) async fn told_of(&self, office: &Office, count: usize, tasks: &[&String]) {
         // Past the pause between two looks: the last one may have come before the tasks.
         self.passes(10).await;
         until("the coordinator is told", async || {
@@ -294,6 +294,8 @@ impl Stand {
 
     /// The clock goes on by `minutes`, and a look follows with the coordinators online.
     async fn rests(&self, offices: &[&Office], minutes: u64) {
+        // One that is seen unlinked as the clock leaps is unlinked for too long, and replaced.
+        self.settle().await;
         self.later(minutes * 60);
         // The capacity watch ticks every 2 s.
         tokio::time::sleep(Duration::from_millis(2_500)).await;
@@ -334,7 +336,7 @@ impl Stand {
     }
 
     /// Until when nothing is announced.
-    async fn quiet_until(&self) -> Option<i64> {
+    pub(super) async fn quiet_until(&self) -> Option<i64> {
         read(self.dir(), |db| {
             let store = SqlWorkerPodStore::new(db, TenantId::default());
             store.quiet_until().unwrap()

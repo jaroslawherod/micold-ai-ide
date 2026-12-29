@@ -10,19 +10,23 @@ use micold_core::coordination::board::{
     kept_pools, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState, Occupancy,
     Phase, Pool, Ready, Slot, WaitCause,
 };
-use micold_core::coordination::message::{pointer_text, MessageStore};
+use micold_core::coordination::message::{pointer_text, MessageKind, MessageStore};
 use micold_core::coordination::queue::{
     capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
 };
-use micold_core::coordination::unit::UnitState;
+use micold_core::coordination::task_flow::ContextIssue;
+use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
+use micold_core::platform::client_api::flow_refusal::FlowUnread;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
 
 use super::beside_store::LastStart;
 use super::board::{advance, advance_seen, change, judged, Projects};
+use super::flow_source::{Repository, Unread};
 use super::holds::OrderedBy;
 use super::messages::{store_event, MessageEnv, Pointer};
 use super::operations::enqueue_task::{self, NewTask};
@@ -34,6 +38,9 @@ use super::operations::{
 use crate::coordination::board_store::{Capacity, Loaded};
 use crate::coordination::decisions_store::StoredDecision;
 use crate::coordination::queue_store::{SqlQueueStore, StoredTask};
+
+/// The `event` type that tells a coordinator an answer of it did not reach its worker (#2899).
+pub(crate) const ANSWER_UNDELIVERED_EVENT: &str = "answer_undelivered";
 
 /// The queue tools a coordinator has (contracts/mcp-tools.md, *Queue tools*); a worker has none.
 pub const QUEUE_TOOLS: &[&str] = &[
@@ -450,6 +457,45 @@ pub fn attempt_branch(task: &str, attempt: u32) -> String {
     }
 }
 
+/// Which start of `task` the branch `branch` is of: the attempt, and which start of that attempt, from 1.
+pub(super) fn start_of(branch: &str, task: &str) -> Option<(u32, u32)> {
+    let own = branch.strip_prefix(&*task_branch(task))?;
+    let (attempt, again) = match own.split_once("-r") {
+        Some((attempt, again)) => (attempt, Some(again)),
+        None => (own, None),
+    };
+    let attempt = match attempt.strip_prefix('-') {
+        Some(attempt) => attempt.parse().ok()?,
+        None => attempt.is_empty().then_some(1)?,
+    };
+    Some((attempt, again.map_or(Some(1), |n| n.parse().ok())?))
+}
+
+/// The branch of the next start of `task`: that of its attempt, or with a number behind it when a worker
+/// that found the task not ready has had it (#3060 FR-013), whose worktree may be there still.
+pub fn next_branch(task: &StoredTask, units: &[StoredUnit]) -> String {
+    let branch = attempt_branch(&task.task.id, task.attempt);
+    let had = units
+        .iter()
+        .filter(|u| u.record.project == task.task.project && u.record.state == UnitState::Done);
+    let last = had
+        .filter_map(|u| start_of(&u.record.worktree, &task.task.id))
+        .filter(|(attempt, _)| *attempt == task.attempt)
+        .map(|(_, again)| again)
+        .max();
+    last.map_or_else(|| branch.clone(), |last| format!("{branch}-r{}", last + 1))
+}
+
+/// Whether the closed `unit` worked on an earlier start of `task`: on an attempt that was sent back, or
+/// on one for which the task was not ready.
+pub(super) fn had_earlier(task: &StoredTask, unit: &StoredUnit) -> bool {
+    let record = &unit.record;
+    record.state == UnitState::Done
+        && record.project == task.task.project
+        && task.unit.as_deref() != Some(record.id.as_str())
+        && start_of(&record.worktree, &task.task.id).is_some_and(|(n, _)| n <= task.attempt)
+}
+
 /// Settle every item (FR-063): one whose unit ended ends, its dependents are BLOCKED when it is not
 /// done, and what waited for its place moves. The pointers to deliver.
 pub fn settle(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
@@ -469,9 +515,11 @@ pub fn emit_capacity_free(
         return Ok(Vec::new());
     }
     let loaded = loaded(env)?;
+    // One that waits for its coordinator, as it was not ready or its start failed, waits for no place.
     let tasks: Vec<(&Task, bool)> = loaded
         .tasks
         .iter()
+        .filter(|t| !t.held)
         .map(|t| (&t.task, t.fast_path))
         .collect();
     let capacity = env.queue.capacity().map_err(internal)?;
@@ -576,6 +624,7 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
         .filter(|row| row.state == WorkerState::Starting)
         .filter_map(|row| row.task)
         .collect();
+    let units = env.units.units().map_err(internal)?;
     for t in env.queue.list(None).map_err(internal)? {
         if starting.contains(&t.task.id) {
             continue;
@@ -583,11 +632,12 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
         if !t.is_open() || t.place_in(Phase::Todo) || t.unit.is_some() {
             continue;
         }
-        match env
-            .units
-            .live_unit(&t.task.project, &attempt_branch(&t.task.id, t.attempt))
-            .map_err(internal)?
-        {
+        let is_its = |u: &&StoredUnit| {
+            u.record.state == UnitState::Running
+                && u.record.project == t.task.project
+                && start_of(&u.record.worktree, &t.task.id).is_some_and(|(n, _)| n == t.attempt)
+        };
+        match units.iter().find(is_its) {
             Some(unit) => env
                 .queue
                 .link_unit(&t.task.id, unit.record.id.as_str())
@@ -752,6 +802,7 @@ fn sessions_looked_at(
         looks: &coordination.looks,
         room,
         worker_model: &|coordinator| coordination.worker_model(coordinator),
+        flow_of: &|task| coordination.flows.handed(task),
         came_up,
     };
     match super::board_sessions::run(&env) {
@@ -783,17 +834,106 @@ fn deliver_parked(
                 .as_ref()
                 .is_some_and(|rows| !rows.iter().any(|r| r.coordinator == p.coordinator))
     };
-    let (since, pointers): (Vec<i64>, Vec<Pointer>) = coordination
+    let (due, given_up) = coordination
         .outbox
-        .take_parked(&*coordination.messages, coordination.now())
-        .into_iter()
-        .filter(|(_, p)| !removed(p))
-        .unzip();
+        .take_due(&*coordination.messages, coordination.now());
+    let (since, pointers): (Vec<i64>, Vec<Pointer>) =
+        due.into_iter().filter(|(_, p)| !removed(p)).unzip();
     let left =
         super::coordinator_calls::deliver_pointers(coordination, directory, handle, &pointers);
     for (since, pointer) in since.into_iter().zip(pointers) {
         if left.contains(&pointer) {
             coordination.outbox.park(since, [pointer]);
+        }
+    }
+    tell_undelivered(coordination, directory, handle, &given_up);
+}
+
+/// Tells each coordinator, once per answer, that the runtime gave up typing the pointer of an answer
+/// its worker has not read (#2899). Errors are logged: the answer stays in the worker's inbox, and
+/// `get_session` shows it as `undelivered`.
+fn tell_undelivered(
+    coordination: &crate::coordination::service::CoordinationService,
+    directory: &dyn super::daemons::SendPrompt,
+    handle: &tokio::runtime::Handle,
+    given_up: &[Pointer],
+) {
+    if given_up.is_empty() {
+        return;
+    }
+    let env = coordination.queue_env();
+    let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
+        let mut told = Vec::new();
+        for pointer in given_up {
+            let all = env.messages.list(&pointer.coordinator).map_err(internal)?;
+            let unread = all.iter().filter(|(m, s)| {
+                m.message.kind == MessageKind::Answer
+                    && m.message.to_session == pointer.session
+                    && s.acked_at.is_none()
+            });
+            for (answer, _) in unread {
+                let question = all
+                    .iter()
+                    .find(|(m, _)| Some(&m.id) == answer.message.reply_to.as_ref());
+                let Some((question, _)) = question else {
+                    continue;
+                };
+                let body = json!({
+                    "request_id": question.message.request_id,
+                    "unit": answer.message.unit,
+                    "delivery": "undelivered",
+                    "next": "the worker was not told of your answer; it stays in its inbox. \
+                             Look at it with get_session, and nudge it with send_session_input",
+                });
+                let (_, pointer) = super::messages::store_event_for(
+                    &env.message_env(),
+                    &pointer.coordinator,
+                    None,
+                    answer.message.unit.as_deref(),
+                    &format!("answer_undelivered:{}", answer.id),
+                    ANSWER_UNDELIVERED_EVENT,
+                    &format!("answer not delivered: {}", question.message.subject),
+                    &body.to_string(),
+                )?;
+                told.extend(pointer);
+            }
+        }
+        Ok(told)
+    };
+    match run() {
+        Ok(pointers) => {
+            if !pointers.is_empty() {
+                coordination.messages_changed();
+            }
+            super::coordinator_calls::deliver_or_park(coordination, directory, handle, &pointers);
+        }
+        Err(error) => {
+            tracing::warn!(code = %error.code, "an undelivered answer was not told: {}", error.message);
+        }
+    }
+}
+
+/// Types the parked pointers every `every`, until `directory` gives none: beside the capacity watch,
+/// whose tick also waits for worker starts and daemons (#2899).
+pub(crate) async fn retry_parked(
+    coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
+    every: std::time::Duration,
+    directory: impl Fn() -> Option<std::sync::Arc<dyn super::daemons::SendPrompt>>,
+) {
+    let mut ticks = tokio::time::interval(every);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticks.tick().await;
+        let Some(directory) = directory() else {
+            return;
+        };
+        let store = std::sync::Arc::clone(&coordination);
+        let handle = tokio::runtime::Handle::current();
+        let typed = tokio::task::spawn_blocking(move || {
+            deliver_parked(&store, &*directory, &handle);
+        });
+        if let Err(error) = typed.await {
+            tracing::warn!(%error, "retrying the parked pointers panicked");
         }
     }
 }
@@ -857,7 +997,7 @@ pub(crate) fn board_tick(
 pub(crate) fn post_plans(coordination: &crate::coordination::service::CoordinationService) {
     use micold_core::coordination::pr_monitor::CiReason;
     let rows = coordination.projects().rows.list().unwrap_or_default();
-    let base = micold_daemon::trackers::github_http::base_url();
+    let base = coordination.github_api();
     let target_of = |due: &crate::coordination::board_store::DuePlan| {
         let source = super::pr_watch::source_in(coordination, &rows, &due.project, &due.repository);
         match (source.repo, source.token) {
@@ -882,32 +1022,95 @@ pub(crate) fn post_plans(coordination: &crate::coordination::service::Coordinati
     }
 }
 
-/// Whether the issue of `task` has the label that skips PLAN (#2814 FR-024). A task without an
-/// issue, and one whose labels cannot be read, starts in PLAN. **Blocking.**
+/// What a start read of the issue of its task (#3060).
+pub(crate) struct IssueRead {
+    /// The issue has the label that skips PLAN (#2814 FR-024).
+    pub fast_path: bool,
+    /// The issue, by the repository's name on GitHub.
+    pub issue: Option<ContextIssue>,
+    /// Its labels; none for a task without an issue.
+    pub labels: Result<Vec<String>, Unread>,
+}
+
+/// The one read of the labels of the issue of `task`: the same answer decides whether it skips PLAN and
+/// goes with its flow. A start whose labels cannot be read is refused by its judge, after the board had
+/// its say. **Blocking**, not past `until`.
 pub(crate) fn reads_fast_path(
     coordination: &crate::coordination::service::CoordinationService,
     task: &str,
-) -> bool {
-    let read = || -> Option<bool> {
-        let loaded = coordination.queue.board(&[]).ok()?;
-        let t = loaded.task(task).filter(|t| t.place_in(Phase::Todo))?;
-        let (repository, number) = t.issue.as_ref()?;
-        let label = &loaded.board.limits.get(&t.task.project)?.fast_path_label;
-        let rows = coordination.projects().rows.list().ok()?;
-        let source = super::pr_watch::source_in(coordination, &rows, &t.task.project, repository);
-        let gh = micold_daemon::trackers::github_http::HttpGh::new(
-            &micold_daemon::trackers::github_http::base_url(),
-            source.token?,
-        );
-        match crate::trackers::github_writes::labels(&gh, &source.repo?, *number) {
-            Ok(labels) => Some(labels.iter().any(|l| l.eq_ignore_ascii_case(label))),
-            Err(reason) => {
-                tracing::info!(task, reason = reason.as_str(), "labels not read: PLAN");
-                None
-            }
-        }
+    until: std::time::Instant,
+) -> IssueRead {
+    let mut read = IssueRead {
+        fast_path: false,
+        issue: None,
+        labels: Ok(Vec::new()),
     };
-    read().unwrap_or(false)
+    let unread = |detail: String| {
+        Err(Unread {
+            reason: FlowUnread::LabelsUnread,
+            detail,
+        })
+    };
+    let Ok(loaded) = coordination.queue.board(&[]) else {
+        read.labels = unread("the board could not be read".to_owned());
+        return read;
+    };
+    // The board refuses a task that is not there.
+    let Some(t) = loaded.task(task) else {
+        return read;
+    };
+    let Some((repository, number)) = t.issue.as_ref() else {
+        return read;
+    };
+    let of = format!("the labels of issue #{number} of {repository}");
+    // It is refused for that, and asks GitHub nothing; it may be back in TODO a moment later.
+    if !t.place_in(Phase::Todo) {
+        read.labels = unread(format!("{of}: the task was not in TODO"));
+        return read;
+    }
+    let rows = coordination.projects().rows.list().unwrap_or_default();
+    // The same number in another repository is another issue.
+    let repositories = rows.iter().find(|row| row.identity == t.task.project);
+    let mut repositories = repositories
+        .iter()
+        .flat_map(|row| &row.repositories)
+        .peekable();
+    if repositories.peek().is_some() && !repositories.any(|one| one.label == *repository) {
+        read.labels = unread(format!(
+            "{of}: the project has no repository {repository} any more"
+        ));
+        return read;
+    }
+    let source = super::pr_watch::source_in(coordination, &rows, &t.task.project, repository);
+    let (Some(repo), Some(token)) = (source.repo, source.token) else {
+        let why = "the repository is not on github.com, or no saved token reads it";
+        read.labels = unread(format!("{of}: {why}"));
+        return read;
+    };
+    let gh = HttpGh::new(&coordination.github_api(), token).until(until);
+    let github = Repository {
+        repo: &repo,
+        gh: &gh,
+    };
+    read.labels = github.labels(*number).map_err(|why| Unread {
+        reason: FlowUnread::LabelsUnread,
+        ..why
+    });
+    if let Err(why) = &read.labels {
+        tracing::info!(task, why = %why.detail, "labels not read");
+    }
+    let label = loaded.board.limits.get(&t.task.project);
+    let label = label.map(|limits| &limits.fast_path_label);
+    read.fast_path = read
+        .labels
+        .iter()
+        .flatten()
+        .any(|l| label.is_some_and(|label| l.eq_ignore_ascii_case(label)));
+    read.issue = Some(ContextIssue {
+        repository: format!("{}/{}", repo.owner(), repo.name()),
+        number: *number,
+    });
+    read
 }
 
 /// The session of each unit, and whether it is parked.
@@ -1001,6 +1204,7 @@ pub fn task_row(
         review_overdue: t.is_open() && t.review_reminded_at.is_some(),
         merged_without_approval: t.merged_without_approval,
         start_refusal: t.start_refusal.clone(),
+        flow_refusal: t.flow_refusal.clone().map(Box::new),
         pod: None,
         start_cause: t
             .last_start
@@ -1291,6 +1495,8 @@ mod tests {
     //! The user's changes (`cancel_as_user` and its kin) keep the pointers their caller cannot take
     //! (#2814): one is returned, the others wait in the outbox for the next tick.
 
+    use std::sync::Arc;
+
     use futures_util::future::{BoxFuture, FutureExt};
     use micold_core::coordination::coordinator::{CoordinatorChoices, NewCoordinator};
     use micold_core::coordination::queue::TaskState;
@@ -1302,12 +1508,16 @@ mod tests {
 
     use super::*;
     use crate::coordination::daemons::{
-        Answer, ListSessions, OpenSession, RestartSession, SendPrompt, StopSession,
+        Answer, HandFlow, LayOutWorkspace, ListSessions, OpenSession, RestartSession, SendPrompt,
+        StopSession,
     };
     use crate::coordination::operations::start_task::claim;
     use crate::coordination::service::alone;
     use crate::coordination::service::CoordinationService;
+    use crate::coordination::task_flows_store::{FixedFlow, HandedFlow};
     use crate::fleet::directory::{ApiError, CreateOptions};
+    use crate::fleet::link_start::WorkspaceAsk;
+    use micold_core::platform::protocol::messages::OperationResult;
 
     fn enqueue(coordination: &CoordinationService, title: &str) -> String {
         enqueue_for(coordination, "c1", title)
@@ -1334,6 +1544,27 @@ mod tests {
             session: session.map(str::to_owned),
             text: "read_inbox".to_owned(),
         }
+    }
+
+    /// #3060 FR-013: the branches of a task's starts, and what is none.
+    #[test]
+    fn a_branch_names_the_attempt_and_which_start_of_it() {
+        for (branch, start) in [
+            ("task-ab12", Some((1, 1))),
+            ("task-ab12-r2", Some((1, 2))),
+            ("task-ab12-3", Some((3, 1))),
+            ("task-ab12-3-r12", Some((3, 12))),
+            ("task-ab12-review", None),
+            ("task-ab123", None),
+            ("task-ab12-", None),
+            ("ab12", None),
+        ] {
+            assert_eq!(start_of(branch, "ab12-34"), start, "{branch}");
+        }
+        assert_eq!(
+            start_of(&attempt_branch("ab12-34", 2), "ab12-34"),
+            Some((2, 1))
+        );
     }
 
     #[test]
@@ -1421,6 +1652,22 @@ mod tests {
         }
     }
 
+    impl HandFlow for OneWorkspace {
+        fn put_task_flow<'a>(&'a self, _: &'a str, _: &'a HandedFlow) -> Answer<'a, ()> {
+            async { Ok(()) }.boxed()
+        }
+    }
+
+    impl LayOutWorkspace for OneWorkspace {
+        fn provision_workspace<'a>(
+            &'a self,
+            _: &'a str,
+            _: WorkspaceAsk,
+        ) -> Answer<'a, OperationResult> {
+            unreachable!("its unit is over one repository")
+        }
+    }
+
     impl OpenSession for OneWorkspace {
         fn create_session<'a>(
             &'a self,
@@ -1462,6 +1709,7 @@ mod tests {
                 &projects,
                 &task,
                 false,
+                FixedFlow::of_a_test(),
             )
             .unwrap();
             let new = NewUnit::new("p", task_branch(&task), "d1")
@@ -1497,5 +1745,63 @@ mod tests {
             let on = directory.on.lock().unwrap().clone();
             assert_eq!(on, [Some(want.to_owned())], "{choice:?}");
         }
+    }
+
+    #[test]
+    fn a_parked_pointer_is_retried_without_waiting_for_the_capacity_watch() {
+        use crate::coordination::operations::answer_question;
+        use crate::coordination::operations::fixtures::{ask, Board, Typist};
+        let board = Board::new();
+        board.worker("one", "s1");
+        ask(&board, "s1", "r1").unwrap();
+        let env = board.coordination.queue_env();
+        let (_, pointer) = answer_question::by_coordinator(&env, "c1", "cs", "r1", "yes").unwrap();
+        board.coordination.outbox.park(env.now, pointer);
+        let typist = Arc::new(Typist::new("s1"));
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let directory = Arc::clone(&typist);
+            let retry = retry_parked(
+                Arc::clone(&board.coordination),
+                std::time::Duration::from_millis(10),
+                move || Some(Arc::clone(&directory) as Arc<dyn SendPrompt>),
+            );
+            let typed = async {
+                while typist.typed().is_empty() {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            };
+            tokio::select! {
+                () = retry => {}
+                () = typed => {}
+                () = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+            }
+        });
+        assert_eq!(typist.typed().len(), 1, "{:?}", typist.typed());
+    }
+
+    #[test]
+    fn an_answer_that_is_given_up_on_is_told_to_the_coordinator_once() {
+        use crate::coordination::operations::answer_question;
+        use crate::coordination::operations::fixtures::{ask, Board, Typist};
+        let board = Board::new();
+        board.worker("one", "s1");
+        ask(&board, "s1", "r1").unwrap();
+        let env = board.coordination.queue_env();
+        let (_, pointer) = answer_question::by_coordinator(&env, "c1", "cs", "r1", "yes").unwrap();
+        // Parked for as long as a worker's pointer waits.
+        let since = board.coordination.now() - 600;
+        board.coordination.outbox.park(since, pointer);
+        let typist = Typist::new("elsewhere");
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        deliver_parked(&board.coordination, &typist, runtime.handle());
+        deliver_parked(&board.coordination, &typist, runtime.handle());
+        let all = env.messages.list("c1").unwrap();
+        let told: Vec<_> = all
+            .iter()
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some("answer_undelivered"))
+            .collect();
+        assert_eq!(told.len(), 1);
+        assert!(told[0].0.message.body.contains("r1"), "{told:?}");
     }
 }

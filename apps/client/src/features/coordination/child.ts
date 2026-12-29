@@ -9,10 +9,11 @@ import type {
   QuestionRow,
   Session,
   Snapshot,
+  TaskRow,
 } from "@micold/protocol";
 import type { StateTone } from "../../ui/StateMark";
 import { overdueItems } from "./board";
-import { isUsers } from "./worker";
+import { isOffered } from "./worker";
 
 /** Children the user must act on come first. */
 const NEEDS_USER: ReadonlySet<ChildState> = new Set<ChildState>([
@@ -21,7 +22,7 @@ const NEEDS_USER: ReadonlySet<ChildState> = new Set<ChildState>([
 ]);
 
 /** Finished children sit at the end, greyed and collapsible (FR-024). */
-export const isFinished = (c: ChildRow): boolean => c.state === "done" && !isUsers(c.pod);
+export const isFinished = (c: ChildRow): boolean => c.state === "done" && !isOffered(c.pod);
 
 /**
  * A coordinator's children in page order (FR-021): needing the user first, then by last activity,
@@ -32,7 +33,7 @@ export function sortChildren(
   coordinator?: string,
 ): ChildRow[] {
   const rank = (c: ChildRow) =>
-    NEEDS_USER.has(c.state) || isUsers(c.pod) ? 0 : isFinished(c) ? 2 : 1;
+    NEEDS_USER.has(c.state) || isOffered(c.pod) ? 0 : isFinished(c) ? 2 : 1;
   return children
     .filter((c) => coordinator === undefined || c.coordinator === coordinator)
     .map((c, at) => ({ c, at }))
@@ -130,6 +131,13 @@ export function needsYouCounts(
 
 /** A worker's state as a mark (R-COLOR-4), beside its word wherever workers are listed. */
 export const childMark = (state: ChildState): { glyph: string; tone: StateTone } => MARK[state] ?? MARK.stopped;
+
+/** Whether the worker rests without a pod because its `task` is on hold, whatever its session did last (#2968). */
+export const restsOnHold = (c: ChildRow, task: TaskRow | undefined): boolean => task?.hold != null && c.state === "working" && c.pod?.without_pod != null && c.pod.without_pod.coming_back == null;
+
+/** What a worker's row says of it in `state`, as its mark and its word. */
+export const childShown = (c: ChildRow, task: TaskRow | undefined, state: ChildState = c.state): { glyph: string; tone: StateTone; word: MessageId } =>
+  restsOnHold(c, task) ? { ...MARK.stopped, word: "child.state.onHold" } : { ...childMark(state), word: childStateKey(state) };
 
 const MARK: Record<ChildState, { glyph: string; tone: StateTone }> = {
   working: { glyph: "●", tone: "success" },

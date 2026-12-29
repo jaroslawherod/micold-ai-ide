@@ -125,8 +125,8 @@ fn w2_a_closed_worker_whose_work_is_pushed_gives_its_place_to_the_next_task() {
     merged_on_github(&crew, &tasks[2], &third);
 }
 
-/// The worker of `task` on `daemon` reports a pull request: its pod stays while that waits for its review, and goes once
-/// somebody merged it on GitHub, with no call of the coordinator.
+/// The worker of `task` on `daemon` reports a pull request: its pod goes while that waits for its review and its claim
+/// stays (#2968 US2). Once somebody merged it on GitHub the claim goes too, with no call of the coordinator.
 fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     let api = crew.api;
     let is = |state: &str| {
@@ -139,7 +139,12 @@ fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
             (crew.task(task)?["phase"] == phase).then_some(())
         });
     };
-    let pod = crew.pod(daemon);
+    let selector = format!("micold.dev/daemon={daemon}");
+    let of_worker = |kind: &str| {
+        let ask = ["get", kind, "-l", &selector, "-o", "name"];
+        kubectl(&api.cluster, &ask)
+    };
+    assert!(crew.pod(daemon).is_some(), "it works in its pod");
     is("OPEN");
     let binding = binding_files_in(&api.cluster, daemon).remove(0);
     let (worker, forward) = tools_in(&api.cluster, api, daemon, &binding);
@@ -147,53 +152,100 @@ fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     worker.call("report_pr", json!({"number":MERGED_PR}));
     drop((worker, forward));
     reached("review_ship");
-    // More than one look of the driver.
-    std::thread::sleep(Duration::from_secs(15));
-    assert!(
-        pod.is_some() && crew.pod(daemon) == pod,
-        "it waits in {pod:?}"
+    api.until("its pod gone while it waits", RELEASED, || {
+        of_worker("pods").is_empty().then_some(())
+    });
+    assert_eq!(
+        crew.task(task).expect("the task")["phase"],
+        "review_ship",
+        "it still waits"
     );
+    assert!(!of_worker("pvc").is_empty(), "its claim stays");
     is("MERGED");
     reached("done");
     crew.gone(daemon, RELEASED);
 }
 
+/// A place for the coordinator and one worker, so that the one a finished worker gives back is the one there is (#2968).
 #[test]
-fn w3_unsaved_work_keeps_the_pod_until_the_owner_discards_it() {
+fn w3_unsaved_work_takes_no_place_and_comes_back_until_the_owner_discards_it() {
     let Some(cluster) = cluster_or_skip("workers::w3") else {
         return;
     };
     let _alone = claude_sessions_lock();
     let api = Api::open(&cluster);
     let crew = Crew::start(&api, "e2e-w3");
-    let task = crew.enqueue("one");
+    patch_template(&api, json!({"maxInstances":2}));
+    let tried = catch_unwind(AssertUnwindSafe(|| put_away_and_back(&api, &crew)));
+    // The next test needs its three places.
+    patch_template(&api, json!({"maxInstances":3}));
+    if let Err(panic) = tried {
+        resume_unwind(panic);
+    }
+}
+
+fn put_away_and_back(api: &Api, crew: &Crew<'_>) {
+    let [task, next] = ["one", "two"].map(|t| crew.enqueue(t));
     let (unit, daemon) = crew.run_task(&task, STARTS);
-    let made = crew.in_worktree(&daemon, "echo draft >draft.txt && echo made");
+    let conversation = crew.conversation(&daemon);
+    let made = crew.in_worktree(&daemon, DRAFT);
     assert!(made.contains("made"), "{made}");
+    assert_eq!(crew.refused(&next).0, "no_capacity");
+    // The room there was when the tasks were queued is told; no more is while that is unread.
+    crew.read_all();
     crew.tools.call("close_unit", json!({"session":unit}));
 
-    let kept = api.until("the kept pod", Duration::from_secs(90), || {
-        crew.children()
-            .into_iter()
-            .find(|c| c["pod"]["state"] == "kept")
+    let row = |what: &str, within: Duration, holds: &dyn Fn(&Value) -> bool| {
+        api.until(what, within, || {
+            let mut rows = crew.children().into_iter();
+            rows.find(|c| c["pod"].to_string().contains("draft.txt") && holds(c))
+        })
+    };
+    // SC-001: within two minutes; the claim stays.
+    let kept = row("no pod, its files kept", Duration::from_secs(120), &|c| {
+        c["pod"]["state"] == "kept" && c["pod"]["without_pod"].is_object()
     });
-    assert!(kept["pod"].to_string().contains("draft.txt"), "{kept}");
     assert_eq!(kept["pod"]["can_discard"], true, "{kept}");
     api.until("the coordinator told", Duration::from_secs(30), || {
         (crew.events("worker_kept") == 1).then_some(())
     });
-    // It stays: more than one look of the driver at a kept pod.
-    std::thread::sleep(Duration::from_secs(45));
-    assert_eq!(crew.workers(), std::slice::from_ref(&daemon));
-
-    let discard = |seen: &str| {
-        ok(
-            api.connect()
-                .ask(json!({"type":"discard_worker_pod","unit":kept["unit"],"seen":seen}))
-                .expect("discard_worker_pod"),
-            "discard_worker_pod",
-        )
+    let selector = format!("micold.dev/daemon={daemon}");
+    let of_worker = |kind: &str| {
+        let ask = ["get", kind, "-l", &selector, "-o", "name"];
+        kubectl(&api.cluster, &ask)
     };
+    api.until("its pod gone", RELEASED, || {
+        of_worker("pods").is_empty().then_some(())
+    });
+    assert!(!of_worker("pvc").is_empty(), "its claim stays");
+
+    // FR-005: the place is free once the listener has said that the pod is gone and the orchestrator has read that,
+    // each at a look of its own. The coordinator is told then, and its start is not refused.
+    api.until("the free place told", Duration::from_secs(60), || {
+        (crew.events("capacity_free") > 0).then_some(())
+    });
+    assert_eq!(crew.events("capacity_free"), 1);
+    // Its place runs another worker. **Start session** then waits for one, with no further call.
+    let (second, other) = crew.run_task(&next, STARTS);
+    let ask = |request: Value| {
+        let reply = api.connect().ask(request).expect("the owner's request");
+        ok(reply, "the owner's request")
+    };
+    ask(json!({"type":"start_worker_session","unit":kept["unit"]}));
+    row("it waits for room", Duration::from_secs(30), &|c| {
+        c["pod"]["without_pod"]["coming_back"] == "waiting_for_room"
+    });
+    assert!(of_worker("pods").is_empty(), "never above the limit");
+    crew.tools.call("close_unit", json!({"session":second}));
+    crew.gone(&other, RELEASED);
+    api.until("its conversation on its files", RESUMED, || {
+        (crew.pod(&daemon).is_some() && crew.resumed(&daemon, &conversation)).then_some(())
+    });
+    let draft = crew.in_worktree(&daemon, "cat draft.txt");
+    assert_eq!(draft.trim(), "kept-words", "on {daemon}");
+
+    let discard =
+        |seen: &str| ask(json!({"type":"discard_worker_pod","unit":kept["unit"],"seen":seen}));
     let asked = discard("");
     assert_eq!(asked["type"], "loss_confirmation", "{asked}");
     assert!(asked.to_string().contains("draft.txt"), "{asked}");

@@ -521,14 +521,14 @@ fn a_deleted_worktree_waits_for_no_turn_and_an_offline_worker_is_kept() {
         ..seen(T0 + 1)
     };
     assert_eq!(run(&deleted, &turn).effects, [Effect::EndSession]);
-    let offline = run(
-        &deleted,
-        &Seen {
-            linked: Some(false),
-            unsaved: Some(UnsavedSeen::Left("offline".into())),
-            ..seen(T0 + 1)
-        },
-    );
+    let unread = |at| Seen {
+        linked: Some(false),
+        unsaved: Some(UnsavedSeen::Unknown("offline".into())),
+        ..seen(at)
+    };
+    let first = run(&deleted, &unread(T0 + 1));
+    assert_eq!(first.record.state, WorkerState::Checking);
+    let offline = run(&first.record, &unread(T0 + 61));
     assert_eq!(offline.record.state, WorkerState::Kept);
     assert_eq!(offline.change, Some(Change::Kept));
     // Whether it is linked could not be told: nothing is decided.
@@ -538,9 +538,12 @@ fn a_deleted_worktree_waits_for_no_turn_and_an_offline_worker_is_kept() {
 
 #[test]
 fn a_kept_pod_is_checked_twice_before_it_is_released() {
+    // Somebody runs its session; one that nobody asked for gives its pod back (#2968).
     let kept = WorkerRecord {
         unsaved: Some("{}".into()),
         checked_at: Some(T0),
+        by_hand: true,
+        active_at: Some(T0),
         ..in_state(WorkerState::Kept)
     };
     let look = |session, now, unsaved| Seen {

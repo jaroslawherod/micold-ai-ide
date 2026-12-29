@@ -14,7 +14,7 @@ use micold_core::coordination::message::{
     StoredMessage,
 };
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::coordination::worker_pod::WorkerState;
+use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::client_api::messages::{
     Answerer, ChildPr, ChildRow, QuestionRow, QuestionStatus, CHILDREN_PAGE,
@@ -625,6 +625,9 @@ pub fn settle_exited(
 /// running again, a daemon coming or going, a selection changing. Within SC-009's 5 s.
 const CAPACITY_WATCH: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// How often the pointers that were not typed are tried again.
+const PARKED_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Every how many [`CAPACITY_WATCH`] ticks the exit watch lists the directory, while a worker runs.
 const EXIT_EVERY: u32 = 5;
 
@@ -935,7 +938,18 @@ pub(crate) fn watch_worker_exits(
     coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
     keeping: Option<std::sync::Weak<crate::fleet::provisioning::ProvisioningService>>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    let typing_from = shared.clone();
+    let retry = super::queue::retry_parked(
+        std::sync::Arc::clone(&coordination),
+        PARKED_RETRY,
+        move || {
+            let strong = typing_from.upgrade()?;
+            let services = strong.services().cloned();
+            let directory = crate::fleet::directory::InProcess::new(strong).with_services(services);
+            Some(std::sync::Arc::new(directory) as std::sync::Arc<dyn super::daemons::SendPrompt>)
+        },
+    );
+    let looks = async move {
         let mut every = tokio::time::interval(CAPACITY_WATCH);
         let mut tick: u32 = 0;
         let mut last: Option<String> = None;
@@ -973,7 +987,7 @@ pub(crate) fn watch_worker_exits(
             // The load of the daemons that exist says nothing about a pod that is not made yet.
             let own_pods = coordination.worker_service().cloned();
             let by_daemon = own_pods.is_none();
-            let (print, any, free, has_first) = tokio::task::spawn_blocking(move || {
+            let (print, any, free, has_first, has_gone) = tokio::task::spawn_blocking(move || {
                 // Which daemons have room, not only whether one does: a coordinator hears of room on
                 // the hosts that can take its project (#2937).
                 let room = |d: &&String| super::placing::room_on(&gate, &store, Some(d));
@@ -988,10 +1002,12 @@ pub(crate) fn watch_worker_exits(
                         .any(|u| u.record.state == UnitState::Running && u.session_id.is_some())
                 });
                 let has_first = store.queue.has_first().unwrap_or(false);
-                (print, any, free, has_first)
+                let gone = |row: &WorkerRecord| row.over.is_none() && row.is_without_pod();
+                let rows = store.worker_pods.list().unwrap_or_default();
+                (print, any, free, has_first, rows.iter().any(gone))
             })
             .await
-            .unwrap_or((None, false, false, false));
+            .unwrap_or((None, false, false, false, false));
             if print.is_some() && print != last {
                 // The first look is a boot: a transition too, so a waiting coordinator hears.
                 last = print;
@@ -1008,9 +1024,10 @@ pub(crate) fn watch_worker_exits(
                 tokio::runtime::Handle::current(),
             );
             let seen = capacity.clone();
-            // The places for pods decide only about a task that runs first.
+            // The places for pods decide only about a task that runs first and about a worker that comes
+            // back on its files (#2968).
             let cluster = match &own_pods {
-                Some(pods) if has_first => pods.cluster().await.ok(),
+                Some(pods) if has_first || has_gone => pods.cluster().await.ok(),
                 _ => None,
             };
             let gate = std::sync::Arc::clone(&strong);
@@ -1111,6 +1128,13 @@ pub(crate) fn watch_worker_exits(
                 tracing::warn!(code = %error.code, "settling exited workers failed: {}", error.message);
             }
         }
+    };
+    // Either ends once `shared` is dropped, and an abort stops both.
+    tokio::spawn(async move {
+        tokio::select! {
+            () = looks => {}
+            () = retry => {}
+        }
     })
 }
 
@@ -1122,7 +1146,7 @@ fn workers_away(
     watch: &LostWatch,
     snapshot: &micold_core::platform::client_api::messages::Snapshot,
     units: &[StoredUnit],
-    pods: &[micold_core::coordination::worker_pod::WorkerRecord],
+    pods: &[WorkerRecord],
 ) {
     let env = MessageEnv {
         messages: &*coordination.messages,

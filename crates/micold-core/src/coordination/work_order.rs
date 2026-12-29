@@ -124,6 +124,11 @@ pub const CAP_SESSION_PICKS: &str = "session-picks/1";
 /// not hold, since nobody would release it.
 pub const CAP_WORKER_HOLD: &str = "worker-hold/1";
 
+/// A daemon that keeps the flow of a task and runs its worker by it (#3060): the orchestrator sends
+/// `PutTaskFlow` only to one that announced it, and starts no task on another. Daemon-announced only:
+/// not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_TASK_FLOW: &str = "task-flow/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,
@@ -933,6 +938,8 @@ mod tests {
         assert_eq!(CAP_UNSAVED_WORK, "unsaved-work/1");
         assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_UNSAVED_WORK));
         assert_eq!(CAP_WORKER_HOLD, "worker-hold/1");
+        assert_eq!(CAP_TASK_FLOW, "task-flow/1");
+        assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_TASK_FLOW));
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_WORKER_HOLD));
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_CALL));
         assert_eq!(CAP_COORDINATOR_AREA_BACKUP, "coordinator-area-backup/1");

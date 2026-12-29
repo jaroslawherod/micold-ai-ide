@@ -47,6 +47,9 @@ settings.
 - From #2996 a worker's Deployment has the strategy `RollingUpdate` with no surge and one pod unavailable, not `Recreate`: a
   pod that hangs on a lost node does not hold up the next one. The new pod waits at its scheduling gate until the old one is gone from the
   volume and the project's values are in it. The other Deployments stay `Recreate`.
+- From #2968 a finished worker with unsaved work gives its pod back and keeps its volume. Re-apply the CRDs (step 1)
+  before the upgrade: the `DaemonInstance` status gains `podLeft`, which says that the pod is gone. With the old ones the cluster drops
+  it, and the worker's place does not come free. Finished workers that were kept before the upgrade give their pod back after it.
 
 - From #3110 a role's `memory.limits` may be above its `memory.requests`, and a project has a memory request of its own beside its
   memory limit. Re-apply the CRDs (step 1) before the upgrade: with the old ones the cluster drops the new field, and the first memory
@@ -76,15 +79,18 @@ mount (`allowedSecrets`), `maxInstances`, the number of running daemons it allow
 The memory of a role has two numbers. `memory.requests` is what a node keeps free for the pod: it says where the pod finds room.
 `memory.limits` is the most that the pod may use: above it, it is killed. Without `limits` both are the same.
 
+The processor has the same two numbers. `cpu.requests` is what a node keeps free for the pod, and `cpu.limits` is the most
+that it may use: above it, it is slowed down, not killed. Without `limits` both are the same.
+
 ```yaml
 daemonTemplates:
   default:
     roles:
-      worker: {cpu: {requests: "4", limits: "4"}, memory: {requests: 2Gi, limits: 6Gi}}
+      worker: {cpu: {requests: "1", limits: "4"}, memory: {requests: 2Gi, limits: 6Gi}}
 ```
 
 A `limits` below `requests`, or one that is no quantity, is refused: the template is marked invalid with
-`roles.worker.memory.limits must be a quantity not below requests`, and no daemon is made from it. With `limits` above
+`roles.worker.memory.limits must be a quantity not below requests` (`cpu` for the processor), and no daemon is made from it. With `limits` above
 `requests` more workers fit on a node, and a node on which they need more than it has evicts some of them:
 [Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers).
 
@@ -138,6 +144,9 @@ project.
 
 The project's value goes before the template's. A setting without one follows the template, also when you change it later.
 
+A project's processor value is the limit of its workers' pods. Their request is the template's, cut to that value, where the
+template sets its limit above its request; else it is that value too. A project has no processor request of its own.
+
 A project has two memory values, `memory` for the limit and `memoryRequest` for the request, and each changes alone:
 
 | The project has | Its workers' limit | Their request |
@@ -182,7 +191,7 @@ the claim.
 The daemons of coordinators and workers need `delete`: each is made new and never used again, so a kept
 claim would only pile up. With `keep` no coordinator daemon is made and the coordinator is `failed` with
 the cause `coordinator.pod.retention_keep`, and the start of a worker is refused. A worker's unsaved work is not
-lost by this: its pod is kept with its volume until the work is saved or discarded.
+lost by this: its volume is kept until the work is saved or discarded.
 
 ## Watching it
 

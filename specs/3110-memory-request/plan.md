@@ -179,3 +179,15 @@ The kind tests run in CI (`run-e2e` on the pull request), not in the cloud conta
 ## Complexity Tracking
 
 No violation to justify.
+
+## Bugfix BUG-3143: processor limit above the request
+
+**Bugfix**: 2026-12-28 — [BUG-3143] Updated from bugfix patch
+
+The processor follows the memory's pattern with the roles of the numbers as here: the one number that exists (`cpu`, a project's value) is the limit, and the
+request is the second one, present only `apart` from it. In a template's `KubernetesSettings` it is the other way round, as for memory: `cpu_milli` stays the request and `cpu_limit_milli` is the second number. `PodValues` and `AppliedSettings` get the
+request beside the limit. Equal values add no field and no hash input, so `POD_BUILDER_VERSION` stays and no pod is replaced.
+
+This supersedes design 1's `executor.rs` note: the listener copies a worker's processor request into its limit only where the pod has none. Also changed: the
+resize rules and `room.rs` (room by request; the limit per counted resource), the template value of the processor in proposals and diagnostics,
+`status.applied.cpuRequest` in the CRD, a kind test (T9) and the user guide. FR-023 and SC-009 are met by T033-T039.

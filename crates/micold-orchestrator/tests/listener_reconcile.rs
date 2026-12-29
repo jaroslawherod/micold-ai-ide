@@ -1611,6 +1611,129 @@ async fn a_confirmed_cpu_value_reaches_the_next_pod() {
     assert_eq!(memory_of(&body), 128 << 20, "the template's");
 }
 
+/// #2968 FR-001, SC-003: a suspended worker counts for as long as its pod has not ended, and no
+/// longer. It comes back within the limit, on its claim.
+#[tokio::test]
+async fn a_suspended_worker_counts_until_its_pod_is_gone() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    w.runs("w2").await;
+    assert_eq!(status_of(&w, &name).pod_left, Some(true), "it runs");
+    let full = Some((Phase::Pending, Some(Reason::TemplateFull)));
+    let third = w.store.create(worker("w3"));
+    w.cluster.pods_linger(1_700_000_100);
+    w.store.suspend(&name, true);
+    w.passes(3).await;
+    let status = status_of(&w, &name);
+    assert_eq!(
+        (status.phase, status.pod_left),
+        (Phase::Suspended, Some(true))
+    );
+    assert!(status.counts());
+    assert_eq!(w.phase(&third), full, "its pod terminates");
+    let wait = w.exec.reconcile_all().await.unwrap();
+    assert_eq!(wait, std::time::Duration::from_secs(2), "looked at again");
+
+    w.cluster.set_status_of(&pod, json!({"phase": "Succeeded"}));
+    w.passes(4).await;
+    let status = status_of(&w, &name);
+    assert_eq!(
+        (status.phase, status.pod_left),
+        (Phase::Suspended, Some(false))
+    );
+    assert!(!status.counts());
+    assert_eq!(w.phase(&third), Some((Phase::Ready, None)));
+
+    // Back: not above the limit, and then on what it had.
+    w.store.suspend(&name, false);
+    w.passes(3).await;
+    assert_eq!(w.phase(&name), full);
+    let replicas = |w: &World| {
+        let body = w.cluster.body(ObjectKind::Deployment, &name).unwrap();
+        body["spec"]["replicas"].clone()
+    };
+    assert_eq!(replicas(&w), 0);
+    assert!(w.has(ObjectKind::Pvc, "micold-w1-data"));
+    w.store.suspend(&third, true);
+    let third_pod = w.live(&third).await.0;
+    w.passes(2).await;
+    w.cluster
+        .set_status_of(&third_pod, json!({"phase": "Succeeded"}));
+    w.passes(4).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(replicas(&w), 1);
+    assert_eq!(w.count("create persistentvolumeclaims"), 3);
+}
+
+/// #2968 FR-009, plan *Design* 8: what was confirmed while a worker had no pod holds for the pod that it
+/// comes back in.
+#[tokio::test]
+async fn a_worker_comes_back_with_the_size_in_force() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    assert_eq!(memory_of(&w.live(&name).await.1), 128 << 20);
+    w.store.suspend(&name, true);
+    w.passes(2).await;
+    w.cluster.set_status_of(&pod, json!({"phase": "Succeeded"}));
+    w.passes(2).await;
+    assert_eq!(status_of(&w, &name).pod_left, Some(false));
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.passes(2).await;
+    w.store.suspend(&name, false);
+    w.passes(6).await;
+    let (back, body) = w.live(&name).await;
+    assert_ne!(back, pod);
+    assert_eq!(memory_of(&body), 8 * GIB);
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(w.count("create persistentvolumeclaims"), 1);
+}
+
+/// #2968: what holds for a worker says nothing of a coordinator: suspended, it keeps its place.
+#[tokio::test]
+async fn a_suspended_coordinator_counts_as_before() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    w.runs("w1").await;
+    w.store.suspend(&name, true);
+    w.passes(3).await;
+    let status = status_of(&w, &name);
+    assert_eq!((status.phase, status.pod_left), (Phase::Suspended, None));
+    assert!(status.counts());
+    let next = w.store.create(worker("w2"));
+    w.passes(3).await;
+    assert_eq!(
+        w.phase(&next),
+        Some((Phase::Pending, Some(Reason::TemplateFull)))
+    );
+}
+
+/// #2915 FR-024, #2968: the volume of a worker that waits for a place to come back in is gone: that is
+/// told, and no empty one is made.
+#[tokio::test]
+async fn a_volume_lost_while_its_worker_waits_for_a_place_is_told() {
+    let w = world(Retention::Delete);
+    let (name, _) = w.runs("w1").await;
+    w.runs("w2").await;
+    w.store.suspend(&name, true);
+    w.passes(3).await;
+    w.runs("w3").await;
+    w.store.suspend(&name, false);
+    w.passes(2).await;
+    assert_eq!(
+        w.phase(&name),
+        Some((Phase::Pending, Some(Reason::TemplateFull)))
+    );
+    let claim = w.cluster.delete(ObjectKind::Pvc, "micold-w1-data", None);
+    claim.await.unwrap();
+    w.passes(2).await;
+    assert_eq!(
+        w.phase(&name),
+        Some((Phase::Failed, Some(Reason::IdentityMissing)))
+    );
+    assert!(!w.has(ObjectKind::Pvc, "micold-w1-data"));
+}
+
 /// A suspended worker's new pod is made once, from the values of then.
 #[tokio::test]
 async fn a_resumed_worker_has_the_values_of_then() {
@@ -1959,4 +2082,86 @@ async fn an_end_that_is_seen_while_the_workload_cannot_be_written_is_told() {
     let end = status.last_termination.expect("the end is told");
     assert_eq!((end.reason, end.pod_name), (EndReason::Evicted, pod));
     assert_eq!(status.restarts, Some(2));
+}
+
+/// What the listener logged while the guard of [`Log::capture`] lived.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let log = self.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || log.clone())
+            .finish();
+        tracing::subscriber::set_default(subscriber)
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+/// #3143: a template's processor limit may be above its request; the pods of both roles get both as
+/// written, and a worker's pod is not held at its gate.
+#[tokio::test]
+async fn a_processor_limit_above_the_request_reaches_the_pods_of_both_roles() {
+    let w = world(Retention::Delete);
+    let mut apart = template(Retention::Delete);
+    for role in [&mut apart.roles.coordinator, &mut apart.roles.worker] {
+        role.cpu.requests = "1".into();
+        role.cpu.limits = Some("4".into());
+    }
+    w.store.put_template("default", 2, apart);
+    w.store.put_settings(VALUES, values(json!({})));
+    let coordinator = w.store.create(coordinator("d1"));
+    let worker = w.store.create(worker("w1"));
+    w.passes(3).await;
+    for name in [&coordinator, &worker] {
+        assert_eq!(w.phase(name), Some((Phase::Ready, None)), "{name}");
+        let pod = w.live(name).await.1;
+        assert!(!gated(&pod), "{pod}");
+        let resources = &pod["spec"]["containers"][0]["resources"];
+        let cpu = [&resources["requests"]["cpu"], &resources["limits"]["cpu"]];
+        assert_eq!(cpu, ["1000m", "4000m"], "{name}");
+    }
+}
+
+/// #3139: a daemon held back by an invalid template is told which rule it breaks.
+#[tokio::test]
+async fn an_invalid_template_names_the_broken_rule_in_the_status_and_the_log() {
+    const RULE: &str = "roles.worker.cpu.limits must be a quantity not below requests";
+    let log = Log::default();
+    let _guard = log.capture();
+    let w = world(Retention::Delete);
+    let waiting = w.store.create(worker("w1"));
+    w.passes(1).await;
+    assert!(gated(&w.live(&waiting).await.1));
+    let mut bad = template(Retention::Delete);
+    bad.roles.worker.cpu.requests = "4".into();
+    bad.roles.worker.cpu.limits = Some("1".into());
+    w.store.put_template("default", 2, bad);
+    w.store.put_settings(VALUES, memory("8Gi"));
+    let new = w.store.create(coordinator("d2"));
+    w.passes(2).await;
+    for (name, phase) in [(&waiting, Phase::Starting), (&new, Phase::Pending)] {
+        assert_eq!(w.phase(name), Some((phase, Some(Reason::TemplateInvalid))));
+        let message = status_of(&w, name).message.unwrap_or_default();
+        assert!(message.contains(RULE), "{name}: {message}");
+        let text = log.text();
+        let said = |line: &&str| line.contains(name.as_str()) && line.contains(RULE);
+        assert_eq!(text.lines().filter(said).count(), 1, "{name}: {text}");
+    }
 }

@@ -43,6 +43,7 @@ fn row() -> ProvisionedRow {
             storage_size: "1Gi".to_owned(),
             storage_class: None,
             cpu_milli: 250,
+            cpu_limit_milli: None,
             memory_bytes: 1 << 28,
             memory_limit_bytes: None,
             allowed_secrets: Vec::new(),
@@ -381,6 +382,48 @@ async fn a_worker_waits_for_room_within_the_bound_and_ends_without_a_failed_atte
         assert_eq!(waits.len(), 1, "told once: {waits:?}");
         assert_eq!(waits[0].room, room);
     }
+}
+
+/// #2968 FR-009: whatever ends a start, the volume of a worker that may have enrolled, revoked since or
+/// not, is not deleted with the instance; that of one that never did, and of any other daemon, is.
+#[tokio::test(start_paused = true)]
+async fn a_given_up_worker_keeps_its_volume_unless_it_never_enrolled() {
+    // Without room for as long as it may take; placed and never linked; and cancelled.
+    let give_ups = [
+        (Some(Some(Reason::Unschedulable)), "room"),
+        (Some(None), "enrol"),
+        (None, "cancel"),
+    ];
+    for (reason, by) in give_ups {
+        for (enrolled, unreadable) in [(true, false), (false, true), (false, false)] {
+            let rig = rig(true).await;
+            if enrolled {
+                rig.minter.has_enrolled(ID);
+            }
+            if unreadable {
+                rig.minter.unreadable();
+            }
+            let start = rig.start_for(worker());
+            advance(3).await;
+            match reason {
+                Some(reason) => rig.status(Phase::Starting, reason),
+                None => rig.cancel.cancel(),
+            }
+            start.await.unwrap().expect_err("it is given up");
+            let left = rig.instances.instance(&name());
+            let suspended = left.map(|view| view.spec.suspended);
+            let keeps = (enrolled || unreadable).then_some(true);
+            assert_eq!(suspended, keeps, "{by}: {enrolled} {unreadable}");
+        }
+    }
+    // An owner's daemon goes as before.
+    let rig = rig(true).await;
+    rig.minter.has_enrolled(ID);
+    let start = rig.start();
+    advance(3).await;
+    rig.status(Phase::Starting, None);
+    start.await.unwrap().expect_err("it does not link");
+    assert!(rig.instances.instance(&name()).is_none());
 }
 
 /// #2915 R4: the enrol clock runs from the first status that waits for no room.

@@ -40,6 +40,14 @@ pub(crate) trait RestartHost: SessionHost {
         hold: Hold,
     ) -> impl Future<Output = Result<(), ApiError>> + Send;
 
+    /// Give the daemon the flow the session runs by, when it lost it (#3060). It resumes a session that
+    /// waited for one, so what the session needs besides is held before.
+    fn give_flow(
+        &self,
+        daemon: &str,
+        summary: &SessionSummary,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send;
+
     /// Stop `session` when `stop`, start it again, and wait until the daemon has read both.
     fn relaunch(
         &self,
@@ -78,6 +86,7 @@ pub(crate) async fn run<H: RestartHost>(
         };
         host.hold(&mut link, daemon, project, dir, hold).await?;
     }
+    host.give_flow(daemon, summary).await?;
     host.relaunch(&mut link, summary.id, summary_is_hosted(&summary.lifecycle))
         .await
 }
@@ -125,6 +134,11 @@ mod tests {
             self.booked
         }
 
+        async fn give_flow(&self, _: &str, _: &SessionSummary) -> Result<(), ApiError> {
+            self.log.lock().unwrap().push("flow".to_owned());
+            Ok(())
+        }
+
         async fn hold(
             &self,
             _: &mut (),
@@ -154,17 +168,20 @@ mod tests {
         };
         let (ok, seen) = log(Host::default()).await;
         assert!(ok);
-        assert_eq!(seen, ["hold Begin", "relaunch true"]);
+        assert_eq!(seen, ["hold Begin", "flow", "relaunch true"]);
         let booked = Host {
             booked: true,
             ..Host::default()
         };
-        assert_eq!(log(booked).await.1, ["hold Change", "relaunch true"]);
+        assert_eq!(
+            log(booked).await.1,
+            ["hold Change", "flow", "relaunch true"]
+        );
         let ordered = Host {
             ordered: true,
             ..Host::default()
         };
-        assert_eq!(log(ordered).await.1, ["relaunch true"]);
+        assert_eq!(log(ordered).await.1, ["flow", "relaunch true"]);
         let refused = Host {
             refuses: true,
             ..Host::default()

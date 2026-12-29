@@ -746,7 +746,9 @@ const TOOLS: &[Tool] = &[
         name: "get_session",
         description: "Describe one session of the project; a failed session includes its \
             failure_reason, and a session started by another session carries origin and \
-            origin_state (\"known\" or \"removed\").",
+            origin_state (\"known\" or \"removed\"). A coordinator also reads answers: for each of \
+            its answers to the worker, delivery is read (acknowledged), typed, queued, parked or \
+            undelivered.",
         properties: session_property,
         required: &["session"],
         read_only: true,
@@ -1202,7 +1204,9 @@ const TOOLS: &[Tool] = &[
         description: "Answer a worker's question (coordinators only). The first answer wins: \
             already_answered names who answered first and what. A question marked user_only in \
             your inbox is refused: only the user answers it, on your page in the Micold client, \
-            under Chat or Needs you.",
+            under Chat or Needs you. delivery says how the worker was told: typed, queued, parked \
+            (it goes on by itself unless on hold or waiting for room) or outstanding; get_session \
+            says whether it was read.",
         properties: || {
             json!({
                 "request_id": {"type": "string", "minLength": 1},
@@ -1231,8 +1235,9 @@ const TOOLS: &[Tool] = &[
             session or by the unit that list_queue names. Where each worker has a pod of its own, \
             pod in the answer says what becomes of it: checking (its last turn ends and its work \
             is checked), released, or kept because something in it is not pushed, which unsaved \
-            lists; a kept pod is released by itself once its work is pushed; lost says that its work was \
-            gone already. On a worker that is \
+            lists; a kept worker keeps its files and takes no place, and its pod comes back for a \
+            session that is started in it; it is released by itself once its work is pushed; lost says \
+            that its work was gone already. On a worker that is \
             still starting it cancels the start.",
         properties: session_property,
         required: &["session"],
@@ -1290,7 +1295,9 @@ const TOOLS: &[Tool] = &[
             measurement, and each setting it runs with (its value, where that comes from, the value \
             that waits for its next pod, the range the administrator allows). While it changes to a \
             pod of another size: that size, whether that pod waits for room, and why its session \
-            does not resume yet. unit is the unit or \
+            does not resume yet. pod: kept files, no place says that its pod was given back: it is \
+            neither lost nor out of reach, unsaved is its work that is not pushed, and waits says \
+            that it waits for room to come back. unit is the unit or \
             project / worktree. unknown means never measured, unavailable that this installation \
             cannot tell. It also has how the project's \
             start-up script ended there, with the end of its output. Call it after a worker_failed or \
@@ -1516,6 +1523,24 @@ const TOOLS: &[Tool] = &[
             })
         },
         required: &["plan"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "report_not_ready",
+        description: "Say that your task lacks something without which it cannot be planned (workers \
+            only), once the flow of the task says so: the task goes back to To do, your unit is \
+            closed and your coordinator is told what is missing. Not after a plan was recorded. End \
+            your turn after it. A repeat gets the same answer.",
+        properties: || {
+            json!({
+                "missing": {"type": "array", "minItems": 1, "maxItems": MAX_MISSING,
+                    "items": {"type": "string", "minLength": 1},
+                    "description": "What is missing, one text for each part, each at most 1 KiB."},
+            })
+        },
+        required: &["missing"],
         read_only: false,
         destructive: false,
         shipped: true,
@@ -1938,6 +1963,7 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         | "clear_task_first"
         | "report_pr"
         | "record_plan"
+        | "report_not_ready"
         | "report_plan_invalid"
         | "watch_pr"
         | "list_prs"
@@ -1957,6 +1983,9 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         _ => unreachable!("every catalog entry is parsed above"),
     })
 }
+
+/// How many missing parts `report_not_ready` takes.
+pub const MAX_MISSING: usize = 20;
 
 /// The largest issue number the form accepts (a GitHub issue number is a 32-bit integer).
 const MAX_GITHUB_ISSUE: u64 = 2_147_483_647;

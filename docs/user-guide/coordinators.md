@@ -135,20 +135,48 @@ no room. How much memory a number of workers needs:
 
 **Closing.** A worker is over when its task is **Done** or when the coordinator closed it. Done counts however it
 came about: the runtime merged the pull request, somebody merged it on GitHub, or the worker reported success
-without one. Nobody has to ask for the removal. While the task waits for its checks or a review, the worker
-keeps its pod and its conversation. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
+without one. Nobody has to ask for the removal. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
 removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
-and was not merged, no stash. Files that git ignores do not count. Else the pod is **kept**, the
+and was not merged, no stash. Files that git ignores do not count. Else its files are **kept**, the
 coordinator is told, and **Workers** lists the worker first, with the names of the files, commits and
-stashes. A kept pod holds its place. You have two ways on:
+stashes. The pod is given back all the same: only the volume stays, so the worker takes no place and the next
+one can start. The row reads *Closed: its files are kept and take no place*,
+with when the pod was given back, when the worker was last active and when the unsaved work was read.
+You have two ways on:
 
-- **Start session** starts the worker's session again, so that you can ask it to commit and push. Once
-  everything is saved, the pod is removed by itself.
-- **Discard** shows the list once more and removes the pod with the work. This cannot be undone. When the
-  work changed since you looked, you are asked again with the new list.
+- **Start session** makes the pod again on the same files and goes on with the same conversation, so that you can ask it
+  to commit and push. When all places are taken, the row reads *Waits for room*: the next free place is
+  kept for it, after a coordinator that waits and a task that [runs first](#put-a-task-on-hold-or-run-one-first). Once everything is saved, the worker is
+  removed by itself. When you leave it with unsaved work and it does nothing for ten minutes, its pod is
+  given back again.
+- **Discard** shows the list once more and removes the files. It needs no pod and no place. This cannot be undone.
+  When the work changed since you looked, you are asked again with the new list.
 
-When the list cannot be read, for instance while the daemon is offline, the pod is kept and the page says
-why. Owners and operators can do both; a viewer sees the list.
+When the pod does not come back after three tries, the files stay, and the row says why; **Start session** tries
+again.
+
+When the list cannot be read, for instance while the daemon is offline, it is asked for again for a minute. Then
+the pod is given back too: the files are kept, and the page says that what is unsaved is unknown, and why. Owners
+and operators can do both; a viewer sees the list.
+
+**While a task waits.** The worker of an open task that has nothing to do gives its pod back too, with its
+files, its conversation and its unsaved work kept, so that the place goes to another task: when the task is
+[on hold](#put-a-task-on-hold-or-run-one-first), when it is paused, and while it waits for its checks, for a review
+or for the merge. Its task keeps its column, also its place in **Review and ship**. The row says *Its files are kept
+and take no place*, with what is unsaved. A worker that waits for the answer to its question keeps its pod.
+
+When the task needs its worker again, for instance because its checks failed, it gets a place in the column and a
+place for its pod together, before every new start and after a coordinator that waits or a task that runs first. Until
+then the board says *Paused: waits for room on its machine*. No attempt is spent by waiting. When the pod does not
+come back after three tries, the task is **Blocked** with *its worker failed* and gives both places up; **Start
+session** in **Workers** tries again.
+
+An answer to a question that the worker asked before brings it back too, when its task is in **CI** or **Review and
+ship**: it reads the answer in one turn, and gives the pod back again.
+
+**Start session** also brings back the worker of a paused or waiting task, when you want to look at something with it.
+The board leaves that session alone, and the pod is given back once no turn ran in it for ten minutes. While the task is
+on hold, resume it instead.
 
 **A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
 template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
@@ -165,7 +193,9 @@ marked *Its worker cannot be reached* on the board and under **Workers**, and it
 Nothing is ended or made anew, however long it takes and whatever `provisioner.crd.onUnlinked` says, because its
 volume may hold work that is nowhere else. When the pod is back, the mark goes, the coordinator is told, and the
 worker goes on. When you know that it will not come back, **Discard** in **Workers** removes the pod. What is
-unsaved there cannot be read meanwhile, so the dialog cannot list it.
+unsaved there cannot be read meanwhile, so the dialog cannot list it. When its task is on hold or has no work for it,
+the pod is given back after the same 180 s: the files are kept, what is unsaved is unknown, the mark goes, and a
+coordinator that was told is told that the worker was put away.
 
 **A loss.** When the pod's volume or its `DaemonInstance` is gone, what was not pushed is lost and no empty pod takes
 its place. The worker reads *stopped*, its task is **Blocked** with *its workspace is gone*, the coordinator
@@ -280,7 +310,7 @@ table is narrower than 800 pixels, as on a phone or with the right column shown 
 stacked row. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
 (its task is done, or the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
-is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept and unreachable ones come first, then rows that need you, then the most
+is starting, cannot be reached, is checked for unsaved work, given back with its files kept, waiting for room to come back, or being removed. Kept and unreachable ones come first, then rows that need you, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A worker's name opens its
 own transcript, with **Back to** the coordinator. With no workers yet, the list tells you
 to give the coordinator a goal. A worker that waits for your answer has **Go to its question**, which shows it in
@@ -351,7 +381,12 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   needs: a GitHub token for its repository, a Git author, or both. Each missing item is named, with
   a link to the project's settings ([What a worker needs](#what-a-worker-needs)). The text goes
   away with the next start, not when you save the setting: ask the coordinator to start it again.
-- A task whose GitHub issue has the label `fast-path` skips **Plan** and is marked **Fast path**.
+  It says so too when the flow files in the project's repository have mistakes, each with its file and line, or could not be
+  read: see [When a task starts](project-flows.md#when-a-task-starts).
+- **Back in To do: the issue is not ready.** says that a worker looked at the task and found parts missing, each named below. Complete the
+  issue and have the task started again: see [A task that is not ready](project-flows.md#a-task-that-is-not-ready).
+- A task whose GitHub issue has the label `fast-path` skips **Plan** and is marked **Fast path**. When GitHub does not tell the labels,
+  the task does not start (`flow_unreadable`); a later start tries again.
 - **Show plan** in a task's menu opens the recorded plan. For a task with an issue, the plan is also one comment
   on that issue; a new plan edits the comment.
 - **Open worker** opens the transcript of the task's worker.
@@ -427,10 +462,11 @@ lost. The column's header counts such tasks beside the others, for example *1 on
 - A held task in **Review and ship** can be rejected, not approved.
 - When checks fail or a review asks for changes meanwhile, the task goes back to **Implement** after you
   resume it, with one message about what happened.
-- Where workers have pods of their own, the pod of a held worker stays, and keeps its place, until its unit is closed.
+- Where workers have pods of their own, a held worker gives its pod back and takes no place, however long the hold
+  lasts. Its files stay, and the task goes on in the same conversation once there is a place.
   A worker whose worktree the coordinator deleted meanwhile does not go on when you resume its task.
 
-**Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Resumed: waits for a
+**Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Waits for a
 free place*. Its worker goes on in the same conversation, and is told that it was stopped.
 
 **Run first** opens a list of what is full and which tasks have that room. Tick those to put on hold for
@@ -696,9 +732,13 @@ in **To do** without taking a place. The refusal names every missing item, for a
 | `cannot_push` | the token cannot see the repository or cannot push to it |
 
 Save what is missing and start again; nothing needs a restart. The token is checked with GitHub at
-each start. When GitHub does not answer within 30 seconds, or answers that its rate limit is used
-up, the start goes on: only what is known to be missing stops it. There is no way to start a worker
-past this check.
+each start. When GitHub does not answer that within 30 seconds, or answers that its rate limit is used
+up, this check lets the start go on: only what is known to be missing stops it. There is no way to start a
+worker past it.
+
+`start_task` then reads the project's flow, which GitHub has to answer. A mistake in the project's files, or a
+harness repository that is not on github.com, refuses the start too: see
+[When a task starts](project-flows.md#when-a-task-starts).
 
 The coordinator can ask first: `start_capacity` with a `project` answers whether a start there
 would go through, and what the project has

@@ -1048,6 +1048,23 @@ impl Catalog {
         Ok(true)
     }
 
+    /// Bind the new session `id` to the flow of its task, before its first launch (#3060). One that
+    /// cannot be stored binds nothing.
+    pub fn set_flow(
+        &mut self,
+        id: SessionId,
+        flow: micold_core::platform::protocol::messages::TaskFlowRef,
+    ) -> io::Result<()> {
+        let missing = || io::Error::new(io::ErrorKind::NotFound, "no such session");
+        let (_, session) = self.workspace.find_session_mut(id).ok_or_else(missing)?;
+        session.flow = Some(flow);
+        self.persist().inspect_err(|_| {
+            if let Some((_, session)) = self.workspace.find_session_mut(id) {
+                session.flow = None;
+            }
+        })
+    }
+
     /// Keep `handle`, the conversation session `id`'s CLI reported, as the one its later launches
     /// resume (#943 FR-005a, provisional: ledger decision 2), and persist it: `Ok(true)` when it
     /// changed, `Ok(false)` when it already was (nothing written). The session's own id is kept as
@@ -2482,6 +2499,8 @@ fn session_summary(
         closing_question: None,
         env_received: Vec::new(),
         binding_notice: None,
+        // Until whoever keeps the flows says that it is here.
+        flow_missing: session.flow.clone().map(Box::new),
         lifecycle: wire_lifecycle(session.lifecycle.clone()),
         activity: ActivitySignal::Unknown,
         input_serial: 0,

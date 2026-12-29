@@ -36,10 +36,19 @@ struct FakeGithub {
     script: Arc<Mutex<Script>>,
 }
 
+/// GitHub's answer to a request of what is at `path` of its API now.
+fn moved(path: &str) -> (u16, Value) {
+    (
+        301,
+        json!({"message": "Moved Permanently", "url": path, "id": 7}),
+    )
+}
+
 impl FakeGithub {
     fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
+        let address = listener.local_addr().unwrap();
+        let base = format!("http://{address}");
         let seen = Arc::new(Mutex::new(Vec::new()));
         let script: Arc<Mutex<Script>> = Arc::new(Mutex::new(Box::new(|_, _, _| None)));
         let (log, says) = (Arc::clone(&seen), Arc::clone(&script));
@@ -56,10 +65,13 @@ impl FakeGithub {
                 let Some((status, answer)) = answer else {
                     continue;
                 };
+                let to = answer["url"].as_str().filter(|_| status == 301);
+                let to = to.map(|to| format!("location: http://{address}{to}\r\n"));
+                let to = to.unwrap_or_default();
                 let answer = answer.to_string();
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                    "HTTP/1.1 {status} X\r\n{to}content-length: {}\r\nconnection: close\r\n\r\n{answer}",
                     answer.len()
                 );
             }
@@ -668,6 +680,56 @@ fn a_write_github_refuses_is_refused_with_its_reason_and_keeps_the_approval() {
     w.github.says(willing);
     let filed = w.call("create_issue", &filing("Broken")).unwrap();
     assert_eq!(filed["number"], 41, "approved, and answered each time");
+}
+
+/// #3060: a transferred issue is one of another repository, by another number: it is not read under the
+/// old ones, and a user is not asked to allow a comment on it.
+#[test]
+fn an_issue_that_was_transferred_is_not_found_and_no_comment_is_asked_about() {
+    let w = world();
+    w.github.says(|_, path, _| {
+        Some(match path {
+            "/repos/acme/app/issues/5" => moved("/repositories/9/issues/5"),
+            "/repos/acme/app" => (200, json!({ "id": 7 })),
+            _ => (200, json!({"number": 5, "title": "Of another repository"})),
+        })
+    });
+    let get = json!({"project":"app","number":5});
+    for (tool, args) in [("get_issue", get), ("comment_on_issue", comment(5, "b"))] {
+        assert_eq!(w.code(tool, &args), "not_found", "{tool}");
+        let asked = ["GET /repos/acme/app/issues/5", "GET /repos/acme/app"];
+        assert_eq!(w.github.asked(), asked, "{tool}");
+    }
+}
+
+/// #3060: the issues of a renamed repository are read where it went; a write does not go there, and says
+/// what to correct.
+#[test]
+fn a_write_to_a_renamed_repository_says_that_its_address_is_to_be_corrected() {
+    let w = world();
+    w.github.says(|method, path, body| {
+        Some(match path.strip_prefix("/repos/acme/app") {
+            Some(rest) => moved(&format!("/repositories/7{rest}")),
+            None => willing(method, "/repos/acme/new/issues/5", body)?,
+        })
+    });
+    let get = json!({"project":"app","number":5});
+    assert_eq!(w.call("get_issue", &get).unwrap()["title"], "Broken door");
+    w.github.asked();
+    for (tool, args) in [
+        ("create_issue", filing("Broken")),
+        ("comment_on_issue", comment(5, "b")),
+    ] {
+        let (code, message) = w.allowed(tool, &args).unwrap_err();
+        assert_eq!(code, "github_refused", "{tool}");
+        assert!(
+            message.contains("acme/app was renamed or transferred")
+                && message.contains("Correct the repository's address"),
+            "{tool}: {message}"
+        );
+        assert_eq!(w.github.asked().len(), 1, "{tool}");
+    }
+    assert!(w.audit().is_empty(), "nothing was made");
 }
 
 /// GitHub answered, but the answer never reached the daemon, which may have died since: only what

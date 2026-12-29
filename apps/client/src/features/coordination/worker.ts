@@ -1,6 +1,6 @@
 // A worker's pod in words (#2915, contracts/agent-tools.md *Cause keys*): the server's `worker.pod.not_online`
 // is `coordinator.worker.cause.notOnline`.
-import type { WorkerPodState, WorkerPodView } from "@micold/protocol";
+import type { TaskRow, WorkerPodState, WorkerPodView } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
 /** Its next pod asks for more than the last one, which the cluster has no room for (#2996 FR-030): it is not unreachable. */
@@ -26,6 +26,7 @@ const CAUSES: Readonly<Record<string, MessageId>> = {
   "worker.pod.listener_not_running": "coordinator.worker.cause.listenerNotRunning",
   "worker.pod.unreachable": "coordinator.worker.cause.unreachable",
   [WAITS_FOR_ROOM]: "coordinator.worker.cause.waitingForRoom",
+  "worker.pod.revoked": "coordinator.worker.cause.revoked",
   "worker.pod.lost": "coordinator.worker.cause.lost",
   [NOT_RESUMED]: "coordinator.worker.cause.notResumed",
 };
@@ -46,9 +47,29 @@ const STATES: Readonly<Record<Exclude<WorkerPodState, "running">, { icon: string
 /** Only the user can decide about it: it is kept for its unsaved work, or it cannot be reached. */
 export const isUsers = (pod: WorkerPodView | null | undefined): pod is WorkerPodView => pod?.state === "kept" || pod?.state === "unreachable";
 
+/** The user may do something about it: so too when an open worker has no pod (#2968), which asks nothing of them. */
+export const isOffered = (pod: WorkerPodView | null | undefined): pod is WorkerPodView => pod?.without_pod != null || isUsers(pod);
+
+/**
+ * What the board says of the pod of `task`'s worker (#2968 FR-012): nothing while it has none and needs none, nor when the
+ * task itself says that it waits for room, unless there is a cause to tell.
+ */
+export function podOnBoard({ pod, waiting }: Pick<TaskRow, "pod" | "waiting">): WorkerPodView | null | undefined {
+  const without = pod?.without_pod;
+  if (!without || pod.cause) return pod;
+  const saysItself = without.coming_back == null || (without.coming_back === "waiting_for_room" && waiting?.cause === "machine");
+  return saysItself ? null : pod;
+}
+
 /** What a pod's state shows; nothing while its worker runs with its session, or in a state this build does not know. */
 export function podMark(pod: WorkerPodView): { icon: string; text: MessageId; values?: { attempt: number } } | undefined {
   if (pod.state === "starting" && pod.attempt) return { icon: STATES.starting.icon, text: "coordinator.worker.startingAttempt", values: { attempt: pod.attempt } };
+  const without = pod.without_pod;
+  if (without && pod.state !== "releasing") {
+    if (without.coming_back === "waiting_for_room") return { icon: "timer-sand", text: "coordinator.worker.comesBack.waitingForRoom" };
+    if (without.coming_back) return { icon: STATES.starting.icon, text: "coordinator.worker.comesBack.starting" };
+    return { icon: "content-save-outline", text: pod.state === "kept" ? "coordinator.worker.withoutPod" : "coordinator.worker.openWithoutPod" };
+  }
   if (pod.state === "unreachable" && pod.cause === WAITS_FOR_ROOM) return { icon: "timer-sand", text: "coordinator.worker.waitingForRoom" };
   if (pod.state === "running" && pod.cause === NOT_RESUMED) return { icon: "alert-circle-outline", text: "coordinator.worker.notResumed" };
   return Object.hasOwn(STATES, pod.state) ? STATES[pod.state as keyof typeof STATES] : undefined;

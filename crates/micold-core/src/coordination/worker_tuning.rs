@@ -1179,6 +1179,7 @@ mod tests {
                 memory: "8Gi".into(),
                 memory_request: None,
                 cpu: "1".into(),
+                cpu_request: None,
             }),
             ..DaemonInstanceStatus::new(Phase::Starting).with_reason(reason)
         }
@@ -1477,6 +1478,7 @@ mod tests {
                 memory: limit.into(),
                 memory_request: request.map(str::to_owned),
                 cpu: "2".into(),
+                cpu_request: None,
             }),
             ..DaemonInstanceStatus::new(Phase::Ready)
         }

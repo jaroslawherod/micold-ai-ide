@@ -74,7 +74,7 @@ export function NavigationRail({ label, expandLabel, fab, destinations, foot, on
 
 function Destination({ destination: d }: { destination: RailDestination }) {
   const theme = useTheme();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   return (
     // Its label is one short line: the whole of it shows on hover and focus.
     <Tooltip title={d.label}>

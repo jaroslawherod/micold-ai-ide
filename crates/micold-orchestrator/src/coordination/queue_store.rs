@@ -16,6 +16,7 @@ use micold_core::coordination::queue::{
 };
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
+use micold_core::platform::client_api::flow_refusal::FlowRefusal;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sqlx::any::AnyRow;
@@ -23,6 +24,7 @@ use sqlx::{AnyConnection, Row};
 
 use super::beside_store::LastStart;
 use super::holds::{First, Hold, HoldNote};
+use super::task_flows_store::SqlTaskFlowsStore;
 use crate::platform::store::StoreHandle;
 
 pub(crate) const COLUMNS: &str =
@@ -33,7 +35,7 @@ pub(crate) const COLUMNS: &str =
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
      merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at, \
      on_hold_at, on_hold_by, on_hold_for, resumed_at, hold_note, first_order, first_by, first_at, \
-     orders, trouble, auto_fix";
+     orders, trouble, auto_fix, flow_refusal";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +103,8 @@ pub struct StoredTask {
     pub merged_without_approval: bool,
     /// What the project missed when the task's last start was refused (#2816).
     pub start_refusal: Option<AccessRefusal>,
+    /// Why the flow of its project kept it from starting (#3060).
+    pub flow_refusal: Option<FlowRefusal>,
     /// How its last start ended without a worker, and the cause's key (#2915).
     pub last_start: Option<LastStart>,
     /// See `last_start`.
@@ -234,6 +238,11 @@ pub struct SqlQueueStore {
 }
 
 impl SqlQueueStore {
+    /// The flows of the tasks of these queues.
+    pub(super) fn flows(&self) -> SqlTaskFlowsStore {
+        SqlTaskFlowsStore::new(Arc::clone(&self.db), self.tenant.clone())
+    }
+
     /// Keeps which held tasks still have a session, or one on a daemon that does not answer. Whether that
     /// is another set than before, which the board shows.
     pub(super) fn set_unstopped(&self, tasks: BTreeSet<String>) -> bool {
@@ -351,6 +360,9 @@ impl SqlQueueStore {
             // A record for the reader: one that does not parse is none.
             start_refusal: row
                 .try_get::<Option<String>, _>("start_refusal")?
+                .and_then(|text| serde_json::from_str(&text).ok()),
+            flow_refusal: row
+                .try_get::<Option<String>, _>("flow_refusal")?
                 .and_then(|text| serde_json::from_str(&text).ok()),
             last_start: row
                 .try_get::<Option<String>, _>("last_start")?
@@ -562,6 +574,23 @@ impl SqlQueueStore {
         let text = refused.and_then(|r| serde_json::to_string(r).ok());
         self.update(
             "UPDATE queue_tasks SET start_refusal = $3 \
+             WHERE tenant_id = $1 AND id = $2 AND phase = 'todo'",
+            vec![text],
+            id,
+        )
+        .map(|_| ())
+    }
+
+    /// Record why the flow of the project keeps `id` from starting, or that it does not (#3060). Only a
+    /// task in TODO holds it: a start and an end clear it.
+    pub fn set_flow_refusal(
+        &self,
+        id: &str,
+        refused: Option<&FlowRefusal>,
+    ) -> Result<(), StoreError> {
+        let text = refused.and_then(|r| serde_json::to_string(r).ok());
+        self.update(
+            "UPDATE queue_tasks SET flow_refusal = $3 \
              WHERE tenant_id = $1 AND id = $2 AND phase = 'todo'",
             vec![text],
             id,

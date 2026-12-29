@@ -3610,6 +3610,35 @@ pub struct WorkerPodView {
     /// `discard_worker_pod` may release it, for a user who may change a coordinator.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_discard: bool,
+    /// Its pod was given back, or comes back: its files are kept and take no place (#2968).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_pod: Option<WithoutPod>,
+}
+
+/// A worker whose files are kept without a pod (#2968 FR-012).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WithoutPod {
+    /// Since when it has had none, Unix seconds.
+    pub since: i64,
+    /// When it last worked, where that is known, Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active: Option<i64>,
+    /// When `unsaved` was read, Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<i64>,
+    /// How far its come-back is; none while nobody asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coming_back: Option<ComingBack>,
+}
+
+/// How far a worker that comes back is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ComingBack {
+    /// It waits for a free place, or for room in the cluster.
+    WaitingForRoom,
+    /// Its pod starts.
+    Starting,
 }
 
 /// How the last start of a task ended without a worker (#2915 FR-010, FR-013).
@@ -3767,6 +3796,9 @@ pub struct TaskRow {
     /// once it starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_refusal: Option<crate::access::worker_access::AccessRefusal>,
+    /// Why the flow of its project kept it from starting (#3060); it goes once the task starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_refusal: Option<Box<super::flow_refusal::FlowRefusal>>,
     /// The decision about it that holds, or the last one that was carried out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<TaskDecisionRow>,

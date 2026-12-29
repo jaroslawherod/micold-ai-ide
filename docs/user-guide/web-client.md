@@ -382,6 +382,12 @@ already had keep the kind they were created with.
   nothing is sent. The transcript marks each change (**Model: Sonnet 5.5**) and each refusal
   (**Model gpt-9 not used: …**). With the client in Polish the chip reads **Model: ...** and the
   default is **Domyślny**.
+- **`/model` and `/effort`**: typed in the message box and sent (Enter or **Send**), they are handled
+  by Micold and never reach the agent. Alone, `/model` or `/effort` opens that chip's choices.
+  `/model opus` or `/effort high` picks without opening anything: `/model` takes any name that
+  **Other model…** takes, and `default`; `/effort` takes `default`, `low`, `medium`, `high`, `xhigh`
+  or `max`. A name or level that is not valid shows why and stays in the box. The command list does
+  not offer these two.
 - **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
   **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new
   structured session starts in Auto**, so it can run unattended without Bypass: Claude's own
@@ -532,7 +538,7 @@ under a worktree are its sessions.
 A session needs you when it is waiting for you (a permission prompt, a question, a finished turn) or
 the daemon flagged it for your attention. Two kinds of session are held to less. A stopped session does
 not need you. A coordinator's worker needs you only while it waits for your own answer (a permission
-prompt or a question) or its pod is kept for your decision: a finished turn reads **Idle**, not
+prompt or a question) or its files are kept for your decision: a finished turn reads **Idle**, not
 **Waiting for you**. A worker whose pod is unreachable is not counted; the offline note and the
 coordinator desk show it. The **Needs you** filter and group of the
 Overview and the **Needs attention** list above the sidebar all count the same sessions, and the
@@ -550,7 +556,7 @@ The web client tells the orchestrator which session it shows, so the daemon read
 clears when the session is open in a browser window that has focus, and no new **Needs you** is
 raised for it while you look at it. A window without focus (another window or tab, or a minimised
 one) reports nothing, and the session is flagged again the next time it needs you. Two windows each
-report their own session. A worker that waits for you, or whose pod is kept, keeps its flag while you
+report their own session. A worker that waits for you, or whose files are kept, keeps its flag while you
 look at it: the flag goes when the wait ends.
 
 ## Starting, typing in and ending sessions

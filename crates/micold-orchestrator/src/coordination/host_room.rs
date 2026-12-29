@@ -6,12 +6,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use micold_core::coordination::board::{wants_session, Item, Judged};
+use micold_core::coordination::board::{wants_session, Item, Judged, Phase};
 use micold_core::coordination::board::{HostNeed, Outside, Pool, PoolRoom, Rooms};
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::placement::{choose_daemon, room};
 use micold_core::coordination::places::Book;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::facts::DaemonFacts;
 use sqlx::AnyConnection;
@@ -20,7 +21,7 @@ use super::board_sessions::STOP_SECS;
 use super::board_store::Reads;
 use super::coordinator_runtime_store::{runtime_rows_in, RuntimeRow};
 use super::placing::{candidates_for, fresh_facts, online_daemons, placed_of};
-use super::queue::attempt_branch;
+use super::queue::had_earlier;
 use super::queue_store::{SqlQueueStore, StoredTask};
 use super::reservations_store::SqlReservationStore;
 use super::worker_pods_store::{book_from, rows_in, Cluster};
@@ -129,7 +130,29 @@ impl SqlQueueStore {
         *last = Some(Arc::new(look));
     }
 
-    /// The host room for a transaction that read `tasks`, over the last look; none before the first.
+    /// The answer of `ask` to a board that knows `cluster`; `None` before the first look. The last look
+    /// has no cluster when no first task waited at it: one that was marked since then keeps its place
+    /// from who read this. A look that began before `cluster` was read may end while `ask` reads the
+    /// board, and bring back none or an older one, in which a place that is free now is still taken and
+    /// so kept for nobody: then it is asked once more. One caller at a time, under the place lock.
+    pub fn with_cluster<T>(&self, cluster: &Cluster, mut ask: impl FnMut() -> T) -> Option<T> {
+        loop {
+            {
+                let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
+                let look = last.as_mut()?;
+                Arc::make_mut(look).cluster = Some(cluster.clone());
+            }
+            let answer = ask();
+            let last = self.look.read().unwrap_or_else(|e| e.into_inner());
+            let knew = |look: &Arc<Look>| look.cluster.as_ref() == Some(cluster);
+            if last.as_ref().is_none_or(knew) {
+                return Some(answer);
+            }
+        }
+    }
+
+    /// The host room for a transaction that read `tasks`, over the last look, with the rows of the
+    /// workers' pods; none before the first.
     pub(super) async fn rooms_in(
         &self,
         conn: &mut AnyConnection,
@@ -138,7 +161,7 @@ impl SqlQueueStore {
         reads: Reads<'_>,
         now: i64,
         quiet_until: Option<i64>,
-    ) -> Result<Option<Rooms>, sqlx::Error> {
+    ) -> Result<Option<(Rooms, Vec<WorkerRecord>)>, sqlx::Error> {
         let look = self.look.read().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(look) = look else {
             return Ok(None);
@@ -170,7 +193,8 @@ impl SqlQueueStore {
             pods: &pods,
             now,
         };
-        Ok(Some(world.rooms(reads.fresh, quiet_until)))
+        let rooms = world.rooms(reads.fresh, quiet_until);
+        Ok(Some((rooms, pods.rows)))
     }
 }
 
@@ -210,6 +234,17 @@ impl Seen<'_> {
             if let Some(need) = self.need(task, item) {
                 rooms.needs.insert(task.task.id.clone(), need);
             }
+            let row = task.unit.as_deref().and_then(|id| self.pod(id));
+            let id = || task.task.id.clone();
+            let gone = |row: &&WorkerRecord| {
+                row.over.is_none() && matches!(row.pod, PodAt::Suspending | PodAt::Away)
+            };
+            if let Some(row) = row.filter(|row| task.is_open() && gone(row)) {
+                rooms.gone.insert(id());
+                if row.gave_up() {
+                    rooms.gave_up.insert(id());
+                }
+            }
         }
         rooms
     }
@@ -224,15 +259,11 @@ impl Seen<'_> {
     }
 
     /// Whether the look at the sessions stops the session of the closed `unit` and parks it then: it was
-    /// the worker of a task that ended, or of an attempt that was sent back. Nothing stops any other one.
+    /// the worker of a task that ended, or of an earlier start of one. Nothing stops any other one.
     fn is_over(&self, unit: &StoredUnit) -> bool {
         let record = &unit.record;
         let was_of = |t: &StoredTask| {
-            let sent_back = || {
-                let mut before = (1..t.attempt).map(|n| attempt_branch(&t.task.id, n));
-                t.task.project == record.project && before.any(|b| b == record.worktree)
-            };
-            !t.is_open() && t.unit.as_deref() == Some(record.id.as_str()) || sent_back()
+            !t.is_open() && t.unit.as_deref() == Some(record.id.as_str()) || had_earlier(t, unit)
         };
         record.state == UnitState::Done && self.tasks.iter().any(was_of)
     }
@@ -244,6 +275,13 @@ impl Seen<'_> {
         }
         let Some(id) = task.unit.as_deref() else {
             if self.look.own_pods {
+                // One that starts has its place (#2968).
+                let starts = |row: &&WorkerRecord| {
+                    row.state == WorkerState::Starting && row.task.as_ref() == Some(&task.task.id)
+                };
+                if !task.place_in(Phase::Todo) && self.pods.rows.iter().any(|row| starts(&row)) {
+                    return Some(HostNeed::Has);
+                }
                 self.look.cluster.as_ref()?;
                 return Some(HostNeed::OneOf([Pool::Pods].into()));
             }
@@ -259,9 +297,14 @@ impl Seen<'_> {
                 HostNeed::OneOf(pools)
             });
         };
-        // A worker with a pod of its own keeps it.
-        if self.pod(id).is_some_and(|row| row.over.is_none()) {
-            return Some(HostNeed::Has);
+        if let Some(row) = self.pod(id).filter(|row| row.over.is_none()) {
+            // The place of one that a user wants back is taken by its driver (#2968).
+            let by_driver = row.by_hand && row.wanted_since.is_some();
+            return Some(match row.pod {
+                PodAt::Present | PodAt::Resuming => HostNeed::Has,
+                PodAt::Away if !by_driver => HostNeed::OneOf([Pool::Pods].into()),
+                PodAt::Suspending | PodAt::Away => HostNeed::Unreachable,
+            });
         }
         // Its unit is written a moment after its start.
         let unit = self.unit(task)?;
@@ -324,14 +367,20 @@ impl Seen<'_> {
         let book = &self.pods.book;
         let mut room = PoolRoom {
             free: book.limit.saturating_sub(book.taken()),
+            reserved: book.reserved(),
             ..PoolRoom::default()
         };
-        for row in &self.pods.rows {
+        // One without a pod takes no place, whatever its state (#2968).
+        let with_place = self.pods.rows.iter().filter(|r| r.pod != PodAt::Away);
+        for row in with_place {
             let task = row.task.as_deref();
             let of = task.and_then(|id| self.tasks.iter().find(|t| t.task.id == id));
             let held = of.is_some_and(StoredTask::on_hold);
             match (row.state, task) {
                 (WorkerState::Checking | WorkerState::Releasing, _) => room.leaving += 1,
+                _ if row.pod == PodAt::Suspending => room.leaving += 1,
+                // Its pod goes at once, unless a user works in it.
+                (WorkerState::Kept, _) if !row.by_hand => room.leaving += 1,
                 (WorkerState::Kept, _) => {
                     room.outside.insert(Outside::KeptPods);
                 }
@@ -339,16 +388,10 @@ impl Seen<'_> {
                 (WorkerState::Starting | WorkerState::Running | WorkerState::Unreachable, None) => {
                     room.outside.insert(Outside::OtherWorkers);
                 }
-                // A hold ends the start (FR-031).
-                (WorkerState::Starting, Some(_)) if held => room.leaving += 1,
-                (WorkerState::Running | WorkerState::Unreachable, Some(_)) if held => {
-                    room.outside.insert(Outside::KeptPods);
-                }
-                (state, Some(task)) => {
+                // A hold ends the start (#2956 FR-031), and gives the pod of one that ran back (#2968).
+                (_, Some(_)) if held => room.leaving += 1,
+                (_, Some(task)) => {
                     room.holders.insert(task.to_owned());
-                    if state == WorkerState::Starting {
-                        room.starting.insert(task.to_owned());
-                    }
                 }
             }
         }

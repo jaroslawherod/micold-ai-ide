@@ -40,7 +40,7 @@ pub enum Outside {
     Coordinators,
     /// Workers without a queued task.
     OtherWorkers,
-    /// Pods kept for the unsaved work of closed units, or for a worker whose task is on hold.
+    /// Pods in which a user saves the unsaved work of closed units.
     KeptPods,
     /// What a held or ended task still has on a machine that cannot be reached.
     Unreachable,
@@ -57,8 +57,9 @@ pub struct PoolRoom {
     pub leaving: u32,
     /// What else has one.
     pub outside: BTreeSet<Outside>,
-    /// The holders whose worker's pod still starts: a hold ends the start and frees the place.
-    pub starting: BTreeSet<String>,
+    /// How many of the free ones are kept for workers whose session a user started (#2968): every
+    /// ask but a first task's leaves them.
+    pub reserved: u32,
 }
 
 /// What an item needs of host room when its worker has something to do.
@@ -87,6 +88,12 @@ pub struct Rooms {
     pub quiet_until: Option<i64>,
     /// The coordinators that run.
     pub running: BTreeSet<String>,
+    /// The tasks whose worker gave its pod back, or is giving it back (#2968).
+    pub gone: BTreeSet<String>,
+    /// Those of them whose come-back failed for good: they ask for nothing.
+    pub gave_up: BTreeSet<String>,
+    /// The tasks whose worker's pod was given a place in this run.
+    pub brought: BTreeSet<String>,
 }
 
 impl Rooms {
@@ -102,6 +109,13 @@ impl Rooms {
         self.pools.get(pool).map_or(0, |p| p.free)
     }
 
+    /// The free places of `pool` for a first task, or for any other.
+    fn free_for(&self, pool: &Pool, first: bool) -> u32 {
+        let kept = self.pools.get(pool).filter(|_| !first);
+        self.free(pool)
+            .saturating_sub(kept.map_or(0, |p| p.reserved))
+    }
+
     /// Takes a place for `task` in the pool of `of` with the most free ones.
     pub(super) fn give(&mut self, task: &str, of: &BTreeSet<Pool>) {
         let most = of.iter().max_by_key(|p| self.free(p)).cloned();
@@ -110,6 +124,9 @@ impl Rooms {
             room.holders.insert(task.to_owned());
         }
         self.needs.insert(task.to_owned(), HostNeed::Has);
+        if self.gone.remove(task) {
+            self.brought.insert(task.to_owned());
+        }
     }
 }
 
@@ -150,6 +167,8 @@ pub(super) struct Need {
     takes: Vec<Kind>,
     /// A return: the bound of the phase counts, not its limit (#2814 FR-014).
     returning: bool,
+    /// It is a first task's: no place is kept from it for a worker that comes back (#2968).
+    first: bool,
 }
 
 /// How an ask is carried out.
@@ -159,6 +178,8 @@ pub(super) enum Step {
     Slot,
     /// It makes its pending move.
     Move,
+    /// It has its slot, and the pod of its worker gets a place (#2968).
+    Pod,
     /// By others, after the board: the start of a first task, the session of a return.
     Elsewhere,
 }
@@ -211,11 +232,20 @@ fn host(board: &Board, item: &Item) -> Option<Kind> {
     }
 }
 
+/// Whether the pod of the worker of `item` was given back.
+fn is_gone(board: &Board, item: &Item) -> bool {
+    let rooms = board.rooms.as_ref();
+    rooms.is_some_and(|r| r.gone.contains(&item.id))
+}
+
 /// Whether the last look left host room for a start of `item`: a start that is tried without it only fails.
 /// One that was not looked at yet may be tried.
 pub fn host_room(board: &Board, item: &Item) -> bool {
     let need = |r: &Rooms| match r.needs.get(&item.id) {
-        Some(HostNeed::OneOf(pools)) => pools.iter().any(|p| r.free(p) > 0),
+        Some(HostNeed::OneOf(pools)) => {
+            let first = item.first.is_some();
+            pools.iter().any(|p| r.free_for(p, first) > 0)
+        }
         Some(HostNeed::Unreachable) => false,
         Some(HostNeed::Has) | None => true,
     };
@@ -230,6 +260,7 @@ fn start_need(board: &Board, item: &Item, target: Phase) -> Need {
         takes: kinds.clone(),
         kinds,
         returning: false,
+        first: item.first.is_some(),
     }
 }
 
@@ -246,13 +277,27 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
     if open.slot == Slot::Paused && !returning {
         let mut kinds = places(board, item, open.phase);
         kinds.retain(|k| *k != Kind::AllProjects);
+        if is_gone(board, item) && works_after(board, item) {
+            kinds.extend(host(board, item));
+        }
         let takes = kinds.clone();
         let need = Need {
             kinds,
             takes,
             returning,
+            first: item.first.is_some(),
         };
         return Some((need, Step::Slot));
+    }
+    if open.want.is_none() && !resumed && is_gone(board, item) {
+        let kinds = host(board, item).filter(|_| wants_session(item, item.judged))?;
+        let need = Need {
+            takes: vec![kinds.clone()],
+            kinds: vec![kinds],
+            returning: true,
+            first: item.first.is_some(),
+        };
+        return Some((need, Step::Pod));
     }
     if open.want.is_none() && !resumed {
         if !item.machine_wait || !wants_session(item, item.judged) {
@@ -269,6 +314,7 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
             takes: kinds.clone(),
             kinds,
             returning: true,
+            first: item.first.is_some(),
         };
         return Some((need, Step::Elsewhere));
     }
@@ -282,7 +328,7 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
     if returning || !resumed {
         kinds.retain(|k| *k != Kind::AllProjects);
     }
-    if resumed && works_after(board, item) {
+    if (resumed || is_gone(board, item)) && works_after(board, item) {
         let host = host(board, item);
         kinds.extend(host.clone());
         takes.extend(host);
@@ -296,6 +342,7 @@ fn need(board: &Board, item: &Item) -> Option<(Need, Step)> {
         kinds,
         takes,
         returning,
+        first: item.first.is_some(),
     };
     Some((need, step))
 }
@@ -345,8 +392,13 @@ fn asks_of(board: &Board, at: usize, item: &Item, open: &Open) -> Vec<Ask> {
             if let Some(open) = here.open_mut() {
                 open.want = None;
             }
-            if let Some(need) = need(board, &here) {
-                add(Class::WithoutSlot, need, open.phase, open.since);
+            if let Some((mut need, step)) = need(board, &here) {
+                if open.want.is_some() {
+                    // Its work here is done, so its worker has nothing to do in this slot.
+                    need.kinds.retain(|k| !matches!(k, Kind::Host(_)));
+                    need.takes.clone_from(&need.kinds);
+                }
+                add(Class::WithoutSlot, (need, step), open.phase, open.since);
             }
             // While its phase is full it can still make its move.
             let onward = open
@@ -487,8 +539,9 @@ impl<'a> Reckoning<'a> {
         }
     }
 
-    fn pool(&self, pool: &Pool) -> u32 {
-        let free = self.board.rooms.as_ref().map_or(0, |r| r.free(pool));
+    fn pool(&self, pool: &Pool, first: bool) -> u32 {
+        let rooms = self.board.rooms.as_ref();
+        let free = rooms.map_or(0, |r| r.free_for(pool, first));
         free.saturating_sub(self.taken.get(pool).copied().unwrap_or(0))
     }
 
@@ -512,21 +565,21 @@ impl<'a> Reckoning<'a> {
     }
 
     /// The free places of `kind`.
-    fn free(&self, kind: &Kind, returning: bool) -> u32 {
+    fn free(&self, kind: &Kind, need: &Need) -> u32 {
         if let Kind::Host(pools) = kind {
-            return pools
-                .iter()
-                .fold(0, |sum: u32, pool| sum.saturating_add(self.pool(pool)));
+            return pools.iter().fold(0, |sum: u32, pool| {
+                sum.saturating_add(self.pool(pool, need.first))
+            });
         }
-        self.count(kind, returning)
+        self.count(kind, need.returning)
             .map_or(u32::MAX, |(held, most)| most.saturating_sub(held))
     }
 
     fn fits(&self, need: &Need) -> bool {
         let fresh = self.board.rooms.as_ref().is_some_and(|r| r.fresh);
-        need.kinds.iter().all(|kind| {
-            (fresh || !matches!(kind, Kind::Host(_))) && self.free(kind, need.returning) > 0
-        })
+        need.kinds
+            .iter()
+            .all(|kind| (fresh || !matches!(kind, Kind::Host(_))) && self.free(kind, need) > 0)
     }
 
     fn take(&mut self, kinds: &[Kind]) {
@@ -545,7 +598,7 @@ impl<'a> Reckoning<'a> {
                 }
                 Kind::AllProjects => self.active += 1,
                 Kind::Host(pools) => {
-                    if let Some(pool) = pools.iter().max_by_key(|p| self.pool(p)) {
+                    if let Some(pool) = pools.iter().max_by_key(|p| self.pool(p, true)) {
                         *self.taken.entry(pool.clone()).or_insert(0) += 1;
                     }
                 }
@@ -645,7 +698,10 @@ fn standing_obstacle(board: &Board, item: &Item) -> Option<Obstacle> {
         if !returning && (paused(board, item) || open.slot == Slot::Paused && !ready(board, item)) {
             return Some(Obstacle::Dependency);
         }
-        let asks_host = matches!(open.slot, Slot::AfterHold { .. }) && works_after(board, item);
+        // A pod that is being given back comes back after that: nothing is out of reach (#2968).
+        let asks_host = matches!(open.slot, Slot::AfterHold { .. })
+            && works_after(board, item)
+            && !is_gone(board, item);
         return (unreachable && asks_host).then_some(Obstacle::Unreachable);
     }
     let selection = std::slice::from_ref(&item.project);
@@ -691,7 +747,7 @@ fn standing_obstacle(board: &Board, item: &Item) -> Option<Obstacle> {
 fn held_outside(r: &Reckoning<'_>, at: usize, need: &Need) -> Option<Vec<Outside>> {
     need.kinds
         .iter()
-        .filter(|k| !k.unknown() && r.free(k, need.returning) == 0)
+        .filter(|k| !k.unknown() && r.free(k, need) == 0)
         .find(|k| !r.leaving(k) && r.holders(k).iter().all(|h| *h == at))
         .map(|k| r.outside(k).into_iter().collect())
 }
@@ -730,7 +786,7 @@ fn waited_for(r: &Reckoning<'_>, asks: &[Ask], keeper: &Ask) -> BTreeSet<usize> 
     let lacking = |ask: &Ask| {
         let kinds = ask.need.kinds.iter();
         kinds
-            .filter(|k| !k.unknown() && r.free(k, ask.need.returning) == 0)
+            .filter(|k| !k.unknown() && r.free(k, &ask.need) == 0)
             .flat_map(|k| r.holders(k).iter().copied().collect::<Vec<_>>())
             .collect::<Vec<_>>()
     };
@@ -780,7 +836,11 @@ fn ways(r: &Reckoning<'_>, takes: &[Kind]) -> Vec<Vec<Kind>> {
         let options: Vec<Kind> = match kind {
             Kind::Host(pools) => {
                 let one = |p: &Pool| Kind::Host([p.clone()].into());
-                let free: Vec<Kind> = pools.iter().filter(|p| r.pool(p) > 0).map(one).collect();
+                let free: Vec<Kind> = pools
+                    .iter()
+                    .filter(|p| r.pool(p, true) > 0)
+                    .map(one)
+                    .collect();
                 if free.is_empty() {
                     pools.iter().map(one).collect()
                 } else {
@@ -823,9 +883,7 @@ fn held_up(
             let waited = at.is_some_and(|at| keeper.waits_for.contains(&at) || at == keeper.at);
             let need = &keeper.need;
             let lacks = need.kinds.iter().any(|k| {
-                !k.unknown()
-                    && way.iter().any(|t| k.touches(t))
-                    && left.free(k, need.returning) == 0
+                !k.unknown() && way.iter().any(|t| k.touches(t)) && left.free(k, need) == 0
             });
             if lacks && !waited {
                 return Some(keeper.at);
@@ -932,11 +990,7 @@ pub fn host_order(board: &Board) -> Vec<(String, bool)> {
             continue;
         }
         let item = &board.items[ask.at];
-        let fits = ask
-            .need
-            .kinds
-            .iter()
-            .all(|k| r.free(k, ask.need.returning) > 0);
+        let fits = ask.need.kinds.iter().all(|k| r.free(k, &ask.need) > 0);
         let earlier = before(board, keepers.clone(), Some(ask.at));
         let goes = fits && held_up(&r, &earlier, Some(ask.at), &ask.need.takes).is_none();
         if item.phase() != Some(Phase::Todo) {
@@ -1010,7 +1064,7 @@ pub fn first_room(board: &Board, task: &str) -> FirstRoom {
     let kinds: Vec<Kind> = need
         .kinds
         .iter()
-        .filter(|k| !k.unknown() && r.free(k, need.returning) == 0)
+        .filter(|k| !k.unknown() && r.free(k, &need) == 0)
         .cloned()
         .collect();
     let mut takers: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -1058,8 +1112,8 @@ pub fn first_room(board: &Board, task: &str) -> FirstRoom {
     }
 }
 
-/// Whether a hold of `item`, which has a place of `kind`, gives it back. The pod of a worker that
-/// has run stays (research R9); one that still starts goes with its start.
+/// Whether a hold of `item`, which has a place of `kind`, gives it back: the pod of its worker goes
+/// too, whether it still starts or runs (#2968).
 fn gives_back(board: &Board, item: &Item, kind: &Kind) -> bool {
     let Kind::Host(pools) = kind else {
         return true;
@@ -1067,11 +1121,8 @@ fn gives_back(board: &Board, item: &Item, kind: &Kind) -> bool {
     let room = |p: &Pool| board.rooms.as_ref().and_then(|r| r.pools.get(p));
     pools
         .iter()
-        .filter_map(|p| Some((p, room(p)?)))
-        .any(|(p, r)| match p {
-            Pool::Machine(_) => r.holders.contains(&item.id),
-            Pool::Pods => r.starting.contains(&item.id),
-        })
+        .filter_map(room)
+        .any(|r| r.holders.contains(&item.id))
 }
 
 /// What a first task shows while it does not go on (FR-018).
@@ -1094,13 +1145,40 @@ pub fn lacks(board: &Board, item: &Item) -> Option<Lacks> {
     (!room.full.is_empty()).then_some(Lacks::Room(room))
 }
 
+/// Whether `item` asks for the pod of its worker, which was given back.
+pub fn asks_for_pod(board: &Board, item: &Item) -> bool {
+    let to_host = |k: &Kind| matches!(k, Kind::Host(_));
+    is_gone(board, item)
+        && item.phase() != Some(Phase::Todo)
+        && item.open().is_some_and(|open| {
+            let asks = asks_of(board, 0, item, open);
+            asks.iter().any(|a| a.need.kinds.iter().any(to_host))
+        })
+}
+
+/// Whether the worker of `item` waits for the place of its pod and for nothing else (#2968).
+pub fn lacks_pod_only(board: &Board, item: &Item) -> bool {
+    asks_for_pod(board, item) && waits_for_host(board, item)
+}
+
+/// The first unblocked item that holds a slot for a worker whose pod is gone and got no place: it waits
+/// for both together (#2956 FR-029).
+pub(super) fn slot_without_pod(board: &Board) -> Option<usize> {
+    let rooms = board.rooms.as_ref().filter(|r| r.fresh)?;
+    board.items.iter().position(|item| {
+        rooms.gone.contains(&item.id)
+            && wants_session(item, item.judged)
+            && item.open().is_some_and(|o| o.blocks.is_empty())
+    })
+}
+
 /// What a resumed item that waits lacks: the phase it goes to, or host room when the slot is free.
 pub(super) fn waits_for_host(board: &Board, item: &Item) -> bool {
     let r = Reckoning::of(board);
     need(board, item).is_some_and(|(need, _)| {
         let slot = |k: &&Kind| !matches!(k, Kind::Host(_));
         let mut slots = need.kinds.iter().filter(slot);
-        slots.all(|k| r.free(k, need.returning) > 0) && need.kinds.iter().any(|k| !slot(&k))
+        slots.all(|k| r.free(k, &need) > 0) && need.kinds.iter().any(|k| !slot(&k))
     })
 }
 

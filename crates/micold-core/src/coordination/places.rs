@@ -23,6 +23,17 @@ pub struct Waiting {
     pub since: i64,
 }
 
+/// A worker without a pod that somebody wants back (#2968).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComesBack {
+    /// Its unit.
+    pub unit: String,
+    /// Since when it is wanted, Unix seconds.
+    pub since: i64,
+    /// Whether a user's **Start session** wants it, not the board.
+    pub by_hand: bool,
+}
+
 /// The places of one template now.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Book {
@@ -34,6 +45,8 @@ pub struct Book {
     pub claims: Vec<Claim>,
     /// The coordinators that wait for a place.
     pub waiting: Vec<Waiting>,
+    /// The workers that wait for a place to come back; they are not among the claims.
+    pub coming_back: Vec<ComesBack>,
     /// Whether the instance of a coordinator that is being replaced is not placed yet.
     pub recovering_unplaced: bool,
 }
@@ -42,7 +55,12 @@ pub struct Book {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Asks<'a> {
     /// The start of a worker.
-    Worker,
+    Worker {
+        /// Whether its task runs first (#2956): no come-back goes before it.
+        first: bool,
+    },
+    /// The worker of this unit, whose session a user started and that waits for its place.
+    ComeBack(&'a str),
     /// The waiting coordinator with this id.
     Coordinator(&'a str),
 }
@@ -57,6 +75,8 @@ pub enum Refused {
     },
     /// A coordinator goes first.
     Hold,
+    /// What is free is kept for workers that come back (#2968 FR-007).
+    ComesBack,
 }
 
 impl Book {
@@ -80,27 +100,55 @@ impl Book {
         self.recovering_unplaced || !self.waiting.is_empty()
     }
 
+    /// How many places are kept from who `asks`, for workers that come back before it. A user's **Start
+    /// session** is ordered against others of its kind only: the board counts them as kept from its
+    /// own come-backs ([`Self::reserved`]), and ordering both ways would let neither go.
+    fn kept_from(&self, asks: Asks<'_>) -> u32 {
+        let by_hand = || self.coming_back.iter().filter(|w| w.by_hand);
+        let kept = match asks {
+            Asks::Worker { first: true } | Asks::Coordinator(_) => 0,
+            Asks::Worker { first: false } => self.coming_back.len(),
+            Asks::ComeBack(unit) => {
+                let mine = by_hand().find(|w| w.unit == unit);
+                let earlier = |w: &&ComesBack| {
+                    w.unit != unit && mine.is_none_or(|m| (w.since, &w.unit) < (m.since, &m.unit))
+                };
+                by_hand().filter(earlier).count()
+            }
+        };
+        u32::try_from(kept).unwrap_or(u32::MAX)
+    }
+
+    /// How many places the board leaves to workers whose session a user started.
+    pub fn reserved(&self) -> u32 {
+        let by_hand = self.coming_back.iter().filter(|w| w.by_hand).count();
+        u32::try_from(by_hand).unwrap_or(u32::MAX)
+    }
+
     /// Whether who `asks` gets a place now.
     ///
     /// # Errors
     ///
     /// Why it does not.
     pub fn judge(&self, asks: Asks<'_>) -> Result<(), Refused> {
-        if self.taken() >= self.limit {
+        let free = self.limit.saturating_sub(self.taken());
+        if free == 0 {
             return Err(Refused::Full { limit: self.limit });
         }
         let goes = match asks {
-            Asks::Worker => !self.hold(),
+            Asks::Worker { .. } | Asks::ComeBack(_) => !self.hold(),
             Asks::Coordinator(id) => self
                 .waiting
                 .iter()
                 .min_by_key(|waiting| (waiting.since, waiting.coordinator.as_str()))
                 .is_some_and(|first| first.coordinator == id),
         };
-        if goes {
-            Ok(())
-        } else {
+        if !goes {
             Err(Refused::Hold)
+        } else if free <= self.kept_from(asks) {
+            Err(Refused::ComesBack)
+        } else {
+            Ok(())
         }
     }
 }
