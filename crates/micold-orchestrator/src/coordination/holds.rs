@@ -8,6 +8,7 @@ use micold_core::coordination::board::{
     WaitCause,
 };
 use micold_core::coordination::briefing::{orders_paragraph, HeldTask};
+use micold_core::coordination::hand_off::{message_to_finished, Message};
 use micold_core::coordination::unit::StoredUnit;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
@@ -936,6 +937,29 @@ pub fn guard(
         ),
     ))
 }
+
+/// Refuses a message for the worker `named` once its task is finished and handed off (#3060 FR-034): it
+/// would be stored and never read. Whether its hand-off is under way, which a message goes to (FR-033).
+/// **Blocking.**
+///
+/// # Errors
+///
+/// `task_finished`, or `internal`.
+pub(super) fn takes_messages(
+    queue: &SqlQueueStore,
+    named: Named<'_>,
+) -> Result<bool, CoordinatorCallError> {
+    let Some((_, state)) = queue.finished_worker(named).map_err(internal)? else {
+        return Ok(false);
+    };
+    match message_to_finished(state) {
+        Message::Deliver => Ok(true),
+        Message::Refuse(why) => Err(refusal(TASK_FINISHED, why)),
+    }
+}
+
+/// The code of a message for the worker of a finished task.
+const TASK_FINISHED: &str = "task_finished";
 
 /// Refuses what the worker `unit` reports, asks or records while its task is on hold: what was accepted
 /// before counts (FR-006). **Blocking.**

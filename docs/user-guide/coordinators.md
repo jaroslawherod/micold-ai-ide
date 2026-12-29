@@ -142,7 +142,8 @@ no room. How much memory a number of workers needs:
 
 **Closing.** A worker is over when its task is **Done** or when the coordinator closed it. Done counts however it
 came about: the runtime merged the pull request, somebody merged it on GitHub, or the worker reported success
-without one. Nobody has to ask for the removal. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
+without one. A worker that follows a project's flow first does the hand-off of its task, as
+[After the merge](#after-the-merge) says, and is over when that has ended. Nobody has to ask for the removal. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
 removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
 and was not merged, no stash. Files that git ignores do not count. Else its files are **kept**, the
 coordinator is told, and **Workers** lists the worker first, with the names of the files, commits and
@@ -155,7 +156,8 @@ You have two ways on:
   to commit and push. When all places are taken, the row reads *Waits for room*: the next free place is
   kept for it, after a coordinator that waits and a task that [runs first](#put-a-task-on-hold-or-run-one-first). Once everything is saved, the worker is
   removed by itself. When you leave it with unsaved work and it does nothing for ten minutes, its pod is
-  given back again.
+  given back again. The worker of a task that is **Done** is yours from then on: see
+  [After the merge](#after-the-merge).
 - **Discard** shows the list once more and removes the files. It needs no pod and no place. This cannot be undone.
   When the work changed since you looked, you are asked again with the new list.
 
@@ -567,6 +569,38 @@ Switching it off names the tasks in **Review and ship** that would then merge, a
 also warns when the project counts pull requests without checks as green. The board of such a project says
 **Merges without approval** under its name.
 
+### After the merge
+
+A task that is **Done** may still have a worker at work: it gets one more turn, the hand-off, checks the acceptance lines on the default
+branch, comments them on the issue and closes it. The task takes no place meanwhile, and the next ones go on. Its worker is closed, and
+its pod goes, once the hand-off is over. Where workers have pods of their own, the pod may have been given back while the task waited for its
+checks, a review or the merge. Then it comes back for the hand-off on the same files, with the same conversation; when all places are taken
+it waits for the next free one, as long as it takes. A project can change the steps, see
+[After the merge](project-flows.md#after-the-merge) in *Project flows*.
+
+**Messages.** Until the hand-off is over, what the coordinator sends the worker, and what the coordinator or you answer it, reaches it.
+After that nobody would read it, so it is refused at once with `task_finished`, and nothing is stored: for more
+work, make a new task. The task stays Done. This also holds for a task that had no hand-off, and while you have the
+worker's session open yourself. What the worker had not read when the hand-off ended is told to the coordinator, as
+`answer_undelivered`.
+
+**The pod.** It is removed when the hand-off is over and nothing in it is unsaved, as *Closing* above says. When you
+start the worker's session yourself, during the hand-off or after it, with **Start session**, also while its pod is on its way back, or with a message to it while it
+is down, the session and its pod are yours: Micold neither stops
+the session nor removes the pod, however long nothing runs in it and also when everything is saved. It takes the
+place of a worker until then. When you stop or delete the session, or a minute after it ended by itself, the
+pod goes once everything in it is saved; with unsaved work its files are kept as before. When its daemon does not answer,
+stopping the session is refused, and the pod is given back all the same, with its files kept; so it is when the pod itself
+fails. **Discard** removes it at any time.
+
+The coordinator is told only when something is left:
+
+| Event | Means | What to do |
+|---|---|---|
+| `issue_left_open` | The hand-off ended and the issue is open, or could not be read for 10 minutes (`unknown` says why). It has the worker's `outcome` and `report`. A task without an issue sends it when its worker says that something is left | See to what is left, for more work with a new task, and close the issue once nothing is |
+| `hand_off_given_up` | The worker did not finish the hand-off, or its pod did not come back for it, with the `reason`. The task stays Done | Check the acceptance lines yourself and close the issue, or make a new task |
+| `answer_undelivered` | The hand-off is over, and the worker did not confirm that it read this answer or message; `text` is what was sent | Make a new task when it asked for more work |
+
 ### Pull requests
 
 A pull request chip reads `project/repository #number · state · CI status` once a worker
@@ -579,8 +613,8 @@ under the workers says why (for example, the project has no GitHub token for the
 When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
 changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
 its failing checks and whether a reviewer asked for changes. The runtime closes the worker of a
-task that is **Done**, also when somebody merged the pull request on GitHub, and stops its session once its turn is
-over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
+task that is **Done**, also when somebody merged the pull request on GitHub, once its [hand-off](#after-the-merge) is over,
+and stops its session once its turn is over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
 merged; it becomes *done* when the coordinator closes it.
 
 ### When a worker needs more

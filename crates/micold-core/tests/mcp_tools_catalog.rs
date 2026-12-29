@@ -38,7 +38,7 @@ const READ_TOOLS: [&str; 16] = [
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 52] = [
+const SHIPPED: [&str; 53] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -83,6 +83,7 @@ const SHIPPED: [&str; 52] = [
     "report_pr",
     "record_plan",
     "report_not_ready",
+    "report_hand_off",
     "report_plan_invalid",
     "watch_pr",
     "list_prs",

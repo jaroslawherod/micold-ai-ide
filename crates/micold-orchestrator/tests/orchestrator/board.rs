@@ -2141,7 +2141,8 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
         );
         assert!(listed["next"].as_str().unwrap().contains("Needs you"));
         let asked = ["c1".to_owned()];
-        answer_question::by_user(&menv, &asked, request, "jo", Some("go on"), None).unwrap();
+        answer_question::by_user(&w.queue, &menv, &asked, request, "jo", Some("go on"), None)
+            .unwrap();
         w.advance();
         let t = w.queue.get(&task).unwrap().unwrap();
         assert_eq!((t.bounces, t.blocks().len()), (0, 0));

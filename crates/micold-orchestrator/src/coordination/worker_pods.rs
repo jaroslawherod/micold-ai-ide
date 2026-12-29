@@ -627,13 +627,14 @@ impl WorkerPods {
                 let closed = unit.is_some_and(|u| u.record.state == UnitState::Done);
                 let at_rest =
                     unit.is_some_and(|u| u.is_parked() || u.record.state != UnitState::Running);
+                let by_person = super::worker_place::has_person(&of_task, &units);
                 let task = super::worker_place::task_seen(coordination, &of_task, &units)?;
-                Ok((removed, closed, at_rest, task))
+                Ok((removed, closed, at_rest, by_person, task))
             })
             .await;
         match asked {
-            Ok((removed, closed, at_rest, task)) => {
-                seen.task = task;
+            Ok((removed, closed, at_rest, by_person, task)) => {
+                (seen.by_person, seen.task) = (by_person, task);
                 seen.coordinator_removed = removed;
                 seen.unit_closed = closed;
                 seen.at_rest = at_rest;
@@ -959,7 +960,10 @@ impl WorkerPods {
                 }
             }
             Effect::Check => {
-                seen.unsaved = Some(self.unsaved(row).await);
+                let Some(unsaved) = self.unsaved(row).await else {
+                    return false;
+                };
+                seen.unsaved = Some(unsaved);
                 self.look_again(row, seen).await;
                 return true;
             }
@@ -1340,14 +1344,32 @@ impl WorkerPods {
         directory.check_unsaved_work(daemon, asked, saved).await
     }
 
-    /// [`Self::unsaved_work`] as a step reads it.
-    async fn unsaved(&self, row: &WorkerRecord) -> UnsavedSeen {
-        let work = tokio::time::timeout(self.check_limit, self.unsaved_work(row)).await;
+    /// [`Self::unsaved_work`] as a step reads it; `None` once the volume that is read is gone,
+    /// which the next look acts on.
+    async fn unsaved(&self, row: &WorkerRecord) -> Option<UnsavedSeen> {
+        let work = tokio::select! {
+            work = tokio::time::timeout(self.check_limit, self.unsaved_work(row)) => work,
+            () = self.volume_goes(row) => return None,
+        };
         let work = work.unwrap_or_else(|_| UnsavedWork::unknown(Why::Offline));
-        match work.read {
+        Some(match work.read {
             _ if work.is_empty() => UnsavedSeen::Nothing,
             ReadState::Read => UnsavedSeen::Left(json!(work).to_string()),
             ReadState::Unknown => UnsavedSeen::Unknown(json!(work).to_string()),
+        })
+    }
+
+    /// Return once `row`'s daemon is unlinked and its volume is gone. A lost link only parks its
+    /// requests, so one that waits for that daemon would wait out its deadline (#3185).
+    async fn volume_goes(&self, row: &WorkerRecord) {
+        let Some(id) = row.instance.as_deref() else {
+            return std::future::pending().await;
+        };
+        loop {
+            tokio::time::sleep(self.poll).await;
+            if self.hands.linked(id).await != Some(true) && self.emptied(id).await {
+                return;
+            }
         }
     }
 }
@@ -1956,6 +1978,7 @@ fn running_unit(row: &WorkerRecord, at: &StartedAs) -> StoredUnit {
         session_id: Some(at.session.clone()),
         workspace: None,
         parking: Default::default(),
+        person_since: None,
     }
 }
 

@@ -502,6 +502,8 @@ pub enum TaskSeen {
     /// Its worker is parked, and the board does not want it: it waits for a slot, its checks, a
     /// review, an approval or its merge.
     Parked,
+    /// It is Done, and its worker has the hand-off to do (#3060): no slot of the board brings that back.
+    HandsOff,
     /// Its worker works, waits for an answer, failed or was stopped, or has no task.
     Other,
 }
@@ -536,6 +538,8 @@ pub struct Seen {
     pub prompt_sent: bool,
     /// Whether the unit was closed.
     pub unit_closed: bool,
+    /// Whether a person started its session after its task was finished, and did not end it (#3060).
+    pub by_person: bool,
     /// The worker's session.
     pub session: Option<SessionSeen>,
     /// What its task asks of it, while its unit is not over.
@@ -580,6 +584,7 @@ impl Seen {
             start: None,
             prompt_sent: false,
             unit_closed: false,
+            by_person: false,
             session: None,
             task: None,
             at_rest: false,
@@ -1155,7 +1160,13 @@ fn checking(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     let Some(linked) = seen.linked else {
         return Stepped::stay(record);
     };
-    if linked {
+    // Its session is not ended for what is unsaved while a person has it (#3060 FR-035).
+    let by_person = seen.by_person && record.over != Some(Over::Deleted);
+    if linked && by_person {
+        if !matches!(seen.session, Some(SessionSeen::InTurn | SessionSeen::Idle)) {
+            return Stepped::stay(record);
+        }
+    } else if linked {
         let waited = seen.now.saturating_sub(record.over_at.unwrap_or(seen.now));
         let may_go_on = record.over != Some(Over::Deleted) && waited < bounds.last_turn;
         match seen.session {
@@ -1171,25 +1182,29 @@ fn checking(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
             None | Some(SessionSeen::Ended) => {}
         }
     }
-    let kept = |left: &str| Stepped {
-        change: Some(Change::Kept),
+    let kept = |left: Option<&String>| Stepped {
+        // One without unsaved work is a person's alone to know of.
+        change: left.map(|_| Change::Kept),
         ..Stepped::stay(&WorkerRecord {
             state: WorkerState::Kept,
-            unsaved: Some(left.to_owned()),
+            unsaved: left.cloned(),
             checked_at: Some(seen.now),
             unlinked_since: None,
+            by_hand: record.by_hand || by_person,
+            active_at: by_person.then_some(seen.now).or(record.active_at),
             ..record.clone()
         })
     };
     match &seen.unsaved {
+        Some(UnsavedSeen::Nothing) if linked && by_person => kept(None),
         Some(UnsavedSeen::Nothing) if linked => released(record, seen),
-        Some(UnsavedSeen::Left(left)) if linked => kept(left),
+        Some(UnsavedSeen::Left(left)) if linked => kept(Some(left)),
         // It is asked for again for a while before the files are kept for it (FR-002).
         Some(UnsavedSeen::Unknown(why)) => {
             let first = record.checked_at.filter(|_| record.unsaved.is_some());
             let first = first.unwrap_or(seen.now);
             if seen.now.saturating_sub(first) >= bounds.unread {
-                return kept(why);
+                return kept(Some(why));
             }
             Stepped::stay(&WorkerRecord {
                 unsaved: Some(why.clone()),
