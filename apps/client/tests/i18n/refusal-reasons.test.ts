@@ -151,6 +151,8 @@ const REASONS = [
   "note_required",
   "not_approved",
   "waits_for_go_ahead",
+  // Feedback on a task's changes (#3178).
+  "no_worker",
 ];
 
 describe("refusal reasons", () => {
