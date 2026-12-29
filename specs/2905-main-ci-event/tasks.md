@@ -118,7 +118,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 - [X] T021 [P] Name both events, when they come and when not, and that the project's token needs
   *Actions: Read-only* and *Metadata*, in `docs/user-guide/coordinators.md`, `docs/user-guide/agent-tools.md`
   and `docs/user-guide/projects.md` (FR-015)
-- [ ] T022 Run `quickstart.md` section A; `mise run check`, `cargo fmt --check` and the clippy of the touched
+- [x] T022 Run `quickstart.md` section A; `mise run check`, `cargo fmt --check` and the clippy of the touched
   crates pass
 
 ## Dependencies & Execution Order
