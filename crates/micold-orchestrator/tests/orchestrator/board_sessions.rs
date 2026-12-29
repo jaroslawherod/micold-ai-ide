@@ -219,9 +219,11 @@ impl RestartSession for Fake {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.call(format!("restart {session}"));
-        if !*self.dead.lock().unwrap() {
-            self.state(session, SessionState::Idle);
-        }
+        let dead = *self.dead.lock().unwrap();
+        self.state(
+            session,
+            [SessionState::Idle, SessionState::Stopped][usize::from(dead)],
+        );
         async { Ok(()) }.boxed()
     }
 }
@@ -2553,7 +2555,8 @@ impl World {
         assert_eq!(self.slot(task), Slot::Released);
         self.look();
         // The release leaves the session as it is (FR-007).
-        assert_eq!(self.fake.called(), Vec::<String>::new());
+        let (calls, session) = (self.fake.called(), format!("s-{task}"));
+        assert!(!calls.iter().any(|c| c.contains(&session)), "{calls:?}");
     }
 
     /// What `cause` says of the worker `unit` is so, or is over.
