@@ -261,6 +261,8 @@ pub struct Collector {
     setting: Setting,
     outbox: Arc<Outbox>,
     sessions: BTreeMap<String, Session>,
+    /// The request ids of each older conversation's files, and how far they are read.
+    read: BTreeMap<PathBuf, (Files, BTreeSet<String>)>,
 }
 
 /// The conversation's file, where the CLI writes it.
@@ -382,6 +384,7 @@ impl Collector {
             setting,
             outbox,
             sessions,
+            read: BTreeMap::new(),
         }
     }
 
@@ -504,28 +507,33 @@ impl Collector {
         }
     }
 
-    /// The request ids of the other conversations whose files were made before `conversation`'s.
-    fn copied(&self, conversation: &Conversation) -> BTreeSet<String> {
+    /// The request ids of the other conversations whose files were made before `conversation`'s,
+    /// those of `own`, the session that is looked at, too. Each file is read once, as far as it
+    /// grew since.
+    fn copied(&mut self, own: &SessionFile, conversation: &Conversation) -> BTreeSet<String> {
         let made = |c: &Conversation| std::fs::metadata(transcript(c)?).ok()?.modified().ok();
-        let own = made(conversation);
+        let newest = made(conversation);
         let mut ids = BTreeSet::new();
-        for one in self.sessions.values() {
-            for other in &one.file.conversations {
-                if other.id == conversation.id || own.is_none() || made(other) >= own {
-                    continue;
+        let sessions = self.sessions.values().map(|s| &s.file).chain([own]);
+        for other in sessions.flat_map(|file| &file.conversations) {
+            if other.id == conversation.id || newest.is_none() || made(other) >= newest {
+                continue;
+            }
+            if let Some(path) = transcript(other) {
+                let (files, seen) = self
+                    .read
+                    .entry(path.clone())
+                    .or_insert_with(|| (Files::new(path), BTreeSet::new()));
+                for found in files.read() {
+                    request_ids(&found.lines, seen);
                 }
-                if let Some(path) = transcript(other) {
-                    let mut files = Files::new(path);
-                    for found in files.read() {
-                        request_ids(&found.lines, &mut ids);
-                    }
-                }
+                ids.extend(seen.iter().cloned());
             }
         }
         ids
     }
 
-    fn live(&self, session: &Session, conversation: &Conversation) -> Option<Live> {
+    fn live(&mut self, session: &Session, conversation: &Conversation) -> Option<Live> {
         let path = transcript(conversation)?;
         let first = session.file.conversations.first().map(|c| &c.id) == Some(&conversation.id);
         let setup = Setup {
@@ -538,7 +546,7 @@ impl Collector {
             state: State::new(
                 &conversation.id,
                 note,
-                self.copied(conversation),
+                self.copied(&session.file, conversation),
                 setup,
                 first,
             ),

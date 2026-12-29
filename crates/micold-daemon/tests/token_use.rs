@@ -556,6 +556,36 @@ mod collector {
         assert_eq!(inputs(&stand.look()), [("b".into(), 25)]);
     }
 
+    /// A conversation forked from an older one of the daemon repeats its requests; an older file
+    /// that grew since it was last looked at counts with what it has now.
+    #[test]
+    fn what_an_older_conversation_has_gives_no_record_again() {
+        let mut stand = Stand::new();
+        stand.launch(1);
+        stand.lines(CONVERSATION, &[prompt(2), answer("a", 3, 100)]);
+        stand.look();
+        let clear = |stand: &mut Stand, to: &str| {
+            stand.collector.tap(Tap::Conversation {
+                session: SESSION.into(),
+                conversation: to.into(),
+            });
+        };
+        let third = "00000000-0000-4000-8000-000000000003";
+        std::thread::sleep(Duration::from_millis(20));
+        stand.lines(OTHER, &[prompt(4), answer("a", 3, 100), answer("b", 5, 10)]);
+        clear(&mut stand, OTHER);
+        stand.look();
+        stand.lines(CONVERSATION, &[answer("c", 6, 1)]);
+        stand.look();
+        std::thread::sleep(Duration::from_millis(20));
+        stand.lines(third, &[prompt(7), answer("c", 6, 1), answer("d", 8, 2)]);
+        clear(&mut stand, third);
+        stand.gone(9);
+        let ids: Vec<String> = requests(&stand.look()).into_iter().map(|r| r.id).collect();
+        assert!(!ids.contains(&"a".to_owned()) && !ids.contains(&"c".to_owned()), "{ids:?}");
+        assert!(ids.contains(&"d".to_owned()), "{ids:?}");
+    }
+
     #[test]
     fn a_session_of_another_cli_is_said_once() {
         let mut stand = Stand::new();
