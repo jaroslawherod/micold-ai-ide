@@ -104,6 +104,12 @@ tasks:
       - gate: kind-workers
         status: excluded
         reason: "no cluster in this container; the plan has no new kind row for M2, W3 of M1 runs in CI"
+      - gate: fix-round-1
+        status: run
+        result: "after the fixes of review round 1 and the merge of #3060: micold-core board and worker_place passed; micold-orchestrator --test orchestrator with worker_pods, board, board_sessions, auto_fix, flow_worker, holds and unit_supervision: 441 passed on SQLite, 3 ignored; clippy -D warnings of the three crates and fmt clean; 711 Jest tests of coordination and i18n, typecheck, lint. PostgreSQL not run again"
+      - gate: quickstart-b
+        status: run
+        result: "visual pass on the mock in Chromium, 1280 and 390 px, en and pl, items 1 to 4: 4 runs passed, 40 screenshots; by hand on a cluster: not done, none at hand"
       - gate: tests-first
         status: run
         result: "Deviation: only the client's tests came first. The others were written with or after the code; each was then run against a fault in what it is about, recorded in tdd/cycle-log.md. a_starting_worker_keeps_its_slot_without_a_free_place guards behaviour from before and fails with none of the faults"
@@ -281,7 +287,10 @@ reviews:
     head: c1f256963bf939cdf767fc875f9ad0e1ff9a2e3e
     verdict: "CLEAN: F1 minor fixed"
 declined:
-  - "M2 round 1 B F3 (tests of the rules, the board and the driver were not written first): cannot be redone; in the PR body under Known limits. The fixes of round 1 were test-first"
+  - milestone: M2
+    review: B
+    finding: "Round 1 F3 (MAJOR): the tests of the rules, the board and the driver were not written first"
+    why: "It cannot be redone; it is in the PR body under Known limits. The fixes of round 1 were test-first"
 handover: None.
 escalation: None.
 followups:
