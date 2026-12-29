@@ -33,6 +33,12 @@ pub struct Refusal {
     pub message: String,
 }
 
+impl From<Refusal> for (ErrorKind, String) {
+    fn from(refusal: Refusal) -> Self {
+        (refusal.kind, refusal.message)
+    }
+}
+
 impl Refusal {
     /// A refusal of `kind` saying `message`.
     pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Self {

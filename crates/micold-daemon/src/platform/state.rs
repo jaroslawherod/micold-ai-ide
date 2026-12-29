@@ -1311,7 +1311,8 @@ struct LeavingSessions {
 /// [`DaemonState::review_prepare`]'s answer.
 struct Prepared {
     kind: micold_core::review::prompt::EntryKind,
-    scope: micold_core::review::comment::Scope,
+    /// The pull request whose drafts these are; `None` for the working tree's.
+    pr: Option<u64>,
     /// The drafts the prompt calls outdated, sorted.
     judged: Vec<micold_core::review::comment::CommentId>,
     context: Option<micold_core::review::prompt::PrContext>,
@@ -5455,12 +5456,16 @@ impl DaemonState {
         let asked = tokio::time::Instant::now();
         let Prepared {
             kind,
-            scope,
+            pr: number,
             judged,
             context,
         } = self
             .review_prepare(project, worktree_dir, outdated, pr)
             .await?;
+        let scope = number.map_or(
+            micold_core::review::comment::Scope::WorkingTree,
+            micold_core::review::comment::Scope::PullRequest,
+        );
         let (snapshot, candidates) = {
             let mut inner = self.lock();
             Self::check_entry_locked(&inner, project, worktree_dir)?;
@@ -5538,11 +5543,11 @@ impl DaemonState {
         let checked = pr
             .map(|pr| Self::checked_pr_send(pr, worktree_dir))
             .transpose()?;
-        let scope = checked
-            .as_ref()
-            .map_or(micold_core::review::comment::Scope::WorkingTree, |pr| {
-                micold_core::review::comment::Scope::PullRequest(pr.number)
-            });
+        let number = checked.as_ref().map(|pr| pr.number);
+        let scope = number.map_or(
+            micold_core::review::comment::Scope::WorkingTree,
+            micold_core::review::comment::Scope::PullRequest,
+        );
         let drafts = {
             let mut inner = self.lock();
             Self::check_entry_locked(&inner, project, worktree_dir)?;
@@ -5603,7 +5608,7 @@ impl DaemonState {
         }
         Ok(Prepared {
             kind,
-            scope,
+            pr: number,
             judged,
             context,
         })
@@ -5627,10 +5632,14 @@ impl DaemonState {
         };
         let Prepared {
             kind,
-            scope,
+            pr: number,
             judged,
             context,
         } = self.review_prepare(project, worktree_dir, &[], pr).await?;
+        let scope = number.map_or(
+            micold_core::review::comment::Scope::WorkingTree,
+            micold_core::review::comment::Scope::PullRequest,
+        );
         let mut inner = self.lock();
         Self::check_entry_locked(&inner, project, worktree_dir)?;
         let inner = &mut *inner;

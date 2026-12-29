@@ -4233,21 +4233,21 @@ mod link_failure_tests {
     }
 }
 
-/// The answer to review request `req`.
+/// The answer to review request `req`; a refusal gives its kind and words.
 fn review_answer(
     req: u64,
-    result: Result<
-        micold_core::platform::protocol::messages::OperationResult,
-        crate::review::comments::Refusal,
-    >,
+    result: Result<OperationResult, impl Into<(ErrorKind, String)>>,
 ) -> DaemonMsg {
     match result {
         Ok(result) => DaemonMsg::OperationOk { req, result },
-        Err(refusal) => DaemonMsg::OperationError {
-            req,
-            kind: refusal.kind,
-            message: refusal.message,
-            detail: None,
-        },
+        Err(refusal) => {
+            let (kind, message) = refusal.into();
+            DaemonMsg::OperationError {
+                req,
+                kind,
+                message,
+                detail: None,
+            }
+        }
     }
 }
