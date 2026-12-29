@@ -56,7 +56,8 @@ A closed standard output is not an error of the command: it ends without a messa
 | `outcome_unknown` | `service_error` | the call was sent and no complete answer came | read the target's state before calling again: the change may have been made |
 
 `not_connected` always says "this session is not connected to Micold's tools", and the reason after it. A list or description that gets no answer is `not_connected`.
-Messages never hold the credential or the content of the binding file. The `next` of `mcp_only` replaces the table row's general text for that answer; the MCP answers do not change.
+Messages never hold the credential or the content of the binding file. An `mcp_only` answer carries its own `next`, which names the tool, in place of the general text of its row (`OpError::next`, plan design 2). No other refusal
+sets one, so the MCP answers do not change.
 
 ## Launch
 
@@ -66,9 +67,11 @@ Only for a session that is bound, and only when `micold` was put in place:
 |---|---|---|
 | Permission | `Bash(micold:*)`, after `mcp__micold` in `--allowedTools` | `--allow-tool shell(micold:*)`, after `--allow-tool micold` |
 | Environment | `MICOLD_TOOLS_BINDING=<binding file>` | the same, and `COPILOT_CUSTOM_INSTRUCTIONS_DIRS=[<the user's>,]<data>/agent-instructions` |
-| Text | last part of `--append-system-prompt` | `.github/instructions/micold.instructions.md` in that directory |
+| Text | last part of `--append-system-prompt`, left out when it would not fit | `.github/instructions/micold.instructions.md` in that directory |
 
-The entries of relayed servers follow the permission as today. A bound session without the command in place starts exactly as today. A CLI that is not
+The entries of relayed servers follow the permission as today. A bound session without the command in place starts exactly as today.
+One argument has at most 131,071 bytes (`MAX_ARGUMENT_BYTES`): if the system prompt with the text would be longer, the session starts without the text; no start
+is refused for it. A CLI that is not
 connected gets none of this.
 
 ## Text for the agent (at most 120 words, checked by a test)

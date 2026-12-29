@@ -31,6 +31,6 @@
 
 ## Notes
 
-- FR-014 holds a provisional answer; jaro has not confirmed it yet.
+- FR-014 was confirmed by jaro on 2026-12-29.
 - The user of this feature is an agent in a shell, so standard output, exit status, JSON and MCP are its interface, not implementation; how the command
   is built and finds its binding is left to the plan.

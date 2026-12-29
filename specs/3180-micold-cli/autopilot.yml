@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-ywf7eq
 started: 2026-12-29
 phase: plan
-next_step: "Plan review round 1: act on the findings, record the verdict, then the tasks unit. FR-014 is provisional until jaro answers its question card: if the answer differs, change FR-014, its Clarifications row, D7 and the plan's FR-014 paragraph first."
+next_step: "Plan review round 2 (scoped, sonnet; prompt /tmp/scratch-3180/plan-review-r2-prompt.txt): act on the findings, record the verdict, then the tasks unit."
 prs: []
 milestones: []
 tasks:
@@ -86,9 +86,9 @@ decisions:
   - id: D7
     phase: clarify
     question: "FR-014: do the user's own rules for Micold's MCP tools and a sub-agent's tool list bind the command?"
-    answer: "PROVISIONAL, the recommended answer: no, and the user guide says so; role rules, confirmations and FR-013 refusals still apply"
-    by: agent-resolved
-    evidence: "question card to jaro of 2026-12-29, not answered yet; passed on by the coordinator"
+    answer: "No, and the user guide documents the gap; role rules, confirmations and FR-013 refusals still apply"
+    by: user
+    evidence: "jaro answered the question card of 2026-12-29: \"No, document the gap\"; passed on by the coordinator"
   - id: D8
     phase: clarify
     question: "FR-013: which rules make a tool always ask, and in which mode?"
@@ -119,6 +119,12 @@ decisions:
     answer: "Yes: with its own model provider setting it runs offline against the fake model, so no signed-in Copilot is needed"
     by: agent-resolved
     evidence: "measured with copilot 1.0.80; research.md R7"
+  - id: D13
+    phase: plan
+    question: "What if the text for the agent makes the system prompt too long for one argument?"
+    answer: "The text is left out and the session starts; nothing that starts today is refused. FR-015 says so"
+    by: agent-resolved
+    evidence: "FR-017; crates/micold-daemon/src/platform/state.rs MAX_ARGUMENT_BYTES; plan review round 1 F5"
 reviews:
   - review: Spec 3180
     round: 1

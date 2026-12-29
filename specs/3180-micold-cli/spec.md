@@ -33,8 +33,8 @@ and script results and read only what it needs. This is a starting point beside 
 ### Session 2026-12-29
 
 - Q: Must a command call obey the rules that the user or the project wrote for Micold's MCP tools in the AI CLI's own configuration, and a sub-agent's
-  tool list? → A: No; the user guide says so. Micold's role rules, confirmations and the refusals of FR-013 still apply (FR-014). _(provisional: the
-  recommended answer, asked of jaro on 2026-12-29 and not confirmed yet)_
+  tool list? → A: No; the user guide says so. Micold's role rules, confirmations and the refusals of FR-013 still apply (FR-014). _(jaro, 2026-12-29:
+  "No, document the gap")_
 - Q: Does a tool that the `[coordinator] allow` list leaves out become a tool that asks? → A: No. Every connected session starts with all of Micold's
   tools allowed, so only the always-ask list matters to the command (FR-013). _(agent-resolved: crates/micold-core/src/platform/mcp/binding.rs#plan)_
 - Q: What if `[coordinator] ask` holds one rule for several or all of Micold's tools, or the session is in a mode that never asks? → A: The rule counts
@@ -209,13 +209,13 @@ command says that this session has no access to Micold's tools, and scripts noti
 - **FR-014**: Rules that the user or the project wrote for Micold's MCP tools (`mcp__micold__…`) in the AI CLI's own configuration, and a sub-agent's list
   of allowed tools, do not bind the command: a command call is not refused because of them, and is not asked about. Role rules, dialogs and the refusals of
   FR-013 bind it all the same. A rule for shell commands that covers `micold` applies as to any shell command. The user guide MUST say that a rule for the
-  MCP tools does not cover the command, that a sub-agent with a shell can use it, and which shell rule withholds the command. _(provisional, see
-  Clarifications)_
+  MCP tools does not cover the command, that a sub-agent with a shell can use it, and which shell rule withholds the command.
 
 **Telling the agent**
 
 - **FR-015**: The agent of a connected session MUST be told at its start that the command exists, how to list the tools, and when it is worth using. The
   text MUST add at most 120 words to what a session is told, and MUST NOT appear in a session that is not connected or has no command.
+  When the session's own instructions leave no room for the text, the session starts without it (FR-017).
 - **FR-016**: Without a usable binding the command MUST say in one message that this session is not connected to Micold's tools, and end with the status
   for a refusal or error.
 
