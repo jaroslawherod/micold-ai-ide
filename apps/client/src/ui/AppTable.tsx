@@ -4,8 +4,9 @@
 // sets the stacking width higher (`stackBelow`), and a cell reads which way it is drawn. Flat, with a 1 px `outlineVariant` line between rows. A cell
 // holds its own controls: the row itself does nothing.
 import React, { createContext, useContext, useState, type ReactNode } from "react";
-import { useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { useTheme } from "react-native-paper";
+import { useFocusRing } from "../platform/focusRing";
 import { BREAKPOINT } from "../theme/layout";
 import { spacing } from "../theme/tokens.generated";
 import { AppText } from "./AppText";
@@ -20,6 +21,9 @@ export interface AppTableColumn {
   min?: number;
   /** Stacked, its value follows its name: it would not say what it is without it. */
   named?: boolean;
+  /** The head is a button that sorts by the column (R-CHIP-1): its accessible name, how the table
+   * stands sorted by it, and what a press does. Stacked rows have no head: the caller offers the sort. */
+  sort?: { label: string; direction?: "ascending" | "descending"; onPress(): void };
 }
 
 export interface AppTableRow {
@@ -42,10 +46,29 @@ export interface AppTableProps {
 }
 
 const DIMMED = 0.6;
+/** A row's height (R-DENS-1). */
+const ROW_HEIGHT = 30;
 
 const Stacked = createContext(false);
 /** Whether the cell that asks is in a stacked row. */
 export const useTableStacked = (): boolean => useContext(Stacked);
+
+function Head({ column: { label, sort } }: { column: AppTableColumn }) {
+  const theme = useTheme();
+  const ring = useFocusRing(theme.colors.primary);
+  const words = (
+    <AppText role="caption" tone="muted">
+      {label}
+      {sort?.direction ? (sort.direction === "descending" ? " \u2193" : " \u2191") : ""}
+    </AppText>
+  );
+  if (!sort) return words;
+  return (
+    <Pressable role="button" accessibilityLabel={sort.label} onPress={sort.onPress} onFocus={ring.onFocus} onBlur={ring.onBlur} style={[{ minHeight: ROW_HEIGHT, justifyContent: "center" }, ring.style]}>
+      {words}
+    </Pressable>
+  );
+}
 
 export function AppTable({ label, columns, rows, stackBelow = BREAKPOINT, testID }: AppTableProps) {
   const theme = useTheme();
@@ -59,10 +82,8 @@ export function AppTable({ label, columns, rows, stackBelow = BREAKPOINT, testID
       {stacked ? null : (
         <View role="row" style={[{ flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }, line]}>
           {columns.map((c) => (
-            <View key={c.id} testID={testID && `${testID}-head-${c.id}`} role="columnheader" style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: c.min ?? 0 }}>
-              <AppText role="caption" tone="muted">
-                {c.label}
-              </AppText>
+            <View key={c.id} testID={testID && `${testID}-head-${c.id}`} role="columnheader" aria-sort={c.sort?.direction} style={{ flexGrow: c.flex, flexShrink: 1, flexBasis: 0, minWidth: c.min ?? 0 }}>
+              <Head column={c} />
             </View>
           ))}
         </View>

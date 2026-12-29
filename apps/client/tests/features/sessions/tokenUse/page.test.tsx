@@ -5,7 +5,7 @@ import { ApiError } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import en from "../../../../src/i18n/en.json";
 import pl from "../../../../src/i18n/pl.json";
-import { useLocaleStore } from "../../../../src/i18n/localeStore";
+import { localeStore } from "../../../../src/i18n/localeStore";
 import { SnapshotProvider } from "../../../../src/features/platform/sidebar/SnapshotProvider";
 import { formatTokens } from "../../../../src/features/sessions/tokenUse/format";
 import { TokenUsePage, type TokenUsePageProps } from "../../../../src/features/sessions/tokenUse/TokenUsePage";
@@ -18,22 +18,23 @@ async function show(props: Partial<TokenUsePageProps> = {}, mock = createMockApi
   const onOpen = jest.fn();
   const onBack = jest.fn();
   const onSort = jest.fn();
-  renderWithApi(
+  await renderWithApi(
     <SnapshotProvider>
       <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={onBack} onOpen={onOpen} sort="total" onSort={onSort} {...props} />
     </SnapshotProvider>,
     mock,
-  );
+  ).view;
   await settle();
   return { mock, onOpen, onBack, onSort };
 }
 
-const order = (ids: string[]) => {
-  const found = screen.root.findAll((n) => typeof n.props.testID === "string" && ids.includes(n.props.testID) && typeof n.type === "string");
-  return found.map((n) => n.props.testID as string);
-};
+const order = (ids: string[]) =>
+  screen
+    .getAllByTestId(/^token-use-/)
+    .map((n) => n.props.testID as string)
+    .filter((id) => ids.includes(id));
 
-afterEach(() => useLocaleStore.setState({ locale: "en" }));
+afterEach(() => localeStore.getState().setLocale("en"));
 
 describe("Token use: what a task's page shows", () => {
   it("names the task in the bar and shows the sections in the contract's order", async () => {
@@ -177,7 +178,7 @@ describe("Token use: numbers and words", () => {
   });
 
   it("reads the compact total by its whole number, and in Polish too", async () => {
-    useLocaleStore.setState({ locale: "pl" });
+    localeStore.getState().setLocale("pl");
     await show();
     expect(screen.getByTestId("token-use-total-number")).toHaveTextContent("2,1\u00a0mln");
     expect(screen.getByTestId("token-use-total-number").props.accessibilityLabel).toContain("2\u00a0100\u00a0000");
@@ -201,12 +202,12 @@ describe("Token use: live", () => {
     const asked = jest.fn(real);
     mock.api.orchestrator.getTokenUse = asked;
     mock.control.pushChange({ kind: "upsert", entity: { type: "task", value: { id: "t-1", title: "Fix", project: "p", coordinator: "c", phase: "ci" } as never } });
-    renderWithApi(
+    await renderWithApi(
       <SnapshotProvider>
         <TokenUsePage subject={{ kind: "task", id: "t-1" }} onBack={() => undefined} onOpen={() => undefined} sort="total" onSort={() => undefined} />
       </SnapshotProvider>,
       mock,
-    );
+    ).view;
     const tick = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
     await tick(0);
     expect(asked).toHaveBeenCalledTimes(1);
