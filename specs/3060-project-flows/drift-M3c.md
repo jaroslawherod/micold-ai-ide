@@ -31,3 +31,5 @@ are recorded there. The rest:
 | `crates/micold-orchestrator/tests/hold_and_first/auto_fix_e2e.rs` | The words of the pull request's method are part of a step now, so the message holds them and does not begin with them. |
 | `crates/micold-orchestrator/tests/orchestrator/worker_tuning_script.rs`, `crates/micold-orchestrator/tests/orchestrator/worker_tuning_secrecy.rs` | The played GitHub takes tokens of one form, since a start reads it. |
 | `crates/micold-e2e/tests/workers/flow/project/wordcount.py` | The project of T068. |
+| `crates/micold-orchestrator/tests/orchestrator/auto_fix.rs` | A start reads the project's flow from GitHub: the test's project moved to `github.com` with a played repository, and its daemon keeps flows. |
+| `scripts/tests/ci-plan.test.sh` | The `workers` suite reads the fake model too, so `fake_model.rs` also selects the `workers` shard. |

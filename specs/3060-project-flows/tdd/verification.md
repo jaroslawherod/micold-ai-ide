@@ -134,7 +134,7 @@ The report above is as the audit wrote it. What became of its findings:
 |---|---|
 | 1 | Stands, as decision D110: history cannot supply the red. The cycle log has reds made after the fact for these groups, by switching the behaviour off (T008 has none); the close PR says so |
 | 2 | Fixed: the assertion is removed. A prompt never holds the command, for `micold-flow next` gives it. The same test asserts the frozen `tool.sh` and what the step printed (`tool: first`) |
-| 3 | Kept: a worker that an earlier case left may stop meanwhile. The rule that no new worker runs is still asserted |
+| 3 | Kept: a worker that an earlier case left may stop meanwhile. The rule that no new worker runs is still asserted. The finding's "also in two waits" is wrong: the change is in two assertions (`coordinator/board.rs:426`, `:517`) and one wait (`:650`) |
 | 4 | Kept: the text is part of a step now, and the test also asserts that a step is given (`micold-flow`) |
 | 5 | Kept: three of the four waits precede an assertion that nothing happened, which no condition can replace; the fourth (`flow_hand_off.rs:492`) is a poll with a bound |
 

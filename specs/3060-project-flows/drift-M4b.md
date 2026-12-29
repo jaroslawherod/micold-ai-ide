@@ -34,3 +34,5 @@ After the merge of main with #2968 M2, for a worker whose pod was given back bef
 |---|---|
 | `crates/micold-e2e/tests/workers/rows.rs`, `crates/micold-e2e/tests/coordinator/board.rs` | W2 and K3 expected no worker after the merge; the hand-off comes first now, and the tests report it. |
 | `crates/micold-e2e/src/platform/mcp_tools.rs` | A call of a tool whose session may have ended meanwhile, for those reports. |
+| `crates/micold-e2e/tests/coordinator/rig.rs` | `hands_off`: the report of the hand-off that W2 and K3 make in the place of the worker's signed-out CLI. |
+| `crates/micold-e2e/tests/tokens/support.rs` | `try_tools_in`: the binding file is gone once its session ended, so `hands_off` looks again. |
