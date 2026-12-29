@@ -359,8 +359,9 @@ mistakes; compare with the `show` and `check` commands for the same commit.
   to remember.
 - The worker's flow program already leads back to `check` and `review` for a new commit. A refusal therefore meets mainly a
   worker that left its flow, and it can always go on by running the missing step.
-- "The card lists the steps" is met when the card shows where the flow stands and gives the whole list in place or one press away;
-  a card on a full board has room for little. FR-016 stays visible at once. The UI design settles the form.
+- "The card lists the steps" is met when the card shows where the flow stands and opens the whole list from its menu, where every
+  action of a card is (`docs/development/ui-design-rules.md`, R-CARD-1); a card on a full board has room for little. FR-016 stays
+  visible at once.
 - "Project settings" is the project's card under Settings › Projects, where board limits and worker settings are today.
 - The settings read the files with the project's GitHub access and the limits a start has.
 - The results of a task are as visible as the task itself; the card shows nothing a user of the project cannot read today

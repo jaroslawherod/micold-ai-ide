@@ -1,0 +1,104 @@
+# Data model: The owner sees each step
+
+SQL is one migration, `0050_task_steps.sql`, for `sqlite` and `postgres`.
+
+## In the worker's journal
+
+New keys of format 1: [contracts/steps.md](contracts/steps.md), *Journal*.
+
+## `StepsReport` (Rust, `micold-core/src/coordination/task_steps.rs`)
+
+What leaves the pod: `began`, `changes`, `column`, `returned`, `planned`, `current { id, since, heads, clean }`, `stopped` (the id alone),
+`attempts`, `results`. The daemon reads the journal into this type and sends nothing else. A text over 1,000 characters is cut, with
+`cut` set.
+
+## `StepsView`
+
+| Entity | Fields |
+|---|---|
+| StepsView | `standing` (the step in hand or the one the flow stopped at, with which of the two), `actions[]` |
+| ActionView | `action`, `column`, `state`: `runs`, `skipped { reason }`, `left_out { why }`, `nothing_to_do`; `steps[]` |
+| StepView | `id`, `name`, `kind`, `part`, `state`, `at`, `attempts`, `code`, `value`, `reason`, `cut`, `commits[] { repository, commit }`, `clean`, `earlier[]` (not sent to a client) |
+
+### State of a step
+
+The first row that holds.
+
+| State | When |
+|---|---|
+| `under_way` | it is the step in hand |
+| `stopped` | the last result is *stopped*; the flow stands there when it is `stopped` of the report |
+| `passed`, `failed`, `did_not_apply` | the last result |
+| `left_out` (`fast_path`) | an action of Plan, the task is on the fast path and never went back to Plan |
+| `left_out` (`red`, `changes`, `conflict`) | an action that begins with a return, and the task is not back for that reason |
+| `left_out` (`passed_by`) | its column lies before the one the flow stands in: the worker went on without it, or its record of it is lost |
+| `not_reached` | else |
+
+A skipped action has the state `skipped` itself; its own step is not in the flow, and those before and after it have states of their own
+by this table. An action without a step has `nothing_to_do`.
+
+A default step whose replacing step passed for the same commits is `did_not_apply` with the code `replaced`, also before the program has
+said so.
+
+## `task_steps` (orchestrator)
+
+| Column | Meaning |
+|---|---|
+| `tenant_id`, `task_id` | primary key; one row for a task |
+| `digest` | of the flow it is about: that of `task_flows`, else the row is not read |
+| `began`, `changes` | the order of reports |
+| `view` | `StepsView`, JSON |
+| `short` | what the board shows, JSON |
+| `told_at` | Unix seconds |
+
+Written by `record_steps` alone, when `(began, changes)` is larger. Deleted in the transaction that claims a new start, and with the task.
+It stays when the task is over.
+
+No row: the steps are not known, or the task never started. The second is so when the task has no start time.
+
+## `step_reports` (orchestrator)
+
+| Column | Meaning |
+|---|---|
+| `tenant_id`, `task_id`, `repository`, `number` | primary key |
+| `digest` | the start it belongs to |
+| `accepted_commit` | the commit of the last accepted report; null without one |
+| `refused_commit`, `missing`, `refused_at` | the standing refusal: the commit, `MissingStep[]` as JSON, Unix seconds; null without one |
+
+| Event | `accepted_commit` | Refusal |
+|---|---|---|
+| a report is refused | unchanged | set, over an earlier one |
+| a report is accepted (`board::reported`) | the commit | cleared, and that of every pull request with a smaller number in the repository |
+| a look finds the pull request merged or closed, or a newer one of the repository accepted | unchanged | cleared |
+| the task goes to To do or ends | unchanged | cleared |
+| a new start, the task is deleted | the row is deleted | |
+
+A report that the steps allow and that today's rule refuses (`checks_still_failed`, `conflict_not_resolved`) is not accepted: the refusal
+stands.
+
+## `MissingStep`
+
+`action`, `id`, `name`, `known`:
+
+| `known` | Fields |
+|---|---|
+| `never_ran` | |
+| `under_way` | |
+| `failed`, `stopped` | `reason`, `cut`, `commit?` |
+| `other_commit` | `result` (`passed`, `did_not_apply`), `commit` |
+| `uncommitted` | `result` |
+
+## Changed records
+
+- `Facts.refused`: the pull requests with a standing refusal (`board.rs`). Not empty and in Implement: `observe` reads the item without its
+  `reported_at`.
+- `About.refused` (`unit_supervision.rs`), for the texts at a turn's end.
+- `TaskRow.steps`, `TaskRow.refused_reports`: [contracts/tools-and-client.md](contracts/tools-and-client.md).
+
+## `ProjectFlow` (client API, not stored)
+
+| Variant | Fields |
+|---|---|
+| `combined` | `commit`, `repository`, `has_files`, `worker_prompt` (`none`, `addition`, `replacement`), `actions[]`: `action`, `column`, `skipped?`, `steps[]`: `id`, `name`, `kind`, `layer`, `part`, `paths[]`, `labels[]`, `flow?`; `warnings[]` |
+| `mistakes` | `commit`, `mistakes[]`, `more`, as in `FlowRefusal` |
+| `unreadable` | `reason`, `detail`, as in `FlowRefusal` |

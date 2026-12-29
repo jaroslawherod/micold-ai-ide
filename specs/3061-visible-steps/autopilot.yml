@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: plan
-next_step: "Plan unit: plan.md from the clarified spec"
+next_step: "Plan review round 1, then tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -75,6 +75,30 @@ decisions:
     answer: "Nobody has one for a running task: try again after the coordinator's answer, or correct the project's files and queue the work again (FR-009)"
     by: agent-resolved
     evidence: "issue #3061 Acceptance names no exception; specs/3060-project-flows/spec.md FR-005 and FR-009; flow/micold_flow/runner.py answered"
+  - id: D9
+    phase: plan
+    question: "What is the source of a step result, and who tells it to the runtime?"
+    answer: "The flow program's journal, read by the daemon: pushed on change, asked for at a report"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/research.md R1, R3; flow/micold_flow/runner.py"
+  - id: D10
+    phase: plan
+    question: "How does a refused report hold the task in Implement?"
+    answer: "A stored refusal; observe reads the item as not reported, so it wants no place in CI"
+    by: agent-resolved
+    evidence: "specs/3061-visible-steps/research.md R7; crates/micold-core/src/coordination/board.rs observe"
+  - id: D11
+    phase: plan
+    question: "Where does the card open the whole list of steps?"
+    answer: "From the card's one menu, in a small dialog; the spec's assumption says so now"
+    by: agent-resolved
+    evidence: "docs/development/ui-design-rules.md R-CARD-1, R-DIALOG-1"
+  - id: D12
+    phase: plan
+    question: "How many pull requests?"
+    answer: "Two: results, report and card together; the settings alone"
+    by: agent-resolved
+    evidence: "owner's wish for as few as sensible; specs/3061-visible-steps/research.md R12"
 reviews:
   - review: Spec review
     round: 1

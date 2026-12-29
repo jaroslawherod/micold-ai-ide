@@ -1,0 +1,58 @@
+# Contract: what agents and clients see
+
+No tool and no argument is added. Three refusals are new (`platform/mcp/errors.rs`):
+
+| Code | From | Text |
+|---|---|---|
+| `steps_missing` | `report_pr`, `watch_pr` with a task | below |
+| `pr_commit_unread` | the same | the pull request's commit could not be read from GitHub, and why; nothing was reported, report again |
+| `steps_unread` | the same | the worker's host did not say which steps ran; nothing was reported, report again |
+
+`steps_missing`, one line for each step:
+
+```text
+pull request shop#5 was not accepted: steps of the task's flow have not passed for its commit 1a2b3c4d5e6f.
+- check, step check/1 (test): passed for another commit, 9f8e7d6c5b4a
+- review, step review/1 (review): never ran
+The task stays in IMPLEMENT. Run them with the flow program (`next`), push the commit they passed for, and report again.
+A step that cannot pass: ask your coordinator with ask_coordinator, then try it again. When the step itself is wrong, it is corrected
+in the project's flow files, or its action is skipped there with a reason; this task keeps the flow it started with, so its unit is
+closed and the work is queued again. Nobody can waive a step.
+```
+
+The coordinator's text says the same with its own part in the last lines: answer the worker, or `close_unit` and queue the work again. For a task past
+Implement the third line says that the task stays where it is. `known` in words: *never ran*, *is under way*, *failed: …*, *stopped: …*, *passed for
+another commit, …*, *did not apply for another commit, …*, *passed with uncommitted files*, *did not apply with uncommitted files*.
+
+| Surface | Change |
+|---|---|
+| `report_pr` of another pull request, accepted while a refusal stands | `next` names the refused pull request and its missing steps, and says that the task goes to CI once that one is accepted or closed |
+| `report_done` | each refused pull request has `pr_link: "refused"` and `missing` (the lines above) |
+| `unreported_pr` | `next` names the missing steps when the report of this pull request was refused; the request id is unchanged |
+| `worker_idle` | the body says which pull request was refused and names the missing steps; the request id is unchanged |
+| `list_queue` | the item has `refused_reports`, as in the client |
+| `get_pr`, `list_prs` | a refused one reads as an only monitored one of #2900 |
+
+## Client API
+
+`TaskRow` (generated types):
+
+```json
+{
+  "steps": { "known": true, "version": "1798329600000.41", "standing": { "action": "review", "step": "review/1", "name": "review", "stopped": false },
+             "passed": 5, "total": 11 },
+  "refused_reports": [ { "repository": "shop", "number": 5, "commit": "1a2b…", "missing": [ { "action": "review", "id": "review/1", "name": "review",
+                         "known": { "kind": "never_ran" } } ] } ]
+}
+```
+
+- `steps` is absent for a task that never started, and `{ "known": false }` when its steps are not known. `total` counts the steps that are
+  neither left out nor skipped. A stop has its reason in `standing`.
+- `refused_reports` is absent when none stands.
+
+| Request | Answer | Who |
+|---|---|---|
+| `get_task_steps { task }` | `task_steps { version, steps: StepsView }`; an error when they are not known | every role that sees the board |
+| `get_project_flow { project }` | `project_flow { flow: ProjectFlow }`, within 10 s | every role that sees the settings |
+
+`StepsView` and `ProjectFlow`: [data-model.md](../data-model.md); `earlier` is not in the answer.
