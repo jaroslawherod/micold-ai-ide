@@ -178,8 +178,8 @@ that the agent receives nothing until the user acts.
 4. **Given** a message that was already sent, removed or taken back in another window, **When** the user presses
    **Send now**, **Then** nothing is sent and the user is told so, as for an edit today.
 5. **Given** a handed-over message and waiting ones, **When** the user presses **Stop**, **Then** the turn is
-   interrupted, the handed-over message says that the worker receives it next, the worker receives it once after the
-   interrupted turn, and the waiting messages go on hold.
+   interrupted, the handed-over message says that the worker receives it next, the worker receives it once, after the
+   interrupted turn or at a pause that comes before the interrupt takes effect, and the waiting messages go on hold.
 
 ---
 
@@ -194,7 +194,7 @@ that the agent receives nothing until the user acts.
 - **A permission request or question waits for an answer**: sending a message now does not answer it. The message is
   received after the answer and the command that follows. **Interrupt and send now** withdraws the request, as
   **Stop** does, and the warning says so when one waits.
-- **Stop pressed while a message is handed over**: the worker still receives it, after the interrupted turn (FR-028).
+- **Stop pressed while a message is handed over**: the worker still receives it, as FR-028 says.
   A second **Stop** interrupts the turn it started.
 - **The interrupt takes no effect within 10 seconds**: the notice that **Stop** shows today appears, with the same
   choices. The message stays handed over and is not lost.
