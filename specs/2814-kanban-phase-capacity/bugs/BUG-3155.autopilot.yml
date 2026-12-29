@@ -95,6 +95,12 @@ reviews:
     snapshot: "45c985fc73362be00b0ba409eb4cbe8578ef01f6:bf02599d336e75f8dd3a451f588ed4f6e09fcbe7"
     head: bf02599d336e75f8dd3a451f588ed4f6e09fcbe7
     verdict: "CHANGES (8 findings: 5 MAJOR, 3 MINOR)"
+  - review: Review A M7
+    round: 2
+    scope: M7
+    snapshot: "7a2b605c70fee16cd93d8bc70df898b3602d1ea0:2c013684702be4a3e516a3e7328c7ee1d21a03bb"
+    head: 2c013684702be4a3e516a3e7328c7ee1d21a03bb
+    verdict: "pending: prompt at /tmp/bug3155-review/review-a-M7-r2.md"
 declined: []
 handover: None.
 escalation: None.
