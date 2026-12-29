@@ -140,7 +140,9 @@ impl SqlQueueStore {
         } else {
             "UPDATE units SET seen_down = 0 WHERE tenant_id = $1 AND id = $2 AND seen_down = 1"
         };
-        self.on_unit(unit, sql, None)
+        let r = self.on_unit(unit, sql, None);
+        eprintln!("DBG set_seen_down {unit} {down} {r:?}");
+        r
     }
 
     /// Notes that `daemon` is back as another process, with which every session it had went: each of its

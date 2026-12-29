@@ -575,6 +575,7 @@ fn started_again(
     let (mut pointers, mut again, mut unmarked) = (Vec::new(), BTreeSet::new(), Vec::new());
     for &(task, unit, session) in ended {
         let row = snapshot.sessions.iter().find(|s| s.id == session);
+        eprintln!("DBG again {:?} {:?} {:?} {:?}", unit.record.state, unit.parking.seen_down, seen(snapshot, unit, row), row.map(|r| (r.state, r.process)));
         let was_down = match seen(snapshot, unit, row) {
             at @ (Seen::Down | Seen::Starting) => {
                 // Only a failed one is asked for it below; another process shows its restart (#2904).

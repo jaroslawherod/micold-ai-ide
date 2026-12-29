@@ -508,6 +508,7 @@ impl UnitSupervisor {
             return UnitAction::None;
         };
         let session = summary.id.0.to_string();
+        eprintln!("DBG observe {daemon} {session} {:?} {:?}", summary.lifecycle, units.iter().map(|u| (u.record.state, u.daemon.clone(), u.session_id.clone(), u.parking.seen_down)).collect::<Vec<_>>());
         let Some(unit) = units.iter().find(|u| is_live_unit_of(u, daemon, &session)) else {
             if matches!(
                 summary.lifecycle,
