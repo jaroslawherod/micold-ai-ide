@@ -363,7 +363,7 @@ fn a_part_of_a_list_is_no_answer() {
 }
 
 /// The row of `task` that a subscribed client is sent next and that `is` so.
-pub(super) async fn row_when(ws: &mut Ws, task: &str, is: impl Fn(&Value) -> bool) -> Value {
+pub(crate) async fn row_when(ws: &mut Ws, task: &str, is: impl Fn(&Value) -> bool) -> Value {
     loop {
         for change in ws.changes().await {
             let (kind, row) = (&change["entity"]["type"], &change["entity"]["value"]);

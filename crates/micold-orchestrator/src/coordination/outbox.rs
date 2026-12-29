@@ -2,6 +2,7 @@
 //! pointers whose caller had nowhere to give them. The tick of the capacity watch works it off, so
 //! neither fails the change that was stored.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -18,12 +19,35 @@ const PARKED_SECS: i64 = 600;
 pub struct Outbox {
     untold: AtomicBool,
     parked: Mutex<Vec<(i64, Pointer)>>,
+    /// The moves into IMPLEMENT, by task and number, that the plan's own call made: the worker did not
+    /// wait, and `go_on` leaves them alone (#2903).
+    at_once: Mutex<BTreeSet<(String, i64)>>,
 }
 
 impl Outbox {
     /// Some event was not stored: [`super::board::tell_missed`] tells it again.
     pub fn missed(&self) {
         self.untold.store(true, Ordering::Release);
+    }
+
+    /// The move `seq` of `task` was made by the call that recorded its plan.
+    pub(crate) fn note_at_once(&self, task: &str, seq: i64) {
+        let mut noted = self.at_once.lock().unwrap_or_else(PoisonError::into_inner);
+        noted.insert((task.to_owned(), seq));
+    }
+
+    /// The noted moves.
+    pub(crate) fn moved_at_once(&self) -> BTreeSet<(String, i64)> {
+        let noted = self.at_once.lock().unwrap_or_else(PoisonError::into_inner);
+        noted.clone()
+    }
+
+    /// Forgets the noted moves `over`.
+    pub(crate) fn forget_at_once<'a>(&self, over: impl Iterator<Item = &'a (String, i64)>) {
+        let mut noted = self.at_once.lock().unwrap_or_else(PoisonError::into_inner);
+        for note in over {
+            noted.remove(note);
+        }
     }
 
     /// The parked pointers, as they are, for a test that checks what a change kept.

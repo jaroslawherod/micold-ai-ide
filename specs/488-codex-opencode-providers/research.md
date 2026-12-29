@@ -54,6 +54,8 @@ Codex and OpenCode cannot be given one (V5), and OpenCode's id is not a UUID.
 - **Concurrency (Principle II)**: with two pending sessions of one provider in one cwd, two new
   conversations may appear at once. Rule: bind only when exactly one candidate is unclaimed;
   otherwise leave unbound. Never guess ⇒ never resume another session's conversation (FR-006).
+  A session that ever ran beside another unbound one stays unbound for that run, also after the
+  other is closed: the conversation left behind may be the other's (#2768).
 - Rejected: `--continue`/`--last` (resumes the most recent, may be another session's — violates
   FR-006); matching by timestamp heuristics alone; wrapper script that pre-creates a conversation;
   persisting nothing and always starting fresh (loses US3 for no reason).

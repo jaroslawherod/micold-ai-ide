@@ -350,6 +350,13 @@ The coordinator starts the tasks in **To do**; from there on a task moves by its
 the next column has a free place. Until then it is **paused**: it stays where it is, says what it
 waits for, and its worker is told when it may go on. You cannot drag a task to another column.
 
+A card that waits for **Implement** also shows its position in the line, for example *Paused: waits for a free
+place in Implement, position 2*. Position 1 is the next to get a free place. The line is counted per project,
+over the tasks of all its coordinators. Blocked tasks, tasks on hold and tasks whose dependency is not ready
+are not in it and have no position.
+A position is where the task stands now, not a promise: it can get worse, because a task that returns from a
+later phase, or one marked to [run first](#put-a-task-on-hold-or-run-one-first), goes before it.
+
 - A task that comes after another one can start when that one is in **CI**. When its own checks are
   green first, it is paused without a place until the other one is in **Review and ship**, so it
   never holds up the task it waits for. Such tasks are the second number in the header, for example
