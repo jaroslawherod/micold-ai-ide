@@ -1051,7 +1051,13 @@ pub fn serve_tool(
                 units: env.units,
                 now,
             });
-            delete_worktree::run(host, handle, workers, messages.as_ref(), id, target()?)?
+            let deleted =
+                delete_worktree::run(host, handle, workers, messages.as_ref(), id, target()?)?;
+            // Its session ended, and its item keeps its place in its phase (#2958).
+            if let Some(queue) = env.queue {
+                queue.bump_capacity().map_err(internal)?;
+            }
+            deleted
         }
         _ => return Err(CallRefusal::NotFound.into()),
     };
