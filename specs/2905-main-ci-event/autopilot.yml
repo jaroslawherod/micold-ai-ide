@@ -169,6 +169,12 @@ reviews:
     snapshot: "ca094f73f25d6ee73dfcaef93adbdacd2cca8e8c:8903e9c6c90f57bd2d9c9d57fd62d23081fdcc8f"
     head: 23d7fc83491fc0752326a4da058d03a89c99124c
     verdict: "MINOR-ONLY: F2, F4, F5 of round 1 hold, F3 stands; 2 MINOR fixed; F1 of round 1 is still open with the user"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "f8800b09cffc49001d3715bb3a1defbe477dcff2:ec23bbdbb5cb82f5841ad7aee6b28252303800f0"
+    head: c601c4aa40ddeaed7aa475a9c23a16c97037a9ec
+    verdict: "CHANGES: 2 MAJOR (the red run of U2, the gate result in the ledger), both records fixed; no code change"
 declined: []
 handover: |
   Done, committed and pushed: T001 to T021; review A rounds 1 and 2 (round 2 clean); main merged at c68fe60b7.
