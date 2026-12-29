@@ -105,7 +105,7 @@ pub struct SessionsEnv<'a> {
     pub came_up: &'a dyn Fn(&str),
 }
 
-/// The units whose item still needs them, dead or not: one of these that exits is stopped, whatever its worker
+/// The units whose item still needs them: one of these that exits is stopped, whatever its worker
 /// reported before the item came back. **Blocking.**
 pub fn needed_units(env: &QueueEnv<'_>) -> Result<BTreeSet<String>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
@@ -113,7 +113,7 @@ pub fn needed_units(env: &QueueEnv<'_>) -> Result<BTreeSet<String>, CoordinatorC
     let needed = board
         .tasks
         .iter()
-        .filter(|t| board.needs_worker(&t.task.id));
+        .filter(|t| board.wants_session(&t.task.id));
     Ok(needed.filter_map(|t| t.unit.clone()).collect())
 }
 
@@ -480,9 +480,8 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
                 // It went on before it was stopped.
                 pointers.extend(tell_resumed(queue, &board, h.task, h.session)?);
             }
-        } else if h.task.released() && (at != Seen::Down || board.needs_worker(&h.task.task.id)) {
-            // This look may give it its slot again (#2904 FR-012). One that is down and not needed is
-            // parked, which counts as its return.
+        } else if h.task.released() {
+            // This look may give it its slot again (#2904 FR-012).
         } else {
             leave(env, &units, h, session, at, &mut now)?;
         }

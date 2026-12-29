@@ -1337,7 +1337,6 @@ fn blocks(
     open: &Open,
     facts: &Facts,
     record: &TroubleRecord,
-    judged: Judged,
 ) -> BTreeSet<BlockCause> {
     let started = open.phase != Phase::Todo;
     let dependency_lost = item.after.as_ref().is_some_and(|after| {
@@ -1351,7 +1350,7 @@ fn blocks(
     let away = match facts.machine {
         Machine::Answers => false,
         Machine::Unreachable => true,
-        Machine::Away { parked } => runs && (!parked || marked || needs_worker(item, judged)),
+        Machine::Away { parked } => runs && (!parked || marked || needs_worker(item, item.judged)),
         Machine::Unknown => runs && marked,
     };
     [
@@ -1553,7 +1552,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         return Some(Observation {
             ending: None,
             want: None,
-            blocks: blocks(board, item, open, facts, &facts.trouble, judged),
+            blocks: blocks(board, item, open, facts, &facts.trouble),
             checks,
             passed,
             evidence,
@@ -1641,7 +1640,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         _ => None,
     };
     let approval = facts.approval().filter(|_| !held);
-    let blocks = blocks(board, item, open, facts, &record, judged);
+    let blocks = blocks(board, item, open, facts, &record);
     let mut tell_conflict = Evidence::default();
     // A conflict during the work (#3072 FR-009). One that nobody can be told of now stays new.
     let at_work = open.phase == Phase::Implement
