@@ -62,6 +62,7 @@ use micold_orchestrator::coordination::queue::{
 };
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
 use micold_orchestrator::coordination::task_flows_store::FixedFlow;
+use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
@@ -3413,9 +3414,13 @@ fn the_waiting_item_enters_when_a_dead_worker_frees_its_place_after_a_restart_to
 fn a_worker_is_parked_only_while_its_item_needs_no_session() {
     each(|w| {
         let task = w.add("a", "one", None);
-        let unit = UnitId::new(w.planned(&task));
+        w.planned(&task);
         let units = w.units.units().unwrap();
-        let parked = || w.units.units().unwrap().iter().any(StoredUnit::is_parked);
+        // Parking writes the row of the unit, which the units in memory do not have.
+        let rows = SqlUnitStore::new(w.db.clone(), TenantId::default());
+        let row = NewUnit::new("a", "one", "d1").unwrap();
+        let unit = rows.start_unit(row).unwrap().record.id;
+        let parked = || rows.units().unwrap().iter().any(StoredUnit::is_parked);
         // The look that asks for it is older than the return of the item.
         assert!(!w.queue.park(&units, &task, &unit, w.now).unwrap());
         assert!(!parked());
