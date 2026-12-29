@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use micold_core::platform::clock::Uptime;
-use micold_core::platform::protocol::messages::{ActivitySignal, WireLifecycle};
+use micold_core::platform::protocol::messages::{ActivitySignal, SessionProcess, WireLifecycle};
 use micold_core::platform::settings::FakeSettingsStore;
 use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLocation, TerminalMode, RESTART_STABLE_AFTER,
@@ -25,6 +25,9 @@ use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
+
+#[cfg(unix)]
+use crate::conn::{connect, open_log, output_showing};
 
 /// `sh -c "<script>"` — a real, short-lived child whose exit status we choose.
 #[cfg(unix)]
@@ -219,4 +222,43 @@ fn a_respawn_comes_back_at_the_sessions_recorded_size() {
     );
 
     respawned.kill().expect("kill");
+}
+
+/// #2870: a log opened on a session's terminal keeps receiving once supervision has replaced its
+/// killed process, without being opened again. Under the service's backoff the replacement comes
+/// ten seconds later, past what a process that is not being restarted is waited for.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_open_log_follows_the_process_supervision_restarts() {
+    for backoff in [false, true] {
+        let project = tempfile::tempdir().unwrap();
+        let (state, id) = state_with_regular_session(project.path());
+        if backoff {
+            state.enable_respawn_backoff();
+        }
+        let old = state.register_session(
+            PtySession::spawn(id, sh("printf ready; exec sleep 30"), 100, None).unwrap(),
+        );
+        let mut client = connect(&state).await;
+        open_log(&mut client, id, SessionProcess::Primary).await;
+        output_showing(&mut client, id, "ready").await;
+
+        old.kill().expect("kill");
+        wait_dead(&old);
+        drop(old);
+        let killed_at = Uptime::from_nanos(1_000_000_000_000);
+        state.supervise_exited_sessions_at(killed_at);
+        if backoff {
+            // Nothing to wait on: the point is that the reader has not given up by now.
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            state.supervise_exited_sessions_at(later(killed_at, Duration::from_secs(10)));
+        }
+        let new = state.primary_pty(id).expect("the session is restarted");
+        assert!(new.is_alive(), "backoff {backoff}: a new process");
+
+        // Spelled whole only in what the shell prints, never in the echo of what is typed.
+        state.session_input(id, 0, b"echo still-$((40+2))\r");
+        output_showing(&mut client, id, "still-42").await;
+        new.teardown(Duration::from_secs(2));
+    }
 }

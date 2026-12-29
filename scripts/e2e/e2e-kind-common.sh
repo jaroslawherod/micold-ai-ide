@@ -105,6 +105,8 @@ e2e_client_call() {
 # e2e_owner_signin <namespace>: a local access link minted in the orchestrator pod, exchanged for
 # the owner's access token over a port-forward on 18730. Exports MICOLD_E2E_OWNER_TOKEN and
 # MICOLD_E2E_CLIENT_URL and sets E2E_PF_PID (the port-forward, the caller kills it).
+# E2E_SIGNIN_NOW=1 (#3154): no fixed wait; the exchange itself is tried until the forward answers. A try that reaches nothing
+# does not use up the link.
 e2e_owner_signin() {
   local n="$1" pod link i
   pod="$(k -n "$n" get pods -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
@@ -114,11 +116,20 @@ e2e_owner_signin() {
   [ -z "${E2E_PF_PID:-}" ] || { kill "$E2E_PF_PID" && wait "$E2E_PF_PID"; } 2>/dev/null || true
   k_bg -n "$n" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
   E2E_PF_PID=$!
-  # Not a readiness check: `/` gets no reply from the listener, so this is a wait of about 30 s. The shards rely on that pause after an
-  # install (the old pods of a rollout are gone by then, A9), so it stays as it was.
-  for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:18730/" && break; sleep 1; done
-  MICOLD_E2E_OWNER_TOKEN="$(curl -sf -X POST "http://127.0.0.1:18730/auth/local" -H "Origin: $E2E_ORIGIN" \
-    -H 'Content-Type: application/json' -d "$(jq -nc --arg t "$link" '{token: $t}')" | jq -r .access_token)" || return 1
+  local tries=1 reply=""
+  if [ "${E2E_SIGNIN_NOW:-}" = 1 ]; then
+    tries=30
+  else
+    # Not a readiness check: `/` gets no reply from the listener, so this is a wait of about 30 s. The shards rely on that pause after
+    # an install (the old pods of a rollout are gone by then, A9), so it stays as it was.
+    for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:18730/" && break; sleep 1; done
+  fi
+  for i in $(seq 1 "$tries"); do
+    reply="$(curl -sf -X POST "http://127.0.0.1:18730/auth/local" -H "Origin: $E2E_ORIGIN" \
+      -H 'Content-Type: application/json' -d "$(jq -nc --arg t "$link" '{token: $t}')")" && break
+    [ "$i" = "$tries" ] || sleep 1
+  done
+  MICOLD_E2E_OWNER_TOKEN="$(jq -r .access_token <<<"$reply")" || return 1
   [ -n "$MICOLD_E2E_OWNER_TOKEN" ] && [ "$MICOLD_E2E_OWNER_TOKEN" != null ] || return 1
   MICOLD_E2E_CLIENT_URL="ws://127.0.0.1:18730/api/ws"
   export MICOLD_E2E_OWNER_TOKEN MICOLD_E2E_CLIENT_URL
