@@ -38,6 +38,7 @@ pub mod record_plan;
 pub mod remove_dependency;
 pub mod reorder_task;
 pub mod report_done;
+pub mod report_not_ready;
 pub mod report_plan_invalid;
 pub mod report_pr;
 pub mod resume_task;
@@ -128,6 +129,7 @@ pub(crate) mod fixtures {
     use crate::coordination::messages::Pointer;
     use crate::coordination::pr_watch::ProjectRepos;
     use crate::coordination::service::{alone, CoordinationService};
+    use crate::coordination::task_flows_store::FixedFlow;
 
     /// A user and the coordinator `c1`, as they give orders.
     pub(crate) fn askers() -> [OrderedBy; 2] {
@@ -268,9 +270,26 @@ pub(crate) mod fixtures {
         /// A started task of `c1` with a worker, whose session is `session`. The ids of the task
         /// and of the unit.
         pub(crate) fn worker(&self, title: &str, session: &str) -> (String, String) {
+            self.started(title, session, false)
+        }
+
+        /// [`Self::worker`] of a task on the fast path.
+        pub(crate) fn fast_worker(&self, title: &str, session: &str) -> (String, String) {
+            self.started(title, session, true)
+        }
+
+        fn started(&self, title: &str, session: &str, fast_path: bool) -> (String, String) {
             let task = self.task("c1", title);
             let env = self.coordination.queue_env();
-            super::start_task::claim(&env, "c1", &["p".to_owned()], &task, false).unwrap();
+            super::start_task::claim(
+                &env,
+                "c1",
+                &["p".to_owned()],
+                &task,
+                fast_path,
+                FixedFlow::of_a_test(),
+            )
+            .unwrap();
             let new = NewUnit::new("p", title, "d1")
                 .unwrap()
                 .for_coordinator(CoordinatorId::new("c1"))

@@ -442,7 +442,8 @@ pub fn control_body(inner: &[u8]) -> Option<&[u8]> {
 /// M1). The orchestrator refuses one a client sends to be relayed; a daemon serves them only on
 /// its link. M5 adds the area restore,
 /// #3141 the drain of token use.
-pub const ORCHESTRATOR_ONLY: [&str; 10] = [
+pub const ORCHESTRATOR_ONLY: [&str; 11] = [
+    "PutTaskFlow",
     "TokenUseDrain",
     "WorkerResume",
     "WorkerHold",
@@ -630,6 +631,15 @@ mod tests {
                 access: None,
                 model: Default::default(),
                 effort: Default::default(),
+                flow: None,
+                allow_additional_session: false,
+            },
+            ClientMsg::PutTaskFlow {
+                req: 10,
+                task: serde_json::from_value(serde_json::json!("t-1")).unwrap(),
+                digest: "d".into(),
+                bundle: "{}".into(),
+                context: "{}".into(),
             },
             ClientMsg::WorkspaceHold {
                 req: 7,

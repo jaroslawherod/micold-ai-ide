@@ -2,6 +2,7 @@
 
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from micold_flow.combine import combine
 
@@ -38,3 +39,10 @@ def combined(test, files, **options):
 
 def action(result, name):
     return next(a for a in result.bundle["actions"] if a["action"] == name)
+
+
+def opens_the_hand_off(test):
+    """Until the hand-off runs as the flow says, no project can change it; this test needs one that does."""
+    patch = mock.patch("micold_flow.combine.FIXED", frozenset())
+    patch.start()
+    test.addCleanup(patch.stop)

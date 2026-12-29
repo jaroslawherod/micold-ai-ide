@@ -13,22 +13,28 @@ use micold_core::coordination::coordinator::SessionPicks;
 use micold_core::coordination::message::MessageKind;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
+use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::messages::{
     DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
     SessionKind, SessionState, Snapshot,
 };
-use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::platform::protocol::messages::{
+    CoordinatorCallError, OperationResult, TaskFlowRef,
+};
 use micold_core::sessions::structured::model::ModelChoice;
+use micold_core::workspaces::project::CoordinatorAreaTag;
 
 use super::board::{advance, change, tell_resumed, tell_unblocked, Projects, Unmarked};
 use super::daemons::BoardHost;
 use super::holds::HoldNote;
 use super::merge_gate::carried_out;
 use super::messages::{unread_pointer, Pointer};
-use super::queue::{internal, QueueEnv};
+use super::queue::{had_earlier, internal, QueueEnv};
 use crate::coordination::board_store::Loaded;
 use crate::coordination::queue_store::StoredTask;
-use crate::fleet::directory::CreateOptions;
+use crate::coordination::task_flows_store::HandedFlow;
+use crate::fleet::directory::{ApiError, CreateOptions};
+use crate::fleet::link_start::{root_name, unit_key, WorkspaceAsk};
 
 /// How long a claimed resume may take, in seconds: then it counts as failed.
 const RESUME_SECS: i64 = 60;
@@ -85,6 +91,8 @@ pub struct SessionsEnv<'a> {
     pub room: &'a dyn Fn(&str) -> bool,
     /// The model a new worker of a coordinator takes when nothing names one (#2992).
     pub worker_model: &'a dyn Fn(&str) -> ModelChoice,
+    /// The flow that a task's worker runs by (#3060); none for a task without one.
+    pub flow_of: &'a dyn Fn(&str) -> Result<Option<HandedFlow>, StoreError>,
     /// Told of a unit whose session was found live again: its restarts count anew.
     pub came_up: &'a dyn Fn(&str),
 }
@@ -324,10 +332,16 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         .into_iter()
         .filter_map(|over| over.unit)
         .filter(|u| u.record.state == UnitState::Done && to_stop(u));
+    // One that a worker found not ready is open too, and has no decision (#3060 FR-013).
+    let earlier = units
+        .iter()
+        .filter(|u| u.record.state == UnitState::Done && to_stop(u))
+        .filter(|u| board.tasks.iter().any(|t| had_earlier(t, u)));
     // The driver of a worker's pod ends its session, after its last turn and before its check (#2915).
     let in_pods: BTreeSet<&str> = rows.iter().map(|row| row.unit.as_str()).collect();
     let closed: BTreeMap<&str, &StoredUnit> = decided
         .chain(unclosed(&board, &units))
+        .chain(earlier)
         .filter(|u| !in_pods.contains(u.record.id.as_str()))
         .map(|u| (u.record.id.as_str(), u))
         .collect();
@@ -841,12 +855,15 @@ fn replace(
         tracing::warn!(task, "board: no workspace for a new session");
         return Ok(());
     };
+    // The new session goes on by the flow of the one it replaces.
+    let flow = (env.flow_of)(task).map_err(internal)?;
+    let place = place_of_new(snapshot, h.unit, flow.is_some(), location);
     // A session that was made and not stored, as its answer was lost or this process ended, is the
     // one that was not there before: it is taken, and no session a user has there.
     let known = queue.queue.replace_known(unit).map_err(internal)?;
     let left = match &known {
         None => None,
-        Some(known) => made(env, snapshot, h, &location.id, known)?,
+        Some(known) => made(env, snapshot, h, place, known)?,
     };
     // A create that was made and not seen yet may be listed late: wait some claims for it, then
     // make another (the stored list is then taken again).
@@ -856,9 +873,17 @@ fn replace(
     let new = match left {
         Some(session) => session,
         None => {
+            // Its daemon may have lost the flow with the session.
+            if let Some(flow) = &flow {
+                let given = env.directory.put_task_flow(&h.unit.daemon, flow);
+                if let Err(error) = env.handle.block_on(given) {
+                    tracing::warn!(task, error = %error.message, "board: no new session: its flow was not taken");
+                    return Ok(());
+                }
+            }
             let there = snapshot.sessions.iter();
             let there: Vec<String> = there
-                .filter(|s| s.location_id == location.id)
+                .filter(|s| place == Some(&s.location_id))
                 .map(|s| s.id.clone())
                 .collect();
             let store = |known| queue.queue.set_replace_known(unit, queue.now, known);
@@ -878,16 +903,30 @@ fn replace(
                     ..SessionPicks::default()
                 }),
             };
-            let made = env.handle.block_on(env.directory.create_session(
-                &h.unit.daemon,
-                &location.project_id,
-                &location.id,
-                &NewSessionKind::Provider(provider),
-                CreateOptions {
-                    picks: Some(&picks),
-                    ..CreateOptions::default()
-                },
-            ));
+            let flow = flow.map(|flow| flow.flow);
+            let made = match workspace_of(h.unit, &picks, flow.as_ref()) {
+                // Its daemon has to know the worktrees and their access before the first launch.
+                Some(ask) => {
+                    let laid_out = env.directory.provision_workspace(&h.unit.daemon, ask);
+                    env.handle.block_on(laid_out).and_then(|done| match done {
+                        OperationResult::WorkspaceProvisioned { session, .. } => {
+                            Ok(session.to_string())
+                        }
+                        _ => Err(ApiError::new(ErrorCode::Internal, "no session created")),
+                    })
+                }
+                None => env.handle.block_on(env.directory.create_session(
+                    &h.unit.daemon,
+                    &location.project_id,
+                    &location.id,
+                    &NewSessionKind::Provider(provider),
+                    CreateOptions {
+                        picks: Some(&picks),
+                        flow: flow.as_ref(),
+                        ..CreateOptions::default()
+                    },
+                )),
+            };
             match made {
                 Ok(id) => id,
                 Err(error) => {
@@ -918,18 +957,66 @@ fn replace(
     Ok(())
 }
 
-/// The agent session at `location` that is neither one of `known` nor a unit's.
+/// The id of the location where [`replace`] makes the new session: the root of a workspace that is laid
+/// out again ([`workspace_of`]), which is not listed while it has no session, or else `location`.
+fn place_of_new<'s>(
+    snapshot: &'s Snapshot,
+    unit: &StoredUnit,
+    by_flow: bool,
+    location: &'s Location,
+) -> Option<&'s str> {
+    if !by_flow || unit.workspace.is_none() {
+        return Some(&location.id);
+    }
+    let area = CoordinatorAreaTag::of_workspace(&root_name(&unit_key(
+        &unit.record.project,
+        &unit.record.worktree,
+    )));
+    let mut projects = snapshot.projects.iter();
+    let root = projects
+        .find(|p| p.daemon_id == unit.daemon && p.coordinator.as_deref() == Some(&*area))?;
+    let mut locations = snapshot.locations.iter();
+    let at = locations.find(|l| l.project_id == root.id && l.is_default)?;
+    Some(&at.id)
+}
+
+/// The workspace of `unit` as it was laid out at its start, for another session there by `flow`; `None`
+/// for a unit over one repository. Without a flow its daemon may be of a release that starts no second
+/// session this way.
+fn workspace_of(
+    unit: &StoredUnit,
+    picks: &SessionPicks,
+    flow: Option<&TaskFlowRef>,
+) -> Option<WorkspaceAsk> {
+    let (workspace, flow) = (unit.workspace.as_ref()?, flow?);
+    let project = &unit.record.project;
+    let name = unit_key(project, &unit.record.worktree);
+    Some(WorkspaceAsk {
+        project: Some(project.clone()),
+        unit: root_name(&name),
+        name,
+        provider: micold_core::sessions::session::AiCli::ClaudeCode,
+        first_prompt: String::new(),
+        worktrees: workspace.sources.clone(),
+        harness: workspace.harness.clone().unwrap_or_default(),
+        picks: picks.clone(),
+        flow: Some(flow.clone()),
+        replaces: true,
+    })
+}
+
+/// The agent session at `location`, if it is listed, that is neither one of `known` nor a unit's.
 fn made(
     env: &SessionsEnv<'_>,
     snapshot: &Snapshot,
     h: &Held<'_>,
-    location: &str,
+    location: Option<&str>,
     known: &[String],
 ) -> Result<Option<String>, CoordinatorCallError> {
     let units = env.queue.units.units().map_err(internal)?;
     let taken = |id: &str| units.iter().any(|u| u.session_id.as_deref() == Some(id));
     let found = snapshot.sessions.iter().find(|s| {
-        s.location_id == location
+        location == Some(&*s.location_id)
             && s.kind == SessionKind::Structured
             && !known.contains(&s.id)
             && !taken(&s.id)

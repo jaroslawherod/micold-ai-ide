@@ -434,11 +434,17 @@
 /// field: an older daemon sends none, and its workers' questions are told of as before;
 /// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 ///
-/// And 138 → 139 for #3141's token use: `ClientMsg::TokenUse` (sent only on a link whose verdict
+/// And 138 → 139 for #3060's flow of a task: `ClientMsg::PutTaskFlow` and `{SessionCreate,
+/// WorkspaceProvision}.flow` and `WorkspaceProvision.allow_additional_session` (sent only to a daemon
+/// announcing `task-flow/1`),
+/// `OperationResult::TaskFlowStored` and `SessionSummary.flow_missing` (`MIN_COMPATIBLE_PROTOCOL_VERSION`
+/// stays at 97).
+///
+/// And 139 → 140 for #3141's token use: `ClientMsg::TokenUse` (sent only on a link whose verdict
 /// listed `token-use/1`), `DaemonMsg::TokenUseStored`, `ClientMsg::TokenUseDrain` (sent only to a
 /// daemon announcing `token-use-drain/1`) and `OperationResult::TokenUseDrained`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 139;
+pub const PROTOCOL_VERSION: u32 = 140;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

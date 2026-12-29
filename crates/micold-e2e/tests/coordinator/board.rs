@@ -20,12 +20,10 @@ use micold_e2e::platform::mcp_tools::{on_daemon, Tools, EACH_SESSION_CLI};
 use serde_json::{json, Value};
 
 use crate::rig::{
-    assert_no_daemon_names, bindings, end_workers, ready_on_both, refusal, start, Running,
+    assert_no_daemon_names, bindings, decide, end_workers, merges, ready_on_both, refusal, start,
+    Reviewed, Running, REPO,
 };
 use crate::support::{claude_sessions_lock, map_project, ok, token_id, tools_in, Api, IDENTITY};
-
-/// The fake GitHub repository behind `IDENTITY`.
-const REPO: &str = "octo/repo";
 
 /// The time a changed limit has to reach another open window (SC-006).
 const LIMIT_REACHES_OTHERS: Duration = Duration::from_secs(5);
@@ -533,12 +531,6 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
     end_workers(&coordinator, &[unit, dependent_unit]);
 }
 
-/// A task in REVIEW/SHIP of K3.
-struct Reviewed {
-    task: String,
-    pr: u64,
-}
-
 /// Takes a new fast path item with `issue` to REVIEW/SHIP: its worker reports pull request
 /// `issue + 1`, a draft when `draft`, green at `h1`. In a project that merges by itself it may be on
 /// its way to DONE.
@@ -586,33 +578,6 @@ fn row(api: &Api, coordinator: &str, task: &str) -> Value {
     found
         .unwrap_or_else(|| panic!("{task} is not listed: {listed}"))
         .clone()
-}
-
-/// The answer to the owner's decision about `item` at `head`.
-fn decide(api: &Api, item: &Reviewed, decision: &str, head: &str) -> Value {
-    let listed = api
-        .connect()
-        .ask(json!({"type":"subscribe"}))
-        .expect("subscribe");
-    let prs = listed["snapshot"]["prs"].as_array().expect("prs");
-    let pr = prs.iter().find(|p| p["number"] == json!(item.pr));
-    let repository = &pr.unwrap_or_else(|| panic!("no pull request: {prs:?}"))["repository"];
-    let reply = api
-        .connect()
-        .ask(json!({"type":"decide_task","task":item.task,
-        "decision":decision,"note":"rename the flag",
-        "heads":[{"repository":repository,"number":item.pr,"head":head}]}));
-    reply.expect("decide_task")
-}
-
-/// The merge requests the fake GitHub got for pull request `number`.
-fn merges(api: &Api, number: u64) -> usize {
-    let path = format!("/repos/{REPO}/pulls/{number}/merge");
-    let seen = api.fake_control("/__requests", None);
-    let seen = seen.as_array().expect("requests");
-    seen.iter()
-        .filter(|r| r["method"] == "PUT" && r["path"] == json!(path))
-        .count()
 }
 
 /// Whether a merge needs the owner's approval in the project.

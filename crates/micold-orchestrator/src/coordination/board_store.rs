@@ -19,6 +19,7 @@ use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, Re
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::StoreError;
+use micold_core::platform::client_api::flow_refusal::FlowRefusal;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
@@ -27,6 +28,7 @@ use super::decisions_store::StoredDecision;
 use super::go_ahead_store::GivenAnswer;
 use super::messages::BOUNCE_QUESTION;
 use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::task_flows_store::FixedFlow;
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
 
@@ -137,6 +139,8 @@ pub struct Loaded {
     pub(crate) decisions: Vec<StoredDecision>,
     moves: Vec<Change>,
     plan_write: Option<(String, String)>,
+    /// The flow of the task that is claimed (#3060).
+    flow_write: Option<(String, FixedFlow)>,
     /// How the last report of each item stands.
     judged: BTreeMap<String, Judged>,
     /// The latest pull requests of each item.
@@ -147,6 +151,8 @@ pub struct Loaded {
     let_go: BTreeSet<String>,
     /// The items whose plan does not hold any more.
     plan_dropped: Vec<String>,
+    /// The units whose worker is done with, although their item is not (#3060 FR-013).
+    closed_units: Vec<String>,
     /// What a person's orders tell and leave in the audit log, stored with them (#2956).
     pub(super) told: Vec<NewMessage>,
     pub(super) audited: Vec<NewAuditEntry>,
@@ -316,6 +322,11 @@ impl Loaded {
         Ok(())
     }
 
+    /// Keeps `flow` as that of the start of `id`, stored with the claim or not at all (#3060, FR-015).
+    pub fn fix_flow(&mut self, id: &str, flow: FixedFlow) {
+        self.flow_write = Some((id.to_owned(), flow));
+    }
+
     /// The failed checks and conflicts of the item `id` as they were read last. A conflict its worker
     /// knows of counts while GitHub computes it anew. While the user decides first (#3072), only what
     /// was handed over before counts.
@@ -364,6 +375,33 @@ impl Loaded {
         self.facts.entry(id.to_owned()).or_default().plan_invalid = true;
         if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
             t.plan_invalid = Some(reason.to_owned());
+        }
+    }
+
+    /// Puts the item `id` back into TODO, as its worker says that `missing` keeps it from being planned
+    /// (#3060 FR-013): that worker is done with, and nothing starts the item before its coordinator or a
+    /// person acts, not as first either.
+    pub fn not_ready(&mut self, id: &str, missing: Vec<String>, now: i64) {
+        self.enter(id, Phase::Todo, MoveCause::NotReady, now);
+        if let Some(item) = self.item_mut(id) {
+            (item.first, item.start) = (None, StartState::Failed);
+        }
+        let facts = self.facts.entry(id.to_owned()).or_default();
+        // What is known of the item without the worker that it had.
+        *facts = Facts {
+            no_unit: true,
+            approval_off: facts.approval_off,
+            coordinator_removed: facts.coordinator_removed,
+            project_unselected: facts.project_unselected,
+            project_removed: facts.project_removed,
+            decisions: std::mem::take(&mut facts.decisions),
+            ..Facts::default()
+        };
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            self.closed_units.extend(t.unit.clone());
+            starts_anew(t);
+            t.held = true;
+            t.flow_refusal = Some(FlowRefusal::NotReady { missing });
         }
     }
 
@@ -485,9 +523,7 @@ impl Loaded {
         let counted = given.by.is_none();
         t.trouble.moved(to, cause, given);
         if cause == MoveCause::RejectedToTodo {
-            // The next start has a branch, a unit and pull requests of its own (research R8).
-            t.evidence = Evidence::default();
-            (t.reported_at, t.unit, t.hold_note) = (None, None, None);
+            starts_anew(t);
             t.attempt += 1;
             t.reject_note = note;
             return;
@@ -715,6 +751,13 @@ pub(crate) async fn lock_board_in(
     .execute(conn)
     .await
     .map(|_| ())
+}
+
+/// Forgets the last start of `t`: the next one has a branch, a unit and pull requests of its own
+/// (research R8).
+fn starts_anew(t: &mut StoredTask) {
+    t.evidence = Evidence::default();
+    (t.reported_at, t.unit, t.hold_note) = (None, None, None);
 }
 
 /// Whether `t`, which was `old`, goes on after a hold; one that ended leaves its worker alone.
@@ -1406,6 +1449,9 @@ impl SqlQueueStore {
                     done.no_checks.push(t.task.id.clone());
                 }
             }
+            for unit in std::mem::take(&mut loaded.closed_units) {
+                super::units_store::close_in(&mut tx, &tenant, &unit).await?;
+            }
             self.store_auto_fix(&mut tx, &auto_fix, &loaded.auto_fix)
                 .await?;
             for write in &loaded.pods {
@@ -1447,6 +1493,9 @@ impl SqlQueueStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            if let Some((task, flow)) = loaded.flow_write.take() {
+                super::task_flows_store::write_in(&mut tx, &tenant, &task, flow, reads.now).await?;
+            }
             done.moves = self.store_moves(&mut tx, changes, reads.now).await?;
             // A place in a phase opened, or a dependency got far enough (FR-016). A start that
             // failed gives back a place another coordinator may have been refused meanwhile; one
@@ -1463,6 +1512,11 @@ impl SqlQueueStore {
                     cause: MoveCause::StartFailed,
                     ..
                 } => false,
+                // Its start succeeded, so its place is news for its own coordinator too.
+                Change::Moved {
+                    cause: MoveCause::NotReady,
+                    ..
+                } => true,
                 Change::Moved { from, to, .. } => *from > Phase::Plan || *to > Phase::Plan,
                 Change::Ended { from, .. } => *from != Phase::Todo,
                 Change::Slot { .. } => false,
@@ -1636,8 +1690,9 @@ impl SqlQueueStore {
              told_at = CASE WHEN $31 = 1 THEN NULL ELSE told_at END, \
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
-             auto_start_held = CASE WHEN $41 = 1 THEN 0 ELSE auto_start_held END, \
-             trouble = $42, auto_fix = $43 \
+             auto_start_held = COALESCE($41, auto_start_held), \
+             trouble = $42, auto_fix = $43, \
+             flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1667,7 +1722,7 @@ impl SqlQueueStore {
         .bind(t.review.since)
         .bind(t.review.waited)
         .bind(i64::from(t.merged_without_approval))
-        .bind(i64::from(t.attempt != old.attempt))
+        .bind(i64::from(old.unit.is_some() && t.unit.is_none()))
         .bind(t.task.after.clone())
         .bind(i64::from(t.place_in(Phase::Todo)))
         // A claim: what the task was told and how its last start ended are over.
@@ -1688,13 +1743,18 @@ impl SqlQueueStore {
         .bind(some_json(t.first.as_ref().map(|f| &f.by))?)
         .bind(t.first.as_ref().map(|f| f.at))
         .bind(t.orders)
-        // Marked first again: the start that failed is over (#2956 FR-015).
-        .bind(i64::from(old.held && !t.held))
+        // Marked first again: the start that failed is over (#2956 FR-015). Not ready: nothing starts it.
+        .bind((old.held != t.held).then_some(i64::from(t.held)))
         .bind(json_text(
             &t.trouble,
             t.trouble == TroubleRecord::default(),
         )?)
         .bind((t.auto_fix != AutoFix::Default).then(|| t.auto_fix.as_str()))
+        .bind(some_json(
+            t.flow_refusal
+                .as_ref()
+                .filter(|_| t.flow_refusal != old.flow_refusal),
+        )?)
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

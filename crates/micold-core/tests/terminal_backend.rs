@@ -36,6 +36,7 @@ fn spec_for(provider: AiCli, mode: LaunchMode, id: Uuid) -> LaunchSpec {
         model: Default::default(),
         effort: Default::default(),
         cli_args: Vec::new(),
+        flow: None,
     }
 }
 

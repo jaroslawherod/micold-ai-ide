@@ -966,21 +966,32 @@ fn an_answer_against_a_read_that_cleared_the_trouble_is_refused() {
 // unix-only: the fixtures run `git`, a task socket and the POSIX stand-in CLI.
 #[cfg(unix)]
 mod at_a_start {
+    use micold_e2e::trackers::fake_github;
+    use micold_orchestrator::platform::ws::ApiOptions;
     use serde_json::json;
 
-    use crate::access_start::{coordinator_of_a_ready_project, PROJECT, SESSION, URL};
+    use crate::access_start::{coordinator_of_a_ready_project, SESSION};
     use crate::structured::{fake_stream_cli, record, starts};
     use crate::ws_clone_token::{daemon_with_room, stand};
     use crate::ws_session_token::{eventually, with_origin};
     use crate::ws_support::{fast, Api};
 
+    const PROJECT: &str = "remote:github.com/max-speed/app";
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_task_that_is_off_starts_with_that_rule_and_a_change_is_sent_again() {
         fake_stream_cli();
         let s = stand();
-        with_origin(s.home.path(), URL);
-        let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+        with_origin(s.home.path(), "https://github.com/max-speed/app.git");
+        // A start of a task reads the project's flow there.
+        fake_github::seed_repo(&s._dir.path().join("repos"), "max-speed/app");
+        let options = ApiOptions {
+            github_api: s.forge.base.clone(),
+            ..fast()
+        };
+        let api = Api::start_with_tokens(options, |_, _| {}).await;
         let d = daemon_with_room(&api, &s).await;
+        crate::support::keeps_flows(&d.state, s.root.path());
         coordinator_of_a_ready_project(&api, PROJECT).await;
         let gateway = d.state.peer_gateway().expect("a linked daemon");
         let call = |tool: &str, args: serde_json::Value| {

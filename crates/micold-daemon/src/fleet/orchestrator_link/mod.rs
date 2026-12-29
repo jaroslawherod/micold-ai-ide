@@ -74,6 +74,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_COORDINATOR_AREA_RESTORE,
     // It lays out a several-repository workspace root and starts a session there (#2778 M2).
     micold_core::coordination::work_order::CAP_WORKSPACE_PROVISION,
+    // It keeps the flow of a task and runs its worker by it (#3060).
+    micold_core::coordination::work_order::CAP_TASK_FLOW,
     // It holds one token per repository for a session there, and is handed them again (#2816).
     micold_core::coordination::work_order::CAP_WORKSPACE_ACCESS,
     // It tells what of a worker's work is saved nowhere else (#2915).

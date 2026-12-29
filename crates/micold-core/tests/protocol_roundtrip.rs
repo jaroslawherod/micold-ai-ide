@@ -439,6 +439,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             allow_additional_session: false,
             model: Default::default(),
             effort: Default::default(),
+            flow: None,
         },
         // The same message on the second provider (feature 026, T021). Both variants ride the
         // wire, not just the default one — an encoding that only ever saw `ClaudeCode` would
@@ -454,6 +455,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             allow_additional_session: true,
             model: Default::default(),
             effort: Default::default(),
+            flow: None,
         },
         ClientMsg::SessionDelete {
             req: 8,
@@ -599,6 +601,7 @@ fn sample_summary() -> SessionSummary {
         hook_activity: None,
         interrupted_at: None,
         state_since: None,
+        flow_missing: None,
     }
 }
 
@@ -1449,7 +1452,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        139
+        140
     );
 }
 
@@ -1579,6 +1582,7 @@ fn the_permission_mode_rides_the_summary_and_the_create_and_defaults_when_absent
             first_prompt: None,
             model: Default::default(),
             effort: Default::default(),
+            flow: None,
         };
         json_roundtrip(&create);
         postcard_roundtrip(&create);
@@ -1625,6 +1629,7 @@ fn the_model_rides_the_session_create_and_defaults_when_absent() {
             first_prompt: None,
             model,
             effort: Default::default(),
+            flow: None,
         };
         json_roundtrip(&create);
         postcard_roundtrip(&create);
@@ -2496,6 +2501,7 @@ fn the_main_marker_round_trips() {
         hook_activity: None,
         interrupted_at: None,
         state_since: None,
+        flow_missing: None,
     };
     let json = serde_json::to_value(&summary).expect("encode");
     assert_eq!(json["main"], true);

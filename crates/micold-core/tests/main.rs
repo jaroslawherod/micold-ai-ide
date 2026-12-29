@@ -159,6 +159,7 @@ mod structured_parse;
 mod structured_permission;
 mod structured_wire;
 mod submodule_failure_detail;
+mod task_flow;
 mod terminal_history_format;
 mod terminal_history_schedule;
 mod terminal_history_snapshot;

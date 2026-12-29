@@ -54,6 +54,9 @@ pub struct LaunchSpec {
     /// the provider's own launch args and `model_args`/`effort_args`, and before the tool-server
     /// binding the caller adds afterward — additions, never a replacement.
     pub cli_args: Vec<String>,
+    /// The digest of the flow the session runs by (#3060), when it has one. It adds no argument here:
+    /// what the flow asks for stands among those the daemon puts behind these.
+    pub flow: Option<String>,
 }
 
 /// Build the AI CLI argument vector for a launch spec. Pure, so the fresh/resume flag choice is
@@ -254,6 +257,7 @@ mod launch_args_tests {
                 model: Default::default(),
                 effort,
                 cli_args: Vec::new(),
+                flow: None,
             };
             let with = launch_args(&spec(Some(EffortLevel::parse("max").unwrap())));
             let without = launch_args(&spec(None));
@@ -278,6 +282,7 @@ mod launch_args_tests {
             model: Default::default(),
             effort: None,
             cli_args: vec!["--verbose".to_string()],
+            flow: None,
         };
         let args = launch_args(&spec);
         assert_eq!(args.last(), Some(&"--verbose".to_string()));

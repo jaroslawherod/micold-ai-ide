@@ -16,7 +16,7 @@ use micold_core::platform::protocol::codec::{DaemonCodec, Frame};
 use micold_core::platform::protocol::handshake;
 use micold_core::platform::protocol::messages::{
     ClientIdentity, ClientMsg, DaemonMsg, ErrorKind, HeldToken, OperationResult, RefusedRequest,
-    SessionProcess, StructuredReadRefusal, TerminalLogCursor, TerminalRef, WindowView,
+    SessionProcess, StructuredReadRefusal, TaskFlowRef, TerminalLogCursor, TerminalRef, WindowView,
 };
 use micold_core::sessions::terminal::LaunchMode;
 use micold_core::workspaces::git::{Git, GitCli};
@@ -361,6 +361,7 @@ pub async fn run() -> io::Result<()> {
     // left behind goes now, before any session starts (FR-014).
     if let Some(dir) = micold_core::platform::paths::data_dir() {
         state.init_env_notice(&dir);
+        runtime::keep_task_flows(&state, &dir);
         // Token use goes to an orchestrator alone (#3141).
         if orchestrated {
             state.start_token_use(&dir, crate::sessions::token_use::collector::INTERVAL);
@@ -431,6 +432,22 @@ pub async fn run() -> io::Result<()> {
         tokio::spawn(crate::workspaces::unsaved_work::keep(Arc::clone(&state)));
     }
     spawn_history_saver(Arc::clone(&state));
+    // The loopback activity-hook receiver (US2, T045/T046): bind an ephemeral 127.0.0.1 port and
+    // record it on the shared state so AI-CLI spawns point `claude`'s lifecycle hooks at it. A bind
+    // failure is non-fatal — activity degrades to `Unknown` (H1), never to a wrong signal. Before anything
+    // resumes: a worker that runs by its task's flow starts on its settings file alone (#3060).
+    match hooks::HookReceiver::bind(hooks::default_settings_dir()).await {
+        Ok((receiver, listener)) => {
+            let tokens = receiver.tokens();
+            state.set_hooks(receiver);
+            tokio::spawn(hooks::serve(listener, tokens, Arc::clone(&state)));
+            tracing::info!("activity-hook receiver listening on loopback");
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "could not bind the activity-hook receiver; activity will be Unknown");
+        }
+    }
+
     // #2383 (FR-010, FR-011): the sessions that were running resume on their own. Before the
     // sampler, which rewrites `memory-last.json` the sweep compares the `oom_kill` counter against.
     runtime::resume_after_restart(Arc::clone(&state)).await;
@@ -443,21 +460,6 @@ pub async fn run() -> io::Result<()> {
     spawn_conversation_reports(Arc::clone(&state));
     spawn_model_reports(Arc::clone(&state));
     spawn_input_driver(Arc::clone(&state));
-
-    // The loopback activity-hook receiver (US2, T045/T046): bind an ephemeral 127.0.0.1 port and
-    // record it on the shared state so AI-CLI spawns point `claude`'s lifecycle hooks at it. A bind
-    // failure is non-fatal — activity degrades to `Unknown` (H1), never to a wrong signal.
-    match hooks::HookReceiver::bind(hooks::default_settings_dir()).await {
-        Ok((receiver, listener)) => {
-            let tokens = receiver.tokens();
-            state.set_hooks(receiver);
-            tokio::spawn(hooks::serve(listener, tokens, Arc::clone(&state)));
-            tracing::info!("activity-hook receiver listening on loopback");
-        }
-        Err(e) => {
-            tracing::warn!(error = %e, "could not bind the activity-hook receiver; activity will be Unknown");
-        }
-    }
 
     // The tool server (feature 034): a loopback MCP endpoint every bound AI session reaches with its
     // own credential. A bind failure is non-fatal — sessions start unbound, each logging why (FR-005).
@@ -1724,12 +1726,17 @@ where
                 first_prompt,
                 model,
                 effort,
+                flow,
             } => {
                 let location =
                     crate::coordination::work_orders::location_cwd(&project, &worktree_dir);
                 if refuse_not_ready(state, id, req, &project) {
                     // A create turned away settles its `location` order's wait too (review A
                     // round 2 F2): the task must not outlive the orchestrator's `EndTask`.
+                    state.location_create_settled(id, &location);
+                    continue;
+                }
+                if refuse_flow(state, id, req, flow.as_ref()) {
                     state.location_create_settled(id, &location);
                     continue;
                 }
@@ -1746,6 +1753,11 @@ where
                     state.location_standing(&project, &worktree_dir),
                 ) {
                     Ok(session) => {
+                        if let Err(e) = state.keep_flow(session, flow) {
+                            state.location_create_settled(id, &location);
+                            send_io_error(state, id, req, "failed to create the session", &e);
+                            continue;
+                        }
                         // #1737 M2, #2811: before the launch, so the first prompt runs on them.
                         state.keep_picks(session, &model, &effort);
                         // A brand-new session starts fresh (`claude --session-id`), never `--resume`
@@ -2657,6 +2669,7 @@ where
             ClientMsg::CheckUnsavedWork { req, .. }
             | ClientMsg::WorkerResume { req, .. }
             | ClientMsg::WorkerHold { req }
+            | ClientMsg::PutTaskFlow { req, .. }
             | ClientMsg::WorkspaceProvision { req, .. }
             | ClientMsg::WorkspaceHold { req, .. }
             | ClientMsg::CoordinatorSessionStart { req, .. }
@@ -2706,6 +2719,41 @@ where
                 let result = OperationResult::WorkerHold(state.hold_turns());
                 state.send(id, DaemonMsg::OperationOk { req, result });
             }
+            // #3060: the flow of a task, before its worker starts or because it was missing.
+            ClientMsg::PutTaskFlow {
+                req,
+                task,
+                digest,
+                bundle,
+                context,
+            } => {
+                let flow = TaskFlowRef { task, digest };
+                let (keeping, named) = (Arc::clone(state), flow.clone());
+                let kept = tokio::task::spawn_blocking(move || {
+                    keeping.put_task_flow(&named, &bundle, &context)
+                });
+                match kept.await.unwrap_or_else(|e| Err(e.to_string())) {
+                    Ok(waited) => {
+                        if !waited.is_empty() {
+                            state.sweeps().restored(waited);
+                            state.broadcast_catalog();
+                            tokio::spawn(runtime::resume_restored(Arc::clone(state)));
+                        }
+                        let TaskFlowRef { task, digest } = flow;
+                        let result = OperationResult::TaskFlowStored { task, digest };
+                        state.send(id, DaemonMsg::OperationOk { req, result });
+                    }
+                    Err(message) => state.send(
+                        id,
+                        DaemonMsg::OperationError {
+                            req,
+                            kind: ErrorKind::Refused,
+                            message,
+                            detail: None,
+                        },
+                    ),
+                }
+            }
             // #2816: the access of a workspace session, again: held before the session resumes.
             ClientMsg::WorkspaceHold {
                 req,
@@ -2754,14 +2802,27 @@ where
                 access,
                 model,
                 effort,
+                flow,
+                allow_additional_session,
             } => {
+                if refuse_flow(state, id, req, flow.as_ref()) {
+                    continue;
+                }
                 let preparing = Arc::clone(state);
                 let started = tokio::task::spawn_blocking(move || {
                     let worktrees = located(worktrees);
                     let access = access.as_ref();
-                    preparing.start_workspace_session(
-                        &unit, &name, provider, &worktrees, &harness, access,
-                    )
+                    let made = preparing.start_workspace_session(
+                        &unit,
+                        &name,
+                        provider,
+                        &worktrees,
+                        &harness,
+                        access,
+                        allow_additional_session.into(),
+                    )?;
+                    preparing.keep_flow(made.0, flow)?;
+                    Ok(made)
                 })
                 .await;
                 match started {
@@ -3572,6 +3633,24 @@ fn send_setup_error(
 /// The reason a `CoordinatorSessionStart` or `CoordinatorLedgerWrite` names when the coordinator's
 /// state area is not on this daemon (contracts/link-protocol.md, research R9).
 pub const AREA_MISSING: &str = "area_missing";
+
+/// Refuse request `req` of a session that runs by a `flow` this daemon does not have (#3060). Whether
+/// it was.
+fn refuse_flow(state: &DaemonState, id: u64, req: u64, flow: Option<&TaskFlowRef>) -> bool {
+    let Some(message) = state.flow_refusal(flow) else {
+        return false;
+    };
+    state.send(
+        id,
+        DaemonMsg::OperationError {
+            req,
+            kind: ErrorKind::Refused,
+            message,
+            detail: None,
+        },
+    );
+    true
+}
 
 /// The answer to a refused `WorkspaceProvision` (contracts/link-protocol.md).
 fn workspace_start_refusal(

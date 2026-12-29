@@ -21,7 +21,7 @@ use super::board_sessions::STOP_SECS;
 use super::board_store::Reads;
 use super::coordinator_runtime_store::{runtime_rows_in, RuntimeRow};
 use super::placing::{candidates_for, fresh_facts, online_daemons, placed_of};
-use super::queue::attempt_branch;
+use super::queue::had_earlier;
 use super::queue_store::{SqlQueueStore, StoredTask};
 use super::reservations_store::SqlReservationStore;
 use super::worker_pods_store::{book_from, rows_in, Cluster};
@@ -246,15 +246,11 @@ impl Seen<'_> {
     }
 
     /// Whether the look at the sessions stops the session of the closed `unit` and parks it then: it was
-    /// the worker of a task that ended, or of an attempt that was sent back. Nothing stops any other one.
+    /// the worker of a task that ended, or of an earlier start of one. Nothing stops any other one.
     fn is_over(&self, unit: &StoredUnit) -> bool {
         let record = &unit.record;
         let was_of = |t: &StoredTask| {
-            let sent_back = || {
-                let mut before = (1..t.attempt).map(|n| attempt_branch(&t.task.id, n));
-                t.task.project == record.project && before.any(|b| b == record.worktree)
-            };
-            !t.is_open() && t.unit.as_deref() == Some(record.id.as_str()) || sent_back()
+            !t.is_open() && t.unit.as_deref() == Some(record.id.as_str()) || had_earlier(t, unit)
         };
         record.state == UnitState::Done && self.tasks.iter().any(was_of)
     }

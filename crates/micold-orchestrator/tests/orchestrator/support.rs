@@ -48,6 +48,30 @@ pub async fn within<F: std::future::Future>(what: &str, fut: F) -> F::Output {
     }
 }
 
+/// [`start_task::claim`] with a flow that a test has no interest in.
+///
+/// [`start_task::claim`]: micold_orchestrator::coordination::operations::start_task::claim
+pub fn claim(
+    env: &micold_orchestrator::coordination::queue::QueueEnv<'_>,
+    coordinator: &str,
+    selection: &[String],
+    task: &str,
+    fast_path: bool,
+) -> Result<
+    micold_orchestrator::coordination::queue_store::StoredTask,
+    micold_core::platform::protocol::messages::CoordinatorCallError,
+> {
+    let flow = micold_orchestrator::coordination::task_flows_store::FixedFlow::of_a_test();
+    micold_orchestrator::coordination::operations::start_task::claim(
+        env,
+        coordinator,
+        selection,
+        task,
+        fast_path,
+        flow,
+    )
+}
+
 /// A clock the test moves by hand.
 pub struct TestClock {
     base: Instant,
@@ -510,4 +534,18 @@ pub fn child_count() -> usize {
 #[cfg(not(target_os = "linux"))]
 pub fn child_count() -> usize {
     0
+}
+
+/// `state`, a daemon that runs in the test's process, can start a worker by the flow of its task: it keeps
+/// the flows in `data`, and writes the settings files without which such a worker does not start.
+pub(crate) fn keeps_flows(
+    state: &micold_daemon::platform::state::DaemonState,
+    data: &std::path::Path,
+) {
+    use futures_util::FutureExt as _;
+    use micold_daemon::{coordination::task_flows::StoredFlows, sessions::hooks::HookReceiver};
+    state.set_task_flows(Arc::new(StoredFlows::installed(data)));
+    // An address to bind to is known at once, so nothing is waited for.
+    let hooks = HookReceiver::bind(data.join("hooks")).now_or_never();
+    state.set_hooks(hooks.expect("bound at once").unwrap().0);
 }

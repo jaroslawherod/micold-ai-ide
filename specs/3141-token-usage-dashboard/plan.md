@@ -14,7 +14,7 @@ The first records all fields that the later ones show, because a request is coun
 
 **Language/Version**: Rust (workspace toolchain), TypeScript + React Native client.
 **Primary Dependencies**: serde, serde_json, sqlx, tokio, sha2, schemars; no new crate or package.
-**Storage**: SQLite or PostgreSQL of the orchestrator: four tables and one column (migration 0047). A small state file of the daemon.
+**Storage**: SQLite or PostgreSQL of the orchestrator: four tables and one column (migration 0048). A small state file of the daemon.
 **Testing**: cargo test, e2e without a cluster (R10), Jest and Playwright, the real CLI in the image check.
 **Target Platform**: Linux daemons in pods; Chromium, Firefox, WebKit.
 **Performance Goals**: recorded within 30 s after a turn, 60 s after a link; a view in 2 s for 500 tasks, or 90 days with 50,000 requests.
@@ -58,7 +58,7 @@ crates/micold-daemon/src/
 ├── fleet/orchestrator_link/{token_use,dial,mod}.rs          # NEW sender beside area_backup.rs; its answer; the push
 └── platform/{state,server,cli}.rs                           # taps: launch, result, idle, removal; drain; token-use-check
 crates/micold-orchestrator/
-├── migrations/{sqlite,postgres}/0047_token_use.sql          # NEW
+├── migrations/{sqlite,postgres}/0048_token_use.sql          # NEW
 ├── src/sessions/token_use/{mod,store,ingest,drain,view,marks}.rs   # NEW
 ├── src/coordination/{board_store,token_facts}.rs            # at_ms; NEW: moves, units, waiting messages for ingest
 ├── src/coordination/{worker_pods,coordinator_hooks}.rs, src/fleet/provisioning/service.rs   # drain before removal

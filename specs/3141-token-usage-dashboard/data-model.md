@@ -1,8 +1,8 @@
 # Data model: token use (#3141)
 
-## Migration 0047 (`token_use`), both dialects
+## Migration 0048 (`token_use`), both dialects
 
-The next free number is 0047 (0046 is the last on main); if another branch takes it, the next free one at the merge. Same text in `migrations/sqlite` and `migrations/postgres`, but for the first comment. They are part of the
+The next free number is 0048 (main has 0047_task_flows); if another branch takes it, the next free one at the merge. Same text in `migrations/sqlite` and `migrations/postgres`, but for the first comment. They are part of the
 database, so of its backup (FR-001).
 
 ```sql
