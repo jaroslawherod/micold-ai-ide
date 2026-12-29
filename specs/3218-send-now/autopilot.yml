@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: plan
-next_step: "plan unit: probe the CLI, then write the plan"
+next_step: "plan unit (continued): write plan.md, data-model.md, contracts and quickstart.md from research.md, then the plan review"
 prs: []
 milestones: []
 tasks:
@@ -89,6 +89,208 @@ reviews:
     head: 45fb00e1ea15fde37fa7299c94d3f0738f20901a
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
 declined: []
-handover: None.
+handover: |
+  Done: clarify answer applied and committed (D7); branch-start merged origin/main; CLI probes S-1 to S-14 run; research.md written
+  with decisions R1 to R7. research.md is not reviewed yet.
+  Next: 1) speckit-plan (setup-plan.sh not run yet; also check .specify/extensions.yml hooks). 2) Read how 3001 changed the wire:
+  specs/3001-web-stop-turn-queue/contracts/client-api.md, *Daemon wire* (QUEUE_EDIT_CHECK_PROTOCOL_VERSION is its gate for older
+  daemons, MIN_COMPATIBLE stays), then crates/micold-core/src/platform/protocol/{messages,version}.rs, client_api/{messages,classify,session_input}.rs,
+  crates/micold-orchestrator/src/{platform/ws,fleet/directory}.rs, crates/micold-daemon/src/platform/server.rs, packages/protocol/src/{api,mock,real}.
+  3) ui-design skill for QueueCard.tsx (333 lines, already read: rows have edit, take back, remove as IconAction; ConfirmDialog exists; the header
+  holds Send queued). 4) Plan review (rubrics/plan.md, model opus, round 1).
+  Design ideas not in research.md, all unchecked: one request with a list of entries for Send now and Send all now, gone and slash entries
+  skipped when there are several; the client derives "when its current command finishes" from the running tool cards and says
+  "receives it next" once a stop was asked; refuse while Queues::held(). To check: flush_deferred after a turn the CLI continues by itself.
+  Daemon code to change: SessionInput (input.rs), TurnState (turn.rs), encode_user_message (user_message.rs; structured_golden.rs pins its bytes),
+  parse.rs (command_lifecycle is Unrecognised today), structured.rs write_user_message, write_interrupt, read_events; state.rs 11126-11600.
+  Probe scripts and output: /tmp/probe3218.SR2e (drive.py <case>.json, fmt.py <case>.txt). It is in /tmp and may be gone; research.md has the results.
+  Open findings: none.
 escalation: None.
 followups: []
+phase_times:
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-29T19:08:34Z"
+    ended_at: "2026-12-29T19:33:03Z"
+    wall_seconds: 1469
+tokens:
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 54
+    cache_read: 1205350
+    cache_write: 68883
+    output: 15640
+    cost_eq: 336555
+    wall_s: 1161
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 3218 [a3fb5f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 32
+    cache_read: 958475
+    cache_write: 108483
+    output: 25018
+    cost_eq: 356573
+    wall_s: 339
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec re-review 3218 round 3 [a708ac]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 46172
+    cache_write: 23993
+    output: 1154
+    cost_eq: 40384
+    wall_s: 323
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Plan 3218 [a99d6e]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 602725
+    cache_write: 188291
+    output: 26603
+    cost_eq: 428667
+    wall_s: 1010
+    tool_calls: 28
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec review 3218 [ab07dd]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 186208
+    cache_write: 59120
+    output: 6402
+    cost_eq: 124543
+    wall_s: 229
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 3218 [ad589e]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 14
+    cache_read: 219298
+    cache_write: 56725
+    output: 5568
+    cost_eq: 120690
+    wall_s: 401
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec re-review 3218 round 2 [ae34e0]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 18334
+    cache_write: 39576
+    output: 3697
+    cost_eq: 69792
+    wall_s: 286
+    tool_calls: 5
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Trace pending messages to workers [af8efb]"
+    model_name: haiku-5-5
+    effort_level: default
+    executes: unit
+    input: 24
+    cache_read: 409946
+    cache_write: 57654
+    output: 10809
+    cost_eq: 167131
+    wall_s: 55
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 162
+    cache_read: 3646508
+    cache_write: 602725
+    output: 94891
+    cost_eq: 1644335
+    wall_s: 3804
+    tool_calls: 115
+    rebuilds: 2
+    review_rounds: "3"
+  - phase: clarify
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 24
+    cache_read: 409946
+    cache_write: 57654
+    output: 10809
+    cost_eq: 167131
+    wall_s: 55
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 74
+    cache_read: 1966706
+    cache_write: 412619
+    output: 63591
+    cost_eq: 1030473
+    wall_s: 1979
+    tool_calls: 71
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 64
+    cache_read: 1269856
+    cache_write: 132452
+    output: 20491
+    cost_eq: 446731
+    wall_s: 1770
+    tool_calls: 32
+    rebuilds: 1
+    review_rounds: -
