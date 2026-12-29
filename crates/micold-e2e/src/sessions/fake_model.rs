@@ -33,6 +33,8 @@ pub struct Rule {
     system: Option<String>,
     last: Option<String>,
     answer: Answer,
+    /// The token figures the answer reports; one token in and one out without them.
+    usage: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -194,7 +196,10 @@ mod tests {
     const SCRIPT: &str = r#"[
         {"system": "You review", "answer": {"text": "no findings"}},
         {"last": "start", "answer": {"tool": {"name": "Bash", "input": {"command": "true"}}}},
-        {"last": "ended", "answer": {"text": "all done"}}
+        {"last": "ended", "answer": {"text": "all done"}},
+        {"last": "costly", "answer": {"text": "done"}, "usage":
+            {"input_tokens": 5, "output_tokens": 70, "cache_read_input_tokens": 900,
+             "cache_creation_input_tokens": 30}}
     ]"#;
 
     /// Post `body` to a server of its own; its answer and what it recorded.
@@ -277,6 +282,29 @@ mod tests {
         let (answer, record) = ask("/api/other", &body);
         assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
         assert_eq!(record, "");
+    }
+
+    #[test]
+    fn a_rule_reports_the_usage_it_names() {
+        let body = json!({"model": "m", "messages": [user("costly")]});
+        let message: Value =
+            serde_json::from_str(ask("/v1/messages", &body).0.lines().last().unwrap()).unwrap();
+        let named = json!({"input_tokens": 5, "output_tokens": 70,
+            "cache_read_input_tokens": 900, "cache_creation_input_tokens": 30});
+        assert_eq!(message["usage"], named);
+        let mut streamed = body.clone();
+        streamed["stream"] = json!(true);
+        let (answer, _) = ask("/v1/messages", &streamed);
+        let data = |kind: &str| -> Value {
+            let of = |line: &str| serde_json::from_str::<Value>(line.strip_prefix("data: ")?).ok();
+            let found = answer
+                .lines()
+                .filter_map(of)
+                .find(|event| event["type"] == kind);
+            found.expect(kind)
+        };
+        assert_eq!(data("message_start")["message"]["usage"], named);
+        assert_eq!(data("message_delta")["usage"], json!({"output_tokens": 70}));
     }
 
     #[test]
