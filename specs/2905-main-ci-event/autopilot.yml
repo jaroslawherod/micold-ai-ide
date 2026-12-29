@@ -117,8 +117,8 @@ decisions:
   - id: D7
     phase: close
     question: "Category 5: may the PR be opened with the fixes of review A round 3 (991f157d4) not re-reviewed?"
-    answer: "Go on; the PR body says that those fixes had no re-review. The user was not asked about the re-review itself."
-    by: orchestrator
+    answer: "Go on; the PR body says that those fixes had no re-review. Decided by the orchestrator; the user was not asked about the re-review itself."
+    by: supervisor
     evidence: "the user's instruction to update the spec, implement option 1 and open the PR; tdd/cycle-log.md cycle 11"
 reviews:
   - review: Spec review
