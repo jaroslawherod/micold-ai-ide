@@ -99,3 +99,16 @@ it("names the shown worker in the bar, following a change of its task", async ()
   expect(screen.getByTestId("child-back")).toBeTruthy();
   expect(screen.queryByTestId("coordinator-name")).toBeNull();
 });
+
+// #2968 FR-012: a pod that was given back asks nothing of the user.
+it("shows a worker of an open task without a pod by what it does, and a kept one as waiting on the user", async () => {
+  const { mock, id } = await desk();
+  const without_pod = { since: 1_700_000_000 };
+  await push(
+    mock,
+    { type: "child", value: childRow(id, "u1", { last_activity: 9, pod: { state: "running", without_pod } }) },
+    { type: "child", value: childRow(id, "u2", { state: "done", pod: { state: "kept", without_pod } }) },
+  );
+  expect(section().getByTestId("desk-worker-state-u1")).toHaveTextContent(en["child.state.working"]);
+  expect(section().getByTestId("desk-worker-state-u2")).toHaveTextContent(en["child.state.waitingOnUser"]);
+});

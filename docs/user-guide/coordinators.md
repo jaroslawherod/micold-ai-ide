@@ -465,7 +465,7 @@ lost. The column's header counts such tasks beside the others, for example *1 on
   lasts. Its files stay, and the task goes on in the same conversation once there is a place.
   A worker whose worktree the coordinator deleted meanwhile does not go on when you resume its task.
 
-**Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Resumed: waits for a
+**Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Waits for a
 free place*. Its worker goes on in the same conversation, and is told that it was stopped.
 
 **Run first** opens a list of what is full and which tasks have that room. Tick those to put on hold for

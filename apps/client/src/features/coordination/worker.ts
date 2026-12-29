@@ -44,8 +44,11 @@ const STATES: Readonly<Record<Exclude<WorkerPodState, "running">, { icon: string
   releasing: { icon: "delete-clock-outline", text: "coordinator.worker.releasing" },
 };
 
-/** The user may do something about it: it is kept for its unsaved work, it has no pod (#2968), or it cannot be reached. */
-export const isUsers = (pod: WorkerPodView | null | undefined): pod is WorkerPodView => pod?.state === "kept" || pod?.state === "unreachable" || pod?.without_pod != null;
+/** Only the user can decide about it: it is kept for its unsaved work, or it cannot be reached. */
+export const isUsers = (pod: WorkerPodView | null | undefined): pod is WorkerPodView => pod?.state === "kept" || pod?.state === "unreachable";
+
+/** The user may do something about it: so too when an open worker has no pod (#2968), which asks nothing of them. */
+export const isOffered = (pod: WorkerPodView | null | undefined): pod is WorkerPodView => pod?.without_pod != null || isUsers(pod);
 
 /**
  * What the board says of the pod of `task`'s worker (#2968 FR-012): nothing while it has none and needs none, nor when the

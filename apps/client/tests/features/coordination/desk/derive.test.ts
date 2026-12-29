@@ -86,6 +86,12 @@ describe("workers", () => {
     expect(unfinishedWorkers(snapshot({ children }), "c1")).toBe(8);
   });
 
+  it("counts a worker of an open task without a pod by what it does (#2968 FR-012)", () => {
+    const without_pod = { since: 1 };
+    const children = [child("a", { pod: { state: "running", without_pod } }), child("b", { state: "done", pod: { state: "kept", without_pod } })];
+    expect(workersSummary(snapshot({ children }), "c1")).toMatchObject({ total: 2, waiting: 1, working: 1 });
+  });
+
   it("knows a coordinator without workers from one whose workers all finished", () => {
     expect(workersSummary(snapshot({ children: [child("d", { state: "done" })] }), "c1")).toMatchObject({ any: true, total: 0 });
     expect(workersSummary(snapshot({}), "c1").any).toBe(false);

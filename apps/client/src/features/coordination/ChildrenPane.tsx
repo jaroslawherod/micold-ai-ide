@@ -17,7 +17,7 @@ import { childMark, childStateKey, isFinished, shownChoice, sortChildren } from 
 import { effortLabel, modelLabel } from "../sessions/transcript/sessionChoices";
 import { projectLabel } from "./coordinatorCauseKey";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
-import { isUsers } from "./worker";
+import { isOffered } from "./worker";
 import { PrChip, PrsList, findPr } from "./PrChip";
 
 export interface ChildrenPaneProps {
@@ -61,7 +61,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
             </AppText>
           </Opener>
           <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
-          {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={project} held={task?.hold != null} /> : null}
+          {isOffered(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={project} held={task?.hold != null} /> : null}
         </React.Fragment>,
         // Its chip and button keep their own width.
         <View key="state" style={{ alignItems: "flex-start", gap: spacing.xs }}>

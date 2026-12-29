@@ -97,6 +97,11 @@ export function KeptPod({ unit, pod, project, held = false }: { unit: string; po
         <AppBanner tone="error" testID={`kept-failure-${unit}`} text={t(failure)} />
       ) : null}
       {pod.without_pod ? <Times unit={unit} without={pod.without_pod} /> : null}
+      {pod.without_pod && held ? (
+        <AppText role="caption" tone="muted" testID={`kept-held-${unit}`}>
+          {t("coordinator.worker.onHold")}
+        </AppText>
+      ) : null}
       {pod.unsaved ? <UnsavedWorkList work={pod.unsaved} testID={`kept-unsaved-${unit}`} /> : null}
       {mayChange && (pod.can_discard || starts) ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>

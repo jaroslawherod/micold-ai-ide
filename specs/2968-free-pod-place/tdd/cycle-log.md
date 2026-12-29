@@ -185,3 +185,13 @@ gave slot and place up again.
 
 - fault: the board does not ask for the pod (`pod_for_answer` returns at once): `an_answer_brings_a_parked_worker_back_for_its_turn` fails
 - green with it
+
+## Review round 1 (2026-12-29): fixes, each with its test run red first
+
+### Client: a worker without a pod is not "waiting on you" (review A F3), and what a BLOCKED task says (A F5)
+
+- red: `desk/workerList.test.tsx` `shows a worker of an open task without a pod by what it does, ...` (it said "waiting on you") and
+  `board.test.tsx` `shows who put a task on hold and why it waits, ...` (it said "Resumed: ..." of a task that nobody resumed): 2 failed, 55 passed
+- red with the old code put back: `desk/derive.test.ts` `counts a worker of an open task without a pod by what it does`, and the caption of a held
+  worker in `workerPod.test.tsx` (UI review F1): 3 failed, 209 passed with the one above
+- green: 711 tests of coordination and i18n

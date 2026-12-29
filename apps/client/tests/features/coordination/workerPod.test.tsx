@@ -191,6 +191,8 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.queryByTestId("kept-discard-u1")).toBeNull();
     // The server refuses the session of a held task until it is resumed.
     expect(screen.queryByTestId("kept-start-u3")).toBeNull();
+    expect(screen.getByTestId("kept-held-u3")).toHaveTextContent(en["coordinator.worker.onHold"]);
+    expect(screen.queryByTestId("kept-held-u1")).toBeNull();
     const start = jest.spyOn(mock.api.orchestrator, "startWorkerSession").mockResolvedValue(undefined as never);
     await press(screen.getByTestId("kept-start-u1"));
     expect(start).toHaveBeenCalledWith("u1");

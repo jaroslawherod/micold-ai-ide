@@ -12,7 +12,7 @@ import type {
 } from "@micold/protocol";
 import type { StateTone } from "../../ui/StateMark";
 import { overdueItems } from "./board";
-import { isUsers } from "./worker";
+import { isOffered } from "./worker";
 
 /** Children the user must act on come first. */
 const NEEDS_USER: ReadonlySet<ChildState> = new Set<ChildState>([
@@ -21,7 +21,7 @@ const NEEDS_USER: ReadonlySet<ChildState> = new Set<ChildState>([
 ]);
 
 /** Finished children sit at the end, greyed and collapsible (FR-024). */
-export const isFinished = (c: ChildRow): boolean => c.state === "done" && !isUsers(c.pod);
+export const isFinished = (c: ChildRow): boolean => c.state === "done" && !isOffered(c.pod);
 
 /**
  * A coordinator's children in page order (FR-021): needing the user first, then by last activity,
@@ -32,7 +32,7 @@ export function sortChildren(
   coordinator?: string,
 ): ChildRow[] {
   const rank = (c: ChildRow) =>
-    NEEDS_USER.has(c.state) || isUsers(c.pod) ? 0 : isFinished(c) ? 2 : 1;
+    NEEDS_USER.has(c.state) || isOffered(c.pod) ? 0 : isFinished(c) ? 2 : 1;
   return children
     .filter((c) => coordinator === undefined || c.coordinator === coordinator)
     .map((c, at) => ({ c, at }))
