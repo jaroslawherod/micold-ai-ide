@@ -223,7 +223,11 @@ pub struct Unreadable;
 /// The runs a list names, with what of a run is needed here.
 struct Listed {
     run: Run,
+    /// The name of the workflow, or its file.
     name: String,
+    /// The run gives the name of its workflow. One whose name is its title too may not: that is so when
+    /// the workflow sets `run-name`.
+    named: bool,
     event: String,
     branch: String,
     status: String,
@@ -253,6 +257,9 @@ fn listed(row: &Value) -> Result<Listed, Unreadable> {
     if created_at.is_empty() {
         return Err(Unreadable);
     }
+    let (name, path) = (text("name"), text("path"));
+    let named = name != text("display_title");
+    let file = path.rsplit('/').next().unwrap_or_default().to_owned();
     Ok(Listed {
         run: Run {
             id: number("id")?,
@@ -263,7 +270,8 @@ fn listed(row: &Value) -> Result<Listed, Unreadable> {
             url: text("html_url"),
             created_at,
         },
-        name: text("name"),
+        name: if named { name } else { file },
+        named,
         event: text("event"),
         branch: text("head_branch"),
         status: text("status"),
@@ -476,7 +484,7 @@ impl RepoState {
             while let Some((run, failed, name)) = cycle.newest.first().cloned() {
                 match self.ci.get(&run.workflow) {
                     Some(true) => {
-                        self.name(cycle, run.workflow, &name);
+                        self.name(cycle, run.workflow, (&name, false));
                         self.take_result(run, failed);
                         break;
                     }
@@ -614,7 +622,9 @@ impl RepoState {
 
     fn take_missing(&mut self, cycle: &mut Cycle, request: &Request) {
         match request {
-            Request::Run { id } | Request::Look { id } | Request::Jobs { run: id, .. } => {
+            // It stays seen: a list that still has the run would ask for its jobs in each cycle.
+            Request::Jobs { run, .. } => self.unread.retain(|u| u.run.id != *run),
+            Request::Run { id } | Request::Look { id } => {
                 // The run was deleted. A job that it broke stays broken until it passes (FR-008).
                 cycle.observed.insert(*id);
                 cycle.looked.insert(*id, cycle.now);
@@ -646,9 +656,12 @@ impl RepoState {
         row.branch == self.branch && EVENTS.contains(&row.event.as_str())
     }
 
-    fn name(&mut self, cycle: &mut Cycle, workflow: u64, name: &str) {
-        if cycle.named.insert(workflow) {
-            self.workflows.entry(workflow).or_default().name = name.to_owned();
+    /// Learns the `name` of a workflow: the one the newest run of a cycle gives (`named`). Its file
+    /// stands in until a run gives one.
+    fn name(&mut self, cycle: &mut Cycle, workflow: u64, (name, named): (&str, bool)) {
+        let known = &mut self.workflows.entry(workflow).or_default().name;
+        if (named && cycle.named.insert(workflow)) || known.is_empty() {
+            name.clone_into(known);
         }
     }
 
@@ -672,7 +685,7 @@ impl RepoState {
             return;
         }
         cycle.observed.insert(id);
-        self.name(cycle, workflow, &row.name);
+        self.name(cycle, workflow, (&row.name, row.named));
         self.take_run(row);
     }
 
@@ -1408,7 +1421,10 @@ mod tests {
         hub.deleted.insert(2);
         hub.run(3, 50)["status"] = json!("in_progress");
         hub.read();
-        assert!(!hub.state.seen.contains_key(&2) && hub.state.unread.is_empty());
+        assert_eq!(hub.jobs_read(), [2]);
+        assert!(hub.state.unread.is_empty());
+        hub.read();
+        assert_eq!(hub.jobs_read(), [0; 0], "the list still has it");
         hub.runs.remove(&3);
         hub.runs.remove(&1);
         hub.look = true;
@@ -1542,6 +1558,31 @@ mod tests {
         hub.set(2, "name", json!("Docs"));
         let names: Vec<Value> = hub.read().iter().map(|e| e["workflow"].clone()).collect();
         assert_eq!(names, ["CI", "Docs"]);
+    }
+
+    #[test]
+    fn a_workflow_whose_runs_have_titles_of_their_own_is_named_by_itself() {
+        // `run-name` puts the title of the run where the name of the workflow is otherwise.
+        let titled = |hub: &mut Hub, id: u64, title: &str| {
+            hub.set(id, "name", json!(title));
+            hub.set(id, "display_title", json!(title));
+            hub.set(id, "path", json!(".github/workflows/deploy.yml"));
+        };
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", LINT);
+        titled(&mut hub, 1, "Deploy 1 by ann");
+        assert_eq!(hub.read()[0]["workflow"], "deploy.yml");
+        hub.ended(2, 0, "success", GOOD);
+        titled(&mut hub, 2, "Deploy 2 by bob");
+        assert_eq!(hub.read()[0]["workflow"], "deploy.yml");
+        // The title of a push is that of its commit; the title of a scheduled run is the name.
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", LINT);
+        hub.set(1, "display_title", json!("fix: it"));
+        hub.ended(2, 800, "failure", LINT);
+        hub.set(2, "event", json!("schedule"));
+        titled(&mut hub, 2, "CI");
+        assert_eq!(hub.read()[0]["workflow"], "CI");
     }
 
     #[test]

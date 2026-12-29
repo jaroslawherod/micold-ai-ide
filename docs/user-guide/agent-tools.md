@@ -770,7 +770,7 @@ change through `read_inbox`; a worker gets none.
 
 | Event | Means |
 |---|---|
-| `main_ci_failed` | a workflow fails on the default branch. It names the `workflow`, the `run` with its number and page, the `commit` and up to 20 `failed_jobs`, with the number of the others in `more_failed_jobs`. A job with `new: true` is one you were not told of before; a job whose `name` is `null` stands for a run that failed without a failed job, as one that could not start. `already_failing` says that you were told before that this workflow fails |
+| `main_ci_failed` | a workflow fails on the default branch. It names the `workflow` (by its file when it sets `run-name`), the `run` with its number and page, the `commit` and up to 20 `failed_jobs`, with the number of the others in `more_failed_jobs`. A job with `new: true` is one you were not told of before; a job whose `name` is `null` stands for a run that failed without a failed job, as one that could not start. `already_failing` says that you were told before that this workflow fails |
 | `main_ci_recovered` | each job of the workflow that was failing has passed since, in the `run` named or an earlier one. A later failure is told again |
 
 The runtime starts no fix: the coordinator looks at the run and decides. An event comes within about a
@@ -788,7 +788,8 @@ No event comes for:
   unless the newest run with a result is that one;
 - a broken job that was renamed or removed: no later run proves that it passes, so its `main_ci_recovered` does
   not come;
-- a repository that is not on GitHub, or CI outside GitHub Actions.
+- a repository that is not on GitHub, or CI outside GitHub Actions;
+- a repository that was renamed or moved on GitHub, until the project has its new address.
 
 When GitHub cannot be read, no event comes, what is known stays, and the reason is in the orchestrator's log; a failure
 that is still there afterwards is told then. The project's token must be allowed to read *Actions*

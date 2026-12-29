@@ -580,7 +580,8 @@ pub(crate) fn watch(
                         continue;
                     }
                     let mut memory = before.remove(&of.repo).unwrap_or_default();
-                    if memory.due > now {
+                    // One that is further away than a cycle is of a clock that was set back.
+                    if memory.due > now && memory.due - now <= every() {
                         waiting.insert(of.repo, memory);
                         continue;
                     }

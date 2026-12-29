@@ -52,12 +52,12 @@ impl Runs {
         Some(match asked[..] {
             ["runs"] => (200, list(&repo, runs.iter(), query)),
             ["runs", id] => {
-                let found = runs.iter().find(|r| r["id"].to_string() == id);
+                let found = runs.iter().find(|r| r["id"].as_u64() == id.parse().ok());
                 found.map_or_else(missing, |r| (200, rest_run(&repo, r)))
             }
             ["runs", id, "attempts", attempt, "jobs"] => {
                 let key = (repo, id.parse().ok()?, attempt.parse().ok()?);
-                let known = runs.iter().any(|r| r["id"].to_string() == id);
+                let known = runs.iter().any(|r| r["id"].as_u64() == id.parse().ok());
                 let jobs = self.jobs.get(&key).filter(|_| known);
                 let jobs = jobs.and_then(Value::as_array);
                 jobs.map_or_else(missing, |jobs| {
@@ -67,7 +67,9 @@ impl Runs {
                 })
             }
             ["workflows", id, "runs"] => {
-                let of = runs.iter().filter(|r| r["workflow_id"].to_string() == id);
+                let of = runs
+                    .iter()
+                    .filter(|r| r["workflow_id"].as_u64() == id.parse().ok());
                 (200, list(&repo, of, query))
             }
             _ => return None,
