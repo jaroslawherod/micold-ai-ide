@@ -510,6 +510,27 @@ describe("every phase, cause and wait has words in both languages (#2814 SC-007)
   });
 });
 
+describe("the position of a task that waits for IMPLEMENT (#2903 FR-004, FR-005)", () => {
+  beforeEach(() => width(1280));
+
+  it.each([
+    ["en", "Paused: waits for a free place in Implement, position 2", "Paused: waits for a free place in Implement", "Waits for the checks"],
+    ["pl", "Wstrzymane: czeka na wolne miejsce w fazie Implementacja, pozycja 2", "Wstrzymane: czeka na wolne miejsce w fazie Implementacja", "Czeka na wyniki testów"],
+  ] as const)("reads in %s as one text, and only when the position is there", async (locale, placed, plain, checks) => {
+    localeStore.getState().setLocale(locale);
+    const { task, push } = await mounted();
+    await push(
+      task("a", "plan", 0, { waiting: { cause: "phase", phase: "implement", position: 2 } }),
+      task("b", "plan", 1, { waiting: { cause: "phase", phase: "implement" } }),
+      task("c", "ci", 2, { waiting: { cause: "checks" } }),
+    );
+    // One text node in the one mark, so a screen reader reads the wait and the position together.
+    expect(within(screen.getByTestId("task-wait-a")).getByText(placed)).toBeTruthy();
+    expect(within(screen.getByTestId("task-wait-b")).getByText(plain)).toBeTruthy();
+    expect(within(screen.getByTestId("task-wait-c")).getByText(checks)).toBeTruthy();
+  });
+});
+
 const held = (over: Partial<NonNullable<TaskRow["hold"]>> = {}): Partial<TaskRow> => ({ holds_slot: false, hold: { since: 1_700_000_000, by: { kind: "user", name: "jaro" }, ...over } });
 const marked = (place: number, lacks?: FirstLacks): Partial<TaskRow> => ({ first: { place, since: 1_700_000_000, by: { kind: "user", name: "jaro" }, ...(lacks ? { lacks } : {}) } });
 

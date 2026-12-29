@@ -58,9 +58,9 @@ Nothing: existing crates, client and test targets.
 
 **Independent Test**: fill IMPLEMENT, record two more plans, read both cards, end one task and read again.
 
-- [ ] T011 [US2] Write failing client tests in `apps/client/tests/features/coordination/board.test.tsx` for the text of `useItemText`: with a position it reads "Paused: waits for a free place in {phase}, position {position}" (and the Polish text), without one it reads as today, other waits are unchanged, and one `Mark` of `BoardItem.tsx` carries the whole string
-- [ ] T012 [US2] Pick `board.wait.phasePosition` when `waiting.position` is there in `apps/client/src/features/coordination/useItemText.ts` (and `board.ts` where the key is chosen); add the key to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json`. UI rules: R-TYPE-1, R-TYPE-2, R-TYPE-4, R-CARD-1, R-COLOR-3, R-COLOR-4, R-SPACE-1, R-STATE-1..3 of `docs/development/ui-design-rules.md`; the text wraps at `BOARD_COLUMN_MIN_WIDTH` and is not truncated, in Polish too
-- [ ] T013 [P] [US2] In `docs/user-guide/coordinators.md` describe what the card shows, what the position means and that it can get worse (FR-013)
+- [X] T011 [US2] Write failing client tests in `apps/client/tests/features/coordination/board.test.tsx` for the text of `useItemText`: with a position it reads "Paused: waits for a free place in {phase}, position {position}" (and the Polish text), without one it reads as today, other waits are unchanged, and one `Mark` of `BoardItem.tsx` carries the whole string
+- [X] T012 [US2] Pick `board.wait.phasePosition` when `waiting.position` is there in `apps/client/src/features/coordination/useItemText.ts` (and `board.ts` where the key is chosen); add the key to `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json`. UI rules: R-TYPE-1, R-TYPE-2, R-TYPE-4, R-CARD-1, R-COLOR-3, R-COLOR-4, R-SPACE-1, R-STATE-1..3 of `docs/development/ui-design-rules.md`; the text wraps at `BOARD_COLUMN_MIN_WIDTH` and is not truncated, in Polish too
+- [X] T013 [P] [US2] In `docs/user-guide/coordinators.md` describe what the card shows, what the position means and that it can get worse (FR-013)
 
 **Checkpoint**: client tests pass.
 
