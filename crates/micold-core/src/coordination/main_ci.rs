@@ -259,6 +259,8 @@ fn listed(row: &Value) -> Result<Listed, Unreadable> {
     }
     let (name, path) = (text("name"), text("path"));
     let named = name != text("display_title");
+    // Without the `@<ref>` that may follow it.
+    let path = path.split('@').next().unwrap_or_default();
     let file = path.rsplit('/').next().unwrap_or_default().to_owned();
     Ok(Listed {
         run: Run {
@@ -1571,6 +1573,9 @@ mod tests {
         let mut hub = Hub::new();
         hub.ended(1, 900, "failure", LINT);
         titled(&mut hub, 1, "Deploy 1 by ann");
+        // GitHub may put the ref of the file behind it.
+        let path = ".github/workflows/deploy.yml@refs/heads/main";
+        hub.set(1, "path", json!(path));
         assert_eq!(hub.read()[0]["workflow"], "deploy.yml");
         hub.ended(2, 0, "success", GOOD);
         titled(&mut hub, 2, "Deploy 2 by bob");

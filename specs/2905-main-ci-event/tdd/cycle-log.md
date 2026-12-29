@@ -41,3 +41,9 @@ Append only. Newest last. Commands run through `scripts/dev/build-lock.sh`.
 - red: `cargo test -p micold-orchestrator --test main_ci --test orchestrator -- main_ci:: on_main`: `17 passed; 5 failed`, and the end-to-end test: `the same failure`, 2 events instead of 1
 - green: core `31 passed; 0 failed`; orchestrator `22 passed; 0 failed` and `1 passed; 0 failed`
 - notes: `a_run_that_left_both_lists_is_read_by_its_id` expected the same failure to be told twice, as T008 did it; it now expects no second event
+
+## Cycle 7: a MINOR of review A, round 2
+
+- test: `a_workflow_whose_runs_have_titles_of_their_own_is_named_by_itself` now has a `path` with a ref behind it
+- red: `cargo test -p micold-core --lib coordination::main_ci`: `31 passed; 1 failed`, `left: "main"`, `right: "deploy.yml"`
+- green: `cargo test -p micold-core --lib coordination::`: `441 passed; 0 failed`
