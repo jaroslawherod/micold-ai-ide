@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M2: T065-T078 (T064 waits for the owner's real-sizes.json, asked 2026-12-29; its constants and test can follow in M3). Include: start_token_use in collector.rs returns early when a handle exists (M1 review B MINOR)."
+next_step: "M2: verify, gate and PR (T065-T078 done; T064 waits for the owner's real-sizes.json, its constants and test can follow in M3)."
 prs:
   - pr: 3148
     purpose: design
@@ -504,8 +504,7 @@ reviews:
     verdict: "CLEAN (no client change since the UI review)"
 declined: []
 handover: |
-  M2 backend (T065-T072) done and pushed; core, orchestrator clippy and token_use tests green. Next: T073 (mock), then T074-T078 (page). Skip T064.
-  For the page: view types in packages/protocol generated client-api.ts (SubjectKind project|coordinator; UseRow.kind; beside; coordinators[{id,name|null}]; measures.*; contracts/client-api.md §1). get_token_use applies `period` for project and coordinator. useTokenUse.ts `touches` still matches only task and session: a project matches change.project, a coordinator change.coordinator or change.handed_by. mock/tokenUse.ts has empty measures, no beside yet.
+  M2 tasks T065-T078 done and pushed (T064 waits for the owner's file). Next: verify, gate and PR for M2 (tasks/verify.md, gate.md, pr.md). Page checks: tsc, eslint, jest 3605 passed, playwright Chromium (token-use, settings-project-card, desk: 64 passed, mock export); Firefox and WebKit only in CI (run-e2e).
 escalation: None.
 followups:
   - "Possible coordination bug, seen in T065, not ours: after answer_question of a question the coordinator never acknowledged, later coordinator events type no pointer (messages.rs pointer_of / core needs_pointer: the answered question keeps pointer_pending with acked_at null, and read_inbox no longer lists it). The e2e reads and acknowledges before answering."
