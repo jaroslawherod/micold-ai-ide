@@ -6,6 +6,7 @@ use micold_core::platform::mcp::jsonrpc::ListScope;
 use micold_core::sessions::token_use::estimate::is_code;
 use micold_core::sessions::token_use::{LaunchNote, Owner, PartKind, Piece, Source, Thing};
 use micold_core::workspaces::depth::Role;
+use micold_daemon::platform::task_flows::FlowNames;
 use micold_daemon::sessions::token_use::launch_note::{take, Launch};
 
 /// Every file holds this, and no note may.
@@ -65,6 +66,15 @@ impl Dirs {
     }
 
     fn take(&self, pieces: &[(Owner, String)], tools: Option<ListScope>) -> LaunchNote {
+        self.take_with(None, pieces, tools)
+    }
+
+    fn take_with(
+        &self,
+        flow: Option<&FlowNames>,
+        pieces: &[(Owner, String)],
+        tools: Option<ListScope>,
+    ) -> LaunchNote {
         let at = self.root.path();
         take(&Launch {
             at: 7,
@@ -76,6 +86,7 @@ impl Dirs {
             cwd: &at.join("repo"),
             others: &[at.join("other")],
             plugin: Some(&at.join("plugin")),
+            flow,
             user: Some(&at.join("user")),
             user_file: Some(&at.join("user/.claude.json")),
         })
@@ -175,6 +186,19 @@ fn a_launch_note_says_whose_each_name_is_and_keeps_no_text() {
     );
     let text = serde_json::to_string(&note).unwrap();
     assert!(!text.contains(SECRET), "{text}");
+}
+
+#[test]
+fn a_launch_note_names_what_the_tasks_flow_passes() {
+    let names = |name: &str, source| [(name.to_owned(), source)].into();
+    let flow = FlowNames {
+        skills: names("task-flow:house-style", Source::Harness),
+        agents: names("flow-review", Source::Micold),
+    };
+    let note = Dirs::new().take_with(Some(&flow), &[], None);
+    assert_eq!(note.skills["task-flow:house-style"], Source::Harness);
+    assert_eq!(note.agents["flow-review"], Source::Micold);
+    assert_eq!(note.agents["reviewer"], Source::Harness);
 }
 
 /// T027: the state file and the collector.

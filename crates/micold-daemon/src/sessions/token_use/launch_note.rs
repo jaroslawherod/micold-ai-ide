@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use micold_core::workspaces::depth::Role;
 
+use crate::platform::task_flows::FlowNames;
 use crate::sessions::additions::{json_of, markdown_in, servers_of, skills_in, PLUGIN};
 use micold_core::platform::mcp::jsonrpc::{ListScope, SERVER_NAME};
 use micold_core::platform::mcp::tools as catalog;
@@ -29,6 +30,8 @@ pub struct Launch<'a> {
     pub others: &'a [PathBuf],
     /// The plugin directory of the project's additions, when one was laid out.
     pub plugin: Option<&'a Path>,
+    /// What the task's flow passes by name, for its worker.
+    pub flow: Option<&'a FlowNames>,
     /// The user's config directory of the CLI, and its `.claude.json`.
     pub user: Option<&'a Path>,
     pub user_file: Option<&'a Path>,
@@ -113,6 +116,9 @@ fn skills(launch: &Launch<'_>) -> BTreeMap<String, Source> {
     if let Some(plugin) = launch.plugin {
         owned(&mut all, Source::Harness, skills_in(plugin).map(of_plugin));
     }
+    if let Some(flow) = launch.flow {
+        all.extend(flow.skills.clone());
+    }
     all
 }
 
@@ -128,6 +134,9 @@ fn agents(launch: &Launch<'_>) -> BTreeMap<String, Source> {
     }
     let own = launch.cwd.join(".claude/agents");
     owned(&mut all, Source::Harness, markdown_in(&own));
+    if let Some(flow) = launch.flow {
+        all.extend(flow.agents.clone());
+    }
     all
 }
 

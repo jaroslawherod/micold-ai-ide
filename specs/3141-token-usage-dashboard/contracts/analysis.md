@@ -58,7 +58,7 @@ one place and are set by the recorded sizes test (SC-004).
 | the answer of the request before | `Conversation/Answers`, estimate = its `output_tokens` |
 | anything else with a text | `ClaudeCode/OwnInstructions` |
 
-*Skills and agents*: a name with `micold-flow:` is Micold's (`FlowInstructions`), with `project-additions:` the project's; else by where the launch note found it: under the repository (`.claude/skills`, `.claude/agents`) the project's, in the user's directory `UserConfiguration`, else Claude Code's.
+*Skills and agents*: a name with `micold-flow:` is Micold's (`FlowInstructions`), with `project-additions:` the project's; else by where the launch note found it: under the repository (`.claude/skills`, `.claude/agents`) the project's, in the user's directory `UserConfiguration`, else Claude Code's. The note also holds what a task's flow passes: the skills of its frozen folder (files of the project's repository, so the project's) and the agents of `--agents`, Micold's unless a step that they run is the project's own.
 *Servers*: `micold` is Micold's (`Tool/<name>`); `micold-<upstream>`, those of `.mcp.json` and of the additions are the project's (`McpServer/<server>`); those of the user's own file `UserConfiguration`.
 *Files*: a `Read` of a file that is an owner's (an instruction file, a skill, `.micold/`) has that owner. A shell call of `micold-flow`: for each file `.micold/flow/**/instructions.md` whose trimmed text the output contains, that many bytes are `Harness/FlowStep/<step>`, the rest `Micold/FlowStep`.
 In a coordinator's session `Harness` is its state area; the client names it so.

@@ -49,7 +49,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::platform::ranked_lock::{ranks, RankedGuard, RankedMutex};
-use crate::platform::task_flows::{FlowLaunch, LaunchParts, TaskFlows};
+use crate::platform::task_flows::{FlowLaunch, FlowNames, LaunchParts, TaskFlows};
 use crate::sessions::activity::{turn_change, Activity, ActivityEvent, HookKind};
 
 use crate::access::task_credentials::{TaskCredentials, TaskOrder};
@@ -2701,6 +2701,7 @@ impl DaemonState {
     ) -> Result<Vec<OsString>, String> {
         use micold_core::platform::mcp::jsonrpc::ListScope;
         let by_flow = flow.is_some();
+        let mut flow_names = None;
         let (prompt, of_flow) = match flow {
             None => (None, Vec::new()),
             Some(parts) => {
@@ -2708,6 +2709,7 @@ impl DaemonState {
                 if let Some(hooks) = self.hooks.get() {
                     hooks.set_session_env(id, parts.settings_env);
                 }
+                flow_names = Some(parts.names);
                 (Some(parts.prompt_pieces), parts.args)
             }
         };
@@ -2748,7 +2750,8 @@ impl DaemonState {
                 SessionKind::Structured => ListScope::Structured,
                 _ => ListScope::Terminal,
             });
-            self.take_launch_note(id, spec, kind, plugin_dir.as_deref(), tools, role, &pieces);
+            let plugins = (plugin_dir.as_deref(), flow_names.as_ref());
+            self.take_launch_note(id, spec, kind, plugins, tools, role, &pieces);
         } else {
             self.token_use_tap(|| Tap::OtherCli {
                 session: id.0.to_string(),
@@ -3031,7 +3034,8 @@ impl DaemonState {
         id: SessionId,
         spec: &LaunchSpec,
         kind: SessionKind,
-        plugin: Option<&Path>,
+        // The additions' plugin, and what the task's flow names.
+        (plugin, flow): (Option<&Path>, Option<&FlowNames>),
         tools: Option<micold_core::platform::mcp::jsonrpc::ListScope>,
         role: Option<micold_core::workspaces::depth::Role>,
         pieces: &[(Owner, String)],
@@ -3069,6 +3073,7 @@ impl DaemonState {
                 .map(|(_, path)| path.clone())
                 .collect::<Vec<_>>(),
             plugin,
+            flow,
             user: user.as_deref(),
             user_file: locations.claude_json().as_deref(),
         });

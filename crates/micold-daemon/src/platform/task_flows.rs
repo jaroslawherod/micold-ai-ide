@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use micold_core::platform::protocol::messages::TaskFlowRef;
-use micold_core::sessions::token_use::Owner;
+use micold_core::sessions::token_use::{Owner, Source};
 
 /// A launch of a worker's session.
 #[derive(Debug, Clone, Copy)]
@@ -38,6 +38,18 @@ pub struct LaunchParts {
     pub env: Vec<(String, String)>,
     /// The variables of the settings file, which no file of the branch overrides.
     pub settings_env: BTreeMap<String, String>,
+    /// What the arguments name (#3141).
+    pub names: FlowNames,
+}
+
+/// The skills and agents that a flow gives its worker, by the name the CLI gives them, each with
+/// whose text it is (#3141).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FlowNames {
+    /// The skills of the frozen folder.
+    pub skills: BTreeMap<String, Source>,
+    /// The agents of the steps.
+    pub agents: BTreeMap<String, Source>,
 }
 
 /// The flows of the tasks this daemon has a worker of. Every call is **blocking**, and every error a

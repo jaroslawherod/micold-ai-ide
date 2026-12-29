@@ -224,6 +224,12 @@ decisions:
     answer: "It drops cost-state lines (analysis.md §8 updated)"
     by: agent-resolved
     evidence: "compact.jsonl: the reported figures hold the compaction's own request"
+  - id: D50
+    phase: implement
+    question: "Whose are the skills and agents that a flow worker gets by --plugin-dir and --agents?"
+    answer: "The frozen folder's skills are the project's; an agent is Micold's unless a step it runs has layer project; micold-flow: names are Micold's by prefix (contract updated)"
+    by: agent-resolved
+    evidence: "flow/micold_flow/combine.py SKILLS = .claude/skills; layer in the bundle's steps"
 reviews:
   - review: spec
     round: 1
