@@ -12391,7 +12391,7 @@ mod command_text_tests {
                 claude,
                 &[(
                     Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
-                    (&role).to_string(),
+                    role.to_string(),
                 )],
                 true,
             );
