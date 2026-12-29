@@ -2403,6 +2403,39 @@ async fn a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work() 
     assert!(audit[0].1.contains("could not be read"), "{audit:?}");
 }
 
+/// #3190: the pod of a kept worker is given back while a discard reads what is unsaved in it. The
+/// stopped daemon answers nothing more, so the discard is judged by what was read last, at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_discard_whose_pod_is_given_back_under_it_shows_what_was_read_last() {
+    // No deadline ends a read here: only the end of the pod does.
+    let (stand, office) = Stand::with_slow_reads().await;
+    let row = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.is_away(&row).await;
+    let mut ws = stand.api.client().await;
+    let started = ws
+        .ask(json!({"id":1,"type":"start_worker_session","unit":row.unit}))
+        .await;
+    assert_eq!(started["type"], "ok", "{started}");
+    stand.is_back(&row).await;
+
+    let read = hold::HeldRead::of(&at);
+    ws.send(json!({"id":2,"type":"discard_worker_pod","unit":row.unit,"seen":""}))
+        .await;
+    read.begins().await;
+    // Nobody uses the session for ten minutes, so the pod is given back.
+    stand.leaps(601).await;
+    stand.is_away(&row).await;
+
+    let shown = ws.reply(2).await;
+    assert_eq!(shown["type"], "loss_confirmation", "{shown}");
+    let unsaved = &shown["workers"][0]["unsaved"];
+    assert_eq!(unsaved["read"], "read", "{shown}");
+    assert!(unsaved.to_string().contains("draft"), "{shown}");
+}
+
 /// FR-028: what would change a worker's daemon is refused; one without a worker may be removed,
 /// after its unsaved work was shown (FR-021).
 #[tokio::test(flavor = "multi_thread")]

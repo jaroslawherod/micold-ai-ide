@@ -383,9 +383,15 @@ pub trait AiCliProvider {
     /// the first typed prompt. Added to every launch of the session, resumes and respawns too.
     fn role_prompt_args(&self, prompt: &str) -> Option<Vec<String>>;
 
-    /// The arguments that give a session its [`system_prompt`] from `role` and `added` (#2996).
-    fn system_prompt_args(&self, role: Option<&str>, added: Option<&str>) -> Option<Vec<String>> {
-        self.role_prompt_args(&system_prompt(role, added)?)
+    /// The arguments that give a session its [`system_prompt`] from `role`, `added` (#2996) and
+    /// `tools` (#3180).
+    fn system_prompt_args(
+        &self,
+        role: Option<&str>,
+        added: Option<&str>,
+        tools: Option<&str>,
+    ) -> Option<Vec<String>> {
+        self.role_prompt_args(&system_prompt(role, added, tools)?)
     }
 
     fn tool_server_support(&self) -> ToolServerSupport;
@@ -2882,17 +2888,26 @@ impl AiCliProvider for FakeAiCliProvider {
 
 /// The text for [`AiProvider::role_prompt_args`]: that of the session's `role`, and after it the
 /// instructions that a user confirmed for the workers of the project (#2996 FR-023), which are the
-/// weakest source of all. `None` without either.
+/// weakest source of all, and last what a session is told of its `tools` (#3180). `None` without any.
 #[must_use]
-pub fn system_prompt(role: Option<&str>, added: Option<&str>) -> Option<String> {
+pub fn system_prompt(
+    role: Option<&str>,
+    added: Option<&str>,
+    tools: Option<&str>,
+) -> Option<String> {
     const ADDED: &str = "## Added instructions\n\nA user confirmed them for the workers of this \
         project. Where they disagree with anything else that you are told, as by the CLAUDE.md of a \
         repository, the other holds.\n\n";
     let added = added.map(|text| format!("{ADDED}{}", text.trim()));
-    match (role.map(str::trim_end), added) {
-        (Some(role), Some(added)) => Some(format!("{role}\n\n{added}")),
-        (role, added) => added.or_else(|| role.map(str::to_owned)),
-    }
+    let parts: Vec<String> = [
+        role.map(|text| text.trim_end().to_owned()),
+        added,
+        tools.map(str::to_owned),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 #[cfg(test)]
@@ -2902,19 +2917,23 @@ mod structured_args_tests {
     /// #2996 FR-023: one text, for the CLI takes the option once, and it says what goes before it.
     #[test]
     fn added_instructions_follow_the_role_and_give_way_to_every_other() {
-        assert_eq!(system_prompt(None, None), None);
+        assert_eq!(system_prompt(None, None, None), None);
         assert_eq!(
-            system_prompt(Some("be a worker\n"), None).unwrap(),
+            system_prompt(Some("be a worker\n"), None, None).unwrap(),
             "be a worker"
         );
-        let both = system_prompt(Some("be a worker\n"), Some("\nbe short\n")).unwrap();
-        let alone = system_prompt(None, Some("be short")).unwrap();
+        let both = system_prompt(Some("be a worker\n"), Some("\nbe short\n"), None).unwrap();
+        let alone = system_prompt(None, Some("be short"), None).unwrap();
         assert_eq!(both, format!("be a worker\n\n{alone}"));
         assert!(alone.starts_with("## Added instructions\n"), "{alone}");
         assert!(
             alone.contains("the CLAUDE.md of a repository") && alone.ends_with("\n\nbe short"),
             "{alone}"
         );
+        // #3180: what the session is told of its tools comes last, with or without the others.
+        let all = system_prompt(Some("be a worker\n"), Some("be short"), Some("use it"));
+        assert_eq!(all, Some(format!("{both}\n\nuse it")));
+        assert_eq!(system_prompt(None, None, Some("use it")).unwrap(), "use it");
     }
 
     /// #2894: Claude Code takes the role prompt as an appended system prompt; the other CLIs have

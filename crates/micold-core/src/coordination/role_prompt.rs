@@ -163,7 +163,7 @@ pub fn render_parts(
 
 /// Put the instructions `added` to the project's workers behind `parts`, as [`system_prompt`] does.
 pub fn push_added(parts: &mut Vec<(Owner, String)>, added: Option<&str>) {
-    if let Some(added) = system_prompt(None, added) {
+    if let Some(added) = system_prompt(None, added, None) {
         let gap = match parts.last_mut() {
             Some((_, last)) => {
                 last.truncate(last.trim_end().len());
@@ -373,7 +373,7 @@ mod tests {
                     let rendered = render(role, &facts(), *extension).unwrap();
                     let passed = match added {
                         None => rendered,
-                        Some(_) => system_prompt(Some(&rendered), added).unwrap(),
+                        Some(_) => system_prompt(Some(&rendered), added, None).unwrap(),
                     };
                     assert_eq!(joined, passed, "{role:?} {extension:?} {added:?}");
                     let mut expected = owners.clone();
@@ -386,7 +386,10 @@ mod tests {
         let alone = render_parts(None, &facts(), None, Some("be short")).unwrap();
         assert_eq!(
             alone,
-            vec![(confirmed, system_prompt(None, Some("be short")).unwrap())]
+            vec![(
+                confirmed,
+                system_prompt(None, Some("be short"), None).unwrap()
+            )]
         );
         assert_eq!(render_parts(None, &facts(), None, None).unwrap(), vec![]);
     }
