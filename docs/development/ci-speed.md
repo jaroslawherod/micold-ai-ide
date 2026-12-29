@@ -72,13 +72,14 @@ Pushes to `main` took 9,600 of them (29%).
 | cancelled otherwise, or running | 9 | 500 |
 
 10 runs had a second attempt. 19 of the 50 pull requests merged `main` into their branch at least
-once (68 merge commits), although the ruleset does not require an up-to-date branch.
+once (68 merge commits), although the ruleset does not require an up-to-date branch
+(#3201).
 
 **Failures that are not the pull request's own** (the same test failed on branches that differ, or
 on `main`; flaky and broken-on-`main` are not told apart):
 
-- `tuning::t5_without_the_listener_…` (kind `workers2`);
-- `desk-bottom.spec.ts` (#3001, WebKit); `default-models.spec.ts` (#3184, fixed by #3187);
+- `tuning::t5_without_the_listener_…` (kind `workers2`, #3200);
+- `desk-bottom.spec.ts` (WebKit, #3102, closed); `default-models.spec.ts` (#3184, fixed by #3187);
 - `no-daemon-` `toHaveCount` in the `local-a` leg (#3133);
 - `micold-orchestrator` `worker_pods` tests that fail after about 22 s, a different one each time
   (#2979, #3121, #3185, #3190, #3193).
