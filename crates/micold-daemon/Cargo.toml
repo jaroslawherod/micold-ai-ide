@@ -512,3 +512,7 @@ path = "tests/hold_terminal.rs"
 [[test]]
 name = "respawn_backoff_ladder"
 path = "tests/respawn_backoff_ladder.rs"
+
+[[test]]
+name = "token_use_teardown"
+path = "tests/token_use_teardown.rs"

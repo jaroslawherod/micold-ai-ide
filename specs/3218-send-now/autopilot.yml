@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M1: run the targeted tests of T007 to T020, tick them, then verify.md"
+next_step: "milestone M1: see the tests of T008 to T020 fail on broken rules, tick them, then verify.md and pr.md"
 prs:
   - pr: 3222
     purpose: design
@@ -192,12 +192,23 @@ reviews:
     verdict: "MINOR-ONLY: 2 MINOR, fixed, prose only; scoped round approved with the escalation's answer (option A)"
 declined: []
 handover: |
-  Restarted unit (part 3). The code and tests of T007 to T020 are all written (commits e2d12ee37, fe2b9a508) and
-  core, daemon and orchestrator build with their tests. The diffs of state.rs, structured.rs, input.rs, turn.rs and
-  saved_queue.rs were read against data-model.md: nothing open. T007: S-15 was probed again and holds.
-  Next: run the targeted tests (core structured/client_api and --test main; daemon structured_input,
-  structured_input_saved, structured_effort, structured_backend and --lib; orchestrator ws_send_now and
-  ws_turn_queue), see a few rules fail when broken, tick T007 to T020, then tasks/verify.md and pr.md.
+  Part 3. No PR yet; skip branch-start.sh. origin/main (#3223, #3221, #3164) is merged in. It took protocol 141, so
+  send now is protocol 142 and M3 is 143 (code, tests, spec, plan and tasks changed).
+  Code and tests of T007 to T020 are all written; T007 is ticked (S-15 was probed again with CLI 2.1.358, it holds).
+  The daemon and core diffs were read against data-model.md: nothing open.
+  Before the merge of main, green: core lib and --test main, daemon --lib and all structured_* targets,
+  structured_input and structured_input_saved 15 runs in a row, ws_send_now with ws_turn_queue 4 in a row.
+  After it: cargo check --workspace --tests, api-types.sh --check and core --test main (but a version pin, fixed since).
+  Next: 1. The tests of T008 to T020 came with their code and were never seen to fail on behaviour: break rules
+  (hold, order of returns, unsure after an edit, before_event with receipts, slash filter in step, Queues::held in
+  send_now, deferred model in write_message, returned in delivery_failed, to_save without handed, stop_asked in
+  content.rs), see each test fail, restore, and log it in tdd/cycle-log.md. 2. Tick T008 to T020.
+  3. tasks/verify.md: scoped gate and review A (high), then review B. 4. tasks/pr.md; label docs-not-needed,
+  title ends (#3218), body Refs #3218, mark it ready.
+  Test runs here: set TMPDIR to a directory in /dev/shm (64 MB): a synced write to the disk took 400 ms, which fails
+  quick_edits_are_saved_in_order and starts of the orchestrator; and `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`,
+  which this session has set and a_structured_launch_forwards_subagent_text trips on. Neither is this change's.
+  Seen once under load, then 3 green: structured_lifecycle stop_start_restart_and_kill_report_a_terminal_sessions_states.
   Tools: cargo only through `mise exec -- scripts/dev/build-lock.sh cargo`, detached, waited for with hold.sh.
 escalation: None.
 followups: []

@@ -2245,6 +2245,15 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
+            // A task and a session show all there is: the period is for M2's subjects.
+            RequestBody::GetTokenUse { subject, .. } => ServerBody::TokenUse {
+                view: Box::new(
+                    self.directory
+                        .get_token_use(&subject)
+                        .await
+                        .map_err(|e| Box::new(e.to_message(id)))?,
+                ),
+            },
             RequestBody::GetPlanUsage { daemon } => ServerBody::PlanUsage {
                 usage: self
                     .directory

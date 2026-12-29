@@ -1778,6 +1778,8 @@ impl SqlQueueStore {
                 .await?
                 .try_get("s")?;
         let mut stored = Vec::new();
+        // #3141: dates the part of a request; `now` has only seconds.
+        let at_ms = super::board::wall_ms();
         for change in changes {
             let (item, from, to, cause) = match &change {
                 Change::Moved {
@@ -1796,8 +1798,8 @@ impl SqlQueueStore {
             };
             seq += 1;
             sqlx::query(
-                "INSERT INTO board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                "INSERT INTO board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at, \
+                 at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(self.tenant())
             .bind(seq)
@@ -1806,6 +1808,7 @@ impl SqlQueueStore {
             .bind(to)
             .bind(cause.as_str())
             .bind(now)
+            .bind(at_ms)
             .execute(&mut *conn)
             .await?;
             stored.push((seq, change));

@@ -393,6 +393,37 @@ async fn a_kept_pod_whose_volume_is_gone_is_released_in_silence() {
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
 }
 
+/// #3185: the volume goes while what is unsaved in the kept pod is read. The dead daemon answers
+/// nothing more, so the release does not wait for that read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_pod_whose_volume_goes_under_a_read_is_released_at_once() {
+    // No deadline ends a read here: only the loss of the volume does.
+    let (stand, office) = Stand::with_slow_reads().await;
+    let row = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.is_away(&row).await;
+    let mut ws = stand.api.client().await;
+    let started = ws
+        .ask(json!({"id":1,"type":"start_worker_session","unit":row.unit}))
+        .await;
+    assert_eq!(started["type"], "ok", "{started}");
+    stand.is_back(&row).await;
+
+    let read = super::hold::HeldRead::of(&at);
+    // The kept pod in use is checked again after a while.
+    stand.leaps(61).await;
+    read.begins().await;
+    let daemon = row.instance.as_ref().unwrap();
+    stand.listener.kill(daemon);
+    stand.goes_offline(daemon).await;
+    stand.volume_gone(&row);
+    stand.nothing_left(&office).await;
+    assert_eq!(stand.events_since(&office).await, ["worker_kept"]);
+    assert_eq!(stand.unit(&row).await.record.state, UnitState::Done);
+}
+
 /// US5.7, FR-034: a user may discard an unreachable worker, on which it is lost; one that is back
 /// first stays.
 #[tokio::test(flavor = "multi_thread")]

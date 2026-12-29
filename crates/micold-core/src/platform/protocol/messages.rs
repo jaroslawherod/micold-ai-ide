@@ -1408,6 +1408,21 @@ pub enum ClientMsg {
         /// The whole new `ledger.md`.
         content: String,
     },
+    /// What a session's requests used (#3141, contracts/link.md), pushed by a daemon to its
+    /// orchestrator. A JSON control frame on the link, sent only when the verdict listed
+    /// `token-use/1`; answered [`DaemonMsg::TokenUseStored`]. A daemon that receives it refuses
+    /// it.
+    TokenUse {
+        /// The records; their `n` names the batch in the answer.
+        batch: crate::platform::token_use::UseBatch,
+    },
+    /// The orchestrator asks for all the token use a daemon has not sent, before the instance is
+    /// deleted (#3141). Sent only to a daemon announcing `token-use-drain/1`. Answered
+    /// [`OperationResult::TokenUseDrained`].
+    TokenUseDrain {
+        /// Correlation id.
+        req: u64,
+    },
     /// The orchestrator removes the coordinator's state area (#2460 M1): its sessions, its
     /// project and its directory. An absent area is a success. Answered `OperationOk { Ack }`.
     CoordinatorAreaRemove {
@@ -1579,6 +1594,14 @@ pub enum CloneReasonWire {
 /// A message from the daemon to a client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DaemonMsg {
+    /// The answer to [`ClientMsg::TokenUse`] (#3141): whether batch `n` was stored. The daemon
+    /// sends the next one only after it.
+    TokenUseStored {
+        /// The batch's number.
+        n: u64,
+        /// `false` when the same batch is to be sent again.
+        stored: bool,
+    },
     // --- Connection ---
     /// Handshake accepted.
     Welcome {
@@ -3263,6 +3286,11 @@ pub enum OperationResult {
     },
     /// The answer to [`ClientMsg::WorkerHold`] (#2996).
     WorkerHold(HoldAnswer),
+    /// The answer to [`ClientMsg::TokenUseDrain`] (#3141).
+    TokenUseDrained {
+        /// How many requests could not be sent.
+        left: u32,
+    },
     /// The answer to [`ClientMsg::PutTaskFlow`] (#3060): the daemon has the flow.
     TaskFlowStored {
         /// The task.
@@ -4468,5 +4496,29 @@ mod coordinator_area_restore_tests {
             serde_json::from_str::<OperationResult>(&json).unwrap(),
             answer
         );
+    }
+}
+
+#[cfg(test)]
+mod token_use_message_tests {
+    //! The token use messages of the link (#3141, contracts/link.md) survive both wires.
+    use super::*;
+
+    #[test]
+    fn the_token_use_messages_survive_both_wires() {
+        fn both_wires<T>(value: &T)
+        where
+            T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+        {
+            let bytes = postcard::to_stdvec(value).unwrap();
+            assert_eq!(&postcard::from_bytes::<T>(&bytes).unwrap(), value);
+            let json = serde_json::to_string(value).unwrap();
+            assert_eq!(&serde_json::from_str::<T>(&json).unwrap(), value);
+        }
+        let batch = crate::platform::token_use::record::tests::full_batch();
+        both_wires(&ClientMsg::TokenUse { batch });
+        both_wires(&ClientMsg::TokenUseDrain { req: 3 });
+        both_wires(&DaemonMsg::TokenUseStored { n: 4, stored: true });
+        both_wires(&OperationResult::TokenUseDrained { left: 2 });
     }
 }

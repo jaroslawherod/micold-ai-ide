@@ -74,6 +74,12 @@ pub fn main() {
     // (#1531). Same reasons as `status-line`: no runtime, log or singleton, and stdout carries only
     // the chosen token and host.
     let mut args = std::env::args_os().skip(1);
+    // `token-use-check <conversation.jsonl> [--sizes]` (#3141): prints what the analysis makes of
+    // a recorded conversation and exits. It reads the files alone: no runtime, log or singleton.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("token-use-check")) {
+        let rest: Vec<std::ffi::OsString> = std::env::args_os().skip(2).collect();
+        std::process::exit(crate::platform::runtime::token_use_check(&rest));
+    }
     if args.next().as_deref() == Some(std::ffi::OsStr::new("gh-token")) {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(crate::access::gh_shim::main(&rest));

@@ -505,6 +505,7 @@ async fn handle_connection(
                 state.broadcast_catalog();
             }
             if kind == HookKind::Stop {
+                state.token_use_idle(session);
                 mask_files(&state, session, None);
             }
             if kind == HookKind::PostToolUse {

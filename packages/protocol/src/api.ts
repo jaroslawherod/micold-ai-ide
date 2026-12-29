@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView } from "./generated/client-api";
+import type { Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DefaultModels, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -299,6 +299,8 @@ export interface OrchestratorApi {
   listChildren(coordinator: string): Promise<ChildRow[]>;
   /** A coordinator's queue in position order (#2778 M5, FR-064). Refused `not_found`. The feed keeps the snapshot's `tasks` current. */
   listQueue(coordinator: string): Promise<TaskRow[]>;
+  /** The token use of a task or a session (#3141, contracts/client-api.md §1), for any role. Refused `not_found` when nothing is known of it. */
+  getTokenUse(subject: TokenSubject, period: Period): Promise<TokenUseView>;
   /** A task's recorded plan (#2814 FR-021), for any role. Refused `not_found` for a task without one. */
   getTaskPlan(task: string): Promise<TaskPlan>;
   /** Moves a task in TODO to `position` (0 first; past the end means last); starts nothing (#2778 FR-065). Refused `not_found`, `task_running`, `task_finished`. */
@@ -1183,6 +1185,25 @@ export function createAuthSession(accessToken: string, identity: { name: string 
 }
 
 /** The client's own failures plus every code the orchestrator can answer with (FR-015: each maps to a translated line). */
+/** The token use of a task or a session as the orchestrator says it (#3141); its fields keep the wire's names. */
+export type {
+  EntryRow,
+  Figures,
+  IncompleteNote,
+  ModelRow,
+  Nothing,
+  PartRow,
+  Period,
+  RowPart,
+  SourceItem,
+  SourceRow,
+  Subject as TokenSubject,
+  SubjectKind,
+  TokenUseView,
+  ToolRow,
+  UseRow,
+} from "./generated/client-api";
+
 export type ApiErrorCode = "unauthenticated" | "unavailable" | "timeout" | ErrorCode;
 
 export class ApiError extends Error {

@@ -25,6 +25,7 @@ use micold_core::platform::protocol::messages::{
     HoldAnswer, SessionProcess, SessionSummary, TerminalRef, TurnPhase, WindowView, WireLifecycle,
     WorktreeSnapshot, WorktreeStatus,
 };
+use micold_core::platform::token_use::{LaunchNote, Owner, PartKind, Source, Thing};
 use micold_core::sessions::attention::Turn;
 use micold_core::sessions::cli_reason::{AttemptDir, Place, SpawnEnv};
 use micold_core::sessions::input::{InputOutcome, InputReceiver};
@@ -47,7 +48,8 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::platform::ranked_lock::{ranks, RankedGuard, RankedMutex};
-use crate::platform::task_flows::{FlowLaunch, LaunchParts, TaskFlows};
+use crate::platform::task_flows::{FlowLaunch, FlowNames, LaunchParts, TaskFlows};
+use crate::platform::token_use::{unix_ms, Handle as TokenUse, Launch, Tap};
 use crate::sessions::activity::{turn_change, Activity, ActivityEvent, HookKind};
 
 use crate::access::task_credentials::{TaskCredentials, TaskOrder};
@@ -208,6 +210,10 @@ pub struct DaemonState {
     guards: Mutex<HashMap<SessionId, crate::sessions::hooks::GuardState>>,
     /// The sessions at a workspace root (#2778 M2): launched with the guard off.
     workspace_sessions: Mutex<std::collections::HashMap<SessionId, Vec<(String, PathBuf)>>>,
+    /// What the last launch of each session passed (#3141).
+    launch_notes: Mutex<std::collections::HashMap<SessionId, LaunchNote>>,
+    /// The token use collector (#3141); unset on a daemon that has no orchestrator.
+    token_use: std::sync::OnceLock<TokenUse>,
     /// The tool server (feature 034), set once at startup by `server::run`. Absent for tests that do
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
@@ -848,26 +854,33 @@ const PLAN_USAGE_UNCHANGED_SECS: i64 = 60;
 /// Makes the `claude` CLI load the `CLAUDE.md` of its `--add-dir` directories.
 const ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
 
-/// The system-prompt arguments of session `id` from its `role` and `added` instructions, with what the
-/// agent is told of the `micold` command after them when `tools` says so (#3180, FR-015). The text is
-/// left out when it would make the argument too long: no start is refused for it.
+/// The system-prompt arguments of session `id` made of `pieces`, with what the agent is told of the
+/// `micold` command after them when `tools` says so (#3180, FR-015). That text is left out when it
+/// would make the argument too long: no start is refused for it. With the arguments come the pieces
+/// they are made of (#3141), none when nothing is passed.
 fn system_prompt_launch(
     id: SessionId,
     provider: &dyn micold_core::sessions::provider::AiCliProvider,
-    role: Option<&str>,
-    added: Option<&str>,
+    pieces: &[(Owner, String)],
     tools: bool,
-) -> Vec<OsString> {
-    let args = |tools| -> Vec<OsString> {
-        let args = provider.system_prompt_args(role, added, tools);
-        args.unwrap_or_default()
-            .into_iter()
-            .map(OsString::from)
-            .collect()
+) -> (Vec<OsString>, Vec<(Owner, String)>) {
+    let args = |pieces: Vec<(Owner, String)>| {
+        let text: String = pieces.iter().map(|(_, text)| text.as_str()).collect();
+        let args = (!pieces.is_empty())
+            .then(|| provider.role_prompt_args(&text))
+            .flatten();
+        match args {
+            Some(args) => (args.into_iter().map(OsString::from).collect(), pieces),
+            None => (Vec::new(), Vec::new()),
+        }
     };
     if tools {
-        let with = args(Some(command::AGENT_TEXT));
-        if with.iter().all(|arg| arg.len() <= MAX_ARGUMENT_BYTES) {
+        let mut with = pieces.to_vec();
+        let gap = if with.is_empty() { "" } else { "\n\n" };
+        let owner = Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, "");
+        with.push((owner, format!("{gap}{}", command::AGENT_TEXT)));
+        let with: (Vec<OsString>, _) = args(with);
+        if with.0.iter().all(|arg| arg.len() <= MAX_ARGUMENT_BYTES) {
             return with;
         }
         tracing::info!(
@@ -875,7 +888,7 @@ fn system_prompt_launch(
             "the session is not told of the micold command: its instructions leave no room for it"
         );
     }
-    args(None)
+    args(pieces.to_vec())
 }
 
 /// The most bytes that one argument of a process has on Linux: 128 KiB with its closing NUL.
@@ -1139,6 +1152,30 @@ const CODEX_HOME_VAR: &str = "CODEX_HOME";
 
 /// How long after a turn's end its files are searched for tokens once more (#2816).
 const FILES_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What a structured session's event says to the token use collector (#3141).
+fn token_use_of(
+    token_use: &TokenUse,
+    id: SessionId,
+    event: &micold_core::sessions::structured::StructuredEvent,
+) -> Option<Tap> {
+    use micold_core::sessions::structured::StructuredEvent;
+    let session = id.0.to_string();
+    let at = unix_ms();
+    Some(match event {
+        StructuredEvent::Result { raw, .. } => {
+            let line: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
+            let usage = token_use.usage(&line["modelUsage"]);
+            Tap::Reading { session, at, usage }
+        }
+        StructuredEvent::TurnEndedWithoutResult => Tap::Gone { session, at },
+        StructuredEvent::Init { session_id, .. } => Tap::Conversation {
+            session,
+            conversation: session_id.clone(),
+        },
+        _ => return None,
+    })
+}
 
 /// Home and `CLAUDE_CONFIG_DIR` as a session launched with `spec` sees them.
 fn claude_locations(spec: &LaunchSpec) -> ConfigLocations {
@@ -1512,6 +1549,8 @@ impl DaemonState {
             own_author: Default::default(),
             guards: Mutex::new(HashMap::new()),
             workspace_sessions: Mutex::new(std::collections::HashMap::new()),
+            launch_notes: Mutex::new(std::collections::HashMap::new()),
+            token_use: std::sync::OnceLock::new(),
             tool_server: std::sync::OnceLock::new(),
             relay: std::sync::OnceLock::new(),
             first_prompt_bound: Mutex::new(FIRST_PROMPT_BOUND),
@@ -2806,7 +2845,9 @@ impl DaemonState {
         kind: SessionKind,
         flow: Option<LaunchParts>,
     ) -> Result<Vec<OsString>, String> {
+        use micold_core::platform::mcp::jsonrpc::ListScope;
         let by_flow = flow.is_some();
+        let mut flow_names = None;
         let (prompt, of_flow) = match flow {
             None => (None, Vec::new()),
             Some(parts) => {
@@ -2814,7 +2855,8 @@ impl DaemonState {
                 if let Some(hooks) = self.hooks.get() {
                     hooks.set_session_env(id, parts.settings_env);
                 }
-                (Some(parts.prompt), parts.args)
+                flow_names = Some(parts.names);
+                (Some(parts.prompt_pieces), parts.args)
             }
         };
         let mut extra = self.activity_launch_for(id, spec);
@@ -2828,17 +2870,18 @@ impl DaemonState {
         extra.extend(self.workspace_launch_for(id, spec));
         // Before the binding, which must stay last so no positional argument can follow it.
         let (plugin, added) = self.additions_launch_for(id, spec);
+        let plugin_dir = plugin.get(1).map(PathBuf::from);
         extra.extend(plugin);
         extra.extend(of_flow);
         let lengths = (
-            prompt.as_ref().map_or(0, String::len),
+            prompt
+                .as_ref()
+                .map_or(0, |pieces| pieces.iter().map(|(_, text)| text.len()).sum()),
             added.as_ref().map_or(0, String::len),
         );
-        let role = prompt.or_else(|| self.role_prompt_for(id, spec));
+        let (role, pieces) = self.role_pieces_for(id, spec, added.as_deref(), prompt);
         let provider = spec.provider.provider();
-        let system_prompt =
-            |tools| system_prompt_launch(id, provider, role.as_deref(), added.as_deref(), tools);
-        let instructions = system_prompt(false);
+        let (instructions, passed) = system_prompt_launch(id, provider, &pieces, false);
         if by_flow
             && instructions
                 .iter()
@@ -2857,11 +2900,26 @@ impl DaemonState {
         if told {
             self.command_env_for(id, spec);
         }
-        extra.extend(if told {
-            system_prompt(true)
+        let (instructions, passed) = if told {
+            system_prompt_launch(id, spec.provider.provider(), &pieces, true)
         } else {
-            instructions
-        });
+            (instructions, passed)
+        };
+        extra.extend(instructions);
+        if spec.provider == AiCli::ClaudeCode {
+            let tools = (!binding.is_empty()).then_some(match kind {
+                SessionKind::Structured => ListScope::Structured,
+                _ => ListScope::Terminal,
+            });
+            let plugins = (plugin_dir.as_deref(), flow_names.as_ref());
+            self.take_launch_note(id, spec, kind, plugins, tools, role, &passed);
+        } else {
+            self.token_use_tap(|| Tap::OtherCli {
+                session: id.0.to_string(),
+                terminal: kind != SessionKind::Structured,
+                project: self.project_identity_of(id),
+            });
+        }
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
                 let inner = self.lock();
@@ -2950,15 +3008,29 @@ impl DaemonState {
         }
     }
 
-    /// The role prompt of a launch (#2894), in force on **every** launch (a fresh start, a resume and
-    /// a crash respawn), so again after each of them and after a compaction ([`system_prompt_launch`]
-    /// makes the arguments, with the instructions added to the project's workers, #2996). None for a
-    /// session with no role. A worker whose task has a flow (#3060) has that flow's instead, whole: then
-    /// no file of the worktree is read. Here the project's extension file is, so it runs off the state
-    /// lock like [`Self::tool_server_launch_for`].
-    fn role_prompt_for(&self, id: SessionId, spec: &LaunchSpec) -> Option<String> {
-        let role = self.role_of_launch(id, &spec.cwd)?;
-        Some(self.role_prompt_of(id, spec, role))
+    /// The session's role and the pieces of its role prompt (#2894), with the instructions `added`
+    /// to the project's workers (#2996) behind it: in force on **every** launch (a fresh start, a
+    /// resume and a crash respawn), so again after each of them and after a compaction
+    /// ([`system_prompt_launch`] makes the arguments). `of_flow` is that of a worker whose task has
+    /// a flow (#3060), whole: then no file of the worktree is read. Without it the project's
+    /// extension file is, so it runs off the state lock like [`Self::tool_server_launch_for`].
+    fn role_pieces_for(
+        &self,
+        id: SessionId,
+        spec: &LaunchSpec,
+        added: Option<&str>,
+        of_flow: Option<Vec<(Owner, String)>>,
+    ) -> (
+        Option<micold_core::workspaces::depth::Role>,
+        Vec<(Owner, String)>,
+    ) {
+        let role = self.role_of_launch(id, &spec.cwd);
+        let mut pieces = self.role_prompt_of(id, spec, role, added, of_flow);
+        // The CLI gets the prompt without its last line ends (`provider::system_prompt`).
+        if let Some((_, last)) = pieces.last_mut() {
+            last.truncate(last.trim_end().len());
+        }
+        (role, pieces)
     }
 
     /// What the `micold` command of the bound session `id` needs in its environment (#3180): where the
@@ -3098,9 +3170,23 @@ impl DaemonState {
         &self,
         id: SessionId,
         spec: &LaunchSpec,
-        role: micold_core::workspaces::depth::Role,
-    ) -> String {
+        role: Option<micold_core::workspaces::depth::Role>,
+        added: Option<&str>,
+        of_flow: Option<Vec<(Owner, String)>>,
+    ) -> Vec<(Owner, String)> {
         use micold_core::coordination::role_prompt::{self, RoleFacts};
+        // The flow's instructions are the role prompt, whole.
+        if let Some(mut pieces) = of_flow {
+            role_prompt::push_added(&mut pieces, added);
+            return pieces;
+        }
+        let shipped = |facts: &RoleFacts, role| {
+            role_prompt::render_parts(role, facts, None, added)
+                .expect("the shipped templates render")
+        };
+        let Some(role) = role else {
+            return shipped(&RoleFacts::default(), None);
+        };
         let task = self.task_at(&spec.cwd);
         let facts = RoleFacts {
             project: self.project_name_of(id),
@@ -3112,14 +3198,159 @@ impl DaemonState {
             .join(role_prompt::OVERRIDE_DIR)
             .join(role_prompt::override_file(role));
         let extension = std::fs::read_to_string(&extension_path).ok();
-        role_prompt::render(role, &facts, extension.as_deref()).unwrap_or_else(|why| {
-            tracing::warn!(
-                session = %id.0,
-                file = %extension_path.display(),
-                "the project's role prompt is not used: {why}"
-            );
-            role_prompt::render(role, &facts, None).expect("the shipped templates render")
-        })
+        role_prompt::render_parts(Some(role), &facts, extension.as_deref(), added).unwrap_or_else(
+            |why| {
+                tracing::warn!(
+                    session = %id.0,
+                    file = %extension_path.display(),
+                    "the project's role prompt is not used: {why}"
+                );
+                shipped(&facts, Some(role))
+            },
+        )
+    }
+
+    /// Note what a launch of Claude Code passes, for the analysis of its token use (#3141). Reads
+    /// the names of the harness, so it runs off the state lock.
+    #[allow(clippy::too_many_arguments)]
+    fn take_launch_note(
+        &self,
+        id: SessionId,
+        spec: &LaunchSpec,
+        kind: SessionKind,
+        // The additions' plugin, and what the task's flow names.
+        (plugin, flow): (Option<&Path>, Option<&FlowNames>),
+        tools: Option<micold_core::platform::mcp::jsonrpc::ListScope>,
+        role: Option<micold_core::workspaces::depth::Role>,
+        pieces: &[(Owner, String)],
+    ) {
+        let Some(token_use) = self.token_use() else {
+            return;
+        };
+        let locations = claude_locations(spec);
+        let user = locations
+            .claude_config_dir
+            .clone()
+            .or_else(|| locations.home.as_ref().map(|home| home.join(".claude")));
+        let others = self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        let conversation = match spec.mode {
+            LaunchMode::Resume => spec.resume_handle,
+            _ => spec.session_id,
+        };
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as i64);
+        let note = token_use.note(&Launch {
+            at,
+            conversation: &conversation.to_string(),
+            terminal: kind != SessionKind::Structured,
+            role: role.map_or("", |role| role.as_str()),
+            pieces,
+            tools,
+            cwd: &spec.cwd,
+            others: &others
+                .iter()
+                .map(|(_, path)| path.clone())
+                .collect::<Vec<_>>(),
+            plugin,
+            flow,
+            user: user.as_deref(),
+            user_file: locations.claude_json().as_deref(),
+        });
+        self.token_use_tap(|| Tap::Launch {
+            session: id.0.to_string(),
+            note: Box::new(note.clone()),
+            cwd: spec.cwd.clone(),
+            config_dir: user.unwrap_or_default(),
+            project: self.project_identity_of(id),
+        });
+        self.launch_notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, note);
+    }
+
+    /// What the secret mask is made of.
+    pub(crate) fn secrets_handle(&self) -> Arc<crate::access::secrets::Secrets> {
+        Arc::clone(&self.secrets)
+    }
+
+    /// Collects token use through `handle`. Once per daemon.
+    pub fn use_token_use(&self, handle: TokenUse) {
+        let _ = self.token_use.set(handle);
+    }
+
+    /// The collector's handle, when this daemon collects token use.
+    pub fn token_use(&self) -> Option<&TokenUse> {
+        self.token_use.get()
+    }
+
+    /// Tells the collector what happened to a session, if there is one. It never waits.
+    fn token_use_tap(&self, tap: impl FnOnce() -> Tap) {
+        if let Some(token_use) = self.token_use() {
+            token_use.tap(tap());
+        }
+    }
+
+    /// The identity of the project that holds `id`, as the daemon lists it.
+    fn project_identity_of(&self, id: SessionId) -> Option<String> {
+        let catalog = self.catalog_snapshot();
+        let project = catalog
+            .projects
+            .into_iter()
+            .find(|p| p.sessions.iter().any(|s| s.id == id))?;
+        Some(project.identity.as_str().to_owned())
+    }
+
+    /// The sessions that have a process.
+    pub(crate) fn sessions_with_process(&self) -> Vec<String> {
+        let _core = self.lock();
+        let sessions = self.live.lock();
+        let running = sessions.iter().filter(|(_, live)| !live.procs.is_empty());
+        running.map(|(id, _)| id.0.to_string()).collect()
+    }
+
+    /// Hands over what is left of the token use, in at most `within`, before the instance is
+    /// deleted (#3141, FR-003). Gives how many requests are left.
+    ///
+    /// The stops under way end first: a `SessionStop` queued for its session's gate before this
+    /// was asked, and the turn it cuts is closed only once its processes have ended.
+    pub async fn drain_token_use(&self, within: std::time::Duration) -> u32 {
+        let Some(token_use) = self.token_use() else {
+            return 0;
+        };
+        let until = tokio::time::Instant::now() + within;
+        let settled = async {
+            for gate in self.live.gates() {
+                drop(gate.lock_owned().await);
+            }
+        };
+        let _ = tokio::time::timeout_at(until, settled).await;
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        token_use.drain(self.sessions_with_process(), left).await
+    }
+
+    /// A terminal session's turn ended (#3141).
+    pub(crate) fn token_use_idle(&self, session: SessionId) {
+        self.token_use_tap(|| Tap::Idle {
+            session: session.0.to_string(),
+            at: unix_ms(),
+        });
+    }
+
+    /// The note of `id`'s last launch (#3141).
+    pub fn launch_note(&self, id: SessionId) -> Option<LaunchNote> {
+        self.launch_notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
     }
 
     /// The arguments that bind an AI-CLI session to the tool server (feature 034, FR-002), appended
@@ -4657,6 +4888,10 @@ impl DaemonState {
     /// recorded one. Not on the wire.
     /// `true` when the recorded conversation changed.
     pub fn follow_reported_conversation(&self, session: SessionId, handle: uuid::Uuid) -> bool {
+        self.token_use_tap(|| Tap::Conversation {
+            session: session.0.to_string(),
+            conversation: handle.to_string(),
+        });
         match self.lock().catalog.set_conversation(session, handle) {
             Ok(changed) => changed,
             Err(err) => {
@@ -6471,6 +6706,15 @@ impl DaemonState {
         }
         drop(live);
         self.mask_session_files(session);
+        self.token_use_gone(session);
+    }
+
+    /// The processes of `session` are gone and what its CLI wrote is whole (#3141).
+    fn token_use_gone(&self, session: SessionId) {
+        self.token_use_tap(|| Tap::Gone {
+            session: session.0.to_string(),
+            at: unix_ms(),
+        });
     }
 
     /// The tools `caller` is offered (#942 FR-001): the prompt tool too when it is a structured
@@ -8307,7 +8551,9 @@ impl DaemonState {
         self.broadcast_origin_events();
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(self.end_leaving(leaving, ptys))
+        let terminals = self.end_leaving(leaving, ptys);
+        ids.into_iter().for_each(|id| self.token_use_gone(id));
+        Ok(terminals)
     }
 
     /// Withdraw the tool-server credentials and binding files of sessions that have left the
@@ -8446,7 +8692,9 @@ impl DaemonState {
         };
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(self.end_leaving(leaving, ptys))
+        let terminals = self.end_leaving(leaving, ptys);
+        ids.into_iter().for_each(|id| self.token_use_gone(id));
+        Ok(terminals)
     }
 
     /// Delete (archive) a session and stop its live processes (T053). Returns the owning project
@@ -8470,7 +8718,9 @@ impl DaemonState {
             self.remove_pasted_images(session, worktree.as_deref());
         }
         self.end_vacant_locations();
-        Ok((owner, self.end_leaving(leaving, ptys)))
+        let terminals = self.end_leaving(leaving, ptys);
+        self.token_use_gone(session);
+        Ok((owner, terminals))
     }
 
     /// Remove a session whose recorded conversation no longer exists (FR-008a, BUG-1795): the
@@ -9235,6 +9485,8 @@ impl DaemonState {
         let secrets = Arc::clone(&self.secrets);
         let mut masking = micold_core::sessions::secret_mask::EventMask::default();
         let compactions = Arc::clone(&self.lock().compactions);
+        let token_use = self.token_use().cloned();
+        let token_use_end = token_use.clone();
         let on_event = move |event: micold_core::sessions::structured::StructuredEvent| {
             use micold_core::sessions::structured::StructuredEvent;
             if let Some(usage) = assistant_usage(&event) {
@@ -9308,6 +9560,11 @@ impl DaemonState {
                 }
                 _ => {}
             }
+            if let Some(token_use) = &token_use {
+                if let Some(tap) = token_use_of(token_use, id, &event) {
+                    token_use.tap(tap);
+                }
+            }
             let turn_ended = matches!(
                 event,
                 StructuredEvent::Result { .. } | StructuredEvent::TurnEndedWithoutResult
@@ -9322,6 +9579,12 @@ impl DaemonState {
             }
         };
         let on_end = move || {
+            if let Some(token_use) = &token_use_end {
+                token_use.tap(Tap::Gone {
+                    session: id.0.to_string(),
+                    at: unix_ms(),
+                });
+            }
             process_ends.end(
                 id,
                 micold_core::platform::protocol::messages::WithdrawReason::ProcessEnded,
@@ -9934,6 +10197,10 @@ impl DaemonState {
     /// mode has no primary at all, so the old signature returned nothing for it.
     pub fn remove_session(&self, session: SessionId) -> Vec<Arc<PtySession>> {
         self.call_off_start(session);
+        self.token_use_tap(|| Tap::Gone {
+            session: session.0.to_string(),
+            at: unix_ms(),
+        });
         let removed = {
             let mut inner = self.lock();
             // The grants of a session that is gone are not kept (feature 039).
@@ -12224,9 +12491,12 @@ mod command_text_tests {
     fn the_text_is_left_out_when_it_does_not_fit_and_nothing_else_changes() {
         let claude = AiCli::ClaudeCode.provider();
         let room = MAX_ARGUMENT_BYTES - "\n\n".len() - AGENT_TEXT.len();
-        let launch = |bytes: usize, tools| {
-            system_prompt_launch(sid(1), claude, Some(&"r".repeat(bytes)), None, tools)
+        let role = |bytes: usize| {
+            let owner = Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, "");
+            vec![(owner, "r".repeat(bytes))]
         };
+        let launch =
+            |bytes: usize, tools| system_prompt_launch(sid(1), claude, &role(bytes), tools).0;
         let full = launch(room, true);
         assert_eq!(full[1].len(), MAX_ARGUMENT_BYTES);
         assert!(full[1].to_str().unwrap().ends_with(AGENT_TEXT));
@@ -12234,8 +12504,12 @@ mod command_text_tests {
         assert_eq!(launch(room + 1, false)[1].len(), room + 1);
 
         let copilot = AiCli::Copilot.provider();
-        assert!(system_prompt_launch(sid(1), copilot, None, None, true).is_empty());
-        assert!(system_prompt_launch(sid(1), claude, None, None, false).is_empty());
+        assert!(system_prompt_launch(sid(1), copilot, &[], true)
+            .0
+            .is_empty());
+        assert!(system_prompt_launch(sid(1), claude, &[], false)
+            .0
+            .is_empty());
     }
 
     #[test]
@@ -12259,8 +12533,24 @@ mod command_text_tests {
         let role = "r".repeat(MAX_ARGUMENT_BYTES);
         tracing::subscriber::with_default(subscriber, || {
             let claude = AiCli::ClaudeCode.provider();
-            system_prompt_launch(sid(1), claude, Some(&role), None, true);
-            system_prompt_launch(sid(1), claude, Some("r"), None, true);
+            system_prompt_launch(
+                sid(1),
+                claude,
+                &[(
+                    Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
+                    role.to_string(),
+                )],
+                true,
+            );
+            system_prompt_launch(
+                sid(1),
+                claude,
+                &[(
+                    Owner::new(Source::Micold, PartKind::RolePrompt, Thing::Other, ""),
+                    ("r").to_string(),
+                )],
+                true,
+            );
         });
         let text = String::from_utf8(lines.lock().unwrap().clone()).unwrap();
         assert_eq!(text.matches("INFO").count(), 1, "{text}");

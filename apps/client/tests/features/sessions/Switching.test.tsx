@@ -12,6 +12,8 @@ import { localeStore } from "../../../src/i18n/localeStore";
 import { WithBar } from "../../support/bar";
 import { renderWithApi } from "../../support/renderWithApi";
 
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
+
 type Fake = { onData: (d: string) => void; written: string[]; on: Record<string, () => void>; blur: jest.Mock };
 const mockTerms: Fake[] = [];
 jest.mock("@xterm/xterm", () => ({
