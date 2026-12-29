@@ -157,12 +157,25 @@ reviews:
     snapshot: "cccd3081a782ea38bfa55b7b53d884ecaea02ee7:85800f4b5d043e3e701565685cb2537aa513ccd2"
     head: 85800f4b5d043e3e701565685cb2537aa513ccd2
     verdict: CLEAN
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "1847f0308c4025284f81550da22e10cb0f594c55:838feea98c9bd6eabd379e9328e9ed905a3ee39a"
+    head: cc9ec7ff5c28e2ca37d5e749cb63a4f989ea9c89
+    verdict: "CHANGES: 3 MAJOR, 2 MINOR; F2, F4, F5 fixed, F3 written down as a limit, F1 escalated"
 declined: []
 handover: |
   Done, committed and pushed: T001 to T021, all tests of the feature green (core 31, orchestrator 22, end-to-end 1).
   Next: T022 (quickstart section A, by the scoped gate), then the scoped gate and the reviews A and B of tasks/verify.md. NO PR: the close unit opens it.
   Tools: one build at a time (4Gi, peak seen 3.8), `mise exec -- scripts/dev/build-lock.sh cargo ...` with CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0. Check that migration 0048 is still free after a merge of main. MICOLD_TEST_POSTGRES_URL is not set here. Gates: scoped-gate; excluded: visual, mutants and e2e-kind.
-escalation: None.
+escalation: |
+  Category 6, the plan proved false and the fix changes requirements (review A of M1, F1, MAJOR, open).
+  Question: a job of a main run hits its time limit (`timeout-minutes`). Is the coordinator told?
+  Why it comes up: the spec counts "a timeout" as failed and a cancelled run as without a result, with "a cancelled run in which a job had failed" as an accepted limit. GitHub ends such a job, and so the whole run, as `cancelled`, not as `timed_out`. So a timeout on main is told to nobody today, nor is a job that really failed in the same run.
+  Evidence, read live from this repository: of the 60 newest cancelled CI runs of main, 7 ran their jobs, each with a job `cancelled` and `ci complete` = failure (52473735679, 52397368146, 52386642842, 52317944682, 52307577913, 52245125545, 52067214861; the job of 52397368146 says "exceeded the maximum execution time of 25m0s"; in 52245125545 the workers2 job failed too). The other 53 were replaced while they waited and have no jobs. `branch=main&status=timed_out` finds 0 runs.
+  Option 1 (Recommended): read the jobs of a cancelled run too. When a job in it ended as `failure` or `timed_out`, the run counts as failed, else it still has no result. Tells all 7 runs above, and no replaced one. Cost: one request more for each cancelled run, within the budget; a run that somebody stops by hand while a summary job (`if: always()`) fails is told as well. A timeout in a workflow without such a summary job is still not told. Changes in spec.md: Result, US1 scenario 4, US3 scenario 3, the edge case, SC-004; also data-model.md, research.md R5 and agent-tools.md.
+  Option 2: as option 1, and also read the annotations of each cancelled job to tell a time limit from a stop by hand. Exact in both cases, but one request more for each such job and it depends on the wording of GitHub's message.
+  Option 3: leave it. A timeout on main stays untold; only the spec and the user guide say so. Then "a failed run on main raises one event" does not hold for the most common way this main breaks that is not `failure`.
 followups: []
 phase_times:
   - phase: spec
