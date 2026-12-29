@@ -166,6 +166,7 @@ fn review_cause(gate: &Gate) -> Option<WaitCause> {
         Gate::Decision => Some(WaitCause::Decision),
         Gate::NoSlot => Some(WaitCause::Phase {
             phase: Phase::ReviewShip,
+            position: None,
         }),
         Gate::Dependency => Some(WaitCause::Dependency),
         Gate::Checks => Some(WaitCause::Checks),
@@ -942,6 +943,9 @@ pub(crate) async fn retry_parked(
         let store = std::sync::Arc::clone(&coordination);
         let handle = tokio::runtime::Handle::current();
         let typed = tokio::task::spawn_blocking(move || {
+            super::go_on::look(&store.queue_env(), &store.go_ons, &|| {
+                handle.block_on(directory.list())
+            });
             deliver_parked(&store, &*directory, &handle);
         });
         if let Err(error) = typed.await {
@@ -1779,16 +1783,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_parked_pointer_is_retried_without_waiting_for_the_capacity_watch() {
-        use crate::coordination::operations::answer_question;
-        use crate::coordination::operations::fixtures::{ask, Board, Typist};
-        let board = Board::new();
-        board.worker("one", "s1");
-        ask(&board, "s1", "r1").unwrap();
-        let env = board.coordination.queue_env();
-        let (_, pointer) = answer_question::by_coordinator(&env, "c1", "cs", "r1", "yes").unwrap();
-        board.coordination.outbox.park(env.now, pointer);
+    /// What `retry_parked` types into the session `s1` until it typed once.
+    fn retried(board: &crate::coordination::operations::fixtures::Board) -> Vec<String> {
+        use crate::coordination::operations::fixtures::Typist;
         let typist = Arc::new(Typist::new("s1"));
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
@@ -1809,7 +1806,56 @@ mod tests {
                 () = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
             }
         });
-        assert_eq!(typist.typed().len(), 1, "{:?}", typist.typed());
+        typist.typed()
+    }
+
+    #[test]
+    fn a_parked_pointer_is_retried_without_waiting_for_the_capacity_watch() {
+        use crate::coordination::operations::answer_question;
+        use crate::coordination::operations::fixtures::{ask, Board};
+        let board = Board::new();
+        board.worker("one", "s1");
+        ask(&board, "s1", "r1").unwrap();
+        let env = board.coordination.queue_env();
+        let (_, pointer) = answer_question::by_coordinator(&env, "c1", "cs", "r1", "yes").unwrap();
+        board.coordination.outbox.park(env.now, pointer);
+        let typed = retried(&board);
+        assert_eq!(typed.len(), 1, "{typed:?}");
+    }
+
+    #[test]
+    fn a_go_on_event_without_a_line_gets_one_beside_the_capacity_watch() {
+        use crate::coordination::board::{advance, record_plan, Projects};
+        use crate::coordination::messages::store_event_for;
+        use crate::coordination::operations::fixtures::Board;
+        use micold_core::coordination::board::Limits;
+        use micold_core::coordination::kanban::KanbanDefaults;
+        let board = Board::new();
+        let places = |implement| {
+            let limits = Limits {
+                implement,
+                ..Limits::default()
+            };
+            board.coordination.queue.set_kanban(KanbanDefaults {
+                limits,
+                ..KanbanDefaults::default()
+            });
+        };
+        places(1);
+        let ((_, first), (task, unit)) = (board.worker("one", "s0"), board.worker("two", "s1"));
+        let env = board.coordination.queue_env();
+        record_plan(&env, &first, "p").unwrap();
+        record_plan(&env, &unit, "p").unwrap();
+        // An earlier line is outstanding, so the event makes none.
+        let messages = env.message_env();
+        let to = (Some("s1"), Some(unit.as_str()));
+        store_event_for(&messages, "c1", to.0, to.1, "k", "note", "s", "{}").unwrap();
+        places(2);
+        assert!(advance(&env, &Projects::default()).unwrap().is_empty());
+        assert_eq!(board.shown(&task)["phase"], "implement");
+        let typed = retried(&board);
+        assert_eq!(typed.len(), 1, "{typed:?}");
+        assert!(typed[0].contains("read_inbox"), "{typed:?}");
     }
 
     #[test]

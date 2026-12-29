@@ -5,13 +5,18 @@
 //! and sessions S1 (project root), S2 (`a`) and S3 (`b`, the caller). A second project holds S9, so
 //! every scoping rule has something to leak.
 
+use crate::mcp_start_capacity::Answers;
 use crate::mcp_support;
 
 use std::path::{Path, PathBuf};
 
 use mcp_support::*;
+use micold_core::platform::mcp::errors::OpError;
+use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::sessions::session::{AiCli, SessionId, SessionLifecycle, TerminalMode};
+use micold_daemon::platform::mcp::tools;
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 
 /// An assistant's worktree: directly under the managed root, never recorded as the user's.
 const AGENT_WORKTREE: &str = "agent-0123456789abcdef0";
@@ -39,6 +44,13 @@ impl Fixture {
 
     async fn err(&self, caller: SessionId, tool: &str, args: Value) -> Value {
         call_err(self.addr, &self.cred(caller), tool, args).await
+    }
+
+    /// S3 calls `tool` without arguments, past the tool server and its sockets.
+    async fn asks(&self, tool: &str) -> Result<Value, OpError> {
+        let hangup = CancellationToken::new();
+        let (state, name) = (self.state.clone(), tool.to_owned());
+        tools::call(state, sid(3), name, json!({}), hangup).await.0
     }
 }
 
@@ -125,6 +137,79 @@ async fn whoami_names_the_caller_its_project_worktree_and_cli() {
             "ai_cli": "claude_code",
         })
     );
+}
+
+/// #2903 FR-007: the worker of an open task reads its phase and its wait beside today's answer, and a
+/// session that is no such worker reads today's.
+#[tokio::test]
+async fn whoami_of_a_worker_has_its_task_as_the_orchestrator_gives_it() {
+    let f = fixture().await;
+    let today = f.ok(sid(3), "whoami", json!({})).await;
+    assert_eq!(today.get("task"), None, "no orchestrator: {today}");
+    let task = json!({"id": "t1", "phase": "plan",
+        "waiting": {"cause": "phase", "phase": "implement", "position": 2}});
+    for (answer, has) in [(task.clone(), Some(&task)), (Value::Null, None)] {
+        let orchestrator = Answers::with(Ok(json!({ "task": answer }).to_string()));
+        f.state.set_peer_gateway(Some(orchestrator.clone()));
+        let mut who = f.ok(sid(3), "whoami", json!({})).await;
+        assert_eq!(who.get("task"), has, "{who}");
+        who.as_object_mut().unwrap().remove("task");
+        assert_eq!(who, today);
+        let asked = std::mem::take(&mut *orchestrator.asked.lock().unwrap());
+        assert_eq!(asked, [("task_state".to_owned(), "{}".to_owned())]);
+    }
+}
+
+/// #2903 FR-008: an orchestrator that refuses, says what cannot be read, or is silent for 3 seconds.
+#[tokio::test(start_paused = true)]
+async fn whoami_says_that_the_task_is_not_known_when_it_cannot_be_read() {
+    let f = fixture().await;
+    let who = async || f.asks("whoami").await.expect("today's answer");
+    let mut told = who().await;
+    told["task"] = json!({"state": "unknown",
+        "note": "the state of your task could not be read; ask again"});
+    let refused = CoordinatorCallError::new("internal", "the store cannot be read");
+    let answers = [
+        (Some(Err(refused)), 0),
+        (Some(Ok("no JSON".to_owned())), 0),
+        (Some(Ok("{}".to_owned())), 0),
+        (None, 3),
+    ];
+    for (answer, seconds) in answers {
+        let case = format!("{answer:?}");
+        f.state.set_peer_gateway(Some(Answers::or_silence(answer)));
+        let asked = tokio::time::Instant::now();
+        assert_eq!(who().await, told, "{case}");
+        assert_eq!(asked.elapsed().as_secs(), seconds, "{case}");
+    }
+}
+
+/// #2903 FR-007: a coordinator is known here to be no worker, so nothing is asked and an orchestrator
+/// that cannot answer changes nothing.
+#[tokio::test]
+async fn whoami_of_a_coordinator_is_not_asked_of_the_orchestrator() {
+    let mut coordinator = session(sid(4), None, TerminalMode::AiCli, AiCli::ClaudeCode);
+    let standing = serde_json::from_value(json!({"role": "coordinator", "depth": 1}));
+    coordinator.standing = Some(standing.unwrap());
+    let f = fixture_with(vec![coordinator]).await;
+    let today = f.ok(sid(4), "whoami", json!({})).await;
+    let refused = CoordinatorCallError::new("internal", "the store cannot be read");
+    let orchestrator = Answers::with(Err(refused));
+    f.state.set_peer_gateway(Some(orchestrator.clone()));
+    assert_eq!(f.ok(sid(4), "whoami", json!({})).await, today);
+    assert!(orchestrator.asked.lock().unwrap().is_empty());
+}
+
+/// #2903: the daemon's own question is no tool, so an agent can neither see nor call it.
+#[tokio::test]
+async fn the_question_for_the_task_is_no_tool_of_an_agent() {
+    let f = fixture().await;
+    let orchestrator = Answers::with(Ok(json!({"task": null}).to_string()));
+    f.state.set_peer_gateway(Some(orchestrator.clone()));
+    let catalog = micold_core::platform::mcp::tools::catalog().to_string();
+    assert!(catalog.contains("\"whoami\"") && !catalog.contains("task_state"));
+    assert!(f.asks("task_state").await.is_err());
+    assert!(orchestrator.asked.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

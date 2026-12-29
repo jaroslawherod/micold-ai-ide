@@ -109,15 +109,20 @@ async fn without_a_cgroup_limit_the_cap_and_free_slots_are_null() {
     assert_eq!(out["admit"], true, "{out}");
 }
 
-/// An orchestrator that answers every coordinator call with `answer` and keeps what it was asked.
-struct Answers {
+/// An orchestrator that answers every coordinator call with `answer`, or never without one, and
+/// keeps what it was asked.
+pub(crate) struct Answers {
     own: WireDaemonId,
-    answer: Result<String, CoordinatorCallError>,
-    asked: Mutex<Vec<(String, String)>>,
+    answer: Option<Result<String, CoordinatorCallError>>,
+    pub(crate) asked: Mutex<Vec<(String, String)>>,
 }
 
 impl Answers {
-    fn with(answer: Result<String, CoordinatorCallError>) -> Arc<Self> {
+    pub(crate) fn with(answer: Result<String, CoordinatorCallError>) -> Arc<Self> {
+        Self::or_silence(Some(answer))
+    }
+
+    pub(crate) fn or_silence(answer: Option<Result<String, CoordinatorCallError>>) -> Arc<Self> {
         Arc::new(Self {
             own: WireDaemonId::new("d1").unwrap(),
             answer,
@@ -136,7 +141,7 @@ impl PeerGateway for Answers {
         _identity: ProjectIdentity,
         _call: PeerOp,
     ) -> BoxFuture<'_, Result<PeerReply, PeerError>> {
-        unreachable!("start_capacity asks no other daemon")
+        unreachable!("no other daemon is asked")
     }
 
     fn coordinator_call(
@@ -147,7 +152,12 @@ impl PeerGateway for Answers {
     ) -> BoxFuture<'_, Result<String, CoordinatorCallError>> {
         self.asked.lock().unwrap().push((tool, args));
         let answer = self.answer.clone();
-        Box::pin(async move { answer })
+        Box::pin(async move {
+            match answer {
+                Some(answer) => answer,
+                None => std::future::pending().await,
+            }
+        })
     }
 }
 

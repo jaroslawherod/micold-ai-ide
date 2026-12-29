@@ -493,7 +493,13 @@ fn a_green_item_waits_for_a_place_in_ci_without_the_mark() {
     assert_eq!((open.phase, t.bounces), (Phase::Implement, 0));
     assert!(open.blocks.is_empty());
     let waits = wait_cause(&board, t, Checks::Green);
-    assert_eq!(waits, Some(WaitCause::Phase { phase: Phase::Ci }));
+    assert_eq!(
+        waits,
+        Some(WaitCause::Phase {
+            phase: Phase::Ci,
+            position: None
+        })
+    );
 }
 
 // Dependents of an item that returned (US4 scenarios 13, 15, 16).
