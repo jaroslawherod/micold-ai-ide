@@ -16,6 +16,30 @@ fail() { cases=$((cases + 1)); failures=$((failures + 1)); printf 'FAIL  %s\n' "
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# #3154: e2e_owner_signin over a forward that answers on the third try. `signin <E2E_SIGNIN_NOW>`: its status, token and the requests made.
+signin() {
+  (
+    E2E_SIGNIN_NOW="$1" E2E_PF_PID="" posts=0
+    : >"$work/curl"
+    k() { echo pod/x; }
+    k_bg() { :; }
+    sleep() { :; }
+    curl() {
+      case "$*" in *POST*) echo post >>"$work/curl" ;; *) echo probe >>"$work/curl"; return 7 ;; esac
+      [ "$(grep -c post "$work/curl")" -ge "${ANSWERS_AT:-3}" ] || return 7
+      echo '{"access_token":"t1"}'
+    }
+    e2e_owner_signin n; rc=$?
+    echo "rc=$rc token=$MICOLD_E2E_OWNER_TOKEN probes=$(grep -c probe "$work/curl") posts=$(grep -c post "$work/curl")"
+  )
+}
+got="$(signin 1)"
+[ "$got" = "rc=0 token=t1 probes=0 posts=3" ] && ok "with E2E_SIGNIN_NOW the sign-in tries the exchange until the forward answers" || fail "the sign-in with E2E_SIGNIN_NOW: $got"
+got="$(ANSWERS_AT=99 signin 1)"
+[ "$got" = "rc=1 token= probes=0 posts=30" ] && ok "with E2E_SIGNIN_NOW the sign-in gives up after 30 tries" || fail "a forward that never answers: $got"
+got="$(ANSWERS_AT=1 signin "")"
+[ "$got" = "rc=0 token=t1 probes=30 posts=1" ] && ok "without E2E_SIGNIN_NOW the sign-in keeps its wait and asks once" || fail "the default sign-in: $got"
+
 # #2689: e2e_wait_gone and e2e_client_call over fake kubectl and websocat on PATH.
 mkdir -p "$work/bin"
 cat >"$work/bin/kubectl" <<'EOF'
