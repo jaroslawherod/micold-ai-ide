@@ -228,7 +228,8 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   each coordinator keeps the view you chose. Its **details** control (ⓘ) shows the projects,
   [the models](#choosing-the-model-and-effort) it and its new workers use, the switch for
   [fixing failed checks and conflicts](#failed-checks-and-conflicts), and the conversation's usage. The
-  **⋮** menu holds **Start** (never started) or **Start again** (after a failure), **Edit projects and models**,
+  **⋮** menu holds [**Token use**](token-use.md#a-projects-and-a-coordinators-page): what the coordinator and
+  the tasks it handed out cost; then **Start** (never started) or **Start again** (after a failure), **Edit projects and models**,
   **Remove** and the session's rename, restart and end.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
   conversation is not restored, until you write in the new one. In a very low window the chat has no row of

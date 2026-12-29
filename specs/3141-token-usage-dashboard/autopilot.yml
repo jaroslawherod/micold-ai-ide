@@ -37,6 +37,18 @@ milestones:
     tier: full
     deliverable: "A session with an oversized output has a suggestion with owner and saving; marked done, a project or coordinator shows the medians before and after"
     state: queued
+  - id: D60
+    phase: milestones
+    question: "A viewer's desk had no menu, and a viewer's Settings has its own project cards: how does a viewer reach the new pages?"
+    answer: "The desk menu has Token use alone for a viewer (deskHeader test updated); the viewer's repositories card has the same project link"
+    by: agent-resolved
+    evidence: "client-api.md: every role may read"
+  - id: D61
+    phase: milestones
+    question: "axe label-content-name-mismatch on the period field (the kit's SelectField)"
+    answer: "That one rule is left out in the new e2e case, as rtl.spec.ts does; the kit is unchanged"
+    by: agent-resolved
+    evidence: "token-use.spec.ts; Chromium only here, Firefox and WebKit run in CI"
 tasks:
   - id: SPEC
     unit: Spec 3141

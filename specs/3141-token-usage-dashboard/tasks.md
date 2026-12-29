@@ -124,7 +124,7 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 - [x] T075 [US5] `tokenUse/{PeriodField,UseList}.tsx` in the page, a project's and a coordinator's address; all keys of T074, also those of T076. Verify: `list.test.tsx` green.
 - [x] T076 [P] [US6] `tokenUse/MeasuresCard.tsx`. Verify: `measures.test.tsx` green.
 - [x] T077 [US4] Ways in: the desk's menu (`apps/client/src/features/coordination/desk/useCoordinatorActions.tsx`), the project card in settings (`apps/client/src/features/workspaces/ProjectCard.tsx`), from a task's page to its coordinator, also a removed one. Verify: T074 green in three engines.
-- [ ] T078 [P] [US4] User guide: projects, coordinators, their parts, periods and measurements in `docs/user-guide/token-use.md`; a link from `docs/user-guide/coordinators.md`. Verify: as T059.
+- [x] T078 [P] [US4] User guide: projects, coordinators, their parts, periods and measurements in `docs/user-guide/token-use.md`; a link from `docs/user-guide/coordinators.md`. Verify: as T059.
 
 **Checkpoint M2**: a coordinator's and a project's page answer the owner's questions, workers and coordinators alike.
 

@@ -1776,7 +1776,7 @@
   "tokenUse.help.coordinatorParts": "Co rozpoczęło turę, do której należy zapytanie: użytkownik, wykonawca albo inne zdarzenie. Części sumują się do sumy.",
   "tokenUse.entryLine": "Wpis należy do dnia, w którym się zaczął; jego liczby są pełne, także gdy wychodzą poza okres.",
   "tokenUse.measures": "Pomiary",
-  "tokenUse.help.measures": "Co sprawia, że sesja jest droga: z czym startuje, jak zapełnił się kontekst, ponownie zapisane pamięci podręczne, subagenci, nieudane wywołania i rundy poprawek CI. Oznaczenie not used (nieużywane) znaczy, że żadna sesja w tym widoku z tego nie korzystała. Rozmiary oznaczone jako szacunek są szacowane.",
+  "tokenUse.help.measures": "Co sprawia, że sesja jest droga: z czym startuje, jak zapełnił się kontekst, ponownie zapisane pamięci podręczne, subagenci, nieudane wywołania i rundy poprawek CI. Oznaczenie „nieużywane” znaczy, że żadna sesja w tym widoku z tego nie korzystała. Rozmiary oznaczone jako szacunek są szacowane.",
   "tokenUse.startup": "Na starcie",
   "tokenUse.namedPart": "Nazwana część",
   "tokenUse.sourceColumn": "Źródło",
