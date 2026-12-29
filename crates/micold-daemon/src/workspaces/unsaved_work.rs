@@ -22,7 +22,7 @@ use tokio::io::AsyncWriteExt;
 use crate::platform::state::DaemonState;
 
 /// The orchestrator waits 8 seconds: the answer that there was no time must reach it before.
-const DEADLINE: Duration = Duration::from_secs(7);
+pub(crate) const DEADLINE: Duration = Duration::from_secs(7);
 /// How often the tips are copied while a session is in a turn.
 const KEEP_EVERY: Duration = Duration::from_secs(10);
 /// How often the keeper looks whether a turn ended.
@@ -34,6 +34,15 @@ const KEPT: &str = "refs/micold/saved/";
 
 /// What is unsaved in `repositories` (label, project root). `saved` are commits known to be saved.
 pub async fn check(repositories: Vec<(String, PathBuf)>, saved: Vec<String>) -> UnsavedWork {
+    check_within(repositories, saved, DEADLINE).await
+}
+
+/// [`check`], read `within` that time.
+pub(crate) async fn check_within(
+    repositories: Vec<(String, PathBuf)>,
+    saved: Vec<String>,
+    within: Duration,
+) -> UnsavedWork {
     let saved: Vec<String> = saved
         .into_iter()
         .filter(|id| id.len() >= 40 && id.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -42,7 +51,7 @@ pub async fn check(repositories: Vec<(String, PathBuf)>, saved: Vec<String>) -> 
     let reads = repositories
         .iter()
         .map(|(label, root)| repository(label, root, &saved));
-    match tokio::time::timeout(DEADLINE, try_join_all(reads)).await {
+    match tokio::time::timeout(within, try_join_all(reads)).await {
         Ok(Ok(read)) => UnsavedWork::read(read),
         Ok(Err(error)) => {
             tracing::warn!(%error, "the unsaved work could not be read");

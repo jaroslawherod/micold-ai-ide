@@ -246,6 +246,8 @@ pub struct DaemonState {
     /// (feature 487). Set once at startup; absent for tests that give the state none, which then
     /// remove and sweep only what lies in worktrees.
     pasted_data_dir: std::sync::OnceLock<PathBuf>,
+    /// How long what is unsaved may take to be read, where a test holds that back.
+    unsaved_deadline: std::sync::OnceLock<std::time::Duration>,
     /// Whether the warning for a missing history directory (a sandbox made before the feature,
     /// R15) has been logged in this service run.
     history_directory_warned: std::sync::atomic::AtomicBool,
@@ -1416,6 +1418,7 @@ impl DaemonState {
             history_store: std::sync::OnceLock::new(),
             interrupt_overdue: Mutex::new(crate::sessions::structured::INTERRUPT_OVERDUE),
             pasted_data_dir: std::sync::OnceLock::new(),
+            unsaved_deadline: std::sync::OnceLock::new(),
             history_directory_warned: std::sync::atomic::AtomicBool::new(false),
             saver: Mutex::new(history::Saver::default()),
             setting_change: RankedMutex::new(ranks::SETTING_CHANGE, ()),
@@ -1573,6 +1576,18 @@ impl DaemonState {
     /// Record the data directory pasted images are kept in (feature 487). A no-op if already set.
     pub fn set_pasted_data_dir(&self, dir: PathBuf) {
         let _ = self.pasted_data_dir.set(dir);
+    }
+
+    /// Let the read of what is unsaved take as long as `deadline`: a test that holds it back must not race
+    /// the bound. A no-op if already set.
+    pub fn set_unsaved_deadline(&self, deadline: std::time::Duration) {
+        let _ = self.unsaved_deadline.set(deadline);
+    }
+
+    /// How long what is unsaved may take to be read.
+    pub(crate) fn unsaved_deadline(&self) -> std::time::Duration {
+        let set = self.unsaved_deadline.get().copied();
+        set.unwrap_or(crate::workspaces::unsaved_work::DEADLINE)
     }
 
     /// The data directory, once the service recorded it ([`Self::set_pasted_data_dir`]).

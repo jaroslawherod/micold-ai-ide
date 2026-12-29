@@ -1974,6 +1974,7 @@ async fn serve_all(
                 }))
                 .with_services(services)
                 .with_github_api(api.options.github_api.clone())
+                .with_unsaved_wait(api.options.unsaved_wait)
                 .with_jira(api.options.jira.clone()),
         );
         // #2460 M2: a created coordinator starts its own daemon where the backend makes them.
@@ -1988,6 +1989,7 @@ async fn serve_all(
                 service,
                 enrollment.as_ref(),
                 pod_poll,
+                api.options.unsaved_wait,
             );
             let coordinators = coordinator_hooks::DedicatedPods::install(
                 &services.coordination,

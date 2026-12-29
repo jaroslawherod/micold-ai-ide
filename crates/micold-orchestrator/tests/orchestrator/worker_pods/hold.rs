@@ -74,41 +74,64 @@ impl Drop for NoAnswer {
     }
 }
 
-/// What is unsaved in a worktree is read until [`Self::ends`]: `git status` waits for the file of what the
-/// repository ignores.
+/// What is unsaved in a worktree is read until [`Self::ends`]: `git status` opens two files of what is ignored, one
+/// after the other, and waits at each for somebody who writes it. Nothing gives up on the read before: see
+/// [`UNSAVED_WAIT`].
 pub(super) struct SlowRead {
-    ignores: PathBuf,
+    /// `core.excludesFile`, which it opens first.
+    first: PathBuf,
+    /// `info/exclude`.
+    second: PathBuf,
 }
 
 impl SlowRead {
     /// Of the worktree `at`, where the git of the test has nothing more to do.
     pub(super) fn of(at: &Path) -> Self {
         let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-        let ignores = Path::new(git(at, &common).trim()).join("info/exclude");
-        std::fs::create_dir_all(ignores.parent().unwrap()).unwrap();
-        let _ = std::fs::remove_file(&ignores);
-        let made = std::process::Command::new("mkfifo").arg(&ignores).status();
-        assert!(made.unwrap().success());
-        Self { ignores }
+        let info = Path::new(git(at, &common).trim()).join("info");
+        std::fs::create_dir_all(&info).unwrap();
+        let (first, second) = (info.join("exclude-first"), info.join("exclude"));
+        git(
+            at,
+            &["config", "core.excludesFile", first.to_str().unwrap()],
+        );
+        for file in [&first, &second] {
+            let _ = std::fs::remove_file(file);
+            let made = std::process::Command::new("mkfifo").arg(file).status();
+            assert!(made.unwrap().success());
+        }
+        Self { first, second }
     }
 
-    /// The read goes on, which was waiting.
-    pub(super) fn ends(self) {
+    /// Whoever opens `file` goes on, once somebody does.
+    async fn opened(file: &Path) {
         use std::os::unix::fs::OpenOptionsExt as _;
         let mut open = std::fs::OpenOptions::new();
         // Refused while nobody reads.
-        let writes = open.write(true).custom_flags(libc::O_NONBLOCK);
-        writes.open(&self.ignores).expect("its work was being read");
+        open.write(true).custom_flags(libc::O_NONBLOCK);
+        until("what is unsaved is read", async || open.open(file).is_ok()).await;
+    }
+
+    /// Wait until the read is under way.
+    pub(super) async fn begins(&self) {
+        Self::opened(&self.first).await;
+    }
+
+    /// The read goes on, which was waiting since [`Self::begins`].
+    pub(super) async fn ends(self) {
+        Self::opened(&self.second).await;
     }
 }
 
 impl Drop for SlowRead {
     fn drop(&mut self) {
-        let mut open = std::fs::OpenOptions::new();
-        let waits = open.read(true).write(true).open(&self.ignores);
-        let _ = std::fs::remove_file(&self.ignores);
-        let _ = std::fs::write(&self.ignores, "");
-        drop(waits);
+        for file in [&self.first, &self.second] {
+            let mut open = std::fs::OpenOptions::new();
+            let waits = open.read(true).write(true).open(file);
+            let _ = std::fs::remove_file(file);
+            let _ = std::fs::write(file, "");
+            drop(waits);
+        }
     }
 }
 
@@ -474,15 +497,14 @@ async fn a_worker_resumed_while_its_work_is_read_keeps_its_pod() {
     // A pod that is given back would be seen.
     stand.listener.lingers(true);
     stand.order("hold_task", &task).await;
-    until("it is parked", async || stand.unit(&row).await.is_parked()).await;
-    stand.some_looks().await;
+    slow.begins().await;
     stand.order("resume_task", &task).await;
     until("it goes on", async || {
         let item = stand.task(&office, &task).await;
         item["on_hold"].is_null() && item["holds_slot"] == true
     })
     .await;
-    slow.ends();
+    slow.ends().await;
     stand.some_looks().await;
     assert_eq!(stand.workers().await[0].pod, PodAt::Present);
     stand.is_parked_no_more(&row).await;

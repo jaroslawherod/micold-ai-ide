@@ -11,7 +11,7 @@ use micold_core::platform::protocol::messages::{ClientMsg, HoldAnswer, Operation
 use micold_core::trackers::github_url::RepoIdentity;
 use micold_core::workspaces::unsaved::{UnsavedWork, Why};
 
-use super::{CreateOptions, InProcess, REQ, UNSAVED_DEADLINE};
+use super::{CreateOptions, InProcess, REQ};
 use crate::coordination::coordinator_hooks::AreaRestore;
 use crate::coordination::coordinator_runtime::AreaAsk;
 use crate::coordination::daemons::{
@@ -187,7 +187,7 @@ impl WorkerDaemon for InProcess {
     ) -> BoxFuture<'a, UnsavedWork> {
         let asked = self.check_unsaved_work_of(daemon, repositories, saved);
         async move {
-            let answer = tokio::time::timeout(UNSAVED_DEADLINE, asked).await;
+            let answer = tokio::time::timeout(self.unsaved_wait, asked).await;
             answer.unwrap_or_else(|_| UnsavedWork::unknown(Why::TimedOut))
         }
         .boxed()

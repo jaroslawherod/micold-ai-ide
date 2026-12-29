@@ -5,6 +5,7 @@ use super::away::blocks;
 use super::done::{shown, start_session};
 use super::hold::SlowRead;
 use super::*;
+use micold_orchestrator::coordination::pr_monitors_store::{Monitor, SqlPrStore};
 
 /// The unit is closed after `report_done` with a merged pull request: its place on the host is free,
 /// although the squashed commit is on no remote.
@@ -43,6 +44,13 @@ async fn closing_a_done_worker_with_a_merged_pr_frees_its_place() {
 
 /// What GitHub says of pull request `number` from now on.
 async fn github_says(stand: &Stand, number: u64, facts: &str) {
+    // The first read of the runtime would write over it what the played GitHub has, which is nothing.
+    until("the pull request was read", async || {
+        let prs = |db| SqlPrStore::new(db, TenantId::default()).list(None).unwrap();
+        let read_once = |m: &Monitor| m.number == number && m.read_at > 0;
+        read(stand.dir(), prs).await.iter().any(read_once)
+    })
+    .await;
     let sql = format!(
         "UPDATE pr_monitors SET {facts}, read_at = created_at + 1, facts_at = 9999999999999, \
          version = version + 1 WHERE number = {number}"
@@ -150,15 +158,43 @@ async fn checks_that_fail_while_its_work_is_read_keep_its_pod() {
     let slow = SlowRead::of(&stand.worktree(&row));
     stand.listener.lingers(true);
     stand.reports_pull_request(&office, &row, &task, 7).await;
-    until("it is parked", async || stand.unit(&row).await.is_parked()).await;
-    stand.some_looks().await;
+    slow.begins().await;
     github_says(&stand, 7, FAILED).await;
     stand.phase_is(&office, &task, "implement").await;
-    slow.ends();
+    slow.ends().await;
     stand.some_looks().await;
     assert_eq!(stand.workers().await[0].pod, PodAt::Present);
     stand.is_parked_no_more(&row).await;
     assert_eq!(stand.workers().await[0].pod, PodAt::Present);
+}
+
+/// FR-004: a worker that came back for its checks and reported again rests while GitHub cannot be read since: its
+/// pod goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_returned_worker_whose_report_is_not_read_yet_gives_its_pod_back() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.with_pull_request(&office).await;
+    stand.is_away(&row).await;
+    github_says(&stand, 7, FAILED).await;
+    stand.is_back(&row).await;
+    stand.phase_is(&office, &task, "implement").await;
+    stand.is_parked_no_more(&row).await;
+    until("its turn ended", async || !stand.in_turn(&row)).await;
+
+    stand.github_reads_fail();
+    // Read last before it reports again.
+    let read_before = "UPDATE pr_monitors SET facts_at = 1, version = version + 1";
+    stand.sql(read_before).await;
+    stand
+        .worker_calls(&row, "report_pr", json!({"number": 7}))
+        .await;
+    until("it is parked", async || stand.unit(&row).await.is_parked()).await;
+    let away = stand.is_away(&row).await;
+    assert_eq!(
+        (away.state, away.wanted_since),
+        (WorkerState::Running, None)
+    );
+    assert_eq!(stand.task(&office, &task).await["phase"], "implement");
 }
 
 /// US2.6, FR-016: green checks give a REVIEW/SHIP slot with no free place and no pod; a conflict then

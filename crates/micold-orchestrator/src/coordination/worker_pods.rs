@@ -16,7 +16,7 @@ use micold_core::coordination::placement::{Candidate, PlacedRepository};
 use micold_core::coordination::unit::{
     CoordinatorId, NewUnit, StoredUnit, UnitId, UnitRecord, UnitState,
 };
-use micold_core::coordination::worker_place::PodAt;
+use micold_core::coordination::worker_place::{still_quiet_on_hold, PodAt};
 use micold_core::coordination::worker_pod::{
     step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Over, Seen,
     SessionSeen, StartSeen, StartStep, TaskSeen, UnsavedSeen, WorkerCause, WorkerRecord,
@@ -97,8 +97,9 @@ const ORPHAN_LOOKS: u32 = 15;
 /// within 10 s (FR-033), and a read of the places holds up every other start.
 const READ_LIMIT: Duration = Duration::from_secs(3);
 
-/// How long what is unsaved may take to be read before a pod is given back (#2968 FR-004).
-const CHECK_LIMIT: Duration = Duration::from_secs(20);
+/// How much longer than its daemon has for it the whole check of what is unsaved may take before a pod is
+/// given back (#2968 FR-004).
+const CHECK_MARGIN: Duration = Duration::from_secs(12);
 
 /// The key of the one message of the start `start_id`.
 pub(super) fn start_key(start_id: &str) -> String {
@@ -117,6 +118,8 @@ pub struct WorkerPods {
     runtime: tokio::runtime::Handle,
     pub(super) bounds: Bounds,
     poll: Duration,
+    /// How long the whole check of what is unsaved may take.
+    check_limit: Duration,
     /// Held while places are counted and taken (plan *Design* 2 and 6).
     place: tokio::sync::Mutex<()>,
     /// Held while a confirmed change is written to the cluster, or one is settled (#2996).
@@ -169,6 +172,7 @@ impl WorkerPods {
         provisioning: &Arc<ProvisioningService>,
         enrollment: Option<&Arc<EnrollmentService>>,
         poll: Duration,
+        unsaved_wait: Duration,
     ) -> Option<DropGuard> {
         let template = provisioning.coordinator_template()?;
         let bounds = Bounds {
@@ -181,6 +185,7 @@ impl WorkerPods {
             runtime: tokio::runtime::Handle::current(),
             bounds,
             poll,
+            check_limit: unsaved_wait + CHECK_MARGIN,
             place: tokio::sync::Mutex::new(()),
             writes: tokio::sync::Mutex::new(()),
             driven: Mutex::default(),
@@ -941,6 +946,12 @@ impl WorkerPods {
             Effect::Suspend => self.suspend(row, true).await,
             Effect::Unsuspend => self.suspend(row, false).await,
             Effect::EndSession => {
+                if seen.task == Some(TaskSeen::OnHold) {
+                    self.look_again(row, seen).await;
+                    if !still_quiet_on_hold(seen) {
+                        return false;
+                    }
+                }
                 if let Some(daemon) = &row.instance {
                     self.end_sessions(daemon).await;
                 }
@@ -1321,7 +1332,7 @@ impl WorkerPods {
 
     /// [`Self::unsaved_work`] as a step reads it.
     async fn unsaved(&self, row: &WorkerRecord) -> UnsavedSeen {
-        let work = tokio::time::timeout(CHECK_LIMIT, self.unsaved_work(row)).await;
+        let work = tokio::time::timeout(self.check_limit, self.unsaved_work(row)).await;
         let work = work.unwrap_or_else(|_| UnsavedWork::unknown(Why::Offline));
         match work.read {
             _ if work.is_empty() => UnsavedSeen::Nothing,
