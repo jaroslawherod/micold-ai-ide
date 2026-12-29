@@ -9,7 +9,7 @@ use bytes::Bytes;
 use micold_core::platform::protocol::messages::ClientMsg;
 use tokio::sync::mpsc;
 
-use crate::sessions::token_use::collector::Outbox;
+use crate::sessions::token_use::collector::{unix_ms, Outbox};
 
 /// How long an answer is waited for before the batch is sent again.
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(30);
@@ -18,7 +18,9 @@ pub const RETRY_AFTER: Duration = Duration::from_secs(10);
 
 /// Whether a verdict that listed `listed` takes token use.
 pub fn enabled<'a>(listed: impl IntoIterator<Item = &'a String>) -> bool {
-    todo!("{}", listed.into_iter().count())
+    listed
+        .into_iter()
+        .any(|c| c == micold_core::coordination::work_order::CAP_TOKEN_USE)
 }
 
 /// Sends the outbox's batches on `out` for as long as the link stands; `answers` carries each
@@ -29,7 +31,36 @@ pub async fn send(
     out: mpsc::Sender<Bytes>,
     encode: fn(&ClientMsg) -> Bytes,
 ) {
-    todo!("{outbox:?} {answers:?} {out:?} {encode:?}")
+    let mut n = 0_u64;
+    loop {
+        let mut batch = outbox.next().await;
+        n += 1;
+        batch.n = n;
+        batch.sent_at = unix_ms();
+        if out
+            .send(encode(&ClientMsg::TokenUse { batch }))
+            .await
+            .is_err()
+        {
+            return; // The link ended.
+        }
+        // An answer to an earlier send is passed over.
+        let answer = async {
+            loop {
+                match answers.recv().await {
+                    Some((of, stored)) if of == n => return Some(stored),
+                    Some(_) => {}
+                    None => return None,
+                }
+            }
+        };
+        match tokio::time::timeout(ANSWER_WITHIN, answer).await {
+            Ok(Some(true)) => outbox.confirm(),
+            Ok(Some(false)) => tokio::time::sleep(RETRY_AFTER).await,
+            Ok(None) => return,
+            Err(_) => {}
+        }
+    }
 }
 
 #[cfg(test)]

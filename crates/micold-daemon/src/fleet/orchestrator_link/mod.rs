@@ -671,6 +671,7 @@ impl Link {
                 let facts = micold_core::coordination::work_order::takes_daemon_facts(&listed)
                     .then_some(self.timing);
                 let backup = area_backup::enabled(&listed, area_backup::BackupTiming::default());
+                let token_use = token_use::enabled(&listed);
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
@@ -684,7 +685,11 @@ impl Link {
                     self.bound,
                     self.cert.clone(),
                     peer,
-                    dial::Pushes { facts, backup },
+                    dial::Pushes {
+                        facts,
+                        backup,
+                        token_use,
+                    },
                 )
                 .await;
                 if let Err(e) = &ended {

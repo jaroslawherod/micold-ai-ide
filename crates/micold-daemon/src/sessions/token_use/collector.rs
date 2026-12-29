@@ -78,6 +78,7 @@ pub enum Tap {
 pub struct Outbox {
     queue: Mutex<VecDeque<UseBatch>>,
     confirmed: Mutex<Vec<(String, Vec<String>)>>,
+    added: tokio::sync::Notify,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -87,6 +88,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Outbox {
     pub fn push(&self, batch: UseBatch) {
         lock(&self.queue).push_back(batch);
+        self.added.notify_one();
+    }
+
+    /// The front batch, once there is one.
+    pub async fn next(&self) -> UseBatch {
+        loop {
+            if let Some(batch) = self.front() {
+                return batch;
+            }
+            self.added.notified().await;
+        }
     }
 
     /// The batch that goes next; it stays until [`Self::confirm`].
