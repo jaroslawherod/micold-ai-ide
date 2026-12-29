@@ -116,6 +116,9 @@ A worker whose task waits for its checks, a review or the merge gives its pod ba
 
 What is unsaved takes a while to be read. After it `person_since` is read again, so that a session a person started meanwhile keeps its pod.
 
+A pod that comes back for the hand-off is there once its daemon is linked and its session is listed, also when that is down and the board had not parked it. A restart of a session whose pod is away is
+refused, so it does not set `person_since`, and it leaves the time of an earlier start as it was.
+
 ## Changed records
 
 - `MoveCause` (existing enum in `coordination/board.rs`): `NotReady`.

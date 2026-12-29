@@ -583,3 +583,16 @@ Since #3153 a worker gives its pod back while its task waits. Test first: the co
 - `flow_hand_off::a_session_started_by_hand_…` failed now and then, on the merge without the new code too: the board looks at the sessions when the clock is at a full ten, and ticks each second, so a clock that went on at once was seldom seen there.
   The clock stands still there for a tick now.
 - `worker_pods::resize::a_session_that_its_new_pod_left_down_…` of main failed in the whole run (`it is None: nothing within 20s`). With 8 copies at once 7 of 24 passed, and 10 of 24 on the merge without the new code; alone it passes. Not touched.
+
+### M4, the review of the hand-off without a pod
+
+Test first: the commit "red tests for the review of the hand-off without a pod" has the tests without the code.
+
+| Finding | Test | Red |
+|---|---|---|
+| F1: `flow_hand_off::a_session_that_a_person_starts_during_the_last_read_keeps_its_pod` waited a fixed time after the read | itself; it waits for the row to be `Kept` now | a flaky test, the code is as before: 7 of 12 failed with 4 copies at once in the review, 16 of 16 passed since |
+| F2: the pod of a worker that was not parked, whose session is down | core `worker_place::a_pod_comes_back_for_a_hand_off_without_a_slot_and_without_its_session`, with `at_rest` false | `(Resuming, Some(100000))` instead of `(Present, None)` |
+| F3: a refused restart makes the session a person's | `flow_hand_off::a_refused_restart_makes_a_session_without_a_pod_nobodys` | `left: Some(1700000030)`, `right: None` for `person_since` |
+| F4: a person started the session anew, or ended it, since the look began | none: nothing in a test can come between the read and the write of one look | |
+
+- The first form of F3 asked whether the daemon is listed as online. It was still red: the link is listed for a while after its pod went. A pod that is away is not asked for that now.

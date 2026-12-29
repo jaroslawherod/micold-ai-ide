@@ -8,6 +8,7 @@ use std::sync::Arc;
 use micold_core::access::audit::{NewAuditEntry, MAX_DETAIL_BYTES};
 use micold_core::coordination::board::{Ending, MoveCause};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{Ended, TaskSeen, WorkerRecord, WorkerState};
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::classify::{changes_daemon, Changes};
@@ -542,17 +543,23 @@ pub(crate) async fn person_starts(
     .await
 }
 
-/// Whether `daemon` is that of a worker without its pod (#2968), and is not linked.
+/// Whether `daemon` is that of a worker whose pod is away (#2968), or comes back and is not linked yet. One whose
+/// pod is about to go may still answer.
 async fn is_out_of_reach(
     coordination: &Arc<CoordinationService>,
     directory: &dyn ListSessions,
     daemon: &str,
 ) -> Result<bool, ApiError> {
-    let (coordination, of) = (Arc::clone(coordination), daemon.to_owned());
+    let coordination = Arc::clone(coordination);
     let rows = blocking(move || coordination.worker_pods.list().map_err(internal)).await?;
-    let mut its = rows.iter().filter(|row| row.instance.as_ref() == Some(&of));
-    if !its.any(WorkerRecord::is_without_pod) {
-        return Ok(false);
+    let its = rows
+        .iter()
+        .find(|row| row.instance.as_deref() == Some(daemon));
+    match its.map(|row| row.pod) {
+        // The link may be listed as online for a while after its pod went.
+        Some(PodAt::Away) => return Ok(true),
+        Some(PodAt::Resuming) => {}
+        Some(PodAt::Present | PodAt::Suspending) | None => return Ok(false),
     }
     let daemons = directory.list().await.daemons;
     let is_online = |d: &Daemon| d.id == daemon && d.status == DaemonStatus::Online;

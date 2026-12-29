@@ -677,7 +677,7 @@ async fn a_persons_start_outlives_a_hand_off_that_ends_without_a_pod() {
 }
 
 /// FR-035: a restart of a session whose pod is away is refused, and what was refused makes the session nobody's.
-/// It takes nothing from a person who asked for the pod before.
+/// It takes nothing from a person who asked for the pod before it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_restart_makes_a_session_without_a_pod_nobodys() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
