@@ -11,18 +11,22 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M1 review round 2 fixed (F1, F2); run round 3 scoped to the diff since cd7e822 (/tmp/s/m1-review-r3-prompt.txt), then the PR (labels visual-update, run-e2e)."
+next_step: "M2: T065-T078 (T064 waits for the owner's real-sizes.json, asked 2026-12-29; its constants and test can follow in M3). Include: start_token_use in collector.rs returns early when a handle exists (M1 review B MINOR)."
 prs:
   - pr: 3148
     purpose: design
     state: merged
     sha: 62eb45f401b37e263d312fc273b38b63f8466135
+  - pr: 3164
+    purpose: M1
+    state: merged
+    sha: 007daa47
 milestones:
   - id: M1
     tasks: T001-T063
     tier: full
     deliverable: "After a task's worker is released and the orchestrator restarted, its page Token use shows its tokens by part, by source and by tool, each summing to the reported total"
-    state: queued
+    state: merged
   - id: M2
     tasks: T064-T078
     tier: full
