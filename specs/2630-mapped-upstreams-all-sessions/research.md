@@ -120,6 +120,11 @@
     location*: the CLI has already loaded its MCP servers, so it still needs a restart, and the
     daemon would need a new "restart to load" notice; worth its own issue.
   - *The daemon asks the orchestrator at start*: a daemon → orchestrator call per start (R1, FR-013).
+- **Superseded by #2679**: the orchestrator sends each daemon its projects' mapped upstreams ahead
+  (`ClientMsg::ProjectUpstreams`: on link connect, placement and mapping change), and at a start in
+  a location with no task the daemon opens the holding under that location's task id. Rejected then:
+  a standing per-project holding (its tokens would outlive the sessions, SC-005); ordering every
+  location (a new worktree would race; vacant tasks end).
 
 ## R8. Audit actor of a location hand-over
 

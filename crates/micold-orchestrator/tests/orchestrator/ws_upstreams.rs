@@ -287,7 +287,8 @@ async fn a_daemon_is_handed_only_the_credentials_mapped_to_its_project() {
         .iter()
         .filter(|r| r.action == "upstream.handed")
         .collect();
-    assert_eq!(handed_rows.len(), 1, "{handed_rows:?}");
+    // Once ahead of any start (#2679), once with the location's order.
+    assert_eq!(handed_rows.len(), 2, "{handed_rows:?}");
     assert_eq!(handed_rows[0].target, "metrics");
     assert_eq!(handed_rows[0].detail, APP);
     for row in &audit {

@@ -716,7 +716,8 @@ async fn a_client_created_session_binds_and_calls_its_projects_mapped_upstream()
         .iter()
         .filter(|r| r.action == "upstream.handed")
         .collect();
-    assert_eq!(handed.len(), 1, "{handed:?}");
+    // Once ahead of any start (#2679), once with the location's order.
+    assert_eq!(handed.len(), 2, "{handed:?}");
     assert_eq!(
         (handed[0].actor.as_str(), handed[0].target.as_str()),
         ("orchestrator", "metrics")
@@ -1370,6 +1371,20 @@ fn daemon_side_start(d: &crate::linked_daemon::Daemon, repo: &Path) -> String {
     id.0.to_string()
 }
 
+/// Waits until the daemon keeps a set for the project at `repo`: a mapping answered before the
+/// registry had placed the project is sent once it has.
+async fn sent_ahead(d: &crate::linked_daemon::Daemon, repo: &Path) {
+    let path = catalog_path(d, repo);
+    eventually("the daemon is handed the project's upstreams", || {
+        !d.state
+            .task_tokens()
+            .upstreams()
+            .names_ahead(&path)
+            .is_empty()
+    })
+    .await;
+}
+
 fn servers_of(binding: &Value) -> Vec<&str> {
     let servers = binding["mcpServers"].as_object().unwrap();
     servers.keys().map(String::as_str).collect()
@@ -1391,6 +1406,7 @@ async fn a_daemon_side_start_binds_the_mapped_upstream_with_no_location_order() 
     let mut ws = api.client().await;
     project_of(&mut ws, "max-speed/max-speed").await;
     map_fake_upstream(&mut ws, "metrics", port).await;
+    sent_ahead(&d, s.home.path()).await;
     let audited = crate::ws_upstreams::audit_rows(api.orchestrator.dir.path()).len();
 
     let id = daemon_side_start(&d, s.home.path());
@@ -1435,6 +1451,7 @@ async fn the_last_session_of_a_location_with_no_order_ends_its_relay_token() {
     let mut ws = api.client().await;
     let one = project_of(&mut ws, "max-speed/max-speed").await;
     map_fake_upstream(&mut ws, "metrics", port).await;
+    sent_ahead(&d, s.home.path()).await;
     let id = daemon_side_start(&d, s.home.path());
     binding_of(&d, &id).await;
     assert_eq!(upstreams_of(&d, &one).len(), 1);
@@ -1456,26 +1473,11 @@ async fn a_daemon_that_connects_after_the_mapping_has_the_upstreams() {
     let d = daemon(&api, &s, false).await;
     let _bindings = serve_tools_and_relay(&d).await;
     project_of(&mut ws, "max-speed/max-speed").await;
-    eventually("the daemon is handed the project's upstreams", || {
-        crate::ws_upstreams::audit_rows(api.orchestrator.dir.path())
-            .iter()
-            .any(|r| r.action == "upstream.handed")
-    })
-    .await;
+    sent_ahead(&d, s.home.path()).await;
 
-    // The hand-over is audited just before it is sent, so the first start may precede it.
-    let repo = s.home.path().to_path_buf();
-    crate::support::within("a start is bound to the upstream", async {
-        loop {
-            let id = daemon_side_start(&d, &repo);
-            let (_, binding) = binding_of(&d, &id).await;
-            if servers_of(&binding).contains(&"micold-metrics") {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    })
-    .await;
+    let id = daemon_side_start(&d, s.home.path());
+    let (text, binding) = binding_of(&d, &id).await;
+    assert_eq!(servers_of(&binding), ["micold", "micold-metrics"], "{text}");
 }
 
 /// #2679: a daemon without `project-upstreams/1` is sent no set, and its own starts stay as

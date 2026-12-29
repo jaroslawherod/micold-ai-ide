@@ -2982,8 +2982,10 @@ impl InProcess {
                 continue;
             }
             for (on, path) in row.placements {
+                let takes = |capability| self.announced(&on, capability);
                 if daemon.is_some_and(|wanted| wanted != on)
-                    || !self.announced(&on, micold_core::coordination::work_order::CAP_PROJECT_UPSTREAMS)
+                    || !takes(micold_core::coordination::work_order::CAP_PROJECT_UPSTREAMS)
+                    || !takes(micold_core::coordination::work_order::CAP_MCP_RELAY)
                 {
                     continue;
                 }

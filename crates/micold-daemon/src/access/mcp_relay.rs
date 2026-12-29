@@ -94,7 +94,9 @@ struct ProjectSet {
 
 impl ProjectSet {
     fn identity(&self) -> &str {
-        self.id.split_once(':').map_or(&self.id, |(_, identity)| identity)
+        self.id
+            .split_once(':')
+            .map_or(&self.id, |(_, identity)| identity)
     }
 }
 
@@ -230,6 +232,14 @@ impl UpstreamHoldings {
         } else {
             ahead.sets.insert(project.to_path_buf(), set);
         }
+    }
+
+    /// The names in the set kept for the project at `project`: for a test to see a
+    /// `ProjectUpstreams` land.
+    pub fn names_ahead(&self, project: &Path) -> Vec<String> {
+        let ahead = self.ahead();
+        let grants = ahead.sets.get(project).into_iter().flat_map(|s| &s.grants);
+        grants.map(|g| g.credential.name.to_string()).collect()
     }
 
     /// The entries for the location `dir` (at `cwd`) of the project at `project`, which has no
