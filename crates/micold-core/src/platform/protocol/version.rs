@@ -440,10 +440,13 @@
 /// `OperationResult::TaskFlowStored` and `SessionSummary.flow_missing` (`MIN_COMPATIBLE_PROTOCOL_VERSION`
 /// stays at 97).
 ///
-/// And 139 → 140 for #3178's feedback on a task's changes: `ClientMsg::{ReviewRender,
+/// And 139 → 140 for #2679's upstreams ahead of a start: `WorkOrderKind::Upstreams` (sent only to
+/// a daemon announcing `project-upstreams/1`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+///
+/// And 140 → 141 for #3178's feedback on a task's changes: `ClientMsg::{ReviewRender,
 /// ReviewMarkSent}` (sent only to a daemon announcing `review-render/1`) and
 /// `OperationResult::ReviewRendered` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 140;
+pub const PROTOCOL_VERSION: u32 = 141;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

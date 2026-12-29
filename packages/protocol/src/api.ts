@@ -338,6 +338,11 @@ export interface OrchestratorApi {
   decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow>;
   /** Feedback on a task's changes: the note and the draft comments reach its worker (#3178). */
   sendTaskFeedback(task: string, feedback: TaskFeedback): Promise<TaskRow>;
+  /**
+   * Takes the approval of an item back while nothing of it was sent to GitHub (#3158); only an owner. Refused
+   * `not_found`, `already_merged`, `merge_under_way`, `not_approved`, `merges_without_approval`.
+   */
+  withdrawApproval(task: string): Promise<TaskRow>;
   /** Tries the merge again that GitHub refused (#2814 FR-044). Refused `not_found`, `not_approved`. */
   retryMerge(task: string): Promise<TaskRow>;
   /** A coordinator's PR monitors (#2778 M6, FR-071, FR-079); read only, the client never writes to GitHub. Refused `not_found`. The feed keeps the snapshot's `prs` current. */

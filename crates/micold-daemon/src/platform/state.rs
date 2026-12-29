@@ -3058,26 +3058,47 @@ impl DaemonState {
                 SessionKind::Terminal => mcp_binding::TOOL_TIMEOUT_MS,
             },
         )?;
-        let (plan, relay_skipped) = self.with_relay_servers(spec, support, plan);
+        let (plan, relay_skipped) = self.with_relay_servers(id, spec, support, plan, respawn);
         server
             .write_binding(id, plan.file_contents.as_bytes())
             .map_err(|e| SkipReason::WriteFailed(e.to_string()))?;
         Ok((plan.args, relay_skipped))
     }
 
-    /// `plan` with the relay entries of the task whose session runs in `spec.cwd` (#2175, FR-040):
+    /// The project of session `id` and its location's worktree directory, empty for the
+    /// project's own checkout.
+    fn project_and_dir_of(&self, id: SessionId) -> Option<(PathBuf, String)> {
+        let inner = self.lock();
+        let (project, session) = inner.catalog.workspace().find_session(id)?;
+        let dir = match &session.location {
+            SessionLocation::Default => String::new(),
+            SessionLocation::Worktree(dir) => dir.clone(),
+        };
+        Some((project.to_path_buf(), dir))
+    }
+
+    /// `plan` with the relay entries of the task whose session runs in `spec.cwd` (#2175, FR-040),
+    /// or in a location with none those opened from the upstreams sent ahead (#2679; a `respawn`
+    /// opens nothing new):
     /// the relay address and per-upstream token only. A task with upstreams but no bound relay
     /// logs why, starts without them and returns the reason for the session's notice (#2630).
     fn with_relay_servers(
         &self,
+        id: SessionId,
         spec: &LaunchSpec,
         support: ToolServerSupport,
         plan: mcp_binding::BindingPlan,
+        respawn: bool,
     ) -> (mcp_binding::BindingPlan, Option<SkipReason>) {
-        let Some(task) = self.task_at(&spec.cwd) else {
-            return (plan, None);
+        let upstreams = self.credentials.tokens().upstreams();
+        let entries = match self.task_at(&spec.cwd) {
+            Some(task) => upstreams.entries_of(&task),
+            None => self
+                .project_and_dir_of(id)
+                .map_or_else(Vec::new, |(project, dir)| {
+                    upstreams.entries_ahead(&project, &spec.cwd, &dir, !respawn)
+                }),
         };
-        let entries = self.credentials.tokens().upstreams().entries_of(&task);
         if entries.is_empty() {
             return (plan, None);
         }
@@ -4004,6 +4025,10 @@ impl DaemonState {
                 })
                 .collect()
         };
+        self.credentials
+            .tokens()
+            .upstreams()
+            .close_vacant(&occupied());
         self.credentials
             .end_vacant(occupied, |task| self.end_held(task));
     }

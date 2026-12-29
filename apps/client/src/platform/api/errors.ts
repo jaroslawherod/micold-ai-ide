@@ -190,6 +190,9 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   not_approved: "refusal.decision.notApproved",
   // Feedback on a task's changes (#3178).
   no_worker: "review.task.noWorker",
+  already_merged: "refusal.decision.alreadyMerged",
+  merge_under_way: "refusal.decision.mergeUnderWay",
+  merges_without_approval: "refusal.decision.mergesWithoutApproval",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

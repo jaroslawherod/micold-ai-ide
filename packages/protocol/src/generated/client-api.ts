@@ -1394,6 +1394,13 @@ export type ClientRequest1 =
        * The task's id.
        */
       task: string;
+      type: "withdraw_approval";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
       type: "retry_merge";
     }
   | {

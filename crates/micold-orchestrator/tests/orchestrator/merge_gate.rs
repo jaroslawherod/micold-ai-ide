@@ -542,6 +542,16 @@ impl World {
         Ok(entry.into_inner().unwrap())
     }
 
+    /// User `ann` withdraws the approval of `task`, with its audit entry.
+    pub(super) fn withdraws(&self, task: &str) -> Result<String, String> {
+        let entry = Mutex::new(String::new());
+        let audit = |actor: &str, action: &str, _: &str, detail: &str| {
+            *entry.lock().unwrap() = format!("{actor} {action} {detail}");
+        };
+        merge_gate::withdraw(&self.env(), &audit, task, "ann").map_err(|e| e.code)?;
+        Ok(entry.into_inner().unwrap())
+    }
+
     /// Whether project "a" needs an approval.
     fn require(&self, required: bool) {
         let change = RowChange {
@@ -1604,5 +1614,86 @@ fn changes_asked_for_in_ci_send_the_item_back_to_implement() {
             .unwrap();
         assert_eq!(w.phase(&task), "implement");
         assert!(w.decisions(&task)[0].finished_at.is_some());
+    });
+}
+
+/// #3158: the owner takes the approval back while the merge waits; nothing is sent.
+#[test]
+fn a_withdrawn_approval_sends_no_merge_and_the_item_waits_for_approval_again() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        assert_eq!(w.withdraws(&task), Err("not_approved".to_owned()));
+        assert_eq!(w.withdraws("none"), Err("not_found".to_owned()));
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        let entry = w.withdraws(&task).unwrap();
+        assert_eq!(entry, "ann item.approval_withdrawn repo#12@h1");
+        assert_eq!(w.gate(&hub), [""; 0]);
+        assert_eq!(hub.writes(), [""; 0]);
+        assert_eq!(w.phase(&task), "review_ship");
+        let held = &w.decisions(&task)[0];
+        assert!(!held.decision.open);
+        assert_eq!(held.void.map(|(_, c)| c), Some(MoveCause::Withdrawn));
+        assert_eq!(w.events("item_decided").len(), 1);
+        assert_eq!(w.withdraws(&task), Err("not_approved".to_owned()));
+        // It can be approved again.
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        w.gate(&hub);
+        assert_eq!(hub.writes(), [MERGED]);
+    });
+}
+
+#[test]
+fn a_refused_merge_can_still_be_withdrawn() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        let refusal = json!({"message": "Resource not accessible"});
+        *hub.merge.lock().unwrap() = Some(Ok((403, refusal)));
+        w.gate(&hub);
+        w.withdraws(&task).unwrap();
+        w.gate_after(&hub, 3600);
+        assert_eq!(hub.merges(), 1);
+    });
+}
+
+#[test]
+fn a_withdrawal_is_refused_once_the_merge_is_claimed_or_done() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        let under_way = Mutex::new(None);
+        w.gate_at(&hub, &AtomicI64::new(w.now), &|method, _| {
+            if method == "PUT" {
+                *under_way.lock().unwrap() = Some(w.withdraws(&task));
+            }
+        });
+        let refused = under_way.into_inner().unwrap();
+        assert_eq!(refused, Some(Err("merge_under_way".to_owned())));
+        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.withdraws(&task), Err("already_merged".to_owned()));
+        assert!(w.decisions(&task)[0].void.is_none());
+    });
+}
+
+#[test]
+fn a_withdrawal_is_refused_when_a_pull_request_was_merged_or_none_is_needed() {
+    // Somebody merged it on GitHub.
+    each(|w| {
+        let (task, monitor) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        w.read_at(&monitor, "h1", "", PrState::Merged, Ci::Passing);
+        assert_eq!(w.withdraws(&task), Err("already_merged".to_owned()));
+    });
+    // The project merges without an approval: the withdrawal would stop nothing.
+    each(|w| {
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        w.require(false);
+        let refused = Err("merges_without_approval".to_owned());
+        assert_eq!(w.withdraws(&task), refused);
+        assert!(w.decisions(&task)[0].decision.open);
     });
 }

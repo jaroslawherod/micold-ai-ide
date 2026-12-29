@@ -56,6 +56,8 @@ function call(api: Api["orchestrator"], send: Json): Promise<unknown> {
       return api.removeTaskDependency(send.task as string);
     case "decide_task":
       return api.decideTask(send.task as string, send.decision as TaskDecision, send.heads as DecidedHead[], send.note as string | undefined);
+    case "withdraw_approval":
+      return api.withdrawApproval(send.task as string);
     case "retry_merge":
       return api.retryMerge(send.task as string);
     case "get_task_plan":

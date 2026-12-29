@@ -1033,6 +1033,13 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
     },
+    /// Take the approval of an item back while nothing of it was sent to GitHub (#3158); answered
+    /// `task`. Only an owner. Refused `not_found`, `already_merged`, `merge_under_way`,
+    /// `not_approved`, or `merges_without_approval` where the project needs none.
+    WithdrawApproval {
+        /// The task's id.
+        task: String,
+    },
     /// Try the merge again that GitHub refused (#2814 FR-044); answered `task`. Refused
     /// `not_found` or `not_approved`.
     RetryMerge {
@@ -2168,6 +2175,7 @@ impl RequestBody {
             | Self::RemoveTaskDependency { .. }
             | Self::DecideTask { .. }
             | Self::SendTaskFeedback { .. }
+            | Self::WithdrawApproval { .. }
             | Self::RetryMerge { .. }
             | Self::GetTaskPlan { .. }
             | Self::ListPrs { .. }
