@@ -145,13 +145,14 @@ test("a default is picked by keyboard from its chip and the focus comes back", a
   await expect(page.getByRole("button", { name: "Coordinators: Opus" })).toBeFocused();
 });
 
-for (const { name, locale, dir, text } of [
+for (const { name, locale, dir, text, width = 390 } of [
   { name: "in English", locale: "en", dir: "ltr", text: "Workers: Haiku" },
   { name: "in Polish", locale: "pl", dir: "ltr", text: "Pracownicy: Haiku" },
   { name: "right to left", locale: "en", dir: "rtl", text: "Workers: Haiku" },
+  { name: "right to left, narrower", locale: "en", dir: "rtl", text: "Workers: Haiku", width: 360 },
 ])
-  test(`at 390 px, ${name}, the pickers wrap and nothing scrolls sideways`, async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test(`at ${width} px, ${name}, the pickers wrap and nothing scrolls sideways`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
     await startInLocale(page, locale);
     await signInToDesk(page);
     await page.evaluate((d) => document.documentElement.setAttribute("dir", d), dir);
