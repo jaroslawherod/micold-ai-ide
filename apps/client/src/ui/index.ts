@@ -18,5 +18,6 @@ export { CutText, type CutTextProps } from "./CutText";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { ReadNote, type ReadNoteProps } from "./ReadNote";
 export { ShareBar, type ShareBarProps } from "./ShareBar";
+export { SwitchRow, type SwitchRowProps } from "./SwitchRow";
 export { StateIndicator } from "./StateIndicator";
 export { StateMark, type StateMarkProps, type StateTone } from "./StateMark";
