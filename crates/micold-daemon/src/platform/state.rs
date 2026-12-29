@@ -160,6 +160,8 @@ pub struct DaemonState {
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
     /// The last memory sample (#2383), for a new client and for `MemoryRequest`.
     memory: crate::platform::memory::MemoryHub,
+    /// Where the host's load is read; unset is `/proc/loadavg`.
+    loadavg_path: std::sync::OnceLock<PathBuf>,
     /// The last Claude sign-in check and the one in flight (#1952).
     claude_state: Arc<crate::sessions::claude_state::ClaudeStateHub>,
     /// What the resume sweeps of this run share (#2479).
@@ -1449,6 +1451,7 @@ impl DaemonState {
             held_fix_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
+            loadavg_path: std::sync::OnceLock::new(),
             claude_state: Arc::default(),
             sweeps: crate::sessions::resume::Sweeps::default(),
             turns_released: tokio::sync::Notify::new(),
@@ -3526,6 +3529,20 @@ impl DaemonState {
     #[must_use]
     pub fn memory(&self) -> &crate::platform::memory::MemoryHub {
         &self.memory
+    }
+
+    /// The file the start gate reads the host's load from.
+    #[must_use]
+    pub fn loadavg_path(&self) -> &Path {
+        self.loadavg_path
+            .get()
+            .map_or(Path::new("/proc/loadavg"), PathBuf::as_path)
+    }
+
+    /// Read the load from `path` instead of `/proc/loadavg`, so a test does not depend on how
+    /// busy its host is. The first call wins.
+    pub fn set_loadavg_path(&self, path: PathBuf) {
+        let _ = self.loadavg_path.set(path);
     }
 
     /// The daemon's Claude sign-in state (#1952).
