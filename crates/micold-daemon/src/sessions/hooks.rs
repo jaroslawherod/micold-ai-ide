@@ -217,6 +217,16 @@ impl HookReceiver {
             .insert(session.0, rules);
     }
 
+    /// Whether the rules held for `session` always ask about Micold's `tool` (#3180); `None` when none
+    /// are held.
+    pub fn always_asks(&self, session: SessionId, tool: &str) -> Option<bool> {
+        self.coordinator_rules
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&session.0)
+            .map(|rules| rules.always_asks(tool))
+    }
+
     /// The variables of `session`'s settings file from its next launch on (#3060). There they win over
     /// the settings of the session's branch, which those of its process do not.
     pub fn set_session_env(&self, session: SessionId, env: BTreeMap<String, String>) {

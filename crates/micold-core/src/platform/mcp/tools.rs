@@ -1738,6 +1738,11 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
     json!({ "tools": tools })
 }
 
+/// Whether `tool` is one that is offered.
+pub fn is_offered(tool: &str) -> bool {
+    TOOLS.iter().any(|t| t.name == tool && t.shipped)
+}
+
 /// The tools whose operation asks the user first; they take an optional `confirmation_id`
 /// (spec 2349 FR-004).
 pub const CONFIRMING_TOOLS: [&str; 7] = [
@@ -1816,7 +1821,7 @@ pub fn parse_call(name: &str, arguments: &Value) -> Result<Operation, OpError> {
 
 /// [`parse_call`], keeping a confirming tool's `confirmation_id` beside the operation.
 pub fn parse_tool_call(name: &str, arguments: &Value) -> Result<ParsedCall, OpError> {
-    if !TOOLS.iter().any(|t| t.name == name && t.shipped) {
+    if !is_offered(name) {
         return Err(unknown_tool(name));
     }
     let operation = parse_operation(name, arguments)?;
