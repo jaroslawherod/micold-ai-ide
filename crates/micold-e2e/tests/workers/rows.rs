@@ -436,7 +436,7 @@ fn untouched(crew: &Crew<'_>, worker: &AtWork) {
 /// None of `events` is told.
 fn untold(crew: &Crew<'_>, events: &[&str]) {
     for event in events {
-        assert_eq!(crew.events(event), 0, "{event}");
+        assert_eq!(crew.events_of_type(event), 0, "{event}");
     }
 }
 
