@@ -14,6 +14,7 @@ Files that no task names:
 | `crates/micold-orchestrator/src/workspaces/projects_store.rs` | Red CI of d12326cf7: a provisioned daemon that was removed places nothing. |
 | `crates/micold-orchestrator/tests/orchestrator/worker_tuning_diagnostics.rs` | Red CI of d12326cf7: the test is adjusted to the pod being given back at once. |
 | `crates/micold-orchestrator/src/coordination/worker_state.rs` | T031: the agent's view of a worker is made here, not in `host_room.rs`. |
+| `crates/micold-core/src/access/enroll.rs` | T026: whether a daemon was revoked, which is the cause that its row shows. |
 | `crates/micold-orchestrator/src/fleet/provisioning/fake.rs` | T011: the double answers `enrolled` as unknown. |
 | `crates/micold-{core,orchestrator}/src/coordination/mod.rs`, `crates/micold-core/tests/main.rs` | The new modules. |
 | `crates/micold-core/tests/{places,worker_place,worker_pod,worker_resize}.rs`, `crates/micold-core/src/coordination/board/room/tests.rs` | T003 to T005, T017: the crate keeps the tests of these modules in `tests/`, not beside the code. |

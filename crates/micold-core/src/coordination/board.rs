@@ -153,6 +153,8 @@ pub enum MoveCause {
     Conflict,
     /// Its plan proved wrong.
     PlanInvalid,
+    /// The owner took the approval back (#3158); only an approval becomes void with it.
+    Withdrawn,
     /// A pull request in REVIEW/SHIP got a new commit.
     NewHead,
     /// A pull request is behind its base, and the repository requires it up to date.
@@ -187,6 +189,7 @@ impl MoveCause {
         Self::ChangesRequested,
         Self::Conflict,
         Self::PlanInvalid,
+        Self::Withdrawn,
         Self::NewHead,
         Self::Behind,
         Self::RejectedToTodo,
@@ -232,6 +235,7 @@ impl MoveCause {
             Self::ChangesRequested => "changes_requested",
             Self::Conflict => "conflict",
             Self::PlanInvalid => "plan_invalid",
+            Self::Withdrawn => "withdrawn",
             Self::NewHead => "new_head",
             Self::Behind => "behind",
             Self::RejectedToTodo => "rejected_to_todo",

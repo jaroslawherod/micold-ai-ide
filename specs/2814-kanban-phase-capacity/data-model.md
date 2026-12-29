@@ -117,6 +117,7 @@ ItemState   = Open { phase, holds_slot, want: Option<Want>, blocks: Set<BlockCau
 Want        = { to: Phase, cause: MoveCause, since }
 MoveCause   = Started | FastPath | Planned | Reported | Green | Merged | PartMerged (return, BUG-3155)
             | ChecksFailed | ChangesRequested | Conflict | PlanInvalid          (returns)
+            | Withdrawn                                              (voids an approval, #3158)
             | NewHead | Behind | RejectedToTodo | Rejected | ...endings
 BlockCause  = Question | Dependency | ProjectUnselected | ProjectRemoved                (M1)
             | BounceLimit | WorkerFailed | WorkerStopped | WorkspaceLost | PrClosed     (M2)

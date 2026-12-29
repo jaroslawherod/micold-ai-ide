@@ -17,7 +17,7 @@ next_step: "Review A M7 round 2 (scoped, /tmp/bug3155-review/review-a-M7-r2.md),
 prs: []
 milestones:
   - id: M7
-    tasks: T080-T085
+    tasks: T083-T088
     tier: full
     deliverable: a worker says that more pull requests follow, and the task ends only after the last one merges
     state: running
