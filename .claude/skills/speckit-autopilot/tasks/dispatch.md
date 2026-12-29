@@ -10,7 +10,7 @@ frontmatter, `general-purpose` inherits the session's), so it is never right. `"
 re-reviews, conformance checks, code reviews and workers. Cloud threads often do
 not list the `autopilot-*` types: check the agent list before the first dispatch, and say in the
 ledger when you fell back. A unit keeps its model when continued with `SendMessage`; a fresh part,
-a red-CI continuation included, is dispatched with the same one (implementation: `"sonnet"`).
+a red-CI continuation included, gets the same one, except Clarify, which moves to `"sonnet"`.
 
 - **Description:** name the unit (`Milestone M2 553`, `Plan 553`, `Chore 587`). Token reports
   group by it.

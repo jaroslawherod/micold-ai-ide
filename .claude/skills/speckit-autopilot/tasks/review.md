@@ -11,7 +11,8 @@ refused for any other head ([merge.md](merge.md), *A verdict belongs to one head
 types lack it) and a description that names the review (`Review B M2 042`).
 
 `model`: `"opus"` for round 1 of an artifact review in the feature flow: pass it, never omit it, so
-the review keeps Opus when the orchestrator runs on Sonnet ([../rules/cloud.md](../rules/cloud.md)). `"sonnet"` for review B in
+the review keeps Opus when the orchestrator runs on Sonnet ([../rules/cloud.md](../rules/cloud.md)). The plan flow's
+round-1 review takes `"opus"` too ([../flows/plan.md](../flows/plan.md)). `"sonnet"` for review B in
 every round, the bug rubric, every code review of an implementation diff (review A included) and every
 scoped re-review. No review is dispatched without a model.
 

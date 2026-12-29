@@ -7,7 +7,8 @@ Each flow file ([feature](../flows/feature.md), [bugfix](../flows/bugfix.md),
   self-contained prompt ([../tasks/dispatch.md](../tasks/dispatch.md), [delegate.md](delegate.md));
   `self` is the orchestrating agent on its own model (dispatch, merge, handoff).
 - **Model** and **Effort**: every dispatch names its model, whatever the session runs on. Planning
-  phases (spec, clarify, plan, the BUG record and spec patch) take `"opus"`; implementation and
+  phases (spec, clarify, plan, the BUG record and spec patch) and first-round artifact reviews take `"opus"` (the flow files and
+  [../tasks/review.md](../tasks/review.md) list the `"sonnet"` exceptions); implementation and
   mechanical phases (tasks list, milestones of every **Tier**, bug, chore, close, re-review rounds,
   checks, log triage) take `"sonnet"`, and the effort column tells them apart. **Haiku is never a
   session or unit model** ([../flows/cost.md](../flows/cost.md)); only `Explore` and workers inside a
