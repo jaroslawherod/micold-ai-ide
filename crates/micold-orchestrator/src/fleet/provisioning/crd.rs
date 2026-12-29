@@ -748,6 +748,16 @@ impl Provisioner for CrdProvisioner {
         vec![format!("daemon instance {}", instance_name(&daemon.id))]
     }
 
+    fn rolling<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move {
+            let view = self.instances.get(&instance_name(&daemon.id)).await.ok()?;
+            // One that waits its turn still runs the old pod: losing that one is a loss.
+            Some(view.and_then(current_status).is_some_and(|status| {
+                status.phase == Phase::Updating && status.reason != Some(Reason::RolloutPending)
+            }))
+        })
+    }
+
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState> {
         Box::pin(async move {
             match self.instances.get(&instance_name(&daemon.id)).await {
