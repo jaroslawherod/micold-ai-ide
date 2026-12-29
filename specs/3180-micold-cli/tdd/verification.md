@@ -8,14 +8,14 @@ behaviors: not counted # the feature has no tdd/test-list.md
 high_smells: 0
 criteria_total: 18 # acceptance scenarios
 criteria_untested: 0
-mutants: "15 run, 15 caught" # deliberate, sampled; no mutation tool in this image
+mutants: "15 run, 15 caught" # deliberate, sampled; no mutation tool in this image; logs kept for mutants 6-12 only
 suite: "core platform::mcp 60, daemon command 13, mcp_command 16, mcp_binding_spawn 31, command_e2e 6, command_real_cli 2: all passed"
 ---
 
 # TDD verification: the `micold` command
 
 **Verdict: FAIL, for test order alone.** The rubric fails a feature for one group without a logged red run, and there are two. Nothing can repair that
-now. The behaviour is covered: every acceptance scenario has a test, those of the command itself through a real orchestrator, daemon and session
+now. The behaviour is covered: every acceptance scenario has a test, most of those of the command itself through a real orchestrator, daemon and session (Deny, `cancel_task` and part of US2.5 are proved at the daemon's route only)
 process, and no deliberate mutant survived.
 
 ## Test-first evidence
@@ -27,7 +27,7 @@ build session; the best class is `LIKELY`.
 |---|---|---|
 | T001, T003 (core) | LIKELY | red against `todo!()` bodies |
 | T005, T011 (route and rules) | LIKELY | red with 404, then on the refusals |
-| T007, T013, T015 (helper mode, length rule) | LIKELY | red; the script, the Copilot file, the limits and the held-open connection were not seen red. Mutant 7 shows the last can fail |
+| T007, T013, T015 (helper mode, length rule) | LIKELY | red; the script, the Copilot file, the limits and the held-open connection were not seen red, nor was `a_call_posts_once_to_the_command_route_and_prints_the_result`. Mutant 7 shows the last can fail |
 | T009, T013 (daemon launch tests in `mcp_binding_spawn`) | TEST_AFTER | no red run is logged; mutants 13 to 15 show that they can fail |
 | T017, T018 (end to end, real programs) | TEST_AFTER | planned after the stories; `command_real_cli` has a control run without the permission |
 | Fixes of review round 1 | LIKELY | a red run is logged for each behaviour; the new test variable of `test-env.sh` has none |
@@ -72,9 +72,9 @@ Each was made alone and taken back.
 | US1.3 | `claude_code_runs_…`, `copilot_runs_the_command_without_a_question` | yes, the real programs with a stand-in for the model |
 | US1.4 | `text_arrives_unchanged`, `a_call_posts_once_to_the_command_route_and_prints_the_result` | in two halves, the route and the command |
 | US2.1 | `a_blocked_role_row_refuses_both_calls_alike`, and in `command_e2e` | yes |
-| US2.2, 2.3, 2.6 | `a_deletion_asks_the_user_and_follows_the_answer` | yes |
+| US2.2, 2.3, 2.6 | `a_deletion_asks_the_user_and_follows_the_answer`; Deny at the daemon's route: `a_workers_deletion_shows_the_dialog_and_does_what_the_user_says` | yes, Deny at the route |
 | US2.4 | `a_changing_call_leaves_the_lines_of_the_mcp_call` | the daemon's route |
-| US2.5 | `a_coordinators_mcp_only_tools_name_the_mcp_call` | yes |
+| US2.5 | `a_coordinators_mcp_only_tools_name_the_mcp_call`; `a_coordinators_tools_without_a_dialog_are_for_mcp_only` | yes; `cancel_task` at the route, the MCP question rests on the permission rules |
 | US3.1, 3.2, 3.3 | `the_list_is_the_offer_in_order_…`, `the_documents_match_what_mcp_offers` | yes, the list; the same source as MCP covers 3.3 |
 | US3.4, 3.5 | `a_bound_claude_session_…`, `a_bound_copilot_session_…`, `a_session_that_is_not_connected_finds_the_command_…` | the launch of a stand-in AI CLI |
 | US4.1 | `a_session_that_is_not_connected_gets_a_clear_message` | yes |
