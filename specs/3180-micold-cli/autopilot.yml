@@ -220,6 +220,18 @@ reviews:
     snapshot: "922aeb00be1946719d30173d9d340887613be518:61cd6c1dd122c21106ae4dcd5d1233ceb12bd87e"
     head: b95e7eeab5abb98015d68fc3636bf9734db95bff
     verdict: "CLEAN (3 MINOR fixed)"
+  - review: Review A M1 3180
+    round: 1
+    scope: code
+    snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
+    head: dcd87ae89be889a75aa84ebe9edde28f3ac6fea8
+    verdict: pending
+  - review: Review B M1 3180
+    round: 1
+    scope: code
+    snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
+    head: dcd87ae89be889a75aa84ebe9edde28f3ac6fea8
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
