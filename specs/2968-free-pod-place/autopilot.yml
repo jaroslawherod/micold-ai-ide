@@ -341,6 +341,18 @@ reviews:
     snapshot: "ffa861dd3ed9c77466d21a3c9a28f4b0f83ceb36:e6371a1d9e614f53c175abdc1beb9b739c699b2c"
     head: e6371a1d9e614f53c175abdc1beb9b739c699b2c
     verdict: "CLEAN"
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "0ba7037f1e71a6422d90265337701811616bd60b:30708cdc9cadac4797b78d8f53de4d78b58c59e1"
+    head: 30708cdc9cadac4797b78d8f53de4d78b58c59e1
+    verdict: "CHANGES: F1 major, F2 minor; both fixed"
+  - review: Review close
+    round: 2
+    scope: close
+    snapshot: "ca6ad29a18df9e37cd03d3f70dc17f91c5dd0791:9fabcdc472ae79a2b15c3db44c2a6f69eab05542"
+    head: 9fabcdc472ae79a2b15c3db44c2a6f69eab05542
+    verdict: "MINOR-ONLY: the US5.5/5.6 row could also cite discard_needs_no_pod"
 declined:
   - milestone: M2
     review: B
