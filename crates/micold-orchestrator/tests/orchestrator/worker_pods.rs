@@ -78,6 +78,8 @@ mod merged;
 mod resize;
 mod room;
 mod settings;
+#[path = "token_use_e2e.rs"]
+mod token_use_e2e;
 #[path = "user_daemon_e2e.rs"]
 mod user_daemon_e2e;
 #[path = "worker_tuning_changes.rs"]
@@ -104,6 +106,9 @@ mod worker_tuning_write;
 const TEMPLATE: &str = "default";
 /// The project that workers work on; the played remotes have it.
 const A: &str = "remote:github.com/acme/a";
+
+/// How often a played daemon reads the transcripts (#3141).
+const TOKEN_USE_LOOK: Duration = micold_daemon::sessions::token_use::collector::INTERVAL;
 
 /// How often the played listener and the provisioner look.
 const LOOK: Duration = Duration::from_millis(20);
@@ -405,6 +410,8 @@ impl PlayedListener {
             clones.set_base(self.base.lock().unwrap().clone());
             clones.set_helper(env!("CARGO_BIN_EXE_micold-daemon").into());
         });
+        // It reads what its sessions use, as a daemon with an orchestrator does (#3141).
+        state.start_token_use(&home.join("data"), TOKEN_USE_LOOK);
         // It follows the turns, as a daemon that serves does.
         micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
         state
@@ -1690,6 +1697,13 @@ impl Stand {
     async fn with_office_now(turns: Turns) -> (Self, Office) {
         let (stand, office) = Self::start_running().await.furnished().await;
         stand.seeded(office, turns)
+    }
+
+    /// [`Self::with_office_now`] over a repository whose stand-in does `script`.
+    async fn with_office_scripted(script: &str) -> (Self, Office) {
+        let (stand, office) = Self::start_running().await.furnished().await;
+        stand.listener.seed("acme/a", script);
+        (stand, office)
     }
 
     /// The stand with `office`, its repository showing nothing of the stand-in `claude`.
