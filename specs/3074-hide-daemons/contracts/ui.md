@@ -27,7 +27,7 @@ lost row alone (`waiting`).
 
 | Place | Shows |
 |---|---|
-| Desk, above its content | the element |
+| Desk, above its content | the element; nothing while the daemon that holds the shown coordinator's state area is online (#3133) |
 | Overview (`/sessions`) | the element, in place of "No worktrees to show." |
 | Sidebar, above the tree; the tree keeps offline daemons | the title of the state as plain muted text, no banner, so an error is announced once |
 | Add project | the element instead of the form; Cancel stays |
