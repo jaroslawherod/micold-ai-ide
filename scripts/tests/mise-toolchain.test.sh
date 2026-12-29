@@ -34,7 +34,7 @@ problems() {
       esac
     done
   fi
-  if ! printf '%s\n' "$tools" | grep -qE '^[[:space:]]*uv[[:space:]]*='; then
+  if ! grep -qE '^[[:space:]]*uv[[:space:]]*=' <<<"$tools"; then
     echo "[tools] declares no uv"
   fi
 }
