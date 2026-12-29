@@ -504,8 +504,9 @@ async fn quick_edits_are_saved_in_order() {
 async fn a_message_sent_now_comes_back_marked_after_a_restart() {
     let case = Case::new();
     let state = case.daemon();
-    let mut client = queued(&state, case.id(), &[("q1", vec![]), ("q2", vec![])]).await;
+    let _sender = queued(&state, case.id(), &[("q1", vec![]), ("q2", vec![])]).await;
     case.saved_is(Some(&["q1", "q2"])).await;
+    let mut client = conn::connect(&state).await;
     let (_, _, queue) = input_until(&mut client, case.id(), "both", |_, _, q| q.len() == 2).await;
     let send_now = ClientMsg::SendNow {
         req: 9,

@@ -286,9 +286,10 @@ async fn n6_a_message_the_process_took_with_it_comes_back_marked_and_on_hold() {
     )
     .await;
 
-    let start = LaunchMode::Resume;
-    if rig.daemon.state.start_session(rig.sid, start).is_err() {
-        rig.daemon.state.supervise_exited_sessions();
+    let deadline = Instant::now() + WAIT;
+    while rig.daemon.state.supervise_exited_sessions().is_empty() {
+        assert!(Instant::now() < deadline, "the session is not restarted");
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     one.sees("running again", idle).await;
     tokio::time::sleep(Duration::from_millis(300)).await;

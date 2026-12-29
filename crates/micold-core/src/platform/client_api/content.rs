@@ -1013,11 +1013,7 @@ mod tests {
     #[test]
     fn a_message_received_after_a_stop_keeps_the_turns_mark() {
         let asked = StructuredEvent::InterruptAsked;
-        let sent = StructuredEvent::UserSent {
-            text: "now".into(),
-            attachments: Vec::new(),
-        };
-        let shown = transcribed(&[&[asked, sent], &[result(true, "aborted")]]);
+        let shown = transcribed(&[&[asked, sent("now")], &[result(true, "aborted")]]);
         assert_eq!(shown.last(), Some(&(String::new(), true, true, false)));
     }
 
@@ -1058,7 +1054,8 @@ mod tests {
         let shown = transcribed(&[
             &[asked.clone(), result(false, "done")],
             &[sent("next"), result(true, "failed")],
-            &[asked, sent("again"), result(true, "failed too")],
+            &[asked, result(true, "aborted")],
+            &[sent("again"), result(true, "failed too")],
         ]);
         let outcomes: Vec<_> = shown.into_iter().filter(|e| e.2).collect();
         assert_eq!(
@@ -1066,6 +1063,7 @@ mod tests {
             [
                 ("done".to_owned(), false, true, false),
                 ("failed".to_owned(), false, true, false),
+                (String::new(), true, true, false),
                 ("failed too".to_owned(), false, true, false),
             ]
         );

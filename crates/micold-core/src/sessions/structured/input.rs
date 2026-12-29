@@ -260,8 +260,9 @@ impl SessionInput {
     /// Where `message`, sent by client `queued_by`, goes, by these rules in order: blank →
     /// `Blank` (FR-004); not running → `NotRunning`; a turn open (`busy`) → queued (FR-018);
     /// idle behind a queue not on hold → queued behind it, and the `step` ending the same lock
-    /// section delivers the head (FR-032); otherwise (idle, queue empty or on hold, nothing sent now left) → delivered
-    /// now, leaving a held queue held and unchanged (Q5).
+    /// section delivers the head (FR-032); a message sent now not received yet → queued behind it
+    /// (#3218); otherwise (idle, queue empty or on hold) → delivered now, leaving a held queue held
+    /// and unchanged (Q5).
     pub fn submit(
         &mut self,
         message: Message,
