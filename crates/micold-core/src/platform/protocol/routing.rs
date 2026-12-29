@@ -647,6 +647,7 @@ mod tests {
                 worktrees: Vec::new(),
                 harness: "a".into(),
                 access: crate::coordination::work_order::WorkspaceAccess {
+                    rules: None,
                     task_id: crate::coordination::work_order::TaskId::for_location("d:/w"),
                     git_identity: None,
                     grants: Vec::new(),

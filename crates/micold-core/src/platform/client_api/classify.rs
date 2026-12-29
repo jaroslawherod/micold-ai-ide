@@ -218,7 +218,11 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::GetProjectSetup { .. }
         // How a project's workers run (#2996, FR-031): every role reads it.
         | RequestBody::WorkerSettings { .. }
-        | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
+        | RequestBody::GetCoordinatorRuntime { .. }
+        // A coordinator's state area and a project's rules (#3160): every role reads them.
+        | RequestBody::ListStateFiles { .. }
+        | RequestBody::ReadStateFile { .. }
+        | RequestBody::GetImplementationRules { .. } => Access::Read,
         // What a viewer may do beyond reading (#1736 FR-006): follow a transcript, close its own
         // streams, report its own view. None of them changes a session's content; a reported view
         // does mark the session read, as any focused window does (a follow-up of #1736).
@@ -299,6 +303,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::RevertWorkerChange { .. }
         | RequestBody::DismissQuestion { .. }
+        // Only the owner and operators change them (#3160); no agent has a request for it.
+        | RequestBody::WriteStateFile { .. }
+        | RequestBody::SetImplementationRules { .. }
         // #2778 M5: the user reorders and cancels; a viewer is refused `forbidden` (FR-065).
         | RequestBody::ReorderQueueTask { .. }
         | RequestBody::CancelQueueTask { .. }
@@ -489,6 +496,11 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::WorkerSettings { .. }
+        | RequestBody::ListStateFiles { .. }
+        | RequestBody::ReadStateFile { .. }
+        | RequestBody::WriteStateFile { .. }
+        | RequestBody::GetImplementationRules { .. }
+        | RequestBody::SetImplementationRules { .. }
         | RequestBody::RevertWorkerChange { .. }
         | RequestBody::DismissQuestion { .. }
         | RequestBody::DeleteProject { .. }

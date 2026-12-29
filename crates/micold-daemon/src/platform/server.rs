@@ -2966,7 +2966,12 @@ where
                                 req,
                                 kind,
                                 message: e.to_string(),
-                                detail: None,
+                                // The reason the orchestrator answers its client with.
+                                detail: Some(if kind == ErrorKind::NotFound {
+                                    e.to_string()
+                                } else {
+                                    "invalid_path".into()
+                                }),
                             },
                         );
                     }

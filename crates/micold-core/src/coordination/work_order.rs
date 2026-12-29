@@ -284,6 +284,9 @@ pub struct WorkspaceAccess {
     /// See [`WorkOrder::auto_fix`]. Always written: the binary wire is positional.
     #[serde(default)]
     pub auto_fix: Option<bool>,
+    /// See [`WorkOrder::rules`]. Always written, as `auto_fix`.
+    #[serde(default)]
+    pub rules: Option<String>,
 }
 
 /// The issue a worktree is created for (FR-019): the daemon does only git work with it.
@@ -358,6 +361,11 @@ pub struct WorkOrder {
     /// ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_fix: Option<bool>,
+    /// The implementation rules of the project of the queued task here (#3160), for its worker's
+    /// instructions; only on the order of a location with such a task whose project has rules. The
+    /// daemon holds them with the task, in memory. An older reader ignores them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<String>,
 }
 
 /// The part of a project's tracker setting a daemon follows (#2341): which tracker, and for GitHub
@@ -554,6 +562,7 @@ pub fn build_work_order(
     };
     Ok(BuiltOrder {
         order: WorkOrder {
+            rules: None,
             task_id: request.task_id,
             kind,
             project_identity: entry.key().to_owned(),
@@ -618,6 +627,7 @@ fn chosen(choice: &ProjectTokenChoice) -> Result<Option<TokenId>, OrderRefusal> 
 /// An order of `kind` for `entry` with no branch, directory, session or token.
 fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> WorkOrder {
     WorkOrder {
+        rules: None,
         task_id,
         kind,
         project_identity: entry.key().to_owned(),

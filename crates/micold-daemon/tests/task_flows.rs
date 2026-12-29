@@ -266,6 +266,7 @@ impl Shop {
             worktrees,
             harness: "shop".to_owned(),
             access: WorkspaceAccess {
+                rules: None,
                 task_id: TaskId::new("workspace-u-2"),
                 git_identity: None,
                 grants: Vec::new(),

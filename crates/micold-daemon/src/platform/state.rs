@@ -151,6 +151,11 @@ pub struct DaemonState {
     /// What each task's order said of its worker's failed checks and conflicts (#3072).
     held_fix_rules:
         crate::platform::held_fix_rule::HeldFixRules<micold_core::coordination::work_order::TaskId>,
+    /// The implementation rules of the tasks here (#3160), held as `held_fix_rules`.
+    held_rules: crate::platform::held_fix_rule::HeldFixRules<
+        micold_core::coordination::work_order::TaskId,
+        String,
+    >,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
@@ -1387,6 +1392,7 @@ impl DaemonState {
             secrets: Arc::default(),
             held_trackers: crate::trackers::held_trackers::HeldTrackers::default(),
             held_fix_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
+            held_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
             claude_state: Arc::default(),
@@ -2972,6 +2978,7 @@ impl DaemonState {
         let facts = RoleFacts {
             project: self.project_name_of(id),
             auto_fix: task.as_ref().and_then(|task| self.held_fix_rules.of(task)),
+            rules: task.as_ref().and_then(|task| self.held_rules.of(task)),
             task: task.map(|task| task.as_str().to_owned()),
         };
         let extension_path = spec
@@ -3729,6 +3736,7 @@ impl DaemonState {
                 self.task_env_with(held, any, author, missing, true)
             })?;
         self.held_fix_rules.hold(&access.task_id, access.auto_fix);
+        self.held_rules.hold(&access.task_id, access.rules.clone());
         Ok(())
     }
 
@@ -4047,6 +4055,7 @@ impl DaemonState {
     fn end_held(&self, task: &micold_core::coordination::work_order::TaskId) {
         self.held_trackers.end(task);
         self.held_fix_rules.end(task);
+        self.held_rules.end(task);
     }
 
     /// BUG-2222: the session an agent starts with the MCP tools in `cwd` gets the task of the

@@ -24,6 +24,8 @@ pub struct CoordinationService {
     pub(crate) coordinators: Arc<crate::coordination::coordinators_store::SqlCoordinatorStore>,
     /// The default models of Settings (#2992, migration 0039).
     pub(crate) default_models: crate::coordination::default_models_store::SqlDefaultModelsStore,
+    /// The projects' implementation rules (#3160, migration 0048).
+    pub(crate) rules: crate::coordination::rules_store::SqlRulesStore,
     /// The coordinators' runtime and state areas (#2460, migration 0019).
     pub(crate) coordinator_runtime:
         crate::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore,
@@ -103,6 +105,10 @@ impl CoordinationService {
                 ),
             ),
             default_models: crate::coordination::default_models_store::SqlDefaultModelsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
+            rules: crate::coordination::rules_store::SqlRulesStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
             ),

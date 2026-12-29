@@ -100,8 +100,8 @@ impl StateArea {
 
     fn read_file(&self, path: &str) -> io::Result<AreaFilesAnswer> {
         let at = self.resolve(path)?;
-        let (content, version) = read(&at)?
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, FILE_MISSING))?;
+        let (content, version) =
+            read(&at)?.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, FILE_MISSING))?;
         Ok(AreaFilesAnswer::File {
             content,
             version,

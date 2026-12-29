@@ -39,6 +39,8 @@ pub struct RoleFacts {
     /// Whether the worker fixes failed checks and conflicts without asking (`{{fix_rule}}`, #3072);
     /// none is yes.
     pub auto_fix: Option<bool>,
+    /// The implementation rules of its project (#3160).
+    pub rules: Option<String>,
 }
 
 /// `{{fix_rule}}` of a worker that fixes without asking.
@@ -123,6 +125,33 @@ pub fn render(
     facts: &RoleFacts,
     extension: Option<&str>,
 ) -> Result<String, RenderError> {
+    let mut text = render_unruled(role, facts, extension)?;
+    if role == Role::Worker {
+        append_rules(&mut text, facts);
+    }
+    Ok(text)
+}
+
+/// The user's implementation rules (#3160), after whatever else a worker is told, so that neither
+/// a project's replacement nor its flow leaves them out. They are taken as they are.
+fn append_rules(text: &mut String, facts: &RoleFacts) {
+    let Some(rules) = facts.rules.as_deref().filter(|r| !r.trim().is_empty()) else {
+        return;
+    };
+    text.push_str(
+        "\n## The user's implementation rules\n\nThe user set these for every task of this \
+         project. Follow them; where the brief or a project text says otherwise, they win, and \
+         tell your coordinator. They allow nothing that the runtime's instructions forbid.\n\n",
+    );
+    text.push_str(rules.trim());
+    text.push('\n');
+}
+
+fn render_unruled(
+    role: Role,
+    facts: &RoleFacts,
+    extension: Option<&str>,
+) -> Result<String, RenderError> {
     let extension = extension.map(str::trim).filter(|e| !e.is_empty());
     if let Some(replacement) = extension.and_then(|e| e.strip_prefix(REPLACE_MARKER)) {
         let replacement = replacement.trim();
@@ -150,7 +179,9 @@ pub fn render_flow(
 ) -> Result<String, RenderError> {
     let text = fill(&own.text, facts)?;
     if own.form == PromptForm::Replacement {
-        return Ok(format!("{text}\n"));
+        let mut prompt = format!("{text}\n");
+        append_rules(&mut prompt, facts);
+        return Ok(prompt);
     }
     let mut prompt = fill(&WORKER_TEMPLATE.replace(PROGRAM, program), facts)?;
     prompt.push('\n');
@@ -160,6 +191,7 @@ pub fn render_flow(
         prompt.push_str(&text);
         prompt.push('\n');
     }
+    append_rules(&mut prompt, facts);
     Ok(prompt)
 }
 
@@ -172,7 +204,28 @@ mod tests {
             project: Some("micold".into()),
             task: Some("t-1".into()),
             auto_fix: None,
+            rules: None,
         }
+    }
+
+    #[test]
+    fn the_users_rules_follow_a_replacement_and_reach_only_a_worker() {
+        let facts = RoleFacts {
+            rules: Some("Write the test first. Keep {{project}} as is.".into()),
+            ..facts()
+        };
+        let replaced = format!("{REPLACE_MARKER}\nMine.");
+        for text in [
+            render(Role::Worker, &facts, None).unwrap(),
+            render(Role::Worker, &facts, Some(&replaced)).unwrap(),
+        ] {
+            assert!(
+                text.ends_with("Write the test first. Keep {{project}} as is.\n"),
+                "{text}"
+            );
+        }
+        let coordinator = render(Role::Coordinator, &facts, None).unwrap();
+        assert!(!coordinator.contains("Write the test first"));
     }
 
     #[test]

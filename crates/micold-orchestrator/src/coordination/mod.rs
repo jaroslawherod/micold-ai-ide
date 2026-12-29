@@ -37,6 +37,8 @@ pub mod pr_watch;
 pub mod queue;
 pub mod queue_store;
 pub mod reservations_store;
+pub mod rules;
+pub mod rules_store;
 pub mod service;
 pub mod start_flow;
 pub mod task_book;
