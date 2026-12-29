@@ -6,9 +6,13 @@
 //! read a body bounded by a limit each caller chooses, drain an over-bound body before refusing it,
 //! and write one response then close. That subset lives here once so the two cannot drift.
 //!
+//! [`Post`] is the other side: the blocking client of the daemon's own helper commands.
+//!
 //! Nothing in this module logs: a body can carry transcript paths, prompts or credentials.
 
-use std::io;
+use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -191,6 +195,88 @@ pub async fn respond_json<S: AsyncWrite + Unpin>(
     stream.write_all(head.as_bytes()).await?;
     stream.write_all(body).await?;
     stream.flush().await
+}
+
+/// One `POST` of a helper command to a loopback listener of the daemon, blocking and with no proxy
+/// between. Every time limit is the caller's.
+pub struct Post<'a> {
+    stream: TcpStream,
+    authority: &'a str,
+    path: &'a str,
+}
+
+impl<'a> Post<'a> {
+    /// Connect to the listener of a loopback `http://<address>:<port>/<path>` URL.
+    pub fn connect(url: &'a str, limit: Duration) -> io::Result<Self> {
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "not a loopback http URL");
+        let rest = url.strip_prefix("http://").ok_or_else(invalid)?;
+        let (authority, path) = rest.split_at(rest.find('/').ok_or_else(invalid)?);
+        let addr: SocketAddr = authority.parse().map_err(|_| invalid())?;
+        if !addr.ip().is_loopback() {
+            return Err(invalid());
+        }
+        Ok(Self {
+            stream: TcpStream::connect_timeout(&addr, limit)?,
+            authority,
+            path,
+        })
+    }
+
+    /// Send `body` as JSON, no write waiting longer than `limit`.
+    pub fn send(&mut self, token: &str, body: &[u8], limit: Duration) -> io::Result<()> {
+        self.stream.set_write_timeout(Some(limit))?;
+        let head = format!(
+            "POST {} HTTP/1.1\r\nhost: {}\r\nauthorization: Bearer {token}\r\n\
+             content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            self.path,
+            self.authority,
+            body.len()
+        );
+        self.stream.write_all(head.as_bytes())?;
+        self.stream.write_all(body)
+    }
+
+    /// Read the whole answer until `deadline`: its status and exactly the body it declares.
+    pub fn read_answer(&mut self, deadline: Instant) -> io::Result<(u16, Vec<u8>)> {
+        let mut answer = Vec::new();
+        let mut chunk = [0u8; 16 * 1024];
+        loop {
+            if let Some(start) = find_head_end(&answer) {
+                let (status, length) = parse_answer_head(&answer[..start])
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+                if answer.len() - start >= length {
+                    return Ok((status, answer[start..start + length].to_vec()));
+                }
+            }
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|left| !left.is_zero())
+                .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?;
+            self.stream.set_read_timeout(Some(left))?;
+            match self.stream.read(&mut chunk) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) => answer.extend_from_slice(&chunk[..n]),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    /// The connection, for whoever decides when it closes.
+    pub fn into_stream(self) -> TcpStream {
+        self.stream
+    }
+}
+
+/// The status and the declared length of an answer's head.
+fn parse_answer_head(head: &[u8]) -> Option<(u16, usize)> {
+    let mut lines = std::str::from_utf8(head).ok()?.split("\r\n");
+    let status = lines.next()?.split(' ').nth(1)?.parse().ok()?;
+    let length = lines
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, value)| value.trim().parse().ok())?;
+    Some((status, length))
 }
 
 /// The index just past the `\r\n\r\n` that ends the request head, if present.
