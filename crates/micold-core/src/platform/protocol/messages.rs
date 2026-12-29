@@ -1501,7 +1501,7 @@ pub enum ClientMsg {
         /// The coordinator's id.
         coordinator: String,
         /// What is asked.
-        ask: crate::coordination::area_files::AreaFilesAsk,
+        ask: crate::platform::area_files::AreaFilesAsk,
     },
 }
 
@@ -3239,7 +3239,7 @@ pub enum OperationResult {
         digest: String,
     },
     /// The answer to [`ClientMsg::CoordinatorAreaFiles`] (#3160).
-    CoordinatorAreaFiles(crate::coordination::area_files::AreaFilesAnswer),
+    CoordinatorAreaFiles(crate::platform::area_files::AreaFilesAnswer),
 }
 
 /// The flow a worker's session runs by (#3060): the task it was fixed for, and the digest of the flow
@@ -4116,7 +4116,7 @@ mod coordinator_area_tests {
             ClientMsg::CoordinatorAreaFiles {
                 req: 10,
                 coordinator: "c1".into(),
-                ask: crate::coordination::area_files::AreaFilesAsk::Write {
+                ask: crate::platform::area_files::AreaFilesAsk::Write {
                     path: "memory.md".into(),
                     content: "x".into(),
                     base: None,

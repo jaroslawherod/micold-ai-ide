@@ -1894,9 +1894,9 @@ impl DaemonState {
     pub fn coordinator_area_files(
         &self,
         coordinator: &str,
-        ask: micold_core::coordination::area_files::AreaFilesAsk,
-    ) -> io::Result<micold_core::coordination::area_files::AreaFilesAnswer> {
-        use micold_core::coordination::area_files::AreaFilesAsk;
+        ask: micold_core::platform::area_files::AreaFilesAsk,
+    ) -> io::Result<micold_core::platform::area_files::AreaFilesAnswer> {
+        use micold_core::platform::area_files::AreaFilesAsk;
         let missing = || {
             io::Error::new(
                 io::ErrorKind::NotFound,

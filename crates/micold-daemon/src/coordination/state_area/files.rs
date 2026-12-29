@@ -4,7 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use micold_core::coordination::area_files::{
+use micold_core::platform::area_files::{
     editable, served, version, AreaFile, AreaFilesAnswer, AreaFilesAsk, MAX_BYTES, MAX_FILES,
 };
 

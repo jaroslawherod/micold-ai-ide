@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
-use micold_core::coordination::area_files::{AreaFilesAnswer, AreaFilesAsk};
+use micold_core::platform::area_files::{AreaFilesAnswer, AreaFilesAsk};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{

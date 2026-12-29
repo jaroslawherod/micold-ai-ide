@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use micold_core::coordination::area_files::{AreaFilesAnswer, AreaFilesAsk};
+use micold_core::platform::area_files::{AreaFilesAnswer, AreaFilesAsk};
 use micold_core::platform::client_api::messages::{
     CoordinatorRuntimeView, RequestBody, ServerBody,
 };

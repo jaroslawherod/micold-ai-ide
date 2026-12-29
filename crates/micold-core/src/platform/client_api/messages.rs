@@ -2876,7 +2876,7 @@ pub enum ServerBody {
     /// The answer to `list_state_files` (#3160).
     StateFiles {
         /// By path.
-        files: Vec<crate::coordination::area_files::AreaFile>,
+        files: Vec<crate::platform::area_files::AreaFile>,
     },
     /// The answer to `read_state_file` (#3160).
     StateFile {

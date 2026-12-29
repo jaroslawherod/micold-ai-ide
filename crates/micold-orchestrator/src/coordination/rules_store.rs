@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use micold_core::coordination::area_files::version;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
+use micold_core::platform::area_files::version;
 use micold_core::platform::client_api::messages::ImplementationRules;
 
 use crate::platform::store::StoreHandle;

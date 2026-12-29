@@ -1,6 +1,5 @@
 //! Coordination: coordinators, the board and its queue, units of work, messages and the merge gate.
 
-pub mod area_files;
 pub mod board;
 pub mod briefing;
 pub mod child_state;
