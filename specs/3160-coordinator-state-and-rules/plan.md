@@ -7,7 +7,7 @@
 - `micold-daemon/src/coordination/state_area/files.rs`: list, read, write (under `COMMITTING`).
 - Link: `ClientMsg::CoordinatorAreaFiles { req, coordinator, ask }`, orchestrator-only, capability
   `coordinator-area-files/1`; answered `OperationResult::CoordinatorAreaFiles`. A conflict is an answer, not
-  an error, so it carries the current text. Protocol 139 → 140.
+  an error, so it carries the current text. Protocol 140 → 141.
 - Orchestrator: routes to the daemon of the coordinator's runtime row; stores the event after a write.
 - Client API: `ListStateFiles`, `ReadStateFile` (read access), `WriteStateFile` (owner, operator).
 

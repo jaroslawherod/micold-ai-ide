@@ -136,6 +136,7 @@ function stubApi(): Api {
     resumeTask: () => Promise.reject(new ApiError("refused", "not_found")),
     removeTaskDependency: () => Promise.reject(new ApiError("refused", "not_found")),
     decideTask: () => Promise.reject(new ApiError("refused", "not_found")),
+    withdrawApproval: () => Promise.reject(new ApiError("refused", "not_found")),
     retryMerge: () => Promise.reject(new ApiError("refused", "not_found")),
     cancelQueueTask: async () => { throw new Error("unused"); },
     answerQuestion: async () => { throw new Error("unused"); },

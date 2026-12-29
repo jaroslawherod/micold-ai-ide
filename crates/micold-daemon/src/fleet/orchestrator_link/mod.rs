@@ -57,6 +57,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_SESSION_ENV,
     micold_core::coordination::work_order::CAP_CLAUDE_STATE,
     micold_core::coordination::work_order::CAP_MCP_RELAY,
+    // It keeps its projects' upstreams for starts with no location order (#2679).
+    micold_core::coordination::work_order::CAP_PROJECT_UPSTREAMS,
     // It reads `PermissionMode::Auto` and launches `--permission-mode auto` (#2206).
     micold_core::coordination::work_order::CAP_PERMISSION_AUTO,
     // It serves and asks peer calls across the daemons of a project (#1727).

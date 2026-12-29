@@ -152,6 +152,10 @@ const REASONS = [
   "already_decided",
   "note_required",
   "not_approved",
+  // #3158: withdrawing an approval.
+  "already_merged",
+  "merge_under_way",
+  "merges_without_approval",
   "waits_for_go_ahead",
 ];
 

@@ -1260,6 +1260,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.taskRow({ type: "decide_task", task, decision, heads, ...(note === undefined ? {} : { note }) });
   }
 
+  async withdrawApproval(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "withdraw_approval", task });
+  }
+
   async retryMerge(task: string): Promise<TaskRow> {
     return this.taskRow({ type: "retry_merge", task });
   }
