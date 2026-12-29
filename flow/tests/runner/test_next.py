@@ -281,6 +281,22 @@ before = [{ run = "echo $MICOLD_FLOW_BASE $MICOLD_FLOW_HEAD > ../../seen", paths
             self.assertEqual((stand.root / "seen").read_text(encoding="utf-8").split(), [base, head])
             stand.call("returned", "red")
 
+    def test_a_done_step_sees_the_paths_of_every_part(self):
+        opens_the_hand_off(self)
+        stand = Stand(self, flow('[actions.hand-off]\nbefore = [{ run = "echo $MICOLD_FLOW_BASE > ../../seen", paths = ["one.txt"] }]\n'))
+        base = stand.head()
+        stand.to("build/1")
+        stand.commit("one.txt")
+        stand.passes()
+        git(stand.work, "update-ref", "refs/remotes/origin/main", "HEAD")
+        stand.call("returned", "merged")
+        stand.commit("two.txt")
+        stand.passes()
+        git(stand.work, "update-ref", "refs/remotes/origin/main", "HEAD")
+        stand.call("at", "done")
+        self.assertIn("hand-off/1", stand.passes()[0])
+        self.assertEqual((stand.root / "seen").read_text(encoding="utf-8").split(), [base])
+
     def test_the_flow_after_the_journal_was_lost(self):
         stand = Stand(self, flow(self.CHOSEN, ("choose", PROMPT)))
         stand.to("choose-flow/1")

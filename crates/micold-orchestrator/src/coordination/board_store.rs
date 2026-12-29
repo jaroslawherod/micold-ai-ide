@@ -868,6 +868,21 @@ impl SqlQueueStore {
         })
     }
 
+    /// The worker of the task `id` reported the pull request `key` (FR-039).
+    pub(crate) fn reported_pr(&self, id: &str, key: &str) -> Result<(), StoreError> {
+        self.edit_follow(id, |follow| follow.report(key))
+    }
+
+    /// Takes back what a refused report of the worker of the task `id` said of what follows, unless a
+    /// part was handed back meanwhile.
+    pub(crate) fn unsaid(&self, id: &str, before: &Follow) -> Result<(), StoreError> {
+        self.edit_follow(id, |follow| {
+            if follow.parts == before.parts {
+                (follow.more, follow.done_void) = (before.more, before.done_void);
+            }
+        })
+    }
+
     /// The worker of the task `id` was told of its last part by the message after a resume.
     pub(crate) fn part_told(&self, id: &str) -> Result<(), StoreError> {
         self.edit_follow(id, |follow| follow.merged.clear())
@@ -1423,8 +1438,10 @@ impl SqlQueueStore {
                     // without: the item would end before they are. Linking stores `reported_at`
                     // (milliseconds) when it is over, linked or not.
                     let linked = t.reported_at.is_some_and(|r| r >= at.saturating_mul(1000));
-                    let linking =
-                        *named && f.prs.is_empty() && f.worker == Worker::Running && !linked;
+                    // Those of earlier parts are not the ones it names.
+                    let mut known = f.prs.iter().map(PrFacts::key);
+                    let none = known.all(|key| t.evidence.in_earlier_part(&key));
+                    let linking = *named && none && f.worker == Worker::Running && !linked;
                     // A success from before the worker said that more follows counts no more.
                     let void = t.follow.done_void && *outcome == Some(Outcome::Succeeded);
                     f.done = outcome.filter(|_| !linking && !void);

@@ -543,6 +543,8 @@ class _Runner:
         """A part of the task merged and more follows: Implement starts anew, unless the flow plans."""
         with self.opened():
             journal = self.journal
+            # The next part's commits start at that merge; the task's changes still start where it began.
+            journal["merged"] = True
             planning = journal.get("planning") or journal["column"] in ("todo", "plan") and not self._without_plan()
             if not planning:
                 self._visit("implement")

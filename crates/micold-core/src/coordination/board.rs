@@ -967,8 +967,11 @@ pub struct Follow {
     pub parts: u32,
     /// When the last of them was handed back, Unix seconds.
     pub part_at: i64,
-    /// Its pull requests, by [`PrFacts::key`]; none once the message after a resume told of them.
+    /// Its pull requests, by [`PrFacts::key`]; none once the message after a resume told of them, or
+    /// the worker reported one of the next part.
     pub merged: Vec<String>,
+    /// The pull requests the worker itself reported, by [`PrFacts::key`].
+    pub reported: BTreeSet<String>,
 }
 
 impl Follow {
@@ -981,6 +984,12 @@ impl Follow {
     /// The worker reports success: nothing follows.
     pub fn done(&mut self) {
         (self.more, self.done_void) = (false, false);
+    }
+
+    /// The worker reported the pull request `key`: it knows of every part that merged before.
+    pub fn report(&mut self, key: &str) {
+        self.reported.insert(key.to_owned());
+        self.merged.clear();
     }
 
     /// The part of `merged` is over, and the task goes on.
@@ -1796,10 +1805,8 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
     let checked = matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip));
     let held = item.open().is_some_and(Open::on_hold);
     // A part that merged passed too (FR-039).
-    let green = !held
-        && (checked && seen.checks == Checks::Green
-            || reported && seen.passed
-            || !seen.part.is_empty());
+    let green = !seen.part.is_empty()
+        || !held && (checked && seen.checks == Checks::Green || reported && seen.passed);
     if green {
         item.bounces = 0;
     }

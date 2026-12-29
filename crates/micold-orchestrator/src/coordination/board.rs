@@ -361,7 +361,12 @@ fn tell_part(
     task: &StoredTask,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
     let works = task.place_in(Phase::Plan) || task.place_in(Phase::Implement);
-    if !works || task.on_hold() || task.follow.merged.is_empty() || held_for(task) {
+    // The message after a resume goes first: it may tell of the part.
+    let resuming = task
+        .hold_note
+        .as_ref()
+        .is_some_and(|n| n.untold().is_some());
+    if !works || task.on_hold() || task.follow.merged.is_empty() || resuming {
         return Ok(None);
     }
     // With the time: a task that starts anew counts its parts anew.
@@ -753,7 +758,7 @@ pub(super) fn tell_resumed(
         seq: last.map_or(0, |(seq, _)| seq),
         report: task.reported_at.filter(|_| still.is_some()),
     };
-    if held_for(task) {
+    if cause == MoveCause::PartMerged.as_str() {
         env.queue.part_told(id).map_err(internal)?;
     }
     env.queue

@@ -28,11 +28,14 @@ pub fn run(
     check_report(env, id)?;
     let repository = link_check(unit, project_of, repository)?;
     let earlier = in_earlier_part(env, id, &repository, number)?;
+    let task = env.queue.of_unit(id).map_err(internal)?;
+    let key = format!("{repository}#{number}");
+    let before = task.as_ref().map(|t| t.follow.clone()).unwrap_or_default();
     // A first report that leaves it out says that nothing follows; a repeated one says nothing.
     let said = match more {
         _ if earlier => None,
         Some(more) => Some(more),
-        None => (!reported_by(prs, id, &repository, number)?).then_some(false),
+        None => (!before.reported.contains(&key)).then_some(false),
     };
     let say = |said| env.queue.said_follows(id, Some(said)).map_err(internal);
     // More to come is stored before the link, nothing to come after it: no look in between ends the
@@ -40,14 +43,29 @@ pub fn run(
     if said == Some(true) {
         say(true)?;
     }
-    let monitor = register(prs, unit, &repository, number)?.ok_or_else(|| {
-        refusal(
-            "pr_watched_elsewhere",
-            "another coordinator already monitors this pull request; nothing was linked",
-        )
-    })?;
+    let registered = register(prs, unit, &repository, number).and_then(|monitor| {
+        monitor.ok_or_else(|| {
+            refusal(
+                "pr_watched_elsewhere",
+                "another coordinator already monitors this pull request; nothing was linked",
+            )
+        })
+    });
+    let task = task.map(|t| t.task.id);
+    let monitor = match registered {
+        Ok(monitor) => monitor,
+        Err(refused) => {
+            if let Some(task) = &task {
+                env.queue.unsaid(task, &before).map_err(internal)?;
+            }
+            return Err(refused);
+        }
+    };
     if said == Some(false) {
         say(false)?;
+    }
+    if let Some(task) = task.filter(|_| !earlier) {
+        env.queue.reported_pr(&task, &key).map_err(internal)?;
     }
     Ok((monitor, earlier))
 }
@@ -62,22 +80,6 @@ pub(super) fn in_earlier_part(
     let task = env.queue.of_unit(unit).map_err(internal)?;
     let key = format!("{repository}#{number}");
     Ok(task.is_some_and(|t| t.evidence.in_earlier_part(&key)))
-}
-
-/// Whether the worker `unit` reported the pull request before.
-fn reported_by(
-    prs: &PrEnv<'_>,
-    unit: &str,
-    repository: &str,
-    number: u64,
-) -> Result<bool, CoordinatorCallError> {
-    let links = prs.prs.links().map_err(internal)?;
-    let monitors = prs.prs.list(None).map_err(internal)?;
-    let is_it = |m: &Monitor| m.number == number && m.repository == repository;
-    Ok(links
-        .iter()
-        .filter(|l| l.unit == unit && !l.only_monitored)
-        .any(|l| monitors.iter().any(|m| m.id == l.monitor && is_it(m))))
 }
 
 #[cfg(test)]
@@ -134,6 +136,7 @@ mod tests {
         done("r1", Outcome::Failed);
         assert!(follow().more, "a failure withdraws nothing");
         done("r2", Outcome::Succeeded);
-        assert_eq!(follow(), Default::default());
+        let follow = follow();
+        assert!(!follow.more && !follow.done_void);
     }
 }

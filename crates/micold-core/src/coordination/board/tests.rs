@@ -962,3 +962,25 @@ fn the_latest_word_of_a_worker_decides_whether_more_follows() {
     follow.hand(&["a#7".to_owned()], 5);
     assert_eq!((follow.parts, follow.more, follow.part_at), (1, false, 5));
 }
+
+/// #3155 F7: a part that merges while its task is on hold ends the count of its returns too.
+#[test]
+fn a_part_that_merged_on_hold_starts_the_bounce_count_anew() {
+    let mut held = item("a", Phase::Ci).slot(Slot::OnHold);
+    held.bounces = 3;
+    held.open_mut()
+        .unwrap()
+        .blocks
+        .insert(BlockCause::BounceLimit);
+    let mut board = tight(vec![held], 8);
+    let seen = observe(&board, &board.items[0].clone(), &more(vec![merged("a", 7)])).unwrap();
+    assert_eq!(seen.part, ["a#7"]);
+    absorb(&mut board, "a", &seen, NOW);
+    let item = &board.items[0];
+    let blocked = item
+        .open()
+        .unwrap()
+        .blocks
+        .contains(&BlockCause::BounceLimit);
+    assert_eq!((item.bounces, blocked), (0, false));
+}
