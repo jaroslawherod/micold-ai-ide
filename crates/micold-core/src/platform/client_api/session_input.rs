@@ -117,6 +117,8 @@ pub struct HandedView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HandedWhen {
+    /// Next: the open turn is its own.
+    Next,
     /// At its next pause between commands, in this turn.
     NextPause,
     /// After this turn.
@@ -259,6 +261,7 @@ impl From<&HandedSummary> for HandedView {
             text: handed.text.clone(),
             pictures: pictures(&handed.attachments),
             when: match handed.when {
+                HandOverTime::Next => HandedWhen::Next,
                 HandOverTime::NextPause => HandedWhen::NextPause,
                 HandOverTime::TurnEnd => HandedWhen::TurnEnd,
             },
@@ -338,6 +341,7 @@ mod tests {
             unsure,
         };
         for (when, name) in [
+            (HandOverTime::Next, "next"),
             (HandOverTime::NextPause, "next_pause"),
             (HandOverTime::TurnEnd, "turn_end"),
         ] {

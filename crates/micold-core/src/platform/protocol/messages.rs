@@ -2138,6 +2138,8 @@ pub struct HandedSummary {
 /// When the agent receives a message sent now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HandOverTime {
+    /// Next: the open turn is its own.
+    Next,
     /// At its next pause between commands, in this turn.
     NextPause,
     /// After this turn: it is not given to the agent during it.

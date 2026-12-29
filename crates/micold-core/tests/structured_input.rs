@@ -56,12 +56,10 @@ impl Session {
 
     /// The pump that ends every lock section: the delivered text, if any.
     fn pump(&mut self) -> Option<String> {
-        let (turn, head) = self.input.pump(&self.turn)?;
-        self.turn
-            .accept(turn, true)
-            .expect("pump delivers only when idle");
+        let mut out = self.input.step(&mut self.turn);
+        assert!(out.len() <= 1, "nothing was sent now: {out:?}");
         self.check();
-        Some(head.message.text)
+        out.pop().map(|out| out.entry.message.text)
     }
 
     fn end_turn(&mut self) {
@@ -356,8 +354,8 @@ fn removing_or_taking_the_last_entry_clears_the_hold() {
 fn a_failed_delivery_goes_back_to_the_head_on_hold() {
     let mut session = busy_with(&["a", "b"]);
     session.end_turn();
-    let (_, head) = session.input.pump(&session.turn).expect("a");
-    session.input.put_back(head);
+    let head = session.input.step(&mut session.turn).pop().expect("a");
+    session.input.put_back(head.entry);
     session.check();
     assert!(session.input.is_held());
     assert_eq!(session.queued(), ["a", "b"]);
@@ -386,7 +384,7 @@ fn entry_and_turn_ids_increase() {
     let ids = session.ids();
     assert!(ids[0] < ids[1]);
     session.end_turn();
-    let (turn_a, _) = session.input.pump(&session.turn).expect("a");
+    let turn_a = session.input.step(&mut session.turn).pop().expect("a").turn;
     assert!(turn_a > TurnId(1), "after the first turn's id");
     assert!(session.input.next_turn() > turn_a);
 }
@@ -436,9 +434,13 @@ fn the_revision_follows_the_entries_not_the_hold() {
         "the hold alone changes nothing"
     );
     session.end_turn();
-    let (_, head) = session.input.pump(&session.turn).expect("the head");
+    let head = session
+        .input
+        .step(&mut session.turn)
+        .pop()
+        .expect("the head");
     changed(&session.input, &mut last, "a delivery");
-    session.input.put_back(head);
+    session.input.put_back(head.entry);
     changed(&session.input, &mut last, "a put back");
     session.input.remove(ids[1]).expect("remove");
     changed(&session.input, &mut last, "a removal");
