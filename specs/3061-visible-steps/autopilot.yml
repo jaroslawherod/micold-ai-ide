@@ -15,7 +15,17 @@ phase: spec
 next_step: "Act on the round 1 review of spec.md, then the clarify unit: the markers in FR-008 and FR-009"
 prs: []
 milestones: []
-tasks: []
+tasks:
+  - id: SPEC
+    unit: Spec 3061
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "a spec only, no code; the fresh review is its check"
 decisions:
   - id: D1
     phase: spec
