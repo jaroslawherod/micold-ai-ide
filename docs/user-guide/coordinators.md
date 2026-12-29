@@ -49,6 +49,7 @@ removed while it waits.
 | `coordinator.pod.failed` | any other failure, named in `cause_detail` |
 | `coordinator.pod.lost` | its daemon was lost (see below) again within ten minutes of running |
 | `coordinator.pod.session_ended` | its session ended again within ten minutes of running |
+| `coordinator.pod.rollout` | a template change is replacing its pod; it stays `running` and no attempt is used |
 
 A start while the daemon listener is not running waits for it and uses up no attempt.
 
@@ -103,6 +104,12 @@ only what the backup does not hold.
 When only the session ends and the daemon stays linked, the session is started again in the same
 state area, whose notes are kept; its prompt lists the coordinator's live units. A daemon that
 relinks within the bound with its session still running changes nothing.
+
+A change of the daemon template (its image, for instance) replaces the pod on the same volume, and
+is not a loss. However long the new pod takes, or if its image never starts, the daemon is kept, the
+coordinator stays `running` with the cause `coordinator.pod.rollout`, and no attempt is used; it takes
+no goals until the pod is back. Restoring or fixing the template brings it back with no manual start.
+The relink bound starts again when the rollout is over.
 
 A recovery counts like a start: a loss within ten minutes of running uses up one attempt, and after
 the third in a row the coordinator is `failed`, cause `coordinator.pod.lost` (or
