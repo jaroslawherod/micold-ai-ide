@@ -126,7 +126,7 @@ pnpm --filter @micold/client e2e
 """
 
 [tasks.client-e2e-real]
-description = "Web client in Chromium against a real orchestrator and daemon: confirm and revert a worker setting (#2996 T073), a refused start on its card (#3060 T047), and **Go on** for a worker's fix (#3072)"
+description = "Web client in Chromium against a real orchestrator and daemon: confirm and revert a worker setting (#2996 T073), a refused start on its card (#3060 T047), and **Go on** for a worker's fix (#3072), and a released task's Token use (#3141 T060)"
 dir = "{{config_root}}"
 run = """
 pnpm install --frozen-lockfile

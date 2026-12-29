@@ -14,17 +14,20 @@ const touches = (change: Change, { kind, id }: TokenSubject) =>
 export function useTokenUse({ kind, id }: TokenSubject): Read<TokenUseView> {
   const { orchestrator } = useApi();
   const asked = useRef(0);
+  const seq = useSnapshot((s) => s.snapshot?.seq);
+  const ready = seq !== undefined;
+  // Nothing is asked before the first snapshot: on a link straight to this page the connection is not
+  // open yet, and a read then would only say that the orchestrator cannot be reached.
   const read = useRead(
     useCallback(() => {
+      if (!ready) return new Promise<TokenUseView>(() => {});
       asked.current = Date.now();
       return orchestrator.getTokenUse({ kind, id }, "all");
-    }, [orchestrator, kind, id]),
+    }, [orchestrator, ready, kind, id]),
   );
   const { reload } = read;
-  const seq = useSnapshot((s) => s.snapshot?.seq);
   const since = useRef(seq);
   since.current ??= seq;
-  const ready = seq !== undefined;
   useEffect(() => {
     if (!ready) return;
     let due: ReturnType<typeof setTimeout> | undefined;

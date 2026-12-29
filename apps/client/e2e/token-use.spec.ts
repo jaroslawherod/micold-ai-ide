@@ -3,7 +3,7 @@
 // and schemes under axe.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardTask, createCoordinator, menuHasFocus, openAllSessions, openDeskPart, openFromOverview, pushChange, seedChildren, signInToDesk, startInLocale } from "./helpers";
+import { boardTask, createCoordinator, dialRealOrchestrator, menuHasFocus, openAllSessions, openDeskPart, openFromOverview, pushChange, REAL, seedChildren, signInToDesk, startInLocale } from "./helpers";
 
 async function board(page: Page, width = 1280): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
@@ -107,3 +107,41 @@ for (const [width, locale, scheme] of [
     expect(found.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   });
 }
+
+// T060: (a) to (c) of plan.md M1 over the real protocol. `crates/micold-orchestrator/tests/orchestrator/token_use_e2e.rs`
+// plays the task to its merge, releases the worker, restarts the orchestrator and runs this with its own view in hand.
+test("against a real orchestrator and daemon: a released task's parts, sources and largest output", async ({ page }) => {
+  test.skip(!REAL, "token_use_e2e.rs runs this one");
+  type Figures = { total: number };
+  const view = JSON.parse(process.env.MICOLD_E2E_VIEW!) as {
+    total: Figures;
+    parts: { part: string; figures: Figures }[];
+    sources: { source: string; figures: Figures }[];
+    outputs: { label: string; tokens: number }[];
+    tools: { tool: string }[];
+  };
+  const shown = (n: number) => new Intl.NumberFormat("en").format(n);
+  const sum = (rows: { figures: Figures }[]) => rows.reduce((n, r) => n + r.figures.total, 0);
+  await dialRealOrchestrator(page, REAL!);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/token-use?of=task&id=${process.env.MICOLD_E2E_TASK}`);
+  await expect(page.getByTestId("token-use-total-number")).toHaveText(shown(view.total.total));
+  // (a) the CI fixes apart, and the parts add up to the total.
+  expect(sum(view.parts)).toBe(view.total.total);
+  for (const part of ["plan", "implementation", "ci_fixes"]) {
+    const of = view.parts.filter((p) => p.part === part);
+    await expect(page.getByTestId(`token-use-part-${part}`)).toContainText(shown(sum(of)));
+  }
+  // (b) the sources add up to the total, each marked as estimated.
+  expect(sum(view.sources)).toBe(view.total.total);
+  for (const s of view.sources.filter((s) => s.figures.total > 0)) {
+    const row = page.getByTestId(`token-use-source-${s.source}`);
+    await expect(row).toContainText(shown(s.figures.total));
+    await expect(row).toContainText("estimate");
+  }
+  // (c) the largest output and tool.
+  await expect(page.getByTestId("token-use-tools")).toContainText(view.tools[0]!.tool);
+  const largest = page.getByTestId("token-use-outputs");
+  await expect(largest).toContainText(view.outputs[0]!.label);
+  await expect(largest).toContainText(shown(view.outputs[0]!.tokens));
+});

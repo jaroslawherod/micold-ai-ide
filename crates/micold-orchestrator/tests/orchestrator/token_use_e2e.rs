@@ -258,6 +258,12 @@ fn files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_released_workers_task_keeps_its_figures() {
     let turns = Turns3::new();
+    released_and_restarted(&turns).await;
+}
+
+/// The run of US1: plan, implementation, a failed check, fix, merge, the worker's release and a
+/// restart. The task's figures, the same before and after it.
+async fn released_and_restarted(turns: &Turns3) -> (Stand, String, Value) {
     let (stand, office) = Stand::with_office_scripted(&turns.script()).await;
     let (worker, task) = stand.briefed(&office).await;
     view_of(&stand, &task, PLAN).await;
@@ -291,6 +297,7 @@ async fn a_released_workers_task_keeps_its_figures() {
     let stand = stand.restart().await;
     let mut ws = stand.api.client().await;
     assert_eq!(token_use(&mut ws, "task", &task).await, view);
+    (stand, task, view)
 }
 
 /// US2.1 to US2.3 and SC-007: the four sources add up to the reported total, each part marked as
@@ -407,4 +414,19 @@ async fn a_link_cut_in_a_turn_loses_and_repeats_nothing() {
     let mut ws = stand.api.client().await;
     let view = token_use(&mut ws, "task", &task).await;
     assert_eq!(view["total"]["total"], PLAN + IMPLEMENTATION, "{view}");
+}
+
+/// (a) to (c) of plan.md M1 read on the page in Chromium, after the release and the restart. It
+/// needs a browser and the web export `apps/client/dist-e2e`, so `mise run client-e2e-real` runs it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a browser and the web export: mise run client-e2e-real"]
+async fn token_use_in_the_browser() {
+    let turns = Turns3::new();
+    let (stand, task, view) = released_and_restarted(&turns).await;
+    let mut browser = stand.browser("token-use");
+    browser
+        .env("MICOLD_E2E_TASK", &task)
+        .env("MICOLD_E2E_VIEW", view.to_string());
+    let ran = browser.status().await.expect("npx runs");
+    assert!(ran.success(), "the browser's part failed: {ran}");
 }
