@@ -659,6 +659,67 @@ async fn a_mapping_on_a_daemon_without_the_relay_keeps_the_git_token() {
     );
 }
 
+/// #2680: an upstream mapped while the daemon's link is cut costs the location nothing: it keeps
+/// its git token and is sent the upstream when the same daemon links again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapping_while_the_link_is_cut_reaches_the_daemon_when_it_returns() {
+    let s = crate::ws_clone_token::stand();
+    let (api, d, _bindings, mut ws, one) = rig(&s).await;
+    crate::ws_clone_token::add_org_token(&mut ws, "org", crate::ws_clone_token::ORG_TOKEN).await;
+    let _session = crate::ws_session_token::session(&mut ws, 5, &one).await;
+    let org = Some(crate::ws_clone_token::ORG_TOKEN.to_owned());
+
+    d.drop_link();
+    let (port, _seen) =
+        crate::ws_session_token::fake_upstream(crate::ws_session_token::UPSTREAM_KEY);
+    crate::ws_session_token::map_fake_upstream(&mut ws, "metrics", port).await;
+    assert!(location_names(&d, &one).is_empty(), "nothing reached it");
+
+    let _again = crate::linked_daemon::Daemon::link_state(&api.orchestrator, "d1", d.state.clone());
+    crate::ws_session_token::eventually("the location's task holds the new upstream", || {
+        location_names(&d, &one) == ["metrics"]
+    })
+    .await;
+    assert_eq!(crate::ws_session_token::served(&d, &one), org);
+}
+
+/// #2680: a change of the project's token keeps revoking on refusal, upstreams mapped or not: here
+/// a daemon without `mcp-relay/1` cannot take the order, so it stops serving the old token.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_change_refused_for_the_upstreams_revokes_the_git_token() {
+    let s = crate::ws_clone_token::stand();
+    crate::structured::fake_stream_cli();
+    crate::ws_session_token::with_origin(
+        s.home.path(),
+        "https://github.com/max-speed/max-speed.git",
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let cap = micold_core::coordination::work_order::CAP_MCP_RELAY;
+    let d = api
+        .daemon_lacking("d1", catalog(s.home.path(), vec![]), cap)
+        .await;
+    let mut ws = api.client().await;
+    let one = crate::ws_session_token::project_of(&mut ws, "max-speed/max-speed").await;
+    crate::ws_clone_token::add_org_token(&mut ws, "org", crate::ws_clone_token::ORG_TOKEN).await;
+    let _session = crate::ws_session_token::session(&mut ws, 5, &one).await;
+    ask(&mut ws, add(6, "metrics", V1)).await;
+    ask(
+        &mut ws,
+        json!({"id":7,"type":"map_project_upstreams","project":MAX_SPEED,"names":["metrics"]}),
+    )
+    .await;
+    assert!(crate::ws_session_token::served(&d, &one).is_some());
+
+    let other = crate::ws_clone_token::add_org_token(&mut ws, "other", "ghp_other").await;
+    ask(
+        &mut ws,
+        json!({"id":8,"type":"update_project","project":MAX_SPEED,"patch":{"token":other}}),
+    )
+    .await;
+    // The re-order and the revoke are told before the reply.
+    assert_eq!(crate::ws_session_token::served(&d, &one), None);
+}
+
 /// `session` as the web client's snapshot carries it, once `done` holds (or after 10 s).
 async fn client_session_until(api: &Api, session: &str, done: impl Fn(&Value) -> bool) -> Value {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
