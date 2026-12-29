@@ -138,6 +138,8 @@ pub(super) fn task_seen(
     Ok(Some(match task {
         Some(task) if task.on_hold() => TaskSeen::OnHold,
         Some(task) if board.wants_session(&task.task.id) => TaskSeen::Wants,
+        // It was brought back to read an answer, and the board has it again.
+        Some(_) if works && row.by_hand => TaskSeen::Wants,
         Some(_) if parked => TaskSeen::Parked,
         _ => TaskSeen::Other,
     }))

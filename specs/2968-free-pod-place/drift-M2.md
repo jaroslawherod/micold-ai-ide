@@ -31,5 +31,9 @@ that ends a start; T043 `waiting_for_checks_frees_the_place` is the first part o
 part of the old test is `a_merge_on_github_removes_the_files_of_a_worker_without_a_pod`; T044 `changes_or_conflict_bring_it_back` is the second
 part of `green_checks_take_a_review_slot_without_a_pod`, with a conflict; T046 `start_session_on_a_parked_task_runs_then_goes_idle`.
 
+Added with the merge of `main` (#3126, BUG-2899): an answer resumes a worker that is parked in CI or REVIEW/SHIP for one turn. Such a worker has
+no pod now, so the board asks for it as **Start session** does (`pod_for_answer` in `board_sessions.rs`), and the pod goes again after the turn.
+The state table of data-model.md has the row; the test is `an_answer_brings_a_parked_worker_back_for_its_turn`.
+
 A deviation from the code before: a worker with a pod of its own is resumed whatever its daemon says of its room (`board_sessions.rs`). A daemon
 that has just come back has not reported yet; the board took that for "no room", gave the pod back, and brought it back again without end.

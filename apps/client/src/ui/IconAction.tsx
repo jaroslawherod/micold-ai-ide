@@ -57,7 +57,7 @@ export const IconAction = forwardRef<React.ComponentRef<typeof View>, IconAction
 ) {
   const theme = useTheme();
   const rtl = useIsRtl();
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   // No translator here: an IconAction may render in a portal outside the IntlProvider (a menu in a dialog).
   const tip = disabled && disabledReason ? `${label} — ${disabledReason}` : withShortcut(label, shortcut);
   const target = compact ? COMPACT_TARGET : ICON_TARGET;

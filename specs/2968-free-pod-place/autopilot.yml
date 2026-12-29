@@ -76,7 +76,41 @@ tasks:
       - gate: workspace-tests
         status: excluded
         reason: "left to CI, per the unit's instructions"
-@@M2@@decisions:
+  - id: M2
+    unit: Milestone M2 2968
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: core-tests
+        status: run
+        result: "micold-core, all targets, after the merge of main: all passed but 4 that fail only because this container runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, worktree_leftovers twice)"
+      - gate: orchestrator-tests
+        status: run
+        result: "after the merge of main, with the PostgreSQL tests on a scratch server of version 16: lib 494 passed; --test orchestrator 1463 passed, 2 failed: a new assertion of board::the_places_for_pods_are_counted_from_the_rows_of_the_transaction that was wrong (fixed, passes), and store_slow::a_save_lost_with_the_database_is_reported_on_stderr_without_the_password, which needs a password in the URL that the scratch server did not have"
+      - gate: clippy-fmt
+        status: run
+        result: "clippy -D warnings on micold-core, micold-orchestrator and micold-e2e with all targets, and cargo fmt: clean"
+      - gate: client
+        status: run
+        result: "after the merge of main: 295 suites, 3486 tests passed with a test timeout of 60 s (at the default 5 s some timed out in this container, which is slow); typecheck and lint clean; the schema of the client API regenerated"
+      - gate: client-e2e
+        status: run
+        result: "Playwright on Chromium 1243 of the container: coordinator-workers and coordinator-board passed after the merge of main; desk before it"
+      - gate: client-e2e-firefox-webkit
+        status: excluded
+        reason: "this container has Chromium only; CI runs them"
+      - gate: kind-workers
+        status: excluded
+        reason: "no cluster in this container; the plan has no new kind row for M2, W3 of M1 runs in CI"
+      - gate: tests-first
+        status: run
+        result: "Deviation: only the client's tests came first. The others were written with or after the code; each was then run against a fault in what it is about, recorded in tdd/cycle-log.md. a_starting_worker_keeps_its_slot_without_a_free_place guards behaviour from before and fails with none of the faults"
+      - gate: workspace-tests
+        status: excluded
+        reason: "left to CI, per the unit's instructions"
+decisions:
   - id: D1
     phase: spec
     question: "Redesign the pod part of a hold, or take over #2956 FR-028 to FR-030?"

@@ -6,7 +6,7 @@ import { TextEntryDialog } from "./TextEntryDialog";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 
-const PROBLEM: Record<ModelNameProblem, MessageId> = {
+export const MODEL_NAME_PROBLEM: Record<ModelNameProblem, MessageId> = {
   blank: "model.invalid.blank",
   whitespace: "model.invalid.whitespace",
   flag: "model.invalid.flag",
@@ -24,7 +24,7 @@ export function ModelNameDialog({ onConfirm, onDismiss }: { onConfirm(name: stri
       confirmLabel={t("model.other.confirm")}
       validate={(value) => {
         const problem = validateModelName(value);
-        return problem ? PROBLEM[problem] : null;
+        return problem ? MODEL_NAME_PROBLEM[problem] : null;
       }}
       onConfirm={onConfirm}
       onDismiss={onDismiss}

@@ -5,15 +5,19 @@
 import { formatModelId } from "./modelName";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, effortLabel, modelLabel } from "./sessionChoices";
 import React, { useEffect, useState, type ReactNode } from "react";
-import { modelValues, type DaemonId, type PermissionMode, type ReportedModel, type SessionId } from "@micold/protocol";
+import { modelValues, validateModelName, type DaemonId, type PermissionMode, type ReportedModel, type SessionId } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
 import type { ChoiceChipOption } from "./ChoiceChip";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { BypassConfirmDialog } from "../BypassConfirmDialog";
-import { ModelNameDialog } from "../ModelNameDialog";
+import { MODEL_NAME_PROBLEM, ModelNameDialog } from "../ModelNameDialog";
 import { modeChoice, PERMISSION_MODES, ROW_DEFAULT_MODE } from "../permissionModes";
+
+/** What became of a value typed as a command's argument (#2333): taken, left for later while a request runs, or
+ * refused with the reason. */
+export type Typed = "done" | "busy" | { refused: MessageId; params?: Record<string, string> };
 
 /** A session choice as the composer draws it. */
 export interface SessionChoice {
@@ -30,6 +34,11 @@ export interface SessionChoice {
   refusal: { title: MessageId; failure: MessageId } | null;
   /** What a pick asks first: the Bypass confirmation, a model's name. */
   dialog: ReactNode;
+}
+
+/** A choice whose value can also be typed: `/effort <level>`, `/model <name>`. */
+export interface TypedChoice extends SessionChoice {
+  type(arg: string): Typed;
 }
 
 const refused = (title: MessageId, failure: MessageId | null) => (failure ? { title, failure } : null);
@@ -54,7 +63,7 @@ function useChipRequest() {
 }
 
 /** A structured session's reasoning effort (#2061 T057, FR-030): the agent's default or one of Claude Code's levels. */
-export function useEffortChoice({ daemon, sessionId, effort, enabled }: { daemon: DaemonId; sessionId: SessionId; effort: string | undefined; enabled: boolean }): SessionChoice {
+export function useEffortChoice({ daemon, sessionId, effort, enabled }: { daemon: DaemonId; sessionId: SessionId; effort: string | undefined; enabled: boolean }): TypedChoice {
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run, clear } = useChipRequest();
@@ -75,6 +84,13 @@ export function useEffortChoice({ daemon, sessionId, effort, enabled }: { daemon
     value: current,
     options: values.map((v) => ({ value: v, label: label(v) })),
     onChange: choose,
+    type: (arg) => {
+      const level = arg.toLowerCase();
+      if (!values.includes(level)) return { refused: "effort.invalid", params: { level: arg, levels: values.join(", ") } };
+      if (busy) return "busy";
+      if (level !== current) choose(level);
+      return "done";
+    },
     repick: false,
     disabled: !enabled || busy,
     refusal: refused("effort.failed", failure),
@@ -139,7 +155,7 @@ export interface ModelChoiceInput {
   enabled: boolean;
 }
 
-export function useModelChoice({ daemon, sessionId, model, models, resolved, provider, enabled }: ModelChoiceInput): SessionChoice {
+export function useModelChoice({ daemon, sessionId, model, models, resolved, provider, enabled }: ModelChoiceInput): TypedChoice {
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run, clear } = useChipRequest();
@@ -163,6 +179,13 @@ export function useModelChoice({ daemon, sessionId, model, models, resolved, pro
     value: current,
     options,
     onChange: choose,
+    type: (name) => {
+      const problem = validateModelName(name);
+      if (problem) return { refused: MODEL_NAME_PROBLEM[problem] };
+      if (busy) return "busy";
+      if (name !== current) send(name);
+      return "done";
+    },
     repick: false,
     disabled: !enabled || busy,
     refusal: refused("model.failed", failure),

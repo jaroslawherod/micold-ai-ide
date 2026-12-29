@@ -171,6 +171,9 @@ then the board says *Paused: waits for room on its machine*. No attempt is spent
 come back after three tries, the task is **Blocked** with *its worker failed* and gives both places up; **Start
 session** in **Workers** tries again.
 
+An answer to a question that the worker asked before brings it back too, when its task is in **CI** or **Review and
+ship**: it reads the answer in one turn, and gives the pod back again.
+
 **Start session** also brings back the worker of a paused or waiting task, when you want to look at something with it.
 The board leaves that session alone, and the pod is given back once no turn ran in it for ten minutes. While the task is
 on hold, resume it instead.

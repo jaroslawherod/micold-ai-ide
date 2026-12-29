@@ -180,3 +180,8 @@ gave slot and place up again.
 - red: `shows the worker of an open task without a pod in the user's group, ...` and `leaves a task its own text on the board while its worker
   rests, ...` in `workerPod.test.tsx`: 2 failed, 67 passed
 - green: 693 tests of coordination and i18n
+
+### An answer to a worker without a pod (merge of #3126)
+
+- fault: the board does not ask for the pod (`pod_for_answer` returns at once): `an_answer_brings_a_parked_worker_back_for_its_turn` fails
+- green with it

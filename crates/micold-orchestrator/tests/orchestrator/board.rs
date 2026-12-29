@@ -2585,7 +2585,9 @@ fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
         w.queue.set_kanban(limits(5, 5, 6, 10));
         w.projects.ensure("a", "d1", "/a").unwrap();
         let [starts, runs, held, waits] = ["1", "2", "3", "4"].map(|t| w.add("a", t, None));
-        for task in [&starts, &runs, &held] {
+        // Its unit is written once its worker runs.
+        claim(&w.env(), "c1", &["a".to_owned()], &starts, false).unwrap();
+        for task in [&runs, &held] {
             w.start(task);
         }
         let look = |cluster| {

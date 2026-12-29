@@ -625,6 +625,9 @@ pub fn settle_exited(
 /// running again, a daemon coming or going, a selection changing. Within SC-009's 5 s.
 const CAPACITY_WATCH: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// How often the pointers that were not typed are tried again.
+const PARKED_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Every how many [`CAPACITY_WATCH`] ticks the exit watch lists the directory, while a worker runs.
 const EXIT_EVERY: u32 = 5;
 
@@ -935,7 +938,18 @@ pub(crate) fn watch_worker_exits(
     coordination: std::sync::Arc<crate::coordination::service::CoordinationService>,
     keeping: Option<std::sync::Weak<crate::fleet::provisioning::ProvisioningService>>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    let typing_from = shared.clone();
+    let retry = super::queue::retry_parked(
+        std::sync::Arc::clone(&coordination),
+        PARKED_RETRY,
+        move || {
+            let strong = typing_from.upgrade()?;
+            let services = strong.services().cloned();
+            let directory = crate::fleet::directory::InProcess::new(strong).with_services(services);
+            Some(std::sync::Arc::new(directory) as std::sync::Arc<dyn super::daemons::SendPrompt>)
+        },
+    );
+    let looks = async move {
         let mut every = tokio::time::interval(CAPACITY_WATCH);
         let mut tick: u32 = 0;
         let mut last: Option<String> = None;
@@ -1113,6 +1127,13 @@ pub(crate) fn watch_worker_exits(
             if let Ok(Err(error)) = settled {
                 tracing::warn!(code = %error.code, "settling exited workers failed: {}", error.message);
             }
+        }
+    };
+    // Either ends once `shared` is dropped, and an abort stops both.
+    tokio::spawn(async move {
+        tokio::select! {
+            () = looks => {}
+            () = retry => {}
         }
     })
 }

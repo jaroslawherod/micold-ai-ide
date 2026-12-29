@@ -10,7 +10,9 @@ use std::sync::{Mutex, PoisonError};
 
 use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState, Phase};
 use micold_core::coordination::coordinator::SessionPicks;
+use micold_core::coordination::message::MessageKind;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::platform::client_api::messages::{
     DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
@@ -19,12 +21,16 @@ use micold_core::platform::client_api::messages::{
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::board::{advance, change, tell_resumed, tell_unblocked, Projects, Unmarked};
+use super::beside_store::Beside;
+use super::board::{
+    advance, change, change_beside, tell_resumed, tell_unblocked, Projects, Unmarked,
+};
 use super::daemons::BoardHost;
 use super::holds::HoldNote;
 use super::merge_gate::carried_out;
 use super::messages::{unread_pointer, Pointer};
 use super::queue::{internal, QueueEnv};
+use super::worker_pods_store::PodWrite;
 use crate::coordination::board_store::Loaded;
 use crate::coordination::queue_store::StoredTask;
 use crate::fleet::directory::CreateOptions;
@@ -106,6 +112,8 @@ struct Held<'a> {
     unit: &'a StoredUnit,
     session: &'a str,
     wants: bool,
+    /// It has an answer to read, and nothing else to do (#2899).
+    owes: bool,
     /// The pod of its own that its worker has.
     pod: Option<&'a WorkerRecord>,
 }
@@ -139,10 +147,52 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit], rows: &'a [WorkerRecord]
                 unit,
                 session: unit.session_id.as_deref()?,
                 wants: board.wants_session(&task.task.id),
+                owes: false,
                 pod: row,
             })
         })
         .collect()
+}
+
+/// Whether the parked worker of `h` has an answer to read that came after it was parked (#2899):
+/// it is resumed for that turn and parked again once idle. An answer it was resumed for and did not
+/// acknowledge is older than the next park, so it resumes nothing again.
+fn owes_answer(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    h: &Held<'_>,
+) -> Result<bool, CoordinatorCallError> {
+    let Some(parked_at) = h.unit.parking.at else {
+        return Ok(false);
+    };
+    if !board.answer_resumes(&h.task.task.id) {
+        return Ok(false);
+    }
+    let all = env
+        .messages
+        .list(&h.task.task.coordinator)
+        .map_err(internal)?;
+    Ok(all.iter().any(|(m, s)| {
+        m.message.kind == MessageKind::Answer
+            && m.message.to_session.as_deref() == Some(h.session)
+            && m.created_at >= parked_at
+            && s.acked_at.is_none()
+    }))
+}
+
+/// Asks for the pod of the worker of `row`, which has an answer to read (#2899) and has none (#2968): its
+/// item holds no slot for that turn, so its driver takes the place, as for a session that a user starts.
+fn pod_for_answer(env: &QueueEnv<'_>, row: &WorkerRecord) -> Result<(), CoordinatorCallError> {
+    if row.pod != PodAt::Away || row.wanted_since.is_some() {
+        return Ok(());
+    }
+    let beside = Beside {
+        pods: vec![PodWrite::put(row, row.wanted_by_hand(env.now))],
+        ..Beside::default()
+    };
+    // A row that changed meanwhile is for the next look.
+    change_beside(env, &Projects::default(), None, &beside, None, |_| ())?;
+    Ok(())
 }
 
 /// Whether the worker of a finished item is still to be stopped: not parked yet, or parked with the
@@ -265,7 +315,11 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         }
     }
     let rows = queue.queue.worker_rows().map_err(internal)?;
-    let held = held(&board, &units, &rows);
+    let mut held = held(&board, &units, &rows);
+    for h in &mut held {
+        h.owes = owes_answer(queue, &board, h)?;
+        h.wants = h.wants || h.owes;
+    }
     let mut ended = ended(&board, &units);
     // A worker lost with its pod is stopped, so it is not among the held: its mark stays until its
     // session is there again (#2915 FR-024).
@@ -357,6 +411,9 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             // Nothing is known of it: its mark stays.
             if marked {
                 lost.insert(id.to_owned());
+            }
+            if let Some(row) = h.pod.filter(|_| h.owes) {
+                pod_for_answer(queue, row)?;
             }
             continue;
         }

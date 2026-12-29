@@ -2001,19 +2001,37 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
 /// there is done or judged, a user is asked about its failed checks, or its worker is lost.
 /// `judged` is what the last [`observe`] said of its report.
 pub fn wants_session(item: &Item, judged: Judged) -> bool {
-    let lost = [
-        BlockCause::BounceLimit,
-        BlockCause::WorkerFailed,
-        BlockCause::WorkerStopped,
-        BlockCause::WorkspaceLost,
-    ];
     item.open().is_some_and(|open| {
         matches!(open.phase, Phase::Plan | Phase::Implement)
             && open.holds_slot()
             && open.want.is_none()
             && judged != Judged::Unread
-            && !lost.iter().any(|cause| open.blocks.contains(cause))
+            && !stays_stopped(open)
     })
+}
+
+/// Whether an unread answer resumes the parked worker of `item` for one turn (#2899): its item waits
+/// for checks, a review or its merge, so it needs no session of its own. One that waits for room, or
+/// is on hold, lost or bounced too often, stays stopped.
+pub fn answer_resumes(item: &Item) -> bool {
+    item.open().is_some_and(|open| {
+        matches!(open.phase, Phase::Ci | Phase::ReviewShip)
+            && !open.on_hold()
+            && open.want.is_none()
+            && !stays_stopped(open)
+    })
+}
+
+/// Whether a mark of the item says that no session of its worker is to be resumed.
+fn stays_stopped(open: &Open) -> bool {
+    [
+        BlockCause::BounceLimit,
+        BlockCause::WorkerFailed,
+        BlockCause::WorkerStopped,
+        BlockCause::WorkspaceLost,
+    ]
+    .iter()
+    .any(|cause| open.blocks.contains(cause))
 }
 
 mod room;

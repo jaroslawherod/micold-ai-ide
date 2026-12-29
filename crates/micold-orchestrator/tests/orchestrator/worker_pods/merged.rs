@@ -240,3 +240,35 @@ async fn start_session_on_a_parked_task_runs_then_goes_idle() {
     assert_eq!((away.by_hand, away.wanted_since), (false, None));
     assert_eq!(stand.unit(&row).await.record.state, UnitState::Running);
 }
+
+/// #2899: the answer to a worker whose task waits for its checks brings its pod back for that turn, in the
+/// same conversation, and the pod goes again with no ten minutes of a session that a user started.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_brings_a_parked_worker_back_for_its_turn() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.with_pull_request(&office).await;
+    let question = json!({"subject": "Which one?", "request_id": "q1"});
+    stand.worker_calls(&row, "ask_coordinator", question).await;
+    let session = stand.session(&row).await;
+    stand.is_away(&row).await;
+
+    let answer = json!({"request_id": "q1", "text": "Port 80."});
+    stand
+        .call(&office, "answer_question", answer)
+        .await
+        .unwrap();
+    let back = |w: &WorkerRecord| w.pod == PodAt::Present;
+    stand.row_that(&row.unit, "its pod is back", back).await;
+    stand.is_parked_no_more(&row).await;
+    assert_eq!(stand.session(&row).await, session);
+    assert_eq!(stand.task(&office, &task).await["phase"], "ci");
+
+    let away = stand.is_away(&row).await;
+    assert_eq!((away.by_hand, away.wanted_since), (false, None));
+    stand.some_looks().await;
+    assert_eq!(
+        stand.workers().await[0].wanted_since,
+        None,
+        "once for one answer"
+    );
+}

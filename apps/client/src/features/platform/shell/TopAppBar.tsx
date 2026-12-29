@@ -33,7 +33,7 @@ const MARK_SIZE = 8;
 
 export function TopAppBar({ navigation, title, home, children, scrolled = false, showTitle = true, homeWidth, onTitleWidth }: TopAppBarProps) {
   const theme = useTheme() as AppTheme;
-  const ring = useFocusRing(theme.colors.primary);
+  const ring = useFocusRing(theme.colors.primary, true);
   return (
     <View
       testID="top-app-bar"

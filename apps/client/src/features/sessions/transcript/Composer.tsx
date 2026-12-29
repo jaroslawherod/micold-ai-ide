@@ -9,6 +9,7 @@
 // them (#3001). What the composer says about a message
 // (refusals, pictures, commands, the hint naming the keys while the field is focused, 2174 FR-028) is above
 // the box, in an area that scrolls, so that the row never moves under the pointer.
+// `/model` and `/effort` are not sent (#2333): alone they open that choice's menu, with an argument they pick.
 // Up and Down step through the messages sent to the session (2376, useInputHistory).
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ScrollView, useWindowDimensions, View, type TextInputKeyPressEvent } from "react-native";
@@ -35,7 +36,8 @@ import { reveal, type Measurable } from "../../../platform/reveal";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
 import { admitPicture, promptImages } from "./attachments";
 import { NO_PICTURES, useComposerDraft, useQueueTake } from "./composerDraft";
-import { narrow, paletteQuery, terminalOnlyOf, type SlashCommand } from "./commands";
+import { appCommandOf, narrow, paletteQuery, terminalOnlyOf, type AppCommand, type SlashCommand } from "./commands";
+import type { MenuHandle } from "../../../ui/useMenuOverlay";
 import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
 import { ChoiceChip } from "./ChoiceChip";
@@ -120,8 +122,8 @@ function Shown({ of, onAppear, children }: { of: unknown; onAppear(node: Measura
 }
 
 /** A session choice as a chip; `short` shows the value alone. */
-const Choice = ({ testID, choice: c, short = false }: { testID: string; choice: SessionChoice; short?: boolean }) => (
-  <ChoiceChip testID={testID} label={c.label} {...(short ? { text: c.text } : {})} value={c.value} options={c.options} onChange={c.onChange} repick={c.repick} disabled={c.disabled} />
+const Choice = ({ testID, choice: c, short = false, menu }: { testID: string; choice: SessionChoice; short?: boolean; menu?: React.Ref<MenuHandle> }) => (
+  <ChoiceChip testID={testID} label={c.label} {...(short ? { text: c.text } : {})} value={c.value} options={c.options} onChange={c.onChange} repick={c.repick} disabled={c.disabled} {...(menu ? { menu } : {})} />
 );
 
 /** A session choice as an entry of the "+" menu. */
@@ -157,7 +159,13 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   // Escape closes the list for the text it was pressed on; typing opens it again.
   const [closedFor, setClosedFor] = useState<string | null>(null);
   const [terminalRefused, setTerminalRefused] = useState<Refused | null>(null);
-  const query = closedFor === text ? null : paletteQuery(text);
+  // Why a typed `/model` or `/effort` argument was not taken (#2333).
+  const [argRefused, setArgRefused] = useState<{ id: MessageId; params?: Record<string, string> | undefined } | null>(null);
+  const modelMenu = useRef<MenuHandle>(null);
+  const effortMenu = useRef<MenuHandle>(null);
+  const moreMenu = useRef<MenuHandle>(null);
+  // The app's own commands open no list: it would say that they are sent as typed.
+  const query = closedFor === text || appCommandOf(text) ? null : paletteQuery(text);
   const rows = query === null ? [] : narrow(query);
   const sendsOnEnter = enterSends();
   const canSend = enabled && !busy && !taking && text.trim() !== "";
@@ -205,6 +213,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     setText(next);
     setHighlight(0);
     setTerminalRefused(null);
+    setArgRefused(null);
   };
   /** A text the history puts in the field: no edit, and it opens no command list (2376 FR-011). */
   const show = (next: string) => {
@@ -212,6 +221,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     place({ start: next.length, end: next.length });
     setClosedFor(next);
     setTerminalRefused(null);
+    setArgRefused(null);
   };
   const pick = (c: SlashCommand) => {
     if (c.terminalOnly) {
@@ -222,9 +232,34 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     place(null);
   };
 
+  /** `/model` or `/effort`; the draft stays while its choice cannot take it. */
+  const runCommand = ({ name, arg }: AppCommand) => {
+    const choice = name === "model" ? modelChoice : level;
+    if (arg === "") {
+      if (choice.disabled) return;
+      if (name === "model") modelMenu.current?.open();
+      else if (wide) effortMenu.current?.open();
+      else moreMenu.current?.open("composer-menu-effort");
+    } else {
+      const typed = choice.type(arg);
+      if (typed === "busy") return;
+      if (typed !== "done") {
+        setArgRefused({ id: typed.refused, params: typed.params });
+        return;
+      }
+    }
+    edit("");
+    place(null);
+  };
+
   const send = () => {
     if (!canSend) return;
     const prompt = text;
+    const command = appCommandOf(prompt);
+    if (command) {
+      runCommand(command);
+      return;
+    }
     const terminal = terminalOnlyOf(prompt);
     if (terminal?.terminalOnly) {
       setTerminalRefused({ name: terminal.name, why: terminal.terminalOnly });
@@ -312,7 +347,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
     if (!idle && text === "") edit("/");
   };
   const refusals = [mode.refusal, level.refusal, modelChoice.refusal].filter((x) => x !== null);
-  const notice = failure !== null || refusal !== null || terminalRefused !== null || !!autoUnavailable || refusals.length > 0 || pictures.length > 0;
+  const notice = failure !== null || refusal !== null || terminalRefused !== null || argRefused !== null || !!autoUnavailable || refusals.length > 0 || pictures.length > 0;
   const shown = notice || query !== null;
   useEffect(() => onNotes?.(shown), [shown, onNotes]);
   useEffect(() => () => onNotes?.(false), [onNotes]);
@@ -369,6 +404,11 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
             </Note>
           ) : null}
           {terminalRefused ? <Note onAppear={bringUp}>{t("commands.refused", { name: terminalRefused.name, why: t(terminalRefused.why) })}</Note> : null}
+          {argRefused ? (
+            <Note testID="composer-command-refused" onAppear={bringUp}>
+              {t(argRefused.id, argRefused.params)}
+            </Note>
+          ) : null}
           {autoUnavailable ? (
             <Note testID="mode-auto-unavailable" tone="default" onAppear={bringUp}>
               {t("mode.autoUnavailable")}
@@ -434,11 +474,12 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
                   <AppChip testID="composer-attach" label={t("composer.attach")} accessibilityLabel={t("attach.action")} onPress={choosePicture} disabled={idle} />
                   <AppChip testID="composer-commands" label={t("composer.commandsShort")} accessibilityLabel={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
                   <Choice testID="mode-chip" choice={mode} />
-                  <Choice testID="effort-chip" choice={level} />
+                  <Choice testID="effort-chip" choice={level} menu={effortMenu} />
                 </>
               ) : (
                 <OverflowMenu
                   testID="composer-menu"
+                  menu={moreMenu}
                   icon="plus"
                   plain
                   compact={compact}
@@ -455,11 +496,11 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
               {wide ? (
                 <View onLayout={(e) => measured({ width: e.nativeEvent.layout.width })} style={{ flexDirection: "row", flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: "100%" }}>
                   <View onLayout={(e) => measured({ chip: e.nativeEvent.layout.width })} style={{ flexDirection: "row", flexShrink: 1, minWidth: 0, maxWidth: modelMax }}>
-                    <Choice testID="model-chip" choice={modelChoice} />
+                    <Choice testID="model-chip" choice={modelChoice} menu={modelMenu} />
                   </View>
                 </View>
               ) : (
-                <Choice testID="model-chip" choice={modelChoice} short />
+                <Choice testID="model-chip" choice={modelChoice} menu={modelMenu} short />
               )}
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", minHeight: rowHeight, gap: spacing.xs }}>

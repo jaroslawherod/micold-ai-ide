@@ -9,7 +9,7 @@ import type { BlockCause, FirstLacks, FirstRoom, MissingItem, Snapshot, TaskPhas
 import { createMockApi } from "@micold/protocol/mock";
 import { BLOCK_KEY, boardOf, boardProjects, LACKS_KEY, mayDecide, mayRetry, movesOf, OUTSIDE_KEY, PHASE_KEY, reachedCap, stillShort, WAIT_KEY } from "../../../src/features/coordination/board";
 import { Desk } from "../../../src/features/coordination/desk/Desk";
-import { loadPage } from "../../support/mockRouter";
+import { back, loadPage } from "../../support/mockRouter";
 import { BOARD_COLUMN_MIN_WIDTH } from "../../../src/theme/layout";
 import { coordinatorTabKey } from "../../../src/features/coordination/useCoordinatorTab";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
@@ -281,6 +281,46 @@ describe("the board pane (#2814 US2)", () => {
     const style = StyleSheet.flatten(screen.getByTestId("child-transcript").props.style);
     expect(style.flex).toBe(1);
     expect(style.minHeight).toBe(0);
+  });
+
+  const worker = (mock: Awaited<ReturnType<typeof mounted>>["mock"], coordinator: string, session: string | null) =>
+    act(async () => {
+      mock.control.pushBatch([{ kind: "upsert", entity: { type: "child", value: { unit: "u1", coordinator, project: PROJECT, session, state: "working", last_activity: 1, prs: [], ready_to_close: false, workspace: [] } } }]);
+    });
+
+  it("links a task's name to its worker's session, and Back returns to the board", async () => {
+    const { mock, id, task, push } = await mounted();
+    await push(task("a", "plan", 0, { unit: "u1" }));
+    await worker(mock, id, "s1");
+    const link = screen.getByRole("link", { name: "Task a" });
+    expect(link).toBe(screen.getByTestId("task-title-a"));
+    expect(link.props.href).toBe(`/coordinator?id=${id}&worker=u1`);
+    await act(async () => void fireEvent.press(link));
+    expect(screen.getByTestId("child-transcript")).toBeTruthy();
+    await act(async () => back());
+    expect(screen.queryByTestId("child-transcript")).toBeNull();
+    expect(screen.getByTestId("task-a")).toBeTruthy();
+  });
+
+  it("opens another coordinator's worker on that coordinator's desk", async () => {
+    const { mock, second, task, push } = await mounted();
+    await push(task("a", "plan", 0, { unit: "u1", coordinator: second }));
+    await worker(mock, second, "s1");
+    await act(async () => void fireEvent.press(screen.getByRole("link", { name: "Task a" })));
+    expect(screen.getByTestId("child-transcript")).toBeTruthy();
+    await act(async () => back());
+    expect(screen.getByTestId("task-a")).toBeTruthy();
+  });
+
+  it("keeps the name of a task without a worker plain text", async () => {
+    const { mock, id, task, push } = await mounted();
+    // Never started, its worker gone, and one whose session has not started yet.
+    await push(task("a", "todo", 0), task("b", "plan", 1, { unit: "gone" }), task("c", "plan", 2, { unit: "u1" }));
+    await worker(mock, id, null);
+    for (const t of ["a", "b", "c"]) {
+      expect(screen.getByTestId(`task-title-${t}`)).toHaveTextContent(`Task ${t}`);
+      expect(screen.queryByRole("link", { name: `Task ${t}` })).toBeNull();
+    }
   });
 
   it("offers a viewer the board and no action", async () => {
