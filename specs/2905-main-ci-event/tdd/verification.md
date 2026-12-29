@@ -155,6 +155,7 @@ Written by the close unit, not by the auditor; the verdict above stays as it was
 - **Finding 2**: closed. `a_new_default_branch_begins_anew` (`orch-tests`) fails when `read_branch` keeps the old state.
 - **Finding 4**: closed for a cycle. `a_clock_that_was_set_back_does_not_stop_the_reading` fails without the
   `last > now` of `due`. The guard of the same kind in the loop of `watch` (`watch:583-584`) still has no test.
+  The file name of a workflow and the gone job list have their tests in `core`; their missing red cannot be made good.
 - **Finding 1** cannot be made good: a red run that was not made before the code cannot be added. The two routes of
   the fake were unwired afterwards and one test failed (cycle 2). It alone keeps the verdict at FAIL.
 - **Finding 3** is open: the session of the end-to-end test has no process, so nothing can be typed into it. The

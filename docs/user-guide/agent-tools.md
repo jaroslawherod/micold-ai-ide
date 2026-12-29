@@ -779,7 +779,9 @@ minute of the end of the run.
 No event comes for:
 
 - the same failure again: the next run fails in the same jobs or in fewer, a run started again fails again, or the
-  orchestrator starts again. A job that newly breaks is told with one more `main_ci_failed`;
+  orchestrator starts again. A job that newly breaks is told with one more `main_ci_failed`. When
+  another branch becomes the default branch, the runtime begins anew within about 5 minutes, and a failure that is
+  still there is told once more;
 - a run that waits, is in progress, was cancelled or was skipped. A run that passes without having run the
   broken job is no recovery;
 - a workflow that does not run on pushes, such as a nightly one of its own, and runs of pull requests;
