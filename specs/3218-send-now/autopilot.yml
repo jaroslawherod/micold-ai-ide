@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: tasks
-next_step: "answer the open escalation (T012 to T014 in M1, T028, T037 wait on it); then tasks unit steps 4 and 5: local check of specs/ and the design PR"
+next_step: "design PR open; after its merge, milestone M1"
 prs: []
 milestones:
   - id: M1
@@ -38,6 +38,22 @@ tasks:
     executes: unit
     state: done
     gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: specification only, no code
+  - id: tasks
+    unit: Tasks 3218
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: check-doc-set-complete
+        status: run
+        result: complete
+      - gate: check-criteria-observables
+        status: run
+        result: "exit 0 (spec has no table)"
       - gate: scoped-gate
         status: excluded
         reason: specification only, no code
@@ -90,6 +106,12 @@ decisions:
     answer: "Only in the moment before the agent's report of the ended turn is read; the spec names it as an exception to FR-014"
     by: agent-resolved
     evidence: "research.md R4 Remaining race, S-5 and S-8; plan review round 1 F5"
+  - id: D9
+    phase: tasks
+    question: "How does a handed-over message behave when it has just opened its own turn and is not yet known to be received?"
+    answer: "Option A: a state of its own. It reads 'The worker receives this next.', offers no Interrupt and send now, and interrupt_and_send naming it succeeds without interrupting (FR-011)"
+    by: user
+    evidence: "answer to the open escalation, passed on in the tasks unit's prompt"
 reviews:
   - review: Spec review
     round: 1
@@ -139,18 +161,15 @@ reviews:
     snapshot: "8564acec7e7c5886b1033df2073fd9fe6ee7a995:12fb9a38a8748c0b701cd1eb4ab8cff7759f3adc"
     head: 12b5507abdc9c3f24fd2de73b66965c141212d8a
     verdict: "MINOR-ONLY: 2 MINOR, fixed"
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "dcd4add1b0e4e0dfcd5c9a47b13070d496f605e1:e74f42eaf904b893f9892543bcf10bd3076d66b5"
+    head: 3ec89cb13467141757c4d58f05a62f11fe94ad9f
+    verdict: "MINOR-ONLY: 2 MINOR, fixed, prose only; scoped round approved with the escalation's answer (option A)"
 declined: []
-handover: |
-  Done: tasks.md (40 tasks, M1 to M3), speckit-analyze fixed, tasks review rounds 1 and 2 (clean after minors), checklists all ticked. No PR yet, gate not run. T040 is the close unit's.
-  Next: the escalation's answer, then local check of specs/ and the design PR.
-escalation: |
-  Category 5 (non-convergence): the plan review's third and last round still found a MAJOR.
-  Question: how should a handed-over message that has just opened its own turn behave until the agent starts to answer (agent without receipts, or a process's first turn)?
-  Finding: data-model.md View types and contracts/ui.md give it no state: it reads 'after its current turn' while its own turn runs, and still offers Interrupt and send now, which would interrupt that very turn; the message then counts as received and is not sent again.
-  Option A (Recommended): define the state. It reads 'The worker receives this next.' and offers no Interrupt and send now; an interrupt_and_send that names it succeeds without interrupting; FR-011 says so; one daemon and one client test; one more scoped review round. Why: keeps FR-017 intact and reuses a sentence already in contracts/ui.md.
-  Option B: drop the state. The message counts as received once written, as every message does today, and FR-017 and the spec assumption name the exception. Simpler; a process that dies before answering its first turn leaves the message in the transcript although the worker may not have got it.
-  Evidence: review round 3 F1; research.md R4 and S-8 (no probe of an interrupt on a turn opener); spec.md FR-011, FR-017.
-  Tasks waiting on the answer: T012 to T014 (M1), T028 (M2), T037 (M3). Option A also adds a value to HandedView.when on the wire in M1.
+handover: None.
+escalation: None.
 followups: []
 phase_times:
   - phase: clarify
