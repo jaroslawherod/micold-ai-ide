@@ -114,7 +114,7 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 
 ## Phase 9: M2, measurements (US6, US4.5)
 
-- [ ] T071 [US6] Failing tests in `TU/view.rs` for `measures`: each scenario of US6 with its figures; `not_used` over several sessions and for `UserConfiguration`, never for instructions (FR-016); rebuilds by cause, compactions, agents with own and returned size, failed calls, CI fix rounds; the same for a coordinator (US4.5). Verify: red.
+- [x] T071 [US6] Failing tests in `TU/view.rs` for `measures`: each scenario of US6 with its figures; `not_used` over several sessions and for `UserConfiguration`, never for instructions (FR-016); rebuilds by cause, compactions, agents with own and returned size, failed calls, CI fix rounds; the same for a coordinator (US4.5). Verify: red.
 - [ ] T072 [US6] `measures` in `TU/view.rs` and the view types; generated types; a case in `ws_token_use.rs`. Verify: T071 green.
 
 ## Phase 10: M2, the page (contracts/ui.md)

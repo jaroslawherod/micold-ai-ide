@@ -160,7 +160,10 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         reads,
         more_outputs,
         more_reads,
-        measures: Measures { peak },
+        measures: Measures {
+            peak,
+            ..Measures::default()
+        },
         rows,
         rows_left,
         beside: (beside != Kinds::default()).then(|| figures(&beside, 0)),
@@ -1068,5 +1071,308 @@ mod tests {
             .collect();
         let view = view(kind_of(SubjectKind::Project, Period::All, sessions));
         assert_eq!((view.rows.len(), view.rows_left), (500, 1));
+    }
+
+    use crate::platform::client_api::token_use::{
+        AgentRow, CauseRow, CiRoundRow, CompactionRow, FailedRow, RebuildRow,
+    };
+
+    fn listed(id: &str, at: i64, tokens: u64, extra: Extra) -> Entry {
+        Entry {
+            began_at: at,
+            tokens,
+            extra,
+            ..entry(id, "", "Read", tokens)
+        }
+    }
+
+    /// A day with a startup of a tool, a server, a skill, an agent and instructions; `used` of
+    /// them were used.
+    fn started_with(used: &[Thing]) -> DayUse {
+        let mut day = DayUse::default();
+        for (source, part, thing, name, startup) in [
+            (
+                Source::Micold,
+                PartKind::Tool,
+                Thing::Tool,
+                "report_pr",
+                500,
+            ),
+            (
+                Source::Harness,
+                PartKind::McpServer,
+                Thing::Server,
+                "docs",
+                400,
+            ),
+            (Source::Harness, PartKind::Skill, Thing::Skill, "ui", 300),
+            (Source::Harness, PartKind::Agent, Thing::Agent, "unit", 200),
+            (
+                Source::Harness,
+                PartKind::Instructions,
+                Thing::File,
+                "CLAUDE.md",
+                100,
+            ),
+            (
+                Source::ClaudeCode,
+                PartKind::UserConfiguration,
+                Thing::Skill,
+                "own",
+                50,
+            ),
+        ] {
+            day.sources.insert(
+                owner(source, part, thing, name),
+                SourceUse {
+                    startup,
+                    contexts: 1,
+                    uses: u64::from(used.contains(&thing)),
+                    ..SourceUse::default()
+                },
+            );
+        }
+        day
+    }
+
+    /// The names marked *not used*, in the order of the rows.
+    fn not_used(view: &TokenUseView) -> Vec<&str> {
+        view.measures
+            .startup
+            .iter()
+            .filter(|s| s.not_used)
+            .map(|s| s.name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_startup_is_split_by_named_part_and_the_unused_are_marked() {
+        let view = view(subject(vec![session(
+            "s1",
+            9,
+            started_with(&[Thing::Skill]),
+        )]));
+        let rows: Vec<_> = view
+            .measures
+            .startup
+            .iter()
+            .map(|s| (s.name.as_str(), s.source.as_str(), s.tokens))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("report_pr", "micold", 500),
+                ("docs", "harness", 400),
+                ("ui", "harness", 300),
+                ("unit", "harness", 200),
+                ("CLAUDE.md", "harness", 100),
+                ("own", "claude_code", 50),
+            ]
+        );
+        // The skills were used; instructions are never marked; the user's own configuration is.
+        assert_eq!(not_used(&view), ["report_pr", "docs", "unit"]);
+    }
+
+    #[test]
+    fn a_part_that_any_session_used_is_not_marked() {
+        let view = view(subject(vec![
+            session("s1", 9, started_with(&[])),
+            session("s2", 9, started_with(&[Thing::Tool, Thing::Server])),
+        ]));
+        assert_eq!(not_used(&view), ["ui", "unit", "own"]);
+        assert_eq!(view.measures.startup[0].tokens, 1_000);
+    }
+
+    #[test]
+    fn rebuilds_are_listed_and_summed_by_cause() {
+        let mut day = day();
+        for (id, at, tokens, cause, owner) in [
+            ("a", 1, 40_000, "pause", "micold"),
+            ("b", 2, 90_000, "changed", "harness"),
+            ("c", 3, 10_000, "pause", "harness"),
+        ] {
+            day.rebuilds.push(listed(
+                id,
+                at,
+                tokens,
+                Extra::Rebuild {
+                    cause: cause.into(),
+                    owner: owner.into(),
+                },
+            ));
+        }
+        let view = view(subject(vec![session("s1", 9, day)]));
+        let row = |at, tokens, cause: &str, owner: &str| RebuildRow {
+            session: "s1".into(),
+            at,
+            tokens,
+            cause: cause.into(),
+            owner: owner.into(),
+        };
+        assert_eq!(
+            view.measures.rebuilds,
+            [
+                row(2, 90_000, "changed", "harness"),
+                row(1, 40_000, "pause", "micold"),
+                row(3, 10_000, "pause", "harness"),
+            ]
+        );
+        let cause = |cause: &str, count, tokens| CauseRow {
+            cause: cause.into(),
+            count,
+            tokens,
+        };
+        assert_eq!(
+            view.measures.rebuild_causes,
+            [cause("changed", 1, 90_000), cause("pause", 2, 50_000)]
+        );
+    }
+
+    #[test]
+    fn compactions_and_subagents_are_listed_with_their_sizes() {
+        let mut day = day();
+        day.compactions.push(listed(
+            "c1",
+            5,
+            0,
+            Extra::Compaction {
+                before: 150_000,
+                after: 30_000,
+                trigger: "auto".into(),
+            },
+        ));
+        day.agents.push(listed(
+            "g1",
+            6,
+            0,
+            Extra::Agent {
+                agent_type: "reviewer".into(),
+                own_total: 70_000,
+                returned: 5_000,
+                model: "m".into(),
+            },
+        ));
+        let view = view(subject(vec![session("s1", 9, day)]));
+        assert_eq!(
+            view.measures.compactions,
+            [CompactionRow {
+                session: "s1".into(),
+                at: 5,
+                before: 150_000,
+                after: 30_000,
+                trigger: "auto".into(),
+            }]
+        );
+        assert_eq!(
+            view.measures.agents,
+            [AgentRow {
+                session: "s1".into(),
+                at: 6,
+                agent_type: "reviewer".into(),
+                model: "m".into(),
+                total: 70_000,
+                returned: 5_000,
+            }]
+        );
+        assert!(!view.measures.more_agents && !view.measures.more_compactions);
+    }
+
+    #[test]
+    fn twenty_rebuilds_and_agents_are_listed_and_more_says_so() {
+        let mut day = day();
+        for n in 0..21 {
+            day.rebuilds.push(listed(
+                &format!("r{n}"),
+                n,
+                n as u64,
+                Extra::Rebuild {
+                    cause: "pause".into(),
+                    owner: "harness".into(),
+                },
+            ));
+        }
+        day.cut.push(EntryKind::Agent);
+        let view = view(subject(vec![session("s1", 9, day)]));
+        assert_eq!(view.measures.rebuilds.len(), 20);
+        assert!(view.measures.more_rebuilds && view.measures.more_agents);
+        assert_eq!(view.measures.rebuild_causes[0].count, 21);
+    }
+
+    #[test]
+    fn failed_calls_are_counted_by_tool_with_their_tokens() {
+        let mut day = day();
+        for (name, calls, failed, failed_tokens) in
+            [("Bash", 5, 2, 300), ("Read", 3, 1, 900), ("Grep", 1, 0, 0)]
+        {
+            day.tools.insert(
+                name.into(),
+                ToolUse {
+                    calls,
+                    failed,
+                    failed_tokens,
+                    ..ToolUse::default()
+                },
+            );
+        }
+        let view = view(subject(vec![session("s1", 9, day)]));
+        let row = |tool: &str, failed, tokens| FailedRow {
+            tool: tool.into(),
+            failed,
+            tokens,
+        };
+        assert_eq!(
+            view.measures.failed,
+            [row("Read", 1, 900), row("Bash", 2, 300)]
+        );
+    }
+
+    #[test]
+    fn a_task_has_the_tokens_of_each_ci_fix_round() {
+        let mut d = day();
+        d.parts.insert(
+            cell(Part::CiFixes(1), "m1", None),
+            requests(kinds(7, 0, 0, 0)),
+        );
+        let view = view(subject(vec![session("s1", 9, d)]));
+        let rounds: Vec<_> = view
+            .measures
+            .ci_rounds
+            .iter()
+            .map(|r| (r.round, r.figures.total))
+            .collect();
+        assert_eq!(rounds, [(1, 7), (2, 203)]);
+        let _: Option<CiRoundRow> = view.measures.ci_rounds.first().cloned();
+    }
+
+    #[test]
+    fn a_coordinator_has_the_same_measurements_and_no_ci_rounds() {
+        let mut d = started_with(&[]);
+        d.parts
+            .insert(cell(Part::User, "m1", None), requests(kinds(1, 0, 0, 0)));
+        d.rebuilds.push(listed(
+            "r",
+            1,
+            50_000,
+            Extra::Rebuild {
+                cause: "pause".into(),
+                owner: "micold".into(),
+            },
+        ));
+        d.peak = (90_000, 4);
+        let view = view(kind_of(
+            SubjectKind::Coordinator,
+            Period::All,
+            vec![of_task("c1", None, vec![(DAY, d)])],
+        ));
+        assert_eq!(view.measures.startup.len(), 6);
+        assert_eq!(view.measures.rebuilds.len(), 1);
+        assert_eq!(
+            view.measures.peak,
+            Some(PeakRow {
+                tokens: 90_000,
+                at: 4
+            })
+        );
+        assert_eq!(view.measures.ci_rounds, []);
     }
 }

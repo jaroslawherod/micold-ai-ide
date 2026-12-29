@@ -227,11 +227,126 @@ pub struct PeakRow {
     pub at: i64,
 }
 
+/// One named part of what a context started with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartupRow {
+    /// As in [`SourceRow`].
+    pub source: String,
+    /// As in [`SourceItem`].
+    pub part: String,
+    /// As in [`SourceItem`].
+    pub thing: String,
+    /// As in [`SourceItem`].
+    pub name: String,
+    /// Its tokens at the start, of all contexts.
+    pub tokens: u64,
+    /// A tool, server, skill or agent that no session of the view used.
+    pub not_used: bool,
+}
+
+/// A cache that was written again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RebuildRow {
+    /// The session.
+    pub session: String,
+    /// When, in Unix milliseconds.
+    pub at: i64,
+    /// The tokens written again.
+    pub tokens: u64,
+    /// `compaction`, `changed`, `pause` or `unknown`.
+    pub cause: String,
+    /// `micold` or `harness`.
+    pub owner: String,
+}
+
+/// The rebuilds of one cause among those listed and kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CauseRow {
+    /// As in [`RebuildRow`].
+    pub cause: String,
+    /// How many.
+    pub count: u64,
+    /// Their tokens.
+    pub tokens: u64,
+}
+
+/// A compaction of a context.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CompactionRow {
+    /// The session.
+    pub session: String,
+    /// When, in Unix milliseconds.
+    pub at: i64,
+    /// The context's tokens before it.
+    pub before: u64,
+    /// The context's tokens after it.
+    pub after: u64,
+    /// What started it.
+    pub trigger: String,
+}
+
+/// A subagent's run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AgentRow {
+    /// The session.
+    pub session: String,
+    /// When it began, in Unix milliseconds.
+    pub at: i64,
+    /// Its type.
+    pub agent_type: String,
+    /// Its model.
+    pub model: String,
+    /// The tokens of its own requests.
+    pub total: u64,
+    /// The size of what it returned.
+    pub returned: u64,
+}
+
+/// The failed calls of one tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FailedRow {
+    /// The tool.
+    pub tool: String,
+    /// Its failed calls.
+    pub failed: u64,
+    /// The tokens their outputs added and cost to carry.
+    pub tokens: u64,
+}
+
+/// The tokens of one round of CI fixes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CiRoundRow {
+    /// From 1.
+    pub round: u32,
+    /// Its tokens.
+    pub figures: Figures,
+}
+
 /// What helps to see why a session is expensive.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Measures {
+    /// The startup parts, largest first.
+    pub startup: Vec<StartupRow>,
     /// The largest context; `None` without a request.
     pub peak: Option<PeakRow>,
+    /// The 20 largest rebuilds.
+    pub rebuilds: Vec<RebuildRow>,
+    /// All kept rebuilds by cause, the largest first.
+    pub rebuild_causes: Vec<CauseRow>,
+    /// The 20 latest compactions.
+    pub compactions: Vec<CompactionRow>,
+    /// The 20 largest subagent runs.
+    pub agents: Vec<AgentRow>,
+    /// The tools with failed calls, the most tokens first.
+    pub failed: Vec<FailedRow>,
+    /// A task's or project's CI fix rounds.
+    pub ci_rounds: Vec<CiRoundRow>,
+    /// `rebuilds` is not all.
+    pub more_rebuilds: bool,
+    /// `compactions` is not all.
+    pub more_compactions: bool,
+    /// `agents` is not all.
+    pub more_agents: bool,
 }
 
 /// The token use of a task, a session, a project or a coordinator.
