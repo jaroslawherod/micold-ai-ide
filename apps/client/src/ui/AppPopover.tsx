@@ -38,14 +38,17 @@ export function AppPopover({ label, subject, anchor, children, testID }: AppPopo
   const shown = useRef(subject);
   // Stable: Paper takes its resize listener away when this changes, and adds none again.
   const close = useCallback(() => setOpen(false), [setOpen]);
-  /** Where the anchor's top and foot are. */
-  const [at, setAt] = useState({ top: 0, foot: 0 });
+  /** Where the anchor's top, foot and trailing edge are. */
+  const [at, setAt] = useState({ top: 0, foot: 0, end: 0 });
   // Once open: Paper wraps the anchor, so the node from before the press is gone.
   useEffect(() => {
-    if (open) anchorRef.current?.measureInWindow?.((_x, y, _width, h) => setAt({ top: y, foot: y + h }));
+    if (open) anchorRef.current?.measureInWindow?.((x, y, w, h) => setAt({ top: y, foot: y + h, end: x + w }));
   }, [open, height, anchorRef]);
   const low = at.foot > height / 2;
   const room = Math.min(height * 0.7, (low ? at.top : height - at.foot) - 2 * spacing.sm);
+  // Near the right edge Paper ends the panel where its anchor ends: it is no wider than the room left of that.
+  const wide = Math.min(POPOVER_WIDTH, width - 2 * spacing.sm);
+  const panel = at.end > 0 && at.end + wide > width ? Math.min(wide, at.end - spacing.sm) : wide;
   useEffect(() => {
     if (shown.current !== subject) setOpen(false);
     shown.current = subject;
@@ -70,7 +73,7 @@ export function AppPopover({ label, subject, anchor, children, testID }: AppPopo
         floatingShadow(theme, 2),
       ]}
     >
-      <View ref={body} testID={testID} role="dialog" accessibilityLabel={label} tabIndex={-1} style={{ width: Math.min(POPOVER_WIDTH, width - 2 * spacing.sm) }}>
+      <View ref={body} testID={testID} role="dialog" accessibilityLabel={label} tabIndex={-1} style={{ width: panel }}>
         <ScrollView style={{ maxHeight: room }} contentContainerStyle={{ padding: spacing.md, gap: spacing.sm }}>
           {children}
         </ScrollView>

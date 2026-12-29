@@ -38,6 +38,8 @@ impl From<&PodValues> for AppliedSettings {
             memory_request: apart(Some(values.memory_request_bytes), values.memory_bytes)
                 .map(|request| request.to_string()),
             cpu: format!("{}m", values.cpu_milli),
+            cpu_request: apart(Some(values.cpu_request_milli), values.cpu_milli)
+                .map(|request| format!("{request}m")),
         }
     }
 }
@@ -135,12 +137,15 @@ pub fn settings_in(annotations: &Value, spec: &Value) -> Option<AppliedSettings>
     let limit = |key: &str| daemon["resources"]["limits"][key].as_str();
     let memory = memory_bytes(limit("memory")?)?;
     let request = daemon["resources"]["requests"]["memory"].as_str();
+    let cpu = parse_cpu_milli(limit("cpu")?)?;
+    let cpu_request = daemon["resources"]["requests"]["cpu"].as_str();
     // The API server may write a quantity another way than it got it.
     Some(AppliedSettings::from(&PodValues {
         memory_bytes: memory,
         // Without one the cluster takes the limit.
         memory_request_bytes: request.map_or(Some(memory), memory_bytes)?,
-        cpu_milli: parse_cpu_milli(limit("cpu")?)?,
+        cpu_milli: cpu,
+        cpu_request_milli: cpu_request.map_or(Some(cpu), parse_cpu_milli)?,
         settings_hash: hash.to_owned(),
         source_hash: String::new(),
         file: WorkerFile::default(),
@@ -241,6 +246,7 @@ mod tests {
             memory_bytes: 8 << 30,
             memory_request_bytes: 8 << 30,
             cpu_milli: 4000,
+            cpu_request_milli: 4000,
             settings_hash: "settings".into(),
             source_hash: "source".into(),
             file: WorkerFile::default(),
@@ -328,6 +334,24 @@ mod tests {
             "limits": {"cpu": "4", "memory": "8Gi"}}));
         assert_eq!(equal, AppliedSettings::from(&values()));
         assert!(json!(equal).get("memoryRequest").is_none(), "{equal:?}");
+    }
+
+    /// #3143: the processor request is told only when it is another one than the limit.
+    #[test]
+    fn both_processor_values_are_read_back_from_a_pod() {
+        let annotations = json!({"micold.dev/worker-settings-hash": "settings"});
+        let spec = json!({"containers": [{"name": "daemon", "resources":
+            {"requests": {"cpu": "1"}, "limits": {"cpu": "4", "memory": "8Gi"}}}]});
+        let apart = settings_in(&annotations, &spec).unwrap();
+        let lower = PodValues {
+            cpu_request_milli: 1000,
+            ..values()
+        };
+        assert_eq!(apart, AppliedSettings::from(&lower));
+        assert_eq!(apart.cpu, "4000m");
+        assert_eq!(json!(apart)["cpuRequest"], "1000m");
+        let equal = AppliedSettings::from(&values());
+        assert!(json!(equal).get("cpuRequest").is_none(), "{equal:?}");
     }
 
     /// The settings of a template, mutated by `edit` first.

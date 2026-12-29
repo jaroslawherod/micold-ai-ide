@@ -340,9 +340,17 @@ policy_checked() {
 row a L27 phase policy-check policy_checked || note_rc 1
 
 # L08: a rerun reuses the cluster, at most 70 percent of L01's time (SC-006); the data is in the layout directories.
+# Before that rerun the owner edits the default daemon template (#3161), as `kubectl edit` does; the upgrade keeps it.
+TEMPLATE_EDIT='{"spec":{"maxInstances":7,"roles":{"coordinator":{"memory":{"requests":"7Gi"}},"worker":{"cpu":{"requests":"900m","limits":"900m"},"memory":{"requests":"1Gi"}}}}}'
+template_values() {
+  k -n "$NS" get daemontemplate default \
+    -o jsonpath='{.spec.maxInstances} {.spec.roles.coordinator.memory.requests} {.spec.roles.worker.cpu.requests} {.spec.roles.worker.cpu.limits} {.spec.roles.worker.memory.requests}'
+}
 reuse() {
+  k -n "$NS" patch daemontemplate default --field-manager=kubectl-edit --type merge -p "$TEMPLATE_EDIT" >/dev/null || return 1
   up || return 1
   grep -q "reusing cluster $CLUSTER" "$LOG" || { say "the rerun did not reuse the cluster" >&2; return 1; }
+  [ "$(template_values)" = "7 7Gi 900m 900m 1Gi" ] || { say "the upgrade did not keep the edited daemon template: $(template_values)" >&2; return 1; }
   [ $((up_s * 100)) -le $((fresh_s * 70)) ] || { say "SC-006: reuse up $up_s s, more than 70 percent of the fresh $fresh_s s" >&2; return 1; }
   say "SC-006: reuse up $up_s s, fresh up $fresh_s s"
   restricted_said || return 1
@@ -359,6 +367,8 @@ stop_stack
 stopped_node() {
   "$CONTAINER_RT" stop "$CLUSTER-control-plane" >/dev/null || return 1
   up || return 1
+  # A second upgrade, now that Helm holds the edited fields too (#3161).
+  [ "$(template_values)" = "7 7Gi 900m 900m 1Gi" ] || { say "a later upgrade did not keep the edited daemon template: $(template_values)" >&2; return 1; }
   grep -q "is stopped; starting it" "$LOG" || { say "the rerun did not start the stopped node" >&2; return 1; }
   probe restarted && marker_kept
 }
@@ -673,6 +683,8 @@ YAML
   [ "$(cat "$DATA/instance-pvc/e2e-older-data/volume/marker" 2>&1)" = kept ] || { say "down did not keep the older claim: $(ls -lR "$DATA/instance-pvc/e2e-older-data" 2>&1 | head)" >&2; return 1; }
   [ -d "$DATA/instance-pvc/$co_claim/volume/home" ] || { say "down lost the coordinator's volume" >&2; return 1; }
 }
+# #3154: every look of these parts signs in; the sign-in's fixed wait would be most of their time. Their rows retry on their own.
+case "$PART" in c | d) E2E_SIGNIN_NOW=1 ;; esac
 case "$PART" in c | d) phase coordinator co_baseline || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; } ;; esac
 row c L20 phase L20 c_rerun || note_rc 1
 row c L21 phase L21 c_unlinked || note_rc 1

@@ -31,8 +31,7 @@ pub enum Role {
 }
 
 /// One resource as Kubernetes writes it: `requests` and, optionally, `limits`, both quantities
-/// (`500m`, `8Gi`). A processor limit, when given, must equal the request; a memory limit may be
-/// above it (#3110).
+/// (`500m`, `8Gi`). A limit may be above the request (#3110, #3143), never below it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ResourceQuantities {
     /// The request, a Kubernetes quantity.
@@ -81,6 +80,12 @@ impl Resources {
     /// The processor request in millicpus; `None` when it is not a quantity.
     pub fn cpu_milli(&self) -> Option<u32> {
         parse_cpu_milli(&self.cpu.requests)
+    }
+
+    /// The processor limit in millicpus, the request without one; `None` when it is not a
+    /// quantity.
+    pub fn cpu_limit_milli(&self) -> Option<u32> {
+        parse_cpu_milli(self.cpu.limits.as_ref().unwrap_or(&self.cpu.requests))
     }
 
     /// The memory request in bytes; `None` when it is not a quantity.
@@ -244,13 +249,10 @@ fn resources_refusal(role: &str, r: &Resources) -> Option<String> {
         Some(format!(
             "roles.{role}.memory.requests must be at least 64Mi"
         ))
-    } else if r
-        .cpu
-        .limits
-        .as_deref()
-        .is_some_and(|l| parse_cpu_milli(l) != Some(cpu))
-    {
-        Some(format!("roles.{role}.cpu.limits must equal requests"))
+    } else if r.cpu_limit_milli().is_none_or(|limit| limit < cpu) {
+        Some(format!(
+            "roles.{role}.cpu.limits must be a quantity not below requests"
+        ))
     } else if r.memory_limit_bytes().is_none_or(|limit| limit < memory) {
         Some(format!(
             "roles.{role}.memory.limits must be a quantity not below requests"
@@ -330,9 +332,9 @@ impl DaemonTemplateSpec {
     }
 }
 
-/// `size` where it is another one than `other`: the second memory number of a pod is only there then,
-/// so that every pod with two equal ones stays as it is (#3110 FR-007).
-pub(super) fn apart(size: Option<u64>, other: u64) -> Option<u64> {
+/// `size` where it is another one than `other`: the second memory or processor number of a pod is
+/// only there then, so that every pod with two equal ones stays as it is (#3110 FR-007).
+pub(super) fn apart<T: PartialEq>(size: Option<T>, other: T) -> Option<T> {
     size.filter(|size| *size != other)
 }
 
@@ -344,11 +346,13 @@ pub fn settings_for(template: &DaemonTemplateSpec, role: Role) -> KubernetesSett
     };
     // `refusal` has checked the sizes; a template that fails it makes no pod.
     let memory_bytes = resources.memory_bytes().unwrap_or(0);
+    let cpu_milli = resources.cpu_milli().unwrap_or(0);
     KubernetesSettings {
         image: template.image.clone(),
         storage_size: template.storage.size.clone(),
         storage_class: template.storage.class_name.clone(),
-        cpu_milli: resources.cpu_milli().unwrap_or(0),
+        cpu_milli,
+        cpu_limit_milli: apart(resources.cpu_limit_milli(), cpu_milli),
         memory_bytes,
         memory_limit_bytes: apart(resources.memory_limit_bytes(), memory_bytes),
         allowed_secrets: template
@@ -612,8 +616,11 @@ pub struct AppliedSettings {
     /// Its memory request, when that is another one than the limit (#3110).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_request: Option<String>,
-    /// The pod's processor, a quantity.
+    /// The pod's processor limit, a quantity.
     pub cpu: String,
+    /// Its processor request, when that is another one than the limit (#3143).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_request: Option<String>,
 }
 
 /// What the listener last did with an instance; written only by the listener.
@@ -767,10 +774,10 @@ mod tests {
         t.roles.coordinator.cpu = ResourceQuantities::both("10m");
         assert!(t.refusal().unwrap().contains("cpu.requests"));
         let mut t = template();
-        t.roles.coordinator.cpu.limits = Some("2".into());
+        t.roles.coordinator.cpu.limits = Some("100m".into());
         assert_eq!(
             t.refusal().as_deref(),
-            Some("roles.coordinator.cpu.limits must equal requests")
+            Some("roles.coordinator.cpu.limits must be a quantity not below requests")
         );
         let mut t = template();
         t.roles.worker.memory = ResourceQuantities::both("1");
@@ -900,6 +907,45 @@ mod tests {
         );
         let w = settings_for(&t, Role::Worker);
         assert_eq!((w.cpu_milli, w.memory_bytes), (100, 134217728));
+    }
+
+    /// #3143: the processor limit may be above the request, and is a second number only then.
+    #[test]
+    fn a_processor_limit_above_the_request_reaches_the_settings_of_its_role() {
+        for role in [Role::Coordinator, Role::Worker] {
+            let with_cpu = |limit: Option<&str>| {
+                let mut t = template();
+                let resources = match role {
+                    Role::Coordinator => &mut t.roles.coordinator,
+                    Role::Worker => &mut t.roles.worker,
+                };
+                resources.cpu.requests = "1".into();
+                resources.cpu.limits = limit.map(str::to_owned);
+                t
+            };
+            for (limit, made_limit) in [
+                (None, None),
+                (Some("1"), None),
+                (Some("1000m"), None),
+                (Some("4"), Some(4000)),
+            ] {
+                let t = with_cpu(limit);
+                assert_eq!(t.refusal(), None, "{limit:?}");
+                let made = settings_for(&t, role);
+                assert_eq!(
+                    (made.cpu_milli, made.cpu_limit_milli),
+                    (1000, made_limit),
+                    "{role:?} {limit:?}"
+                );
+            }
+            for limit in ["500m", "lots"] {
+                let refusal = with_cpu(Some(limit)).refusal().unwrap();
+                assert!(
+                    refusal.ends_with(".cpu.limits must be a quantity not below requests"),
+                    "{refusal}"
+                );
+            }
+        }
     }
 
     /// The template of a real installation, whose limits equal its requests.
