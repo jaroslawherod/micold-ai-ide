@@ -28,6 +28,7 @@ import type { DecisionAsk } from "./DecisionDialog";
 import { workerHref } from "./desk/address";
 import { Mark } from "./Mark";
 import { PrChip } from "./PrChip";
+import { ReviewTaskButton } from "../review/ReviewTaskButton";
 import { FlowRefused, StartRefusal } from "./StartRefusal";
 import { TaskAutoFix } from "./TaskAutoFix";
 import { useItemText } from "./useItemText";
@@ -189,6 +190,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
           <PrChip short="state" label={projectLabel(p.project, snapshot?.projects)} repository={p.repository} number={p.number} pr={p} testID={`task-pr-${id}-${p.number}`} />
         </View>
       ))}
+      <ReviewTaskButton task={id} />
       {isEnded(task) ? null : <TaskAutoFix task={task} />}
       {mayChange && own && deciding && noApproval ? (
         <AppText role="caption" tone="muted" testID={`task-approve-why-${id}`}>

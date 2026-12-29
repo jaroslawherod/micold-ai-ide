@@ -21,6 +21,18 @@ export type ConfirmationOperation =
 /** The parent an adoption gives a worktree (BUG-2600): the project folder is no worktree's name. */
 export type ConfirmationParent = { kind: "project_root" } | { kind: "worktree"; name: string; dirName: string };
 
+/** What `send_task_feedback` carries (#3178). */
+export interface TaskFeedback {
+  note?: string;
+  /** Sends the item back to implementation, from CI or review. */
+  requestChanges?: boolean;
+  /** There are draft comments: refuse rather than send the note without them. */
+  withComments?: boolean;
+  /** The pull request whose drafts go along with the working tree's. */
+  pr?: number;
+  heads?: DecidedHead[];
+}
+
 /** An agent's request that waits for the user (#2284). */
 export interface PendingConfirmation {
   daemon: DaemonId;
@@ -324,6 +336,8 @@ export interface OrchestratorApi {
    * Refused `not_found`, `not_in_review`, `heads_changed`, `already_decided`, `note_required`, `too_large`.
    */
   decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow>;
+  /** Feedback on a task's changes: the note and the draft comments reach its worker (#3178). */
+  sendTaskFeedback(task: string, feedback: TaskFeedback): Promise<TaskRow>;
   /** Tries the merge again that GitHub refused (#2814 FR-044). Refused `not_found`, `not_approved`. */
   retryMerge(task: string): Promise<TaskRow>;
   /** A coordinator's PR monitors (#2778 M6, FR-071, FR-079); read only, the client never writes to GitHub. Refused `not_found`. The feed keeps the snapshot's `prs` current. */

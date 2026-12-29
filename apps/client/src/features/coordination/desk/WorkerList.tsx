@@ -13,6 +13,7 @@ import { findPr, PrChip } from "../PrChip";
 import { isUsers } from "../worker";
 import { workerTitle } from "./derive";
 import { Section } from "./Section";
+import { ReviewTaskButton } from "../../review/ReviewTaskButton";
 
 export function WorkerList({ coordinator, onOpen }: { coordinator: string; onOpen(unit: string): void }) {
   const t = useT();
@@ -60,13 +61,12 @@ function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
         onPress={onOpen}
         meta={<StateMark {...mark} label={word} textTestID={`desk-worker-state-${c.unit}`} />}
       />
-      {c.prs.length > 0 ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, paddingStart: spacing.sm }}>
-          {c.prs.map((pr) => (
-            <PrChip key={`${pr.repository}#${pr.number}`} short="ci" label={projectLabel(c.project, projects)} repository={pr.repository} number={pr.number} pr={findPr(prs, c.project, pr.repository, pr.number)} />
-          ))}
-        </View>
-      ) : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs, paddingStart: spacing.sm }}>
+        {c.prs.map((pr) => (
+          <PrChip key={`${pr.repository}#${pr.number}`} short="ci" label={projectLabel(c.project, projects)} repository={pr.repository} number={pr.number} pr={findPr(prs, c.project, pr.repository, pr.number)} />
+        ))}
+        <ReviewTaskButton unit={c.unit} />
+      </View>
     </View>
   );
 }

@@ -19,7 +19,8 @@ export function marksOf(entry: ReviewEntry, pr: number | undefined): Map<string,
 }
 
 /** `files`: the listed changed files, and `total` every changed file; absent while the list is not read. */
-export function ReviewBar({ review, files, total }: { review: Review; files?: readonly { path: string }[]; total?: number }) {
+export function ReviewBar({ review, files, total, noSend = false }: { review: Review; files?: readonly { path: string }[]; total?: number; noSend?: boolean }) {
+  // `noSend`: a task's review sends through its own bar (#3178).
   const t = useT();
   const { state } = review;
   if (state.kind === "loading") return null;
@@ -52,7 +53,7 @@ export function ReviewBar({ review, files, total }: { review: Review; files?: re
           </AppText>
         </View>
         {sent ? <AppButton testID="review-clear-sent" label={t("review.send.clearSent")} disabled={review.busy} onPress={() => void review.clearSent()} accessibilityLabel={t("review.send.clearSentLabel")} /> : null}
-        <AppButton emphasis="primary" testID="review-send" label={t("review.send.send")} disabled={drafts === 0 || review.busy || state.entry.sending} onPress={() => void review.send()} accessibilityLabel={t("review.send.sendLabel")} />
+        {noSend ? null : <AppButton emphasis="primary" testID="review-send" label={t("review.send.send")} disabled={drafts === 0 || review.busy || state.entry.sending} onPress={() => void review.send()} accessibilityLabel={t("review.send.sendLabel")} />}
       </View>
       {state.entry.sending ? (
         <AppText testID="review-sending" accessibilityRole="text" role="caption" tone="muted">

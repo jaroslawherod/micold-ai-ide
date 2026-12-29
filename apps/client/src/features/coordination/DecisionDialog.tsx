@@ -17,6 +17,7 @@ import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
+import { ReviewTaskButton } from "../review/ReviewTaskButton";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { approvalObstacle, headsOf, mayDecide, NOTE_MAX_BYTES, openPrs } from "./board";
 import { prLabel } from "./child";
@@ -97,6 +98,7 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
           </AppText>
         );
       })}
+      <ReviewTaskButton task={opened.id} onOpen={onDismiss} />
       {stale ? (
         <View style={{ gap: spacing.xs, alignItems: "flex-start" }}>
           <AppText role="caption" tone="danger" accessibilityRole="alert" testID="decision-stale">

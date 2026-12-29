@@ -1629,5 +1629,16 @@
   "noDaemon.failed.title": "Micold nie mógł uruchomić swojej przestrzeni roboczej",
   "noDaemon.failed.text": "Micold nie mógł uruchomić swojej przestrzeni roboczej: {reason}. Kolejna próba nastąpi automatycznie.",
   "noDaemon.none.title": "Żaden demon nie jest połączony",
-  "noDaemon.none.text": "Łączy go osoba, która prowadzi tę instalację."
+  "noDaemon.none.text": "Łączy go osoba, która prowadzi tę instalację.",
+  "review.task.open": "Przejrzyj zmiany",
+  "review.task.note": "Uwagi dla workera",
+  "review.task.send": "Wyślij uwagi",
+  "review.task.requestChanges": "Poproś o zmiany",
+  "review.task.approve": "Zatwierdź",
+  "review.task.sent": "Uwagi wysłane do workera",
+  "review.task.changesSent": "Poproszono o zmiany: zadanie wróciło do implementacji",
+  "review.task.offline": "Nie można teraz odczytać komentarzy z plików workera: nic nie wysłano",
+  "review.task.noWorker": "To zadanie nie ma workera, któremu można wysłać uwagi",
+  "review.task.tooLong": "Notatka i komentarze przekraczają 16 KiB",
+  "review.task.empty": "Najpierw wpisz notatkę lub komentarz do linii"
 }

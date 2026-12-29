@@ -19,6 +19,7 @@ import { projectLabel } from "./coordinatorCauseKey";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
 import { isOffered } from "./worker";
 import { PrChip, PrsList, findPr } from "./PrChip";
+import { ReviewTaskButton } from "../review/ReviewTaskButton";
 
 export interface ChildrenPaneProps {
   coordinator: string;
@@ -91,21 +92,20 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
             {c.last_activity > 0 ? new Date(c.last_activity * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : t("child.noActivity")}
           </AppText>
         ),
-        c.prs.length > 0 ? (
-          <View key="prs" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-            {c.prs.map((pr) => (
-              <PrChip
-                key={`${pr.repository}#${pr.number}`}
-                testID={`child-pr-${c.unit}`}
-                short="state"
-                label={project}
-                repository={pr.repository}
-                number={pr.number}
-                pr={findPr(snapshot?.prs, c.project, pr.repository, pr.number)}
-              />
-            ))}
-          </View>
-        ) : null,
+        <View key="prs" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs }}>
+          {c.prs.map((pr) => (
+            <PrChip
+              key={`${pr.repository}#${pr.number}`}
+              testID={`child-pr-${c.unit}`}
+              short="state"
+              label={project}
+              repository={pr.repository}
+              number={pr.number}
+              pr={findPr(snapshot?.prs, c.project, pr.repository, pr.number)}
+            />
+          ))}
+          <ReviewTaskButton unit={c.unit} />
+        </View>,
       ],
     };
   };
