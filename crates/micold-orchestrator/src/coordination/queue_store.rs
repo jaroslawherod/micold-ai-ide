@@ -3,6 +3,7 @@
 //! by the board alone (`db/board.rs`, #2814), which bumps the row's `version` with them.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, RwLock};
 
 use micold_core::access::worker_access::AccessRefusal;
@@ -238,6 +239,9 @@ pub struct SqlQueueStore {
     pub(super) unstopped: RwLock<BTreeSet<String>>,
     /// What the last look saw of the daemons (#2956).
     pub(super) look: RwLock<Option<Arc<super::host_room::Look>>>,
+    /// How often a look took the place of one that knew another cluster, counted under the lock of
+    /// `look`.
+    pub(super) cluster_changes: AtomicU64,
 }
 
 impl SqlQueueStore {
@@ -305,6 +309,7 @@ impl SqlQueueStore {
             tenant,
             kanban: RwLock::default(),
             look: RwLock::default(),
+            cluster_changes: AtomicU64::default(),
             unstopped: RwLock::default(),
         }
     }
