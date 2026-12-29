@@ -193,6 +193,8 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.queryByTestId("kept-start-u3")).toBeNull();
     expect(screen.getByTestId("kept-held-u3")).toHaveTextContent(en["coordinator.worker.onHold"]);
     expect(screen.queryByTestId("kept-held-u1")).toBeNull();
+    expect(screen.getByTestId("child-state-u3")).toHaveTextContent(en["child.state.onHold"]);
+    expect(screen.getByTestId("child-state-u1")).toHaveTextContent(en["child.state.working"]);
     const start = jest.spyOn(mock.api.orchestrator, "startWorkerSession").mockResolvedValue(undefined as never);
     await press(screen.getByTestId("kept-start-u1"));
     expect(start).toHaveBeenCalledWith("u1");

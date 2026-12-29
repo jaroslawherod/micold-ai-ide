@@ -1132,6 +1132,7 @@
   "child.state.done": "done",
   "child.state.failed": "failed",
   "child.state.stopped": "stopped",
+  "child.state.onHold": "on hold",
   "child.childrenEmpty": "No workers yet. Give the coordinator a goal in the chat and it starts them.",
   "child.table.task": "Task",
   "child.table.state": "State",

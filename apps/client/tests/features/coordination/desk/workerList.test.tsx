@@ -101,6 +101,15 @@ it("names the shown worker in the bar, following a change of its task", async ()
 });
 
 // #2968 FR-012: a pod that was given back asks nothing of the user.
+it("shows a held worker without a pod as on hold, and by what it does once it comes back", async () => {
+  const { mock, id } = await desk();
+  const rests = (without_pod: object) => ({ type: "child" as const, value: childRow(id, "u1", { pod: { state: "running" as const, without_pod: { since: 1_700_000_000, ...without_pod } } }) });
+  await push(mock, { type: "task", value: taskRow(id, "t1", { unit: "u1", hold: { by: { kind: "coordinator" }, since: 1 } }) }, rests({}));
+  expect(section().getByTestId("desk-worker-state-u1")).toHaveTextContent(en["child.state.onHold"]);
+  await push(mock, rests({ coming_back: "starting" }));
+  expect(section().getByTestId("desk-worker-state-u1")).toHaveTextContent(en["child.state.working"]);
+});
+
 it("shows a worker of an open task without a pod by what it does, and a kept one as waiting on the user", async () => {
   const { mock, id } = await desk();
   const without_pod = { since: 1_700_000_000 };

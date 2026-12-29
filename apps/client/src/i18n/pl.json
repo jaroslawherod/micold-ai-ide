@@ -1132,6 +1132,7 @@
   "child.state.done": "zakończone",
   "child.state.failed": "nieudane",
   "child.state.stopped": "zatrzymane",
+  "child.state.onHold": "wstrzymane",
   "child.childrenEmpty": "Brak pracowników. Daj koordynatorowi cel w czacie, a ich uruchomi.",
   "child.table.task": "Zadanie",
   "child.table.state": "Stan",

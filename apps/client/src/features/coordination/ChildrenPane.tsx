@@ -13,7 +13,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { PR_COLUMN_MIN_WIDTH, TIME_COLUMN_MIN_WIDTH, WORKERS_TABLE_MIN_WIDTH } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
-import { childMark, childStateKey, isFinished, shownChoice, sortChildren } from "./child";
+import { childShown, isFinished, shownChoice, sortChildren } from "./child";
 import { effortLabel, modelLabel } from "../sessions/transcript/sessionChoices";
 import { projectLabel } from "./coordinatorCauseKey";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
@@ -47,7 +47,8 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
     const name = task?.title ?? project;
     const session = snapshot?.sessions.find((x) => x.id === c.session);
     const runsOn = session ? shownChoice(session) : null;
-    const state = t(childStateKey(c.state));
+    const { word, ...mark } = childShown(c, task);
+    const state = t(word);
     const lastActive = c.pod?.without_pod?.last_active;
     return {
       key: c.unit,
@@ -65,7 +66,7 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
         </React.Fragment>,
         // Its chip and button keep their own width.
         <View key="state" style={{ alignItems: "flex-start", gap: spacing.xs }}>
-          <StateMark {...childMark(c.state)} label={state} textTestID={`child-state-${c.unit}`} />
+          <StateMark {...mark} label={state} textTestID={`child-state-${c.unit}`} />
           {c.ready_to_close ? (
             // Words, not a pill: they wrap in a narrow column.
             <AppText role="caption" tone="accent" testID={`child-ready-${c.unit}`}>
