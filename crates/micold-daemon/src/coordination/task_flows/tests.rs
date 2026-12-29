@@ -106,6 +106,7 @@ fn a_worker_starts_on_the_frozen_flow_alone() {
     let path = |name: &str| kept.at(name).to_string_lossy().into_owned();
     let of = |what: &str| path(&format!("{}.{what}.json", kept.flow.digest));
     assert_eq!(env["MICOLD_FLOW_DIR"], path(&kept.flow.digest));
+    assert!(env["MICOLD_FLOW_PROGRAM"].ends_with("/bin/micold-flow"));
     assert_eq!(env["MICOLD_FLOW_CONTEXT"], of("context"));
     assert_eq!(env["MICOLD_FLOW_JOURNAL"], of("journal"));
     assert_eq!(env["MICOLD_FLOW_LAUNCH"], "l-1");

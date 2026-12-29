@@ -5,7 +5,7 @@
 | Tool | Arguments | Answers and refusals |
 |---|---|---|
 | `report_not_ready` | `missing: [text]` (1 to 20, each up to 1 KiB, together up to 12 KiB) | The item is in To do and the unit closed; a repeat gets the same answer, so it has no `request_id`. `wrong_phase` once a plan was recorded; `on_hold`; `too_large`. The next start has a branch that ends in `-r<N>` |
-| `report_hand_off` | `outcome: finished \| left`, `body`, `request_id?` | The hand-off ended. `no_hand_off` when none runs |
+| `report_hand_off` | `outcome: finished \| left`, `body` (up to 8 KiB) | The hand-off ended; a repeat gets the same answer, so it has no `request_id`. `no_hand_off` when none runs, `too_large` |
 
 Both are added to the catalog, to `tools.rs` of the daemon, and to the worker's prompt, which
 `role_prompt_contract.rs` checks.
@@ -21,7 +21,14 @@ Both are added to the catalog, to `tools.rs` of the daemon, and to the worker's 
 | `task_finished` (FR-034) | `send_session_input`, `answer_question` and any other path that stores a message for a worker | The task is Done and its hand-off is over; make a new task for more work |
 
 Events in the coordinator's inbox: `start_refused` as today for auto-start, once for each reason;
-`not_ready` with what is missing; `issue_left_open` and `hand_off_given_up`, each once.
+`not_ready` with what is missing; `issue_left_open` and `hand_off_given_up`, each once. What was sent to a worker and is
+unread when its hand-off ends gives `answer_undelivered`, once each (SC-007).
+
+While the hand-off is open, `send_session_input` to a worker that is not running yet is stored for its next session and
+answers with `in_hand_off: true` and `next`.
+
+The prompt of the hand-off names the program as `"$MICOLD_FLOW_PROGRAM"`, which the daemon sets with the variables of
+[runner.md](runner.md): a project's own `worker.md` names no program. To such a worker it also brings `index`.
 
 ## Link between orchestrator and daemon
 

@@ -67,6 +67,8 @@ use crate::ws_support::{fast, Api};
 
 mod away;
 mod done;
+#[path = "flow_hand_off.rs"]
+mod flow_hand_off;
 #[path = "flow_refusal_e2e.rs"]
 mod flow_refusal_e2e;
 #[path = "flow_start.rs"]
@@ -416,6 +418,9 @@ impl PlayedListener {
         );
         catalog.set_daemon_id(id.parse().unwrap());
         let state = Arc::new(DaemonState::new(catalog));
+        // Room for a session that comes back, however busy the machine of the test is.
+        let room = format!("id = \"{id}\"\n[session.start_gate]\nmax_load = 1000000.0\n");
+        state.set_config(crate::mcp::host_config(&room));
         super::support::keeps_flows(&state, &data);
         state.set_pasted_data_dir(data);
         if let Some(wait) = self.unsaved_wait {
@@ -1780,6 +1785,33 @@ impl Stand {
         let pods = self.listener.pods.lock().unwrap();
         let daemon = pods[row.instance.as_ref().unwrap()].daemon.as_ref();
         daemon.is_some_and(|daemon| !daemon.state.sessions_in_turn().is_empty())
+    }
+
+    /// The worker of `row` was asked for its hand-off (#3060) for the `times`th time: all it was told so far.
+    async fn is_asked(&self, row: &WorkerRecord, times: usize) -> String {
+        // One without a pod gets it back first (#2968).
+        until("its pod is there", async || {
+            let pods = self.listener.pods.lock().unwrap();
+            let pod = pods.get(row.instance.as_ref().unwrap());
+            pod.is_some_and(|pod| pod.daemon.is_some())
+        })
+        .await;
+        let at = self.worktree(row);
+        let told = || crate::structured::stdin_lines(&at).join("\n");
+        until("it is asked for its hand-off", async || {
+            told().matches("report_hand_off(").count() == times
+        })
+        .await;
+        told()
+    }
+
+    /// The worker of `row` is asked for its hand-off and reports it.
+    async fn hands_off(&self, row: &WorkerRecord) {
+        self.is_asked(row, 1).await;
+        let (daemon, session) = (row.instance.as_ref().unwrap(), self.session(row).await);
+        let report = json!({"outcome": "finished", "body": "each line holds"});
+        let said = self.call_from(daemon, &session, "report_hand_off", report);
+        assert_eq!(said.await.unwrap()["hand_off"], "ended");
     }
 
     /// GitHub answers no more reads of pull requests: what a test writes of one into the store stands.

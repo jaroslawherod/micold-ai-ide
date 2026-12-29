@@ -38,6 +38,7 @@ pub mod record_plan;
 pub mod remove_dependency;
 pub mod reorder_task;
 pub mod report_done;
+pub mod report_hand_off;
 pub mod report_not_ready;
 pub mod report_plan_invalid;
 pub mod report_pr;

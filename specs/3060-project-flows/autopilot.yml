@@ -10,10 +10,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-f0w5zp
+worktree_branch: claude/project-thread-d57s6o
 started: 2026-12-27
 phase: milestones
-next_step: "M4a in a fresh thread (PR 3)"
+next_step: "PR 3188 (M4a, M4b): CI green, merge; then the close unit in a fresh thread"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -23,6 +23,9 @@ prs:
     purpose: "M2a to M3c"
     state: merged
     sha: 37e10c28d78f4bcc280db44ebaf250393e44e49b
+  - pr: 3188
+    purpose: "M4a and M4b"
+    state: open
 milestones:
   - id: M1a
     tasks: T001-T012
@@ -52,38 +55,111 @@ milestones:
     tasks: "T036-T045, T039a, T049"
     tier: full
     deliverable: "a start with a mistake is refused with file and line"
-    state: done
+    state: merged
+    pr: 3134
   - id: M2b
     tasks: "T046-T048, T050, T051"
     tier: full
     deliverable: "the card shows every mistake in three browsers"
-    state: done
+    state: merged
+    pr: 3134
   - id: M3a
     tasks: T052-T058
     tier: full
     deliverable: "an edit on the worker's branch changes nothing in its run"
-    state: done
+    state: merged
+    pr: 3134
   - id: M3b
     tasks: T059-T065
     tier: full
     deliverable: "an issue that is not ready is back in To do"
-    state: done
+    state: merged
+    pr: 3134
   - id: M3c
     tasks: T066-T069
     tier: full
     deliverable: "the three end-to-end cases pass over real sockets and on kind"
-    state: in-review
+    state: merged
+    pr: 3134
   - id: M4a
     tasks: T070-T077
     tier: full
     deliverable: "after the merge the worker checks the lines and closes the issue"
-    state: queued
+    state: in-review
   - id: M4b
     tasks: T078-T082
     tier: full
     deliverable: "a late message is refused and a hand-started session keeps running"
-    state: queued
+    state: in-review
 tasks:
+  - id: T078-T082
+    unit: M4b
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify: orchestrator, the whole suite, with PostgreSQL"
+        status: run
+        result: "1456 passed, 0 failed; the 70 store cases that a build without the server's URL skips were run after it: 69 passed, and store_slow with a longer password in the URL (it looks for the password in the message, and here that was one letter)"
+      - gate: "Verify: flow_hand_off, the end-to-end tests over sockets"
+        status: run
+        result: "8 passed; the two new ones 4 of 4 with their neighbours, and red with each behaviour switched off (cycle-log)"
+      - gate: "core with all targets, orchestrator lib"
+        status: run
+        result: "passed; four tests that take write permission away fail as root alone (settings_… twice, worktree_leftovers twice)"
+      - gate: "clippy of core, daemon, orchestrator, e2e with all targets, fmt"
+        status: run
+        result: "clean"
+      - gate: "the suites documentation-set, agent-tools-parent-docs, check-doc-set-complete, check-user-guide-updated, e2e-inventory, links"
+        status: run
+        result: "green"
+      - gate: "after the fixes of round 1"
+        status: run
+        result: "orchestrator, the whole suite with PostgreSQL: 1527 passed, 3 failed: store_slow for the one letter of its password here (passed with a longer one), worker_pods::done::unreadable_work_… and worker_tuning_script::the_newest_report_… under load (each 3 of 3 alone, not touched); lib 509 of 510, access::auth_http::…logged_without_the_token failed and fails 1 of 4 alone too, not touched; core lib and main but the two that fail as root; clippy of both crates, fmt, documentation-set, agent-tools-parent-docs, check-user-guide-updated clean"
+      - gate: "after the merge of main with #2968 M2"
+        status: run
+        result: "orchestrator, the whole suite with PostgreSQL, once: 1550 passed, 2 failed: store_slow for the one letter of its password here (passed with a longer one), and worker_pods::resize::a_session_that_its_new_pod_left_down_… under load (alone 3 of 3; with 8 copies at once 7 of 24 passed, and 10 of 24 on the merge without the new code, so not from it); flow_hand_off 3 of 3 with 14 tests; orchestrator lib 510 passed; core lib and main but the two that fail as root"
+      - gate: "after the merge: clippy of core, daemon, orchestrator, e2e with all targets, fmt; the documentation suites"
+        status: run
+        result: "clippy of core, daemon, orchestrator and e2e with all targets and fmt clean; documentation-set, agent-tools-parent-docs, check-user-guide-updated, check-doc-set-complete and links green"
+      - gate: "Verify: quickstart C4, C5, by eye on a kind stack"
+        status: excluded
+        reason: "no cluster here; flow_hand_off does both over real sockets with the web client's messages"
+      - gate: "tests of the whole workspace, the kind suites, Windows and macOS"
+        status: excluded
+        reason: "CI runs them on PR 3"
+      - gate: "client-e2e, ui-review"
+        status: excluded
+        reason: "nothing visible changes"
+  - id: T070-T077
+    unit: M4a
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify: orchestrator, the whole suite, with PostgreSQL"
+        status: run
+        result: "1511 passed, 1 failed (store_slow, its URL here had no password); before the last two test fixes, whose modules (done, hand_off, merge_gate: 84) passed three times after"
+      - gate: "core lib and main, daemon lib, daemon task_flows, mcp_audit_log, mcp_binding_spawn, mcp_cross_session, orchestrator lib, e2e lib"
+        status: run
+        result: "passed; two tests of core's main fail as root alone (settings_…)"
+      - gate: "flow/tests and the suites flow, documentation-set, agent-tools-parent-docs, check-doc-set-complete, check-user-guide-updated, e2e-inventory, check-ci-paths, ci-plan"
+        status: run
+        result: "green"
+      - gate: "clippy of core, daemon, orchestrator, e2e with all targets, fmt, check-platform-imports"
+        status: run
+        result: "clean"
+      - gate: "Verify: quickstart B2, f1 on kind"
+        status: excluded
+        reason: "no cluster here; its new rules ran against the real claude, gh and the built fake GitHub, and CI runs it on PR 3"
+      - gate: "tests of the whole workspace, Windows and macOS"
+        status: excluded
+        reason: "CI runs them on PR 3"
+      - gate: "client-e2e, ui-review"
+        status: excluded
+        reason: "nothing visible changes"
   - id: T066-T069
     unit: M3c
     model: opus
@@ -910,6 +986,168 @@ decisions:
     answer: "At one address, coordination.github_api(), also for the monitors, the merge, the plan comments and the issue tools. In a deployment it is the same as before; only so a test in one process takes a task to its merge"
     by: agent-resolved
     evidence: "service.rs github_api; pr_watch.rs, merge_gate.rs, queue.rs, coordinator_calls.rs"
+  - id: D83
+    phase: milestones
+    question: "When is a report made twice?"
+    answer: "It has no request_id: the same outcome and text again gets the same answer, another one is refused as no_hand_off (as D71 for report_not_ready)"
+    by: agent-resolved
+    evidence: "report_hand_off.rs"
+  - id: D84
+    phase: milestones
+    question: "Where are the effects of a hand-off?"
+    answer: "Not in what step returns: they follow from the stored state, so a restart between the two does nothing twice. told = 1 says that the end is dealt with: the issue is closed, or the coordinator was told"
+    by: agent-resolved
+    evidence: "hand_offs.rs settle; data-model.md"
+  - id: D85
+    phase: milestones
+    question: "How does a worker whose own instructions replace the runtime's find the program?"
+    answer: "By the variable MICOLD_FLOW_PROGRAM of its session, which the prompt of the hand-off names; that prompt also has the index of the flow for such a worker (US2.11)"
+    by: agent-resolved
+    evidence: "task_flows.rs; hand_offs.rs words"
+  - id: D86
+    phase: milestones
+    question: "When does a start of the hand-off count as failed?"
+    answer: "60 seconds after the resume was asked for, as for the board's other resumes, also when the daemon refused it at once: the daemon may start it all the same"
+    by: agent-resolved
+    evidence: "hand_offs.rs brings_back; RESUME_SECS"
+  - id: D87
+    phase: milestones
+    question: "What if the worker's turn ends while it waits for an answer?"
+    answer: "An open question to the coordinator, or a message it has not read, keeps the try: the turn was not the end of the hand-off. The 30 minutes still count"
+    by: agent-resolved
+    evidence: "hand_offs.rs waits"
+  - id: D88
+    phase: milestones
+    question: "What if the worker or its workspace is gone, or its coordinator closed it?"
+    answer: "The hand-off is given up at once, without a second try, and told"
+    by: agent-resolved
+    evidence: "Observation::Lost"
+  - id: D89
+    phase: milestones
+    question: "What is told of a task without an issue?"
+    answer: "A report left sends issue_left_open with the worker's text; finished sends nothing"
+    by: agent-resolved
+    evidence: "hand_offs.rs settle_all"
+  - id: D90
+    phase: milestones
+    question: "What if the issue cannot be read after the report?"
+    answer: "It is read again every 30 seconds; after 10 minutes the coordinator gets issue_left_open with the state unknown"
+    by: agent-resolved
+    evidence: "READ_SECS, READ_EVERY"
+  - id: D91
+    phase: milestones
+    question: "Does the wait of a hand-off for room show as the wait of the machine on the board?"
+    answer: "No: the task is Done and takes no place. The wait is not counted as a try"
+    by: agent-resolved
+    evidence: "hand_offs.rs brings_back; FR-030"
+  - id: D92
+    phase: milestones
+    question: "How long is a session waited for that was starting when its hand-off ended?"
+    answer: "5 minutes after the end: it is stopped when it comes up by then, and one that comes up later runs on, since a person started it"
+    by: agent-resolved
+    evidence: "LATE_SECS; review A M4a, A5"
+  - id: D93
+    phase: milestones
+    question: "What does at done do in a flow that is in Done already?"
+    answer: "It gives the step in hand its time again and keeps what passed; a stop because the step was late goes, any other stop stays"
+    by: agent-resolved
+    evidence: "runner.py at; review A M4a, A6"
+  - id: D94
+    phase: milestones
+    question: "What if another worker has the worktree of a failed worker that is to hand off?"
+    answer: "It waits for that one, no longer than the tries take, and is then given up"
+    by: agent-resolved
+    evidence: "hand_offs.rs brings_back; review A M4a, A3"
+  - id: D95
+    phase: milestones
+    question: "Whose rule holds for a kept pod with a hand-started session: #2968 FR-010 gives it back after ten idle minutes, FR-035 keeps it?"
+    answer: "FR-035 for a task that is Done, as #2947 asks: the pod stays until the person ends the session or discards it. The ten minutes stay for a worker without a finished task. The guide says both"
+    by: agent-resolved
+    evidence: "person_since, set for a Done task alone; worker_place.rs kept; told to the caller, since it changes a merged rule"
+  - id: D96
+    phase: milestones
+    question: "Which tasks are finished for a message?"
+    answer: "Those that are Done with a hand-off that ended or was given up, and those that are Done without one. A failed or cancelled task answers as before"
+    by: agent-resolved
+    evidence: "message_to_finished; queue_store.rs finished_worker"
+  - id: D97
+    phase: milestones
+    question: "What if a message comes while the worker is being brought back for its hand-off?"
+    answer: "It is stored for its next session, and the answer says in_hand_off. An answer goes to the worker then too, also for a question from before report_done"
+    by: agent-resolved
+    evidence: "send_session_input.rs, answer_question.rs"
+  - id: D98
+    phase: milestones
+    question: "What of a message that was delivered and is unread when the hand-off ends?"
+    answer: "The coordinator is told once for each, by the event answer_undelivered that it knows, with the text"
+    by: agent-resolved
+    evidence: "hand_offs.rs tell_unread; SC-007"
+  - id: D99
+    phase: milestones
+    question: "From when is a session a person's?"
+    answer: "From their start of it, also while the hand-off runs; it is noted before the start, so that no look of the board comes between. A start that comes to nothing is let go of like a session that ended"
+    by: agent-resolved
+    evidence: "web.rs admit, worker_loss.rs person_starts"
+  - id: D100
+    phase: milestones
+    question: "When has a person ended a session?"
+    answer: "When they stop or delete it, or when it is seen down for a minute, or its pod or daemon is gone. A daemon that does not answer, or a pod on its way back, says nothing"
+    by: agent-resolved
+    evidence: "worker_loss.rs person_ended; board_sessions.rs persons_left"
+  - id: D101
+    phase: milestones
+    question: "What of another session that a person makes in the worktree of a finished worker?"
+    answer: "It is not covered: the worker's own session is what the board parks and the driver ends, and a second one in the worktree follows the rules of before"
+    by: agent-resolved
+    evidence: "worker_loss.rs person_starts names the unit's session alone"
+  - id: D102
+    phase: milestones
+    question: "Review B of M4b: the code of T079 and of parts of T080 and T081 was committed with its tests, and written before them. What stands for the missing red phase?"
+    answer: "History cannot give it any more, and it is not made to look so. Each behaviour was switched off in the built code and its tests were red on it (cycle log, M4b); the pull request says so. The fixes of the reviews are test first, with their red tests in a commit of their own"
+    by: agent-resolved
+    evidence: "tdd/cycle-log.md, M4b; constitution, Test-First"
+  - id: D103
+    phase: milestones
+    question: "Which requests of a person make a finished worker's session theirs?"
+    answer: "Those that start it: Start session, a restart, and a prompt or a review when it is down, which the daemon starts it for. The others that holds.rs wakes names (the queue, a permission, a terminal) are for a session that runs"
+    by: agent-resolved
+    evidence: "daemon server.rs resume_then_submit is reached by SessionUserMessage alone; worker_loss.rs person_starts"
+  - id: D104
+    phase: milestones
+    question: "What of a person's pod whose daemon does not come back?"
+    answer: "It stays, for the daemon may come back, until they stop or delete the session, which counts although the daemon does not answer; one whose instance failed is given back after the relink bound. The files are kept both times"
+    by: agent-resolved
+    evidence: "ws.rs person_ended; core worker_place.rs kept"
+  - id: D105
+    phase: milestones
+    question: "How does a worker whose pod was given back before its task was Done get it back for the hand-off (#2968 M2)?"
+    answer: "hand_offs.rs writes the wish that a person's start writes, once in each try, and the driver knows the task as HandsOff: the pod comes also with the session down, which the hand-off resumes. Three failed attempts of the driver end the try; the second try asks again"
+    by: agent-resolved
+    evidence: "hand_offs.rs brings_pod_back; core worker_place.rs up; flow_hand_off tests with pull requests 690 and 691"
+  - id: D106
+    phase: milestones
+    question: "Does waiting for a place cost a try of the hand-off?"
+    answer: "No: it waits as long as every place is taken, as FR-028 says of the wait for room. A worker with a pod of its own is not asked for room on its daemon besides"
+    by: agent-resolved
+    evidence: "Observation::NoRoom; flow_hand_off::a_worker_without_a_pod_gets_it_back_for_its_hand_off"
+  - id: D107
+    phase: milestones
+    question: "A person starts the session while its pod is away, and the unit ends before the pod is back. Is the pod given back, with nothing unsaved in it?"
+    answer: "No, it comes and is theirs, as FR-035 says of a session that runs. The coordinator is told only when something is unsaved"
+    by: agent-resolved
+    evidence: "core worker_place.rs asked_by_person; flow_hand_off::a_persons_start_outlives_a_hand_off_that_ends_without_a_pod"
+  - id: D108
+    phase: milestones
+    question: "Where is it kept that this try asked for the pod already?"
+    answer: "In memory (HandOffLooks.asked): after a restart it is asked for once more, which costs three more attempts at most. A column would need a migration for that alone, and the time of the row cannot tell the tries apart"
+    by: agent-resolved
+    evidence: "hand_offs.rs HandOffLooks; cycle-log"
+  - id: D109
+    phase: milestones
+    question: "Which unread messages of a worker keep its hand-off open when its turn ends?"
+    answer: "Those that came after the prompt. The prompt names what was unread before, so a turn that leaves that unread is a try like any other; before, one unread event held the pod for both limits, an hour"
+    by: agent-resolved
+    evidence: "CI run 52544483465, workers::rows::w2; hand_offs.rs waits; board_sessions::hand_off::only_what_came_after_the_prompt_keeps_an_ended_turn_open"
 reviews:
   - review: Spec 3060
     round: 1
@@ -1384,8 +1622,62 @@ reviews:
     snapshot: ""
     head: 21fc3e96bf1e21535e1217d60a6c99f53301e38a
     verdict: "CLEAN: 1 MINOR (test temp dirs left as non-root), optional"
+  - review: Review A M4a
+    round: 1
+    scope: M4a
+    snapshot: "51fa28e390a3524833b951d353740c000c398767:eef6641dfce2a933fb1235c6612cc956fbb0ba54"
+    head: eef6641dfce2a933fb1235c6612cc956fbb0ba54
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review B M4a
+    round: 1
+    scope: M4a
+    snapshot: "51fa28e390a3524833b951d353740c000c398767:eef6641dfce2a933fb1235c6612cc956fbb0ba54"
+    head: eef6641dfce2a933fb1235c6612cc956fbb0ba54
+    verdict: "pending: reviewer not dispatched yet"
+  - review: Review A M4a
+    round: 1
+    scope: M4a
+    snapshot: "51fa28e390a3524833b951d353740c000c398767:eef6641dfce2a933fb1235c6612cc956fbb0ba54"
+    head: 8d2f07a69b97d6063d00f152f2d950fff772cbf0
+    verdict: "CHANGES: 6 MAJOR (A1 to A6), all fixed"
+  - review: Review B M4a
+    round: 1
+    scope: M4a
+    snapshot: "51fa28e390a3524833b951d353740c000c398767:eef6641dfce2a933fb1235c6612cc956fbb0ba54"
+    head: 8d2f07a69b97d6063d00f152f2d950fff772cbf0
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR (B1 to B4), all fixed; B1 by red proof after the fact in the cycle log"
+  - review: Review A M4a
+    round: 2
+    scope: M4a
+    snapshot: "ac4f0a201addb03d9eabcf3a0b3db893d0885291:8d2f07a69b97d6063d00f152f2d950fff772cbf0"
+    head: 8d2f07a69b97d6063d00f152f2d950fff772cbf0
+    verdict: "CLEAN"
+  - review: Review B M4a
+    round: 2
+    scope: M4a
+    snapshot: "ac4f0a201addb03d9eabcf3a0b3db893d0885291:8d2f07a69b97d6063d00f152f2d950fff772cbf0"
+    head: 8d2f07a69b97d6063d00f152f2d950fff772cbf0
+    verdict: "CLEAN: 1 MINOR (C1, the hint of unit_ended), fixed with the findings of M4b"
+  - review: Review A M4b
+    round: 1
+    scope: M4b
+    snapshot: "a8f7caca2153351470eb710918ab0f38b34fe3fd:2142e030c1bc22500f16905af8509f0b43e0638e"
+    head: 2142e030c1bc22500f16905af8509f0b43e0638e
+    verdict: "CHANGES: 4 MAJOR (A1 to A4), 1 MINOR (A5), all fixed"
+  - review: Review B M4b
+    round: 1
+    scope: M4b
+    snapshot: "a8f7caca2153351470eb710918ab0f38b34fe3fd:2142e030c1bc22500f16905af8509f0b43e0638e"
+    head: 2142e030c1bc22500f16905af8509f0b43e0638e
+    verdict: "CHANGES: 2 MAJOR (B1, the same as A1, fixed; B2, code before its tests, D102), 1 MINOR (B3), fixed"
+  - review: "Review M4, the fixes of M4b and the merge of main with #2968 M2"
+    round: 2
+    scope: M4
+    snapshot: "8ec9134e2:c49ea0949"
+    head: d11b57c349e76d301ff150df641fced29e55dcf8
+    verdict: "CHANGES: 2 MAJOR (F1, F2), 2 MINOR (F3, F4), all fixed; F4 without a test"
 declined: []
-handover: "PR 3134 (M2a to M3c) is merged. Next is PR 3: M4a (T070 to T077), then M4b (T078 to T082), in a fresh thread; check #2968 first. Also fix in PR 3: service.rs:50 still names migration 0044 (ours is 0047); crates/micold-e2e/src/trackers/fake_github.rs:1735 a new test sits between the #2816 doc comment and its test. micold-core streaming_child dropping_it_without_run failed once on CI (passed on rerun). Older notes: M2a to M3c were PR 3134, main is merged up to #3140, our migration is 0047 and our protocol 139. flow_worker.rs: by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), returned (what it reads of its task that came back), reports (push, script and report a pull request), is_merged, Launched (step, asks, calls, walks, shown) and, on a machine without pods, Rig with once_from and folder; a worktree of the stand is a clone of another repository than the start reads. T076's kind case goes into crates/micold-e2e/tests/workers/flow.rs: more rules in flow/rules.json, which can be tried without a cluster against the installed claude and the fake GitHub's /__model. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. For M4a: FIXED in combine.py, opens_the_hand_off in flow/tests/support.py, the mistake case hand-off-changed, the sentence on at done in worker.md, and the guide's text on hand-off go; Handoff goes from worker.md and the repository's file, not from worker_before_flows.md, and the contract test that keeps the two equal changes with it. person_since and task_hand_offs have columns and no code yet (M4). worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released. This container runs the tests as root, CI does not: the folders of a frozen flow are 0500, so try what deletes or writes there without root's rights (capsh --drop=cap_dac_override,cap_dac_read_search -- -c '<test binary>')."
+handover: "M4a (T070 to T077) and M4b (T078 to T082) are on claude/project-thread-d57s6o, pushed, without a pull request. Main with #2968 M2 (#3153) is merged in (0da35cd02), and a worker without a pod gets it back for its hand-off (D105 to D108; data-model.md, The pod of a worker with a hand-off). The findings of the review of 8ec9134e2..c49ea0949 are fixed, and main is merged in again. NEXT: the re-review of c49ea0949..HEAD without what came from main; then PR 3 for both milestones with the text in /tmp/scratch-3060/pr-body.md (fill in REREVIEW) and the label run-e2e: the case f1 in crates/micold-e2e/tests/workers/flow.rs has the hand-off and has not run on kind yet. For the user to know: D95 keeps the pod of a Done task whose session a person started, where #2968 FR-010 gave it back after ten idle minutes. Flaky here and not touched: access::auth_http::tests::a_refused_local_link_…_logged_without_the_token (lib) fails 1 of 4. M4b: message_to_finished in core hand_off.rs; holds.rs takes_messages asks it for every message to a worker; units.person_since is set in web.rs admit (worker_loss.rs person_starts) for a Done task alone and cleared by person_ended or board_sessions.rs persons_left; Seen.by_person carries it to the rules in worker_pod.rs checking and worker_place.rs kept. Tests: worker_pods.rs has is_asked and hands_off (a task by a flow does not close its unit before that), board_sessions/hand_off.rs plays the directory with its own clock, and board_sessions.rs World has hands_off (false: its tasks have no stored flow). A test that writes a pull request's state into the store also sets version = version + 1, else a read of GitHub in flight writes over it. The stand's daemons have an open start gate, since the load of the machine else holds every resume. No literal README.md in a test. PostgreSQL 16 is installed here: the whole suite orchestrator ran with MICOLD_TEST_POSTGRES_URL on a server under /tmp (a password in the URL is needed by one store_slow test). flow_worker.rs: by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), returned (what it reads of its task that came back), reports (push, script and report a pull request), is_merged, Launched (step, asks, calls, walks, shown) and, on a machine without pods, Rig with once_from and folder; a worktree of the stand is a clone of another repository than the start reads. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, failed in a third of the runs under load before M4a; it passed in both whole runs since. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a), and micold-core streaming_child dropping_it_without_run on CI. As root alone settings_refuses_save_over_failed_read and settings_write_is_logged fail. A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released. This container runs the tests as root, CI does not: the folders of a frozen flow are 0500, so try what deletes or writes there without root's rights (capsh --drop=cap_dac_override,cap_dac_read_search -- -c '<test binary>'). Stand of flow_hand_off.rs: merged_without_a_pod gives a worker whose pod went before the merge, and each such test needs a pull request number of its own (690 to 693 are taken), for the played GitHub is one per process. Its clock moves with passes, leaps and later alone; the board ticks each second and looks at sessions when the clock is at a full ten. Stand::start_reading sets how long unsaved work may take to be read, and with_slow_reads makes that 600 s for a SlowRead (which holds the driver when a daemon dies meanwhile; the usual bounds else, since #3174). Read the stdin of a worker at a path taken while its pod is there: stdin_of and worktree panic once the pod is away."
 escalation: None.
 followups:
   - "#3072: the worker's auto-fix rule is held only in memory, so a worker resumed before orders arrive can get 'fix without asking' though the user turned it off (crates/micold-daemon/src/platform/state.rs, flow_launch / held_fix_rules)."

@@ -22,7 +22,8 @@ const COLUMNS: &str =
 
 /// What the board keeps of a unit's session (#2814 M2, migration 0027).
 const PARKING: &str =
-    "parked_at, resume_started_at, resume_failures, brief_due, go_on_due, seen_down, stop_due";
+    "parked_at, resume_started_at, resume_failures, brief_due, go_on_due, seen_down, stop_due, \
+     person_since";
 
 /// The unit rows of one tenant.
 pub struct SqlUnitStore {
@@ -89,6 +90,7 @@ impl SqlUnitStore {
                 seen_down: row.try_get::<i64, _>("seen_down")? != 0,
                 stop_due: row.try_get::<i64, _>("stop_due")? != 0,
             },
+            person_since: row.try_get("person_since")?,
         }))
     }
 
@@ -244,6 +246,7 @@ impl UnitStore for SqlUnitStore {
             session_id: new.session_id().map(str::to_owned),
             workspace: new.workspace().cloned(),
             parking: Parking::default(),
+            person_since: None,
         })
     }
 
