@@ -20,11 +20,14 @@ export const formatPercent = (locale: string, share: number) => new Intl.NumberF
 
 export const shareOf = (part: number, total: number) => (total > 0 ? part / total : 0);
 
-export const partName = (t: Translator["t"], part: string) => t(`tokenUse.part.${part}` as MessageId);
+/** The message of a wire name (`ci_fixes`) under `tokenUse.<of>`, whose key is in camel case. */
+export const wireMessage = (of: string, name: string) => `tokenUse.${of}.${name.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}` as MessageId;
 
-export const sourceName = (t: Translator["t"], source: string) => t(`tokenUse.source.${source}` as MessageId);
+export const partName = (t: Translator["t"], part: string) => t(wireMessage("part", part));
 
-export const kindName = (t: Translator["t"], kind: string) => t(`tokenUse.kind.${kind}` as MessageId);
+export const sourceName = (t: Translator["t"], source: string) => t(wireMessage("source", source));
+
+export const kindName = (t: Translator["t"], kind: string) => t(wireMessage("kind", kind));
 
 /** A row of the table of parts: a part, the CI fixes of all rounds, or one round under them. */
 export interface PartLine {

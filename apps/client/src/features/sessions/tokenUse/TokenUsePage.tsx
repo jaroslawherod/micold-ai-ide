@@ -7,9 +7,9 @@ import { useTheme } from "react-native-paper";
 import { AppBanner, AppText, EmptyState, ReadNote } from "../../../ui";
 import { BACK_ICON, IconAction } from "../../../ui/IconAction";
 import { useT } from "../../../i18n/IntlProvider";
-import type { MessageId } from "../../../i18n/catalog";
 import { useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
+import { wireMessage } from "./format";
 import { PartsCard } from "./PartsCard";
 import { SessionsCard } from "./SessionsCard";
 import { SourcesCard } from "./SourcesCard";
@@ -54,11 +54,11 @@ export function TokenUsePage({ subject, sort, onSort, onBack, onOpen }: TokenUse
 
 function Content({ view, sort, onSort, onOpen }: { view: TokenUseView } & Pick<TokenUsePageProps, "sort" | "onSort" | "onOpen">) {
   const t = useT();
-  if (view.nothing) return <EmptyState testID={`token-use-empty-${view.nothing}`} title={t(`tokenUse.empty.${view.nothing}` as MessageId)} />;
+  if (view.nothing) return <EmptyState testID={`token-use-empty-${view.nothing}`} title={t(wireMessage("empty", view.nothing))} />;
   return (
     <>
       {view.incomplete.map((i) => (
-        <AppBanner key={`${i.session}/${i.reason}`} tone="warning" testID="token-use-incomplete" text={t(`tokenUse.note.${i.reason}` as MessageId, { session: i.session })} />
+        <AppBanner key={`${i.session}/${i.reason}`} tone="warning" testID="token-use-incomplete" text={t(wireMessage("note", i.reason), { session: i.session })} />
       ))}
       {view.at_least ? <AppBanner tone="info" testID="token-use-at-least" text={t("tokenUse.note.atLeast")} /> : null}
       {view.removed ? <AppBanner tone="info" testID="token-use-removed" text={t("tokenUse.note.removed")} /> : null}

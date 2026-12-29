@@ -11,6 +11,8 @@ async function board(page: Page, width = 1280): Promise<void> {
   await createCoordinator(page, "use-c");
   await openDeskPart(page, "kanban");
   await pushChange(page, boardTask("a", "ci", 0, { unit: "u1" }));
+  // On a phone one column shows at a time (3069).
+  if (width < 600) await page.getByRole("radio", { name: /^CI / }).click();
   await expect(page.getByTestId("task-a")).toBeVisible();
 }
 
@@ -49,7 +51,7 @@ test("from a worker's row and from a session", async ({ page }) => {
   await page.getByTestId("token-use-back").click();
 
   await openAllSessions(page);
-  await openFromOverview(page, "main");
+  await openFromOverview(page, "feature-3", "session 5");
   await page.getByTestId("session-menu").click();
   await page.getByTestId("token-use-action").click();
   await expect(page).toHaveURL(/of=session/);
@@ -99,7 +101,7 @@ for (const [width, locale, scheme] of [
     await page.getByTestId("task-tokens-a").click();
     await expect(page.getByTestId("token-use-sessions")).toBeVisible();
     await expect(page.getByTestId("token-use-title")).toContainText(locale === "pl" ? "Zużycie tokenów" : "Token use");
-    const overflow = await page.getByTestId("token-use-page").evaluate((n) => [n, ...n.querySelectorAll("*")].some((e) => e.getBoundingClientRect().right > window.innerWidth + 1));
+    const overflow = await page.getByTestId("token-use-page").evaluate((n) => [n, ...Array.from(n.querySelectorAll("*"))].some((e) => e.getBoundingClientRect().right > window.innerWidth + 1));
     expect(overflow).toBe(false);
     const found = (await new AxeBuilder({ page }).include('[data-testid="token-use-page"]').analyze()).violations;
     expect(found.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);

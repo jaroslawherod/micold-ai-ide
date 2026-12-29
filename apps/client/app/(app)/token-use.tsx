@@ -7,6 +7,7 @@ import type { TokenSubject } from "@micold/protocol";
 import { windowDesk } from "../../src/features/coordination/desk/address";
 import { QuestionNotifier } from "../../src/features/coordination/QuestionNotifier";
 import { SnapshotProvider } from "../../src/features/platform/sidebar/SnapshotProvider";
+import { useOpenTokenUse } from "../../src/features/sessions/tokenUse/open";
 import { TokenUsePage } from "../../src/features/sessions/tokenUse/TokenUsePage";
 import { useTitle } from "../../src/i18n/useTitle";
 
@@ -27,7 +28,7 @@ function TokenUseRoute() {
     else router.replace(windowDesk() as never);
   }, [router]);
   const onSort = useCallback((next: string) => router.setParams({ sort: next }), [router]);
-  const onOpen = useCallback((next: TokenSubject) => router.push({ pathname: "/token-use", params: { of: next.kind, id: next.id } } as never), [router]);
+  const onOpen = useOpenTokenUse();
   const subject: TokenSubject = { kind: of === "session" ? "session" : "task", id: id ?? "" };
   return (
     <>

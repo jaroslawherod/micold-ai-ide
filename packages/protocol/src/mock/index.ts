@@ -1908,7 +1908,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async getTokenUse(subject, _period) {
         const nothing = subject.kind === "session" ? MOCK_NOTHING.find((n) => mockNothingSession(n) === subject.id) : undefined;
         if (nothing) return mockNothingView(subject, nothing);
-        const name = subject.kind === "task" ? (snap.tasks ?? []).find((t) => t.id === subject.id)?.title : snap.sessions.find((x) => x.id === subject.id)?.name;
+        // A worker's session, which its coordinator's children name, has figures too.
+        const session = () => snap.sessions.find((x) => x.id === subject.id)?.name ?? (snap.children ?? []).find((c) => c.session === subject.id)?.session;
+        const name = subject.kind === "task" ? (snap.tasks ?? []).find((t) => t.id === subject.id)?.title : session();
         if (name === undefined) throw new ApiError("not_found");
         return mockTokenUse(subject, name);
       },

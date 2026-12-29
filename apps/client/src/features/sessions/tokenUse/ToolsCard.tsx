@@ -24,7 +24,7 @@ export interface ToolsCardProps {
 export function ToolsCard({ tools, outputs, reads, moreOutputs, moreReads }: ToolsCardProps) {
   const { t, formatDateTime } = useTranslator();
   const Heading = ({ children }: { children: string }) => (
-    <AppText role="bodyStrong" level={3}>
+    <AppText role="bodyStrong" level={3} heading>
       {children}
     </AppText>
   );
