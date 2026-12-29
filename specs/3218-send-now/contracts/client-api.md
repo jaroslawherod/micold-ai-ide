@@ -7,7 +7,7 @@
 | `type` | Fields | Daemon message | Milestone |
 |---|---|---|---|
 | `send_now` | `entries: u64[]`, not empty | `SendNow` | M1 |
-| `interrupt_and_send` | `turn: u64`, `entry: u64` | `InterruptAndSend` | M3 |
+| `interrupt_and_send` | `turn: u64`, `entry: u64` | `InterruptAndSend` | M4 |
 
 `send_now` acts on the entries in the queue's order, whatever order the list has, in one step. With one entry, a refusal is its own. With several, entries
 that are gone or can only go between turns are skipped; it is `queue_gone` when every one of them is gone. An entry that is already
@@ -41,7 +41,7 @@ additions. A handed-over message is not in `queue`.
 ## Daemon wire, protocol 140 → 141
 
 - `ClientMsg::SendNow { req, session, entries: Vec<QueueEntryId> }` and `ClientMsg::InterruptAndSend { req, session, turn, entry }`, answered
-  `OperationOk(Ack)` or `OperationError` with the `detail` above. `InterruptAndSend` comes with M3: protocol 142,
+  `OperationOk(Ack)` or `OperationError` with the `detail` above. `InterruptAndSend` comes with M4: protocol 142,
   capability `send-now/2`, and `StructuredInput.interrupt_and_send: bool`, which the view passes on; the client offers it only then.
 - `DaemonMsg::StructuredInput.handed: Option<Vec<HandedSummary>>`, defaulted: an older daemon's is `None`.
 - `QueuedSummary.unsure: bool`, defaulted.

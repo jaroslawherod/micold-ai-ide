@@ -66,7 +66,7 @@ Both are read; restored messages are on hold as today.
   the controls.
 - `HandedView { id, text, pictures, when: next_pause | turn_end }`. `turn_end` when it will not be written during this turn: no receipts,
   a slash command, or behind one.
-- `SessionInputView.interrupt_and_send: bool` (M3), left out when false: the daemon announced `send-now/2`.
+- `SessionInputView.interrupt_and_send: bool` (M4), left out when false: the daemon announced `send-now/2`.
 - `QueuedView.unsure: bool`, left out when false. `QueuedView.between_turns: bool`, left out when false: the message is a slash command.
 
 The daemon wire's `HandedSummary { id, text, attachments: Vec<AttachmentMeta>, when: HandOverTime }` has the same content; the daemon
