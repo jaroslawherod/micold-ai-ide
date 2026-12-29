@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use micold_core::access::scoped_credential::SecretToken;
 use micold_core::coordination::coordinator::CoordinatorRecord;
-use micold_core::coordination::main_ci::{Answer, Cycle, Reader, RepoState, Request, Share};
+use micold_core::coordination::main_ci::{
+    Answer, Cycle, Reader, RepoState, Request, Share, FAILED_EVENT, RECOVERED_EVENT,
+};
 use micold_core::coordination::message::{MessageStore, NewMessage, StoredMessage};
 use micold_core::coordination::pr_monitor::CiReason;
 use micold_core::fleet::store::{CoordinatorStore as _, StoreError, UnitStore};
@@ -19,7 +21,7 @@ use micold_core::trackers::github::GhRunner;
 use serde::{Deserialize, Serialize};
 
 use super::main_ci_store::SqlMainCiStore;
-use super::messages::{event, new_id, pointers_of, MessageEnv, Pointer};
+use super::messages::{event, new_id, pointer_again, MessageEnv, Pointer};
 use super::pr_watch::{internal, project_repos, reason_of, source_in, Source};
 use super::queue::running_coordinators;
 use crate::coordination::service::CoordinationService;
@@ -155,6 +157,9 @@ pub struct Memory {
     reasons: BTreeMap<String, CiReason>,
     /// The failure of the store, as logged last.
     store_failure: Option<String>,
+    /// The coordinators of whose events none lacks its pointer. One that is not here may have an
+    /// event that was stored right before the process stopped.
+    pointed: BTreeSet<String>,
 }
 
 impl Memory {
@@ -357,21 +362,46 @@ pub fn cycle_once(
     runner_of: &dyn Fn(SecretToken) -> Box<dyn GhRunner>,
 ) -> (Vec<Pointer>, bool) {
     memory.due = env.now + env.every;
-    match cycle(env, of, memory, runner_of) {
-        Ok(stored) => {
-            let messages = MessageEnv {
-                messages: env.messages,
-                units: env.units,
-                now: env.now,
-            };
-            let pointers = pointers_of(&messages, &stored).unwrap_or_default();
-            (pointers, !stored.is_empty())
-        }
-        Err(error) => {
-            memory.store_failed(&of.repo, &error);
-            (Vec::new(), false)
-        }
+    let stored = cycle(env, of, memory, runner_of).unwrap_or_else(|error| {
+        memory.store_failed(&of.repo, &error);
+        Vec::new()
+    });
+    for new in &stored {
+        memory.pointed.remove(&new.message.coordinator);
     }
+    (point(env, of, memory), !stored.is_empty())
+}
+
+/// The pointers for the events of this feature that lack one, also those of an earlier process
+/// (FR-007, FR-011). Who could not be looked at now is looked at in the next cycle.
+fn point(env: &CiEnv<'_>, of: &Watched, memory: &mut Memory) -> Vec<Pointer> {
+    let messages = MessageEnv {
+        messages: env.messages,
+        units: env.units,
+        now: env.now,
+    };
+    let ours = |kind: Option<&str>| matches!(kind, Some(FAILED_EVENT | RECOVERED_EVENT));
+    let mut pointers = Vec::new();
+    for coordinator in of.ways.iter().flat_map(|way| &way.coordinators) {
+        if memory.pointed.contains(coordinator) {
+            continue;
+        }
+        let Ok(all) = env.messages.list(coordinator).map_err(internal) else {
+            continue;
+        };
+        // One pointer tells of all that wait: the first one made ends the search.
+        let made = all
+            .iter()
+            .filter(|(m, _)| ours(m.message.event_type.as_deref()))
+            .find_map(|event| pointer_again(&messages, event).transpose());
+        match made {
+            Some(Err(_)) => continue,
+            Some(Ok(pointer)) => pointers.push(pointer),
+            None => {}
+        }
+        memory.pointed.insert(coordinator.clone());
+    }
+    pointers
 }
 
 /// [`cycle_once`] up to the stored events.

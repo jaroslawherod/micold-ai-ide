@@ -763,13 +763,19 @@ impl RepoState {
                 .filter(failed)
                 .map(|(name, _)| name.clone())
                 .collect();
-            if !broken.is_empty() {
-                let about = About {
-                    reader,
-                    branch: &self.branch,
-                    workflow,
-                };
-                events.extend(about.failed(&broken, &BTreeSet::new()));
+            let about = About {
+                reader,
+                branch: &self.branch,
+                workflow,
+            };
+            let told = self.told.entry(reader.coordinator.to_owned()).or_default();
+            let known = told.get(id).cloned().unwrap_or_default();
+            if broken.is_empty() {
+                events.extend(about.recovered(&known));
+                told.remove(id);
+            } else {
+                events.extend(about.failed(&broken, &known));
+                told.insert(*id, &known | &broken);
             }
         }
         events
@@ -853,6 +859,18 @@ impl About<'_> {
             subject,
             body: body.to_string(),
         }
+    }
+
+    /// `main_ci_recovered` when the jobs the coordinator was `told` of have all passed; none when it was
+    /// told of none.
+    fn recovered(&self, told: &BTreeSet<String>) -> Option<Event> {
+        let run = self.newest_run(told.iter())?;
+        let meaning = format!(
+            "No job of this workflow is known to fail on the default branch any more; \"run\" is the \
+             newest run in which a job passed that was failing. The runtime starts nothing by itself. A \
+             later failure is told with {FAILED_EVENT} again."
+        );
+        Some(self.event(RECOVERED_EVENT, run, json!({ "meaning": meaning })))
     }
 
     /// `main_ci_failed` for the `broken` jobs, of which the coordinator was `told` some.
@@ -1370,7 +1388,7 @@ mod tests {
             hub.ended(id, 60 - id as i64, "success", &[("e2e", "success")]);
         }
         hub.again(1, 2);
-        assert_eq!(hub.read().len(), 1);
+        assert_eq!(hub.read(), [Value::Null; 0], "it was told");
         assert!(
             hub.state.live[&1].running,
             "seen in the list of running ones"
