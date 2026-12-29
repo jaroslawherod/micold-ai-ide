@@ -65,10 +65,12 @@ None: no new crate, dependency or directory. New test files are wired by the tas
 - [ ] T011 [US2] Extend `crates/micold-daemon/tests/mcp/mcp_command.rs` with failing tests: a role rule at `block`; a dialog confirmed, denied, unanswered
   (paused clock, exit-3 `pending`, follow-up by number through either route performs once); a hang-up closes the dialog; a changing call leaves the MCP call's audit lines (one where the
   daemon serves it, none where the orchestrator does); `mcp_only` for `close_unit`, `cancel_task` and, with a peer gateway, `delete_worktree` in a coordinator's session
-  (also after the rules map is emptied, as after a daemon restart) and for a configured wildcard rule; a worker's `delete_worktree` shows the dialog; with its `next` naming the MCP tool, no dialog, `outcome=refused_by_policy` logged; an unknown name is never `mcp_only`; a deferred self-stop answers
+  (also after the rules map is emptied, as after a daemon restart) and for a configured wildcard rule, each with its `next` naming the MCP tool, no dialog,
+  `outcome=refused_by_policy` logged; a worker's `delete_worktree` shows the dialog; an unknown name is never `mcp_only`; a deferred self-stop answers
   `scheduled` before the session ends
-- [ ] T012 [US2] Implement `HookReceiver::always_asks(session, tool)` (nothing when no rules are held) in `crates/micold-daemon/src/sessions/hooks.rs` and, with the
-  resolve-again and coordinator `delete_worktree` cases of research R4, the refusal in
+- [ ] T012 [US2] Implement `HookReceiver::always_asks(session, tool)` (nothing when no rules are held) in `crates/micold-daemon/src/sessions/hooks.rs`, a
+  `DaemonState` method in `crates/micold-daemon/src/platform/state.rs` that resolves the rules again when none are held (one resolution shared with
+  `start_coordinator_session`) and, with the coordinator `delete_worktree` case of research R4, the refusal in
   `tools::call_by_command` in `crates/micold-daemon/src/platform/mcp/tools.rs` until T011 passes
 
 ## Phase 5: User Story 3 - Find the command and the right tool (P2)
@@ -79,7 +81,7 @@ None: no new crate, dependency or directory. New test files are wired by the tas
   `crates/micold-daemon/tests/mcp_binding_spawn.rs` Copilot gets `<data>/agent-instructions/.github/instructions/micold.instructions.md` (`applyTo: "**"`) and
   `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` appended to the user's value, a session that is not connected gets no text; a unit test of the length rule in
   `crates/micold-daemon/src/platform/state.rs`: a system prompt that reaches `MAX_ARGUMENT_BYTES` exactly with the text has it, one byte more leaves it out,
-  changes nothing else and logs one `info` line; 
+  changes nothing else and logs one `info` line
 - [ ] T014 [US3] Implement T013 in `provider.rs` and `state.rs` (plan design 6 and 7)
 
 ## Phase 6: User Story 4 - A clear answer where the command cannot work (P3)
@@ -90,7 +92,8 @@ None: no new crate, dependency or directory. New test files are wired by the tas
   401 are `not_connected` naming "this session is not connected to Micold's tools"; connect limit 5 s, list and description 5 s more, a call 120 s; 413 and a
   refused-to-send input are input errors; a cut or missing answer after a sent call is `outcome_unknown`, never repeated; usage works without a binding; no
   message holds the credential or the binding's content
-- [ ] T016 [US4] Implement T015 (research R8)
+- [ ] T016 [US4] Implement T015 (research R8) in `crates/micold-daemon/src/platform/mcp/command.rs` and, where the shared client helper needs it,
+  `crates/micold-daemon/src/platform/http.rs`
 
 ## Phase 7: End to end and documentation
 

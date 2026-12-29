@@ -66,7 +66,8 @@ What the command accepts, prints and exits with, the route, the new refusal code
    so the prompt tool is unknown there. `tools/call` goes to a new `tools::call_by_command`, which refuses an MCP-only tool and logs that as other refusals
    are, and otherwise calls `tools::call`.
 5. **Rules in force** (`sessions/hooks.rs`): `HookReceiver::always_asks(session, tool)` reads the `coordinator_rules` map that the session's settings file is
-   written from, and answers nothing when the map has no entry. `tools::call_by_command` then resolves the rules again for a coordinator, and treats a
+   written from, and answers nothing when the map has no entry. A `DaemonState` method in `platform/state.rs` then resolves a coordinator's rules again from the
+   daemon configuration, by the one resolution that `start_coordinator_session` uses, so `platform` gets no new import. `tools::call_by_command` treats a
    coordinator's `delete_worktree` with a gateway as a tool without a dialog (research R4).
 6. **Launch** (`platform/state.rs`): `with_gh_shim_path` writes the script beside `gh` (the daemon's `platform/mcp/command.rs` holds its content and writes it with
    `platform/script_file.rs`; `access/gh_shim.rs` does not change) and records whether it is there. For a bound session with the command in place `ai_cli_extra`
