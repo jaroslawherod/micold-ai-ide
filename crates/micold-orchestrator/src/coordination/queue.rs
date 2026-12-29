@@ -1792,6 +1792,28 @@ mod tests {
 
     #[test]
     fn an_answer_that_is_given_up_on_is_told_to_the_coordinator_once() {
+        let [told] = &told_of_an_answer_given_up_on(None)[..] else {
+            panic!("once")
+        };
+        assert!(told.contains("r1"), "{told}");
+    }
+
+    /// #3060 SC-007: what the worker of a finished task did not read is told when its hand-off is settled, so
+    /// it is not told here too; before that, as ever.
+    #[test]
+    fn an_answer_unread_at_the_end_of_a_hand_off_is_not_told_twice() {
+        for over in ["ended", "given_up"] {
+            assert!(
+                told_of_an_answer_given_up_on(Some(over)).is_empty(),
+                "{over}"
+            );
+        }
+        assert_eq!(told_of_an_answer_given_up_on(Some("running")).len(), 1);
+    }
+
+    /// What the coordinator is told of an answer whose pointer was not typed for ten minutes. With
+    /// `hand_off` the worker's task is Done and its hand-off is there.
+    fn told_of_an_answer_given_up_on(hand_off: Option<&str>) -> Vec<String> {
         use crate::coordination::operations::answer_question;
         use crate::coordination::operations::fixtures::{ask, Board, Typist};
         let board = Board::new();
@@ -1802,16 +1824,25 @@ mod tests {
         // Parked for as long as a worker's pointer waits.
         let since = board.coordination.now() - 600;
         board.coordination.outbox.park(since, pointer);
+        if let Some(state) = hand_off {
+            let db = &board.coordination.queue.db;
+            let done = "UPDATE queue_tasks SET phase = 'done'".to_owned();
+            let over = format!(
+                "INSERT INTO task_hand_offs (tenant_id, task_id, state, tries, due_since, told) \
+                 SELECT tenant_id, id, '{state}', 1, 1, 0 FROM queue_tasks"
+            );
+            for sql in [done, over] {
+                db.run(async { sqlx::query(&sql).execute(db.pool()).await.map(|_| ()) })
+                    .unwrap();
+            }
+        }
         let typist = Typist::new("elsewhere");
         let runtime = tokio::runtime::Runtime::new().unwrap();
         deliver_parked(&board.coordination, &typist, runtime.handle());
         deliver_parked(&board.coordination, &typist, runtime.handle());
-        let all = env.messages.list("c1").unwrap();
-        let told: Vec<_> = all
-            .iter()
-            .filter(|(m, _)| m.message.event_type.as_deref() == Some("answer_undelivered"))
-            .collect();
-        assert_eq!(told.len(), 1);
-        assert!(told[0].0.message.body.contains("r1"), "{told:?}");
+        let all = env.messages.list("c1").unwrap().into_iter();
+        let told =
+            all.filter(|(m, _)| m.message.event_type.as_deref() == Some(ANSWER_UNDELIVERED_EVENT));
+        told.map(|(m, _)| m.message.body).collect()
     }
 }

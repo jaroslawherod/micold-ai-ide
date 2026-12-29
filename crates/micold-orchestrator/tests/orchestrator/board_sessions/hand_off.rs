@@ -766,3 +766,68 @@ fn a_persons_session_outlives_the_hand_off_and_an_open_task_has_none() {
         assert!(h.w.unit(&unit).is_parked());
     });
 }
+
+/// A person's session that ends by itself while the hand-off runs is brought back by the runtime: that one is
+/// the runtime's, and is stopped with the hand-off. In the minute after their start, down says nothing yet.
+#[test]
+fn a_session_that_the_runtime_brings_back_is_no_persons() {
+    each_hand(|mut h| {
+        let (task, unit, session) = h.merged();
+        h.acts();
+        h.prompt(&session);
+        let starts = |h: &Hand| {
+            let named = Named::Session(&session);
+            h.w.queue.person_starts(named, h.w.now).unwrap().unwrap();
+        };
+        starts(&h);
+        h.w.fake.state(&session, SessionState::Working);
+        h.w.now += 1_000;
+        assert!(h.acts().is_empty());
+        assert!(h.w.unit(&unit).person_since.is_some());
+        h.w.fake.state(&session, SessionState::Stopped);
+        assert_eq!(h.acts(), [format!("restart {session}")]);
+        assert_eq!(h.w.unit(&unit).person_since, None);
+        h.prompt(&session);
+        assert_eq!(h.at(&task), (Running, 2));
+
+        starts(&h);
+        h.w.fake.state(&session, SessionState::Stopped);
+        assert!(h.acts().is_empty(), "their start is under way");
+        assert_eq!(h.at(&task), (Running, 2));
+        assert!(h.w.unit(&unit).person_since.is_some());
+        h.w.fake.state(&session, SessionState::Idle);
+        h.reports(&unit, "each line holds").unwrap();
+        assert!(h.at_the_end().is_empty(), "theirs again");
+    });
+}
+
+/// How long an earlier session was down does not count against a new start, however that one ended.
+#[test]
+fn a_new_start_of_a_person_has_its_own_minute() {
+    for ended in [false, true] {
+        each_hand(|mut h| {
+            let (_, unit, session) = h.merged();
+            h.acts();
+            h.prompt(&session);
+            h.is_over(&unit, &session);
+            let starts = |h: &Hand| {
+                let named = Named::Session(&session);
+                h.w.queue.person_starts(named, h.w.now).unwrap().unwrap();
+            };
+            starts(&h);
+            h.w.fake.state(&session, SessionState::Stopped);
+            h.at_the_end();
+            if ended {
+                h.w.queue.person_ended(&session).unwrap();
+                h.w.now += 70;
+            } else {
+                h.w.now += 70;
+                h.at_the_end();
+            }
+            assert_eq!(h.w.unit(&unit).person_since, None);
+            starts(&h);
+            h.at_the_end();
+            assert!(h.w.unit(&unit).person_since.is_some(), "{ended}");
+        });
+    }
+}

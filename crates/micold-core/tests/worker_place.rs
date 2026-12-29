@@ -732,6 +732,38 @@ fn a_persons_start_and_a_pod_out_of_reach_keep_the_pod() {
     }
 }
 
+/// Nobody works in a pod that failed: it is given back after the time in which its daemon may come back, and
+/// what was read last is what is known. The person starts it again on the files.
+#[test]
+fn a_persons_pod_that_failed_is_given_back() {
+    let look = |at, unsaved| Seen {
+        unsaved,
+        linked: Some(false),
+        by_person: true,
+        ..counted(at)
+    };
+    for unsaved in [Some("old"), None] {
+        let worker = WorkerRecord {
+            by_hand: true,
+            unlinked_since: Some(T0),
+            unsaved: unsaved.map(str::to_owned),
+            ..row(WorkerState::Kept, PodAt::Present)
+        };
+        let waits = run(&worker, &look(100, None));
+        assert_eq!((waits.record.pod, waits.effects), (PodAt::Present, vec![]));
+        let mut gone = run(&worker, &look(181, None));
+        if unsaved.is_none() {
+            assert_eq!(gone.effects, [Effect::Check]);
+            let unknown = Some(UnsavedSeen::Unknown("it does not answer".into()));
+            gone = run(&gone.record, &look(181, unknown));
+        }
+        assert_eq!(gone.record.pod, PodAt::Suspending, "{unsaved:?}");
+        assert_eq!(gone.effects, [Effect::GiveBack], "{unsaved:?}");
+        assert_eq!(gone.record.state, WorkerState::Kept);
+        assert!(gone.record.unsaved.is_some());
+    }
+}
+
 /// US6.8: the unit is closed with its hand-off while a person has its session. The session is not ended;
 /// its pod is kept, with nothing said unless something is unsaved.
 #[test]

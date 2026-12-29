@@ -298,6 +298,34 @@ impl Stand {
         .await;
     }
 
+    /// A finished worker that left the file `draft`, in whose pod a person runs the session: its row and
+    /// the session.
+    async fn with_a_person(&self, office: &Office) -> (WorkerRecord, String) {
+        let (row, _) = self.at_work(office).await;
+        std::fs::write(self.worktree(&row).join("draft"), "").unwrap();
+        let session = self.session(&row).await;
+        let done = json!({"outcome": "succeeded", "body": "nothing to change"});
+        self.worker_says(&row, "report_done", done).await.unwrap();
+        self.is_asked(&row, 1).await;
+        until("its turn ended", async || !self.in_turn(&row)).await;
+        self.reports_the_end(&row).await;
+        self.is_put_away(&row).await;
+        let start = json!({"id": 1, "type": "start_worker_session", "unit": row.unit});
+        let started = self.web(start).await;
+        assert_eq!(started["type"], "ok", "{started}");
+        self.is_back(&row).await;
+        (row, session)
+    }
+
+    async fn is_put_away(&self, row: &WorkerRecord) {
+        until("its files are kept without a pod", async || {
+            let rows = self.workers().await;
+            rows.iter()
+                .any(|w| w.unit == row.unit && w.pod == PodAt::Away)
+        })
+        .await;
+    }
+
     /// The pod of `row` is kept, with its session live and not parked, long after nothing ran in it.
     async fn stays_with_its_person(&self, row: &WorkerRecord) {
         for _ in 0..2 {
@@ -386,11 +414,7 @@ async fn after_the_hand_off_a_message_is_refused_and_a_persons_session_runs_on()
     .await;
 
     // The person brings the pod back to save the draft.
-    until("its files are kept without a pod", async || {
-        let rows = stand.workers().await;
-        rows.iter().any(|w| w.pod == PodAt::Away)
-    })
-    .await;
+    stand.is_put_away(&row).await;
     let start = json!({"id": 1, "type": "start_worker_session", "unit": row.unit});
     let started = stand.web(start).await;
     assert_eq!(started["type"], "ok", "{started}");
@@ -442,10 +466,59 @@ async fn a_session_started_by_hand_outlives_the_hand_off() {
         .await
         .unwrap();
     // Once it is seen down, and still down for longer than a start may take.
-    until("its pod goes", async || {
-        stand.passes(70).await;
-        stand.workers().await.is_empty()
+    until("it is nobody's session any more", async || {
+        stand.passes(30).await;
+        stand.unit(&row).await.person_since.is_none()
     })
     .await;
+    stand.passes(40).await;
     stand.nothing_left(&office).await;
+}
+
+/// FR-035: a prompt of a person starts a worker that is down again, as **Start session** does, so its pod
+/// stays with them too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_of_a_person_starts_a_finished_worker_for_them() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, session) = stand.with_a_person(&office).await;
+    let daemon = row.instance.clone().unwrap();
+    let stop = json!({"id": 1, "type": "stop_session", "daemon": daemon, "session": session});
+    let stopped = stand.web(stop).await;
+    assert_eq!(stopped["type"], "ok", "{stopped}");
+    assert_eq!(stand.unit(&row).await.person_since, None);
+    let state = stand.state_of(&daemon);
+    until("it is down", async || {
+        !state.structured_running(id_of(&session))
+    })
+    .await;
+    let prompt = json!({"id": 1, "type": "send_prompt", "daemon": daemon, "session": session,
+                        "text": "commit the draft"});
+    let sent = stand.web(prompt).await;
+    assert_eq!(sent["type"], "ok", "{sent}");
+    until("it has the prompt", async || {
+        stdin_of(&stand, &row).contains("commit the draft")
+    })
+    .await;
+    stand.stays_with_its_person(&row).await;
+}
+
+/// FR-035: a person who is done with a session whose daemon does not answer lets go of its pod all the same:
+/// the files are kept without it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_out_of_reach_that_its_person_ends_gives_its_pod_back() {
+    for ends in ["stop_session", "end_session"] {
+        let (stand, office) = Stand::with_clean_office(Turns::End).await;
+        let (row, session) = stand.with_a_person(&office).await;
+        let daemon = row.instance.clone().unwrap();
+        stand.listener.kill(&daemon);
+        stand.goes_offline(&daemon).await;
+        stand.passes(200).await;
+        let rows = stand.workers().await;
+        assert_eq!(rows[0].pod, PodAt::Present, "it may be back");
+        let end = json!({"id": 1, "type": ends, "daemon": daemon, "session": session});
+        let ended = stand.web(end).await;
+        assert_eq!(ended["code"], "daemon_unreachable", "{ended}");
+        assert_eq!(stand.unit(&row).await.person_since, None, "{ends}");
+        stand.is_put_away(&row).await;
+    }
 }
