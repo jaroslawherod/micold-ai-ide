@@ -205,3 +205,8 @@ phase_times:
     started_at: "2026-12-29T11:23:55Z"
     ended_at: "2026-12-29T11:35:10Z"
     wall_seconds: 675
+  - phase: plan
+    kind: work
+    started_at: "2026-12-29T11:35:10Z"
+    ended_at: "2026-12-29T11:44:25Z"
+    wall_seconds: 555
