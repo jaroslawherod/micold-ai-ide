@@ -18,6 +18,8 @@ use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::sessions::token_use::TokenUse;
 use serde_json::{json, Value};
 
+use micold_core::sessions::session::{AiCli, Session, SessionLabel, SessionLocation};
+
 use crate::coordinator_pods::read;
 use crate::support::within;
 use crate::ws_support::{authed, fast, Api, Ws};
@@ -281,4 +283,26 @@ async fn a_stored_batch_is_told_as_a_change_and_stands_in_no_snapshot() {
     // The request is stored.
     let said = view(&mut ws, "session", "s1").await;
     assert_eq!(said["view"]["total"]["total"], 10, "{said}");
+}
+
+/// A task's session rows are named as the daemons list the sessions.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tasks_session_rows_have_the_listed_names() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let project = tempfile::tempdir().unwrap();
+    let mut session = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
+    session.label = SessionLabel::Named("first implementation session".into());
+    let id = session.id.0.to_string();
+    let _daemon = api
+        .daemon("d1", crate::history::catalog(project.path(), vec![session]))
+        .await;
+    let dir = api.orchestrator.dir.path();
+    task(dir, "t1", "implement", true, "d1", &id).await;
+    store(dir, "d1", &id, vec![record("a", 1)]).await;
+    let mut ws = api.client().await;
+    let said = view(&mut ws, "task", "t1").await;
+    assert_eq!(
+        said["view"]["rows"][0]["name"], "first implementation session",
+        "{said}"
+    );
 }

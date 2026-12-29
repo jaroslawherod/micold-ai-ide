@@ -577,8 +577,10 @@ mod tests {
                 let content = json!([{"type": "tool_result", "tool_use_id": call.id, "content": text,
                     "is_error": *size == 7}]);
                 let launched = json!({"isAsync": input["run_in_background"] == true});
-                self.c.record(&json!({"type": "user", "cwd": "/repo", "toolUseResult": launched,
-                    "message": {"content": content}}));
+                self.c.record(
+                    &json!({"type": "user", "cwd": "/repo", "toolUseResult": launched,
+                    "message": {"content": content}}),
+                );
             }
             let request = Request {
                 id: format!("r{}", self.n),
@@ -876,7 +878,11 @@ mod tests {
         run.step(1_000, &[read("/repo/a.rs", 1_001)]);
         run.step(1_001, &[]);
         run.step(0, &[]);
-        let firsts: Vec<String> = run.entry(EntryKind::Read).into_iter().map(|e| e.id).collect();
+        let firsts: Vec<String> = run
+            .entry(EntryKind::Read)
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
         assert_eq!(firsts, ["t1"]);
     }
 }

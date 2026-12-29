@@ -582,7 +582,10 @@ mod collector {
         clear(&mut stand, third);
         stand.gone(9);
         let ids: Vec<String> = requests(&stand.look()).into_iter().map(|r| r.id).collect();
-        assert!(!ids.contains(&"a".to_owned()) && !ids.contains(&"c".to_owned()), "{ids:?}");
+        assert!(
+            !ids.contains(&"a".to_owned()) && !ids.contains(&"c".to_owned()),
+            "{ids:?}"
+        );
         assert!(ids.contains(&"d".to_owned()), "{ids:?}");
     }
 

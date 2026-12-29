@@ -1500,10 +1500,17 @@ impl InProcess {
             .filter(|r| !r.capabilities.iter().any(|c| c == CAP_TOKEN_USE_DRAIN))
             .map(|r| r.id.to_string())
             .collect();
-        // A session that no unit and no record names is one the list has.
+        // The sessions are named as the list has them; a session that no unit and no record
+        // names is one the list has.
+        let list = self.list().await;
+        let names = list
+            .sessions
+            .iter()
+            .filter(|s| !s.name.is_empty())
+            .map(|s| (s.id.clone(), s.name.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>();
         let listed = match subject.kind {
             SubjectKind::Session => {
-                let list = self.list().await;
                 let found = list.sessions.iter().find(|s| s.id == subject.id);
                 found.map(|s| {
                     let location = list.locations.iter().find(|l| l.id == s.location_id);
@@ -1520,7 +1527,8 @@ impl InProcess {
         let writer = Arc::clone(&services.token_use);
         let asked = subject.clone();
         let read =
-            tokio::task::spawn_blocking(move || writer.view(&asked, listed, &records_none)).await;
+            tokio::task::spawn_blocking(move || writer.view(&asked, listed, &records_none, &names))
+                .await;
         match read {
             Ok(Ok(Some(view))) => Ok(view),
             Ok(Ok(None)) => Err(ApiError::new(

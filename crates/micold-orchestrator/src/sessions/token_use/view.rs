@@ -1,7 +1,7 @@
 //! What a view of token use is made of (contracts/client-api.md §1): the sessions of a task, or one
 //! session, with their days; [`micold_core::sessions::token_use::view`] adds them up.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::fleet::record::TenantId;
 use micold_core::platform::client_api::token_use::{Nothing, Subject, SubjectKind, TokenUseView};
@@ -42,12 +42,14 @@ struct Recorded {
 
 impl TokenUse {
     /// The view of `subject`; `None` when nothing is known of it. `records_none` are the daemons
-    /// of a release that records no token use. **Blocking.**
+    /// of a release that records no token use, `names` what the daemons call the sessions they
+    /// list. **Blocking.**
     pub(crate) fn view(
         &self,
         subject: &Subject,
         listed: Option<Listed>,
         records_none: &BTreeSet<String>,
+        names: &BTreeMap<String, String>,
     ) -> Result<Option<TokenUseView>, String> {
         let tenant = TenantId::default();
         let read = self.db.run(async {
@@ -87,8 +89,8 @@ impl TokenUse {
         let sessions = recorded
             .into_iter()
             .map(|(r, days)| SessionUse {
+                name: names.get(&r.session).cloned(),
                 id: r.session,
-                name: None,
                 first_at: r.first_at,
                 last_at: r.last_at,
                 incomplete: r.incomplete.map(|why| (why, r.incomplete_at)),
