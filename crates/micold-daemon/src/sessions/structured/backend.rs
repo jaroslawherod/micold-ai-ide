@@ -16,13 +16,16 @@ use micold_core::sessions::session::AiCli;
 use micold_core::sessions::structured::attachment::ImageAttachment;
 use micold_core::sessions::structured::control::{encode_initialize, encode_interrupt};
 use micold_core::sessions::structured::{encode_user_message, parse_line, StructuredEvent};
+use micold_core::sessions::structured::{parse_receipt, Receipt};
 use uuid::Uuid;
 
-/// What one line of the CLI's stdout leads to: the events it is, and the lines to write back to the
-/// CLI's stdin in answer (a request that follows a response, a reply to the CLI's own request).
+/// What one line of the CLI's stdout leads to: the events it is, what it says of a user message the
+/// CLI was given, and the lines to write back to the CLI's stdin in answer (a request that follows a
+/// response, a reply to the CLI's own request).
 #[derive(Debug, Default, PartialEq)]
 pub struct LineOutcome {
     pub events: Vec<StructuredEvent>,
+    pub receipt: Option<Receipt>,
     pub writes: Vec<String>,
 }
 
@@ -45,7 +48,7 @@ pub trait StructuredBackend: Send + Sync {
     fn on_line(&self, line: &str) -> LineOutcome {
         LineOutcome {
             events: vec![self.decode_line(line)],
-            writes: Vec::new(),
+            ..LineOutcome::default()
         }
     }
 
@@ -73,6 +76,20 @@ pub struct ClaudeBackend;
 impl StructuredBackend for ClaudeBackend {
     fn decode_line(&self, line: &str) -> StructuredEvent {
         parse_line(line)
+    }
+
+    fn on_line(&self, line: &str) -> LineOutcome {
+        match parse_receipt(line) {
+            // No event: the history has the message's own note instead (#3218 R1).
+            Some(receipt) => LineOutcome {
+                receipt: Some(receipt),
+                ..LineOutcome::default()
+            },
+            None => LineOutcome {
+                events: vec![self.decode_line(line)],
+                ..LineOutcome::default()
+            },
+        }
     }
 
     fn encode_user_message(&self, text: &str, images: &[ImageAttachment], uuid: Uuid) -> String {

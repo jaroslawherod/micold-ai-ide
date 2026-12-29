@@ -1695,6 +1695,14 @@ where
                 });
                 answer_queue_change(state, id, req, changed);
             }
+            ClientMsg::SendNow {
+                req,
+                session,
+                entries,
+            } => {
+                let sent = state.send_now(session, &entries);
+                answer_queue_change(state, id, req, sent.map(|d| (OperationResult::Ack, d)));
+            }
             ClientMsg::QueueRelease { req, session } => {
                 let delivery = state.release_queue(session);
                 answer_queue_change(state, id, req, Ok((OperationResult::Ack, delivery)));

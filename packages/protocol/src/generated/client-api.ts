@@ -3598,7 +3598,7 @@ export type TerminalReason = "config" | "mcp" | "agents" | "login" | "logout" | 
 /**
  * When the agent receives a message sent now.
  */
-export type HandedWhen = "next_pause" | "turn_end";
+export type HandedWhen = "next" | "next_pause" | "turn_end";
 /**
  * Where a session's turn stands.
  */

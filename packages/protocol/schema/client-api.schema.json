@@ -7629,6 +7629,11 @@
       "description": "When the agent receives a message sent now.",
       "oneOf": [
         {
+          "const": "next",
+          "description": "Next: the open turn is its own.",
+          "type": "string"
+        },
+        {
           "const": "next_pause",
           "description": "At its next pause between commands, in this turn.",
           "type": "string"

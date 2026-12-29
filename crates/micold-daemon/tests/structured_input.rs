@@ -17,12 +17,14 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{
-    ActivitySignal, ClientMsg, DaemonMsg, ErrorKind, InterruptAsk, OperationResult, PromptChoice,
-    PromptId, QueueEntryId, QueuedSummary, Resolution, TurnPhase, WithdrawReason,
+    ActivitySignal, ClientMsg, DaemonMsg, ErrorKind, HandOverTime, HandedSummary, InterruptAsk,
+    OperationResult, PromptChoice, PromptId, QueueEntryId, QueuedSummary, Resolution, TurnPhase,
+    WithdrawReason,
 };
 use micold_core::sessions::session::{SessionId, SessionLocation};
 use micold_core::sessions::structured::attachment::{admit, ImageAttachment};
 use micold_core::sessions::structured::control::encode_interrupt;
+use micold_core::sessions::structured::model::{ModelChoice, ModelName};
 use micold_core::sessions::structured::{
     encode_user_message, SequencedEvent, StructuredEvent, TurnId, UserMessageRefusal,
 };
@@ -103,6 +105,7 @@ struct Seen {
     phase: TurnPhase,
     hold: bool,
     queue: Vec<QueuedSummary>,
+    handed: Option<Vec<HandedSummary>>,
     at: Instant,
 }
 
@@ -190,11 +193,12 @@ impl Window {
                 phase,
                 hold,
                 queue,
-                ..
+                handed,
             }) => self.inputs.entry(session).or_default().push(Seen {
                 phase,
                 hold,
                 queue,
+                handed,
                 at: Instant::now(),
             }),
             Frame::Control(DaemonMsg::StructuredEvents { events, .. }) => {
@@ -1755,5 +1759,439 @@ async fn a_process_after_a_cut_off_turn_asks_nothing() {
     }
     window.sees(id, "idle after the restart", idle).await;
     assert_eq!(asked_of(&state, id), None);
+    state.stop_session(id);
+}
+
+// #3218: messages sent now.
+
+fn send_now(req: u64, session: SessionId, entries: &[QueueEntryId]) -> ClientMsg {
+    ClientMsg::SendNow {
+        req,
+        session,
+        entries: entries.to_vec(),
+    }
+}
+
+/// The messages sent now that `seen` shows, each with when the agent receives it.
+fn handed(seen: &Seen) -> Vec<(&str, HandOverTime)> {
+    let handed = seen.handed.as_deref().expect("this daemon hands over");
+    handed.iter().map(|h| (h.text.as_str(), h.when)).collect()
+}
+
+fn entries(seen: &Seen) -> Vec<QueueEntryId> {
+    seen.queue.iter().map(|q| q.id).collect()
+}
+
+fn unsure(seen: &Seen) -> Vec<bool> {
+    seen.queue.iter().map(|q| q.unsure).collect()
+}
+
+/// Let the command that runs in `dir` return (the `n`-th of the process).
+fn end_command(dir: &Path, n: usize) {
+    std::fs::write(dir.join(format!("pause-{n}")), "").expect("write the command's gate");
+}
+
+/// Wait, within 10 s, until the agent in `dir` was given `expected`, and nothing else.
+async fn received_is(dir: &Path, expected: &[&str]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while structured::received_texts(dir) != expected {
+        let got = structured::received_texts(dir);
+        assert!(
+            Instant::now() < deadline,
+            "received {got:?}, expected {expected:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A turn open on `m1` and `waiting` behind it: the window, and the entries that wait.
+async fn waiting_behind_m1(
+    state: &Arc<DaemonState>,
+    dir: &Path,
+    id: SessionId,
+    waiting: &[&str],
+) -> (Window, Vec<QueueEntryId>) {
+    let mut window = Window::viewing(state, dir, id).await;
+    window.sees(id, "idle", idle).await;
+    for (req, text) in (100..).zip(std::iter::once(&"m1").chain(waiting)) {
+        assert_ack(
+            &window.request(message(req, id, text, vec![]), req).await,
+            text,
+        );
+    }
+    delivered_is(dir, &["m1"]).await;
+    let seen = window
+        .sees(id, "all wait", |s| {
+            s.queue.len() == waiting.len() && s.busy()
+        })
+        .await;
+    let entries = entries(&seen);
+    (window, entries)
+}
+
+/// The history's own notes of sent messages, turn ends and tool results, in order.
+fn outline(window: &Window) -> Vec<String> {
+    let line = |event: &StructuredEvent| match event {
+        StructuredEvent::UserSent { text, .. } => Some(text.clone()),
+        StructuredEvent::Result { .. } => Some("result".to_owned()),
+        StructuredEvent::User { .. } => Some("command ended".to_owned()),
+        StructuredEvent::Assistant { .. } => Some("agent".to_owned()),
+        _ => None,
+    };
+    window
+        .events
+        .iter()
+        .filter_map(|(e, _)| line(&e.event))
+        .collect()
+}
+
+/// #3218 FR-002, FR-004, FR-006, FR-007, FR-016: written while the command runs, received once when
+/// it returned, in the same turn; the transcript has it there; the other one waits for its turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_now_is_received_at_the_next_pause_of_the_same_turn() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2"]).await;
+    received_is(dir, &["m1"]).await;
+    assert_ack(
+        &window.request(send_now(1, id, &waiting[1..]), 1).await,
+        "q2",
+    );
+    delivered_is(dir, &["m1", "q2"]).await;
+    let seen = window.sees(id, "handed over", |s| s.queue.len() == 1).await;
+    assert_eq!(handed(&seen), [("q2", HandOverTime::NextPause)]);
+    assert_eq!(seen.texts(), ["q1"]);
+    assert_eq!(
+        structured::received_texts(dir),
+        ["m1"],
+        "not before the pause"
+    );
+    assert_eq!(window.user_sent().len(), 1, "nor in the transcript");
+
+    end_command(dir, 1);
+    received_is(dir, &["m1", "q2"]).await;
+    let seen = window.sees(id, "received", |s| handed(s).is_empty()).await;
+    assert!(seen.busy() && !seen.hold);
+    assert_ack(
+        &window.request(send_now(2, id, &waiting[1..]), 2).await,
+        "again",
+    );
+    delivered_stays(dir, &["m1", "q2"]).await;
+    end_turn(dir, 1);
+    delivered_is(dir, &["m1", "q2", "q1"]).await;
+    window
+        .until("q1's turn", |w| w.user_sent().len() == 3)
+        .await;
+    let outline = outline(&window);
+    let at = |what: &str| outline.iter().position(|line| line == what).expect(what);
+    assert!(
+        at("command ended") < at("q2") && at("q2") < at("result") && at("result") < at("q1"),
+        "{outline:?}"
+    );
+    let events = format!("{:?}", window.events);
+    assert!(
+        !events.contains("command_lifecycle"),
+        "a receipt is no event"
+    );
+    state.stop_session(id);
+}
+
+/// Research R2: until the CLI has told that it reports what it receives, nothing is written during
+/// a turn; the first such line lets it go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_now_before_the_first_receipt_is_written_when_it_comes() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    std::fs::write(dir.join("receipts-late"), "").unwrap();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1"]).await;
+    assert_ack(&window.request(send_now(1, id, &waiting), 1).await, "q1");
+    let seen = window.sees(id, "kept", |s| s.queue.is_empty()).await;
+    assert_eq!(handed(&seen), [("q1", HandOverTime::TurnEnd)]);
+    delivered_stays(dir, &["m1"]).await;
+    std::fs::remove_file(dir.join("receipts-late")).unwrap();
+    delivered_is(dir, &["m1", "q1"]).await;
+    window
+        .sees(id, "at the next pause", |s| {
+            handed(s) == [("q1", HandOverTime::NextPause)]
+        })
+        .await;
+    state.stop_session(id);
+}
+
+/// Research R2, FR-011: from a CLI that reports nothing, a message sent now goes out at the turn's
+/// end, before any waiting one, is next until it is answered, and is in the transcript before its
+/// answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_receipts_a_message_sent_now_opens_the_next_turn() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &gated());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2"]).await;
+    assert_ack(
+        &window.request(send_now(1, id, &waiting[1..]), 1).await,
+        "q2",
+    );
+    delivered_stays(dir, &["m1"]).await;
+    end_turn(dir, 1);
+    delivered_is(dir, &["m1", "q2"]).await;
+    let next = |s: &Seen| handed(s) == [("q2", HandOverTime::Next)];
+    window.sees(id, "next", next).await;
+    assert_eq!(window.user_sent().len(), 1, "it is not received yet");
+    end_turn(dir, 2);
+    delivered_is(dir, &["m1", "q2", "q1"]).await;
+    window
+        .sees(id, "nothing returned", |s| {
+            handed(s).is_empty() && s.queue.is_empty() && !s.hold
+        })
+        .await;
+    let outline = outline(&window);
+    let at = outline.iter().position(|line| line == "q2").expect("q2");
+    assert_eq!(outline[at - 1], "result", "{outline:?}");
+    assert_eq!(outline[at + 1], "agent", "{outline:?}");
+    state.stop_session(id);
+}
+
+/// FR-017: a process that ends before it reported or answered the message returns it, marked and on
+/// hold, also on its first turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_that_dies_on_its_first_message_sent_now_returns_it() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &gated());
+    let (mut window, _) = waiting_behind_m1(&state, dir, id, &["q1", "q2"]).await;
+    state.stop_session(id);
+    let ended = |s: &Seen| s.phase == TurnPhase::NotRunning;
+    let seen = window.sees(id, "stopped", ended).await;
+    let q1 = [seen.queue[0].id];
+    let refused = window.request(send_now(1, id, &q1), 1).await;
+    assert!(
+        matches!(&refused, DaemonMsg::OperationError { detail: Some(why), .. } if why == "not_running"),
+        "{refused:?}"
+    );
+    clear_records(dir);
+    stream_script(dir, "await-stdin\nexit 1\n");
+    state.start_session(id, LaunchMode::Resume).expect("starts");
+    window.sees(id, "running", |s| idle(s) && s.hold).await;
+    assert_ack(&window.request(send_now(2, id, &q1), 2).await, "q1");
+    delivered_is(dir, &["q1"]).await;
+    let seen = window
+        .sees(id, "returned", |s| ended(s) && s.queue.len() == 2)
+        .await;
+    assert!(seen.hold && handed(&seen).is_empty());
+    assert_eq!(
+        (seen.texts(), unsure(&seen)),
+        (vec!["q1", "q2"], vec![true, false])
+    );
+    assert!(!window.user_sent().iter().any(|(text, _)| text == "q1"));
+    state.stop_session(id);
+}
+
+/// FR-006, R5: each press writes from its own thread; the order of the presses is the order of the
+/// lines.
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_sent_now_are_written_in_the_order_of_the_presses() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let names: Vec<String> = (1..=20).map(|n| format!("q{n}")).collect();
+    let texts: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &texts).await;
+    for (req, entry) in (1..).zip(&waiting) {
+        window.send(send_now(req, id, &[*entry])).await;
+    }
+    let all: Vec<&str> = std::iter::once("m1").chain(texts).collect();
+    delivered_is(dir, &all).await;
+    end_command(dir, 1);
+    received_is(dir, &all).await;
+    state.stop_session(id);
+}
+
+/// FR-010: pictures, also without a text, reach the CLI as they were attached; and a model picked
+/// during the turn waits for the turn's end (#943 FR-015).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_is_handed_over_unchanged_and_a_deferred_model_stays_behind() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &format!("models haiku\n{}", structured::receipting()));
+    let (mut window, _) = waiting_behind_m1(&state, dir, id, &[]).await;
+    received_is(dir, &["m1"]).await;
+    let shot = png("shot.png", 3);
+    assert_ack(
+        &window
+            .request(message(1, id, "", vec![shot.clone()]), 1)
+            .await,
+        "shot",
+    );
+    let seen = window.sees(id, "queued", |s| s.queue.len() == 1).await;
+    window
+        .request(
+            ClientMsg::SetSessionModel {
+                req: 2,
+                session: id,
+                model: ModelChoice::Named(ModelName::parse("haiku").expect("a model")),
+            },
+            2,
+        )
+        .await;
+    assert_ack(
+        &window.request(send_now(3, id, &entries(&seen)), 3).await,
+        "shot",
+    );
+    delivered_is(dir, &["m1", ""]).await;
+    let lines = stdin_lines(dir);
+    assert!(!lines.iter().any(|l| l.contains("set_model")), "{lines:?}");
+    let expected = encode_user_message("", &[shot], uuid::Uuid::nil());
+    assert_eq!(without_uuid(&lines[1]), without_uuid(&expected));
+    end_command(dir, 1);
+    window.until("noted", |w| w.user_sent().len() == 2).await;
+    assert_eq!(
+        window.user_sent()[1],
+        (String::new(), vec!["shot.png".to_owned()])
+    );
+    end_turn(dir, 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !stdin_lines(dir).iter().any(|l| l.contains("set_model")) {
+        assert!(Instant::now() < deadline, "the model was never set");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    state.stop_session(id);
+}
+
+/// #2996: while the service holds the sessions back nothing is handed over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_session_refuses_send_now() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1"]).await;
+    state.script_begins();
+    let refused = window.request(send_now(1, id, &waiting), 1).await;
+    assert!(
+        matches!(&refused, DaemonMsg::OperationError { detail: Some(why), .. } if why == "held"),
+        "{refused:?}"
+    );
+    assert_eq!(window.last(id).map(Seen::texts), Some(vec!["q1"]));
+    delivered_stays(dir, &["m1"]).await;
+    state.stop_session(id);
+}
+
+/// FR-003, R5: the turn ends without a pause: the CLI takes all that was handed over as its next
+/// turn, and what waits follows that turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_ends_without_a_pause_is_followed_by_what_was_sent_now() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2", "q3"]).await;
+    // In the queue's order, whatever the request's.
+    let asked = [waiting[2], waiting[1]];
+    assert_ack(&window.request(send_now(1, id, &asked), 1).await, "both");
+    delivered_is(dir, &["m1", "q2", "q3"]).await;
+    // Both are in the CLI before the turn ends.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    end_turn(dir, 1);
+    received_is(dir, &["m1", "q2", "q3"]).await;
+    window
+        .sees(id, "received", |s| handed(s).is_empty() && s.busy())
+        .await;
+    assert_eq!(activity(&state, id), ActivitySignal::Working);
+    delivered_stays(dir, &["m1", "q2", "q3"]).await;
+    assert_eq!(window.results().len(), 1);
+    end_turn(dir, 2);
+    delivered_is(dir, &["m1", "q2", "q3", "q1"]).await;
+    let seen = window.sees(id, "q1 out", |s| s.queue.is_empty()).await;
+    assert!(!seen.hold);
+    state.stop_session(id);
+}
+
+/// FR-028: **Stop** delivers what was sent now once, after the interrupted turn, and holds the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_delivers_what_was_sent_now_once_and_holds_the_rest() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2"]).await;
+    assert_ack(
+        &window.request(send_now(1, id, &waiting[..1]), 1).await,
+        "q1",
+    );
+    delivered_is(dir, &["m1", "q1"]).await;
+    let seen = window.sees(id, "handed over", |s| s.queue.len() == 1).await;
+    let (turn, _) = busy_with(&seen).expect("busy");
+    window.send(interrupt(id, turn)).await;
+    received_is(dir, &["m1", "q1"]).await;
+    let seen = window.sees(id, "received", |s| handed(s).is_empty()).await;
+    assert!(seen.hold, "what waits is on hold");
+    assert_eq!((seen.texts(), unsure(&seen)), (vec!["q2"], vec![false]));
+    end_turn(dir, 2);
+    window.sees(id, "idle", idle).await;
+    delivered_stays(dir, &["m1", "q1"]).await;
+    let events: Vec<_> = window.events.iter().map(|(e, _)| e.clone()).collect();
+    assert_eq!(closed_interrupted(&events), [true, false]);
+    state.stop_session(id);
+}
+
+/// FR-017: the CLI drops them, one by one: they return ahead of what waits, in their order, marked;
+/// sent now again, they are received once.
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelled_messages_return_in_order_and_can_be_sent_again() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2", "q3"]).await;
+    assert_ack(
+        &window.request(send_now(1, id, &waiting[..2]), 1).await,
+        "two",
+    );
+    delivered_is(dir, &["m1", "q1", "q2"]).await;
+    std::fs::write(dir.join("cancel-queued"), "").unwrap();
+    end_command(dir, 1);
+    let seen = window.sees(id, "returned", |s| s.queue.len() == 3).await;
+    assert!(seen.hold && seen.busy() && handed(&seen).is_empty());
+    assert_eq!(
+        (seen.texts(), unsure(&seen)),
+        (vec!["q1", "q2", "q3"], vec![true, true, false])
+    );
+    std::fs::remove_file(dir.join("cancel-queued")).unwrap();
+    assert_ack(
+        &window.request(send_now(2, id, &waiting[..2]), 2).await,
+        "again",
+    );
+    delivered_is(dir, &["m1", "q1", "q2", "q1", "q2"]).await;
+    end_command(dir, 2);
+    received_is(dir, &["m1", "q1", "q2"]).await;
+    state.stop_session(id);
+}
+
+/// FR-017: a write that fails returns the message, marked and on hold; the turn goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_write_of_a_message_sent_now_returns_it() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &structured::receipting());
+    let mut window = Window::connect(&state).await;
+    window.sees(id, "idle", idle).await;
+    assert_ack(
+        &window
+            .request(message(1, id, "CLOSE-STDIN", vec![]), 1)
+            .await,
+        "first",
+    );
+    assert_ack(&window.request(message(2, id, "q1", vec![]), 2).await, "q1");
+    let seen = window.sees(id, "queued", |s| s.queue.len() == 1).await;
+    // The stand-in closes its stdin after it recorded the line.
+    delivered_is(dir, &["CLOSE-STDIN"]).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_ack(
+        &window.request(send_now(3, id, &entries(&seen)), 3).await,
+        "q1",
+    );
+    let seen = window
+        .sees(id, "returned", |s| s.hold && s.queue.len() == 1)
+        .await;
+    assert_eq!((seen.texts(), unsure(&seen)), (vec!["q1"], vec![true]));
+    assert!(seen.busy(), "the turn is another message's");
     state.stop_session(id);
 }

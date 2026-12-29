@@ -28,7 +28,7 @@ A reader is `forbidden`; an unknown session `not_found`; a terminal one `refused
 | `needs_turn_end` | `needs_turn_end` | `send_now` of one slash command during a turn | The worker can take this command only between turns. |
 | `turn_ended` | `turn_ended` | the named turn is not open | The turn had already ended. Nothing was interrupted. |
 | `session_held` | `held` | a start-up script runs or the service holds the sessions back | The session is kept from working right now. The message keeps waiting. |
-| `not_running` | `not_running` | the agent does not run | existing text |
+| `session_not_running` | `not_running` | the agent does not run | existing text (existing) |
 | `send_now_outdated` | none | the daemon did not announce `send-now/1` (`send_now`) or `send-now/2` (`interrupt_and_send`) | This daemon is too old for this. Update it. |
 | `on_hold`, `waits_for_room` | none | the worker's task is on hold or waits for room (#2956) | as for `send_prompt` |
 

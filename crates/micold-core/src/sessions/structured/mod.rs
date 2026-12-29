@@ -36,7 +36,9 @@ pub use lines::LineSplitter;
 pub use parse::{pair_tool_calls, parse_line};
 pub use receipt::{parse_receipt, Receipt, ReceiptState};
 pub use saved::{decode_events, encode_events, EVENTS_FORMAT_VERSION, MAX_EVENTS_FILE_BYTES};
-pub use saved_queue::{decode_queue, encode_queue, MAX_QUEUE_FILE_BYTES, QUEUE_FORMAT_VERSION};
+pub use saved_queue::{
+    decode_queue, encode_queue, SavedMessage, MAX_QUEUE_FILE_BYTES, QUEUE_FORMAT_VERSION,
+};
 pub use turn::{
     HandOver, HandOverEnd, InterruptAsk, InterruptOutcome, ReceiptSeen, Turn, TurnEnded, TurnId,
     TurnState,

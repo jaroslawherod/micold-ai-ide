@@ -55,7 +55,8 @@ impl Transcriber {
                     ..
                 } if says_interrupted(blocks) => self.stop_asked = true,
                 StructuredEvent::UserSent { text, .. } => {
-                    self.stop_asked = false;
+                    // A stop that was asked stays until the turn's end: a message sent now can be
+                    // received in the turn that ends interrupted (#3218).
                     push(
                         &mut out,
                         Role::User,
@@ -1006,6 +1007,18 @@ mod tests {
             transcribed(&[&[asked], &[result(true, "aborted")]]),
             [(String::new(), true, true, false)]
         );
+    }
+
+    /// #3218: a message sent now can be received between the stop and the end of its turn.
+    #[test]
+    fn a_message_received_after_a_stop_keeps_the_turns_mark() {
+        let asked = StructuredEvent::InterruptAsked;
+        let sent = StructuredEvent::UserSent {
+            text: "now".into(),
+            attachments: Vec::new(),
+        };
+        let shown = transcribed(&[&[asked, sent], &[result(true, "aborted")]]);
+        assert_eq!(shown.last(), Some(&(String::new(), true, true, false)));
     }
 
     #[test]

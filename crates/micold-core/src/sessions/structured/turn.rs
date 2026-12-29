@@ -133,9 +133,11 @@ impl TurnState {
         Ok(())
     }
 
-    /// An accepted message could not be written: the turn it opened never started.
+    /// An accepted message could not be written: the turn it opened never started. A message sent
+    /// now that the CLI has takes its place.
     pub fn abandon(&mut self) {
         self.now = Turn::Idle;
+        self.open_next_written();
     }
 
     /// Whether this process's CLI reports what it received (#3218 research R2).

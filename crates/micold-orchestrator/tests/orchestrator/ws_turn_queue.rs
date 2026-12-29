@@ -35,21 +35,21 @@ use crate::ws_support::{fast, Api, Ws};
 use crate::ws_upstreams::audit_rows;
 
 /// How long a push may take before the case fails. SC-004's 1 s is asserted where it is claimed.
-const WAIT: Duration = Duration::from_secs(15);
+pub(crate) const WAIT: Duration = Duration::from_secs(15);
 
 /// One running structured session on a real daemon behind a real orchestrator.
-struct Rig {
-    dir: tempfile::TempDir,
-    api: Api,
-    auth: Arc<StaticAuthenticator>,
-    daemon: Daemon,
-    sid: SessionId,
-    terminal: String,
+pub(crate) struct Rig {
+    pub(crate) dir: tempfile::TempDir,
+    pub(crate) api: Api,
+    pub(crate) auth: Arc<StaticAuthenticator>,
+    pub(crate) daemon: Daemon,
+    pub(crate) sid: SessionId,
+    pub(crate) terminal: String,
     _bindings: tempfile::TempDir,
 }
 
 /// One turn per message, each open until the test writes `turn-<n>` ([`Rig::end_turn`]).
-fn gated() -> String {
+pub(crate) fn gated() -> String {
     format!(
         "on-message-gated {}\n",
         fixture("text-turn.jsonl").display()
@@ -74,12 +74,12 @@ fn ignoring() -> String {
 }
 
 impl Rig {
-    async fn start(script: &str) -> Self {
+    pub(crate) async fn start(script: &str) -> Self {
         Self::start_as(|_| script.to_owned(), false).await
     }
 
     /// `script`: made from the session's folder. `older`: a daemon before the picture check.
-    async fn start_as(script: impl FnOnce(&Path) -> String, older: bool) -> Self {
+    pub(crate) async fn start_as(script: impl FnOnce(&Path) -> String, older: bool) -> Self {
         fake_stream_cli();
         crate::mcp::log();
         let dir = tempfile::tempdir().unwrap();
@@ -124,11 +124,11 @@ impl Rig {
     }
 
     /// A socket that shows the session.
-    async fn window(&self) -> Window {
+    pub(crate) async fn window(&self) -> Window {
         Window::on(&self.api, self.sid).await
     }
 
-    fn end_turn(&self, n: u32) {
+    pub(crate) fn end_turn(&self, n: u32) {
         end_turn(self.dir.path(), n);
     }
 
@@ -146,7 +146,7 @@ fn end_turn(dir: &Path, n: u32) {
 }
 
 /// The texts of the messages the CLI in `dir` was sent, in order.
-fn delivered(dir: &Path) -> Vec<String> {
+pub(crate) fn delivered(dir: &Path) -> Vec<String> {
     stdin_lines(dir)
         .iter()
         .filter(|line| line.contains("\"type\":\"user\""))
@@ -160,7 +160,7 @@ fn delivered(dir: &Path) -> Vec<String> {
 }
 
 /// Wait until the CLI in `dir` was sent `expected` and nothing else.
-async fn delivered_is(dir: &Path, expected: &[&str]) {
+pub(crate) async fn delivered_is(dir: &Path, expected: &[&str]) {
     let deadline = Instant::now() + WAIT;
     while delivered(dir) != expected {
         assert!(
@@ -193,19 +193,19 @@ impl Drop for Rig {
 }
 
 /// One client window: its socket, the input it was last told and what else it was pushed.
-struct Window {
+pub(crate) struct Window {
     ws: Ws,
     project: String,
     session: String,
     stream: u64,
-    input: Value,
-    entries: Vec<Value>,
+    pub(crate) input: Value,
+    pub(crate) entries: Vec<Value>,
     prompts: Vec<Value>,
     resolved: Vec<Value>,
 }
 
 impl Window {
-    async fn on(api: &Api, session: SessionId) -> Self {
+    pub(crate) async fn on(api: &Api, session: SessionId) -> Self {
         let mut ws = api.client().await;
         let (project, _) = project_and_root(&mut ws).await;
         let mut window = Self {
@@ -223,7 +223,7 @@ impl Window {
     }
 
     /// Open the session's transcript, again when it is open.
-    async fn open(&mut self) -> Value {
+    pub(crate) async fn open(&mut self) -> Value {
         let opened = self
             .ws
             .ask(
@@ -263,7 +263,7 @@ impl Window {
         None
     }
 
-    async fn ask(&mut self, id: u64, kind: &str, fields: Value) -> Value {
+    pub(crate) async fn ask(&mut self, id: u64, kind: &str, fields: Value) -> Value {
         let mut request = json!({"id":id,"type":kind,"daemon":"d1","session":self.session});
         for (key, value) in fields.as_object().expect("fields") {
             request[key] = value.clone();
@@ -278,25 +278,25 @@ impl Window {
     }
 
     /// [`Self::ask`], answered `ok`.
-    async fn does(&mut self, kind: &str, fields: Value) {
+    pub(crate) async fn does(&mut self, kind: &str, fields: Value) {
         let answer = self.ask(700, kind, fields).await;
         assert_eq!(answer["type"], "ok", "{kind}: {answer}");
     }
 
     /// [`Self::ask`], refused with `reason`.
-    async fn refused(&mut self, kind: &str, fields: Value, reason: &str) {
+    pub(crate) async fn refused(&mut self, kind: &str, fields: Value, reason: &str) {
         let answer = self.ask(701, kind, fields).await;
         assert_eq!(answer["type"], "error", "{kind}: {answer}");
         assert_eq!(answer["reason"], reason, "{kind}: {answer}");
     }
 
-    async fn send(&mut self, id: u64, text: &str) {
+    pub(crate) async fn send(&mut self, id: u64, text: &str) {
         let sent = self.ask(id, "send_prompt", json!({"text":text})).await;
         assert_eq!(sent["type"], "ok", "{text}: {sent}");
     }
 
     /// Wait until the window satisfies `done`.
-    async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+    pub(crate) async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let wait = tokio::time::timeout(WAIT, async {
             while !done(self) {
                 let message = self.ws.next().await;
@@ -308,13 +308,13 @@ impl Window {
     }
 
     /// Wait until the input satisfies `done`; returns it.
-    async fn sees(&mut self, what: &str, done: impl Fn(&Value) -> bool) -> Value {
+    pub(crate) async fn sees(&mut self, what: &str, done: impl Fn(&Value) -> bool) -> Value {
         self.until(what, |w| done(&w.input)).await;
         self.input.clone()
     }
 
     /// Wait for a turn in progress; its id.
-    async fn busy(&mut self) -> u64 {
+    pub(crate) async fn busy(&mut self) -> u64 {
         let input = self
             .sees("busy", |i| i["turn"]["phase"] == "busy" && !asked(i))
             .await;
@@ -322,7 +322,7 @@ impl Window {
     }
 
     /// The id of the waiting message `text`.
-    async fn waiting(&mut self, text: &str) -> u64 {
+    pub(crate) async fn waiting(&mut self, text: &str) -> u64 {
         let input = self.sees(text, |i| texts(i).contains(&text)).await;
         let queue = input["queue"].as_array().expect("a queue");
         let entry = queue.iter().find(|q| q["text"] == text).expect("queued");
@@ -347,11 +347,11 @@ fn overdue(input: &Value) -> bool {
     input["turn"]["stop"] == "overdue"
 }
 
-fn idle(input: &Value) -> bool {
+pub(crate) fn idle(input: &Value) -> bool {
     input["turn"]["phase"] == "idle"
 }
 
-fn texts(input: &Value) -> Vec<&str> {
+pub(crate) fn texts(input: &Value) -> Vec<&str> {
     input["queue"]
         .as_array()
         .map(|queue| queue.iter().filter_map(|q| q["text"].as_str()).collect())

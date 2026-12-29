@@ -594,6 +594,7 @@ fn the_send_now_messages_are_in_the_hashed_source() {
         "entries: Vec<QueueEntryId>,",
         "handed: Option<Vec<HandedSummary>>,",
         "pub enum HandOverTime {",
+        "Next,",
         "unsure: bool,",
     ] {
         assert!(

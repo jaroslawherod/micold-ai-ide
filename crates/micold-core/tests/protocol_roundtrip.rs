@@ -1308,6 +1308,12 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             }],
             handed: Some(vec![
                 micold_core::platform::protocol::messages::HandedSummary {
+                    id: micold_core::sessions::structured::QueueEntryId(4),
+                    text: "opens the turn".into(),
+                    attachments: vec![],
+                    when: micold_core::platform::protocol::messages::HandOverTime::Next,
+                },
+                micold_core::platform::protocol::messages::HandedSummary {
                     id: micold_core::sessions::structured::QueueEntryId(2),
                     text: "handed".into(),
                     attachments: vec![],

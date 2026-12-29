@@ -1,7 +1,8 @@
 //! The input driver (#941 research R2, data-model *Daemon*): one task that takes the turn ends and
 //! output ends structured sessions' stdout readers report and, for each in order, delivers the
 //! next queued message when the session is idle and tells every window
-//! ([`DaemonState::turn_closed`]). A reader never takes the state's lock; this task does.
+//! ([`DaemonState::turn_closed`]). It also takes what became of each message sent now (#3218,
+//! [`DaemonState::hand_over_reported`]). A reader never takes the state's lock; this task does.
 //!
 //! It also writes the interrupts windows ask for and runs one overdue timer per ask (research R4,
 //! FR-015): the 10 s are the daemon's, so every window, early or late, sees the same notice.
@@ -12,14 +13,18 @@ use micold_core::sessions::closing_question::closing_question;
 use tokio::sync::mpsc;
 
 use crate::platform::state::{DaemonState, PendingInterrupt};
-use crate::sessions::structured::TurnClosed;
+use crate::sessions::structured::InputReport;
 
 /// Handle every report on `feed`, one at a time and in order, until the service stops. Each step
 /// may write to a CLI's stdin, so it runs on a blocking thread.
-pub async fn drive(state: Arc<DaemonState>, mut feed: mpsc::UnboundedReceiver<TurnClosed>) {
-    while let Some(mut closed) = feed.recv().await {
+pub async fn drive(state: Arc<DaemonState>, mut feed: mpsc::UnboundedReceiver<InputReport>) {
+    while let Some(report) = feed.recv().await {
         let state = Arc::clone(&state);
         let _ = tokio::task::spawn_blocking(move || {
+            let mut closed = match report {
+                InputReport::TurnClosed(closed) => closed,
+                InputReport::HandOver(report) => return state.hand_over_reported(report),
+            };
             // Masked before it is cut, so that no part of a secret is left (#2901).
             let text = closed.closing_text.take();
             let text = text.map(|text| state.secret_mask().apply(&text).into_owned());

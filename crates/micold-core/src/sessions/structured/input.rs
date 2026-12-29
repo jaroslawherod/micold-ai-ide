@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::attachment::ImageAttachment;
 use super::event::StructuredEvent;
+use super::saved_queue::SavedMessage;
 use super::turn::{HandOver, TurnId, TurnState};
 use super::user_message::{is_slash_command, UserMessageRefusal};
 
@@ -125,6 +126,8 @@ pub enum QueueRefusal {
     Refused(UserMessageRefusal),
     /// The CLI takes the entry only between turns, and one is open (#3218 FR-008).
     NeedsTurnEnd,
+    /// The service keeps the sessions from working (#3218).
+    Held,
 }
 
 impl QueueRefusal {
@@ -136,6 +139,7 @@ impl QueueRefusal {
             Self::Blank => UserMessageRefusal::Blank.code(),
             Self::Refused(why) => why.code(),
             Self::NeedsTurnEnd => "needs_turn_end",
+            Self::Held => "held",
         }
     }
 }
@@ -148,6 +152,7 @@ impl fmt::Display for QueueRefusal {
             Self::Blank => UserMessageRefusal::Blank.fmt(f),
             Self::Refused(why) => why.fmt(f),
             Self::NeedsTurnEnd => f.write_str("The agent can take this command only between turns"),
+            Self::Held => f.write_str("The session is kept from working right now"),
         }
     }
 }
@@ -196,21 +201,35 @@ impl SessionInput {
     }
 
     /// The queue a saved one restores (research R9): `messages` in order, with fresh ids from `first`
-    /// ([`Self::starting_at`]), on hold when there are any (Q1).
-    pub fn restored(messages: Vec<Message>, first: u64) -> Self {
+    /// ([`Self::starting_at`]), on hold when there are any (Q1). One that may have been received
+    /// keeps its mark and its place ahead of those never sent now (#3218).
+    pub fn restored(messages: Vec<SavedMessage>, first: u64) -> Self {
         let mut input = Self::starting_at(first);
-        for message in messages {
+        for SavedMessage { message, unsure } in messages {
             let id = input.next_entry();
+            let returned = unsure.then(|| input.next_hand_over());
             input.queue.push_back(QueuedMessage {
                 id,
                 message,
                 queued_by: 0,
-                unsure: false,
-                returned: None,
+                unsure,
+                returned,
             });
         }
         input.hold = !input.queue.is_empty();
         input
+    }
+
+    /// What a restart brings back: as after the process's end, every message sent now and not
+    /// received waits again, marked (#3218 FR-018).
+    pub fn to_save(&self) -> Vec<SavedMessage> {
+        let mut after = self.clone();
+        after.return_all();
+        let saved = |queued: QueuedMessage| SavedMessage {
+            message: queued.message,
+            unsure: queued.unsure,
+        };
+        after.queue.into_iter().map(saved).collect()
     }
 
     /// Rises with every change of the queue's entries: a submit that queued, a delivery of the
@@ -224,6 +243,12 @@ impl SessionInput {
         let turn = TurnId(self.next_turn);
         self.next_turn += 1;
         turn
+    }
+
+    fn next_hand_over(&mut self) -> u64 {
+        let number = self.next_hand_over;
+        self.next_hand_over += 1;
+        number
     }
 
     fn next_entry(&mut self) -> QueueEntryId {
@@ -354,14 +379,14 @@ impl SessionInput {
                 self.queue.push_back(queued);
             } else {
                 done = true;
+                let number = self.next_hand_over();
                 self.handed.push_back(HandedMessage {
                     id: queued.id,
                     message: queued.message,
                     queued_by: queued.queued_by,
-                    number: self.next_hand_over,
+                    number,
                     at: HandedAt::Kept,
                 });
-                self.next_hand_over += 1;
                 self.revision += 1;
             }
         }
@@ -624,7 +649,7 @@ mod tests {
 
         /// No turn open and `waiting`, on hold.
         fn idle(waiting: &[&str]) -> Self {
-            let messages = waiting.iter().map(|text| message(text)).collect();
+            let messages = waiting.iter().map(|text| message(text).into()).collect();
             Self {
                 input: SessionInput::restored(messages, 1),
                 turn: TurnState::default(),

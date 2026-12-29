@@ -401,7 +401,7 @@ fn two_sessions_never_share_a_queue() {
 /// R9: a saved queue is restored in order with fresh ids and on hold; an empty one is not held.
 #[test]
 fn a_restored_queue_is_held_with_fresh_ids() {
-    let restored = SessionInput::restored(vec![text("a"), text("b")], 1);
+    let restored = SessionInput::restored(vec![text("a").into(), text("b").into()], 1);
     assert!(restored.is_held(), "restored on hold (Q1)");
     let queued: Vec<_> = restored.queued().collect();
     assert_eq!(queued[0].message, text("a"));
@@ -518,7 +518,7 @@ fn ids_count_from_the_first_one_given() {
         Ok(Submit::Queued(QueueEntryId(5000)))
     ));
 
-    let mut restored = SessionInput::restored(vec![text("a"), text("b")], 9000);
+    let mut restored = SessionInput::restored(vec![text("a").into(), text("b").into()], 9000);
     let ids: Vec<_> = restored.queued().map(|q| q.id).collect();
     assert_eq!(ids, [QueueEntryId(9000), QueueEntryId(9001)]);
     assert_eq!(restored.next_turn(), TurnId(9000));

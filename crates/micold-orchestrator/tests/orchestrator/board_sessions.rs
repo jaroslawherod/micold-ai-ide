@@ -2181,6 +2181,7 @@ fn every_request_that_wakes_a_worker_names_it() {
     let request = |value: Value| serde_json::from_value::<RequestBody>(value).unwrap();
     let guarded = [
         json!({"type": "send_prompt", "daemon": "d1", "session": "s", "text": "go", "images": []}),
+        json!({"type": "send_now", "daemon": "d1", "session": "s", "entries": [1]}),
         json!({"type": "restart_session", "daemon": "d1", "session": "s"}),
         json!({"type": "open_terminal", "daemon": "d1", "session": "s"}),
         json!({"type": "terminal_input", "session": "s", "serial": 1, "data": "eA=="}),
