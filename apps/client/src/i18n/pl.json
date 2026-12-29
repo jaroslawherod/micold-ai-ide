@@ -1311,6 +1311,7 @@
   "board.block.goAhead": "czeka na Twoją zgodę",
   "board.block.goAheadLeft": "czeka na Twoją zgodę. {name} zostawia je; włącz „Naprawiaj automatycznie”, aby pracownik to naprawił",
   "board.wait.phase": "Wstrzymane: czeka na wolne miejsce w fazie {phase}",
+  "board.wait.phasePosition": "Wstrzymane: czeka na wolne miejsce w fazie {phase}, pozycja\u00a0{position}",
   "board.wait.checks": "Czeka na wyniki testów",
   "board.wait.noChecks": "Pull request nie ma jeszcze żadnych testów",
   "board.wait.checksFailed": "Testy się nie powiodły",

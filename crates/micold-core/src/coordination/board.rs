@@ -331,6 +331,10 @@ pub enum WaitCause {
     Phase {
         /// The phase it waits to enter.
         phase: Phase,
+        /// Where it stands among the items of its project that wait for IMPLEMENT, 1 first
+        /// (#2903); none for another phase.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<u32>,
     },
     /// Room on its machine for its worker to go on.
     Machine,
@@ -2096,6 +2100,21 @@ pub fn settle(board: &mut Board, now: i64) -> Vec<Change> {
 /// What an item that is not BLOCKED waits for, as the board shows it; none when nothing outside
 /// its worker holds it.
 pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCause> {
+    let mut cause = held_by(board, item, checks);
+    if let Some(WaitCause::Phase {
+        phase: Phase::Implement,
+        position,
+    }) = &mut cause
+    {
+        let line = room::implement_line(board, &item.project);
+        let ahead = line.iter().position(|id| *id == item.id);
+        *position = ahead.and_then(|n| u32::try_from(n + 1).ok());
+    }
+    cause
+}
+
+/// [`wait_cause`], without the position.
+fn held_by(board: &Board, item: &Item, checks: Checks) -> Option<WaitCause> {
     let open = item.open()?;
     if !open.blocks.is_empty() {
         return None;
@@ -2122,7 +2141,10 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
         }
         if open.want.is_some() || !open.holds_slot() {
             let phase = open.want.map_or(open.phase, |w| w.to);
-            return Some(WaitCause::Phase { phase });
+            return Some(WaitCause::Phase {
+                phase,
+                position: None,
+            });
         }
     }
     match open.phase {

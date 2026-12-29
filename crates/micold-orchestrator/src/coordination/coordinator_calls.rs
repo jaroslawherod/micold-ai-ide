@@ -372,6 +372,11 @@ pub async fn answer(
     if tool == "record_plan" {
         return serve_plan(coordination, directory, caller, session, args).await;
     }
+    if tool == "task_state" {
+        let state = move || task_state_of(&coordination, caller, session);
+        let served = tokio::task::spawn_blocking(state).await.map_err(internal)?;
+        return served.map(|answer| answer.to_string());
+    }
     if tool == "start_capacity" {
         let candidates = candidates_for(shared, &rows, &project_arg(&args));
         let facts = fresh_facts(shared);
@@ -561,6 +566,24 @@ fn caller_of(
             }
         }
     })
+}
+
+/// `task_state`, which a daemon asks for `whoami` (#2903, contracts/mcp-tools.md *Internal*): the open
+/// task of the worker of `session`, or null for a session that is no such worker. **Blocking.**
+fn task_state_of(
+    coordination: &CoordinationService,
+    caller: CallerRole,
+    session: String,
+) -> Result<Value, CoordinatorCallError> {
+    let task = match caller_of(coordination, caller, session) {
+        Ok(Caller::Worker { unit, .. }) => {
+            super::board::task_state(&coordination.queue_env(), unit.record.id.as_str())?
+        }
+        Ok(Caller::Coordinator { .. }) => None,
+        Err(refused) if refused.code == "not_found" => None,
+        Err(unread) => return Err(unread),
+    };
+    Ok(serde_json::json!({ "task": task }))
 }
 
 /// Serve a PR tool (#2778 M6, contracts/mcp-tools.md *PR tools*): `report_pr` from a worker, the
@@ -1318,5 +1341,39 @@ mod tests {
         );
         watch(&coordination, &coordinator, named("p")).expect("its own project is watched");
         assert_eq!(coordination.prs.open().unwrap().len(), 1);
+    }
+
+    /// #2903 FR-007, FR-008: the task of a worker; null for a coordinator, a session without a unit
+    /// and a worker whose task is over; and an error, not null, when the store cannot be read.
+    #[test]
+    fn the_task_of_a_session_is_read_for_a_worker_only_and_a_store_error_is_none() {
+        let board = crate::coordination::operations::fixtures::Board::new();
+        let coordination = &board.coordination;
+        let (task, unit) = board.worker("one", "s1");
+        let state = |caller, session: &str| task_state_of(coordination, caller, session.to_owned());
+        let shown = board.shown(&task);
+        assert_eq!(
+            state(CallerRole::Worker, "s1").unwrap(),
+            serde_json::json!({"task": {"id": task, "phase": "plan", "waiting": shown["waiting"]}})
+        );
+        let none = serde_json::json!({ "task": null });
+        let coordinator = CallerRole::Coordinator(CoordinatorId::new("c1"));
+        assert_eq!(state(coordinator, "s1").unwrap(), none);
+        assert_eq!(state(CallerRole::Worker, "s2").unwrap(), none);
+
+        let db = &coordination.reservations_db;
+        let run = |sql: &'static str| db.run(sqlx::query(sql).execute(db.pool())).unwrap();
+        run("ALTER TABLE queue_tasks RENAME TO away");
+        assert_eq!(
+            state(CallerRole::Worker, "s1").unwrap_err().code,
+            "internal"
+        );
+        run("ALTER TABLE away RENAME TO queue_tasks");
+
+        let over = micold_core::coordination::unit::UnitState::Done;
+        let id = micold_core::coordination::unit::UnitId::new(unit);
+        coordination.units.set_state(&id, over).unwrap();
+        queue::settle(&coordination.queue_env()).unwrap();
+        assert_eq!(state(CallerRole::Worker, "s1").unwrap(), none);
     }
 }

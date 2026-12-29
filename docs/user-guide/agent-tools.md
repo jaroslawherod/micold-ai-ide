@@ -20,7 +20,7 @@ These tools only read. None of them changes anything.
 
 | Tool | What it answers |
 |---|---|
-| `whoami` | Which session is asking, its project, the worktree it runs in, and its AI CLI |
+| `whoami` | Which session is asking, its project, the worktree it runs in, and its AI CLI. The worker of a task also gets its `task`: the `id`, the `phase` and `waiting`, which is what the task waits for, or `null`. For a place in IMPLEMENT, `waiting` has the `position` that the [board](coordinators.md) shows. When the task cannot be read, `task` is `{"state": "unknown"}` with a `note`: ask again. |
 | `list_worktrees` | The project's worktrees as the sidebar lists them: `default` (the project folder itself) first, then each worktree with its branch, its health (`clean`, `missing` or `prunable`), whether the application created it, how many sessions it hosts and, for one an assistant created, its `parent` and `parent_state`. `parent` narrows the list to one worktree's direct children |
 | `list_branches` | Every local and remote-tracking branch, the worktree it is checked out in, and, when a new worktree could not use it, the same explanation the new-worktree dialog gives |
 | `list_sessions` | The project's sessions with their label, AI CLI, state, activity and worktree. The calling session is marked. A session that another session started also names that session (`origin`) and whether it still exists (`origin_state`: `known` or `removed`); sessions you started carry neither. A session in a worktree that has a parent also carries `parent` and `parent_state` (see [Which worktree created this one](#which-worktree-created-this-one-parent)), whichever session started it. It can be narrowed to one worktree |
@@ -557,14 +557,17 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | `resume_task` | the coordinator, when you asked for it | Takes the hold of a `task` away; its worker goes on once there is room and is told by the runtime. |
 | `run_task_first` | the coordinator, when you asked for it | Runs a `task` before all others, and puts the tasks in `hold` on hold for it. Without `hold` and without room nothing changes: the answer has `needs_choice`, and `room` with what is full and which tasks have it, so that the coordinator asks you which to hold. `hold: []` marks the task without holding one. |
 | `clear_task_first` | the coordinator, when you asked for it | Takes that mark away. Tasks that were put on hold for it stay on hold. |
-| `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when that phase is full or a question is open. |
+| `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when something holds it. What that is stands in `waiting` (for a place in IMPLEMENT with the `position` in the line), `blocks` (an open question, for example) and `on_hold`, as in `list_queue`. `next` says it in words, with what to do now. |
 | `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 | `report_not_ready` | the worker of a task | Says, before a plan is recorded, that the task does not say enough to be done, with 1 to 20 texts in `missing` (each at most 1 KiB, together 12 KiB): the task goes back to TODO, the worker's unit is closed and its session ends. A repeat gets the same answer. See [A task that is not ready](project-flows.md#a-task-that-is-not-ready). |
 | `report_hand_off` | the worker of a finished task | Reports the hand-off that the runtime asked for once the task is Done: `outcome` is `finished` or `left`, and `body` (at most 8 KiB) says how each acceptance line was checked and what is left. The runtime then reads the issue itself and closes the unit. A repeat gets the same answer. See [After the merge](project-flows.md#after-the-merge). |
 
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
-when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
+when it had to wait, the worker ends its turn, and once the task has its place a `phase_open` event tells it to go
+on. The worker gets a line in its session for that event, also after its session was away or stopped, and one
+more line when it then rests for 30 seconds without reading the event. A worker whose task moved at once did
+not wait: it gets the usual line, which is not repeated. `report_pr` moves the task to CI, and
 green checks move it to REVIEW/SHIP. While a task is in CI or REVIEW/SHIP its worker's session is
 stopped, so end the turn after `report_pr`. Ask your questions before it: an answer reaches a stopped
 worker only when its task comes back. `list_queue` gives each task's `auto_fix`: the value `in_force` (`on` or `off`) and the user's
