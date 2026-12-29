@@ -40,7 +40,7 @@ const SESSION: &str = "7b1f3a52-0000-4000-8000-000000000001";
 
 /// One running coordinator with one project on the fake GitHub.
 struct Rig {
-    api: Api,
+    _api: Api,
     daemon: Daemon,
     github: SocketAddr,
     _home: tempfile::TempDir,
@@ -115,7 +115,7 @@ impl Rig {
         };
         tokio::task::spawn_blocking(run).await.unwrap();
         Self {
-            api,
+            _api: api,
             daemon,
             github: base.trim_start_matches("http://").parse().unwrap(),
             _home: home,
@@ -169,7 +169,7 @@ async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
 const CI: (u64, &str) = (7, "CI");
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failure_on_main_reaches_the_coordinators_inbox() {
+async fn a_failure_on_main_and_its_end_each_reach_the_inbox_once() {
     let rig = Rig::start().await;
     let failed = || {
         let jobs = json!([{"name": "lint", "conclusion": "failure"},
@@ -190,4 +190,36 @@ async fn a_failure_on_main_reaches_the_coordinators_inbox() {
     assert_eq!(told["run"], json!({"number": 1, "url": page}));
     assert_eq!(told["commit"], format!("{:040}", 1));
     assert_eq!(told["failed_jobs"], json!([{"name": "lint", "new": true}]));
+
+    // The run fails again, and a run of another workflow fails: one cycle reads both, so the second
+    // event would come with a further one about CI.
+    let again = rig.run((1, 2), CI, failed());
+    let docs = rig.run((2, 1), (8, "Docs"), failed());
+    rig.script(&[&again, &docs]).await;
+    let of = async |workflow: &str| {
+        let mut events = rig.events("main_ci_failed").await;
+        events.retain(|e| e["workflow"] == workflow);
+        events
+    };
+    until("the other workflow is told", async || {
+        !of("Docs").await.is_empty()
+    })
+    .await;
+    assert_eq!(of("CI").await.len(), 1, "the same failure");
+    assert_eq!(rig.events("main_ci_recovered").await, [Value::Null; 0]);
+
+    let good = json!([{"name": "lint", "conclusion": "success"},
+        {"name": "e2e", "conclusion": "success"}]);
+    let passed = rig.run((3, 1), CI, ("success", good));
+    rig.script(&[&again, &docs, &passed]).await;
+    until("the end is told", async || {
+        !rig.events("main_ci_recovered").await.is_empty()
+    })
+    .await;
+    let ends = rig.events("main_ci_recovered").await;
+    assert_eq!(ends.len(), 1);
+    assert_eq!(ends[0]["workflow"], "CI");
+    assert_eq!(ends[0]["run"]["number"], 3);
+    assert_eq!(of("CI").await.len(), 1);
+    assert_eq!(of("Docs").await.len(), 1);
 }

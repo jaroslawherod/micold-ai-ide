@@ -1527,6 +1527,249 @@ mod tests {
     }
 
     #[test]
+    fn the_same_failure_is_told_once() {
+        let mut hub = Hub::new();
+        let both = &[("lint", "failure"), ("e2e", "failure")];
+        hub.ended(1, 900, "failure", both);
+        assert_eq!(hub.read().len(), 1);
+        assert_eq!(hub.read(), [Value::Null; 0], "read again");
+        hub.again(1, 2);
+        assert_eq!(hub.read(), [Value::Null; 0], "it runs again");
+        hub.end(1, "failure", LINT);
+        assert_eq!(hub.read(), [Value::Null; 0], "it failed again, in fewer");
+        hub.again(1, 3);
+        hub.end(1, "failure", both);
+        assert_eq!(hub.read(), [Value::Null; 0], "and in the same ones");
+        for (id, jobs) in [(2, &both[..]), (3, LINT)] {
+            hub.ended(id, -(id as i64), "failure", jobs);
+            assert_eq!(hub.read(), [Value::Null; 0], "the newer run {id}");
+        }
+    }
+
+    #[test]
+    fn a_job_that_newly_breaks_is_told_with_the_known_ones_after_it() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", &[("a", "failure"), ("z", "success")]);
+        assert_eq!(jobs_of(&hub.read()[0]), ["+a"]);
+        hub.ended(2, 0, "failure", &[("a", "skipped"), ("z", "failure")]);
+        hub.ended(3, -1, "failure", &[("a", "failure"), ("z", "skipped")]);
+        let events = hub.read();
+        assert_eq!(events.len(), 1);
+        assert_eq!(jobs_of(&events[0]), ["+z", "a"]);
+        assert_eq!(events[0]["already_failing"], true);
+        assert_eq!(
+            events[0]["run"]["number"], 2,
+            "the newest that broke a new one"
+        );
+        assert_eq!(events[0]["commit"], "sha2");
+        assert_eq!(hub.read(), [Value::Null; 0]);
+        // The job without a name is one like the others.
+        for (id, how, jobs, told, says) in [
+            (4, "startup_failure", &[][..], "+- a z", "that is new"),
+            (
+                5,
+                "failure",
+                &[("y", "failure")],
+                "+y - a z",
+                "told of that before",
+            ),
+        ] {
+            hub.ended(id, -(id as i64), how, jobs);
+            let events = hub.read();
+            assert_eq!(jobs_of(&events[0]).join(" "), told);
+            let meaning = events[0]["meaning"].as_str().unwrap();
+            assert!(meaning.contains(says), "{meaning}");
+        }
+    }
+
+    #[test]
+    fn a_told_job_that_fails_again_before_the_recovery_is_not_told() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", &[("a", "failure"), ("b", "failure")]);
+        assert_eq!(hub.read().len(), 1);
+        for (id, a, b) in [(2, "success", "failure"), (3, "failure", "success")] {
+            hub.ended(id, -(id as i64), "failure", &[("a", a), ("b", b)]);
+            assert_eq!(hub.read(), [Value::Null; 0], "run {id}");
+        }
+        assert_eq!(hub.broken(), ["a"]);
+    }
+
+    #[test]
+    fn failed_runs_between_two_reads_give_one_event() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", &[("a", "failure")]);
+        hub.ended(2, 800, "failure", &[("b", "failure")]);
+        hub.ended(3, 700, "failure", &[("b", "failure")]);
+        let events = hub.read();
+        assert_eq!(events.len(), 1);
+        assert_eq!(jobs_of(&events[0]), ["+a", "+b"]);
+        assert_eq!(events[0]["run"]["number"], 3);
+    }
+
+    #[test]
+    fn what_one_coordinator_was_told_does_not_count_for_another() {
+        let mut hub = Hub::new();
+        let second = Reader {
+            coordinator: "c2",
+            ..READER
+        };
+        hub.ended(1, 900, "failure", LINT);
+        assert_eq!(hub.read().len(), 1);
+        let cycle = hub.read_part(999);
+        assert_eq!(hub.state.tell(&cycle, READER), []);
+        let events = hub.state.tell(&cycle, second);
+        assert_eq!(events.len(), 1);
+        let body: Value = serde_json::from_str(&events[0].body).unwrap();
+        assert_eq!(jobs_of(&body), ["+lint"]);
+        assert_eq!(body["already_failing"], false);
+        assert_eq!(hub.state.tell(&cycle, second), []);
+    }
+
+    #[test]
+    fn results_that_no_event_needs_are_dropped_after_thirty_days() {
+        let mut hub = Hub::new();
+        hub.ended(
+            1,
+            900,
+            "failure",
+            &[("a", "failure"), ("b", "failure"), ("c", "success")],
+        );
+        hub.read();
+        hub.ended(2, -10, "success", &[("a", "skipped"), ("b", "success")]);
+        hub.read();
+        let known = |hub: &Hub| -> Vec<String> {
+            let jobs = &hub.state.workflows[&CI].jobs;
+            jobs.keys().filter(|n| !n.is_empty()).cloned().collect()
+        };
+        hub.now += 29 * DAY;
+        hub.read();
+        assert_eq!(known(&hub), ["a", "b", "c"]);
+        hub.now += 2 * DAY;
+        hub.read();
+        assert_eq!(known(&hub), ["a", "b"], "one is broken, one was told");
+        let cycle = hub.read_part(999);
+        hub.state.prune(&cycle, &["c2".to_owned()].into());
+        assert_eq!(
+            hub.state.told,
+            BTreeMap::new(),
+            "the coordinator is no more"
+        );
+        assert_eq!(known(&hub), ["a"]);
+    }
+
+    /// The type of each event and the number of its run.
+    fn types(events: &[Value]) -> Vec<String> {
+        let of = |e: &Value| format!("{} {}", e["type"].as_str().unwrap(), e["run"]["number"]);
+        events.iter().map(of).collect()
+    }
+
+    #[test]
+    fn a_newer_run_that_passes_ends_the_failure() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", LINT);
+        hub.read();
+        hub.ended(2, 0, "success", GOOD);
+        let cycle = hub.read_part(999);
+        let events = hub.state.clone().tell(&cycle, READER);
+        assert_eq!(events[0].event_type, "main_ci_recovered");
+        assert_eq!(events[0].subject, "main_ci_recovered repo CI #2");
+        let events = hub.read();
+        assert_eq!(events.len(), 1);
+        let meaning = events[0]["meaning"].as_str().unwrap();
+        for part in ["No job", "default branch", "starts nothing by itself"] {
+            assert!(meaning.contains(part), "{meaning}");
+        }
+        let body = json!({"type": "main_ci_recovered", "project": READER.project,
+            "repository": "repo", "workflow": "CI", "branch": "main",
+            "run": {"number": 2, "url": "https://github.com/octo/repo/actions/runs/2"},
+            "commit": "sha2", "meaning": meaning});
+        assert_eq!(events[0], body);
+        assert_eq!(hub.read(), [Value::Null; 0], "once");
+        // From here on it is told as if nothing had been.
+        hub.ended(3, -50, "failure", LINT);
+        let events = hub.read();
+        assert_eq!(jobs_of(&events[0]), ["+lint"]);
+        assert_eq!(events[0]["already_failing"], false);
+    }
+
+    #[test]
+    fn the_failed_run_that_passes_when_started_again_ends_the_failure() {
+        let mut hub = Hub::new();
+        hub.run(1, 950)["status"] = json!("in_progress");
+        hub.ended(2, 900, "failure", LINT);
+        assert_eq!(types(&hub.read()), ["main_ci_failed 2"]);
+        hub.again(2, 2);
+        hub.end(1, "success", GOOD);
+        assert_eq!(
+            hub.read(),
+            [Value::Null; 0],
+            "an older one says nothing of it"
+        );
+        hub.end(2, "success", GOOD);
+        assert_eq!(types(&hub.read()), ["main_ci_recovered 2"]);
+    }
+
+    #[test]
+    fn what_does_not_pass_the_broken_job_ends_nothing() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", LINT);
+        hub.read();
+        hub.ended(2, 0, "success", GOOD);
+        hub.set(2, "workflow_id", json!(8));
+        assert_eq!(hub.read(), [Value::Null; 0], "another workflow");
+        hub.run(3, -10);
+        assert_eq!(hub.read(), [Value::Null; 0], "it waits");
+        hub.set(3, "status", json!("in_progress"));
+        assert_eq!(hub.read(), [Value::Null; 0], "it runs");
+        hub.end(3, "cancelled", GOOD);
+        assert_eq!(hub.read(), [Value::Null; 0], "it was cancelled");
+        let skips = &[("lint", "skipped"), ("e2e", "success")];
+        hub.ended(4, -20, "success", skips);
+        assert_eq!(hub.read(), [Value::Null; 0], "it skipped the job");
+        hub.ended(5, -30, "success", GOOD);
+        hub.ended(6, -40, "success", GOOD);
+        assert_eq!(
+            types(&hub.read()),
+            ["main_ci_recovered 6"],
+            "the newer of two"
+        );
+    }
+
+    #[test]
+    fn all_broken_jobs_have_to_pass_in_whatever_run() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "startup_failure", &[]);
+        assert_eq!(hub.read().len(), 1);
+        hub.ended(2, 0, "failure", LINT);
+        assert_eq!(jobs_of(&hub.read()[0]), ["+lint", "-"]);
+        hub.ended(3, -10, "failure", &[("lint", "success"), ("x", "failure")]);
+        hub.ended(4, -20, "success", &[("x", "skipped")]);
+        assert_eq!(jobs_of(&hub.read()[0]), ["+x"], "the nameless one passed");
+        hub.again(3, 2);
+        hub.end(3, "success", &[("lint", "success"), ("x", "success")]);
+        // Run 4 is newer, and the job without a name passed in it.
+        assert_eq!(types(&hub.read()), ["main_ci_recovered 4"]);
+    }
+
+    #[test]
+    fn a_failure_that_was_not_told_has_no_end_to_tell() {
+        let mut hub = Hub::new();
+        hub.ended(1, 900, "failure", LINT);
+        hub.ended(2, 800, "success", GOOD);
+        assert_eq!(hub.read(), [Value::Null; 0]);
+        hub.ended(3, 0, "failure", LINT);
+        assert_eq!(hub.read().len(), 1);
+        hub.ended(4, -10, "success", GOOD);
+        let cycle = hub.read_part(999);
+        let second = Reader {
+            coordinator: "c2",
+            ..READER
+        };
+        assert_eq!(hub.state.tell(&cycle, second), []);
+        assert_eq!(hub.state.tell(&cycle, READER).len(), 1);
+    }
+
+    #[test]
     fn an_event_names_twenty_jobs_and_stays_below_the_limit() {
         let mut hub = Hub::new();
         let name = |n: usize| format!("{n:02}{}", "\"ł\\\u{1}".repeat(100));

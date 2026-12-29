@@ -73,7 +73,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   minutes, passed-run jobs only under 35), `watched`, `cycle_once` and `watch` (one blocking task for each
   repository; `MICOLD_PR_POLL_SECS` shortens the cycle) in `orch/main_ci_watch.rs`; events through
   `messages::pointers_of` and `coordinator_calls::deliver_or_park`
-- [ ] T012 [US1] End-to-end test in `orch-tests/main_ci.rs` (new `[[test]] main_ci` in
+- [X] T012 [US1] End-to-end test in `orch-tests/main_ci.rs` (new `[[test]] main_ci` in
   `crates/micold-orchestrator/Cargo.toml`, the rig of `unreported_pr.rs`): wait for the first
   `main_ci_failed` that a failed run puts into `read_inbox` and assert its run, commit and jobs; that there is no
   further one is T016

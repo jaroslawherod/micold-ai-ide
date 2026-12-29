@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use micold_core::access::scoped_credential::SecretToken;
 use micold_core::coordination::coordinator::{CoordinatorChoices, CoordinatorRecord};
 use micold_core::coordination::main_ci::{JobResult, RepoState, Run, Workflow};
-use micold_core::coordination::message::{MessageKind, MessageStore, NewMessage, RUNTIME_SENDER};
+use micold_core::coordination::message::{
+    MessageKind, MessageStore, NewMessage, StatePatch, RUNTIME_SENDER,
+};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{MemoryUnitStore, StoreError};
@@ -317,6 +319,19 @@ impl World {
         self.github.runs.lock().unwrap().insert(id, run);
     }
 
+    /// The run `id` was started again, and its attempt `attempt` ended.
+    fn again(&self, id: u64, attempt: u64, conclusion: &str, jobs: &[(&str, &str)]) {
+        self.ended(id, 60, conclusion, jobs);
+        self.github.runs.lock().unwrap().get_mut(&id).unwrap()["attempt"] = json!(attempt);
+    }
+
+    /// Writes `patch` over the state of the only event of `c1`.
+    fn patch_event(&self, patch: StatePatch) {
+        let all = self.messages.list("c1").unwrap();
+        assert_eq!(all.len(), 1);
+        self.messages.patch(&all[0].0.id, &patch).unwrap();
+    }
+
     fn refuse(&self, token: &str, head: &str) {
         let mut refused = self.github.refused.lock().unwrap();
         refused.insert(token.to_owned(), head.to_owned());
@@ -363,9 +378,7 @@ impl World {
         };
         let mut pointers = Vec::new();
         for of in &all {
-            let (new, stored) = cycle_once(&env, of, &mut self.memory, &runner_of);
-            assert!(stored || new.is_empty());
-            pointers.extend(new);
+            pointers.extend(cycle_once(&env, of, &mut self.memory, &runner_of).0);
         }
         pointers
     }
@@ -600,6 +613,120 @@ fn a_state_that_cannot_be_read_stops_the_watching_of_its_repository() {
     });
     assert_eq!(text.matches("cannot be read").count(), 1, "{text}");
     assert_eq!(w.asked().len(), 0);
+}
+
+#[test]
+fn a_restart_tells_nothing_again_and_still_tells_the_recovery() {
+    for (dialect, db, _keep) in dialect_handles() {
+        let mut w = World::over(Arc::clone(&db));
+        w.ended(1, 900, "failure", LINT);
+        assert_eq!(w.round().len(), 1, "{dialect}");
+        let runs = w.github.runs.lock().unwrap().clone();
+        let mut w = World::over(db);
+        *w.github.runs.lock().unwrap() = runs;
+        w.now = NOW;
+        for _ in 0..3 {
+            assert_eq!(w.next_round(), [], "{dialect}");
+        }
+        assert_eq!(w.events("c1").len(), 1, "{dialect}");
+        w.ended(2, 0, "success", GOOD);
+        w.next_round();
+        let events = w.events("c1");
+        assert_eq!(events.len(), 2, "{dialect}");
+        assert_eq!(events[1]["type"], "main_ci_recovered", "{dialect}");
+        assert_eq!(events[1]["run"]["number"], 2, "{dialect}");
+    }
+}
+
+#[test]
+fn a_run_that_breaks_more_when_started_again_has_two_events() {
+    let mut w = world();
+    w.ended(1, 60, "failure", LINT);
+    w.round();
+    w.again(1, 2, "failure", LINT);
+    w.next_round();
+    assert_eq!(w.events("c1").len(), 1, "the same failure");
+    let both = [("lint", "failure"), ("e2e", "failure")];
+    w.again(1, 3, "failure", &both);
+    w.next_round();
+    let events = w.events("c1");
+    assert_eq!(events.len(), 2, "{events:?}");
+    let jobs = json!([{"name": "e2e", "new": true}, {"name": "lint", "new": false}]);
+    assert_eq!(events[1]["failed_jobs"], jobs);
+    assert_eq!(events[0]["run"], events[1]["run"]);
+}
+
+#[test]
+fn an_event_without_its_pointer_gets_it_after_a_restart() {
+    let mut w = world();
+    w.ended(1, 60, "failure", LINT);
+    assert_eq!(w.round().len(), 1);
+    assert_eq!(w.next_round(), []);
+    // As if the process had stopped after the event was stored.
+    w.patch_event(StatePatch {
+        pointer_pending: Some(false),
+        ..StatePatch::default()
+    });
+    w.memory = Memory::default();
+    let pointers = w.next_round();
+    assert_eq!(pointers.len(), 1);
+    assert_eq!(pointers[0].coordinator, "c1");
+    assert_eq!(w.events("c1").len(), 1, "no second message");
+    w.memory = Memory::default();
+    assert_eq!(w.next_round(), [], "it has one");
+    // One that was read needs none.
+    w.patch_event(StatePatch {
+        acked_at: Some(w.now),
+        ..StatePatch::default()
+    });
+    w.memory = Memory::default();
+    assert_eq!(w.next_round(), []);
+}
+
+#[test]
+fn a_pointer_that_could_not_be_noted_is_made_in_the_next_cycle() {
+    let mut w = world();
+    let run = |w: &World, sql: &'static str| {
+        let run = async { sqlx::query(sql).execute(w.db.pool()).await.map(|_| ()) };
+        w.db.block_on(run).unwrap().unwrap();
+    };
+    run(
+        &w,
+        "CREATE TRIGGER broken BEFORE UPDATE ON message_state BEGIN SELECT RAISE(ABORT, 'no'); END",
+    );
+    w.ended(1, 60, "failure", LINT);
+    assert_eq!(w.round(), []);
+    assert_eq!(w.events("c1").len(), 1);
+    run(&w, "DROP TRIGGER broken");
+    assert_eq!(w.next_round().len(), 1);
+    assert_eq!(w.next_round(), []);
+    assert_eq!(w.events("c1").len(), 1);
+}
+
+#[test]
+fn the_same_failure_after_an_outage_is_not_told_again() {
+    let mut w = world();
+    w.ended(1, 60, "failure", LINT);
+    w.round();
+    w.refuse("good", "timeout");
+    w.next_round();
+    w.next_round();
+    w.ended(2, 0, "failure", LINT);
+    w.now += 7_200;
+    w.next_round();
+    w.answer_again("good");
+    assert_eq!(w.next_round(), []);
+    assert_eq!(w.events("c1").len(), 1);
+    // The failure ends while GitHub gives no answer.
+    w.refuse("good", "503 X");
+    w.next_round();
+    w.ended(3, 0, "success", GOOD);
+    w.next_round();
+    assert_eq!(w.events("c1").len(), 1);
+    w.answer_again("good");
+    w.next_round();
+    assert_eq!(w.events("c1").len(), 2);
+    assert_eq!(w.events("c1")[1]["type"], "main_ci_recovered");
 }
 
 /// Whether `asked` is counted against the 55 requests beside the regular ones. One run is asked for
