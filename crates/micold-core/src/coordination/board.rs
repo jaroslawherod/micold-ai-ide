@@ -1494,7 +1494,11 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
     let mut judged = Judged::Accepted;
     let decided = facts
         .decision()
-        .filter(|_| open.phase == Phase::ReviewShip)
+        // Changes may be asked for while the checks still run (#3178).
+        .filter(|d| {
+            open.phase == Phase::ReviewShip
+                || (open.phase == Phase::Ci && d.kind == DecisionKind::Changes)
+        })
         .map(|d| d.kind);
     if facts.decision().is_some_and(|d| d.merging) {
         // Whatever arrives now is stored and applies once the result of the merge is read.

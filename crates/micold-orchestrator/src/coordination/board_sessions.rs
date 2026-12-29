@@ -181,7 +181,9 @@ fn owes_answer(
         .list(&h.task.task.coordinator)
         .map_err(internal)?;
     Ok(all.iter().any(|(m, s)| {
-        m.message.kind == MessageKind::Answer
+        let feedback = m.message.kind == MessageKind::Event
+            && m.message.event_type.as_deref() == Some(super::board::FEEDBACK_EVENT);
+        (m.message.kind == MessageKind::Answer || feedback)
             && m.message.to_session.as_deref() == Some(h.session)
             && m.created_at >= parked_at
             && s.acked_at.is_none()

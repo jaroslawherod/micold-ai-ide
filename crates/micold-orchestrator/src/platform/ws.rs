@@ -1962,6 +1962,16 @@ impl Connection {
                 self.run_merge_gate(id);
                 body
             }
+            body @ RequestBody::SendTaskFeedback { .. } => {
+                let (coordinating, by) = (self.coordinating(id)?, self.named_user());
+                let answer = self
+                    .operations(id)?
+                    .task_feedback(coordinating, by, body)
+                    .await;
+                let body = answer.map_err(|e| Box::new(e.to_message(id)))?;
+                self.run_merge_gate(id);
+                body
+            }
             RequestBody::RetryMerge { task } => {
                 let body = self
                     .messages(id, move |c| {

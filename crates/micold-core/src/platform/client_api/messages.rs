@@ -997,6 +997,27 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// Send feedback on the changes of a task to its worker: the note and, rendered, the draft
+    /// comments of its worktree; answered `task` (#3178).
+    SendTaskFeedback {
+        /// The task's id.
+        task: String,
+        /// The overall note.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        /// Ask for changes: the item goes back to IMPLEMENT, from CI or REVIEW/SHIP.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        request_changes: bool,
+        /// The user has draft comments: refuse rather than send the note without them.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        with_comments: bool,
+        /// The pull request whose drafts go along with the working tree's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pr: Option<u64>,
+        /// With `request_changes`: the pull requests at the commits the user saw.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        heads: Vec<DecidedHead>,
+    },
     /// Decide about an item in REVIEW/SHIP (#2814 FR-041); answered `task`. `approve` is for the
     /// owner, the rest for whoever may write. Refused `forbidden`, `not_found`, `not_in_review`,
     /// `heads_changed` for other commits than it is at, `already_decided` naming who decided what,
@@ -2146,6 +2167,7 @@ impl RequestBody {
             | Self::GetFirstRoom { .. }
             | Self::RemoveTaskDependency { .. }
             | Self::DecideTask { .. }
+            | Self::SendTaskFeedback { .. }
             | Self::RetryMerge { .. }
             | Self::GetTaskPlan { .. }
             | Self::ListPrs { .. }

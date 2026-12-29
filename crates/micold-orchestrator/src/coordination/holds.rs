@@ -844,6 +844,8 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::GetFirstRoom { .. }
         | RequestBody::RemoveTaskDependency { .. }
         | RequestBody::DecideTask { .. }
+        // Refused by itself for a task on hold (#3178).
+        | RequestBody::SendTaskFeedback { .. }
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
         | RequestBody::ListPrs { .. }

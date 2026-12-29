@@ -1345,6 +1345,33 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * With `request_changes`: the pull requests at the commits the user saw.
+       */
+      heads?: DecidedHead[];
+      /**
+       * The overall note.
+       */
+      note?: string | null;
+      /**
+       * The pull request whose drafts go along with the working tree's.
+       */
+      pr?: number | null;
+      /**
+       * Ask for changes: the item goes back to IMPLEMENT, from CI or REVIEW/SHIP.
+       */
+      request_changes?: boolean;
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "send_task_feedback";
+      /**
+       * The user has draft comments: refuse rather than send the note without them.
+       */
+      with_comments?: boolean;
+    }
+  | {
+      /**
        * What.
        */
       decision: TaskDecision;
