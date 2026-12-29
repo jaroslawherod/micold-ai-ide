@@ -89,6 +89,34 @@ milestones:
     deliverable: "a late message is refused and a hand-started session keeps running"
     state: queued
 tasks:
+  - id: T070-T077
+    unit: M4a
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "Verify: orchestrator, the whole suite, with PostgreSQL"
+        status: run
+        result: "1511 passed, 1 failed (store_slow, its URL here had no password); before the last two test fixes, whose modules (done, hand_off, merge_gate: 84) passed three times after"
+      - gate: "core lib and main, daemon lib, daemon task_flows, mcp_audit_log, mcp_binding_spawn, mcp_cross_session, orchestrator lib, e2e lib"
+        status: run
+        result: "passed; two tests of core's main fail as root alone (settings_…)"
+      - gate: "flow/tests and the suites flow, documentation-set, agent-tools-parent-docs, check-doc-set-complete, check-user-guide-updated, e2e-inventory, check-ci-paths, ci-plan"
+        status: run
+        result: "green"
+      - gate: "clippy of core, daemon, orchestrator, e2e with all targets, fmt, check-platform-imports"
+        status: run
+        result: "clean"
+      - gate: "Verify: quickstart B2, f1 on kind"
+        status: excluded
+        reason: "no cluster here; its new rules ran against the real claude, gh and the built fake GitHub, and CI runs it on PR 3"
+      - gate: "tests of the whole workspace, Windows and macOS"
+        status: excluded
+        reason: "CI runs them on PR 3"
+      - gate: "client-e2e, ui-review"
+        status: excluded
+        reason: "nothing visible changes"
   - id: T066-T069
     unit: M3c
     model: opus
@@ -1444,7 +1472,7 @@ reviews:
     head: 21fc3e96bf1e21535e1217d60a6c99f53301e38a
     verdict: "CLEAN: 1 MINOR (test temp dirs left as non-root), optional"
 declined: []
-handover: "PR 3134 (M2a to M3c) is merged. Next is PR 3: M4a (T070 to T077), then M4b (T078 to T082), in a fresh thread; check #2968 first. Also fix in PR 3: service.rs:50 still names migration 0044 (ours is 0047); crates/micold-e2e/src/trackers/fake_github.rs:1735 a new test sits between the #2816 doc comment and its test. micold-core streaming_child dropping_it_without_run failed once on CI (passed on rerun). Older notes: M2a to M3c were PR 3134, main is merged up to #3140, our migration is 0047 and our protocol 139. flow_worker.rs: by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), returned (what it reads of its task that came back), reports (push, script and report a pull request), is_merged, Launched (step, asks, calls, walks, shown) and, on a machine without pods, Rig with once_from and folder; a worktree of the stand is a clone of another repository than the start reads. T076's kind case goes into crates/micold-e2e/tests/workers/flow.rs: more rules in flow/rules.json, which can be tried without a cluster against the installed claude and the fake GitHub's /__model. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. For M4a: FIXED in combine.py, opens_the_hand_off in flow/tests/support.py, the mistake case hand-off-changed, the sentence on at done in worker.md, and the guide's text on hand-off go; Handoff goes from worker.md and the repository's file, not from worker_before_flows.md, and the contract test that keeps the two equal changes with it. person_since and task_hand_offs have columns and no code yet (M4). worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, fails in a third of the runs under load, before M3a too: no issue is filed yet. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a); look at it if CI has it too. PR 2 needs the pictures of the card, which are not committed: /mnt/project-files/3060-flows/m2b/ (built, {en,pl}-{light,dark}-{1280,390}.png) and m2b/annotated/ (the labels of design/card.md, drawn before the code). A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released. This container runs the tests as root, CI does not: the folders of a frozen flow are 0500, so try what deletes or writes there without root's rights (capsh --drop=cap_dac_override,cap_dac_read_search -- -c '<test binary>')."
+handover: "M4a (T070 to T077) is on claude/project-thread-d57s6o, pushed, without a pull request; its reviews A and B come first (prompts in /tmp/scratch-3060). Then M4b (T078 to T082) on the same branch, which opens PR 3 for both, with the label run-e2e: the case f1 in crates/micold-e2e/tests/workers/flow.rs has the hand-off and has not run on kind yet. For M4b: core/coordination/hand_off.rs gets message_to_finished; HandOff::is_open and Loaded::hands_off say whether a hand-off still needs its worker, and SqlHandOffsStore::get gives the row (none for a task without a stored flow: as before flows). While it is open the unit is Running, so a message goes the usual way and keeps the try (hand_offs.rs waits); the refusal task_finished is for a closed unit. units.person_since has a column (migration 0047) and no code yet. Clear_away in merge_gate.rs and unclosed in board_sessions.rs are where a unit of a Done task is closed; #2968 M2 may touch merge_gate.rs, worker_pods.rs and board_sessions.rs, so keep edits small. Tests: worker_pods.rs has is_asked and hands_off (a task by a flow does not close its unit before that), board_sessions/hand_off.rs plays the directory with its own clock, and board_sessions.rs World has hands_off (false: its tasks have no stored flow). A test that writes a pull request's state into the store also sets version = version + 1, else a read of GitHub in flight writes over it. The stand's daemons have an open start gate, since the load of the machine else holds every resume. No literal README.md in a test. PostgreSQL 16 is installed here: the whole suite orchestrator ran with MICOLD_TEST_POSTGRES_URL on a server under /tmp (a password in the URL is needed by one store_slow test). flow_worker.rs: by_flow (a task by files and an issue), works_on, worker_says (a tool call as the worker), returned (what it reads of its task that came back), reports (push, script and report a pull request), is_merged, Launched (step, asks, calls, walks, shown) and, on a machine without pods, Rig with once_from and folder; a worktree of the stand is a clone of another repository than the start reads. A daemon that runs in a test's process gets support.rs keeps_flows: a worker with a flow does not start without a hook receiver. The guide says since M3b that workers go by the flow, except hand-off. This repository's own .micold/prompts/worker.md replaces the runtime's text; ci-plan knows no .micold/, so a change there runs everything. worker_pods, a_close_goes_on_after_a_restart_and_a_failed_deletion, failed in a third of the runs under load before M4a; it passed in both whole runs since. Seen once and not explained: ws_turn_queue, a_take_back_whose_daemon_is_gone (cycle-log, M3a), and micold-core streaming_child dropping_it_without_run on CI. As root alone settings_refuses_save_over_failed_read and settings_write_is_logged fail. A new browser test against a real orchestrator goes into playwright.real.config.ts and has in_the_browser in its name. Minor, left open: runner.py _mark half mark on Git failure; merged base never moves after a follow-up; a manual pages dispatch fails until 0.19.0 is released. This container runs the tests as root, CI does not: the folders of a frozen flow are 0500, so try what deletes or writes there without root's rights (capsh --drop=cap_dac_override,cap_dac_read_search -- -c '<test binary>')."
 escalation: None.
 followups:
   - "#3072: the worker's auto-fix rule is held only in memory, so a worker resumed before orders arrive can get 'fix without asking' though the user turned it off (crates/micold-daemon/src/platform/state.rs, flow_launch / held_fix_rules)."

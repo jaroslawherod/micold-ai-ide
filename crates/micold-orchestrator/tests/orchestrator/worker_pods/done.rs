@@ -34,11 +34,13 @@ impl Stand {
         (row, task)
     }
 
-    /// Somebody merges pull request 7 on GitHub and the runtime reads it.
+    /// Somebody merges pull request 7 on GitHub and the runtime reads it. The new version turns away a read that
+    /// began before.
     async fn merged_on_github(&self) {
         self.github_reads_fail();
         self.sql(
-            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1",
+            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1, \
+             version = version + 1",
         )
         .await;
     }

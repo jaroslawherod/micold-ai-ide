@@ -205,10 +205,11 @@ async fn several_pull_requests_of_a_task_have_one_hand_off() {
     let second = json!({"number": 8});
     stand.worker_says(&row, "report_pr", second).await.unwrap();
     stand.github_reads_fail();
+    // The new version turns away a read that began before.
     let merged = |number: u64| {
         let sql = format!(
-            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 100000 \
-             WHERE number = {number}"
+            "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 100000, \
+             version = version + 1 WHERE number = {number}"
         );
         Box::leak(sql.into_boxed_str())
     };
