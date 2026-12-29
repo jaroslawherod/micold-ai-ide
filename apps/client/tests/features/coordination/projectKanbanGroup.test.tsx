@@ -42,6 +42,15 @@ describe("project board limits (#2814 US6)", () => {
     expect(hint("plan")).toHaveTextContent("1 to 100. Now: 3");
   });
 
+  it("keeps the settings it has no field for", async () => {
+    const mock = await openSettings();
+    await act(async () => void (await mock.api.orchestrator.updateProject(APP, { kanban: { rules: { auto_start: true, max_waiting_in_plan: 3 } } })));
+    const sent = jest.spyOn(mock.api.orchestrator, "updateProject");
+    await type("plan", "5");
+    await press(save);
+    expect(sent).toHaveBeenLastCalledWith(APP, { kanban: { limits: { plan: 5 }, rules: { auto_start: true, max_waiting_in_plan: 3 } } });
+  });
+
   it("says what is wrong with a value and sends nothing", async () => {
     const mock = await openSettings();
     for (const bad of ["0", "101", "1.5", "-1", "two"]) {

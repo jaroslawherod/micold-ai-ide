@@ -57,6 +57,11 @@ settings.
 
 ## Values
 
+The templates come from the chart's values. A field that you changed with `kubectl edit` makes the next
+`helm upgrade` fail with a conflict that names `kubectl-edit`: put the same value in your values file
+before you upgrade. (The local stack does this itself, see
+[web client](web-client.md#change-what-a-daemon-pod-gets).)
+
 | Value | Default | Meaning |
 |---|---|---|
 | `provisioner.backend` | `crd` | `crd` (listener) or `pod` (the orchestrator creates pods itself) |
