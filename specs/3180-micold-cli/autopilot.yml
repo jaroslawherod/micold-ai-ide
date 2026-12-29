@@ -132,6 +132,11 @@ reviews:
     snapshot: "4e94db72d90e2b8563e6204819afec5306f897e8:0ee975c588919783c74c62ebe87dc4736b760ec3"
     head: 0ee975c588919783c74c62ebe87dc4736b760ec3
     verdict: "CLEAN, 1 MINOR fixed: SC-003 names the Copilot run of FR-020 that may be skipped"
+  - review: Plan 3180
+    round: 1
+    scope: design
+    snapshot: "20efed90909d336877ff833573f279c24297ee30:7380322c6985cec15a26362d8db8543b4d50abe4"
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
