@@ -15,14 +15,7 @@ phase: spec
 next_step: "Act on the round 1 review of spec.md, then the clarify unit: the markers in FR-008 and FR-009"
 prs: []
 milestones: []
-tasks:
-  - id: SPEC
-    unit: Spec 3061
-    model: opus
-    effort: high
-    executes: unit
-    state: in-review
-    gates: []
+tasks: []
 decisions:
   - id: D1
     phase: spec
@@ -42,7 +35,13 @@ decisions:
     answer: "The report is not accepted, with a reason of its own that says to report again (FR-011)"
     by: agent-resolved
     evidence: "issue #3061 Acceptance: refused while a required step is missing for its commit"
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "1be0b81db75fd55a093aa18336f410df2467adc2:183b514c2ee738cf72253db40d82bad3d7509133"
+    head: 183b514c2ee738cf72253db40d82bad3d7509133
+    verdict: "pending: reviewer not dispatched yet"
 declined: []
 handover: None.
 escalation: None.
