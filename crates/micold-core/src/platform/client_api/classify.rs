@@ -133,6 +133,11 @@ pub const KINDS: &[&str] = &[
     "answer_worker_proposal",
     "worker_settings",
     "revert_worker_change",
+    "list_state_files",
+    "read_state_file",
+    "write_state_file",
+    "get_implementation_rules",
+    "set_implementation_rules",
     "dismiss_question",
     "update_project",
     "delete_project",
@@ -628,6 +633,11 @@ pub fn sample(kind: &str) -> ClientRequest {
         "answer_worker_proposal" => r#","proposal":"p","answer":"decline""#,
         "worker_settings" => r#","project":"remote:x/y""#,
         "revert_worker_change" => r#","change":"h1""#,
+        "list_state_files" => r#","coordinator":"c""#,
+        "read_state_file" => r#","coordinator":"c","path":"memory.md""#,
+        "write_state_file" => r#","coordinator":"c","path":"memory.md","content":"x""#,
+        "get_implementation_rules" => r#","project":"remote:x/y""#,
+        "set_implementation_rules" => r#","project":"remote:x/y","text":"x","base":"v""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_choices" => r#","coordinator":"c1","choices":{"model":"opus"}"#,
@@ -907,6 +917,8 @@ mod tests {
             "answer_question",
             "answer_worker_proposal",
             "revert_worker_change",
+            "write_state_file",
+            "set_implementation_rules",
             "dismiss_question",
             "reorder_queue_task",
             "cancel_queue_task",
@@ -922,7 +934,13 @@ mod tests {
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
             assert_eq!(sample(kind).body.daemon(), None, "{kind}");
         }
-        for kind in ["list_questions", "worker_settings"] {
+        for kind in [
+            "list_questions",
+            "worker_settings",
+            "list_state_files",
+            "read_state_file",
+            "get_implementation_rules",
+        ] {
             assert_eq!(classify(&sample(kind)), Access::Read, "{kind}");
             assert_eq!(sample(kind).body.daemon(), None, "{kind}");
         }
