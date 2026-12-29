@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M1 review round 1 fixed (A1-A8, B1-B5, U1-U8); run round 2 scoped to the diff since b5a10a1 (/tmp/s/m1-review-r2-prompt.txt), then the PR (labels visual-update, run-e2e)."
+next_step: "M1 review round 2 fixed (F1, F2); run round 3 scoped to the diff since cd7e822 (/tmp/s/m1-review-r3-prompt.txt), then the PR (labels visual-update, run-e2e)."
 prs:
   - pr: 3148
     purpose: design
@@ -382,6 +382,36 @@ reviews:
     scope: M1
     snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
     head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: pending
+  - review: A
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: "MINOR-ONLY F2 (minor): the drain could run before a stop ended; fixed test-first after the round"
+  - review: B
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: "CHANGES F1 (major): SessionProbe::end_sessions had no test; fixed test-first (removing_a_daemon_in_a_turn_keeps_that_turns_request)"
+  - review: ui
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: CLEAN
+  - review: A
+    round: 3
+    scope: M1
+    snapshot: "267d12fb3f8b2409dfb422e6e9c456756a3da832:f31486e1182b25391f9dec5e9d9dfe027e8edda8"
+    head: f31486e1182b25391f9dec5e9d9dfe027e8edda8
+    verdict: pending
+  - review: B
+    round: 3
+    scope: M1
+    snapshot: "267d12fb3f8b2409dfb422e6e9c456756a3da832:f31486e1182b25391f9dec5e9d9dfe027e8edda8"
+    head: f31486e1182b25391f9dec5e9d9dfe027e8edda8
     verdict: pending
 declined: []
 handover: None.
