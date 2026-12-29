@@ -43,6 +43,7 @@ This feature departs from specs/941-structured-prompt-input, and only for messag
 ### Session 2026-12-29
 
 - Q: When the queue was already on hold, does "Interrupt and send now" on one of its messages release the others? → A: No; they stay on hold until **Send queued**. _(agent-resolved: specs/941-structured-prompt-input/spec.md#FR-022)_
+- Q: After a confirmed "Interrupt and send now", do the other waiting messages go on hold or keep going out one per turn? → A: They go on hold, as after **Stop**, until **Send queued**. _(decided by user)_
 
 ## Terms
 
@@ -156,8 +157,8 @@ nothing changed.
    interrupted, not even a turn that began meanwhile, and the user is told that the turn had already ended; a
    message that still waits keeps waiting.
 6. **Given** other waiting messages, **When** the interrupt has been confirmed, **Then** they are kept, in their
-   order. [NEEDS CLARIFICATION: after "Interrupt and send now", do the other waiting messages go on hold as after
-   **Stop**, or keep going out one per turn once the sent message is answered?]
+   order, and go on hold as after **Stop**: none of them is sent until the user presses **Send queued** or sends it
+   with a control of this feature.
 
 ---
 
@@ -269,8 +270,9 @@ that the agent receives nothing until the user acts.
   received before it.
 - **FR-014**: It MUST interrupt only the turn the warning was shown for. When that turn has ended, it MUST interrupt
   nothing and MUST tell the user.
-- **FR-015**: The other waiting messages MUST be kept in their order, and MUST stay on hold when they were. [When
-  they were not on hold: hold or not: User Story 3, scenario 6.]
+- **FR-015**: The other waiting messages MUST be kept in their order and MUST go on hold as after **Stop**, or stay
+  on hold when they were. None of them may be sent until the user releases the queue or sends it with a control of this
+  feature. When FR-014 interrupted nothing, the hold MUST NOT change.
 
 **Never lost, never twice**
 

@@ -13,8 +13,8 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -31,5 +31,4 @@
 
 ## Notes
 
-- One open marker, for the clarify unit: whether the other waiting messages go on hold after "Interrupt and send now"
-  (User Story 3, scenario 6; FR-015). FR-015 stays ambiguous, and its item unticked, until that is answered.
+- The one marker (the hold after "Interrupt and send now") was answered by the user: the other messages go on hold.

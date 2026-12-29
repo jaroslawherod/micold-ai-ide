@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
-phase: clarify
-next_step: "Clarify unit: apply the answer to the escalation (US3 scenario 6, FR-015), tick the checklist, then the plan unit"
+phase: plan
+next_step: "plan unit: probe the CLI, then write the plan"
 prs: []
 milestones: []
 tasks:
@@ -63,6 +63,12 @@ decisions:
     answer: "The worker receives it after the interrupted turn; the waiting ones go on hold"
     by: agent-resolved
     evidence: "specs/941-structured-prompt-input/research.md P-6; spec.md Clarifications Q2"
+  - id: D7
+    phase: clarify
+    question: "After Interrupt and send now, do the other waiting messages go on hold or keep going out?"
+    answer: "They go on hold, as after Stop, until Send queued"
+    by: user
+    evidence: "answer to the clarify escalation (US3 scenario 6, FR-015), passed on in the plan unit's prompt"
 reviews:
   - review: Spec review
     round: 1
@@ -84,10 +90,5 @@ reviews:
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
 declined: []
 handover: None.
-escalation: |
-  Category 1 (product decision the repo does not settle). Unit: Clarify 3218. One question.
-  Question: After the user confirms "Interrupt and send now" on one message, do the other waiting messages go on hold, or keep going out one per turn once the sent message is answered? (US3 scenario 6, FR-015. A queue already on hold stays on hold either way.)
-  Option 1 - Go on hold (Recommended): as after Stop; the user presses Send queued to release them. Fits the user decision for interrupts in specs/941-structured-prompt-input/spec.md Clarifications Q2 (after an interrupt the next message may no longer fit), FR-013 (interrupts as Stop does) and SessionInput::on_interrupt in crates/micold-core/src/sessions/structured/input.rs. Cost: messages of the user or the coordinator wait until someone presses Send queued.
-  Option 2 - Keep going out: after the sent message is answered, the others follow one per turn, without a further press. For: the user already said what comes next, and an unwatched worker does not stall. Against: messages written for the interrupted work are sent although they may no longer fit, and it departs from 941 Q2 and FR-022.
-  Checked: 941 Q2 covers a plain interrupt only, where no message is chosen to go next, so it does not settle this case. No other question is open for the user.
+escalation: None.
 followups: []
