@@ -25,7 +25,7 @@ Extends [#2996's contracts](../../2996-coordinator-worker-tuning/contracts/). Al
 
 ## Pod
 
-`resources.requests.memory` is the request and `resources.limits.memory` the limit, both in bytes. Nothing else in the pod changes.
+`resources.requests.memory` is the request and `resources.limits.memory` the limit, both in bytes. Nothing else in the pod changes (BUG-3143: `requests.cpu` and `limits.cpu` may also differ, FR-023).
 
 ## Web client
 

@@ -831,6 +831,7 @@ fn user_daemon(settings: &config::ProvisioningSettings, none: bool) -> Option<Ki
         storage_size: "10Gi".to_owned(),
         storage_class: None,
         cpu_milli: 2000,
+        cpu_limit_milli: None,
         memory_bytes: 4 << 30,
         memory_limit_bytes: None,
         allowed_secrets: Vec::new(),
