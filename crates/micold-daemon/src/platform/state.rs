@@ -118,6 +118,9 @@ const AGENT_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 *
 
 /// The daemon's shared, mutable runtime state.
 pub struct DaemonState {
+    /// The newest bind step of each session with a minting provider, and whether that run ever
+    /// shared its directory with another unbound session: then it never binds (#2768).
+    binders: Mutex<HashMap<SessionId, Arc<std::sync::atomic::AtomicBool>>>,
     /// The running sessions, with their own lock (#3006).
     live: Arc<LiveSessions<LiveSession>>,
     inner: RankedMutex<Inner>,
@@ -159,6 +162,8 @@ pub struct DaemonState {
     env_notice: std::sync::OnceLock<crate::sessions::env_notice::EnvNotice>,
     /// The last memory sample (#2383), for a new client and for `MemoryRequest`.
     memory: crate::platform::memory::MemoryHub,
+    /// Where the host's load is read; unset is `/proc/loadavg`.
+    loadavg_path: std::sync::OnceLock<PathBuf>,
     /// The last Claude sign-in check and the one in flight (#1952).
     claude_state: Arc<crate::sessions::claude_state::ClaudeStateHub>,
     /// What the resume sweeps of this run share (#2479).
@@ -1463,6 +1468,7 @@ impl DaemonState {
                     plan_usage_reported: HashMap::new(),
                 },
             ),
+            binders: Mutex::default(),
             next_id: AtomicU64::new(1),
             deferred_respawns: Mutex::new(HashMap::new()),
             respawn_backoff: std::sync::atomic::AtomicBool::new(false),
@@ -1482,6 +1488,7 @@ impl DaemonState {
             held_fix_rules: crate::platform::held_fix_rule::HeldFixRules::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::platform::memory::MemoryHub::default(),
+            loadavg_path: std::sync::OnceLock::new(),
             claude_state: Arc::default(),
             sweeps: crate::sessions::resume::Sweeps::default(),
             turns_released: tokio::sync::Notify::new(),
@@ -3753,6 +3760,20 @@ impl DaemonState {
     #[must_use]
     pub fn memory(&self) -> &crate::platform::memory::MemoryHub {
         &self.memory
+    }
+
+    /// The file the start gate reads the host's load from.
+    #[must_use]
+    pub fn loadavg_path(&self) -> &Path {
+        self.loadavg_path
+            .get()
+            .map_or(Path::new("/proc/loadavg"), PathBuf::as_path)
+    }
+
+    /// Read the load from `path` instead of `/proc/loadavg`, so a test does not depend on how
+    /// busy its host is. The first call wins.
+    pub fn set_loadavg_path(&self, path: PathBuf) {
+        let _ = self.loadavg_path.set(path);
     }
 
     /// The daemon's Claude sign-in state (#1952).
@@ -9883,7 +9904,9 @@ impl DaemonState {
     /// [`BIND_POLL`] for [`BIND_WINDOW`] on a thread of its own, then gives up: the session stays
     /// unbound and a restart starts fresh. **It never guesses** (FR-006): it binds only when
     /// exactly one unclaimed conversation matches the directory and no other running session of
-    /// the same provider in that directory is still unbound, since either could own it.
+    /// the same provider in that directory is still unbound, since either could own it. A run
+    /// that ever had such a neighbour stays unbound, also after the neighbour is gone: the
+    /// conversation left behind may be the neighbour's (#2768).
     /// A no-op for a provider that assigns its ids.
     pub fn bind_minted_conversation(self: &Arc<Self>, id: SessionId) {
         let Some((provider, cwd)) = ({
@@ -9913,16 +9936,18 @@ impl DaemonState {
             return; // already bound: a resume
         }
         let since = std::time::SystemTime::now();
+        let contested = self.register_binder(id, provider, &config_dir, &cwd);
         let state = Arc::clone(self);
         let spawned = std::thread::Builder::new()
             .name("conversation-bind".into())
             .spawn(move || {
                 let deadline = std::time::Instant::now() + BIND_WINDOW;
                 loop {
-                    if state.primary_pty(id).is_none() {
+                    // A later start of the session has its own bind step.
+                    if state.primary_pty(id).is_none() || !state.is_newest_binder(id, &contested) {
                         return;
                     }
-                    if state.try_bind(id, provider, &config_dir, &cwd, since) {
+                    if state.try_bind(id, provider, &config_dir, &cwd, since, &contested) {
                         return;
                     }
                     if std::time::Instant::now() >= deadline {
@@ -9937,25 +9962,45 @@ impl DaemonState {
         }
     }
 
-    /// One poll of [`Self::bind_minted_conversation`]. `true` when it is over (bound, or refused
-    /// for good), `false` to try again.
-    fn try_bind(
+    /// Record a new bind step for `id`, and mark it and every running unbound neighbour as
+    /// having shared the directory. Each session registers after it is live, so of two that
+    /// overlap, the one registering second sees the first. Returns the step's mark.
+    fn register_binder(
         &self,
         id: SessionId,
         which: AiCli,
         config_dir: &Path,
         cwd: &Path,
-        since: std::time::SystemTime,
-    ) -> bool {
-        // One binder at a time in the process: "exactly one candidate" and the write must not
-        // interleave with another session's.
-        static BINDING: Mutex<()> = Mutex::new(());
-        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let _one_at_a_time = BINDING
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let provider = which.provider();
-        let peers: Vec<SessionId> = {
+    ) -> Arc<std::sync::atomic::AtomicBool> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut binders = self.binders.lock().unwrap_or_else(|p| p.into_inner());
+        let peers = self.unbound_peers(id, which, config_dir, cwd);
+        for peer in &peers {
+            if let Some(contested) = binders.get(peer) {
+                contested.store(true, SeqCst);
+            }
+        }
+        let contested = Arc::new(std::sync::atomic::AtomicBool::new(!peers.is_empty()));
+        binders.insert(id, Arc::clone(&contested));
+        contested
+    }
+
+    fn is_newest_binder(&self, id: SessionId, step: &Arc<std::sync::atomic::AtomicBool>) -> bool {
+        let binders = self.binders.lock().unwrap_or_else(|p| p.into_inner());
+        binders
+            .get(&id)
+            .is_some_and(|newest| Arc::ptr_eq(newest, step))
+    }
+
+    /// The other running sessions of `which` in `cwd` that are not bound to a conversation.
+    fn unbound_peers(
+        &self,
+        id: SessionId,
+        which: AiCli,
+        config_dir: &Path,
+        cwd: &Path,
+    ) -> Vec<SessionId> {
+        let mut peers: Vec<SessionId> = {
             let inner = self.lock();
             inner
                 .catalog
@@ -9973,12 +10018,36 @@ impl DaemonState {
                 })
                 .collect()
         };
-        if peers
-            .iter()
-            .any(|peer| !provider.has_recorded_conversation(config_dir, cwd, peer.0))
+        let provider = which.provider();
+        peers.retain(|peer| !provider.has_recorded_conversation(config_dir, cwd, peer.0));
+        peers
+    }
+
+    /// One poll of [`Self::bind_minted_conversation`]. `true` when it is over (bound, or refused
+    /// for good), `false` to try again.
+    fn try_bind(
+        &self,
+        id: SessionId,
+        which: AiCli,
+        config_dir: &Path,
+        cwd: &Path,
+        since: std::time::SystemTime,
+        contested: &std::sync::atomic::AtomicBool,
+    ) -> bool {
+        // One binder at a time in the process: "exactly one candidate" and the write must not
+        // interleave with another session's.
+        static BINDING: Mutex<()> = Mutex::new(());
+        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let _one_at_a_time = BINDING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Another running session here could own the conversation, or one that has since gone.
+        if !self.unbound_peers(id, which, config_dir, cwd).is_empty()
+            || contested.load(std::sync::atomic::Ordering::SeqCst)
         {
-            return false; // another running session here could own the conversation
+            return false;
         }
+        let provider = which.provider();
         let candidates = provider.new_conversations(config_dir, cwd, since);
         let Some(found) = micold_core::sessions::provider::sole_candidate(&candidates) else {
             return false;
