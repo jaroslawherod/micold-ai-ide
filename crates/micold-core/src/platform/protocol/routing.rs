@@ -649,6 +649,7 @@ mod tests {
             },
             ClientMsg::WorkerResume { req: 8, go: true },
             ClientMsg::WorkerHold { req: 9 },
+            ClientMsg::TokenUseDrain { req: 10 },
             // #2460 M5: the restore, too.
             ClientMsg::CoordinatorAreaRestore {
                 req: 5,
