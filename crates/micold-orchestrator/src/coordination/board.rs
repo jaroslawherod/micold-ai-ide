@@ -1184,6 +1184,11 @@ pub fn record_plan(
         Ok(task.task.id)
     })?;
     let (id, pointers) = judged(env, recorded, pointers)?;
+    for (seq, change) in &done.moves {
+        if matches!(change, Change::Moved { item, to: Phase::Implement, .. } if *item == id) {
+            env.outbox.note_at_once(&id, *seq);
+        }
+    }
     let task = done
         .after
         .task(&id)

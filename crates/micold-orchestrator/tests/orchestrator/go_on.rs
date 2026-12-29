@@ -4,6 +4,8 @@
 use micold_core::coordination::board::{Limits, Phase};
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::message::{MessageStore, StatePatch};
+use micold_core::coordination::unit::UnitState;
+use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::messages::{Session, SessionState};
 use micold_orchestrator::coordination::board::{advance, record_plan, Projects};
 use micold_orchestrator::coordination::go_on::{look, GoOns};
@@ -104,9 +106,18 @@ impl Rig {
         self.keep(self.w.told(tool, json!({"task": worker.task})).1);
     }
 
+    /// The task of `worker` ends with its unit.
+    fn ends(&self, worker: &Worker) {
+        let units = self.w.units.units().unwrap();
+        let mut units = units.into_iter().map(|u| u.record.id);
+        let unit = units.find(|id| id.as_str() == worker.unit).unwrap();
+        self.w.units.set_state(&unit, UnitState::Done).unwrap();
+        self.keep(advance(&self.w.env(), &Projects::default()).unwrap());
+    }
+
     /// The first task ends, and `next` has its place.
     fn frees(&self, first: &Worker, next: &Worker) {
-        self.call("cancel_task", first);
+        self.ends(first);
         assert!(self.is_in(next, Phase::Implement), "it got the place");
     }
 
@@ -187,7 +198,7 @@ impl Rig {
     fn second(&mut self) -> Vec<String> {
         let snapshot = || self.w.fake.snapshot.lock().unwrap().clone();
         look(&self.w.env(), &self.go_ons, &snapshot);
-        let units = micold_core::fleet::store::UnitStore::units(&self.w.units).unwrap();
+        let units = self.w.units.units().unwrap();
         let seen = snapshot();
         let deaf = *self.w.fake.deaf.lock().unwrap();
         let mut typed = Vec::new();
@@ -412,13 +423,13 @@ fn a_worker_that_read_its_event_is_told_nothing() {
 #[test]
 fn a_task_that_implements_no_more_is_told_nothing() {
     let leaves: [fn(&Rig, &Worker); 4] = [
-        |r, next| drop(r.w.report(&next.unit)),
+        |r, next| drop(r.w.report_told(&next.unit)),
         |r, next| r.call("hold_task", next),
         |r, next| {
             r.call("hold_task", next);
             r.call("resume_task", next);
         },
-        |r, next| r.call("cancel_task", next),
+        |r, next| r.ends(next),
     ];
     for leave in leaves {
         each(|mut r| {
@@ -469,10 +480,7 @@ fn several_places_wake_several_workers() {
 fn a_place_that_a_held_or_reported_task_leaves_wakes_the_next() {
     let leaves: [fn(&Rig, &Worker); 2] = [
         |r, first| r.call("hold_task", first),
-        |r, first| {
-            r.w.report(&first.unit);
-            r.keep(advance(&r.w.env(), &Projects::default()).unwrap());
-        },
+        |r, first| r.keep(r.w.report_told(&first.unit).1),
     ];
     for leave in leaves {
         each(|mut r| {

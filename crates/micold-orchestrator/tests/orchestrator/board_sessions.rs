@@ -439,7 +439,12 @@ impl World {
         (task, unit)
     }
 
-    pub(super) fn report(&self, unit: &str) -> String {
+    fn report(&self, unit: &str) -> String {
+        self.report_told(unit).0
+    }
+
+    /// [`Self::report`], with the pointers it made.
+    pub(super) fn report_told(&self, unit: &str) -> (String, Vec<Pointer>) {
         let made = self
             .prs
             .register(C, "a", "repo", 12, Some(unit), self.now)
@@ -447,8 +452,8 @@ impl World {
         let Registered::Monitor(m) = made else {
             panic!("watched elsewhere");
         };
-        reported(&self.env(), unit, report_ms()).unwrap();
-        m.id
+        let pointers = reported(&self.env(), unit, report_ms()).unwrap();
+        (m.id, pointers)
     }
 
     fn read(&self, monitor: &str, head: &str, ci: Ci) {

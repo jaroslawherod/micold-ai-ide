@@ -831,6 +831,7 @@ fn bring_back(
             tracing::warn!(task, error = %error.message, "board: a worker was not told to go on");
             return Ok(());
         }
+        super::go_on::resumed(queue, h.session)?;
         store.unpark_unit(unit).map_err(internal)?;
         store.set_machine_wait(task, false).map_err(internal)?;
         (env.came_up)(unit.as_str());
