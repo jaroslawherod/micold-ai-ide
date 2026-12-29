@@ -602,8 +602,13 @@ fn a_state_that_cannot_be_read_stops_the_watching_of_its_repository() {
     assert_eq!(w.asked().len(), 0);
 }
 
-/// Whether `asked` is counted against the 55 requests beside the regular ones.
+/// Whether `asked` is counted against the 55 requests beside the regular ones. One run is asked for
+/// only by the look at an old run here, as nothing leaves a gap.
 fn is_other(asked: &Asked) -> bool {
+    let of_run = asked.path.rsplit_once("/runs/").map(|(_, id)| id);
+    if of_run.is_some_and(|id| id.parse::<u64>().is_ok()) {
+        return false;
+    }
     let regular = [
         "/actions/runs?branch=main&per_page=30&page=1&",
         "/actions/runs?branch=main&per_page=100&page=1&",
@@ -651,7 +656,7 @@ fn a_time_is_saved_before_its_request_is_sent() {
     w.round();
     // It is on the list no more, so it is looked at.
     for id in 2..40 {
-        w.ended(id, 60, "success", &[("e2e", "success")]);
+        w.ended(id, 100 - id as i64, "success", &[("e2e", "success")]);
     }
     for _ in 0..4 {
         w.next_round();
@@ -708,7 +713,7 @@ fn the_distances_hold_over_a_restart() {
 fn jobs_of_passed_runs_leave_requests_for_what_an_event_needs() {
     let mut w = world();
     for id in 1..=60 {
-        w.ended(id, 600, "success", GOOD);
+        w.ended(id, 600 - id as i64, "success", GOOD);
     }
     w.round();
     let others = |w: &World| w.asked().iter().filter(|a| is_other(a)).count();

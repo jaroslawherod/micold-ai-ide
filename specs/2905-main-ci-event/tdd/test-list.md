@@ -18,8 +18,8 @@ The behaviors are those that `tasks.md` names in each test task; this list says 
 | U1 | State, requests and events are stored, together or not at all | T002 | DONE | `tests/orchestrator/main_ci.rs` |
 | U2 | The fake GitHub answers scripted runs | T006 | DONE | `fake_github_runs.rs`, `fake_github.rs` tests |
 | U3 | What is requested, which runs and jobs count, the failure event | T007 | DONE | `core/main_ci.rs` tests |
-| U4 | One cycle: who is told, tokens, reasons of failure | T009 | PENDING | `tests/orchestrator/main_ci.rs` |
-| U5 | At most 300 requests an hour, over a restart too | T010 | PENDING | the same |
+| U4 | One cycle: who is told, tokens, reasons of failure | T009 | DONE | `tests/orchestrator/main_ci.rs` |
+| U5 | At most 300 requests an hour, over a restart too | T010 | DONE | the same |
 | U6 | The *Transitions* table: told jobs, new jobs, two coordinators, what is dropped | T014 | PENDING | `core/main_ci.rs` tests |
 | U7 | A restart, an outage, a lost pointer | T015 | PENDING | `tests/orchestrator/main_ci.rs` |
 | U8 | The recovery event | T018 | PENDING | `core/main_ci.rs` tests |

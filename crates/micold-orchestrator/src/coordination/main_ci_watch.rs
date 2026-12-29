@@ -515,6 +515,7 @@ pub(crate) fn watch(
         let mut reading: BTreeMap<String, tokio::task::JoinHandle<Memory>> = BTreeMap::new();
         let mut listed = 0;
         loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
             let Some(strong) = shared.upgrade() else {
                 return;
             };
@@ -526,7 +527,10 @@ pub(crate) fn watch(
                 }
             }
             let now = coordination.now();
-            if due(listed, every(), now) || waiting.values().any(|memory| memory.due <= now) {
+            // One that is due and was not read when the repositories were last listed waits for the
+            // next list: a store that fails is not asked each second.
+            let is_due = |memory: &Memory| memory.due <= now && memory.due > listed;
+            if due(listed, every(), now) || waiting.values().any(is_due) {
                 listed = now;
                 let services = strong.services().cloned();
                 let directory: Arc<dyn super::daemons::SendPrompt> = Arc::new(
@@ -534,9 +538,11 @@ pub(crate) fn watch(
                 );
                 let store = Arc::clone(&coordination);
                 let round = tokio::task::spawn_blocking(move || watched_now(&store)).await;
-                // One that fails is logged where it fails; nothing waits for it before the next one.
-                let round = round.ok().and_then(Result::ok);
-                let (watched, coordinators) = round.unwrap_or_default();
+                // One that fails is logged where it fails, and what is known stays.
+                let (watched, coordinators) = match round {
+                    Ok(Ok(round)) => round,
+                    _ => continue,
+                };
                 let coordinators = Arc::new(coordinators);
                 let mut before = std::mem::take(&mut waiting);
                 for of in watched {
@@ -560,7 +566,6 @@ pub(crate) fn watch(
                     reading.insert(repo, task);
                 }
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
         }
     });
 }

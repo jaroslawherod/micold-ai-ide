@@ -59,17 +59,17 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   give them, only as far as T007 tests: `tell` answers `main_ci_failed` for the broken jobs, all new; comparing
   them with what was told is T017, `main_ci_recovered` is T020; `messages::clipped` moves to
   `core/` (the orchestrator uses it from there, no copy)
-- [ ] T009 [US1] Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` with a scripted `GhRunner`: one
+- [X] T009 [US1] Orchestrator tests in `orch-tests/orchestrator/main_ci.rs` with a scripted `GhRunner`: one
   cycle raises one event and its pointer (FR-011), to the coordinator only; two coordinators with the project
   and a third without it; a stopped one, told when it runs again; a project no longer selected; two projects
   with one repository; two tokens of which one is refused; a repository not on GitHub and one without a token;
   each `CiReason` stores no event, keeps the state and logs the reason once, without the token (FR-009); each one-event assertion
   covers a single `cycle_once`
-- [ ] T010 [US1] Orchestrator tests for the request budget in `orch-tests/orchestrator/main_ci.rs` (FR-013):
+- [X] T010 [US1] Orchestrator tests for the request budget in `orch-tests/orchestrator/main_ci.rs` (FR-013):
   requests counted over a simulated hour with many ended runs stay at most 300, also with a restart after the
   other requests are used; the distances hold over a restart; a time is saved before its request is sent; passed-run jobs that are not urgent
   stop at 35 of the 55 requests, urgent ones go on
-- [ ] T011 [US1] `Budget` (`cycle` 40 s, `branch` 5 min, `look` every second cycle, `other` at most 55 in 60
+- [X] T011 [US1] `Budget` (`cycle` 40 s, `branch` 5 min, `look` every second cycle, `other` at most 55 in 60
   minutes, passed-run jobs only under 35), `watched`, `cycle_once` and `watch` (one blocking task for each
   repository; `MICOLD_PR_POLL_SECS` shortens the cycle) in `orch/main_ci_watch.rs`; events through
   `messages::pointers_of` and `coordinator_calls::deliver_or_park`
