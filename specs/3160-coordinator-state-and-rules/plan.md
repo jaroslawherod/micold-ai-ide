@@ -2,7 +2,7 @@
 
 ## State area
 
-- `micold-core/src/coordination/area_files.rs`: the ask and answer types, the path rules, the version
+- `micold-core/src/platform/area_files.rs`: the ask and answer types, the path rules, the version
   (SHA-256 of the bytes). Pure.
 - `micold-daemon/src/coordination/state_area/files.rs`: list, read, write (under `COMMITTING`).
 - Link: `ClientMsg::CoordinatorAreaFiles { req, coordinator, ask }`, orchestrator-only, capability
