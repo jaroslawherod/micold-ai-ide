@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-d57s6o
 started: 2026-12-27
 phase: milestones
-next_step: "Re-review of c49ea0949..HEAD without what came from main; then PR 3 for M4a and M4b with /tmp/scratch-3060/pr-body.md (fill in REREVIEW), with the label run-e2e"
+next_step: "PR 3188 (M4a, M4b): CI green, merge; then the close unit in a fresh thread"
 prs:
   - pr: 3077
     purpose: "Design, M1a to M1d"
@@ -23,6 +23,9 @@ prs:
     purpose: "M2a to M3c"
     state: merged
     sha: 37e10c28d78f4bcc280db44ebaf250393e44e49b
+  - pr: 3188
+    purpose: "M4a and M4b"
+    state: open
 milestones:
   - id: M1a
     tasks: T001-T012
