@@ -227,7 +227,7 @@ Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no s
 install the operators from charts that `scripts/dev/install-kube-tools.sh` pins (sha256-checked, #1740), through the helmfile.
 
 - `kube-prod-e2e` is a matrix of five shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e/e2e-kind-prod.sh` (rows P1..P8), `local-a` to `local-d`
-  run parts a to d (`MICOLD_E2E_PART`) of `scripts/e2e/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L27, B1..B3, below; L25, L10, L15, B1, B2 in part b; L20, L21 in part c and
+  run parts a to d (`MICOLD_E2E_PART`) of `scripts/e2e/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L29, B1..B3, below; L25, L10, L15, B1, B2 in part b; L20, L21, L29 in part c and
   L22..L24 in part d: a coordinator's daemon, volume, sign-in file, conversation and worker's session record over each restart of the
   stack, #2829; a worker resumed from its conversation needs a signed-in CLI, so only in-process tests cover it). The carry-over from an earlier
   local-stack layout (`upgrade-a/b/c`, rows S5, M1..M9) is gone (#2826), and so is the process-mode local stack. A pull request runs the legs
