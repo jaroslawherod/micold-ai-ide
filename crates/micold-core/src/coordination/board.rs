@@ -123,6 +123,8 @@ pub enum MoveCause {
     StartCancelled,
     /// It was put on hold while its worker started; it is back in TODO, on hold (#2956 FR-031).
     HeldAtStart,
+    /// Its worker said that something is missing (#3060 FR-013); it is back in TODO without a worker.
+    NotReady,
     /// Its plan is recorded.
     Planned,
     /// Its pull requests are reported.
@@ -161,13 +163,14 @@ pub enum MoveCause {
 
 impl MoveCause {
     /// Every cause.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Started,
         Self::FastPath,
         Self::StartFailed,
         Self::NoRoom,
         Self::StartCancelled,
         Self::HeldAtStart,
+        Self::NotReady,
         Self::Planned,
         Self::Reported,
         Self::Green,
@@ -210,6 +213,7 @@ impl MoveCause {
             Self::NoRoom => "no_room",
             Self::StartCancelled => "start_cancelled",
             Self::HeldAtStart => "held_at_start",
+            Self::NotReady => "not_ready",
             Self::Planned => "planned",
             Self::Reported => "reported",
             Self::Green => "green",

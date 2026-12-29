@@ -173,6 +173,7 @@ fn launch(rig: &Rig, env: Vec<(String, String)>) -> LaunchSpec {
         model: Default::default(),
         effort: Default::default(),
         cli_args: Vec::new(),
+        flow: None,
     }
 }
 

@@ -1528,6 +1528,24 @@ const TOOLS: &[Tool] = &[
         shipped: true,
     },
     Tool {
+        name: "report_not_ready",
+        description: "Say that your task lacks something without which it cannot be planned (workers \
+            only), once the flow of the task says so: the task goes back to To do, your unit is \
+            closed and your coordinator is told what is missing. Not after a plan was recorded. End \
+            your turn after it. A repeat gets the same answer.",
+        properties: || {
+            json!({
+                "missing": {"type": "array", "minItems": 1, "maxItems": MAX_MISSING,
+                    "items": {"type": "string", "minLength": 1},
+                    "description": "What is missing, one text for each part, each at most 1 KiB."},
+            })
+        },
+        required: &["missing"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
         name: "report_plan_invalid",
         description: "Say that the recorded plan of a task in IMPLEMENT does not hold: the task goes \
             back to PLAN with your reason and needs a new plan. A worker reports its own task; a \
@@ -1945,6 +1963,7 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         | "clear_task_first"
         | "report_pr"
         | "record_plan"
+        | "report_not_ready"
         | "report_plan_invalid"
         | "watch_pr"
         | "list_prs"
@@ -1964,6 +1983,9 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         _ => unreachable!("every catalog entry is parsed above"),
     })
 }
+
+/// How many missing parts `report_not_ready` takes.
+pub const MAX_MISSING: usize = 20;
 
 /// The largest issue number the form accepts (a GitHub issue number is a 32-bit integer).
 const MAX_GITHUB_ISSUE: u64 = 2_147_483_647;

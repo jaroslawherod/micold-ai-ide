@@ -28,7 +28,7 @@ import type { DecisionAsk } from "./DecisionDialog";
 import { workerHref } from "./desk/address";
 import { Mark } from "./Mark";
 import { PrChip } from "./PrChip";
-import { StartRefusal } from "./StartRefusal";
+import { FlowRefused, StartRefusal } from "./StartRefusal";
 import { TaskAutoFix } from "./TaskAutoFix";
 import { useItemText } from "./useItemText";
 import { WorkerPodState } from "./WorkerPod";
@@ -165,6 +165,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst
         />
       ))}
       {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
+      {task.flow_refusal ? <FlowRefused task={id} refusal={task.flow_refusal} /> : null}
       <WorkerPodState pod={podOnBoard(task)} ended={task.pod ? null : task.start_cause} testID={`task-pod-${id}`} />
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
       {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}

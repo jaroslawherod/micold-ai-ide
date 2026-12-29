@@ -171,6 +171,20 @@ pub(super) async fn revive_in(
     Ok(())
 }
 
+/// Close the unit `id` in the caller's transaction, whatever its state.
+pub(super) async fn close_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE units SET state = 'done' WHERE tenant_id = $1 AND id = $2")
+        .bind(tenant.to_owned())
+        .bind(id.to_owned())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Insert `new` as the running unit `id`, in the caller's transaction.
 pub(super) async fn insert_in(
     conn: &mut AnyConnection,

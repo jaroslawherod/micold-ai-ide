@@ -14,12 +14,12 @@ impl Stand {
     /// A worker that committed a file and reported pull request 7 of its task, with the task.
     pub(super) async fn with_pull_request(&self, office: &Office) -> (WorkerRecord, String) {
         let (row, task) = self.at_work(office).await;
-        self.reports(office, &row, &task, 7).await;
+        self.makes_pull_request(office, &row, &task, 7).await;
         (row, task)
     }
 
     /// The worker of `row` commits a file and reports pull request `number` of its `task`.
-    pub(super) async fn reports(
+    pub(super) async fn makes_pull_request(
         &self,
         office: &Office,
         row: &WorkerRecord,
@@ -47,6 +47,7 @@ impl Stand {
 
     /// Somebody merges pull request 7 on GitHub and the runtime reads it.
     async fn merged_on_github(&self) {
+        self.github_reads_fail();
         self.sql(
             "UPDATE pr_monitors SET state = 'merged', ci = 'passing', read_at = created_at + 1",
         )

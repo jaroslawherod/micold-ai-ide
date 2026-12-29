@@ -147,24 +147,25 @@ pub fn foreign_repositories(rows: &[ProjectRow], identity: &str) -> Vec<ProjectI
 }
 
 /// The GitHub access of the repositories of `row`, one of `rows`; nothing is remembered, so a saved
-/// setting counts at once (SC-003). **Blocking**, up to [`TIMEOUT`].
+/// setting counts at once (SC-003). GitHub is at `base`. **Blocking**, up to [`TIMEOUT`].
 pub fn repositories(
+    base: &str,
     tokens: &TokenService,
     rows: &[ProjectRow],
     row: &ProjectRow,
 ) -> Result<Vec<RepositoryAccess>, CoordinatorCallError> {
-    repositories_within(tokens, rows, row, TIMEOUT)
+    repositories_within(base, tokens, rows, row, TIMEOUT)
 }
 
 /// [`repositories`] with `limit` for GitHub (#2915): one not answered by then is not verified.
 /// **Blocking**, up to `limit`.
 pub fn repositories_within(
+    base: &str,
     tokens: &TokenService,
     rows: &[ProjectRow],
     row: &ProjectRow,
     limit: Duration,
 ) -> Result<Vec<RepositoryAccess>, CoordinatorCallError> {
-    let base = micold_daemon::trackers::github_http::base_url();
     let (mut known, mut asks) = (Vec::new(), Vec::new());
     for one in &row.repositories {
         let url = crate::coordination::pr_watch::repository_url_of(&row.identity, &one.label, rows);
@@ -181,7 +182,7 @@ pub fn repositories_within(
                 repo,
                 token,
                 gh: Box::new(micold_daemon::trackers::github_http::HttpGh::new(
-                    &base, value,
+                    base, value,
                 )),
             }),
             Err(missing) => known.push(missing),

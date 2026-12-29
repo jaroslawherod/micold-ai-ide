@@ -757,6 +757,11 @@ pub enum ClientMsg {
         /// `session-picks/1`.
         #[serde(default)]
         effort: crate::sessions::structured::effort::EffortChoice,
+        /// The flow the session runs by (#3060): stored with it before its first launch. A daemon that
+        /// does not have it refuses the create. Sent only to a daemon announcing `task-flow/1`; always
+        /// written, as postcard is not self-describing.
+        #[serde(default)]
+        flow: Option<TaskFlowRef>,
     },
     /// A user message for a structured session (feature 938, FR-008; feature 941): written to its
     /// CLI as one stream-json user message, or queued while a turn is open. Answered
@@ -1342,6 +1347,13 @@ pub enum ClientMsg {
         /// The session's effort.
         #[serde(default)]
         effort: crate::sessions::structured::effort::EffortChoice,
+        /// The flow it runs by, as [`ClientMsg::SessionCreate`]'s (#3060).
+        #[serde(default)]
+        flow: Option<TaskFlowRef>,
+        /// Whether it is started beside a session that the root has: it replaces one that does not
+        /// come back (#3060).
+        #[serde(default)]
+        allow_additional_session: bool,
     },
     /// The orchestrator hands the access of a unit's workspace session again (#2816, FR-013): after
     /// a restart of the daemon, before the session resumes, and when a token or the author of its
@@ -1461,6 +1473,23 @@ pub enum ClientMsg {
     WorkerHold {
         /// Correlation id.
         req: u64,
+    },
+    /// The orchestrator hands the flow of a task (#3060): before a worker's session of it starts, and
+    /// again when the daemon says that it does not have it ([`SessionSummary::flow_missing`]). Both
+    /// texts are those that were stored at the task's start; together at most 1 MiB. Sent only to a
+    /// daemon announcing `task-flow/1`. Answered [`OperationResult::TaskFlowStored`], or
+    /// `OperationError` `Refused` with why the daemon cannot run it.
+    PutTaskFlow {
+        /// Correlation id.
+        req: u64,
+        /// The task on the board.
+        task: crate::coordination::work_order::TaskId,
+        /// What names `bundle` with `context`; the daemon computes it itself and refuses another one.
+        digest: String,
+        /// The combined flow, JSON.
+        bundle: String,
+        /// The facts of the task at its start, JSON.
+        context: String,
     },
 }
 
@@ -2571,6 +2600,10 @@ pub struct SessionSummary {
     /// has, and for a terminal session. Absent on an older frame means `None`.
     #[serde(default)]
     pub reported_model: Option<String>,
+    /// The flow the session runs by and this daemon does not have (#3060): it does not start before the
+    /// orchestrator handed it again. Absent on an older frame means that nothing is missing.
+    #[serde(default)]
+    pub flow_missing: Option<Box<TaskFlowRef>>,
     /// The question with which the session's last turn ended (#2901): live only; `None` when it
     /// ended with none, and once the session works again. Absent on an older frame means `None`.
     #[serde(default)]
@@ -3186,6 +3219,23 @@ pub enum OperationResult {
     },
     /// The answer to [`ClientMsg::WorkerHold`] (#2996).
     WorkerHold(HoldAnswer),
+    /// The answer to [`ClientMsg::PutTaskFlow`] (#3060): the daemon has the flow.
+    TaskFlowStored {
+        /// The task.
+        task: crate::coordination::work_order::TaskId,
+        /// The flow's digest.
+        digest: String,
+    },
+}
+
+/// The flow a worker's session runs by (#3060): the task it was fixed for, and the digest of the flow
+/// with the facts of one start of that task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskFlowRef {
+    /// The task on the board.
+    pub task: crate::coordination::work_order::TaskId,
+    /// SHA-256 of both texts, one behind the other, in hexadecimal.
+    pub digest: String,
 }
 
 /// Whether a worker's daemon keeps its sessions from working now (#2996).
@@ -3693,6 +3743,7 @@ mod attention_wire_tests {
             hook_activity: None,
             interrupted_at: None,
             state_since: None,
+            flow_missing: None,
         };
 
         assert_eq!(
@@ -3738,6 +3789,7 @@ mod attention_wire_tests {
             hook_activity: None,
             interrupted_at: None,
             state_since: None,
+            flow_missing: None,
         };
 
         assert!(
@@ -4065,6 +4117,8 @@ mod coordinator_area_tests {
             access: None,
             model: Default::default(),
             effort: Default::default(),
+            flow: None,
+            allow_additional_session: false,
         });
         let access = crate::coordination::work_order::WorkspaceAccess {
             task_id: crate::coordination::work_order::TaskId::for_location("d:/w"),
@@ -4109,6 +4163,8 @@ mod coordinator_area_tests {
             effort: crate::sessions::structured::effort::EffortChoice::Level(
                 crate::sessions::structured::effort::EffortLevel::parse("low").unwrap(),
             ),
+            flow: None,
+            allow_additional_session: true,
         });
         both_wires(&OperationResult::WorkspaceProvisioned {
             session: crate::sessions::session::SessionId::new(),
@@ -4133,6 +4189,42 @@ mod coordinator_area_tests {
         }
         let hold = serde_json::to_value(ClientMsg::WorkerHold { req: 5 }).unwrap();
         assert_eq!(hold, serde_json::json!({"WorkerHold": {"req": 5}}));
+    }
+
+    /// #3060: the texts of a flow arrive as they were stored, and a start names it.
+    #[test]
+    fn the_flow_of_a_task_survives_both_wires_as_it_was_stored() {
+        let task: crate::coordination::work_order::TaskId =
+            serde_json::from_value(serde_json::json!("t-1")).unwrap();
+        let digest = "0".repeat(64);
+        both_wires(&ClientMsg::PutTaskFlow {
+            req: 4,
+            task: task.clone(),
+            digest: digest.clone(),
+            bundle: "{\"index\":\"“a”\\n\\u00e9\"}\n".into(),
+            context: "{ \"format\" : 1 }".into(),
+        });
+        both_wires(&OperationResult::TaskFlowStored {
+            task: task.clone(),
+            digest: digest.clone(),
+        });
+        let mut create = serde_json::json!({"SessionCreate": {"req": 1, "project": "/p",
+            "worktree_dir": "w", "provider": "ClaudeCode"}});
+        let read = |json: &serde_json::Value| {
+            let read: ClientMsg = serde_json::from_value(json.clone()).unwrap();
+            both_wires(&read);
+            let ClientMsg::SessionCreate { flow, .. } = read else {
+                unreachable!()
+            };
+            flow
+        };
+        assert_eq!(
+            read(&create),
+            None,
+            "an orchestrator from before names none"
+        );
+        create["SessionCreate"]["flow"] = serde_json::json!({"task": "t-1", "digest": digest});
+        assert_eq!(read(&create), Some(TaskFlowRef { task, digest }));
     }
 
     #[test]

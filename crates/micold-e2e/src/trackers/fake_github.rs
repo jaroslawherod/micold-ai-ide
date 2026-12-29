@@ -54,15 +54,27 @@
 //! (#2816), and `POST /repos/{repo}/issues` files one. Such an issue, while open, is in the
 //! repository's issue list and is found by a search for a text in its title or body. `GET /__issues`
 //! returns them all: `[{"repo":"octo/repo","number":100,"title":"...","body":"...","state":"open"}]`.
+//!
+//! A repository's branch heads, trees and blobs are read over REST from the bare repository itself
+//! (#3060): `GET /repos/{repo}/git/ref/heads/{branch}`, `/git/trees/{sha}[?recursive=1]` and
+//! `/git/blobs/{sha}`. `POST /__fail` with `{"path":"/repos/octo/repo/issues/7","status":502}` makes every
+//! REST request whose path starts with `path` answer `status`, until it is sent with status 200.
+//!
+//! It is also the model of the sessions on kind whose `ANTHROPIC_BASE_URL` names it (#3060):
+//! `POST /__model` with the rules of [`crate::sessions::fake_model`] sets how `POST /v1/messages` is
+//! answered and forgets what was asked before, and `GET /__model` returns the bodies of these requests.
+//! The pods reach this fake already, so no other image, chart value or network exception is needed.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
+
+use crate::sessions::fake_model::{respond, Rule, MESSAGES};
 
 const DIFF: &str = "diff --git a/src/z.rs b/src/z.rs\n\
 index 1111111..2222222 100644\n\
@@ -74,7 +86,7 @@ index 1111111..2222222 100644\n\
 +more\n";
 
 /// One request as the log keeps it.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Seen {
     /// The HTTP method.
     pub method: String,
@@ -160,12 +172,16 @@ pub fn seed(repos: &Path) {
     seed_repo(repos, "octo/repo");
 }
 
-/// The bare repository `<owner>/<repo>` with a `main` branch and one commit, unless it exists.
+/// The bare repository `<owner>/<repo>` with a `main` branch and one commit, unless it has that branch.
 pub fn seed_repo(repos: &Path, name: &str) {
     let (owner, repo) = name.split_once('/').expect("owner/repo");
     let bare = repos.join(format!("{owner}/{repo}.git"));
-    if bare.exists() {
+    if git_read(&bare, &["rev-parse", "--verify", "refs/heads/main"]).is_some() {
         return;
+    }
+    if bare.exists() {
+        // A build cache that is restored in CI keeps the folders and none of the files.
+        std::fs::remove_dir_all(&bare).expect("the broken repository removed");
     }
     let work = repos.join(format!("{owner}/.seed-{repo}"));
     std::fs::create_dir_all(&work).expect("a seed directory");
@@ -224,6 +240,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
         script_pr(&request.body)
     } else if request.path() == "/__issue" && request.method == "POST" {
         script_issue(&request.body)
+    } else if request.path() == "/__fail" && request.method == "POST" {
+        script_failure(repos, &request.body)
     } else if request.path() == "/__issues" {
         Reply::json(200, &Value::Array(lock(&ISSUES).clone()))
     } else if request.path() == "/__bind" && request.method == "POST" {
@@ -248,6 +266,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
             })
             .collect();
         Reply::json(200, &Value::Array(rows))
+    } else if request.path() == "/__model" || request.path().starts_with(MESSAGES) {
+        model(&request)
     } else if request.path().starts_with("/mcp/") {
         // #2175 M17: the fake upstream MCP server. Its credential is never printed.
         let answered = crate::trackers::fake_upstream::respond(
@@ -453,6 +473,12 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
             .unwrap_or(401);
         return Reply::json(status, &json!({"message": "Bad credentials"}));
     }
+    if let Some(renamed) = renamed(request, repos) {
+        return match renamed {
+            Ok(moved) => moved,
+            Err(request) => route(&request, authorization, repos, private_git),
+        };
+    }
     let path = request.path();
     let mut named = path
         .strip_prefix("/repos/")
@@ -462,6 +488,9 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
         if !may_use(token, &format!("{owner}/{name}")) {
             return Reply::json(404, &json!({"message": "Not Found"}));
         }
+    }
+    if let Some(status) = failure_of(repos, path) {
+        return Reply::json(status, &json!({"message": "Scripted failure"}));
     }
     if request.method == "POST" && path == "/graphql" {
         return graphql(&request.body);
@@ -475,7 +504,9 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     if request.method != "GET" {
         return Reply::json(404, &json!({"message": "Not Found"}));
     }
-    if let Some(reply) = repository(path, token, repos) {
+    if let Some(reply) =
+        repository(path, token, repos).or_else(|| git_object(path, request.query(), repos))
+    {
         return reply;
     }
     match path {
@@ -523,13 +554,89 @@ fn repository(path: &str, token: &str, repos: &Path) -> Option<Reply> {
         return None;
     }
     let push = !token.starts_with(READ_ONLY);
+    let head = git_read(&bare, &["symbolic-ref", "--short", "HEAD"]).unwrap_or_default();
+    let branch = String::from_utf8_lossy(&head).trim().to_owned();
     Some(Reply::json(
         200,
-        &json!({"name": name, "full_name": format!("{owner}/{name}"),
-            "private": bare.join(PRIVATE_MARKER).exists(), "default_branch": "main",
+        &json!({"id": number_of(repos, &format!("{owner}/{name}"), false),
+            "name": name, "full_name": format!("{owner}/{name}"),
+            "private": bare.join(PRIVATE_MARKER).exists(), "default_branch": branch,
             "allow_squash_merge": true, "allow_merge_commit": true, "allow_rebase_merge": false,
             "permissions": {"admin": false, "push": push, "pull": true}}),
     ))
+}
+
+/// What `git args` prints in the bare repository `bare`; `None` when it fails.
+fn git_read(bare: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut git = Command::new("git");
+    let ran = git.arg("--git-dir").arg(bare).args(args).output().ok()?;
+    ran.status.success().then_some(ran.stdout)
+}
+
+/// `GET /repos/{owner}/{name}/git/...` (#3060): the head of a branch, a tree or a blob of the bare
+/// repository, as GitHub answers it; `None` for any other path or an object that does not exist.
+fn git_object(path: &str, query: &str, repos: &Path) -> Option<Reply> {
+    let (repo, asked) = path.strip_prefix("/repos/")?.split_once("/git/")?;
+    let bare = repos.join(format!("{repo}.git"));
+    if repo.contains("..") || !bare.is_dir() {
+        return None;
+    }
+    let text = |out: Vec<u8>| String::from_utf8_lossy(&out).trim().to_owned();
+    if let Some(branch) = asked.strip_prefix("ref/heads/") {
+        let name = format!("refs/heads/{branch}");
+        let sha = text(git_read(&bare, &["rev-parse", "--verify", "-q", &name])?);
+        return Some(Reply::json(
+            200,
+            &json!({"ref": name, "object": {"type": "commit", "sha": sha}}),
+        ));
+    }
+    let (kind, sha) = asked.split_once('/')?;
+    if sha.is_empty() || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    match kind {
+        "trees" => {
+            let mut args = vec!["ls-tree", "-z", "-l"];
+            if query.contains("recursive=") {
+                args.extend(["-r", "-t"]);
+            }
+            args.push(sha);
+            let listed = git_read(&bare, &args)?;
+            let entry = |line: &[u8]| {
+                let line = String::from_utf8_lossy(line);
+                let (facts, path) = line.split_once('\t')?;
+                let facts: Vec<&str> = facts.split_whitespace().collect();
+                let &[mode, kind, sha, size] = &facts[..] else {
+                    return None;
+                };
+                let mut entry = json!({"path": path, "mode": mode, "type": kind, "sha": sha});
+                if let Ok(size) = size.parse::<u64>() {
+                    entry["size"] = json!(size);
+                }
+                Some(entry)
+            };
+            let tree: Vec<Value> = listed.split(|b| *b == 0).filter_map(entry).collect();
+            let answer = json!({"sha": sha, "tree": tree, "truncated": false});
+            Some(Reply::json(200, &answer))
+        }
+        "blobs" => {
+            use base64::Engine as _;
+            let content = git_read(&bare, &["cat-file", "blob", sha])?;
+            let size = content.len();
+            let mut encoded = base64::engine::general_purpose::STANDARD.encode(content);
+            // GitHub breaks the lines.
+            let mut at = 60;
+            while at < encoded.len() {
+                encoded.insert(at, '\n');
+                at += 61;
+            }
+            Some(Reply::json(
+                200,
+                &json!({"sha": sha, "size": size, "encoding": "base64", "content": encoded}),
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// Whether the fake leaves `request` without an answer ([`SILENT`]).
@@ -785,6 +892,106 @@ fn script_issue(body: &[u8]) -> Reply {
     Reply::json(200, &json!({"ok": true}))
 }
 
+/// The statuses that requests of a path answer instead of their own; see `POST /__fail`. Each fake has
+/// its own, by the folder of its repositories.
+static FAILURES: Mutex<BTreeMap<(PathBuf, String), u16>> = Mutex::new(BTreeMap::new());
+
+fn script_failure(repos: &Path, body: &[u8]) -> Reply {
+    let asked: Value = serde_json::from_slice(body).unwrap_or_default();
+    let status = asked["status"].as_u64().and_then(|s| u16::try_from(s).ok());
+    let (Some(path), Some(status)) = (asked["path"].as_str(), status) else {
+        return Reply::json(400, &json!({"message": "path and status are required"}));
+    };
+    fail(repos, path, status);
+    Reply::json(200, &json!({"ok": true}))
+}
+
+fn fail(repos: &Path, path: &str, status: u16) {
+    let mut failures = lock(&FAILURES);
+    let key = (repos.to_path_buf(), path.to_owned());
+    if status == 200 {
+        failures.remove(&key);
+    } else {
+        failures.insert(key, status);
+    }
+}
+
+/// A repository whose number somebody asked for: its fake, its name, and whether it was renamed.
+type Numbered = (PathBuf, String, bool);
+
+/// The repositories by their numbers. What is asked of a renamed one by its name is sent to its number, as
+/// GitHub does.
+static NUMBERED: Mutex<Vec<Numbered>> = Mutex::new(Vec::new());
+
+/// The paths of a fake that send whoever asks to another place: a path of the fake, or a whole URL.
+static MOVED: Mutex<Vec<(PathBuf, String, String)>> = Mutex::new(Vec::new());
+
+/// The number of `repo`; with `renamed` it is asked for by that alone from now on.
+fn number_of(repos: &Path, repo: &str, renamed: bool) -> usize {
+    let mut all = lock(&NUMBERED);
+    let known = all
+        .iter()
+        .position(|(of, name, _)| of == repos && name == repo);
+    let number = known.unwrap_or_else(|| {
+        all.push((repos.to_owned(), repo.to_owned(), false));
+        all.len() - 1
+    });
+    all[number].2 |= renamed;
+    number
+}
+
+fn moved(request: &Request, to: &str) -> Reply {
+    let host = request.header("host").unwrap_or_default();
+    let to = match to.strip_prefix('/') {
+        Some(path) => format!("http://{host}/{path}"),
+        None => to.to_owned(),
+    };
+    let mut reply = Reply::json(301, &json!({"message": "Moved Permanently", "url": to}));
+    reply.headers.push(("Location".into(), to));
+    reply
+}
+
+/// For a request of a path that moved, or of a renamed repository by its old name, the way to it, and for
+/// one of a repository by its number the request to answer instead.
+fn renamed(request: &Request, repos: &Path) -> Option<Result<Reply, Request>> {
+    let of_path =
+        |(of, path, _): &&(PathBuf, String, String)| of == repos && path == request.path();
+    if let Some((_, _, to)) = lock(&MOVED).iter().find(of_path) {
+        return Some(Ok(moved(request, to)));
+    }
+    let all = lock(&NUMBERED);
+    if let Some(rest) = request.target.strip_prefix("/repositories/") {
+        let (number, rest) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+        let (_, repo, _) = all.get(number.parse::<usize>().ok()?)?;
+        let target = format!("/repos/{repo}{rest}");
+        return Some(Err(Request {
+            method: request.method.clone(),
+            target,
+            headers: vec![("x-by-number".into(), "1".into())],
+            body: request.body.clone(),
+        }));
+    }
+    if request.header("x-by-number").is_some() {
+        return None;
+    }
+    let (number, rest) = all
+        .iter()
+        .enumerate()
+        .find_map(|(number, (of, repo, renamed))| {
+            let rest = request.target.strip_prefix(&format!("/repos/{repo}"))?;
+            let whole = rest.is_empty() || rest.starts_with(['/', '?']);
+            (*renamed && of == repos && whole).then_some((number, rest))
+        })?;
+    Some(Ok(moved(request, &format!("/repositories/{number}{rest}"))))
+}
+
+fn failure_of(repos: &Path, path: &str) -> Option<u16> {
+    let failures = lock(&FAILURES);
+    let hits = |of: &Path, prefix: &str| of == repos && path.starts_with(prefix);
+    let mut of_path = failures.iter().filter(|((of, p), _)| hits(of, p));
+    of_path.next().map(|(_, status)| *status)
+}
+
 /// `POST /repos/{repo}/issues` (#2816); `None` for any other request.
 fn file_issue(request: &Request) -> Option<Reply> {
     let repo = request
@@ -922,15 +1129,42 @@ fn issue_request(request: &Request) -> Option<Reply> {
     })
 }
 
+/// The rules by which the model answers, and what it was asked since they were set.
+static MODEL: Mutex<(Vec<Rule>, Vec<Value>)> = Mutex::new((Vec::new(), Vec::new()));
+
+fn model(request: &Request) -> Reply {
+    let mut model = lock(&MODEL);
+    let posted = request.method == "POST";
+    if request.path() == "/__model" {
+        if !posted {
+            return Reply::json(200, &json!(model.1));
+        }
+        return match serde_json::from_slice(&request.body) {
+            Ok(rules) => {
+                *model = (rules, Vec::new());
+                Reply::json(200, &json!({"ok": true}))
+            }
+            Err(wrong) => Reply::json(400, &json!({"message": wrong.to_string()})),
+        };
+    }
+    let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+    let (status, kind, text) = respond(&model.0, request.path(), &body);
+    if posted && request.path() == MESSAGES {
+        model.1.push(body);
+    }
+    Reply {
+        status,
+        headers: vec![("Content-Type".into(), kind.into())],
+        body: text.into_bytes(),
+    }
+}
+
 fn script_pr(body: &[u8]) -> Reply {
     let script: Value = serde_json::from_slice(body).unwrap_or_default();
     let (Some(repo), Some(number)) = (script["repo"].as_str(), script["number"].as_u64()) else {
         return Reply::json(400, &json!({"message": "repo and number are required"}));
     };
-    SCRIPTED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert((repo.to_owned(), number), script.clone());
+    lock(&SCRIPTED).insert((repo.to_owned(), number), script.clone());
     Reply::json(200, &json!({"ok": true}))
 }
 
@@ -1216,6 +1450,7 @@ pub struct Running {
     /// `http://127.0.0.1:<port>`, the base a daemon clones from.
     pub base: String,
     log: Arc<Mutex<Vec<Seen>>>,
+    repos: PathBuf,
 }
 
 impl Running {
@@ -1238,6 +1473,40 @@ impl Running {
             .clone()
     }
 
+    /// Every REST request whose path starts with `path` answers `status` from now on; 200 ends that.
+    pub fn fail(&self, path: &str, status: u16) {
+        fail(&self.repos, path, status);
+    }
+
+    /// `repo` was renamed: a request by this name is sent on to the repository's number.
+    pub fn rename(&self, repo: &str) {
+        number_of(&self.repos, repo, true);
+    }
+
+    /// Issue `number` of `repo` was transferred to `other`, where it is `there`.
+    pub fn transfer(&self, repo: &str, number: u64, other: &str, there: u64) {
+        let other = number_of(&self.repos, other, false);
+        let to = format!("/repositories/{other}/issues/{there}");
+        self.send_on(&format!("/repos/{repo}/issues/{number}"), &to);
+    }
+
+    /// A request of `path` is sent on `to` another path or, as a whole URL, to another host.
+    pub fn send_on(&self, path: &str, to: &str) {
+        lock(&MOVED).push((self.repos.clone(), path.to_owned(), to.to_owned()));
+    }
+
+    /// The issue `number` of `repo` has these labels. Every fake of the process shows them.
+    pub fn label(&self, repo: &str, number: u64, labels: &[&str]) {
+        let labels = labels.iter().map(|&l| l.to_owned()).collect();
+        lock(&LABELS).insert((repo.to_owned(), number), labels);
+    }
+
+    /// Pull request `number` of `repo` reads as `script` says, as after `POST /__pr`. Every fake of the
+    /// process shows it.
+    pub fn pull(&self, repo: &str, number: u64, script: Value) {
+        lock(&SCRIPTED).insert((repo.to_owned(), number), script);
+    }
+
     /// Every request so far, oldest first.
     pub fn requests(&self) -> Vec<Seen> {
         self.log
@@ -1253,9 +1522,10 @@ pub fn start(repos: &Path, private_git: bool) -> Running {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
     let base = format!("http://{}", listener.local_addr().expect("a local address"));
     let log = Arc::new(Mutex::new(Vec::<Seen>::new()));
-    let (served, repos) = (Arc::clone(&log), repos.to_path_buf());
-    std::thread::spawn(move || accept_loop(&listener, &repos, &served, private_git));
-    Running { base, log }
+    let repos = repos.to_path_buf();
+    let (served, of) = (Arc::clone(&log), repos.clone());
+    std::thread::spawn(move || accept_loop(&listener, &of, &served, private_git));
+    Running { base, log, repos }
 }
 
 /// Accept connections on `listener` forever, one thread each.
@@ -1308,6 +1578,33 @@ mod tests {
     }
 
     #[test]
+    fn the_model_answers_by_the_rules_that_were_set_and_keeps_what_it_was_asked() {
+        let ask = |method: &str, path: &str, body: Value| {
+            let reply = model(&Request {
+                method: method.to_owned(),
+                target: path.to_owned(),
+                headers: Vec::new(),
+                body: body.to_string().into_bytes(),
+            });
+            (reply.status, String::from_utf8(reply.body).unwrap())
+        };
+        assert_eq!(ask("POST", "/__model", json!([{"lst": "x"}])).0, 400);
+        let rules = json!([{"last": "start", "answer": {"text": "begun"}}]);
+        assert_eq!(ask("POST", "/__model", rules.clone()).0, 200);
+        let body = json!({"model": "m", "messages": [{"role": "user", "content": "start"}]});
+        let (status, said) = ask("POST", "/v1/messages?beta=true", body.clone());
+        assert!(status == 200 && said.contains("begun"), "{said}");
+        assert_eq!(
+            ask("POST", "/v1/messages/count_tokens", body.clone()).0,
+            200
+        );
+        let asked = || serde_json::from_str::<Value>(&ask("GET", "/__model", Value::Null).1);
+        assert_eq!(asked().unwrap(), json!([body]));
+        ask("POST", "/__model", rules);
+        assert_eq!(asked().unwrap(), json!([]));
+    }
+
+    #[test]
     fn an_issue_keeps_its_labels_and_comments() {
         let ask = |method: &str, target: &str, body: Value| {
             let reply = issue_request(&Request {
@@ -1345,6 +1642,50 @@ mod tests {
             .0,
             404
         );
+    }
+
+    /// #3060: the files of a branch are read from the bare repository, all of one commit, and a scripted
+    /// failure answers until it is taken away.
+    #[test]
+    fn a_branch_a_tree_and_a_file_are_read_from_the_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let repos = dir.path().join("repos");
+        seed_repo(&repos, "octo/files");
+        let ask = |method: &str, target: &str| {
+            let request = Request {
+                method: method.into(),
+                target: format!("/repos/octo/files{target}"),
+                headers: Vec::new(),
+                body: Vec::new(),
+            };
+            let reply = route(&request, "Bearer fake-good", &repos, false);
+            let body: Value = serde_json::from_slice(&reply.body).unwrap();
+            (reply.status, body)
+        };
+        assert_eq!(ask("GET", "").1["default_branch"], "main");
+        let (status, head) = ask("GET", "/git/ref/heads/main");
+        assert_eq!((status, &head["object"]["type"]), (200, &json!("commit")));
+        let sha = head["object"]["sha"].as_str().unwrap();
+        let (_, tree) = ask("GET", &format!("/git/trees/{sha}?recursive=1"));
+        let file = &tree["tree"][0];
+        assert_eq!(
+            (&file["path"], &file["mode"], &file["type"]),
+            (&json!("README.md"), &json!("100644"), &json!("blob"))
+        );
+        let blob = format!("/git/blobs/{}", file["sha"].as_str().unwrap());
+        let content = ask("GET", &blob).1["content"].as_str().unwrap().to_owned();
+        assert_eq!(base64_decode(&content), b"# hello from the fake GitHub\n");
+        assert_eq!(ask("GET", "/git/ref/heads/gone").0, 404);
+
+        let fail = |status: u16| {
+            let script = json!({"path": "/repos/octo/files/git/ref", "status": status});
+            script_failure(&repos, script.to_string().as_bytes());
+        };
+        fail(502);
+        assert_eq!(ask("GET", "/git/ref/heads/main").0, 502);
+        assert_eq!(ask("GET", &blob).0, 200, "of its path alone");
+        fail(200);
+        assert_eq!(ask("GET", "/git/ref/heads/main").0, 200);
     }
 
     fn run_git(dir: &Path, args: &[&str]) -> std::process::Output {
@@ -1393,6 +1734,24 @@ mod tests {
 
     /// #2816: a repository answers what the token may do there, `gh` is told whose the token is, and
     /// a silent token gets no answer.
+    /// A cache that CI restores keeps the folders of a repository and not its files.
+    #[test]
+    fn a_repository_that_lost_its_files_is_seeded_again_and_a_whole_one_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let bare = dir.path().join("octo/repo.git");
+        for folder in ["objects/pack", "refs/heads"] {
+            std::fs::create_dir_all(bare.join(folder)).unwrap();
+        }
+        let head = || git_read(&bare, &["rev-parse", "--verify", "refs/heads/main"]);
+        seed(dir.path());
+        let first = head().expect("a branch main");
+        git(&bare, &["branch", "kept"]);
+        seed(dir.path());
+        assert_eq!(head(), Some(first.clone()));
+        let kept = git_read(&bare, &["rev-parse", "--verify", "refs/heads/kept"]);
+        assert_eq!(kept, Some(first));
+    }
+
     #[test]
     fn a_repository_answers_the_permissions_of_the_token() {
         let dir = tempfile::tempdir().unwrap();

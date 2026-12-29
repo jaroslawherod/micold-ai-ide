@@ -16,6 +16,7 @@ async fn closing_a_done_worker_with_a_merged_pr_frees_its_place() {
     git(&at, &["add", "mine"]);
     git(&at, &["commit", "-qm", "squashed"]);
     let head = git(&at, &["rev-parse", "HEAD"]);
+    stand.github_reads_fail();
     let monitor = format!(
         "INSERT INTO pr_monitors (id, tenant_id, coordinator_id, project, repository, number, state, \
          ci, review, head_sha, version, read_at, failing_checks, created_at) VALUES ('m1', 'default', '{}', '{A}', 'a', 7, \
@@ -167,7 +168,7 @@ async fn paused_task_gives_its_place_and_returns_with_its_conversation() {
     until("its turn ended", async || !stand.in_turn(&row)).await;
     let (session, at) = (stand.session(&row).await, stand.worktree(&row));
     crate::ws_stateless_restart::leave_conversation(&at, session.parse().unwrap());
-    stand.reports(&office, &row, &task, 8).await;
+    stand.makes_pull_request(&office, &row, &task, 8).await;
     github_says(&stand, 8, GREEN).await;
     until("it is paused", async || {
         let item = stand.task(&office, &task).await;

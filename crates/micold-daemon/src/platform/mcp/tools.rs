@@ -375,6 +375,7 @@ const MESSAGE_TOOLS: &[&str] = &[
     // The PR tools (#2778 M6): report_pr from a worker, the others from a coordinator.
     "report_pr",
     "record_plan",
+    "report_not_ready",
     "report_plan_invalid",
     "watch_pr",
     "list_prs",

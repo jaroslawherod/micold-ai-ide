@@ -56,7 +56,7 @@ use crate::coordination::service::CoordinationService;
 use crate::fleet::directory::InProcess;
 use crate::fleet::link_start::{project_holding, LinkStartOps};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
-use crate::fleet::provisioning::crd::read_template;
+use crate::fleet::provisioning::crd::read_template_and_variables;
 use crate::fleet::provisioning::worker_settings::{refer_to_settings, SettingsError};
 use crate::fleet::provisioning::{ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::runtime::Shared;
@@ -378,9 +378,15 @@ impl WorkerPods {
 
     /// The template as a start reads it, in time for its answer.
     pub(super) async fn template(&self) -> TemplateSeen {
-        let read = read_template(&*self.hands.template.api, &self.hands.template.name);
+        self.template_and_variables().await.0
+    }
+
+    /// [`Self::template`], and the names of the variables it gives a pod (#3060).
+    pub(super) async fn template_and_variables(&self) -> (TemplateSeen, Vec<String>) {
+        let template = &self.hands.template;
+        let read = read_template_and_variables(&*template.api, &template.name);
         let read = tokio::time::timeout(READ_LIMIT, read).await;
-        read.unwrap_or(TemplateSeen::NotRead)
+        read.unwrap_or((TemplateSeen::NotRead, Vec::new()))
     }
 
     /// The places of the template and its instances in the cluster now, read in time for an answer;
@@ -1093,6 +1099,7 @@ impl WorkerPods {
             format!("{} / {}", row.project, row.worktree),
         );
         let (asked, session) = (daemon.clone(), row.session.clone());
+        let task = row.task.clone();
         let made = self
             .db(move |coordination| {
                 let reservations = SqlReservationStore::new(
@@ -1107,7 +1114,11 @@ impl WorkerPods {
                         micold_core::sessions::session::AiCli::ClaudeCode,
                     ),
                     None,
-                );
+                )
+                .with_flow(match &task {
+                    Some(task) => coordination.flows.handed(task).map_err(text)?,
+                    None => None,
+                });
                 ops.prepare_session(&session);
                 let only = [alone(asked, &placed)];
                 Ok(start_unit(
@@ -1133,6 +1144,9 @@ impl WorkerPods {
             Ok(Err(StartRefusal::NoCapacity { .. })) => Some(StartSeen::Failed(
                 "its worktree or its session could not be made".to_owned(),
             )),
+            Ok(Err(StartRefusal::TooOld(cause) | StartRefusal::FlowRefused(cause))) => {
+                Some(StartSeen::Failed(cause))
+            }
             Ok(Err(StartRefusal::Store(error))) | Err(error) => {
                 tracing::warn!(unit = row.unit, %error, "worker pod: its session was not started");
                 None
@@ -1158,12 +1172,8 @@ impl WorkerPods {
                 let Some(task) = coordination.queue.get(&id).map_err(text)? else {
                     return Ok((None, session));
                 };
-                let plan = coordination
-                    .queue
-                    .plan(&id)
-                    .map_err(text)?
-                    .map(|(plan, _)| plan);
-                let prompt = super::operations::start_task::first_prompt(&task, plan);
+                let prompt = super::operations::start_task::prompt_of(coordination, &task);
+                let prompt = prompt.map_err(text)?;
                 Ok((Some(prompt), session))
             })
             .await;

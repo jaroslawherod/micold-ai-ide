@@ -143,7 +143,9 @@ async fn a_conflict_goes_back_to_the_worker_until_it_is_resolved() {
     assert_eq!(told["prs"][0]["base"], "release/2", "{told}");
     let method = "merge origin/release/2 into your branch (no rebase, no force push)";
     let next = told["next"].as_str().unwrap();
-    assert!(next.starts_with(method), "{next}");
+    // By a flow it is part of a step (#3060).
+    assert!(next.contains("micold-flow"), "{next}");
+    assert!(next.contains(method), "{next}");
 
     let session = rig.session(&task).await;
     let report = json!({"number": REQUEST});

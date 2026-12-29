@@ -1,5 +1,6 @@
-//! What the board reads and writes on GitHub (#2814, research R7): an issue's labels, the comment
-//! that carries a task's plan, and the ready mark, merge and closing of a pull request. One small interface, so the rules are tested without GitHub.
+//! What the board reads and writes on GitHub (#2814, research R7): the comment that
+//! carries a task's plan, and the ready mark, merge and closing of a pull request. One small interface,
+//! so the rules are tested without GitHub.
 
 use micold_core::coordination::pr_monitor::{parse_read, read_query, CiReason, PrRead, PrTarget};
 use micold_core::trackers::github::GithubRepo;
@@ -40,21 +41,6 @@ fn answered(
 pub fn repository(gh: &dyn GhRest, repo: &GithubRepo) -> Result<Value, CiReason> {
     let path = format!("repos/{}/{}", repo.owner(), repo.name());
     answered(gh, "GET", &path, None)
-}
-
-/// The labels of issue `number`.
-pub fn labels(gh: &dyn GhRest, repo: &GithubRepo, number: u64) -> Result<Vec<String>, CiReason> {
-    let path = format!("repos/{}/{}/issues/{number}", repo.owner(), repo.name());
-    let issue = answered(gh, "GET", &path, None)?;
-    Ok(issue["labels"]
-        .as_array()
-        .map(|all| {
-            all.iter()
-                .filter_map(|l| l["name"].as_str().or_else(|| l.as_str()))
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default())
 }
 
 /// Puts `body`, which holds `marker`, on issue `number` as one comment: edits `known` or the one
