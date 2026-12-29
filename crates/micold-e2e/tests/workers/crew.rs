@@ -13,6 +13,13 @@ use serde_json::{json, Value};
 use crate::rig::{refusal, set_author, set_token, AUTHOR};
 use crate::support::{ok, tools_in, Api, IDENTITY};
 
+/// How many events of `inbox` are of `kind`.
+fn of_type(inbox: &Value, kind: &str) -> usize {
+    inbox["events"]
+        .as_array()
+        .map_or(0, |all| all.iter().filter(|e| e["type"] == kind).count())
+}
+
 /// The user of every kind release.
 pub(crate) const TOKEN: &str = "fake-good-workers";
 
@@ -208,6 +215,12 @@ impl<'a> Crew<'a> {
         })
     }
 
+    /// How many unread events of the coordinator's inbox are of `kind`. What [`Self::events`] finds in another event's text,
+    /// such as the absence that a `worker_back` ends, is not one.
+    pub(crate) fn events_of_type(&self, kind: &str) -> usize {
+        of_type(&self.tools.call("read_inbox", json!({})), kind)
+    }
+
     /// Acknowledges every event of the coordinator's inbox.
     pub(crate) fn read_all(&self) {
         let inbox = self.tools.call("read_inbox", json!({}));
@@ -373,4 +386,15 @@ pub(crate) fn kubectl(cluster: &Cluster, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+/// #3200: the request id of a `worker_back` names the absence that it ends.
+#[test]
+fn a_worker_that_is_back_does_not_count_as_one_that_was_unreachable() {
+    let inbox = json!({"events": [{
+        "type": "worker_back",
+        "request_id": "worker_unreachable:unit:7:back",
+    }]});
+    assert_eq!(of_type(&inbox, "worker_unreachable"), 0);
+    assert_eq!(of_type(&inbox, "worker_back"), 1);
 }
