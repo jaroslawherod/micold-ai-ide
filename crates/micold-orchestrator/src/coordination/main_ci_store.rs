@@ -1,5 +1,5 @@
 //! What is known of CI on the default branch of each repository, with the times of the requests about
-//! it (#2905, migration 0048): one row for each repository, and one writer, the watcher.
+//! it (#2905, migration 0049): one row for each repository, and one writer, the watcher.
 
 use std::sync::Arc;
 

@@ -707,6 +707,17 @@ jobs:
           cargo nextest run --release -p micold-core --lib --test main \
             --no-fail-fast --test-threads 1 \
             -E '(binary(=main) & test(jira_site_release::)) | (kind(lib) & test(review::anchor::tests::two_hundred_comments_locate_inside_the_budget))'
+      # #3180: the real Claude Code and Copilot, in the versions the workers' image has, run the `micold`
+      # command without a permission question. Only the model is a stand-in, so no account is needed.
+      - name: Test (the micold command in the real AI CLIs)
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci/ci-plan-select.sh has-crate micold-orchestrator || { echo "micold-orchestrator is not in the plan"; exit 0; }
+          pinned() { sed -n "s/^ARG $1=//p" packaging/sandbox/Containerfile; }
+          npm install -g --no-audit --no-fund --prefix "$RUNNER_TEMP/clis" \
+            "@anthropic-ai/claude-code@$(pinned CLAUDE_CODE_VERSION)" "@github/copilot@$(pinned COPILOT_CLI_VERSION)"
+          MICOLD_REAL_CLI_DIR="$RUNNER_TEMP/clis/bin" cargo nextest run -p micold-orchestrator --test command_real_cli \
+            --run-ignored only --no-tests fail --no-fail-fast
 
   # #1931: do the tests notice a change to the lines this pull request changed? `cargo mutants
   # --in-diff` mutates only those lines (scripts/ci/mutants-diff.sh), each mutant tested by its own

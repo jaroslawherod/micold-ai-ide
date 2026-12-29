@@ -120,6 +120,16 @@ path = "tests/main_ci.rs"
 name = "hold_and_first"
 path = "tests/hold_and_first.rs"
 
+# #3180: the `micold` command from a session's own process; the second with the real Claude Code and
+# Copilot, only where `MICOLD_REAL_CLI_DIR` names them (CI's `test-extras`).
+[[test]]
+name = "command_e2e"
+path = "tests/command_e2e.rs"
+
+[[test]]
+name = "command_real_cli"
+path = "tests/command_real_cli.rs"
+
 # #1729: the enrollment CA's targets. Each is its own binary: the store cases share the SQL
 # backends of `orchestrator/store_support.rs`, the others bind sockets or spawn the daemon.
 [[test]]

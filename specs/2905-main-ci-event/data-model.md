@@ -1,6 +1,6 @@
 # Data model: The coordinator is told when CI on main fails
 
-## Table `main_ci` (new, migration `0048_main_ci.sql`)
+## Table `main_ci` (new, migration `0049_main_ci.sql`)
 
 | Column | Type | |
 |---|---|---|

@@ -284,6 +284,9 @@ fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     for task in conflicts.filter(|t| !t.on_hold()) {
         pointers.extend(told(env, tell_conflict(env, board, task)));
     }
+    for task in board.tasks.iter().filter(|t| t.follow.parts > 0) {
+        pointers.extend(told(env, tell_part(env, board, task)));
+    }
     for task in &board.tasks {
         let id = &task.task.id;
         if let (Some(cause), Some(at)) = (still_cause(board.judged(id)), task.reported_at) {
@@ -351,6 +354,36 @@ fn tell_conflict(
     tell_returned(env, board, task, &key, cause, &given(told.trouble.clone()))
 }
 
+/// Tells the worker of `task` that a part of it merged and that the task goes on (#2814 FR-039), once
+/// it works on it again. A resume tells of a part that merged while the task was on hold.
+fn tell_part(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    task: &StoredTask,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let works = task.place_in(Phase::Plan) || task.place_in(Phase::Implement);
+    // The message after a resume goes first: it may tell of the part.
+    let resuming = task
+        .hold_note
+        .as_ref()
+        .is_some_and(|n| n.untold().is_some());
+    if !works || task.on_hold() || task.follow.merged.is_empty() || resuming {
+        return Ok(None);
+    }
+    // With the time: a task that starts anew counts its parts anew.
+    let (parts, at) = (task.follow.parts, task.follow.part_at);
+    let key = format!("{RETURNED_EVENT}:{}:part:{parts}:{at}", task.task.id);
+    let cause = MoveCause::PartMerged.as_str();
+    tell_returned(env, board, task, &key, cause, &given(Trouble::default()))
+}
+
+/// Whether the message after the resume of `task` is still to tell of its last part: one that merged
+/// since the hold.
+fn held_for(task: &StoredTask) -> bool {
+    let note = task.hold_note.as_ref().filter(|n| n.untold().is_some());
+    !task.follow.merged.is_empty() && note.is_some_and(|n| task.follow.part_at >= n.held_at)
+}
+
 /// What a move into its phase tells the worker of `task`. Nothing while the user is asked about its
 /// failed checks: the worker hears of them with the answer (FR-035). Nothing either once the worker
 /// reported again: what brought the item back is over, and its checks may be green (BUG-2936).
@@ -368,6 +401,10 @@ fn tell_move(
     }
     if cause == MoveCause::Planned {
         return tell_phase_open(env, task, seq);
+    }
+    // Told by `tell_part`, once for its part, also without a move.
+    if cause == MoveCause::PartMerged {
+        return Ok(None);
     }
     let works = task.place_in(Phase::Plan) || task.place_in(Phase::Implement);
     if !cause.is_return() || !works || task.blocks().contains(&BlockCause::BounceLimit) {
@@ -472,6 +509,10 @@ fn returned_body(
     let trouble = &given.trouble;
     let reports = board.reports(&task.task.id);
     let mut prs: Vec<Value> = Vec::new();
+    if cause == MoveCause::PartMerged.as_str() {
+        let merged = task.follow.merged.iter();
+        prs.extend(merged.map(|pr| json!({ "pr": pr, "merged": true })));
+    }
     for (pr, t) in &trouble.0 {
         let report = reports.iter().find(|r| r.failure.pr == *pr);
         prs.push(pr_value(pr, t, given.cleared, report));
@@ -528,6 +569,10 @@ fn next_by_flow(cause: &str, note: bool, trouble: &Trouble) -> String {
             format!("when you are in a step, finish it first; then {TELL_THE_FLOW}")
         }
         GOES_ON => "go on with it: ask micold-flow for the next step".to_owned(),
+        "part_merged" => format!(
+            "the pull requests named here are merged and the task goes on: bring the workspace up to \
+             its base branch, then {TELL_THE_FLOW}"
+        ),
         _ => TELL_THE_FLOW.to_owned(),
     };
     let checks = trouble.0.values().any(|t| t.checks_key.is_some());
@@ -584,6 +629,12 @@ fn next_step(cause: &str, note: bool, given: &Given, by_flow: bool) -> String {
         }
         "planned" => ("your plan is recorded and IMPLEMENT has room: go on", false),
         GOES_ON => ("go on with it", false),
+        "part_merged" => {
+            return "the pull requests named here are merged and the task goes on: bring the \
+                    workspace up to its base branch, open the next pull request and report it with \
+                    report_pr, with more_follows when more follow after it"
+                .to_owned();
+        }
         "changes_requested" if note => ("do what the note asks", true),
         "checks_failed" | STILL_FAILED if checks => ("", true),
         "checks_failed" | STILL_FAILED => ("fix what failed", true),
@@ -654,6 +705,7 @@ pub(super) fn tell_resumed(
     }
     let still = still_cause(board.judged(id));
     let cause = match (still, last) {
+        _ if held_for(task) => MoveCause::PartMerged.as_str(),
         (Some(still), _) => still,
         (None, Some((_, cause)))
             if task.since >= note.held_at && (cause == MoveCause::Planned || cause.is_return()) =>
@@ -707,6 +759,9 @@ pub(super) fn tell_resumed(
         seq: last.map_or(0, |(seq, _)| seq),
         report: task.reported_at.filter(|_| still.is_some()),
     };
+    if cause == MoveCause::PartMerged.as_str() {
+        env.queue.part_told(id).map_err(internal)?;
+    }
     env.queue
         .resume_told(id, note.held_at, told)
         .map_err(internal)?;

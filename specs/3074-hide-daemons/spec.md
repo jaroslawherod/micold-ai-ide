@@ -286,7 +286,8 @@ look at the list, then let the first dial in again.
   starting a session), it MUST say which holds: one is being prepared or is waited for (also one that is refused for
   its version, until it is rolled out or replaced); its start failed, with the
   recorded cause, and is tried again; or none is connected (also when the only one was stopped by a person) and the
-  person who runs the install connects one. It MUST change by itself when the state changes.
+  person who runs the install connects one. It MUST change by itself when the state changes. The coordinator
+  desk MUST say none of this while the daemon of the shown coordinator is online (#3133).
 
 **Forgetting**
 

@@ -4,7 +4,7 @@
 //! runs in an agent session or the web client (FR-072); the service runs over the stores, so the
 //! rules are tested without GitHub.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::coordination::message::{MessageStore, PrRef, StatePatch};
 use micold_core::coordination::pr_monitor::{
@@ -170,6 +170,7 @@ pub fn readiness(
     monitors: &[Monitor],
     links: &[Link],
     units: &[StoredUnit],
+    more_to_come: &BTreeSet<String>,
 ) -> BTreeMap<String, bool> {
     let mut linked: BTreeMap<&str, Vec<LinkedPr>> = BTreeMap::new();
     for link in links.iter().filter(|l| !l.only_monitored) {
@@ -188,7 +189,9 @@ pub fn readiness(
                 .iter()
                 .find(|u| u.record.id.as_str() == unit)
                 .is_some_and(|u| u.record.state == UnitState::Done);
-            (unit.to_owned(), ready_to_close(done, &prs))
+            // What merged was not all of it (#2814 FR-039).
+            let ready = !more_to_come.contains(unit) && ready_to_close(done, &prs);
+            (unit.to_owned(), ready)
         })
         .collect()
 }
@@ -271,9 +274,18 @@ pub fn serve(
         ("report_pr", Caller::Worker { unit, .. }) => {
             let number = number_arg(&args)?;
             let repository = args.get("repository").and_then(Value::as_str);
-            let monitor = report_pr::run(env, queue, unit, project_of, repository, number)?;
-            let unit = Some(unit.record.id.as_str().to_owned());
-            Ok((record_value(&monitor), Some(Registration { unit })))
+            let more = more_arg(&args)?;
+            let (monitor, earlier) =
+                report_pr::run(env, queue, unit, project_of, repository, number, more)?;
+            let mut value = record_value(&monitor);
+            if earlier {
+                value["next"] = json!(format!(
+                    "pull request {number} was merged with an earlier part of your task: report the \
+                     next one"
+                ));
+            }
+            let unit = (!earlier).then(|| unit.record.id.as_str().to_owned());
+            Ok((value, Some(Registration { unit })))
         }
         ("watch_pr", Caller::Coordinator { id, .. }) => {
             let pr = named_pr(&args)?;
@@ -289,6 +301,18 @@ pub fn serve(
             Ok((get_pr::run(env, id, project_of, &named_pr(&args)?)?, None))
         }
         _ => Err(refusal("not_found", "no such tool")),
+    }
+}
+
+/// `more_follows` of `report_pr`; none when it is left out.
+fn more_arg(args: &Value) -> Result<Option<bool>, CoordinatorCallError> {
+    match args.get("more_follows") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(more)) => Ok(Some(*more)),
+        Some(_) => Err(refusal(
+            "invalid_argument",
+            "more_follows must be true or false",
+        )),
     }
 }
 
@@ -772,9 +796,10 @@ pub fn mark_children(
     monitors: &[Monitor],
     links: &[Link],
     units: &[StoredUnit],
+    more_to_come: &BTreeSet<String>,
 ) {
     use micold_core::platform::client_api::messages::ChildPr;
-    let ready = readiness(monitors, links, units);
+    let ready = readiness(monitors, links, units, more_to_come);
     for row in rows {
         row.ready_to_close = ready.get(&row.unit).copied().unwrap_or(false);
         let mut latest: BTreeMap<&str, u64> = BTreeMap::new();
@@ -823,7 +848,8 @@ impl crate::coordination::service::CoordinationService {
         }
         let links = self.prs.links().map_err(internal)?;
         let units = self.units.units().map_err(internal)?;
-        mark_children(rows, &monitors, &links, &units);
+        let more = self.prs.units_with_more_to_come().map_err(internal)?;
+        mark_children(rows, &monitors, &links, &units, &more);
         Ok(())
     }
 }
