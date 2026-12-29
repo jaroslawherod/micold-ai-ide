@@ -13,12 +13,16 @@ worktree_branch: task-7b8c3845
 started: 2026-12-28
 phase: done
 next_step: "CI on the one pull request, then the merge by the orchestrator. Never merge it from a unit, never enable auto-merge, never push to main"
-prs: []
+prs:
+  - pr: 3224
+    purpose: spec and code
+    state: open
 milestones:
   - id: M1
     tasks: T001-T026
     tier: full
     deliverable: main_ci_failed and main_ci_recovered reach the coordinator's inbox
+    pr: 3224
     state: done
 tasks:
   - id: SPEC
