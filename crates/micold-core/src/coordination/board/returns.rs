@@ -673,6 +673,7 @@ enum Pending {
     Reject,
     Allow,
     Merge,
+    HandOff,
     Answer,
     NoSpace,
     Hold,
@@ -1019,6 +1020,8 @@ impl World {
                         add(Pending::Conflict);
                     }
                 }
+                Phase::Handoff if !self.works(&i.id) => {}
+                Phase::Handoff if idle => add(Pending::HandOff),
                 Phase::ReviewShip => {
                     let facts = &self.facts[&i.id];
                     match gate(&self.board, i, facts) {
@@ -1112,6 +1115,14 @@ impl World {
             }
             Pending::Allow => facts.prs[0].review_required = false,
             Pending::Merge => facts.prs[0].state = PrState::Merged,
+            Pending::HandOff => {
+                facts.handoff = Some(Handoff {
+                    prs_merged: true,
+                    changes_needed: Vec::new(),
+                    issue: IssueAnswer::Closed,
+                    remaining: Vec::new(),
+                });
+            }
             Pending::Answer => self.board.items[at].bounces = 0,
             other => panic!("{other:?} is an order"),
         }

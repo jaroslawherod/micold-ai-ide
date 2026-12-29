@@ -155,7 +155,6 @@ fn a_held_item_ends_by_an_order_or_a_merge_but_not_by_its_worker() {
         ..passing()
     };
     for (facts, cause) in [
-        (merged, MoveCause::Merged),
         (closed, MoveCause::Closed),
         (removed, MoveCause::CoordinatorRemoved),
         (rejected, MoveCause::Rejected),
@@ -163,6 +162,10 @@ fn a_held_item_ends_by_an_order_or_a_merge_but_not_by_its_worker() {
         let end = ending(Phase::ReviewShip, Slot::OnHold, &facts);
         assert_eq!(end.map(|e| e.1), Some(cause));
     }
+    // A merge does not end it: it goes to HANDOFF, held or not (#3159).
+    let board = tight(vec![item("t", Phase::ReviewShip).slot(Slot::OnHold)], 8);
+    let seen = observe(&board, &board.items[0], &merged).unwrap();
+    assert_eq!(seen.want, Some((Phase::Handoff, MoveCause::Merged)));
 }
 
 // What is seen during a hold (FR-008, FR-011).
