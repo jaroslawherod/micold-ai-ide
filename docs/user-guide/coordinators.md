@@ -563,6 +563,12 @@ task that is **Done**, also when somebody merged the pull request on GitHub, and
 over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
 merged; it becomes *done* when the coordinator closes it.
 
+Once that session is stopped, a message to the worker of a **Done** task is refused with the reason
+`task_done`, and nothing is sent or stored: this goes for the coordinator's answer to a question of the worker,
+your own answer to it, and what the coordinator types into the session. Close the worker, and queue a new task
+for more work. If you start the session yourself, the runtime leaves it running, and it takes messages again
+until you end it.
+
 ### When a worker needs more
 
 A coordinator can read how each of its workers is doing: its memory and processor use beside their limits, its free disk,
