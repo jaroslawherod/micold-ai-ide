@@ -1076,6 +1076,8 @@ fn made(
 fn phase_label(task: &StoredTask) -> &'static str {
     if task.place_in(Phase::Plan) {
         Phase::Plan.label()
+    } else if task.place_in(Phase::Handoff) {
+        Phase::Handoff.label()
     } else {
         Phase::Implement.label()
     }

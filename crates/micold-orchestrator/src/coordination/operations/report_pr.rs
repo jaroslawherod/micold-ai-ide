@@ -24,7 +24,10 @@ pub fn run(
     let id = unit.record.id.as_str();
     worker_may_act(env.queue, id)?;
     check_report(env, id)?;
-    let task = env.queue.of_unit(id).map_err(internal)?;
+    let task = env
+        .queue
+        .of_unit(id)
+        .map_err(crate::coordination::messages::internal)?;
     if task.is_some_and(|t| t.is_open() && t.place_in(Phase::Handoff)) {
         return Err(refusal(
             "wrong_phase",
