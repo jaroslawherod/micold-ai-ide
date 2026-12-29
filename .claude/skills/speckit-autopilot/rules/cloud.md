@@ -7,8 +7,8 @@ context is what costs. All other rules hold; these add to them.
   thread is mostly dispatch, hold and merge: it runs on Sonnet at low effort, set at its first
   turn by the brief that starts it, or by the thread's first call (a later switch re-writes the
   whole cache). Close-out is the close unit's thread. Spec, plan, debugging and architecture threads
-  stay on the session model. Units and reviewers keep the models their task files give, so pass
-  `model: "opus"` where those say Opus.
+  stay on the session model. Units and reviewers get the model their flow and task files give, passed
+  on every dispatch: planning on `"opus"`, implementation on `"sonnet"`, cloud threads included.
 - **One issue per thread.** Never brief several issues ("issues 1120-1123") in one thread.
 - **A fresh thread per milestone.** After each merged milestone, write `handover` in the ledger, commit, push,
   ask for a new thread that runs `/speckit-autopilot resume`, and stop.
