@@ -162,12 +162,9 @@ that the token is refused by the relay and both configuration files are gone.
   sessions start with `micold` only and no notice is shown (nothing was mapped).
 - The orchestrator cannot be reached when a session is started from the app: the create fails or
   proceeds exactly as it does today (the location order is part of the create); nothing new waits.
-  A session the daemon starts at a location with no task gets no upstream entries and no notice,
-  because the daemon does not know anything is mapped.
-- A session started without passing through a location order (a run group, a review send, a
-  worktree-definition start, an agent's session created from a work-order session or from a location
-  with no task): it starts with `micold` only and no notice; a restart with refresh gives it the
-  project's upstreams (FR-007).
+- A session started without passing through a location order (a review send, an agent's session
+  created from a work-order session or from a location with no task): the daemon gives it the
+  project's upstreams from what the orchestrator sent ahead (#2679), with no call at the start.
 - An upstream credential's value is replaced while sessions run: running sessions in mapped projects
   use the new value on their next call, as work-order tasks do.
 - An upstream is unmapped from a project or removed while sessions run: running sessions in that
@@ -193,10 +190,6 @@ that the token is refused by the relay and both configuration files are gone.
 - Applying a new mapping to a running session without a restart (the AI CLI loads MCP servers only
   at start).
 - A new "forget session" control distinct from delete (see Assumptions).
-- Giving the upstreams automatically, at start, to sessions the daemon starts without a location
-  order (run groups, review sends, worktree-definition starts, an agent's session created from a
-  work-order session or a location with no task); they get them by restart with refresh (ledger D6,
-  follow-up issue).
 - Upstream credentials on a daemon with no orchestrator link.
 - Changes to how upstream credentials are registered or mapped (#2175, #2277).
 

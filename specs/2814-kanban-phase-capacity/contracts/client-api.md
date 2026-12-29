@@ -10,6 +10,7 @@ Requests extend `RequestBody`, answers `ServerBody`, in `crates/micold-core/src/
 | `UpdateProject { project, patch: { require_approval } }` (extended) | `project_registry` | Write; this field owner only | `forbidden` for an operator | M3 |
 | `RemoveTaskDependency { task }` | `task` | Write | `not_found`, `not_blocked` (it is not BLOCKED by its dependency) | M2 |
 | `DecideTask { task, decision, heads, note? }` | `task` | Write; `approve` owner only | `forbidden`, `not_found`, `not_in_review`, `heads_changed`, `already_decided` (who, what), `note_required`, `too_large` | M3 |
+| `WithdrawApproval { task }` (#3158, FR-057) | `task` | Write; owner only | `forbidden`, `not_found`, `already_merged`, `merge_under_way`, `not_approved`, `merges_without_approval` | M3 |
 | `RetryMerge { task }` | `task` | Write | `not_found`, `not_approved` | M3 |
 
 `decision` is `approve`, `request_changes`, `reject_close` or `reject_todo`. `heads` is `[{ repository, number, head }]`,
@@ -18,7 +19,7 @@ exactly the PRs and full commits the dialog showed; it is empty when none is ope
 viewer is refused `forbidden`. A patch with `require_approval` from an operator changes nothing at all. `ReorderQueueTask`
 and `CancelQueueTask` keep their contract for items in TODO.
 
-`RemoveTaskDependency`, `DecideTask`, `RetryMerge`, `patch.kanban` and `patch.require_approval` exist neither in the
+`RemoveTaskDependency`, `DecideTask`, `WithdrawApproval`, `RetryMerge`, `patch.kanban` and `patch.require_approval` exist neither in the
 daemon link protocol nor as an agent tool; the enumeration test covers them.
 
 ## Feed rows

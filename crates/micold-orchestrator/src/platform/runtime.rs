@@ -34,6 +34,7 @@ use crate::workspaces::host::WorkInHand;
 use crate::workspaces::service::ProjectService;
 use crate::workspaces::setup::SetupHandle;
 use crate::workspaces::{map_project_token, update_project};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
@@ -45,6 +46,7 @@ use micold_core::access::enroll::EnrollmentService;
 use micold_core::access::revocation::{NoRevocations, RevocationSource};
 use micold_core::access::scoped_credential::SecretToken;
 use micold_core::coordination::message::StoredMessage;
+use micold_core::coordination::work_order::TaskId;
 use micold_core::fleet::endpoint::Endpoint;
 use micold_core::fleet::provisioning::settings::KubernetesSettings;
 use micold_core::fleet::provisioning::KindSettings;
@@ -147,6 +149,8 @@ pub struct Shared {
     /// token change is told to its holders: an order that read the old value reaches the daemon
     /// before the change does, never after it (#2780).
     pub(crate) token_changes: tokio::sync::RwLock<()>,
+    /// The location tasks still to be sent their project's upstream holdings (#2680).
+    owed_upstreams: Mutex<HashSet<(String, TaskId)>>,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
     tasks: task_book::TaskBook,
     /// The `Edge` resources and their links (#2051).
@@ -185,6 +189,7 @@ impl Shared {
             claude_states: Mutex::default(),
             handovers: handovers::Handovers::default(),
             token_changes: tokio::sync::RwLock::new(()),
+            owed_upstreams: Mutex::default(),
             tasks: task_book::TaskBook::default(),
             edges: Arc::default(),
             metrics,
@@ -229,6 +234,13 @@ impl Shared {
     /// The tokens handed to daemons for work in hand.
     pub(crate) fn handovers(&self) -> &handovers::Handovers {
         &self.handovers
+    }
+
+    /// The location tasks, by daemon, still owed their upstream holdings (#2680).
+    pub(crate) fn owed_upstreams(&self) -> std::sync::MutexGuard<'_, HashSet<(String, TaskId)>> {
+        self.owed_upstreams
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The tasks handed to daemons (#2126 M9).

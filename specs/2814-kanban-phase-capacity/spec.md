@@ -533,6 +533,11 @@ keyboard and with a screen reader; no action depends on dragging.
   later one is refused, naming who decided what.
 - **FR-042**: An approval MUST be bound to the head commit of every PR shown to the user. An approval for other commits
   is refused. A new head commit, and every move out of REVIEW/SHIP, makes a given one void.
+- **FR-057**: (#3158) The owner MUST be able to withdraw their approval while no merge of the item was sent to GitHub.
+  The approval becomes void, nothing is merged and the item stays in REVIEW/SHIP waiting for approval. A withdrawal MUST
+  be refused, changing nothing, when a merge request is under way, when a PR of the item is merged, when there is no
+  approval, and when the project requires no approval (the merge would go on without one). No agent tool and no link
+  message offers it. A draft that the approval made ready for review stays ready. It is in the audit log (FR-048).
 - **FR-043**: After an approval, or at once when the project requires none, the runtime MUST merge exactly the approved commits
   (without an approval: the commits it just read as green), once, also across a restart, with a
   merge method the repository allows (squash when allowed). It MUST merge only while every unmerged PR of the item is green
