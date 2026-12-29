@@ -38,6 +38,12 @@ This feature departs from specs/941-structured-prompt-input, and only for messag
   handed over before the interrupt is still received, because the agent already has it (941 research P-6). The
   waiting messages go on hold as before.
 
+## Clarifications
+
+### Session 2026-12-29
+
+- Q: When the queue was already on hold, does "Interrupt and send now" on one of its messages release the others? → A: No; they stay on hold until **Send queued**. _(agent-resolved: specs/941-structured-prompt-input/spec.md#FR-022)_
+
 ## Terms
 
 - **Session**, **turn**, **queue**, **on hold**, **Send queued**, **Stop**: as specs/3001-web-stop-turn-queue
@@ -263,7 +269,8 @@ that the agent receives nothing until the user acts.
   received before it.
 - **FR-014**: It MUST interrupt only the turn the warning was shown for. When that turn has ended, it MUST interrupt
   nothing and MUST tell the user.
-- **FR-015**: The other waiting messages MUST be kept in their order. [Hold or not: User Story 3, scenario 6.]
+- **FR-015**: The other waiting messages MUST be kept in their order, and MUST stay on hold when they were. [When
+  they were not on hold: hold or not: User Story 3, scenario 6.]
 
 **Never lost, never twice**
 
