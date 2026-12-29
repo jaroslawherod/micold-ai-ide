@@ -94,8 +94,9 @@ succeeds.
 
 The published image carries no project's language toolchain (that is what `mise install` is for), and
 no C compiler or development library: a crate that links PostgreSQL's `libpq`, OpenSSL or SQLite through
-`pkg-config`, for example, does not build on it. A session cannot install those itself either, because
-it does not run as root. For such a project, build an image of your own `FROM` the published daemon
+`pkg-config`, for example, does not build on it. A session does not run as root, so it cannot install
+those into the system; [`micold-apt`](#system-packages-without-root) covers programs and libraries that
+run without being installed, but not building against them. For such a project, build an image of your own `FROM` the published daemon
 image with the packages it needs. A pod the orchestrator creates runs `/micold-daemon`, and the published
 image keeps the daemon in `/usr/local/bin`, so link it. This one does that and adds a compiler,
 `pkg-config` and `libpq`'s development files:
@@ -116,6 +117,38 @@ a registry your cluster pulls from and give that reference to the chart as `daem
 sets `provisioner.backend: pod`; with the default, `crd`, the template's image wins. In a session there,
 `pkg-config --libs libpq` prints `-lpq`. Each time you upgrade the orchestrator, change the version,
 rebuild, and give the chart the new reference.
+
+### System packages without root
+
+A session that misses a program or a shared library can fetch it from Debian itself:
+
+```sh
+micold-apt install libglib2.0-0 tree
+```
+
+`micold-apt` downloads the packages and the dependencies the system lacks and unpacks them into
+`~/.local/apt`, without root. Every session has that folder's programs at the end of its `PATH` and its
+libraries on `LD_LIBRARY_PATH`, so what you unpack works at once. It is on the daemon's data volume:
+later sessions use it, also after the pod restarts. Another daemon with its own volume unpacks its own.
+
+| Command | What it does |
+|---|---|
+| `micold-apt install PACKAGE...` | Unpacks the packages, without recommended ones. The package index is fetched when it is more than a day old. |
+| `micold-apt update` | Fetches the package index again. |
+| `micold-apt list` | Lists what was unpacked, with versions. |
+| `rm -rf ~/.local/apt` | Removes everything. |
+
+Limits:
+
+- No package scripts run. A package that has to be configured (alternatives such as `vi`, generated
+  caches, users, services) belongs in an image of your own, see above.
+- Only programs and shared libraries are found. Headers and `pkg-config` files are unpacked but not
+  searched, so to build against a library use an image of your own.
+- A package the image already has is kept as it is, also when a newer one is asked for.
+- Unpacked packages do not get the image's security updates: run `micold-apt update` and install them again.
+- The pod needs to reach the Debian mirrors on port 443.
+
+The command exists on Linux daemons that have `apt-get`, which the published images do.
 
 ## Sessions outlive the client
 

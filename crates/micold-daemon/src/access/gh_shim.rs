@@ -9,7 +9,6 @@
 //! Enterprise host).
 
 use std::ffi::OsString;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,6 +17,8 @@ use micold_core::access::scoped_credential::helper::CredentialRequest;
 use micold_core::access::scoped_credential::UnixTime;
 use micold_core::platform::process::no_window;
 use micold_core::trackers::github::split_remote;
+
+use crate::platform::script_file;
 
 /// The host, owner and name of `dir`'s `origin` remote (its fetch URL), lower-cased; `None` with no
 /// `origin`, no repository there, or a URL no form git accepts parses (`split_remote`).
@@ -171,20 +172,7 @@ fn shell_quote(path: &Path) -> String {
 /// changed, so a session spawn that finds the content already right touches nothing. Returns
 /// `bin_dir`, for the caller to put first on the session's `PATH`.
 pub fn write_shim(bin_dir: &Path, daemon: &Path) -> std::io::Result<PathBuf> {
-    std::fs::create_dir_all(bin_dir)?;
-    let name = "gh";
-    let content = unix_shim(daemon, bin_dir);
-    let file = bin_dir.join(name);
-    let changed = std::fs::read_to_string(&file).ok().as_deref() != Some(content.as_str());
-    if changed {
-        let temporary = bin_dir.join(format!(".{name}.{}.tmp", std::process::id()));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o755);
-        options.open(&temporary)?.write_all(content.as_bytes())?;
-        std::fs::rename(&temporary, &file)?;
-    }
+    script_file::write(bin_dir, "gh", &unix_shim(daemon, bin_dir))?;
     Ok(bin_dir.to_path_buf())
 }
 

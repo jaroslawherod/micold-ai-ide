@@ -607,7 +607,8 @@ the [worker settings of the project](projects.md#how-a-projects-workers-run), wh
 A **start-up script** prepares a worker: it can fetch a tool that the project needs, or fill a cache. It runs in the home
 of the worker's daemon each time the worker's pod starts, also when only its container starts again, before the session
 starts or goes on, so it must bear to run more than once. A first line such as `#!/bin/bash` chooses the shell, else it
-is `sh`. It has the rights of the worker and no more: it is not root and installs no system packages.
+is `sh`. It has the rights of the worker and no more: it is not root and installs nothing into the system. It can fetch
+programs and libraries for itself with [`micold-apt`](kubernetes-daemons.md#system-packages-without-root).
 
 It has 10 minutes. When it fails or takes longer, the worker's session starts all the same, and the coordinator is told
 once until the script changes. How it ended, how long it took and the end of its output are in the project's worker settings.
