@@ -565,7 +565,8 @@ A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. I
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
 when it had to wait, the worker ends its turn, and once the task has its place a `phase_open` event tells it to go
 on. The worker gets a line in its session for that event, also after its session was away or stopped, and one
-more line when it then rests for 30 seconds without reading the event. A worker whose task moved at once gets no such lines. `report_pr` moves it to CI, and
+more line when it then rests for 30 seconds without reading the event. A worker whose task moved at once did
+not wait: it gets the usual line, which is not repeated. `report_pr` moves the task to CI, and
 green checks move it to REVIEW/SHIP. While a task is in CI or REVIEW/SHIP its worker's session is
 stopped, so end the turn after `report_pr`. Ask your questions before it: an answer reaches a stopped
 worker only when its task comes back. `list_queue` gives each task's `auto_fix`: the value `in_force` (`on` or `off`) and the user's
