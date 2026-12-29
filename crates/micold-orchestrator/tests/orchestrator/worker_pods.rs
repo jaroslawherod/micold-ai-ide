@@ -1720,6 +1720,13 @@ impl Stand {
 
     /// The worker of `row` was asked for its hand-off (#3060) for the `times`th time: all it was told so far.
     async fn is_asked(&self, row: &WorkerRecord, times: usize) -> String {
+        // One without a pod gets it back first (#2968).
+        until("its pod is there", async || {
+            let pods = self.listener.pods.lock().unwrap();
+            let pod = pods.get(row.instance.as_ref().unwrap());
+            pod.is_some_and(|pod| pod.daemon.is_some())
+        })
+        .await;
         let at = self.worktree(row);
         let told = || crate::structured::stdin_lines(&at).join("\n");
         until("it is asked for its hand-off", async || {

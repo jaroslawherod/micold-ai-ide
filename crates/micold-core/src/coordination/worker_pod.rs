@@ -502,6 +502,8 @@ pub enum TaskSeen {
     /// Its worker is parked, and the board does not want it: it waits for a slot, its checks, a
     /// review, an approval or its merge.
     Parked,
+    /// It is Done, and its worker has the hand-off to do (#3060): no slot of the board brings that back.
+    HandsOff,
     /// Its worker works, waits for an answer, failed or was stopped, or has no task.
     Other,
 }

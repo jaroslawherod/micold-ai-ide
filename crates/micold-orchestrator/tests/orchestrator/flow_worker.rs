@@ -324,7 +324,8 @@ impl Stand {
         let board = ws.ask(json!({"id": 1, "type": "subscribe"})).await;
         let prs = board["snapshot"]["prs"].as_array().unwrap().iter();
         let pr = prs.clone().find(|p| p["number"] == number).unwrap();
-        let head = git(&self.worktree(row), &["rev-parse", "HEAD"]);
+        // Its pod may be given back by now, and its worktree with it.
+        let head = &pr["head_full"];
         let approve = json!({"id": 2, "type": "decide_task", "task": task, "decision": "approve",
             "heads": [{"repository": pr["repository"], "number": number, "head": head}]});
         let said = ws.ask(approve).await;

@@ -1050,3 +1050,121 @@ fn the_come_back_of_an_open_worker_is_the_boards_or_a_users() {
     let again = again.admitted_by_board(T0 + 8);
     assert_eq!((again.attempts, again.cause), (0, None));
 }
+
+/// #3060 FR-028: the pod of a finished worker comes back for its hand-off by its driver, for the task holds no slot,
+/// and with its session down: the hand-off resumes that, or makes a new one. A person's start waits for it.
+#[test]
+fn a_pod_comes_back_for_a_hand_off_without_a_slot_and_without_its_session() {
+    let hands_off = |seen| asked_of(TaskSeen::HandsOff, seen);
+    let away = WorkerRecord {
+        by_hand: true,
+        ..wanted(PodAt::Away)
+    };
+    let away = WorkerRecord {
+        state: WorkerState::Running,
+        over: None,
+        ..away
+    };
+    assert_eq!(run(&away, &hands_off(seen(1))).effects, [Effect::TakePlace]);
+    let back = away.admitted(T0 + 2);
+    let up = Seen {
+        at_rest: true,
+        ..hands_off(linked(9, ENDED))
+    };
+    let there = run(&back, &up);
+    assert_eq!(
+        (there.record.pod, there.record.wanted_since),
+        (PodAt::Present, None)
+    );
+    assert_eq!(there.effects, []);
+    let theirs = Seen {
+        by_person: true,
+        ..up
+    };
+    let waits = run(&back, &theirs);
+    assert_eq!(waits.record.pod, PodAt::Resuming);
+    assert_eq!(waits.effects, [Effect::RestartSession]);
+
+    for by_hand in [false, true] {
+        let worker = WorkerRecord {
+            by_hand,
+            ..at_work()
+        };
+        for session in [SessionSeen::Idle, SessionSeen::Ended] {
+            let stays = run(&worker, &hands_off(linked(5_000, Some(session))));
+            assert_eq!((stays.record, stays.effects), (at_work(), vec![]));
+        }
+    }
+}
+
+/// #3060 FR-035: whatever the look at its task says, the pod in which a person runs the session stays.
+#[test]
+fn the_pod_of_a_persons_session_is_not_given_back_for_its_task() {
+    for task in [TaskSeen::OnHold, TaskSeen::Parked] {
+        for session in [SessionSeen::Idle, SessionSeen::Ended] {
+            for by_hand in [false, true] {
+                let worker = WorkerRecord {
+                    by_hand,
+                    active_at: by_hand.then_some(T0),
+                    ..at_work()
+                };
+                let seen = Seen {
+                    by_person: true,
+                    ..asked_of(task, linked(5_000, Some(session)))
+                };
+                let stays = run(&worker, &seen);
+                assert_eq!((stays.record, stays.effects), (worker, vec![]), "{task:?}");
+            }
+        }
+    }
+}
+
+/// #3060 FR-035: the unit ends while a pod is on its way that a person asked for: it comes all the same, also
+/// when nothing in it is unsaved. Any other one goes no further.
+#[test]
+fn a_persons_start_goes_on_when_the_unit_ends_before_the_pod_is_back() {
+    for pod in [PodAt::Suspending, PodAt::Away, PodAt::Resuming] {
+        for unsaved in [None, Some("draft".to_owned())] {
+            let worker = WorkerRecord {
+                state: WorkerState::Running,
+                over: None,
+                over_at: None,
+                by_hand: true,
+                unsaved: unsaved.clone(),
+                checked_at: Some(T0),
+                ..wanted(pod)
+            };
+            let closed = Seen {
+                unit_closed: true,
+                by_person: true,
+                ..seen(5)
+            };
+            let kept = run(&worker, &closed);
+            assert_eq!(kept.record.state, WorkerState::Kept, "{pod:?}");
+            assert_eq!((kept.record.pod, kept.record.by_hand), (pod, true));
+            assert_eq!(kept.record.over, Some(Over::Closed));
+            assert!(kept.record.wanted_since.is_some());
+            let told = unsaved.is_some().then_some(Change::Kept);
+            assert_eq!((kept.change, &kept.record.unsaved), (told, &unsaved));
+
+            let next = run(&kept.record, &closed);
+            assert_eq!(next.record.state, WorkerState::Kept, "{pod:?}");
+            assert!(next.record.wanted_since.is_some());
+            if pod == PodAt::Away {
+                assert_eq!(next.effects, [Effect::TakePlace]);
+            }
+
+            let nobodys = Seen {
+                by_person: false,
+                ..closed
+            };
+            let over = run(&worker, &nobodys).record;
+            assert_eq!(over.state, WorkerState::Checking);
+            // They ended it before its pod was there.
+            let left = run(&kept.record, &nobodys);
+            if pod == PodAt::Away && unsaved.is_none() {
+                assert_eq!(left.record.state, WorkerState::Releasing);
+            }
+        }
+    }
+}

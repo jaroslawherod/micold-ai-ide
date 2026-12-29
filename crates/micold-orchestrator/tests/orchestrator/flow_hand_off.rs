@@ -2,12 +2,14 @@
 //! daemons: after the merge the worker gets one more turn in its conversation, settles the issue by the
 //! flow of its start, and only then its pod goes.
 
+use micold_core::coordination::hand_off::HandOffState;
 use micold_core::coordination::unit::UnitState;
 use micold_core::sessions::session::SessionId;
 use micold_orchestrator::coordination::hand_offs_store::SqlHandOffsStore;
 
 use super::flow_start::{publish, FLOW, LIGHT};
 use super::flow_worker::{commits, events, names, put, Launched, WORKER};
+use super::hold::SlowRead;
 use super::*;
 
 const LEFT_OPEN: &str = "issue_left_open";
@@ -524,4 +526,157 @@ async fn a_session_out_of_reach_that_its_person_ends_gives_its_pod_back() {
         assert_eq!(stand.unit(&row).await.person_since, None, "{ends}");
         stand.is_put_away(&row).await;
     }
+}
+
+// A worker that gave its pod back while its task waited for the merge (#2968 M2).
+
+impl Stand {
+    /// A worker of `office` without a pod, whose pull request `number` was merged since it was given back.
+    async fn merged_without_a_pod(&self, office: &Office, number: u64) -> WorkerRecord {
+        self.is_merged_later(office, number, async || {}).await
+    }
+
+    /// [`Self::merged_without_a_pod`], with `then` done before the merge.
+    async fn is_merged_later(
+        &self,
+        office: &Office,
+        number: u64,
+        then: impl AsyncFnOnce(),
+    ) -> WorkerRecord {
+        let (row, _) = self.by_flow(office, &[], None).await;
+        self.builds(&row, number).await;
+        self.is_put_away(&row).await;
+        then().await;
+        self.is_merged(office, &row, number).await;
+        row
+    }
+
+    /// Where the hand-off of `row`'s task stands, and its tries.
+    async fn hand_off_at(&self, row: &WorkerRecord) -> (HandOffState, u32) {
+        let task = row.task.clone().unwrap();
+        let of_task = move |db| {
+            let store = SqlHandOffsStore::new(db, TenantId::default());
+            store.get(&task).unwrap().expect("a hand-off")
+        };
+        let hand_off = read(self.dir(), of_task).await;
+        (hand_off.state, hand_off.tries)
+    }
+
+    async fn waits_for_its_pod(&self, row: &WorkerRecord) {
+        let waits = |w: &WorkerRecord| w.pod == PodAt::Away && w.wanted_since.is_some();
+        self.row_that(&row.unit, "it waits for a place", waits)
+            .await;
+    }
+
+    async fn is_gone(&self, row: &WorkerRecord) {
+        until("nothing of it is left", async || {
+            self.workers().await.iter().all(|w| w.unit != row.unit)
+        })
+        .await;
+        assert_eq!(self.unit(row).await.record.state, UnitState::Done);
+    }
+}
+
+/// FR-028, FR-030, over #2968 FR-004: the pod comes back for the hand-off, in the conversation of the task. When
+/// every place is taken it waits for one, longer than both tries may take, and none is spent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_without_a_pod_gets_it_back_for_its_hand_off() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.places(2);
+    let mut blocks = String::new();
+    let takes_it = async || blocks = stand.takes_the_place(&office, "two").await.1;
+    let row = stand.is_merged_later(&office, 680, takes_it).await;
+    let session = stand.session(&row).await;
+    stand.waits_for_its_pod(&row).await;
+    for _ in 0..3 {
+        stand.leaps(31 * 60).await;
+        stand.some_looks().await;
+    }
+    assert_eq!(stand.hand_off_at(&row).await, (HandOffState::Due, 0));
+
+    stand.order("hold_task", &blocks).await;
+    let told = stand.is_asked(&row, 1).await;
+    assert!(told.contains("make it blue"), "one conversation: {told}");
+    assert_eq!(stand.session(&row).await, session);
+    assert_eq!(stand.hand_off_at(&row).await, (HandOffState::Running, 1));
+    until("its turn ended", async || !stand.in_turn(&row)).await;
+    stand.reports_the_end(&row).await;
+    stand.is_gone(&row).await;
+    assert_eq!(stand.hand_off_events(&office).await, (vec![], vec![]));
+}
+
+/// FR-031, over #2968 FR-009: a pod that does not come back has three attempts in each of the two tries. Then the
+/// hand-off is given up, told once, and nothing is left of the worker.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hand_off_whose_pod_does_not_come_back_is_given_up() {
+    let (stand, office) = Stand::clean_with(Duration::from_secs(1)).await;
+    let row = stand.merged_without_a_pod(&office, 681).await;
+    let daemon = row.instance.clone().unwrap();
+    stand.listener.play_for(&daemon, Play::HoldBack);
+    let gave_up = |w: &WorkerRecord| w.pod == PodAt::Away && w.attempts == 3;
+    stand.row_that(&row.unit, "it gave up", gave_up).await;
+    until("the coordinator is told", async || {
+        !stand.hand_off_events(&office).await.1.is_empty()
+    })
+    .await;
+    stand.is_gone(&row).await;
+    let (open, given_up) = stand.hand_off_events(&office).await;
+    assert!(open.is_empty(), "{open:?}");
+    let [told] = &given_up[..] else {
+        panic!("once: {given_up:?}")
+    };
+    assert_eq!(
+        (&told["tries"], &told["task"]),
+        (&json!(2), &json!(row.task))
+    );
+    assert_eq!(told["reason"], "its workspace did not come back");
+}
+
+/// FR-035: a person starts the session of a worker without a pod, and its hand-off ends before there is a place.
+/// Their pod still comes, on files that were all saved, and stays with them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_start_outlives_a_hand_off_that_ends_without_a_pod() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.places(2);
+    let mut blocks = String::new();
+    let takes_it = async || blocks = stand.takes_the_place(&office, "two").await.1;
+    let row = stand.is_merged_later(&office, 682, takes_it).await;
+    let start = json!({"id": 1, "type": "start_worker_session", "unit": row.unit});
+    let started = stand.web(start).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    stand.waits_for_its_pod(&row).await;
+    stand.close(&office, &row).await;
+    let given_up = async || stand.hand_off_at(&row).await.0 == HandOffState::GivenUp;
+    until("its hand-off is given up", given_up).await;
+    stand.some_looks().await;
+
+    stand.order("hold_task", &blocks).await;
+    let back = stand.is_back(&row).await;
+    assert_eq!(back.state, WorkerState::Kept);
+    stand.stays_with_its_person(&row).await;
+    assert!(stand.kept_told(&office).await.is_empty());
+}
+
+/// FR-035: a person starts the session of a finished worker while what is unsaved in it is read for the last time:
+/// its pod does not go for what that read finds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_a_person_starts_during_the_last_read_keeps_its_pod() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    let session = stand.session(&row).await;
+    let done = json!({"outcome": "succeeded", "body": "nothing to change"});
+    stand.worker_says(&row, "report_done", done).await.unwrap();
+    stand.is_asked(&row, 1).await;
+    until("its turn ended", async || !stand.in_turn(&row)).await;
+    let slow = SlowRead::of(&stand.worktree(&row));
+    stand.listener.lingers(true);
+    stand.reports_the_end(&row).await;
+    slow.begins().await;
+    let again =
+        json!({"id": 1, "type": "restart_session", "daemon": row.instance, "session": session});
+    let started = stand.web(again).await;
+    assert_eq!(started["type"], "ok", "{started}");
+    slow.ends().await;
+    stand.some_looks().await;
+    stand.stays_with_its_person(&row).await;
 }

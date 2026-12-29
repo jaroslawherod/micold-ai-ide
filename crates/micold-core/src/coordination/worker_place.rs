@@ -370,7 +370,7 @@ fn give_back(record: &WorkerRecord, seen: &Seen) -> Stepped {
 /// for something else than its worker (FR-004). `None`: it has work, or not all is over yet.
 pub(super) fn without_work(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Option<Stepped> {
     let on_hold = match seen.task? {
-        TaskSeen::Other => return None,
+        TaskSeen::HandsOff | TaskSeen::Other => return None,
         TaskSeen::Wants | TaskSeen::OnHold if record.by_hand => {
             return Some(Stepped::stay(&record.unwanted()))
         }
