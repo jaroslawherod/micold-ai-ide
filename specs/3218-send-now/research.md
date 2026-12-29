@@ -97,8 +97,24 @@ S-13's silent drop means a message sent again after FR-017 needs a **new** `uuid
   Version 1 is still read, and still written when no entry is marked; version 2 adds the mark.
 - **Rejected**: always writing version 2: an older daemon treats an unknown version as damaged and drops the queue.
 
-## Open, for the plan
+## R8. The wire
 
-- Daemon wire and client API: how to add `handed`, the mark, and the two requests without breaking linked older daemons.
-- What the model does with a message received during a turn is the model's; the CLI wraps it with a note that the user
-  sent it while the agent was working.
+- **Decision**: a new capability `send-now/1`, and `handed` as a defaulted field of `StructuredInput` that is absent from an older daemon. The
+  client reads its absence as "not offered", so one field carries the state and the support.
+- **Rejected**: a handed-over flag on the queue's entries: a client or an edit path that does not know it would treat the message as
+  editable.
+- **Rejected**: one request per message for **Send all now**: a turn that ends between two of them would let a waiting message in between.
+
+## R9. A second press
+
+- **Decision**: the last 64 entries that were received after a send now are remembered, and a repeated `send_now` for one is `ok`. Without it,
+  the slower of two windows sees "already sent" for a message that both sent now (User Story 4, scenario 3).
+- **Rejected**: `ok` for every unknown entry: a message removed in another window must be reported (scenario 4).
+
+## R10. Where the interrupt stands in the view
+
+- **Decision**: a worded item in the row's menu (FR-011 asks for words and distance from **Send now**).
+- **Rejected**: a fifth icon on the row: its meaning is not readable, it sits beside **Send now**, and it does not fit at 390 px.
+
+What the model does with a message received during a turn is the model's; the CLI wraps it with a note that the user sent it while the
+agent was working.

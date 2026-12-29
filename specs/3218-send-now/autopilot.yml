@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: plan
-next_step: "plan unit (continued): write plan.md, data-model.md, contracts and quickstart.md from research.md, then the plan review"
+next_step: "plan unit: act on plan review round 1, commit, then tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -89,22 +89,7 @@ reviews:
     head: 45fb00e1ea15fde37fa7299c94d3f0738f20901a
     verdict: "MINOR-ONLY: 1 MINOR, fixed"
 declined: []
-handover: |
-  Done: clarify answer applied and committed (D7); branch-start merged origin/main; CLI probes S-1 to S-14 run; research.md written
-  with decisions R1 to R7. research.md is not reviewed yet.
-  Next: 1) speckit-plan (setup-plan.sh not run yet; also check .specify/extensions.yml hooks). 2) Read how 3001 changed the wire:
-  specs/3001-web-stop-turn-queue/contracts/client-api.md, *Daemon wire* (QUEUE_EDIT_CHECK_PROTOCOL_VERSION is its gate for older
-  daemons, MIN_COMPATIBLE stays), then crates/micold-core/src/platform/protocol/{messages,version}.rs, client_api/{messages,classify,session_input}.rs,
-  crates/micold-orchestrator/src/{platform/ws,fleet/directory}.rs, crates/micold-daemon/src/platform/server.rs, packages/protocol/src/{api,mock,real}.
-  3) ui-design skill for QueueCard.tsx (333 lines, already read: rows have edit, take back, remove as IconAction; ConfirmDialog exists; the header
-  holds Send queued). 4) Plan review (rubrics/plan.md, model opus, round 1).
-  Design ideas not in research.md, all unchecked: one request with a list of entries for Send now and Send all now, gone and slash entries
-  skipped when there are several; the client derives "when its current command finishes" from the running tool cards and says
-  "receives it next" once a stop was asked; refuse while Queues::held(). To check: flush_deferred after a turn the CLI continues by itself.
-  Daemon code to change: SessionInput (input.rs), TurnState (turn.rs), encode_user_message (user_message.rs; structured_golden.rs pins its bytes),
-  parse.rs (command_lifecycle is Unrecognised today), structured.rs write_user_message, write_interrupt, read_events; state.rs 11126-11600.
-  Probe scripts and output: /tmp/probe3218.SR2e (drive.py <case>.json, fmt.py <case>.txt). It is in /tmp and may be gone; research.md has the results.
-  Open findings: none.
+handover: None.
 escalation: None.
 followups: []
 phase_times:

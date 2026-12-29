@@ -1,0 +1,63 @@
+# Data model: "Send now"
+
+All of it is per session. Types are in `crates/micold-core/src/sessions/structured/` unless said otherwise.
+
+## SessionInput (extended)
+
+| Field | Meaning |
+|---|---|
+| `handed: VecDeque<HandedMessage>` | new: sent now, not received yet; in the order of the presses |
+| `queue: VecDeque<QueuedMessage>` | as today; `QueuedMessage` gains `unsure: bool` |
+| `hold` | as today, for `queue` only; never true with an empty `queue` |
+| `received: VecDeque<QueueEntryId>` | new: the last 64 entries that left `handed` by receipt or as a turn |
+
+`HandedMessage { id, message, queued_by, at: Kept | Written(TurnId) }`. It keeps the entry id it had in the queue. An id is in at most one of
+`handed` and `queue`.
+
+### Transitions
+
+| From | On | To |
+|---|---|---|
+| waiting | send now: turn open and not a slash command, or turn idle | `Kept`, at the end of `handed` |
+| waiting | send now of a slash command, turn open | stays; refused `needs_turn_end` alone, skipped in a list |
+| waiting | interrupt and send, the turn named is open | `Kept`, at the end of `handed` |
+| `Kept` | step, turn idle, first in `handed` | leaves; opens a turn |
+| `Kept` | step, turn open, no interrupt asked, receipts known, not a slash command, all before it `Written` | `Written(turn id)` |
+| `Written` | receipt `started` | leaves; `UserSent` in the history |
+| `Written` | receipt `cancelled`, or its write failed | waiting, at the head, `unsure`, queue on hold |
+| `Kept`, `Written` | process end or process start | waiting, before the others, in order, `unsure`, queue on hold |
+| waiting, `unsure` | a late `started` from the ended process | leaves; `UserSent` in the history |
+| waiting, `unsure` | edit | waiting, not `unsure` |
+
+A slash command is a text whose first character after white space is `/` (R6), with pictures or not.
+
+## TurnState (extended)
+
+`written: VecDeque<(TurnId, Uuid, QueueEntryId)>`: hand-overs assigned to the CLI and not received. Filled in the lock section that decides
+the write.
+
+| On | Effect |
+|---|---|
+| `result`, `written` empty | the turn ends, idle (today) |
+| `result`, `written` not empty | the turn ends and the first one's turn opens, not interrupted |
+| receipt `started` | the entry leaves `written`, whichever turn is open |
+| receipt `cancelled`, or the write failed | the entry leaves; when the open turn is its own, the next entry's turn takes its place, else idle |
+| process end | cleared |
+
+## Receipt (new)
+
+`Receipt { uuid, state: Queued | Started | Completed | Cancelled | Other }`, from `{"type":"command_lifecycle","command_uuid","state"}`. An
+unknown state is `Other` and changes nothing. An unknown `uuid` changes nothing, but any receipt sets the process's `receipts` flag.
+
+## SavedQueue
+
+Entries are `handed` (each `unsure`) and then `queue`. Version 1 when no entry is `unsure`, else version 2, which adds the flag.
+Both are read; restored messages are on hold as today.
+
+## View types (`platform/client_api/session_input.rs`)
+
+- `SessionInputView.handed: Option<Vec<HandedView>>`: absent when the daemon does not know this feature; the client then offers none of
+  the controls.
+- `HandedView { id, text, pictures, when: next_pause | turn_end }`. `turn_end` when it will not be written during this turn: no receipts,
+  a slash command, or behind one.
+- `QueuedView.unsure: bool`, left out when false. `QueuedView.between_turns: bool`, left out when false: the message is a slash command.
