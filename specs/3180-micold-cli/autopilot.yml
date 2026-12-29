@@ -232,6 +232,30 @@ reviews:
     snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
     head: dcd87ae89be889a75aa84ebe9edde28f3ac6fea8
     verdict: pending
+  - review: Review A M1 3180
+    round: 1
+    scope: M1
+    snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: "CHANGES: 6 findings (A1-A6), all fixed"
+  - review: Review B M1 3180
+    round: 1
+    scope: M1
+    snapshot: "1d93507c5b22b08bddac4b3ef3d565403022d69b:dcd87ae89be889a75aa84ebe9edde28f3ac6fea8"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: "CHANGES: 1 MAJOR + 1 MINOR, both fixed"
+  - review: Review A M1 3180
+    round: 2
+    scope: M1
+    snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: pending
+  - review: Review B M1 3180
+    round: 2
+    scope: M1
+    snapshot: "0ccd9585022f4565d78e1ddfba9d95ac23010618:42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b"
+    head: 42f63f5af0cad7f274f86f9fa2fdbc7b5f50f12b
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
