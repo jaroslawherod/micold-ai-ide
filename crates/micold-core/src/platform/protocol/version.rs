@@ -433,7 +433,12 @@
 /// And 137 → 138 for #2901's closing question: `SessionSummary.closing_question` (a defaulted
 /// field: an older daemon sends none, and its workers' questions are told of as before;
 /// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 138;
+///
+/// And 138 → 139 for #3141's token use: `ClientMsg::TokenUse` (sent only on a link whose verdict
+/// listed `token-use/1`), `DaemonMsg::TokenUseStored`, `ClientMsg::TokenUseDrain` (sent only to a
+/// daemon announcing `token-use-drain/1`) and `OperationResult::TokenUseDrained`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 139;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

@@ -39,6 +39,7 @@ use micold_core::sessions::structured::input::{
 use micold_core::sessions::structured::model::ModelChoice;
 use micold_core::sessions::structured::UserMessageRefusal;
 use micold_core::sessions::terminal::{LaunchMode, LaunchSpec};
+use micold_core::sessions::token_use::{LaunchNote, Owner};
 use micold_core::workspaces::git::GitCli;
 use micold_core::workspaces::worktree::{self, Worktree};
 use tokio::sync::mpsc;
@@ -195,6 +196,8 @@ pub struct DaemonState {
     guards: Mutex<HashMap<SessionId, crate::sessions::hooks::GuardState>>,
     /// The sessions at a workspace root (#2778 M2): launched with the guard off.
     workspace_sessions: Mutex<std::collections::HashMap<SessionId, Vec<PathBuf>>>,
+    /// What the last launch of each session passed (#3141).
+    launch_notes: Mutex<std::collections::HashMap<SessionId, LaunchNote>>,
     /// The tool server (feature 034), set once at startup by `server::run`. Absent for tests that do
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
@@ -1392,6 +1395,7 @@ impl DaemonState {
             own_author: Default::default(),
             guards: Mutex::new(HashMap::new()),
             workspace_sessions: Mutex::new(std::collections::HashMap::new()),
+            launch_notes: Mutex::new(std::collections::HashMap::new()),
             tool_server: std::sync::OnceLock::new(),
             relay: std::sync::OnceLock::new(),
             first_prompt_bound: Mutex::new(FIRST_PROMPT_BOUND),
@@ -2630,13 +2634,23 @@ impl DaemonState {
         respawn: bool,
         kind: SessionKind,
     ) -> Vec<OsString> {
+        use micold_core::platform::mcp::jsonrpc::ListScope;
         let mut extra = self.activity_launch_for(id, spec);
         extra.extend(self.workspace_launch_for(id, spec));
         // Before the binding, which must stay last so no positional argument can follow it.
         let (plugin, added) = self.additions_launch_for(id, spec);
+        let plugin_dir = plugin.get(1).map(PathBuf::from);
         extra.extend(plugin);
-        extra.extend(self.role_prompt_launch_for(id, spec, added.as_deref()));
+        let (prompt, role, pieces) = self.role_prompt_launch_for(id, spec, added.as_deref());
+        extra.extend(prompt);
         let binding = self.tool_server_launch_for(id, spec, respawn, kind);
+        if spec.provider == AiCli::ClaudeCode {
+            let tools = (!binding.is_empty()).then_some(match kind {
+                SessionKind::Structured => ListScope::Structured,
+                _ => ListScope::Terminal,
+            });
+            self.take_launch_note(id, spec, kind, plugin_dir.as_deref(), tools, role, &pieces);
+        }
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
                 let inner = self.lock();
@@ -2728,30 +2742,50 @@ impl DaemonState {
     /// a crash respawn), so it is in force again after each of them and after a compaction. None
     /// for a session with neither, or for a CLI with no system-prompt flag. Reads the project's
     /// extension file, so it runs off the state lock like [`Self::tool_server_launch_for`].
+    ///
+    /// With the arguments come the session's role and the pieces they are made of (#3141), none
+    /// when nothing is passed.
     fn role_prompt_launch_for(
         &self,
         id: SessionId,
         spec: &LaunchSpec,
         added: Option<&str>,
-    ) -> Vec<OsString> {
+    ) -> (
+        Vec<OsString>,
+        Option<micold_core::workspaces::depth::Role>,
+        Vec<(Owner, String)>,
+    ) {
         let role = self.role_of_launch(id, &spec.cwd);
-        let role = role.map(|role| self.role_prompt_of(id, spec, role));
-        spec.provider
-            .provider()
-            .system_prompt_args(role.as_deref(), added)
-            .unwrap_or_default()
-            .into_iter()
-            .map(OsString::from)
-            .collect()
+        let mut pieces = self.role_prompt_of(id, spec, role, added);
+        // The CLI gets the prompt without its last line ends (`provider::system_prompt`).
+        if let Some((_, last)) = pieces.last_mut() {
+            last.truncate(last.trim_end().len());
+        }
+        let text: String = pieces.iter().map(|(_, text)| text.as_str()).collect();
+        let args = (!pieces.is_empty())
+            .then(|| spec.provider.provider().role_prompt_args(&text))
+            .flatten();
+        match args {
+            Some(args) => (args.into_iter().map(OsString::from).collect(), role, pieces),
+            None => (Vec::new(), role, Vec::new()),
+        }
     }
 
     fn role_prompt_of(
         &self,
         id: SessionId,
         spec: &LaunchSpec,
-        role: micold_core::workspaces::depth::Role,
-    ) -> String {
+        role: Option<micold_core::workspaces::depth::Role>,
+        added: Option<&str>,
+    ) -> Vec<(Owner, String)> {
         use micold_core::coordination::role_prompt::{self, RoleFacts};
+        let shipped = |facts: &RoleFacts, role| {
+            role_prompt::render_parts(role, facts, None, added)
+                .expect("the shipped templates render")
+        };
+        let Some(role) = role else {
+            return shipped(&RoleFacts::default(), None);
+        };
         let project = self
             .lock()
             .catalog
@@ -2770,14 +2804,77 @@ impl DaemonState {
             .join(role_prompt::OVERRIDE_DIR)
             .join(role_prompt::override_file(role));
         let extension = std::fs::read_to_string(&extension_path).ok();
-        role_prompt::render(role, &facts, extension.as_deref()).unwrap_or_else(|why| {
-            tracing::warn!(
-                session = %id.0,
-                file = %extension_path.display(),
-                "the project's role prompt is not used: {why}"
-            );
-            role_prompt::render(role, &facts, None).expect("the shipped templates render")
-        })
+        role_prompt::render_parts(Some(role), &facts, extension.as_deref(), added).unwrap_or_else(
+            |why| {
+                tracing::warn!(
+                    session = %id.0,
+                    file = %extension_path.display(),
+                    "the project's role prompt is not used: {why}"
+                );
+                shipped(&facts, Some(role))
+            },
+        )
+    }
+
+    /// Note what a launch of Claude Code passes, for the analysis of its token use (#3141). Reads
+    /// the names of the harness, so it runs off the state lock.
+    #[allow(clippy::too_many_arguments)]
+    fn take_launch_note(
+        &self,
+        id: SessionId,
+        spec: &LaunchSpec,
+        kind: SessionKind,
+        plugin: Option<&Path>,
+        tools: Option<micold_core::platform::mcp::jsonrpc::ListScope>,
+        role: Option<micold_core::workspaces::depth::Role>,
+        pieces: &[(Owner, String)],
+    ) {
+        use crate::sessions::token_use::launch_note;
+        let locations = claude_locations(spec);
+        let user = locations
+            .claude_config_dir
+            .clone()
+            .or_else(|| locations.home.as_ref().map(|home| home.join(".claude")));
+        let others = self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        let conversation = match spec.mode {
+            LaunchMode::Resume => spec.resume_handle,
+            _ => spec.session_id,
+        };
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as i64);
+        let note = launch_note::take(&launch_note::Launch {
+            at,
+            conversation: &conversation.to_string(),
+            terminal: kind != SessionKind::Structured,
+            role,
+            pieces,
+            tools,
+            cwd: &spec.cwd,
+            others: &others,
+            plugin,
+            user: user.as_deref(),
+            user_file: locations.claude_json().as_deref(),
+        });
+        self.launch_notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, note);
+    }
+
+    /// The note of `id`'s last launch (#3141).
+    pub fn launch_note(&self, id: SessionId) -> Option<LaunchNote> {
+        self.launch_notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned()
     }
 
     /// The arguments that bind an AI-CLI session to the tool server (feature 034, FR-002), appended

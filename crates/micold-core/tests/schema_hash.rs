@@ -407,10 +407,17 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 135 → 136 for #2740's Antigravity (`AiCli::Antigravity`, `StructuredEvent::Notice`).
 /// 136 → 137 for #3072's rule of a worker (`WorkOrder.auto_fix`, `WorkspaceAccess.auto_fix`).
 /// 137 → 138 for #2901's closing question of a turn (`SessionSummary.closing_question`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 138;
+/// 138 → 139 for #3141's token use (`ClientMsg::{TokenUse, TokenUseDrain}`,
+/// `DaemonMsg::TokenUseStored`, `OperationResult::TokenUseDrained`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 139;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
+    assert_eq!(
+        micold_core::platform::protocol::version::MIN_COMPATIBLE_PROTOCOL_VERSION,
+        97,
+        "new messages go only to a peer that announced them"
+    );
     assert_eq!(
         PROTOCOL_VERSION, FEATURE_026_PROTOCOL_VERSION,
         "the protocol version moved. If that is another feature's bump, update this constant \

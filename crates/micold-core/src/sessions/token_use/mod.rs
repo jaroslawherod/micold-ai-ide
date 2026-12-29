@@ -747,11 +747,11 @@ pub fn in_order<'a>(first_launch: bool, inputs: Vec<Input<'a>>) -> Vec<Input<'a>
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    #[test]
-    fn a_full_batch_survives_a_json_round_trip() {
+    /// A batch with every field set.
+    pub(crate) fn full_batch() -> UseBatch {
         let kinds = Kinds {
             input: 1,
             write_5m: 2,
@@ -776,7 +776,7 @@ mod tests {
                 trigger: "manual".into(),
             },
         };
-        let batch = UseBatch {
+        UseBatch {
             n: 1,
             sent_at: 2,
             session: "s".into(),
@@ -818,7 +818,12 @@ mod tests {
             entries: vec![(EntryKind::Compaction, entry)],
             at_least: true,
             incomplete: Some(Incomplete::Unreadable),
-        };
+        }
+    }
+
+    #[test]
+    fn a_full_batch_survives_a_json_round_trip() {
+        let batch = full_batch();
         let text = serde_json::to_string(&batch).unwrap();
         assert_eq!(serde_json::from_str::<UseBatch>(&text).unwrap(), batch);
     }

@@ -2656,6 +2656,7 @@ where
             | ClientMsg::CoordinatorLedgerWrite { req, .. }
             | ClientMsg::CoordinatorAreaRemove { req, .. }
             | ClientMsg::CoordinatorAreaRestore { req, .. }
+            | ClientMsg::TokenUseDrain { req }
                 if origin != Origin::Link =>
             {
                 state.send(
@@ -3043,6 +3044,25 @@ where
             // The orchestrator's heartbeat answer (#1724): a daemon that hosts sessions has no use
             // for it.
             ClientMsg::LinkPong { .. } => {}
+            // Token use goes from a daemon to its orchestrator, never to a daemon (#3141).
+            ClientMsg::TokenUse { .. } => state.send(
+                id,
+                DaemonMsg::OperationError {
+                    req: 0,
+                    kind: ErrorKind::Refused,
+                    message: "a daemon keeps no token use".into(),
+                    detail: None,
+                },
+            ),
+            ClientMsg::TokenUseDrain { req } => state.send(
+                id,
+                DaemonMsg::OperationError {
+                    req,
+                    kind: ErrorKind::Refused,
+                    message: "this daemon cannot hand its token use over".into(),
+                    detail: None,
+                },
+            ),
             // An area backup goes from a daemon to its orchestrator, never to a daemon (#2460 M4,
             // contracts/link-protocol.md): it carries no correlation id, so the refusal names 0.
             ClientMsg::CoordinatorAreaBundle { .. } => state.send(

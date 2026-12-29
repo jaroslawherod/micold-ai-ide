@@ -5,7 +5,7 @@
 //!
 //! The script is a JSON array of rules, and the first that matches a request answers it. A rule names texts that must
 //! stand in the system prompt (`system`) and in the last message of the user (`last`), each optional, and its `answer`
-//! says something or calls a tool:
+//! says something or calls a tool; `usage` gives the token figures it reports (one in and one out without it):
 //!
 //! ```json
 //! [ { "last": "start", "answer": { "tool": { "name": "Bash", "input": { "command": "true" } } } },
@@ -33,6 +33,8 @@ pub struct Rule {
     system: Option<String>,
     last: Option<String>,
     answer: Answer,
+    /// The token figures the answer reports; one token in and one out without them.
+    usage: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -73,7 +75,9 @@ impl FakeModel {
         let (status, kind, answer) = match (request.method.as_str(), path) {
             ("POST", "/v1/messages") => {
                 self.write_down(&body);
-                let message = message(&body, self.answer(&body));
+                let rule = self.rule(&body);
+                let usage = rule.and_then(|rule| rule.usage.as_ref());
+                let message = message(&body, block(rule), usage);
                 if body["stream"] == json!(true) {
                     ("200 OK", "text/event-stream", events(&message))
                 } else {
@@ -99,7 +103,8 @@ impl FakeModel {
         writeln!(record, "{body}").expect("write the record");
     }
 
-    fn answer(&self, body: &Value) -> Value {
+    /// The first rule that matches the request.
+    fn rule(&self, body: &Value) -> Option<&Rule> {
         let system = texts(&body["system"]);
         // The CLI may put a system message behind the user's.
         let last = body["messages"]
@@ -109,17 +114,20 @@ impl FakeModel {
         let has = |wanted: &Option<String>, text: &str| {
             wanted.as_ref().is_none_or(|w| text.contains(w.as_str()))
         };
-        let rule = self
-            .rules
+        self.rules
             .iter()
-            .find(|rule| has(&rule.system, &system) && has(&rule.last, &last));
-        match rule.map(|rule| &rule.answer) {
-            Some(Answer::Tool { name, input }) => {
-                json!({"type": "tool_use", "id": unique("toolu_fake"), "name": name, "input": input})
-            }
-            Some(Answer::Text(text)) => json!({"type": "text", "text": text}),
-            None => json!({"type": "text", "text": "ok"}),
+            .find(|rule| has(&rule.system, &system) && has(&rule.last, &last))
+    }
+}
+
+/// The content block the matching rule answers with.
+fn block(rule: Option<&Rule>) -> Value {
+    match rule.map(|rule| &rule.answer) {
+        Some(Answer::Tool { name, input }) => {
+            json!({"type": "tool_use", "id": unique("toolu_fake"), "name": name, "input": input})
         }
+        Some(Answer::Text(text)) => json!({"type": "text", "text": text}),
+        None => json!({"type": "text", "text": "ok"}),
     }
 }
 
@@ -139,7 +147,7 @@ fn texts(value: &Value) -> String {
     }
 }
 
-fn message(request: &Value, block: Value) -> Value {
+fn message(request: &Value, block: Value, usage: Option<&Value>) -> Value {
     let reason = if block["type"] == "tool_use" {
         "tool_use"
     } else {
@@ -148,7 +156,7 @@ fn message(request: &Value, block: Value) -> Value {
     json!({
         "id": unique("msg_fake"), "type": "message", "role": "assistant", "model": request["model"],
         "content": [block], "stop_reason": reason, "stop_sequence": null,
-        "usage": {"input_tokens": 1, "output_tokens": 1},
+        "usage": usage.cloned().unwrap_or_else(|| json!({"input_tokens": 1, "output_tokens": 1})),
     })
 }
 
@@ -178,7 +186,7 @@ fn events(message: &Value) -> String {
         json!({"type": "content_block_delta", "index": 0, "delta": delta}),
         json!({"type": "content_block_stop", "index": 0}),
         json!({"type": "message_delta", "delta": {"stop_reason": message["stop_reason"], "stop_sequence": null},
-               "usage": {"output_tokens": 1}}),
+               "usage": {"output_tokens": message["usage"]["output_tokens"]}}),
         json!({"type": "message_stop"}),
     ]
     .iter()
@@ -194,7 +202,10 @@ mod tests {
     const SCRIPT: &str = r#"[
         {"system": "You review", "answer": {"text": "no findings"}},
         {"last": "start", "answer": {"tool": {"name": "Bash", "input": {"command": "true"}}}},
-        {"last": "ended", "answer": {"text": "all done"}}
+        {"last": "ended", "answer": {"text": "all done"}},
+        {"last": "costly", "answer": {"text": "done"}, "usage":
+            {"input_tokens": 5, "output_tokens": 70, "cache_read_input_tokens": 900,
+             "cache_creation_input_tokens": 30}}
     ]"#;
 
     /// Post `body` to a server of its own; its answer and what it recorded.
@@ -277,6 +288,29 @@ mod tests {
         let (answer, record) = ask("/api/other", &body);
         assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
         assert_eq!(record, "");
+    }
+
+    #[test]
+    fn a_rule_reports_the_usage_it_names() {
+        let body = json!({"model": "m", "messages": [user("costly")]});
+        let message: Value =
+            serde_json::from_str(ask("/v1/messages", &body).0.lines().last().unwrap()).unwrap();
+        let named = json!({"input_tokens": 5, "output_tokens": 70,
+            "cache_read_input_tokens": 900, "cache_creation_input_tokens": 30});
+        assert_eq!(message["usage"], named);
+        let mut streamed = body.clone();
+        streamed["stream"] = json!(true);
+        let (answer, _) = ask("/v1/messages", &streamed);
+        let data = |kind: &str| -> Value {
+            let of = |line: &str| serde_json::from_str::<Value>(line.strip_prefix("data: ")?).ok();
+            let found = answer
+                .lines()
+                .filter_map(of)
+                .find(|event| event["type"] == kind);
+            found.expect(kind)
+        };
+        assert_eq!(data("message_start")["message"]["usage"], named);
+        assert_eq!(data("message_delta")["usage"], json!({"output_tokens": 70}));
     }
 
     #[test]

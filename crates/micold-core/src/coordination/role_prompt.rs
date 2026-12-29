@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+use crate::sessions::provider::system_prompt;
+use crate::sessions::token_use::{Owner, PartKind, Source, Thing};
 use crate::workspaces::depth::Role;
 
 /// The coordinator template.
@@ -115,20 +117,50 @@ pub fn render(
     facts: &RoleFacts,
     extension: Option<&str>,
 ) -> Result<String, RenderError> {
-    let extension = extension.map(str::trim).filter(|e| !e.is_empty());
-    if let Some(replacement) = extension.and_then(|e| e.strip_prefix(REPLACE_MARKER)) {
-        let replacement = replacement.trim();
-        if !replacement.is_empty() {
-            return fill(replacement, facts).map(|text| format!("{text}\n"));
+    let parts = render_parts(Some(role), facts, extension, None)?;
+    Ok(parts.into_iter().map(|(_, text)| text).collect())
+}
+
+/// The system prompt of a launch in its pieces, each with the source that wrote it: the role
+/// prompt ([`render`]) and the instructions `added` to the project's workers, as
+/// [`system_prompt`] puts them together. Joined, they are what the CLI is passed, so that the
+/// launch note and the argument cannot differ.
+pub fn render_parts(
+    role: Option<Role>,
+    facts: &RoleFacts,
+    extension: Option<&str>,
+    added: Option<&str>,
+) -> Result<Vec<(Owner, String)>, RenderError> {
+    let owner = |source, part| Owner::new(source, part, Thing::Other, "");
+    let mut parts = Vec::new();
+    if let Some(role) = role {
+        let extension = extension.map(str::trim).filter(|e| !e.is_empty());
+        let marked = extension.and_then(|e| e.strip_prefix(REPLACE_MARKER));
+        let replacement = marked.map(str::trim).filter(|r| !r.is_empty());
+        let project = owner(Source::Harness, PartKind::PromptExtension);
+        if let Some(replacement) = replacement {
+            parts.push((project, format!("{}\n", fill(replacement, facts)?)));
+        } else {
+            let micold = owner(Source::Micold, PartKind::RolePrompt);
+            parts.push((micold, fill(template(role), facts)?));
+            if let Some(extension) = extension.filter(|_| marked.is_none()) {
+                let text = fill(extension, facts)?;
+                parts.push((project, format!("\n## Project instructions\n\n{text}\n")));
+            }
         }
     }
-    let mut text = fill(template(role), facts)?;
-    if let Some(extension) = extension.filter(|e| !e.starts_with(REPLACE_MARKER)) {
-        text.push_str("\n## Project instructions\n\n");
-        text.push_str(&fill(extension, facts)?);
-        text.push('\n');
+    if let Some(added) = system_prompt(None, added) {
+        let gap = match parts.last_mut() {
+            Some((_, last)) => {
+                last.truncate(last.trim_end().len());
+                "\n\n"
+            }
+            None => "",
+        };
+        let confirmed = owner(Source::Harness, PartKind::AddedInstructions);
+        parts.push((confirmed, format!("{gap}{added}")));
     }
-    Ok(text)
+    Ok(parts)
 }
 
 #[cfg(test)]
@@ -218,5 +250,49 @@ mod tests {
         for role in [Role::Coordinator, Role::Worker] {
             render(role, &RoleFacts::default(), None).unwrap();
         }
+    }
+
+    /// Each piece has its owner, and joined they are what the CLI gets, byte for byte.
+    #[test]
+    fn the_pieces_join_to_what_the_launch_passes() {
+        let owner = |source, part| Owner::new(source, part, Thing::Other, "");
+        let micold = owner(Source::Micold, PartKind::RolePrompt);
+        let project = owner(Source::Harness, PartKind::PromptExtension);
+        let confirmed = owner(Source::Harness, PartKind::AddedInstructions);
+        let replace = format!("{REPLACE_MARKER}\nOnly say {{{{project}}}}.\n");
+        let cases = [
+            (None, vec![micold.clone()]),
+            (Some("  "), vec![micold.clone()]),
+            (
+                Some("Be terse in {{project}}.\n"),
+                vec![micold.clone(), project.clone()],
+            ),
+            (Some(replace.as_str()), vec![project.clone()]),
+            (Some(REPLACE_MARKER), vec![micold.clone()]),
+        ];
+        for role in [Role::Coordinator, Role::Worker] {
+            for (extension, owners) in &cases {
+                for added in [None, Some("\nbe short\n")] {
+                    let parts = render_parts(Some(role), &facts(), *extension, added).unwrap();
+                    let joined: String = parts.iter().map(|(_, text)| text.as_str()).collect();
+                    let rendered = render(role, &facts(), *extension).unwrap();
+                    let passed = match added {
+                        None => rendered,
+                        Some(_) => system_prompt(Some(&rendered), added).unwrap(),
+                    };
+                    assert_eq!(joined, passed, "{role:?} {extension:?} {added:?}");
+                    let mut expected = owners.clone();
+                    expected.extend(added.map(|_| confirmed.clone()));
+                    let got: Vec<Owner> = parts.into_iter().map(|(owner, _)| owner).collect();
+                    assert_eq!(got, expected, "{role:?} {extension:?} {added:?}");
+                }
+            }
+        }
+        let alone = render_parts(None, &facts(), None, Some("be short")).unwrap();
+        assert_eq!(
+            alone,
+            vec![(confirmed, system_prompt(None, Some("be short")).unwrap())]
+        );
+        assert_eq!(render_parts(None, &facts(), None, None).unwrap(), vec![]);
     }
 }

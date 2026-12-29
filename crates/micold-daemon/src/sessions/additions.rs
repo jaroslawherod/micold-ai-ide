@@ -13,7 +13,7 @@ use micold_core::sessions::session::{AiCli, SessionId};
 use serde_json::{json, Map, Value};
 
 /// The plugin's name, which the CLI puts before those of the additions.
-const PLUGIN: &str = "project-additions";
+pub(crate) const PLUGIN: &str = "project-additions";
 
 /// Where a session is and what it runs.
 #[derive(Debug, Clone, Copy)]
@@ -49,37 +49,56 @@ pub fn dir_of(session: SessionId) -> PathBuf {
         .join(session.0.simple().to_string())
 }
 
+/// The entries of `dir`, by name.
+fn entries(dir: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    let read = std::fs::read_dir(dir).into_iter().flatten();
+    read.flatten().filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        Some((name, entry.path()))
+    })
+}
+
+/// The skills of the config directory `dir` (a repository's `.claude`, the user's, a plugin).
+pub(crate) fn skills_in(dir: &Path) -> impl Iterator<Item = String> {
+    let entries = entries(&dir.join("skills"));
+    entries.filter_map(|(name, path)| path.is_dir().then_some(name))
+}
+
+/// The `.md` files of `dir`, without the ending: the commands or agents of a config directory.
+pub(crate) fn markdown_in(dir: &Path) -> impl Iterator<Item = String> {
+    entries(dir).filter_map(|(name, _)| name.strip_suffix(".md").map(str::to_owned))
+}
+
+/// The JSON in `path`; null when there is none.
+pub(crate) fn json_of(path: &Path) -> Value {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+/// The names of the servers of `file`, a `.mcp.json` or what has its `mcpServers`.
+pub(crate) fn servers_of(file: &Value) -> impl Iterator<Item = String> + '_ {
+    let servers = file["mcpServers"].as_object().into_iter().flatten();
+    servers.map(|(name, _)| name.clone())
+}
+
 /// The names that the repositories of a session have for an addition of `kind`: a skill or a command,
 /// a script of their hooks, which have no other name, and a server.
 fn names_of(kind: Kind, place: &Place<'_>) -> BTreeSet<String> {
-    let entries = |dir: &Path, under: &str| {
-        let read = std::fs::read_dir(dir.join(under)).into_iter().flatten();
-        read.flatten().filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            Some((name, entry.path()))
-        })
-    };
     match kind {
         Kind::Skill => {
             // The CLI loads the skills of every repository, and the commands of the first alone.
             let others = place.others.iter().map(PathBuf::as_path);
             let skills = std::iter::once(place.cwd)
                 .chain(others)
-                .flat_map(|dir| entries(dir, ".claude/skills"))
-                .filter_map(|(name, path)| path.is_dir().then_some(name));
-            let commands = entries(place.cwd, ".claude/commands")
-                .filter_map(|(name, _)| name.strip_suffix(".md").map(str::to_owned));
-            skills.chain(commands).collect()
+                .flat_map(|dir| skills_in(&dir.join(".claude")));
+            skills
+                .chain(markdown_in(&place.cwd.join(".claude/commands")))
+                .collect()
         }
-        Kind::Hook => entries(place.cwd, ".claude/hooks")
+        Kind::Hook => entries(&place.cwd.join(".claude/hooks"))
             .filter_map(|(name, _)| name.split('.').next().map(str::to_owned))
             .collect(),
-        Kind::McpServer => {
-            let text = std::fs::read_to_string(place.cwd.join(".mcp.json")).unwrap_or_default();
-            let file: Value = serde_json::from_str(&text).unwrap_or_default();
-            let servers = file["mcpServers"].as_object().into_iter().flatten();
-            servers.map(|(name, _)| name.clone()).collect()
-        }
+        Kind::McpServer => servers_of(&json_of(&place.cwd.join(".mcp.json"))).collect(),
     }
 }
 
