@@ -3,10 +3,12 @@
 
 use std::sync::Arc;
 
+use micold_core::coordination::message::MAX_BODY_BYTES;
 use micold_core::coordination::queue::{
     auto_start_pick, first_start_pick, AutoStart, Candidate, TaskState,
 };
 use micold_core::coordination::unit::CoordinatorId;
+use micold_core::platform::protocol::hashing::sha256_hex;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::json;
 use tokio::runtime::Handle;
@@ -15,7 +17,7 @@ use super::start_task;
 use crate::coordination::announce::room_to_start;
 use crate::coordination::coordinator_calls::{deliver_pointers, store_error};
 use crate::coordination::daemons::SendPrompt;
-use crate::coordination::messages::{store_event, Pointer};
+use crate::coordination::messages::{clipped, store_event, Pointer};
 use crate::coordination::queue::{candidate, internal, loaded, running_coordinators, QueueEnv};
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
@@ -58,6 +60,7 @@ pub fn tell_auto_start(
     task: &StoredTask,
     started: Result<&str, &CoordinatorCallError>,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let mut why = String::new();
     let (kind, subject, mut body) = match started {
         Ok(unit) => (
             AUTO_STARTED_EVENT,
@@ -67,12 +70,21 @@ pub fn tell_auto_start(
         ),
         Err(refused) => {
             env.queue.set_held(&task.task.id, true).map_err(internal)?;
+            // Another mistake in the project's flow is another reason: it is told too (#3060). The
+            // same one at another commit is not: the mistakes stand below the line that names it.
+            if matches!(&*refused.code, "flow_mistakes" | "flow_unreadable") {
+                let reason = refused.message.split_once('\n');
+                let reason = reason.map_or(&*refused.message, |(_, mistakes)| mistakes);
+                why = format!(":{}", &sha256_hex(reason.as_bytes())[..16]);
+            }
+            // The body stays a whole JSON document, however many mistakes there are.
+            let cause = clipped(&refused.message, MAX_BODY_BYTES / 2);
             (
                 AUTO_START_FAILED_EVENT,
                 format!("auto-start failed: {}", task.task.title),
                 json!({ "task": task.task.id, "title": task.task.title,
                         "project": task.task.project, "code": refused.code,
-                        "cause": refused.message }),
+                        "cause": cause }),
             )
         }
     };
@@ -82,6 +94,11 @@ pub fn tell_auto_start(
         // Marked again it is tried again, in the same attempt.
         key.push_str(&format!(":{}", task.orders));
     }
+    if let Ok(unit) = started {
+        // A task that was not ready is started again in the same attempt (#3060 FR-013).
+        key.push_str(&format!(":{unit}"));
+    }
+    key.push_str(&why);
     Ok(store_event(
         &env.message_env(),
         &task.task.coordinator,

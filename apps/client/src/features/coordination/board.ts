@@ -1,7 +1,7 @@
 // A project's board as the page shows it (#2814, FR-050, FR-051): the columns, their counts and what
 // each item waits for, from the feed's `tasks` and `projectBoards`. The only place in the client that
 // counts, by `holds_slot`: an item paused for the task it comes after holds none (FR-019).
-import type { BlockCause, DecidedHead, FirstLacks, FirstRoom, FullRoom, Outside, PrRow, ProjectBoard, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
+import type { BlockCause, DecidedHead, FirstLacks, FirstRoom, FlowUnread, FullRoom, Outside, PrRow, ProjectBoard, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
 /** The columns, in board order. `done` also holds the other endings. */
@@ -193,6 +193,16 @@ export const TOKEN_REASON_KEY: Record<TokenReason, MessageId> = {
   ambiguous: "board.refusal.token.ambiguous",
   rejected: "board.refusal.token.rejected",
   cannot_push: "board.refusal.token.cannotPush",
+};
+
+/** What stood in the way when a project's flow could not be read or checked (#3060 FR-023). */
+export const FLOW_UNREAD_KEY: Record<FlowUnread, MessageId> = {
+  not_on_github: "board.flowRefusal.unread.notOnGithub",
+  no_answer: "board.flowRefusal.unread.noAnswer",
+  refused: "board.flowRefusal.unread.refused",
+  not_found: "board.flowRefusal.unread.notFound",
+  labels_unread: "board.flowRefusal.unread.labelsUnread",
+  check_failed: "board.flowRefusal.unread.checkFailed",
 };
 
 /** What the checks of an item say. An item on hold shows it too; for room it does not wait (#2956 FR-008). */

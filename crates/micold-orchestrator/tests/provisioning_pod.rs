@@ -100,6 +100,7 @@ fn row(id: &str) -> ProvisionedRow {
             storage_size: "10Gi".to_owned(),
             storage_class: None,
             cpu_milli: 1000,
+            cpu_limit_milli: None,
             memory_bytes: 1 << 30,
             memory_limit_bytes: None,
             allowed_secrets: Vec::new(),

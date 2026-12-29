@@ -745,7 +745,10 @@ where
                 relist_placed(Arc::clone(&shared), daemon.clone(), reheld.ordered.clone()).await;
                 drop(reheld);
             }
-            follow_catalog(shared, daemon, restarted).await;
+            follow_catalog(Arc::clone(&shared), daemon.clone(), restarted).await;
+            let services = shared.services().cloned();
+            let directory = super::directory::InProcess::new(shared).with_services(services);
+            directory.give_missing_flows(&daemon).await;
         });
     }
     // Bound here so the link leaves the hub before the writer is aborted.

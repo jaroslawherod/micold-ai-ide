@@ -14,7 +14,7 @@ use micold_core::coordination::message::{
     StoredMessage,
 };
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::coordination::worker_pod::WorkerState;
+use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::client_api::messages::{
     Answerer, ChildPr, ChildRow, QuestionRow, QuestionStatus, CHILDREN_PAGE,
@@ -1027,7 +1027,7 @@ pub(crate) fn watch_worker_exits(
             // The load of the daemons that exist says nothing about a pod that is not made yet.
             let own_pods = coordination.worker_service().cloned();
             let by_daemon = own_pods.is_none();
-            let (print, any, free, has_first) = tokio::task::spawn_blocking(move || {
+            let (print, any, free, has_first, has_gone) = tokio::task::spawn_blocking(move || {
                 // Which daemons have room, not only whether one does: a coordinator hears of room on
                 // the hosts that can take its project (#2937).
                 let room = |d: &&String| super::placing::room_on(&gate, &store, Some(d));
@@ -1042,10 +1042,12 @@ pub(crate) fn watch_worker_exits(
                         .any(|u| u.record.state == UnitState::Running && u.session_id.is_some())
                 });
                 let has_first = store.queue.has_first().unwrap_or(false);
-                (print, any, free, has_first)
+                let gone = |row: &WorkerRecord| row.over.is_none() && row.is_without_pod();
+                let rows = store.worker_pods.list().unwrap_or_default();
+                (print, any, free, has_first, rows.iter().any(gone))
             })
             .await
-            .unwrap_or((None, false, false, false));
+            .unwrap_or((None, false, false, false, false));
             if print.is_some() && print != last {
                 // The first look is a boot: a transition too, so a waiting coordinator hears.
                 last = print;
@@ -1062,9 +1064,10 @@ pub(crate) fn watch_worker_exits(
                 tokio::runtime::Handle::current(),
             );
             let seen = capacity.clone();
-            // The places for pods decide only about a task that runs first.
+            // The places for pods decide only about a task that runs first and about a worker that comes
+            // back on its files (#2968).
             let cluster = match &own_pods {
-                Some(pods) if has_first => pods.cluster().await.ok(),
+                Some(pods) if has_first || has_gone => pods.cluster().await.ok(),
                 _ => None,
             };
             let gate = std::sync::Arc::clone(&strong);
@@ -1188,7 +1191,7 @@ fn workers_away(
     watch: &LostWatch,
     snapshot: &micold_core::platform::client_api::messages::Snapshot,
     units: &[StoredUnit],
-    pods: &[micold_core::coordination::worker_pod::WorkerRecord],
+    pods: &[WorkerRecord],
 ) {
     let env = MessageEnv {
         messages: &*coordination.messages,

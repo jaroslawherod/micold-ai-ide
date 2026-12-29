@@ -128,7 +128,10 @@ already uses (`GhRest`, `trackers/github_writes.rs`): the default branch, its he
 that commit down to `.micold` and `.claude/skills`, then the blobs of `.micold/flow/**`,
 `.micold/prompts/worker.md`, `.mcp.json` and of the skills that steps name, at most eight at once. A tree entry
 that is a link or a submodule is passed on as such, and the check refuses it. In the same 10 s it reads the
-issue's labels and the default branch of each further repository that has none set in the project. SC-008's
+issue's labels and the default branch of each repository that has none of its own set in the project. A worker with a
+pod is answered within 8 s, so there GitHub has 5 s, and the check and the place in the cluster keep 1 s and 2 s. A
+read follows GitHub to a renamed or transferred repository, and takes the token to no other host. It does not follow
+an issue that was transferred: the number of the repository it is sent to has to be that of its own. SC-008's
 5 s is measured in the e2e test against the fake GitHub.
 
 `reads_fast_path` (`coordination/queue.rs`) becomes this one read of the labels: it runs before `admit`, since the
@@ -240,7 +243,8 @@ runtime resumes a worker.
 **Decision.** `prompts/worker.md` keeps what the runtime needs (tools, phases and their reports, questions,
 approval, credentials, holds, full context) and loses the text that actions now carry: in M4 its *Handoff* section, now
 how to plan and build. The combined flow's table and the project's addition follow it. For a task with a stored
-flow the daemon reads no file of the worktree, and `first_prompt` leaves out its PLAN paragraph. The text of
+flow the daemon reads no file of the worktree, and `first_prompt` leaves out its PLAN paragraph, except when the
+project's `worker.md` replaces the runtime's: that worker has no list of steps that says it. The text of
 today stays as `prompts/worker_before_flows.md`, used only for a worker task without a stored flow, and is
 removed in a follow-up once no such task can be left.
 

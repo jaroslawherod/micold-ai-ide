@@ -120,6 +120,7 @@ fn two_sessions_in_one_worktree_on_different_clis_share_nothing() {
         model: Default::default(),
         effort: Default::default(),
         cli_args: Vec::new(),
+        flow: None,
     };
     let claude = spec(AiCli::ClaudeCode, claude_id);
     let copilot = spec(AiCli::Copilot, copilot_id);

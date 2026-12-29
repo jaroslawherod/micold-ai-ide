@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Token use (mockup, #3141)</title>
+<style>
+:root{--page:#FAF9F6;--card:#fff;--sub:#F2F0EA;--line:#E7E4DC;--text:#2B2925;--mut:#5C574F;--acc:#456459;--bar:#8C867B}
+.dark{--page:#1D1C1A;--card:#252421;--sub:#2D2C28;--line:#3A3833;--text:#ECE9E2;--mut:#C4BFB4;--acc:#8FB8A8;--bar:#8C867B}
+body{margin:0;font:400 14px/21px Inter,system-ui,sans-serif}.pane{background:var(--page);color:var(--text);padding:0 30px 30px}
+.top{display:flex;justify-content:space-between;align-items:center;height:56px;font:600 20px/28px Inter,system-ui}
+.sel{font:400 14px/20px Inter,system-ui;border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:15px;margin-bottom:20px}
+h2{font:600 16px/24px Inter,system-ui;margin:0 0 10px}.m{color:var(--mut)}.s{font-size:12px;line-height:18px}a{color:var(--acc)}
+.r{display:grid;grid-template-columns:3fr 3fr 1fr 1fr;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}.r>:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
+.b{height:5px;border-radius:9px;background:var(--sub);margin-top:8px}.b i{display:block;height:5px;border-radius:9px;background:var(--bar)}
+.pill{background:var(--sub);border-radius:99px;padding:0 10px;font:500 12px/20px Inter,system-ui}.big{font:600 20px/28px Inter,system-ui}
+.narrow{width:360px;padding:0 15px 15px}.narrow .r{grid-template-columns:1fr auto}.narrow .r>:nth-child(2){display:none}.narrow .r>:nth-child(4){grid-column:2}.narrow .h{display:none}
+</style>
+<script>
+const body=`<div class="top"><span>Token use: micold-ai-ide</span><span class="sel">30 days ▾</span></div>
+<div class="c"><div class="big">48.2 M tokens</div><div class="m">New input 0.2 M · written to the cache 3.9 M · read from the cache 43.4 M · output 0.7 M · weighted 14.9 M</div>
+<div class="s m">Its coordinator used 9.1 M tokens, not part of this total. <a href="#">Show</a></div></div>
+<div class="c"><h2>Suggested changes</h2><div><b>Long outputs of “cargo test”</b> <span class="pill">Project</span></div><div>Limit or filter the output, or read a part of it. Found in 7 tasks, the largest in “Fix the login”.</div>
+<div class="s m">Would have saved about 2.1 M tokens (310,000 weighted), estimate. <a href="#">Show the evidence</a></div><div class="s m">Savings can overlap; do not add them up.</div></div>
+<div class="c"><h2>By part</h2><div class="r s m h"><span>Part</span><span></span><span>Tokens</span><span>Weighted</span></div>
+${[["Plan",18,"8.7 M","2.6 M"],["Implementation",49,"23.6 M","7.1 M"],["CI",3,"1.4 M","0.5 M"],["CI fixes",17,"8.2 M","2.6 M"],["Review changes",13,"6.3 M","2.1 M"]].map(x=>`<div class="r"><span>${x[0]}</span><div class="b"><i style="width:${x[1]}%"></i></div><span>${x[2]}</span><span class="m">${x[3]}</span></div>`).join("")}</div>
+<div class="c"><h2>By source</h2><div class="r s m h"><span>Source</span><span></span><span>Tokens</span><span>Weighted</span></div>
+${[["▸ Micold",6,"2.9 M","0.6 M"],["▸ Project harness",14,"6.7 M","1.3 M"],["▸ Claude Code",22,"10.6 M","2.0 M"],["▸ Conversation",58,"28.0 M","11.0 M"]].map(x=>`<div class="r"><span>${x[0]} <span class="s m">estimate</span></span><div class="b"><i style="width:${x[1]}%"></i></div><span>${x[2]}</span><span class="m">${x[3]}</span></div>`).join("")}</div>`;
+document.write(["pane","pane dark","pane narrow","pane narrow dark"].map(c=>`<div class="${c}">${body}</div>`).join(""));
+</script></html>

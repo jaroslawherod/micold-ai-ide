@@ -342,6 +342,10 @@ fn main_container(inputs: &PodInputs<'_>) -> Value {
             ));
         }
     }
+    let mut limits = json!({"memory": memory_limit.to_string()});
+    if let Some(limit) = settings.cpu_limit_milli {
+        limits["cpu"] = json!(format!("{limit}m"));
+    }
     json!({
         "name": "daemon", "image": settings.image, "imagePullPolicy": "IfNotPresent",
         "command": ["/micold-daemon", "--config", format!("{DATA_DIR}/daemon.toml")],
@@ -349,7 +353,7 @@ fn main_container(inputs: &PodInputs<'_>) -> Value {
         "env": [{"name": "MICOLD_LOG_STDERR", "value": "1"}, {"name": "HOME", "value": format!("{DATA_DIR}/home")},
             {"name": "LANG", "value": "C.UTF-8"}],
         "securityContext": container_security(),
-        "resources": {"requests": {"cpu": cpu, "memory": memory}, "limits": {"memory": memory_limit.to_string()}},
+        "resources": {"requests": {"cpu": cpu, "memory": memory}, "limits": limits},
         "volumeMounts": mounts,
     })
 }
@@ -432,6 +436,7 @@ mod tests {
             storage_size: "20Gi".into(),
             storage_class: Some("fast".into()),
             cpu_milli: 500,
+            cpu_limit_milli: None,
             memory_bytes: 1_073_741_824,
             memory_limit_bytes: None,
             allowed_secrets: vec![],
@@ -795,6 +800,22 @@ mod tests {
         let (one, three): (String, String) = ("1073741824".into(), "3221225472".into());
         assert_eq!(memory(None), [one.clone(), one.clone()]);
         assert_eq!(memory(Some(3 << 30)), [one, three]);
+    }
+
+    /// #3143: a processor limit is written only where the settings have one.
+    #[test]
+    fn the_pod_has_a_processor_limit_only_where_there_is_one() {
+        let cpu = |limit| {
+            let settings = KubernetesSettings {
+                cpu_limit_milli: limit,
+                ..settings()
+            };
+            let pod = manifest(&settings, true).pod;
+            let r = &pod["spec"]["containers"][0]["resources"];
+            (r["requests"]["cpu"].clone(), r["limits"]["cpu"].clone())
+        };
+        assert_eq!(cpu(None), (json!("500m"), Value::Null));
+        assert_eq!(cpu(Some(4000)), (json!("500m"), json!("4000m")));
     }
 
     #[test]

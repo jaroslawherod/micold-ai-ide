@@ -30,6 +30,7 @@ use micold_core::workspaces::store::JsonFileStore;
 use micold_daemon::fleet::orchestrator_link::{announcement, spawn_with};
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
+use micold_e2e::trackers::fake_github;
 use micold_orchestrator::access::audit_store::SqlAuditStore;
 use micold_orchestrator::access::auth_store::SqlAuthStore;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
@@ -67,6 +68,12 @@ mod away;
 #[path = "dead_worker_e2e.rs"]
 mod dead_worker_e2e;
 mod done;
+#[path = "flow_refusal_e2e.rs"]
+mod flow_refusal_e2e;
+#[path = "flow_start.rs"]
+mod flow_start;
+#[path = "flow_worker.rs"]
+mod flow_worker;
 mod hold;
 mod merged;
 mod resize;
@@ -101,6 +108,9 @@ const A: &str = "remote:github.com/acme/a";
 
 /// How often the played listener and the provisioner look.
 const LOOK: Duration = Duration::from_millis(20);
+/// How long what is unsaved may take to be read: longer than any test, so that one that holds the read back
+/// ([`hold::SlowRead`]) decides when it ends.
+const UNSAVED_WAIT: Duration = Duration::from_secs(600);
 
 /// What the played listener does with an instance.
 #[derive(Debug, Clone, Default)]
@@ -133,6 +143,22 @@ struct Pod {
     ended: bool,
 }
 
+/// Delete the volume at `home` as far as it goes, as the storage of a cluster does: as root, for whom a
+/// folder that its owner may not write to, such as that of a frozen flow, is no obstacle.
+fn delete_volume(home: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    fn open(dir: &Path) {
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                open(&entry.path());
+            }
+        }
+    }
+    open(home);
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// Plays the listener and the kubelet: a daemon per instance on `socket`, whose clones come from
 /// local bare repositories. It outlives an orchestrator that is started again on the same socket.
 struct PlayedListener {
@@ -142,10 +168,16 @@ struct PlayedListener {
     socket: PathBuf,
     /// The bare repositories, and the base their URLs start with.
     remotes: tempfile::TempDir,
+    /// GitHub, and the repositories that a start of a task reads there (#3060): its own, since a test may
+    /// break the remotes.
+    github: fake_github::Running,
+    hub: tempfile::TempDir,
     base: Mutex<String>,
     plays: Mutex<(Play, BTreeMap<String, Play>)>,
     /// Its daemons are of a release that cannot be asked for unsaved work.
     old: std::sync::atomic::AtomicBool,
+    /// Its daemons are of a release that runs no flows (#3060).
+    no_flows: std::sync::atomic::AtomicBool,
     pods: Mutex<BTreeMap<String, Pod>>,
     /// The volumes whose instance is gone, until nothing of them is left.
     left: Mutex<Vec<tempfile::TempDir>>,
@@ -173,15 +205,20 @@ impl PlayedListener {
             .unwrap();
         let remotes = tempfile::tempdir().unwrap();
         let base = github_bare(remotes.path(), "acme", "a");
+        let hub = tempfile::tempdir().unwrap();
+        fake_github::seed_repo(hub.path(), "acme/a");
         let listener = Arc::new(Self {
             instances: Arc::new(FakeInstances::new()),
             settings: Arc::new(FakeWorkerSettings::new()),
             lease,
             socket,
+            github: fake_github::start(hub.path(), false),
+            hub,
             remotes,
             base: Mutex::new(base),
             plays: Mutex::default(),
             old: Default::default(),
+            no_flows: Default::default(),
             pods: Mutex::default(),
             left: Mutex::default(),
             lingers: Default::default(),
@@ -238,6 +275,12 @@ impl PlayedListener {
         self.most.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// The pods that are there now, with those that end.
+    fn there(&self) -> usize {
+        let pods = self.pods.lock().unwrap();
+        pods.values().filter(|pod| !pod.ended).count()
+    }
+
     /// What the listener says of the suspended instance of `daemon`, whose pod ends.
     fn suspend(&self, pods: &mut BTreeMap<String, Pod>, daemon: &str) -> DaemonInstanceStatus {
         let mut lingers = self.lingers.load(std::sync::atomic::Ordering::SeqCst);
@@ -271,7 +314,7 @@ impl PlayedListener {
         }
         left.retain(|home| {
             let is_there = home.path().exists();
-            let _ = std::fs::remove_dir_all(home.path());
+            delete_volume(home.path());
             is_there
         });
     }
@@ -362,7 +405,9 @@ impl PlayedListener {
         );
         catalog.set_daemon_id(id.parse().unwrap());
         let state = Arc::new(DaemonState::new(catalog));
+        super::support::keeps_flows(&state, &data);
         state.set_pasted_data_dir(data);
+        state.set_unsaved_deadline(UNSAVED_WAIT);
         state.recover_clones(None, Some(&clones));
         state.with_clones(|clones, _| {
             clones.set_base(self.base.lock().unwrap().clone());
@@ -378,6 +423,10 @@ impl PlayedListener {
         let mut announced = announcement(&config);
         if self.old.load(std::sync::atomic::Ordering::SeqCst) {
             let new = micold_core::coordination::work_order::CAP_UNSAVED_WORK;
+            announced.capabilities.retain(|c| c != new);
+        }
+        if self.no_flows.load(std::sync::atomic::Ordering::SeqCst) {
+            let new = micold_core::coordination::work_order::CAP_TASK_FLOW;
             announced.capabilities.retain(|c| c != new);
         }
         let link =
@@ -529,8 +578,10 @@ impl Stand {
         let options = ApiOptions {
             pod_poll: LOOK,
             upkeep_poll: LOOK,
+            unsaved_wait: Some(UNSAVED_WAIT),
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
+            github_api: listener.github.base.clone(),
             ..fast()
         };
         let api = Api::start_provisioning_on(
@@ -722,7 +773,7 @@ impl Stand {
 
     /// The stand with an [`Office`].
     async fn furnished(self) -> (Self, Office) {
-        self.furnished_over(&[(A, "ghp_x")]).await
+        self.furnished_over(&[(A, "fake-good-x")]).await
     }
 
     /// The stand with a coordinator over `projects`, each with the token of its owner.
@@ -809,6 +860,27 @@ impl Stand {
         let pods = self.listener.pods.lock().unwrap();
         let pod = pods.get(daemon).unwrap().daemon.as_ref();
         Arc::clone(&pod.unwrap().state)
+    }
+
+    /// Playwright on the case of `spec` for a real orchestrator, which is this one. Needs Node, Chromium and
+    /// the export `apps/client/dist-e2e`.
+    fn browser(&self, spec: &str) -> tokio::process::Command {
+        let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
+        let token = micold_orchestrator::access::authn::STATIC_TOKEN;
+        let mut browser = tokio::process::Command::new("npx");
+        browser
+            .args([
+                "playwright",
+                "test",
+                "-c",
+                "playwright.real.config.ts",
+                spec,
+            ])
+            .current_dir(client)
+            .env("MICOLD_REAL_ORCHESTRATOR", self.api.addr.to_string())
+            .env("MICOLD_REAL_TOKEN", token)
+            .kill_on_drop(true);
+        browser
     }
 
     /// A task of the coordinator's queue on project [`A`].
@@ -1061,6 +1133,7 @@ async fn a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_a
     let stand = Stand::start().await;
     let remotes = stand.listener.remotes.path().to_path_buf();
     github_bare(&remotes, "other", "b");
+    fake_github::seed_repo(stand.listener.hub.path(), "other/b");
     let turn = crate::structured::fixture("text-turn.jsonl");
     let script = format!(
         "run echo done > work.txt && git add work.txt && git commit -qm work && \
@@ -1071,7 +1144,7 @@ async fn a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_a
         stand.listener.seed(name, &script);
     }
     // From here on every repository is private, and served over HTTP.
-    let forge = micold_e2e::trackers::fake_github::start(&remotes, true);
+    let forge = fake_github::start(&remotes, true);
     *stand.listener.base.lock().unwrap() = forge.base.clone();
     let projects = [(A, TOKEN_A), (B, TOKEN_B)];
     let (stand, office) = stand.furnished_over(&projects).await;
@@ -1639,7 +1712,12 @@ impl Stand {
     fn in_turn(&self, row: &WorkerRecord) -> bool {
         let pods = self.listener.pods.lock().unwrap();
         let daemon = pods[row.instance.as_ref().unwrap()].daemon.as_ref();
-        !daemon.unwrap().state.sessions_in_turn().is_empty()
+        daemon.is_some_and(|daemon| !daemon.state.sessions_in_turn().is_empty())
+    }
+
+    /// GitHub answers no more reads of pull requests: what a test writes of one into the store stands.
+    fn github_reads_fail(&self) {
+        self.listener.github.fail("/graphql", 503);
     }
 
     /// Push the branch of `worktree` to the played remote.
@@ -1703,10 +1781,16 @@ impl Stand {
         .await;
     }
 
-    /// Whether every daemon that is online answered within the last `seconds` of the clock.
+    /// Whether every daemon that is online answered within the last `seconds` of the clock. One whose pod
+    /// went is still online until the clock moves on, and is not waited for: it never answers.
     async fn heard(&self, seconds: i64) -> bool {
         let daemons = self.api.orchestrator.daemons().await;
-        let mut online = daemons.iter().filter(|d| d["health"] == "online");
+        let up = self.listener.up();
+        let is_up = |d: &&Value| up.iter().any(|id| d["id"] == *id);
+        let mut online = daemons
+            .iter()
+            .filter(|d| d["health"] == "online")
+            .filter(is_up);
         online.all(|d| d["last_seen"].as_i64().unwrap() >= self.now() - seconds)
     }
 
@@ -1795,6 +1879,7 @@ async fn a_merged_pull_request_is_nothing_unsaved() {
     git(&at, &["add", "mine"]);
     git(&at, &["commit", "-qm", "squashed"]);
     let head = git(&at, &["rev-parse", "HEAD"]);
+    stand.github_reads_fail();
     let monitor = format!(
         "INSERT INTO pr_monitors (id, tenant_id, coordinator_id, project, repository, number, state, \
          ci, review, head_sha, version, read_at, failing_checks, created_at) VALUES ('m1', 'default', '{}', '{A}', 'a', 7, \

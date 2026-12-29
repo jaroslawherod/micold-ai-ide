@@ -54,8 +54,9 @@ const TURN: &str = "initialize\nawait-stdin\nrun sleep 3000 & echo $! > child-re
 fn github() -> SocketAddr {
     static AT: OnceLock<SocketAddr> = OnceLock::new();
     *AT.get_or_init(|| {
-        // It serves until the process ends, so its repository is kept for the next run.
-        let repos = Path::new(env!("CARGO_TARGET_TMPDIR")).join("hold_and_first");
+        // Each test may be a process of its own, so each process seeds a repository of its own.
+        let repos = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("hold_and_first-{}", std::process::id()));
         fake_github::seed_repo(&repos, "octo/repo");
         let base = fake_github::start(&repos, true).base;
         std::env::set_var(API_URL_ENV, &base);
@@ -115,6 +116,7 @@ impl Rig {
 
         let api = Api::start_with_tokens(fast(), |_, _| {}).await;
         let state = mcp::state_over(vec![(repo, true, vec![])], home.path());
+        support::keeps_flows(&state, home.path());
         let daemon = link(&api, state).await;
         let mut ws = api.client().await;
         let tokens = ws

@@ -7127,6 +7127,160 @@
       ],
       "type": "object"
     },
+    "FlowMistake": {
+      "description": "One mistake in a project's flow files.",
+      "properties": {
+        "file": {
+          "description": "The file, from the root of the harness repository.",
+          "type": "string"
+        },
+        "line": {
+          "description": "The line, when the mistake is in one.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "What is wrong, in the words of `micold-flow check`.",
+          "type": "string"
+        },
+        "where": {
+          "description": "The action or the step it belongs to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "file",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "FlowRefusal": {
+      "description": "The last start of a task was refused for its project's flow, or its worker gave it back.",
+      "oneOf": [
+        {
+          "description": "The project's files have mistakes.",
+          "properties": {
+            "commit": {
+              "description": "The commit of the default branch they were read from.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "mistakes",
+              "type": "string"
+            },
+            "mistakes": {
+              "description": "They, never empty: all of them, or as many as [`FlowRefusal::of_mistakes`] keeps.",
+              "items": {
+                "$ref": "#/definitions/FlowMistake"
+              },
+              "type": "array"
+            },
+            "more": {
+              "description": "How many there are beside them.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "commit",
+            "mistakes"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What a start needs could not be read or checked: no mistake of the project's is known.",
+          "properties": {
+            "detail": {
+              "description": "What could not be read, and the answer to it.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "unreadable",
+              "type": "string"
+            },
+            "reason": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/FlowUnread"
+                }
+              ],
+              "description": "What stood in the way."
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "detail"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The worker found that the issue says too little to begin.",
+          "properties": {
+            "kind": {
+              "const": "not_ready",
+              "type": "string"
+            },
+            "missing": {
+              "description": "What is missing.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "missing"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FlowUnread": {
+      "description": "Why a project's flow could not be read or checked.",
+      "oneOf": [
+        {
+          "const": "not_on_github",
+          "description": "The harness repository, or one whose default branch is needed, is not on GitHub.",
+          "type": "string"
+        },
+        {
+          "const": "no_answer",
+          "description": "GitHub gave no answer in time, or one that is none.",
+          "type": "string"
+        },
+        {
+          "const": "refused",
+          "description": "GitHub refused to answer: the token, or too many requests.",
+          "type": "string"
+        },
+        {
+          "const": "not_found",
+          "description": "The repository or its default branch is not there, or the token does not see it.",
+          "type": "string"
+        },
+        {
+          "const": "labels_unread",
+          "description": "The labels of the task's issue.",
+          "type": "string"
+        },
+        {
+          "const": "check_failed",
+          "description": "The files were read, and the check of them did not come to an answer.",
+          "type": "string"
+        }
+      ]
+    },
     "FullRoom": {
       "description": "A kind of room without a free place (#2956 FR-019).",
       "properties": {
@@ -8212,7 +8366,7 @@
         },
         {
           "const": "kept_pods",
-          "description": "Pods kept for the unsaved work of closed units, or for a worker whose task is on hold.",
+          "description": "Pods in which a user saves the unsaved work of closed units.",
           "type": "string"
         },
         {
@@ -14982,6 +15136,17 @@
             }
           ],
           "description": "It runs before the tasks without this mark (#2956)."
+        },
+        "flow_refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FlowRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the flow of its project kept it from starting (#3060); it goes once the task starts."
         },
         "go_ahead": {
           "anyOf": [

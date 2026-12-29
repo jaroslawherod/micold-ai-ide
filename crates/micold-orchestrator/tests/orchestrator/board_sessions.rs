@@ -14,6 +14,7 @@ use micold_core::coordination::coordinator::{SessionPicks, WorkerSession};
 use micold_core::coordination::message::{MessageKind, MessageStore, NewMessage, StatePatch};
 use micold_core::coordination::pr_monitor::{Ci, Mergeable, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
+use micold_core::coordination::work_order::TaskId;
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord};
 use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
@@ -22,10 +23,12 @@ use micold_core::platform::client_api::messages::{
     ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind,
     ProcessState, Project, RequestBody, Session, SessionKind, SessionState, Snapshot,
 };
-use micold_core::platform::protocol::messages::{ActivitySignal, WireLifecycle};
+use micold_core::platform::protocol::messages::{
+    ActivitySignal, OperationResult, TaskFlowRef, WireLifecycle,
+};
 use micold_core::sessions::session::SessionId;
 use micold_orchestrator::coordination::board::{
-    advance, record_plan, reported, tell_missed, wall_ms, Projects,
+    advance, record_plan, reported, tell_missed, Projects,
 };
 use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks, SessionsEnv};
 use micold_orchestrator::coordination::board_store::{DaemonLooks, Loaded, Reads};
@@ -40,8 +43,7 @@ use micold_orchestrator::coordination::messages::{
     MessageEnv, Pointer,
 };
 use micold_orchestrator::coordination::messages_store::SqlMessageStore;
-use micold_orchestrator::coordination::operations::answer_question;
-use micold_orchestrator::coordination::operations::start_task::claim;
+use micold_orchestrator::coordination::operations::{answer_question, report_not_ready};
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::placing::apply_room;
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
@@ -49,17 +51,21 @@ use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv};
 use micold_orchestrator::coordination::queue::{serve, task_branch, QueueEnv};
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 use micold_orchestrator::coordination::reservations_store::SqlReservationStore;
+use micold_orchestrator::coordination::task_flows_store::HandedFlow;
 use micold_orchestrator::coordination::unit_supervision::{
     About, Telling, UnitAction, UnitSupervisor,
 };
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
 use micold_orchestrator::fleet::directory::{ApiError, CreateOptions};
+use micold_orchestrator::fleet::link_start::{root_name, WorkspaceAsk};
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
+use super::board::report_ms;
 use super::store_support::{dialect_handles, text_rows};
+use super::support::claim;
 
 /// The coordinator whose row starting a unit makes.
 const C: &str = micold_core::coordination::unit::IMPLICIT_COORDINATOR;
@@ -81,6 +87,8 @@ struct Fake {
     at_stop: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// What each new session was asked to run on.
     on: Mutex<Vec<(Option<String>, Option<String>)>>,
+    /// The workspace that was laid out for a new session.
+    asked: Mutex<Option<WorkspaceAsk>>,
     /// How often its sessions were listed.
     listed: Mutex<u32>,
 }
@@ -115,12 +123,46 @@ impl Fake {
         snapshot.sessions.push(session_row(session, &location));
     }
 
+    /// The workspace root `unit`, as a daemon lists it.
+    fn root(&self, unit: &str) {
+        let mut snapshot = self.snapshot.lock().unwrap();
+        snapshot.projects.push(Project {
+            id: "d1:root".to_owned(),
+            daemon_id: "d1".to_owned(),
+            name: unit.to_owned(),
+            clone: None,
+            identity: "root".to_owned(),
+            coordinator: Some(format!("workspace-{unit}")),
+        });
+        snapshot.locations.push(Location {
+            id: "d1:root#".to_owned(),
+            project_id: "d1:root".to_owned(),
+            name: unit.to_owned(),
+            branch: String::new(),
+            is_default: true,
+            status: LocationStatus::Clean,
+            parent_id: None,
+        });
+    }
+
     fn called(&self) -> Vec<String> {
         std::mem::take(&mut *self.calls.lock().unwrap())
     }
 
     fn call(&self, text: String) {
         self.calls.lock().unwrap().push(text);
+    }
+}
+
+/// The flow of `task`.
+fn flow_of(task: &str) -> HandedFlow {
+    HandedFlow {
+        flow: TaskFlowRef {
+            task: TaskId::new(task),
+            digest: "d1ge57".to_owned(),
+        },
+        bundle: "{}".to_owned(),
+        context: "{}".to_owned(),
     }
 }
 
@@ -184,6 +226,44 @@ impl RestartSession for Fake {
     }
 }
 
+impl HandFlow for Fake {
+    fn put_task_flow<'a>(
+        &'a self,
+        _: &'a str,
+        flow: &'a HandedFlow,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.call(format!("flow {}", flow.flow.digest));
+        async { Ok(()) }.boxed()
+    }
+}
+
+impl LayOutWorkspace for Fake {
+    fn provision_workspace<'a>(
+        &'a self,
+        _: &'a str,
+        ask: WorkspaceAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        let new = SessionId::from_uuid(uuid::Uuid::from_u128(7));
+        let digest = ask.flow.as_ref().map(|flow| flow.digest.clone());
+        self.call(format!(
+            "lay out {} for {:?} by {digest:?}",
+            ask.name, ask.project
+        ));
+        *self.asked.lock().unwrap() = Some(ask);
+        let cut = *self.cut.lock().unwrap();
+        async move {
+            if cut {
+                return Err(ApiError::new(ErrorCode::Timeout, "no answer"));
+            }
+            Ok(OperationResult::WorkspaceProvisioned {
+                session: new,
+                plan: Default::default(),
+            })
+        }
+        .boxed()
+    }
+}
+
 impl OpenSession for Fake {
     fn create_session<'a>(
         &'a self,
@@ -194,7 +274,11 @@ impl OpenSession for Fake {
         options: CreateOptions<'a>,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         assert!(options.prompt.is_none(), "the prompt follows the store");
-        self.call(format!("create {project} {location}"));
+        let by = options
+            .flow
+            .map(|flow| format!(" by {}", flow.digest))
+            .unwrap_or_default();
+        self.call(format!("create {project} {location}{by}"));
         let picks = options.picks.expect("what it runs on");
         self.on.lock().unwrap().push(picks.to_stored());
         let mut snapshot = self.snapshot.lock().unwrap();
@@ -234,6 +318,8 @@ struct World {
     fake: Fake,
     runtime: tokio::runtime::Runtime,
     room: bool,
+    /// The flow of its task.
+    flow: Option<HandedFlow>,
     /// The units whose session was seen live again.
     up: Mutex<Vec<String>>,
     now: i64,
@@ -270,6 +356,7 @@ fn each(case: impl Fn(World)) {
             fake,
             runtime: tokio::runtime::Runtime::new().unwrap(),
             room: true,
+            flow: None,
             up: Mutex::default(),
             now: 1_000,
         });
@@ -356,9 +443,7 @@ impl World {
         let Registered::Monitor(m) = made else {
             panic!("watched elsewhere");
         };
-        // Later than any read before it, which would count as made for it.
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        reported(&self.env(), unit, wall_ms()).unwrap();
+        reported(&self.env(), unit, report_ms()).unwrap();
         m.id
     }
 
@@ -445,6 +530,7 @@ impl World {
             handle: self.runtime.handle(),
             looks: &self.looks,
             room: &|_| self.room,
+            flow_of: &|_| Ok(self.flow.clone()),
             worker_model: &|coordinator| {
                 assert_eq!(coordinator, C);
                 SessionPicks::stored(Some("haiku".to_owned()), None).model
@@ -559,6 +645,22 @@ impl World {
     }
 
     /// Lets a resume whose session never comes back run out of its three tries.
+    /// The work of `unit` spans two repositories: their labels and locations.
+    fn over_two(&self, unit: &str) -> Value {
+        let sources = json!([["api", "d1:api#f"], ["web", "d1:web#f"]]);
+        let workspace =
+            json!({"repositories": ["api", "web"], "harness": "web", "sources": sources});
+        let stored = self.db.block_on(async {
+            sqlx::query("UPDATE units SET workspace = $1 WHERE id = $2")
+                .bind(workspace.to_string())
+                .bind(unit.to_owned())
+                .execute(self.db.pool())
+                .await
+        });
+        assert_eq!(stored.unwrap().unwrap().rows_affected(), 1);
+        sources
+    }
+
     fn give_up(&mut self) {
         *self.fake.dead.lock().unwrap() = true;
         for _ in 0..3 {
@@ -653,6 +755,30 @@ fn the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once()
             assert!(w.fake.called().is_empty(), "{kind:?}: stopped once");
         });
     }
+}
+
+/// #3060 FR-013: the worker that found its task not ready is over once its turn ended, although the task is
+/// open and nobody decided it.
+#[test]
+fn the_worker_of_a_task_that_was_not_ready_is_stopped_once() {
+    each(|w| {
+        let (task, unit) = w.starting();
+        w.link(&task, &unit);
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Working);
+        report_not_ready::run(&w.env(), &w.unit(&unit), vec!["a goal".to_owned()]).unwrap();
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "its turn runs");
+        w.fake.state(&session, SessionState::Idle);
+        assert_eq!(w.looks(), [format!("stop {session}")]);
+        assert!(w.unit(&unit).is_parked());
+        // A user may start it again to look around: it is not stopped a second time.
+        w.fake.state(&session, SessionState::Idle);
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "stopped once");
+    });
 }
 
 /// FR-030: a merge on GitHub ends the item too. The merge gate closes its unit (#2915 FR-035); its
@@ -966,6 +1092,7 @@ fn summary(
         hook_activity: None,
         interrupted_at: None,
         state_since: None,
+        flow_missing: None,
     }
 }
 
@@ -1063,6 +1190,87 @@ fn a_return_without_room_on_the_machine_waits_and_says_so() {
         w.looks();
         assert!(!w.unit(&unit).is_parked());
     });
+}
+
+/// #3060 (FR-015): the session that replaces one runs by the same flow, which its daemon has before.
+#[test]
+fn the_session_that_replaces_one_runs_by_the_flow_of_its_task() {
+    each(|mut w| {
+        let (task, _, _, monitor) = w.parked();
+        w.flow = Some(flow_of(&task));
+        w.read(&monitor, "h1", Ci::Failing);
+        w.give_up();
+        w.fake.called();
+        w.look();
+        let made = format!("create d1:a d1:{} by d1ge57", task_branch(&task));
+        assert_eq!(w.fake.called(), ["flow d1ge57".to_owned(), made]);
+    });
+}
+
+/// #3060: the session that replaces one over several repositories is started with all of them and with
+/// the access of its project, as the first was; a bare session would run without both.
+#[test]
+fn the_session_that_replaces_one_over_several_repositories_is_laid_out_again() {
+    each(|mut w| {
+        let (task, unit, _, monitor) = w.parked();
+        let sources = w.over_two(&unit);
+        w.flow = Some(flow_of(&task));
+        w.read(&monitor, "h1", Ci::Failing);
+        w.give_up();
+        w.fake.called();
+        w.look();
+        let name = format!("a / {}", task_branch(&task));
+        let made = format!("lay out {name} for Some(\"a\") by Some(\"d1ge57\")");
+        assert_eq!(w.fake.called(), ["flow d1ge57".to_owned(), made]);
+        let asked = w.fake.asked.lock().unwrap().take().unwrap();
+        assert_eq!(asked.unit, root_name(&name));
+        assert_eq!((json!(asked.worktrees), &*asked.harness), (sources, "web"));
+        assert!(asked.replaces && asked.first_prompt.is_empty());
+        let new = uuid::Uuid::from_u128(7).to_string();
+        assert_eq!(w.unit(&unit).session_id, Some(new));
+    });
+}
+
+/// #3060: that session is made at the workspace's root. When the answer was lost it is found there, also
+/// where the daemon does not know the replaced one any more, and no second one is made.
+#[test]
+fn a_new_session_over_several_repositories_whose_answer_was_lost_is_taken() {
+    for replaced_is_listed in [true, false] {
+        each(|mut w| {
+            let (task, unit, session, monitor) = w.parked();
+            w.over_two(&unit);
+            w.flow = Some(flow_of(&task));
+            w.fake
+                .root(&root_name(&format!("a / {}", task_branch(&task))));
+            {
+                let mut snapshot = w.fake.snapshot.lock().unwrap();
+                let old = snapshot.sessions.iter_mut().find(|s| s.id == session);
+                old.unwrap().location_id = "d1:root#".to_owned();
+            }
+            w.read(&monitor, "h1", Ci::Failing);
+            w.give_up();
+            if !replaced_is_listed {
+                w.fake.snapshot.lock().unwrap().sessions.clear();
+            }
+            w.fake.called();
+            *w.fake.cut.lock().unwrap() = true;
+            w.look();
+            assert_eq!(
+                w.fake.called().len(),
+                2,
+                "{replaced_is_listed}: the flow, and one is made"
+            );
+            assert_eq!(w.unit(&unit).session_id, Some(session.clone()));
+
+            let new = uuid::Uuid::from_u128(7).to_string();
+            let made = session_row(&new, "d1:root#");
+            w.fake.snapshot.lock().unwrap().sessions.push(made);
+            w.now += 60;
+            w.look();
+            assert_eq!(w.fake.called(), Vec::<String>::new(), "no second one");
+            assert_eq!(w.unit(&unit).session_id, Some(new));
+        });
+    }
 }
 
 #[test]

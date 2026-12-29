@@ -14,6 +14,8 @@ use crate::support::{
 };
 
 const REPOSITORY: &str = "https://github.com/octo/repo";
+/// The fake GitHub repository behind `IDENTITY`.
+pub(crate) const REPO: &str = "octo/repo";
 /// A second project both daemons can clone (`deploy/e2e/fake-github/`), added to a selection
 /// after the first (US7 s1).
 const SECOND_REPOSITORY: &str = "https://github.com/octo/second";
@@ -281,4 +283,37 @@ pub(crate) fn start_worker(
         daemon,
         binding,
     }
+}
+
+/// A task in REVIEW/SHIP and its pull request.
+pub(crate) struct Reviewed {
+    pub(crate) task: String,
+    pub(crate) pr: u64,
+}
+
+/// The answer to the owner's decision about `item` at `head`.
+pub(crate) fn decide(api: &Api, item: &Reviewed, decision: &str, head: &str) -> Value {
+    let listed = api
+        .connect()
+        .ask(json!({"type":"subscribe"}))
+        .expect("subscribe");
+    let prs = listed["snapshot"]["prs"].as_array().expect("prs");
+    let pr = prs.iter().find(|p| p["number"] == json!(item.pr));
+    let repository = &pr.unwrap_or_else(|| panic!("no pull request: {prs:?}"))["repository"];
+    let reply = api
+        .connect()
+        .ask(json!({"type":"decide_task","task":item.task,
+        "decision":decision,"note":"rename the flag",
+        "heads":[{"repository":repository,"number":item.pr,"head":head}]}));
+    reply.expect("decide_task")
+}
+
+/// The merge requests the fake GitHub got for pull request `number`.
+pub(crate) fn merges(api: &Api, number: u64) -> usize {
+    let path = format!("/repos/{REPO}/pulls/{number}/merge");
+    let seen = api.fake_control("/__requests", None);
+    let seen = seen.as_array().expect("requests");
+    seen.iter()
+        .filter(|r| r["method"] == "PUT" && r["path"] == json!(path))
+        .count()
 }

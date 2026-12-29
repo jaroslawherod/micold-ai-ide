@@ -42,6 +42,11 @@ pub struct KubernetesSettings {
     pub storage_class: Option<String>,
     /// Processor request, millicpus.
     pub cpu_milli: u32,
+    /// Processor limit, millicpus, where it is another one than the request (#3143). As
+    /// `memory_limit_bytes`, only for a pod of a template.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub cpu_limit_milli: Option<u32>,
     /// Memory request, bytes.
     pub memory_bytes: u64,
     /// Memory limit, bytes, where it is another one than the request (#3110). It is only for a pod
@@ -155,6 +160,7 @@ mod tests {
             storage_size: "10Gi".into(),
             storage_class: None,
             cpu_milli: 2000,
+            cpu_limit_milli: None,
             memory_bytes: 4 << 30,
             memory_limit_bytes: None,
             allowed_secrets: vec![],

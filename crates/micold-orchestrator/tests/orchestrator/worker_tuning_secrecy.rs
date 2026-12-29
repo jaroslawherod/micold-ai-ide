@@ -7,7 +7,7 @@ use super::worker_tuning_write::listed_changes;
 use super::*;
 
 /// The token of the project.
-const SECRET: &str = "ghp_known2996secret";
+const SECRET: &str = "fake-good-known2996secret";
 
 fn holds(bytes: &[u8]) -> bool {
     bytes.windows(SECRET.len()).any(|w| w == SECRET.as_bytes())

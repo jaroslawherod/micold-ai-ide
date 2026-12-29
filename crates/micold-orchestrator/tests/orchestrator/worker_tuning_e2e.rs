@@ -615,17 +615,7 @@ async fn a_user_confirms_and_reverts_in_the_browser() {
     let lower = json!({"project": A, "setting": "memory_request", "value": "2Gi",
         "reason": "it uses less most of the time"});
     stand.proposed(&office, lower).await;
-    let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
-    let mut browser = tokio::process::Command::new("npx");
-    browser
-        .args(["playwright", "test", "-c", "playwright.real.config.ts"])
-        .arg("worker-tuning")
-        .current_dir(client)
-        .env("MICOLD_REAL_ORCHESTRATOR", stand.api.addr.to_string())
-        .env(
-            "MICOLD_REAL_TOKEN",
-            micold_orchestrator::access::authn::STATIC_TOKEN,
-        );
+    let mut browser = stand.browser("worker-tuning");
     let ran = browser.status().await.expect("npx runs");
     assert!(ran.success(), "the browser's part failed: {ran}");
 

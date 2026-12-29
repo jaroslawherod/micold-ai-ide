@@ -22,6 +22,12 @@ pub(super) fn hook_guard(args: &[std::ffi::OsString]) -> i32 {
     crate::sessions::hook_guard::main(args)
 }
 
+/// Hand `state` who keeps the flows of the tasks in the data directory `data` (#3060).
+pub(super) fn keep_task_flows(state: &DaemonState, data: &std::path::Path) {
+    let flows = crate::coordination::task_flows::StoredFlows::installed(data);
+    state.set_task_flows(Arc::new(flows));
+}
+
 /// Start the start-up script of the project's workers, if the pod was made with one (#2996).
 pub(super) fn begin_startup_script(state: &Arc<DaemonState>) {
     use crate::sessions::startup_script::{begin, worker_file, TIME_LIMIT};

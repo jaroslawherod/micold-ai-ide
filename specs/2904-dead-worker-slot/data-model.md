@@ -2,7 +2,7 @@
 
 ## Stored
 
-Migration `0047_dead_since.sql` in `crates/micold-orchestrator/migrations/{sqlite,postgres}`:
+Migration `0048_dead_since.sql` in `crates/micold-orchestrator/migrations/{sqlite,postgres}`:
 
 | Table | Column | Meaning |
 |---|---|---|

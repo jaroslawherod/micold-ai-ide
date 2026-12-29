@@ -290,6 +290,7 @@ async fn a_new_structured_session_starts_a_new_conversation() {
             first_prompt: None,
             model: Default::default(),
             effort: Default::default(),
+            flow: None,
         },
     )
     .await;

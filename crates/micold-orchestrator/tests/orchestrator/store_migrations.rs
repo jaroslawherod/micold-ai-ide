@@ -1444,3 +1444,43 @@ fn the_worker_script_migration_adds_its_tables_and_keeps_one_row_where_one_may_b
         assert!(takes(report) && !takes(report), "{dialect}: the newest");
     }
 }
+
+/// #3060 T038: a task, its worker and its card of before the migration have no flow, and a task has one
+/// flow and one hand-off.
+#[test]
+fn the_task_flows_migration_adds_its_tables_and_leaves_what_runs_without_a_flow() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_task_flows.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/orchestrator")
+            .join(dialect)
+            .join("v0046.sql");
+        target.execute(&std::fs::read_to_string(fixture).unwrap());
+        drop(target.open().unwrap());
+        for kept in [
+            "SELECT count(*) FROM queue_tasks WHERE flow_refusal IS NULL",
+            "SELECT count(*) FROM units WHERE person_since IS NULL",
+        ] {
+            assert!(target.int(kept) > 0, "{dialect}: {kept}");
+        }
+        assert_eq!(target.int("SELECT count(*) FROM task_flows"), 0);
+        let takes = |sql: &'static str| {
+            target.with_pool(|pool| async move { sqlx::raw_sql(sql).execute(&pool).await.is_ok() })
+        };
+        let flow = "INSERT INTO task_flows VALUES ('default','t',1,'app','c',1,'0.18.0','d','{}','{}',100)";
+        assert!(takes(flow) && !takes(flow), "{dialect}: one for a task");
+        let due = "INSERT INTO task_hand_offs (tenant_id, task_id, state, due_since) \
+             VALUES ('default','t','due',100)";
+        assert!(takes(due) && !takes(due), "{dialect}: one for a task");
+        let fresh = "SELECT count(*) FROM task_hand_offs WHERE tries = 0 AND told = 0 \
+             AND prompted_at IS NULL";
+        assert_eq!(target.int(fresh), 1, "{dialect}");
+    }
+}

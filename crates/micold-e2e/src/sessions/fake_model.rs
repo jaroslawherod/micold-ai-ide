@@ -14,6 +14,8 @@
 //!
 //! No state is kept, so side requests of the CLI cannot shift the answers; a request that no rule matches is answered `ok`.
 //! The record is one line for each `POST /v1/messages`, the request's body as it came.
+//!
+//! The fake GitHub answers the same requests by the same rules ([`respond`]), for the sessions on kind.
 
 use std::fs::File;
 use std::io::Write as _;
@@ -68,28 +70,20 @@ impl FakeModel {
         let Some(request) = read_request(&mut stream) else {
             return;
         };
-        let path = request.target.split('?').next().unwrap_or_default();
         let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
-        let (status, kind, answer) = match (request.method.as_str(), path) {
-            ("POST", "/v1/messages") => {
+        let path = request.path();
+        let (status, kind, answer) = if request.method == "POST" {
+            if path == MESSAGES {
                 self.write_down(&body);
-                let message = message(&body, self.answer(&body));
-                if body["stream"] == json!(true) {
-                    ("200 OK", "text/event-stream", events(&message))
-                } else {
-                    ("200 OK", "application/json", message.to_string())
-                }
             }
-            ("POST", "/v1/messages/count_tokens") => (
-                "200 OK",
-                "application/json",
-                json!({"input_tokens": 1}).to_string(),
-            ),
-            _ => ("404 Not Found", "application/json", "{}".to_owned()),
+            respond(&self.rules, path, &body)
+        } else {
+            (404, "application/json", "{}".to_owned())
         };
+        let reason = if status == 200 { "OK" } else { "Not Found" };
         let _ = write!(
             stream,
-            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
             answer.len()
         );
     }
@@ -98,28 +92,46 @@ impl FakeModel {
         let mut record = self.record.lock().unwrap_or_else(PoisonError::into_inner);
         writeln!(record, "{body}").expect("write the record");
     }
+}
 
-    fn answer(&self, body: &Value) -> Value {
-        let system = texts(&body["system"]);
-        // The CLI may put a system message behind the user's.
-        let last = body["messages"]
-            .as_array()
-            .and_then(|all| all.iter().rfind(|message| message["role"] == "user"));
-        let last = last.map(texts).unwrap_or_default();
-        let has = |wanted: &Option<String>, text: &str| {
-            wanted.as_ref().is_none_or(|w| text.contains(w.as_str()))
-        };
-        let rule = self
-            .rules
-            .iter()
-            .find(|rule| has(&rule.system, &system) && has(&rule.last, &last));
-        match rule.map(|rule| &rule.answer) {
-            Some(Answer::Tool { name, input }) => {
-                json!({"type": "tool_use", "id": unique("toolu_fake"), "name": name, "input": input})
+/// Where a session asks the model.
+pub const MESSAGES: &str = "/v1/messages";
+
+/// The answer to a `POST` of `body` to `path` by `rules`: its status, its kind and the text.
+pub fn respond(rules: &[Rule], path: &str, body: &Value) -> (u16, &'static str, String) {
+    const JSON: &str = "application/json";
+    match path {
+        MESSAGES => {
+            let message = message(body, answer(rules, body));
+            if body["stream"] == json!(true) {
+                (200, "text/event-stream", events(&message))
+            } else {
+                (200, JSON, message.to_string())
             }
-            Some(Answer::Text(text)) => json!({"type": "text", "text": text}),
-            None => json!({"type": "text", "text": "ok"}),
         }
+        "/v1/messages/count_tokens" => (200, JSON, json!({"input_tokens": 1}).to_string()),
+        _ => (404, JSON, "{}".to_owned()),
+    }
+}
+
+fn answer(rules: &[Rule], body: &Value) -> Value {
+    let system = texts(&body["system"]);
+    // The CLI may put a system message behind the user's.
+    let last = body["messages"]
+        .as_array()
+        .and_then(|all| all.iter().rfind(|message| message["role"] == "user"));
+    let last = last.map(texts).unwrap_or_default();
+    let has = |wanted: &Option<String>, text: &str| {
+        wanted.as_ref().is_none_or(|w| text.contains(w.as_str()))
+    };
+    let mut rules = rules.iter();
+    let rule = rules.find(|rule| has(&rule.system, &system) && has(&rule.last, &last));
+    match rule.map(|rule| &rule.answer) {
+        Some(Answer::Tool { name, input }) => {
+            json!({"type": "tool_use", "id": unique("toolu_fake"), "name": name, "input": input})
+        }
+        Some(Answer::Text(text)) => json!({"type": "text", "text": text}),
+        None => json!({"type": "text", "text": "ok"}),
     }
 }
 

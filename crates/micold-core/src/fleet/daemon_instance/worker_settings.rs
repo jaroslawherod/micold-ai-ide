@@ -287,11 +287,31 @@ pub fn effective_cpu(
     let read = |text: &str| parse_cpu_milli(text).map(u64::from);
     Some(effective(
         settings.and_then(|s| s.cpu.as_ref()),
-        (template.roles.worker.cpu_milli()?.into(), SizeOf::Template),
+        (
+            template.roles.worker.cpu_limit_milli()?.into(),
+            SizeOf::Template,
+        ),
         template.limits().cpu.range(read)?,
         read,
         "the cpu value is not a quantity like 500m",
     ))
+}
+
+/// The processor request of a worker's pod in millicpus (#3143): the one that the template sets
+/// below its limit, never more than the limit in force, else that limit. `None` as for
+/// [`effective_cpu`].
+pub fn effective_cpu_request(
+    settings: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<u64> {
+    let limit = effective_cpu(settings, template)?.size;
+    let worker = &template.roles.worker;
+    let of_template = worker.cpu_milli()?;
+    Some(if of_template < worker.cpu_limit_milli()? {
+        limit.min(of_template.into())
+    } else {
+        limit
+    })
 }
 
 /// A start that names another model or effort than the one confirmed for its project (FR-020).
@@ -370,8 +390,10 @@ pub struct PodValues {
     pub memory_bytes: u64,
     /// The memory request, in bytes; never above the limit.
     pub memory_request_bytes: u64,
-    /// Processor, in millicpus.
+    /// The processor limit, in millicpus.
     pub cpu_milli: u32,
+    /// The processor request, in millicpus; never above the limit.
+    pub cpu_request_milli: u32,
     /// The hash of the values in force, after the cut to the limits.
     pub settings_hash: String,
     /// [`source_hash`] of the same values.
@@ -415,6 +437,8 @@ pub fn pod_values(
     let memory_bytes = effective_memory(settings, template)?.size;
     let memory_request_bytes = effective_request(settings, template)?.size;
     let cpu_milli = u32::try_from(effective_cpu(settings, template)?.size).unwrap_or(u32::MAX);
+    let cpu_request_milli =
+        u32::try_from(effective_cpu_request(settings, template)?).unwrap_or(u32::MAX);
     let beside_sizes = WorkerSettingsSpec {
         memory: None,
         memory_request: None,
@@ -425,10 +449,14 @@ pub fn pod_values(
     if let Some(request) = apart(Some(memory_request_bytes), memory_bytes) {
         in_force["memoryRequest"] = json!(request);
     }
+    if let Some(request) = apart(Some(cpu_request_milli), cpu_milli) {
+        in_force["cpuRequest"] = json!(request);
+    }
     Some(PodValues {
         memory_bytes,
         memory_request_bytes,
         cpu_milli,
+        cpu_request_milli,
         settings_hash: short_hash(&in_force),
         source_hash: source_hash(settings),
         file: WorkerFile::of(settings),
@@ -452,6 +480,42 @@ mod tests {
             "storage": {"size": "1Gi"}
         }))
         .unwrap()
+    }
+
+    /// #3143 FR-023: the project's value is the processor limit; the request is the template's where
+    /// it sets the two apart, cut to that limit, else the limit.
+    #[test]
+    fn the_processor_request_and_limit_in_force() {
+        let mut apart = template();
+        apart.roles.worker.cpu.requests = "1".into();
+        apart.roles.worker.cpu.limits = Some("4".into());
+        for (template, value, request, limit) in [
+            (&template(), None, 4000, 4000),
+            (&template(), Some("2"), 2000, 2000),
+            (&apart, None, 1000, 4000),
+            (&apart, Some("500m"), 500, 500),
+            (&apart, Some("8"), 1000, 8000),
+        ] {
+            let settings = value.map(|value| of("cpu", value, None));
+            let values = pod_values(settings.as_ref(), template).unwrap();
+            assert_eq!(
+                (values.cpu_request_milli, values.cpu_milli),
+                (request, limit),
+                "{value:?}"
+            );
+        }
+    }
+
+    /// #3143: with two equal processor values the hash of a worker's values is that of before.
+    #[test]
+    fn a_processor_request_is_in_the_hash_only_where_it_is_another_one() {
+        let mut t = template();
+        t.roles.worker.cpu.limits = None;
+        let plain = pod_values(None, &t).unwrap().settings_hash;
+        t.roles.worker.cpu.limits = Some("4".into());
+        assert_eq!(pod_values(None, &t).unwrap().settings_hash, plain);
+        t.roles.worker.cpu.requests = "1".into();
+        assert_ne!(pod_values(None, &t).unwrap().settings_hash, plain);
     }
 
     fn of(setting: &str, value: &str, above: Option<&str>) -> WorkerSettingsSpec {

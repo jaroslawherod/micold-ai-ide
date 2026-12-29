@@ -184,7 +184,7 @@ impl Cluster {
             ),
             _ => (
                 effective_cpu(self.spec(), template),
-                worker.cpu_milli().map(u64::from),
+                worker.cpu_limit_milli().map(u64::from),
                 limits.cpu,
             ),
         };
@@ -866,6 +866,7 @@ mod tests {
                 memory: "much".into(),
                 memory_request: None,
                 cpu: "2".into(),
+                cpu_request: None,
             }),
             ..DaemonInstanceStatus::new(Phase::Ready)
         };

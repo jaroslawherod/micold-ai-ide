@@ -18,6 +18,7 @@ use micold_orchestrator::coordination::operations::{cancel_task, Asker};
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::queue::QueueEnv;
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
+use micold_orchestrator::coordination::task_flows_store::FixedFlow;
 
 use crate::coordinator_calls::{api, World};
 use crate::store_support::dialect_handles;
@@ -137,7 +138,8 @@ fn the_board_keeps_the_reason_of_the_last_refused_start_only() {
             admit(&env, who, &selection, id, false, &mut |project| {
                 assert!(queue.get(id).unwrap().unwrap().place_in(Phase::Todo));
                 asked.borrow_mut().push(project.to_owned());
-                project_access::admit(access)
+                project_access::admit(access)?;
+                Ok(FixedFlow::of_a_test())
             })
         };
         let good = access(RepositoryAccess::present("api"), AuthorAccess::Project);

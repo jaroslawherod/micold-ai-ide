@@ -43,8 +43,12 @@ pub struct CoordinationService {
     /// What makes them, where the backend does.
     pub(super) worker_service:
         std::sync::OnceLock<Arc<crate::coordination::worker_pods::WorkerPods>>,
+    /// Where a start reads the project on GitHub, when that is not the one of the environment.
+    github_api: std::sync::OnceLock<String>,
     /// The coordinators' task queues (#2778 M5, migration 0024).
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
+    /// The flow each task got at its start (#3060, migration 0044).
+    pub(crate) flows: crate::coordination::task_flows_store::SqlTaskFlowsStore,
     /// What a board change still has to tell (#2814).
     pub(crate) outbox: crate::coordination::outbox::Outbox,
     /// The sessions of `running` units found lost, as the exit watch last saw it (#2823).
@@ -134,10 +138,15 @@ impl CoordinationService {
             ),
             settings_seen: Default::default(),
             worker_service: std::sync::OnceLock::new(),
+            github_api: std::sync::OnceLock::new(),
             queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            flows: crate::coordination::task_flows_store::SqlTaskFlowsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             outbox: Default::default(),
             lost: Default::default(),
             daemon_looks: Default::default(),
@@ -163,6 +172,20 @@ impl CoordinationService {
     /// Hand it the services of the other domains it reads; set once, at wiring.
     pub(crate) fn read_from(&self, projects: Arc<ProjectService>, tokens: Arc<TokenService>) {
         let _ = self.others.set((projects, tokens));
+    }
+
+    /// Read GitHub at `base`; set once, at wiring.
+    pub(crate) fn read_github_at(&self, base: String) {
+        let _ = self.github_api.set(base);
+    }
+
+    /// Where the coordination reads GitHub.
+    pub(crate) fn github_api(&self) -> String {
+        let of_environment = micold_daemon::trackers::github_http::base_url;
+        self.github_api
+            .get()
+            .cloned()
+            .unwrap_or_else(of_environment)
     }
 
     /// The registry of the projects the coordinators work on.

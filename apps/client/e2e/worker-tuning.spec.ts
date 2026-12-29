@@ -3,7 +3,7 @@
 // contract. The same against a real orchestrator and daemon is the last case (T073).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { BOARD_PROJECT, createCoordinator, dialRealOrchestrator, openSettings, openSettingsPage, provisionMock, pushChange, signInToDesk } from "./helpers";
+import { BOARD_PROJECT, createCoordinator, dialRealOrchestrator, openSettings, openSettingsPage, provisionMock, pushChange, REAL, signInToDesk } from "./helpers";
 
 const RULES = ["color-contrast", "button-name", "label", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr", "aria-valid-attr-value"];
 const WIDE = { width: 1440, height: 900 };
@@ -292,7 +292,6 @@ test("an answer and a revert of another window, simulated by a change of the fee
 
 // T073: the same over the real protocol. `crates/micold-orchestrator/tests/orchestrator/worker_tuning_e2e.rs` plays
 // the installation, runs this with `playwright.real.config.ts` and then looks at the cluster and the store.
-const REAL = process.env.MICOLD_REAL_ORCHESTRATOR;
 test("against a real orchestrator and daemon: confirm a memory limit and a request, then revert", async ({ page }) => {
   test.skip(!REAL, "worker_tuning_e2e.rs runs this one");
   await dialRealOrchestrator(page, REAL!);
