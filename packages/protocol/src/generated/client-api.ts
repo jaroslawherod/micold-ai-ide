@@ -1908,9 +1908,9 @@ export type ReviewOutcome = "applied" | "answered";
  */
 export type Period = "d7" | "d30" | "d90" | "all";
 /**
- * Whose token use is asked for. A project's and a coordinator's come with M2.
+ * Whose token use is asked for.
  */
-export type SubjectKind = "task" | "session";
+export type SubjectKind = "task" | "session" | "project" | "coordinator";
 /**
  * See [`StartupScriptForm::on_failure`].
  */
@@ -6917,7 +6917,7 @@ export interface PlanWindow {
   used_tenths: number;
 }
 /**
- * The token use of a task or a session.
+ * The token use of a task, a session, a project or a coordinator.
  */
 export interface TokenUseView {
   /**
@@ -6925,9 +6925,21 @@ export interface TokenUseView {
    */
   at_least: boolean;
   /**
+   * Not part of `total`: a project's coordinators', or the tasks a coordinator handed out.
+   */
+  beside?: Figures | null;
+  /**
+   * The coordinators of a project, or the one that handed out a task.
+   */
+  coordinators: CoordinatorLink[];
+  /**
    * Sessions that lack something.
    */
   incomplete: IncompleteNote[];
+  /**
+   * The measurements.
+   */
+  measures: Measures;
   /**
    * Micold's tools' outputs, counted as conversation and named beside Micold.
    */
@@ -6965,11 +6977,12 @@ export interface TokenUseView {
    */
   removed: boolean;
   /**
-   * A task's sessions.
+   * A task's sessions; a project's tasks and sessions without one; a coordinator's sessions
+   * and the tasks it handed out. The 500 newest.
    */
   rows: UseRow[];
   /**
-   * Sessions that are not in `rows`.
+   * Rows that are not in `rows`.
    */
   rows_left: number;
   /**
@@ -6994,6 +7007,52 @@ export interface TokenUseView {
   total: Figures;
 }
 /**
+ * Tokens of requests, by kind.
+ */
+export interface Figures {
+  /**
+   * Input tokens neither written to nor read from the cache.
+   */
+  input: number;
+  /**
+   * Output tokens.
+   */
+  output: number;
+  /**
+   * Read from the cache.
+   */
+  read: number;
+  /**
+   * The part of `total` whose kinds and models are estimated.
+   */
+  split_estimated: number;
+  /**
+   * The sum of the four.
+   */
+  total: number;
+  /**
+   * The price-weighted figure.
+   */
+  weighted: number;
+  /**
+   * Written to the cache.
+   */
+  written: number;
+}
+/**
+ * A coordinator a project's or a task's page leads to.
+ */
+export interface CoordinatorLink {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its name; `None` once it was removed.
+   */
+  name?: string | null;
+}
+/**
  * A session whose figures lack something.
  */
 export interface IncompleteNote {
@@ -7009,6 +7068,28 @@ export interface IncompleteNote {
    * The session.
    */
   session: string;
+}
+/**
+ * What helps to see why a session is expensive.
+ */
+export interface Measures {
+  /**
+   * The largest context; `None` without a request.
+   */
+  peak?: PeakRow | null;
+}
+/**
+ * The largest context of the subject's sessions.
+ */
+export interface PeakRow {
+  /**
+   * When, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * Its tokens.
+   */
+  tokens: number;
 }
 /**
  * One large output, or one file read again.
@@ -7078,39 +7159,6 @@ export interface PartRow {
   turns: number;
 }
 /**
- * Tokens of requests, by kind.
- */
-export interface Figures {
-  /**
-   * Input tokens neither written to nor read from the cache.
-   */
-  input: number;
-  /**
-   * Output tokens.
-   */
-  output: number;
-  /**
-   * Read from the cache.
-   */
-  read: number;
-  /**
-   * The part of `total` whose kinds and models are estimated.
-   */
-  split_estimated: number;
-  /**
-   * The sum of the four.
-   */
-  total: number;
-  /**
-   * The price-weighted figure.
-   */
-  weighted: number;
-  /**
-   * Written to the cache.
-   */
-  written: number;
-}
-/**
  * The tokens of one model and effort.
  */
 export interface ModelRow {
@@ -7128,7 +7176,7 @@ export interface ModelRow {
   model: string;
 }
 /**
- * One session of a task.
+ * One task or session in a list.
  */
 export interface UseRow {
   /**
@@ -7136,9 +7184,13 @@ export interface UseRow {
    */
   figures: Figures;
   /**
-   * The session.
+   * The task or session.
    */
   id: string;
+  /**
+   * `task` or `session`: what `id` names and which page it opens.
+   */
+  kind: SubjectKind;
   /**
    * Its name, where it is known.
    */

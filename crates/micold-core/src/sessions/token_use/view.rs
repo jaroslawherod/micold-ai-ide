@@ -67,8 +67,11 @@ pub fn reason(incomplete: Incomplete) -> &'static str {
 
 /// The view of `subject`.
 pub fn view(subject: SubjectUse) -> TokenUseView {
+    let kind = subject.subject.kind;
+    let first = first_day(kind, subject.period, subject.today);
     let mut all = Sum::default();
-    let mut rows = Vec::new();
+    let mut peak: Option<PeakRow> = None;
+    let mut rows = Rows::default();
     let mut incomplete = Vec::new();
     let mut outputs = Vec::new();
     let mut reads = Vec::new();
@@ -76,17 +79,19 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
     for session in &subject.sessions {
         let mut own = Sum::default();
         let (mut large, mut again) = (BTreeMap::new(), BTreeMap::new());
-        for (_, day) in &session.days {
+        for (_, day) in session.days.iter().filter(|(on, _)| *on >= first) {
             own.add(day);
+            all.add(day);
             latest(&mut large, &day.outputs);
             latest(&mut again, &day.reads);
             cut.extend(day.cut.iter().copied());
+            let (tokens, at) = day.peak;
+            if tokens > peak.map_or(0, |p| p.tokens) {
+                peak = Some(PeakRow { tokens, at });
+            }
         }
         outputs.extend(large.into_values().map(|e| entry_row(&session.id, e)));
         reads.extend(again.into_values().map(|e| entry_row(&session.id, e)));
-        for (_, day) in &session.days {
-            all.add(day);
-        }
         if let Some((reason, at)) = &session.incomplete {
             incomplete.push(IncompleteNote {
                 session: session.id.clone(),
@@ -94,33 +99,41 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
                 at: *at,
             });
         }
-        if subject.subject.kind == SubjectKind::Task && !own.parts.is_empty() {
-            rows.push((
-                (session.last_at, session.first_at),
-                UseRow {
-                    kind: SubjectKind::Session,
-                    id: session.id.clone(),
-                    name: session.name.clone(),
-                    started: session.first_at,
-                    figures: figures(&own.total, 0),
-                    parts: own
-                        .part_rows()
-                        .into_iter()
-                        .map(|p| RowPart {
-                            part: p.part,
-                            round: p.round,
-                            figures: p.figures,
-                        })
-                        .collect(),
-                },
-            ));
+        match (kind, &session.task) {
+            (SubjectKind::Task | SubjectKind::Coordinator, _) => {
+                rows.add(SubjectKind::Session, &session.id, session, own)
+            }
+            (SubjectKind::Project, Some(task)) => rows.add(SubjectKind::Task, task, session, own),
+            (SubjectKind::Project, None) => {
+                rows.add(SubjectKind::Session, &session.id, session, own)
+            }
+            (SubjectKind::Session, _) => {}
         }
     }
-    rows.sort_by_key(|(at, row)| (Reverse(*at), row.id.clone()));
-    let rows_left = rows.len().saturating_sub(ROWS) as u32;
+    let mut beside = Kinds::default();
+    for session in &subject.beside {
+        let mut own = Sum::default();
+        for (_, day) in session.days.iter().filter(|(on, _)| *on >= first) {
+            own.add(day);
+        }
+        plus(&mut beside, &own.total);
+        // A coordinator lists the tasks it handed out; a project's coordinators are no rows.
+        if let (SubjectKind::Coordinator, Some(task)) = (kind, &session.task) {
+            rows.add(SubjectKind::Task, task, session, own);
+        }
+    }
+    let (rows, rows_left) = rows.newest(&subject);
     // A loss is said on the page itself, also when nothing of the session was ever stored.
     let lost = incomplete.iter().any(|note| note.reason == "lost");
-    let nothing = (all.total == Kinds::default() && !lost).then_some(subject.nothing_if_empty);
+    let recorded = subject
+        .sessions
+        .iter()
+        .any(|s| s.days.iter().any(|(_, day)| !day.parts.is_empty()));
+    let nothing = (all.total == Kinds::default() && !lost).then_some(if recorded {
+        Nothing::NoneInPeriod
+    } else {
+        subject.nothing_if_empty
+    });
     let micold_tool_outputs = all
         .sources
         .iter()
@@ -147,12 +160,97 @@ pub fn view(subject: SubjectUse) -> TokenUseView {
         reads,
         more_outputs,
         more_reads,
-        rows: rows.into_iter().take(ROWS).map(|(_, row)| row).collect(),
+        measures: Measures { peak },
+        rows,
         rows_left,
-        measures: Measures::default(),
-        beside: None,
-        coordinators: Vec::new(),
+        beside: (beside != Kinds::default()).then(|| figures(&beside, 0)),
+        coordinators: subject.coordinators,
         subject: subject.subject,
+    }
+}
+
+/// The first day that counts.
+fn first_day(kind: SubjectKind, period: Period, today: i64) -> i64 {
+    let days = match (kind, period) {
+        (SubjectKind::Task | SubjectKind::Session, _) | (_, Period::All) => return i64::MIN,
+        (_, Period::D7) => 7,
+        (_, Period::D30) => 30,
+        (_, Period::D90) => 90,
+    };
+    today - (days - 1)
+}
+
+/// One row of the list in the making: the days of the sessions it stands for.
+#[derive(Default)]
+struct Row {
+    sum: Sum,
+    first_at: i64,
+    last_at: i64,
+}
+
+/// The rows by what they name.
+#[derive(Default)]
+struct Rows(BTreeMap<(bool, String), Row>);
+
+impl Rows {
+    /// Adds `sum`, the days of `session` that count, to the row of `id`.
+    fn add(&mut self, kind: SubjectKind, id: &str, session: &SessionUse, sum: Sum) {
+        if sum.parts.is_empty() {
+            return;
+        }
+        let key = (kind == SubjectKind::Task, id.to_owned());
+        let row = self.0.entry(key).or_insert_with(|| Row {
+            first_at: session.first_at,
+            ..Row::default()
+        });
+        row.first_at = row.first_at.min(session.first_at);
+        row.last_at = row.last_at.max(session.last_at);
+        row.sum.merge(sum);
+    }
+
+    /// The [`ROWS`] newest, and how many there are besides.
+    fn newest(self, subject: &SubjectUse) -> (Vec<UseRow>, u32) {
+        let mut rows: Vec<_> = self.0.into_iter().collect();
+        rows.sort_by(|((_, a), x), ((_, b), y)| {
+            (y.last_at, y.first_at)
+                .cmp(&(x.last_at, x.first_at))
+                .then_with(|| a.cmp(b))
+        });
+        let left = rows.len().saturating_sub(ROWS) as u32;
+        let rows = rows
+            .into_iter()
+            .take(ROWS)
+            .map(|((task, id), row)| {
+                let name = if task {
+                    subject.tasks.get(&id).cloned()
+                } else {
+                    let own = subject.sessions.iter().find(|s| s.id == id);
+                    own.and_then(|s| s.name.clone())
+                };
+                UseRow {
+                    kind: if task {
+                        SubjectKind::Task
+                    } else {
+                        SubjectKind::Session
+                    },
+                    id,
+                    name,
+                    started: row.first_at,
+                    figures: figures(&row.sum.total, 0),
+                    parts: row
+                        .sum
+                        .part_rows()
+                        .into_iter()
+                        .map(|p| RowPart {
+                            part: p.part,
+                            round: p.round,
+                            figures: p.figures,
+                        })
+                        .collect(),
+                }
+            })
+            .collect();
+        (rows, left)
     }
 }
 
@@ -194,6 +292,17 @@ fn figures(k: &Kinds, split_estimated: u64) -> Figures {
 }
 
 impl Sum {
+    /// Adds what a row needs of `other`: its total and its parts.
+    fn merge(&mut self, other: Sum) {
+        plus(&mut self.total, &other.total);
+        for (part, models) in other.parts {
+            let row = self.parts.entry(part).or_default();
+            for (model, kinds) in models {
+                plus(row.entry(model).or_default(), &kinds);
+            }
+        }
+    }
+
     fn add(&mut self, day: &DayUse) {
         for (cell, used) in &day.parts {
             plus(&mut self.total, &used.kinds);

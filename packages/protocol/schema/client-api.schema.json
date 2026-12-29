@@ -5548,6 +5548,26 @@
       },
       "type": "object"
     },
+    "CoordinatorLink": {
+      "description": "A coordinator a project's or a task's page leads to.",
+      "properties": {
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name; `None` once it was removed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "CoordinatorRow": {
       "description": "A coordinator as a client sees it (#2451, contracts/coordinator-api.md).",
       "properties": {
@@ -8381,6 +8401,23 @@
         }
       ]
     },
+    "Measures": {
+      "description": "What helps to see why a session is expensive.",
+      "properties": {
+        "peak": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PeakRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The largest context; `None` without a request."
+        }
+      },
+      "type": "object"
+    },
     "MemoryEvents": {
       "description": "The cumulative `memory.events` counters of a cgroup.",
       "properties": {
@@ -8720,6 +8757,27 @@
         "turns",
         "figures",
         "models"
+      ],
+      "type": "object"
+    },
+    "PeakRow": {
+      "description": "The largest context of the subject's sessions.",
+      "properties": {
+        "at": {
+          "description": "When, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "Its tokens.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tokens",
+        "at"
       ],
       "type": "object"
     },
@@ -15168,7 +15226,7 @@
       "type": "object"
     },
     "SubjectKind": {
-      "description": "Whose token use is asked for. A project's and a coordinator's come with M2.",
+      "description": "Whose token use is asked for.",
       "oneOf": [
         {
           "const": "task",
@@ -15178,6 +15236,16 @@
         {
           "const": "session",
           "description": "One session.",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "A project, by its registry identity: its tasks and its sessions without a task.",
+          "type": "string"
+        },
+        {
+          "const": "coordinator",
+          "description": "A coordinator: its own sessions, with the tasks it handed out beside them.",
           "type": "string"
         }
       ]
@@ -15939,11 +16007,29 @@
       ]
     },
     "TokenUseView": {
-      "description": "The token use of a task or a session.",
+      "description": "The token use of a task, a session, a project or a coordinator.",
       "properties": {
         "at_least": {
           "description": "A session's figures are lower bounds.",
           "type": "boolean"
+        },
+        "beside": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Figures"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Not part of `total`: a project's coordinators', or the tasks a coordinator handed out."
+        },
+        "coordinators": {
+          "description": "The coordinators of a project, or the one that handed out a task.",
+          "items": {
+            "$ref": "#/definitions/CoordinatorLink"
+          },
+          "type": "array"
         },
         "incomplete": {
           "description": "Sessions that lack something.",
@@ -15951,6 +16037,14 @@
             "$ref": "#/definitions/IncompleteNote"
           },
           "type": "array"
+        },
+        "measures": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Measures"
+            }
+          ],
+          "description": "The measurements."
         },
         "micold_tool_outputs": {
           "description": "Micold's tools' outputs, counted as conversation and named beside Micold.",
@@ -16010,14 +16104,14 @@
           "type": "boolean"
         },
         "rows": {
-          "description": "A task's sessions.",
+          "description": "A task's sessions; a project's tasks and sessions without one; a coordinator's sessions\nand the tasks it handed out. The 500 newest.",
           "items": {
             "$ref": "#/definitions/UseRow"
           },
           "type": "array"
         },
         "rows_left": {
-          "description": "Sessions that are not in `rows`.",
+          "description": "Rows that are not in `rows`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -16076,8 +16170,10 @@
         "reads",
         "more_outputs",
         "more_reads",
+        "measures",
         "rows",
-        "rows_left"
+        "rows_left",
+        "coordinators"
       ],
       "type": "object"
     },
@@ -16390,7 +16486,7 @@
       "type": "object"
     },
     "UseRow": {
-      "description": "One session of a task.",
+      "description": "One task or session in a list.",
       "properties": {
         "figures": {
           "allOf": [
@@ -16401,8 +16497,16 @@
           "description": "Its tokens."
         },
         "id": {
-          "description": "The session.",
+          "description": "The task or session.",
           "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SubjectKind"
+            }
+          ],
+          "description": "`task` or `session`: what `id` names and which page it opens."
         },
         "name": {
           "description": "Its name, where it is known.",
@@ -16425,6 +16529,7 @@
         }
       },
       "required": [
+        "kind",
         "id",
         "started",
         "figures",

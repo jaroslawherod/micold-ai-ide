@@ -326,6 +326,12 @@ decisions:
     answer: "Not ours: test-side race on main since #2680 (the returned link sends the owed order after listed_online). Fixed in the test: wait for that order, hold the entry again, then require the restart to drop it"
     by: agent-resolved
     evidence: "origin/main 37/40 and branch 36/40 failures before; 0/250 after (100 of them loaded); ws_session_token 29/0"
+  - id: D58
+    phase: milestones
+    question: "The view's contract gave a coordinator only task rows (US4.1 lists each session), rows no kind (US5.5 opens a page) and no links beside"
+    answer: "Rows have a kind; a coordinator's rows are its sessions (sum: total) and handed-out tasks (sum: beside); `coordinators` holds the links (client-api.md §1 updated)"
+    by: agent-resolved
+    evidence: "spec US4.1, US5.4, US5.5; T077"
 
 reviews:
   - review: spec

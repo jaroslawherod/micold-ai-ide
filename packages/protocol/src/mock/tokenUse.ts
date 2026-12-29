@@ -79,8 +79,10 @@ const empty = (subject: Subject, name: string | null): TokenUseView => ({
   reads: [],
   more_outputs: false,
   more_reads: false,
+  measures: {},
   rows: [],
   rows_left: 0,
+  coordinators: [],
 });
 
 /** What the mock answers for a thing that has nothing to show. */
@@ -104,8 +106,8 @@ export function mockTokenUse(subject: Subject, name: string | null): TokenUseVie
   const rows: TokenUseView["rows"] =
     subject.kind === "task"
       ? [
-          { id: "use-worker-1", name: "Worker: issue 3141, token use dashboard, first implementation session", started: Date.UTC(2026, 11, 28, 9, 0), figures: figures(TOTAL - 450_000), parts: [{ part: "implementation", round: null, figures: figures(TOTAL - 450_000) }] },
-          { id: "use-worker-2", name: null, started: Date.UTC(2026, 11, 28, 14, 0), figures: figures(450_000), parts: [{ part: "ci_fixes", round: 2, figures: figures(450_000) }] },
+          { kind: "session", id: "use-worker-1", name: "Worker: issue 3141, token use dashboard, first implementation session", started: Date.UTC(2026, 11, 28, 9, 0), figures: figures(TOTAL - 450_000), parts: [{ part: "implementation", round: null, figures: figures(TOTAL - 450_000) }] },
+          { kind: "session", id: "use-worker-2", name: null, started: Date.UTC(2026, 11, 28, 14, 0), figures: figures(450_000), parts: [{ part: "ci_fixes", round: 2, figures: figures(450_000) }] },
         ]
       : [];
   return {

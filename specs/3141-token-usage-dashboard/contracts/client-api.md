@@ -22,12 +22,13 @@ pub struct TokenUseView {
   pub more_outputs: bool, pub more_reads: bool,  // the list is not all
   pub measures: Measures,                // startup [{source, part, thing, name, tokens, not_used}], peak, rebuilds, compactions, agents, failed, ci_rounds
   pub suggestions: Vec<SuggestionRow>, pub done: Vec<DoneRow>, pub not_useful: Vec<SuggestionRow>,
-  pub rows: Vec<UseRow>, pub rows_left: u32,   // tasks and sessions of a project; tasks of a coordinator; sessions of a task
-  pub beside: Option<Figures>,           // project: its coordinators' (with links); coordinator: the tasks it handed out
+  pub rows: Vec<UseRow>, pub rows_left: u32,   // a project's tasks and sessions without a task; a coordinator's sessions and the tasks it handed out; sessions of a task
+  pub beside: Option<Figures>,           // project: its coordinators'; coordinator: the tasks it handed out
+  pub coordinators: Vec<{id, name: Option<String>}>,  // project: those in `beside`; task: the one that handed it out; name None once removed
 }
 ```
 
-Numbers are `u64`, weighted in whole tokens (rounded from thousandths once, at the end). An `EntryRow` is `{session, tool, label, at, tokens, requests, carried, weighted, reads}`; a row of `rows` `{id, name, started, figures, parts: [{part, round, figures}]}`. Names are snake_case. `split_estimated` is a count of tokens. `rows`: the 500 newest by last request; the client sorts. `sources`, `parts` and `tools` come sorted by total. M1 fills the fields up to `reads`, `incomplete` and a task's `rows`; M2 `measures`, projects and coordinators; M3 the three suggestion lists. Fields of a
+Numbers are `u64`, weighted in whole tokens (rounded from thousandths once, at the end). An `EntryRow` is `{session, tool, label, at, tokens, requests, carried, weighted, reads}`; a row of `rows` `{kind, id, name, started, figures, parts: [{part, round, figures}]}`, `kind` `task` or `session`; a coordinator's session rows sum to `total`, its task rows to `beside` (US4.1). Names are snake_case. `split_estimated` is a count of tokens. `rows`: the 500 newest by last request; the client sorts. `sources`, `parts` and `tools` come sorted by total. M1 fills the fields up to `reads`, `incomplete` and a task's `rows`; M2 `measures`, projects and coordinators; M3 the three suggestion lists. Fields of a
 later milestone are added with it.
 
 ## 2. `mark_suggestion { subject, rule, key, state }` → `suggestion_marked`
