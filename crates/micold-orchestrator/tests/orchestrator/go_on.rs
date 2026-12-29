@@ -418,6 +418,15 @@ fn a_worker_that_read_its_event_is_told_nothing() {
         r.reads(&next);
         assert_eq!(r.seconds(100), NONE);
     });
+    // The one more line is for its go-on event, not for a later message that it was reminded of.
+    each(|mut r| {
+        let (first, next) = r.line();
+        r.frees(&first, &next);
+        assert_eq!(r.seconds(1), [next.session.as_str()]);
+        r.reads(&next);
+        assert!(r.earlier(&next).is_some(), "its line was typed");
+        assert_eq!(r.seconds(100), NONE);
+    });
 }
 
 #[test]
@@ -487,7 +496,9 @@ fn a_place_that_a_held_or_reported_task_leaves_wakes_the_next() {
             let (first, next) = r.line();
             leave(&r, &first);
             assert!(r.is_in(&next, Phase::Implement));
-            assert!(r.seconds(3).contains(&next.session));
+            let typed = r.seconds(3);
+            let to_next = typed.iter().filter(|s| **s == next.session).count();
+            assert_eq!(to_next, 1, "{typed:?}");
         });
     }
 }

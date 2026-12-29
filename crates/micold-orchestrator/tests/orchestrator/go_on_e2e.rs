@@ -5,7 +5,7 @@
 #![cfg(unix)]
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use micold_core::sessions::session::SessionId;
 use serde_json::{json, Value};
@@ -42,15 +42,19 @@ async fn a_worker_that_waits_for_implement_sees_its_position_and_goes_on_when_th
     let turn = format!("on-message-gated {}\n", text.display());
     let crew = Crew::start_with(&turn).await;
     let mut window = crew.api.client().await;
-    let one_place = json!({"kanban": {"limits": {"implement": 1}}});
+    let one_place = json!({"kanban": {"limits": {"plan": 3, "implement": 1}}});
     let saved = window
         .ask(json!({"id": 1, "type": "update_project", "project": PROJECT, "patch": one_place}))
         .await;
     assert_eq!(saved["type"], "project_registry", "{saved}");
     window.ask(json!({"id": 2, "type": "subscribe"})).await;
+    let mut other_window = crew.api.client().await;
+    let subscribe = json!({"id": 1, "type": "subscribe"});
+    other_window.ask(subscribe).await;
 
-    let (first, first_session, _) = crew.at_work("has the place").await;
+    let (_, first_session, _) = crew.at_work("has the place").await;
     let (next, session, folder) = crew.at_work("waits").await;
+    let (last, last_session, _) = crew.at_work("waits behind it").await;
     let plan = json!({"plan": "do it"});
     let answer = crew
         .worker_calls(first_session, "record_plan", plan.clone())
@@ -59,10 +63,11 @@ async fn a_worker_that_waits_for_implement_sees_its_position_and_goes_on_when_th
     assert_eq!(answer["phase"], "implement", "{answer}");
 
     let answer = crew
-        .worker_calls(session, "record_plan", plan)
+        .worker_calls(session, "record_plan", plan.clone())
         .await
         .unwrap();
-    let waits = json!({"cause": "phase", "phase": "implement", "position": 1});
+    let at = |position| json!({"cause": "phase", "phase": "implement", "position": position});
+    let waits = at(1);
     assert_eq!(
         (&answer["phase"], &answer["waiting"]),
         (&json!("plan"), &waits),
@@ -72,6 +77,12 @@ async fn a_worker_that_waits_for_implement_sees_its_position_and_goes_on_when_th
     assert_eq!(own_task(&crew, session).await, of_it);
     let row = row_when(&mut window, &next, |row| row["waiting"] == waits).await;
     assert_eq!(row["phase"], "plan", "{row}");
+    let answer = crew
+        .worker_calls(last_session, "record_plan", plan)
+        .await
+        .unwrap();
+    assert_eq!(answer["waiting"], at(2), "{answer}");
+    row_when(&mut other_window, &last, |row| row["waiting"] == at(2)).await;
     // It does as it was told: it ends its turn.
     std::fs::write(folder.join(ENDS), "").unwrap();
     until("it is in no turn", async || {
@@ -82,17 +93,25 @@ async fn a_worker_that_waits_for_implement_sees_its_position_and_goes_on_when_th
 
     // The place is free.
     let unit = json!({"session": first_session.to_string()});
+    let freed = Instant::now();
     crew.call("close_unit", unit).await.unwrap();
-    let moved = row_when(&mut window, &next, |row| row["phase"] == "implement");
-    let row = tokio::time::timeout(Duration::from_secs(5), moved)
+    let both = async {
+        tokio::join!(
+            row_when(&mut window, &next, |row| row["phase"] == "implement"),
+            row_when(&mut other_window, &last, |row| row["waiting"] == at(1)),
+        )
+    };
+    let (row, _) = tokio::time::timeout(Duration::from_secs(5), both)
         .await
-        .expect("the window has it within 5 s");
+        .expect("the windows have the move and the new position within 5 s");
     assert_eq!(row["waiting"], Value::Null, "{row}");
     until("it is told to go on", async || told_to_read(&folder) == 1).await;
     until("it is in a turn", async || {
         crew.worker(&next).await["state"] == "working"
     })
     .await;
+    let took = freed.elapsed();
+    assert!(took <= Duration::from_secs(60), "SC-001: {took:?}");
     let of_it = json!({"id": next, "phase": "implement", "waiting": null});
     assert_eq!(own_task(&crew, session).await, of_it);
     let inbox = crew
@@ -100,6 +119,6 @@ async fn a_worker_that_waits_for_implement_sees_its_position_and_goes_on_when_th
         .await
         .unwrap();
     assert_eq!(inbox["events"][0]["type"], "phase_open", "{inbox}");
-    assert_ne!(first, next);
     crew.d2.state.stop_session(session);
+    crew.d2.state.stop_session(last_session);
 }

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Draft
+**Status**: Closed 2026-12-29 — shipped in the pull request of #2903; quickstart part B (by hand) was not done
 
 **Input**: Issue #2903: "Tasks in PLAN wait silently for phase_open when IMPLEMENT is full (limit 2); nobody can see they wait or where they stand, and some workers do not resume. In: show 'waiting for IMPLEMENT' with queue position on the board and in the worker's own view; phase_open reliably resumes the waiting worker. Out: role-context prompts (#2894), context_full counts (#2892), auto-compact (#2891), GitHub access (#2816), coordinator view (#2890). Acceptance: the board and the worker's whoami/plan answer show the wait and the position; when a slot frees, the next waiting worker resumes without manual input."
 
