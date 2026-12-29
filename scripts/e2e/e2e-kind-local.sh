@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shards `local-a` to `local-d` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack/local-stack.sh) on the production chart, the database as CloudNativePG and daemons only as provisioned pods (#2838: no fixed daemons).
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L28 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L29 the live
 # run, B3 seeded breakage that must make the state assertion fail. Each prints `check: <ID> ok|skip|FAILED`; the end
 # compares them with the registry rows of the part that ran. The run is split in four parts, one CI shard each, so that each
 # stays within SC-008's 25 minutes:
@@ -17,7 +17,7 @@
 #      helmfile had it (L25), then `down` and a new cluster over the kept data (L10) and the
 #      secret scan (L15).
 #   part c (shard local-c, BUG-2829): its own new cluster with no static daemon and a coordinator, whose daemon, volume, Claude login,
-#      conversation and worker's session record must survive a rerun (L20) and its pod unlinked past relinkSeconds (L21)
+#      conversation and worker's session record must survive a rerun (L20) and its pod unlinked past relinkSeconds (L21); a mismatched user's daemon on a volume without a certificate is replaced (L29)
 #   part d (shard local-d, BUG-2829): the same start on its own cluster, then a stopped node (L22), one stopped for longer than
 #      the daemon's certificate lasts (L28, #3064) and `down` then up (L23); last,
 #      `down` keeps a claim an older stack made (L24). Apart from part c for SC-008's 25 minutes.
@@ -595,6 +595,35 @@ c_unlinked() {
   k -n "$NS" scale deployment/micold-listener --replicas=1 >/dev/null || return 1
   state_kept unlinked && [ "$(co_claim_uid)" = "$uid" ]
 }
+# L29 (#3156): the user's daemon as an upgrade found it: recorded as running an unsupported version, its instance made again on a
+# volume without its certificate. The orchestrator that starts over that volume makes another and stops the broken one, keeping its
+# claim. The coordinator's pod is stopped first: the runner holds one pod of the template's size.
+c_lost_mismatched() {
+  local old="$co_users" claim i rows new=""
+  e2e_owner_signin "$NS" || return 1
+  PROV_ID="$co_daemon" && stop_user_daemon && e2e_owner_signin "$NS" || return 1
+  e2e_client_call "{\"id\": 1, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$old\"}" >/dev/null || return 1
+  co_daemon="$old"
+  for i in $(seq 1 60); do [ "$(co_daemon_status)" = online ] && break; sleep 2; done
+  [ "$(co_daemon_status)" = online ] || { say "the user's daemon $old did not come back" >&2; co_diagnose; return 1; }
+  co_exec "rm -r $CO_ENROLLMENT/*" || { say "could not empty the enrollment of $old" >&2; return 1; }
+  k -n "$NS" scale deployment/micold-orchestrator --replicas=0 >/dev/null && e2e_wait_gone "$NS" pod app.kubernetes.io/component=orchestrator || return 1
+  psql "UPDATE provisioned_daemons SET state = '{\"state\":\"version_mismatch\",\"daemon_version\":\"0.0.0\",\"supported\":[]}' WHERE id = '$old'" | grep -qx 'UPDATE 1' || return 1
+  k -n "$NS" delete daemoninstance "micold-$old" --timeout=120s >/dev/null || return 1
+  k -n "$NS" scale deployment/micold-orchestrator --replicas=1 >/dev/null && k -n "$NS" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null || return 1
+  e2e_owner_signin "$NS" || return 1
+  for i in $(seq 1 60); do
+    rows="$(e2e_client_call '{"id": 2, "type": "list_provisioned_daemons"}' | jq -c '[.rows[]? | select(.coordinator == null and .role == null)]')"
+    new="$(jq -r --arg o "$old" '[.[] | select(.id != $o and .state == "running") | .id][0] // empty' <<<"${rows:-[]}")"
+    [ -z "$new" ] || break
+    sleep 2
+  done
+  [ -n "$new" ] || { say "no new user's daemon runs: ${rows:-none}" >&2; co_diagnose; return 1; }
+  jq -e --arg o "$old" 'any(.[]; .id == $o and .state == "failed")' <<<"$rows" >/dev/null || { say "the broken daemon is not failed: $rows" >&2; return 1; }
+  e2e_wait_gone "$NS" pod "micold.dev/daemon=$old" || { say "the broken daemon still has a pod" >&2; co_diagnose; return 1; }
+  claim="$(k -n "$NS" get pvc -l "micold.dev/daemon=$old" -o name)"
+  [ -n "$claim" ] || { say "the broken daemon's claim is gone" >&2; co_diagnose; return 1; }
+}
 # L22: the node stopped (a host reboot), then `up`.
 c_node() {
   local uid
@@ -676,6 +705,7 @@ YAML
 case "$PART" in c | d) phase coordinator co_baseline || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; } ;; esac
 row c L20 phase L20 c_rerun || note_rc 1
 row c L21 phase L21 c_unlinked || note_rc 1
+row c L29 phase L29 c_lost_mismatched || note_rc 1
 row d L22 phase L22 c_node || note_rc 1
 row d L28 phase L28 c_expired || note_rc 1
 row d L23 phase L23 c_recreate || note_rc 1

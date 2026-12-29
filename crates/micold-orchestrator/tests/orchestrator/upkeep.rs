@@ -20,14 +20,16 @@ use micold_core::fleet::provisioning::{
 };
 use micold_core::fleet::record::{DaemonRecord, TenantId};
 use micold_core::fleet::store::{RegistryStore as _, StoreError};
-use micold_core::fleet::upkeep::{FIRST_TRY_SECS, SETTLE_SECS, STALE_SECS};
+use micold_core::fleet::upkeep::{CAUSE_VOLUME_REPLACED, FIRST_TRY_SECS, SETTLE_SECS, STALE_SECS};
 use micold_core::platform::client_api::messages::{ProvisionedCoordinator, RequestBody};
 use micold_core::platform::protocol::routing::WireDaemonId;
 use micold_core::platform::protocol::version::PROTOCOL_VERSION;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
-use micold_orchestrator::fleet::provisioned_store::{MadeFor, ProvisionedRow, SqlProvisionedStore};
+use micold_orchestrator::fleet::provisioned_store::{
+    Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 use micold_orchestrator::fleet::provisioning::{
     Behavior, CoordinatorOwners, FakeMinter, FakeProvisioner, LinkOutcomeSink, ProvisioningService,
     TargetState,
@@ -500,6 +502,77 @@ async fn a_revoked_and_an_emptied_daemon_are_lost_and_another_is_made() {
         !calls.iter().any(|call| call.starts_with("remove")),
         "{calls:?}"
     );
+}
+
+/// #3156: what an upgrade finds: a daemon that runs an unsupported version, on a volume that holds no
+/// certificate. It is replaced, its pod goes and its volume stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upgrade_over_a_mismatched_daemon_on_an_empty_volume_replaces_it() {
+    let given = Given::default();
+    given
+        .fake
+        .target_of("prov-mismatched", TargetState::Emptied);
+    let rig = Rig::with(Given {
+        rows: vec![mismatched("prov-mismatched")],
+        ..given
+    })
+    .await;
+    let rows = rig
+        .rows_when(|rows| {
+            rows.len() == 2 && rows.iter().any(|row| row.state.kind() == StateKind::Failed)
+        })
+        .await;
+    let old = rows.iter().find(|row| row.id == "prov-mismatched").unwrap();
+    assert!(
+        matches!(&old.state, ProvisionState::Failed { failure } if failure.cause == CAUSE_VOLUME_REPLACED),
+        "{old:?}"
+    );
+    within("its pod is stopped", async {
+        while !rig
+            .given
+            .fake
+            .calls()
+            .iter()
+            .any(|c| c == "stop prov-mismatched")
+        {
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
+    let calls = rig.given.fake.calls();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("remove")),
+        "{calls:?}"
+    );
+}
+
+/// #3156: one that holds its certificate keeps its volume and is not replaced.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mismatched_daemon_with_its_certificate_is_not_replaced() {
+    let given = Given {
+        rows: vec![mismatched("prov-mismatched")],
+        ..Given::default()
+    };
+    let rig = Rig::with(given).await;
+    some_looks().await;
+    let row = rig.only_in(StateKind::VersionMismatch).await;
+    assert_eq!(row.id, "prov-mismatched");
+    let calls = rig.given.fake.calls();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("stop")),
+        "{calls:?}"
+    );
+}
+
+/// Daemon `id`, made by the orchestrator, that linked running an unsupported version.
+fn mismatched(id: &str) -> ProvisionedRow {
+    let mut row = added(id, "orchestrator");
+    row.state = ProvisionState::VersionMismatch {
+        daemon_version: "0.1".to_owned(),
+        supported: Vec::new(),
+    };
+    row.desired = Desired::Running;
+    row
 }
 
 /// Nothing is made or started on a guess: the cluster does not say whether the volume is there.

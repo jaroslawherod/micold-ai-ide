@@ -794,6 +794,48 @@ impl Supervisor {
             .unwrap_or(TargetState::Unknown)
     }
 
+    /// The volume of `id` holds no certificate, so it never links again (#3156): the row says so
+    /// for good, and its pod goes. The volume stays. One whose state moved meanwhile is left; a
+    /// stop that failed is made again while the target still says the volume is empty.
+    pub async fn give_up_emptied(&self, id: &str) {
+        if self.0.reserve(id).is_none() {
+            return;
+        }
+        let _slot = SlotGuard(Arc::clone(&self.0), id.to_owned());
+        let Ok(row) = self.row(id).await else { return };
+        if !matches!(
+            row.state.kind(),
+            StateKind::Running | StateKind::VersionMismatch | StateKind::Failed
+        ) {
+            return;
+        }
+        let Ok(provisioner) = self.0.provisioner(row.kind) else {
+            return;
+        };
+        let marked = matches!(&row.state, ProvisionState::Failed { failure } if failure.cause == CAUSE_VOLUME_REPLACED);
+        if !marked {
+            let record = FailureRecord {
+                step: Step::AwaitLink,
+                cause: CAUSE_VOLUME_REPLACED.to_owned(),
+                reason: "the volume holds no certificate of this daemon".to_owned(),
+                elapsed_ms: 0,
+            };
+            let (owned, now) = (id.to_owned(), self.0.now());
+            self.0
+                .db_best_effort(move |s| {
+                    let state = ProvisionState::Failed {
+                        failure: record.clone(),
+                    };
+                    s.set_state(&owned, &state, Some(&record), now)?;
+                    s.set_desired(&owned, Desired::Stopped, now).map(|_| ())
+                })
+                .await;
+        }
+        if let Err(failure) = provisioner.stop(&row).await {
+            tracing::warn!(id, reason = %failure.reason(), "provisioning: the pod of an emptied volume was not stopped");
+        }
+    }
+
     async fn reinstate_once(&self, id: &str) -> Result<bool, String> {
         let row = match self.row(id).await {
             Ok(row) => row,
