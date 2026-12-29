@@ -12,14 +12,17 @@ supervised: false
 worktree_branch: task-8b961de9
 started: 2026-12-28
 phase: milestones
-next_step: "M1 unit part 15: T035, clippy (handover), then verify, reviews, PR. The one PR carries design and code; no merge without the user's explicit approval"
-prs: []
+next_step: "M1 unit part 17: clippy, targeted tests, re-review of A, review B, TDD verify, on draft PR 3165. The one PR carries design and code; no merge without the user's explicit approval"
+prs:
+  - pr: 3165
+    purpose: "Milestone M1, design and code"
+    state: open
 milestones:
   - id: M1
     tasks: "T001-T035"
     tier: full
     deliverable: "A dead worker frees its slot after 15 minutes, loses its marks when it runs again, and is restarted from its card."
-    pr: null
+    pr: 3165
     state: running
 tasks:
   - id: S
