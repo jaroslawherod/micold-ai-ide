@@ -111,6 +111,7 @@ async fn failed_checks_bring_it_back_before_a_new_start() {
     let refused = stand.call(&office, "start_task", start).await;
     assert_eq!(refused.unwrap_err().code, "no_capacity");
     stand.listener.lingers(false);
+    stand.goes_before(&office, &row, &later).await;
     stand.is_back(&row).await;
     let item = stand.task(&office, &task).await;
     assert_eq!(item["phase"], "implement", "{item}");
@@ -152,7 +153,7 @@ async fn checks_that_fail_while_its_pod_goes_bring_it_back_after_that() {
 /// FR-004: the same while what is unsaved is still read: the pod does not go at all.
 #[tokio::test(flavor = "multi_thread")]
 async fn checks_that_fail_while_its_work_is_read_keep_its_pod() {
-    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (stand, office) = Stand::with_slow_reads().await;
     let (row, task) = stand.at_work(&office).await;
     stand.commits(&row);
     let slow = SlowRead::of(&stand.worktree(&row));

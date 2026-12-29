@@ -75,8 +75,8 @@ impl Drop for NoAnswer {
 }
 
 /// What is unsaved in a worktree is read until [`Self::ends`]: `git status` opens two files of what is ignored, one
-/// after the other, and waits at each for somebody who writes it. Nothing gives up on the read before: see
-/// [`UNSAVED_WAIT`].
+/// after the other, and waits at each for somebody who writes it. Nothing gives up on the read before,
+/// in a stand of [`Stand::with_slow_reads`].
 pub(super) struct SlowRead {
     /// `core.excludesFile`, which it opens first.
     first: PathBuf,
@@ -172,8 +172,9 @@ async fn a_hold_ends_a_start_and_the_task_waits_in_todo_on_hold() {
     stand.row_when(&task, |w| w.briefed).await;
 }
 
-/// #2956 US5.1, US5.2, own US2.1: a held worker gives its place to another start, and past the life of
-/// its certificate the same conversation goes on in the same workspace.
+/// #2956 US5.1, US5.2, own US2.1: a held worker gives its place to another start, and 40 days later the same
+/// conversation goes on in the same workspace. The links of the stand have no TLS: that a daemon whose
+/// certificate expired links again is in `orchestrator_tls/returning.rs`.
 #[tokio::test(flavor = "multi_thread")]
 async fn held_worker_gives_its_place_and_resumes_on_its_files() {
     let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
@@ -491,7 +492,7 @@ async fn held_and_parked_workers_of_before_give_their_pods_back() {
 /// that it has.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_resumed_while_its_work_is_read_keeps_its_pod() {
-    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (stand, office) = Stand::with_slow_reads().await;
     let (row, task) = stand.at_work(&office).await;
     let slow = SlowRead::of(&stand.worktree(&row));
     // A pod that is given back would be seen.
