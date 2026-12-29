@@ -20,19 +20,19 @@ None: no new crate, dependency or directory. New test files are wired by the tas
 
 **Goal**: the pure parts every story uses.
 
-- [ ] T001 Write failing tests in `crates/micold-core/src/platform/mcp/command.rs` (new, exported in `platform/mcp/mod.rs`): every line of contracts/command.md
+- [x] T001 Write failing tests in `crates/micold-core/src/platform/mcp/command.rs` (new, exported in `platform/mcp/mod.rs`): every line of contracts/command.md
   "Command line" parses to its `Request` (data-model.md); anything else, an empty name, inputs that are not one JSON object or over 1 MiB are `invalid_input`;
   a JSON-RPC answer becomes `Success`, `Failure` or `Pending` with stream and exit status 0, 1, 3; the list document keeps the MCP order, holds each first
   sentence (ends at `.`, `!`, `?` before white space or the end, not after `e.g` or `i.e`) over the whole catalogue, and omits the permission prompt tool; the
   one-tool document is `name`, `description`, `inputSchema`; the usage text names exit statuses 0, 1, 3, shows inputs as one quoted argument and `- < file`,
   and one filter example; the text for the agent is the contract's and has at most 120 words
-- [ ] T002 Implement `crates/micold-core/src/platform/mcp/command.rs` until T001 passes
-- [ ] T003 [P] Write failing tests for `Rules::always_asks(tool)` in `crates/micold-core/src/coordination/coordinator_permissions.rs` (research R4: name part
+- [x] T002 Implement `crates/micold-core/src/platform/mcp/command.rs` until T001 passes
+- [x] T003 [P] Write failing tests for `Rules::always_asks(tool)` in `crates/micold-core/src/coordination/coordinator_permissions.rs` (research R4: name part
   before `(` is `mcp__micold`, or matches `mcp__micold__<tool>` with `*`; built-in rules; a configured list), for `DIALOG_TOOLS` in
   `crates/micold-core/src/platform/mcp/tools.rs` (`CONFIRMING_TOOLS` is those five and `create_issue`, `comment_on_issue`), and in
   `crates/micold-core/src/platform/mcp/errors.rs` for the rows `mcp_only` (`refused_by_policy`), `not_connected` and `outcome_unknown` (`service_error`) with
   the contract's `next` texts, `OpError::with_next`, and `tool_failure` JSON of every other row of `REFUSALS` unchanged without an override
-- [ ] T004 Implement T003 in those three files
+- [x] T004 Implement T003 in those three files
 
 ## Phase 3: User Story 1 - Read only the part of a result that matters (P1) MVP
 

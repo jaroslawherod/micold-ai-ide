@@ -1750,6 +1750,16 @@ pub const CONFIRMING_TOOLS: [&str; 7] = [
     "comment_on_issue",
 ];
 
+/// The tools that show Micold's dialog before each change they make (#3180). The two issue tools of
+/// [`CONFIRMING_TOOLS`] are not among them: one allow covers later writes too.
+pub const DIALOG_TOOLS: [&str; 5] = [
+    "adopt_worktree",
+    "delete_worktree",
+    "stop_session",
+    "delete_session",
+    "interrupt_session",
+];
+
 /// The coordinator's tools on GitHub issues (#2816), served by the orchestrator.
 pub const ISSUE_TOOLS: [&str; 4] = [
     "list_issues",
@@ -1827,7 +1837,7 @@ pub fn parse_tool_call(name: &str, arguments: &Value) -> Result<ParsedCall, OpEr
     })
 }
 
-fn unknown_tool(name: &str) -> OpError {
+pub(super) fn unknown_tool(name: &str) -> OpError {
     OpError::invalid_input(format!("unknown tool \"{name}\""))
 }
 
@@ -2347,6 +2357,15 @@ mod tests {
             .find(|t| t["name"] == name)
             .unwrap_or_else(|| panic!("{name} is listed"))
             .clone()
+    }
+
+    #[test]
+    fn the_confirming_tools_are_those_with_a_dialog_and_the_two_issue_writes() {
+        let with_issues: Vec<_> = DIALOG_TOOLS
+            .into_iter()
+            .chain(["create_issue", "comment_on_issue"])
+            .collect();
+        assert_eq!(with_issues, CONFIRMING_TOOLS);
     }
 
     #[test]

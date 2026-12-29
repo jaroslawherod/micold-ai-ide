@@ -211,6 +211,12 @@ reviews:
     snapshot: "e0e626aac10fec6f38f65bd7ea8337c96ece8705:ac576d9d7ad1d6d113b8180da34ddc1582854f9d"
     head: ac576d9d7ad1d6d113b8180da34ddc1582854f9d
     verdict: "CLEAN (2 MINOR fixed in the tasks unit)"
+  - review: Tasks 3180
+    round: 1
+    scope: design
+    snapshot: "922aeb00be1946719d30173d9d340887613be518:61cd6c1dd122c21106ae4dcd5d1233ceb12bd87e"
+    head: b95e7eeab5abb98015d68fc3636bf9734db95bff
+    verdict: "CLEAN (3 MINOR fixed)"
 declined: []
 handover: None.
 escalation: None.
