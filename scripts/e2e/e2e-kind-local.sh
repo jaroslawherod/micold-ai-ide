@@ -683,6 +683,8 @@ YAML
   [ "$(cat "$DATA/instance-pvc/e2e-older-data/volume/marker" 2>&1)" = kept ] || { say "down did not keep the older claim: $(ls -lR "$DATA/instance-pvc/e2e-older-data" 2>&1 | head)" >&2; return 1; }
   [ -d "$DATA/instance-pvc/$co_claim/volume/home" ] || { say "down lost the coordinator's volume" >&2; return 1; }
 }
+# #3154: every look of these parts signs in; the sign-in's fixed wait would be most of their time. Their rows retry on their own.
+case "$PART" in c | d) E2E_SIGNIN_NOW=1 ;; esac
 case "$PART" in c | d) phase coordinator co_baseline || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; } ;; esac
 row c L20 phase L20 c_rerun || note_rc 1
 row c L21 phase L21 c_unlinked || note_rc 1
