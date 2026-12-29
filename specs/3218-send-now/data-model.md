@@ -25,8 +25,8 @@ All of it is per session. Types are in `crates/micold-core/src/sessions/structur
 | `Kept` | step, turn open, no interrupt asked, receipts known, not a slash command, all before it `Written` | `Written(turn id)` |
 | `Kept` | the process's first receipt line | the step runs, so the row above applies at once |
 | `Written` | receipt `started` | leaves, received; `UserSent` in the history |
-| `Written`, opened a turn, no receipts known | its write succeeded | leaves, received; `UserSent` as today |
-| `Written` | receipt `cancelled`, its write failed, or the turn it opened ended without `started` | returns |
+| `Written`, opened a turn | the first event of the agent's answer (text, thinking, tool call, permission request) or the turn's `result`, no receipt seen yet in this process | leaves, received; `UserSent` in the history, before that event |
+| `Written` | receipt `cancelled`, its write failed, or, receipts known, the turn it opened ended without `started` | returns |
 | `Kept`, `Written` | process end or process start | returns |
 | waiting, `unsure` | a late `started` from the ended process | leaves, received; `UserSent` in the history |
 | waiting, `unsure` | edit | waiting, not `unsure`; `returned` stays |
@@ -44,7 +44,8 @@ the write.
 | On | Effect |
 |---|---|
 | `result`, `written` empty | the turn ends, idle (today) |
-| `result`, `written` not empty | the turn ends; an entry that opened this very turn returns; the first other one's turn opens, not interrupted |
+| the first event of the open turn's answer, or its `result`, no receipt seen yet | the entry that opened that turn leaves `written`, received; this happens before the `result` rows |
+| `result`, `written` not empty | the turn ends; an entry that opened this very turn returns (receipts known, no `started`); the first other one's turn opens, not interrupted |
 | receipt `started` | the entry leaves `written`, whichever turn is open |
 | receipt `cancelled`, or the write failed | the entry leaves; when the open turn is its own, the next entry's turn takes its place, else idle |
 | process end | cleared |

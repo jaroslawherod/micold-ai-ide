@@ -42,6 +42,10 @@ S-13's silent drop means a message sent again after FR-017 needs a **new** `uuid
   it when the turn ends, before any waiting one. The same holds for a backend without the ability, ACP (Antigravity)
   included: its behaviour for a message during a turn was not probed.
 - **Rejected**: writing it anyway and assuming receipt: FR-017 could then not tell received from lost.
+- **Decision**: a handed-over message that opens a turn, while no receipt has been seen, counts as received when the
+  agent begins to answer (or at the turn's `result`).
+- **Rejected**: counting it received once it is written: a process's first turn is written before any receipt line can
+  arrive, so a CLI that dies then (S-14) would lose it.
 
 ## R3. Two kinds of handed-over message
 
@@ -51,7 +55,7 @@ S-13's silent drop means a message sent again after FR-017 needs a **new** `uuid
   - turn open, no interrupt pending, receipts supported, not a slash command, and every entry before it `Written`:
     write it;
   - otherwise it stays `Kept`. A waiting message is delivered only when `handed` is empty.
-- An entry leaves `handed` on its receipt or its delivery as a turn. On process end and process start, all of `handed`
+- An entry leaves `handed` on its receipt or, from an agent that has given none, on the answer to the turn it opened (R2). On process end and process start, all of `handed`
   goes back to the queue's head in order, on hold, each marked as possibly not received.
 - **Rejected**: writing everything to the CLI and using its queue alone: S-6 lets a plain message overtake a slash
   command, against FR-006's order.

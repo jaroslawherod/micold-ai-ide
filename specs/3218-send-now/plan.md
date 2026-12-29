@@ -128,8 +128,10 @@ and the rules are today's (FR-024).
 - `StructuredSession::write_hand_over` waits until the message before it was written or failed, then writes under the stdin mutex. It
   writes no deferred model or effort: those go out before the next turn, as today (#943 FR-015).
 - On `started`, the reader emits `UserSent` in its place among the events and reports the entry to the daemon state, which removes it
-  from `handed` and tells every window. A handed-over message that opens a turn follows the same rule when `receipts` is true. Without
-  receipts it leaves `handed` once it is written, with its note as today. A message that was never sent now keeps today's note, and its
+  from `handed` and tells every window. A handed-over message that opens a turn follows the same rule; the write alone never receives it,
+  because a process's first receipt line can only come after its first write. While no receipt has been seen, it leaves `handed` as
+  received at the first event of the agent's answer or at the turn's `result`, its note put before that event. A receipt-giving CLI sends
+  `queued` before any answer (S-1), so there it waits for `started`. A process that ends first returns it as `unsure` (FR-017). A message that was never sent now keeps today's note, and its
   `started` is ignored.
 - `TurnState` keeps the prepared `UserSent` note with each written entry, so a late receipt shows what the worker got, not a later edit.
 - `content::Transcriber` no longer clears the interrupted mark at `UserSent`: a message received between **Stop** and the end of the
@@ -138,7 +140,8 @@ and the rules are today's (FR-024).
 ### The turn the CLI starts by itself (FR-003, FR-028; R5)
 
 `TurnState` knows the written hand-overs in order. A `result` with some left opens the first one's turn in the same section that ends
-the old one, so no waiting message is sent beside it. Others that `started` in that turn only leave the list. The activity stays
+the old one, so no waiting message is sent beside it. With receipts known, an entry that opened the ending turn and never `started`
+returns instead, and the first other one's turn opens. Others that `started` in that turn only leave the list. The activity stays
 "working", and a deferred model waits for the next turn end. A `cancelled` hand-over returns to the queue as in FR-017, and a turn opened
 for it alone closes.
 
@@ -205,7 +208,7 @@ No new log line carries text or a picture's name. `Debug` of `HandedView` prints
 | Layer | What it proves |
 |---|---|
 | core unit: `input.rs`, `turn.rs`, `receipt.rs`, `saved_queue.rs`, `user_message.rs`, `structured_golden.rs`, `content.rs`, `session_input.rs`, `classify.rs`, `protocol_roundtrip.rs`, `schema_hash.rs` | every transition of data-model.md; a `/` message is never a hand-over; order; repeats; the mark; version 1 read and written; an old `StructuredInput` has no `handed`; an interrupted turn keeps its mark with a message received in it |
-| daemon, fake CLI over a socket: `structured_input.rs`, `structured_input_saved.rs` | the fake CLI gets a mode that answers as S-1, S-5, S-8 recorded; without that mode nothing is written during a turn; **Send now** pressed before the first receipt line; write order; two `cancelled` in a row; a retry after a failed write; the process ending before a hand-over that opened a turn `started`; the known limit; a restart brings the messages back marked |
+| daemon, fake CLI over a socket: `structured_input.rs`, `structured_input_saved.rs` | the fake CLI gets a mode that answers as S-1, S-5, S-8 recorded; without that mode nothing is written during a turn; **Send now** pressed before the first receipt line; write order; two `cancelled` in a row; a retry after a failed write; the process ending before a hand-over that opened a turn `started`, also on a process's first turn before any receipt; without receipts, a hand-over that opens a turn is received and the turn's end returns nothing; the known limit; a restart brings the messages back marked |
 | orchestrator, real daemon: `ws_send_now.rs` | N1 to N9 |
 | browser to daemon: `send_now_e2e.rs` with `send-now.spec.ts` (`real orchestrator`) | the press in the web client, the command's end, the message once in the transcript and once on stdin (FR-027) |
 | protocol, Jest | both requests, refusals, `handed` absent and present |

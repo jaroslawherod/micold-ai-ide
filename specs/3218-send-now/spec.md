@@ -340,8 +340,8 @@ that the agent receives nothing until the user acts.
   that runs: the user decided that **Send now** does not interrupt.
 - The agent takes a message given to it during a turn when a command of the turn returns, in the same turn, and tells
   when it did (probed on Claude Code 2.1.358). When an agent's version does neither, the message is received after
-  the turn, as FR-003 says, and is still delivered once. From an agent that does not tell, a message counts as received
-  when it was given to it, as every message does today.
+  the turn, as FR-003 says, and is still delivered once. From an agent that does not tell, a handed-over message counts as
+  received when the agent begins to answer it; other messages count as today.
 - A message once handed over cannot be reliably called back, so it cannot be edited or removed. The user can still
   write another message.
 - Messages sent now arrive as separate messages in order; how the agent answers them, together or one by one, is the
