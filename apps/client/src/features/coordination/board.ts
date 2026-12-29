@@ -5,7 +5,7 @@ import type { BlockCause, DecidedHead, FirstLacks, FirstRoom, FlowUnread, FullRo
 import type { MessageId } from "../../i18n/catalog";
 
 /** The columns, in board order. `done` also holds the other endings. */
-export const COLUMNS = ["todo", "plan", "implement", "ci", "review_ship", "done"] as const;
+export const COLUMNS = ["todo", "plan", "implement", "ci", "review_ship", "handoff", "done"] as const;
 export type ColumnId = (typeof COLUMNS)[number];
 
 export interface BoardColumnView {
@@ -40,7 +40,8 @@ export function boardOf(snapshot: Pick<Snapshot, "tasks" | "projectBoards"> | nu
     const onHold = items.filter((t) => t.hold).length;
     if (id === "todo" || id === "done") return { id, items, count: items.length, paused: 0, onHold };
     const count = items.filter((t) => t.holds_slot).length;
-    const limit = limits?.[id];
+    // HANDOFF has no limit (#3159).
+    const limit = id === "handoff" ? undefined : limits?.[id];
     const mark = limit === undefined || count < limit ? undefined : count > limit ? "over" : "full";
     return { id, items, count, paused: items.length - count - onHold, onHold, ...(limit === undefined ? {} : { limit }), ...(mark ? { mark } : {}) };
   });
@@ -158,6 +159,7 @@ export const PHASE_KEY: Record<TaskPhase, MessageId> = {
   implement: "board.phase.implement",
   ci: "board.phase.ci",
   review_ship: "board.phase.reviewShip",
+  handoff: "board.phase.handoff",
   done: "board.phase.done",
   failed: "board.phase.failed",
   cancelled: "board.phase.cancelled",

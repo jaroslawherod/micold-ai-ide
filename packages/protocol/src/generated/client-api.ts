@@ -3261,12 +3261,12 @@ export type RoomKind =
 /**
  * A phase an unended item is in (FR-001), in board order.
  */
-export type Phase = "todo" | "plan" | "implement" | "ci" | "review_ship";
+export type Phase = "todo" | "plan" | "implement" | "ci" | "review_ship" | "handoff";
 /**
  * Where a task is on its project's board (#2814 FR-001): a phase, or how it ended.
  */
 export type TaskPhase =
-  "todo" | "plan" | "implement" | "ci" | "review_ship" | "done" | "failed" | "cancelled" | "rejected";
+  "todo" | "plan" | "implement" | "ci" | "review_ship" | "handoff" | "done" | "failed" | "cancelled" | "rejected";
 /**
  * The last start of a task was refused for its project's flow, or its worker gave it back.
  */
@@ -3308,6 +3308,10 @@ export type FlowRefusal =
  * Why a project's flow could not be read or checked.
  */
 export type FlowUnread = "not_on_github" | "no_answer" | "refused" | "not_found" | "labels_unread" | "check_failed";
+/**
+ * What the worker says of the task's issue.
+ */
+export type IssueAnswer = "closed" | "open" | "none";
 /**
  * One thing a refused start misses. It names no daemon and no value.
  */
@@ -5937,6 +5941,14 @@ export interface TaskRow {
    */
   go_ahead?: TaskGoAhead | null;
   /**
+   * What its worker last reported after the merge (#3159).
+   */
+  handoff?: Handoff | null;
+  /**
+   * It is done, and its worker gave no handoff report after the merge (#3159).
+   */
+  handoff_missing?: boolean;
+  /**
    * It is on hold until a user resumes it (#2956).
    */
   hold?: TaskHold | null;
@@ -6197,6 +6209,27 @@ export interface TaskGoAhead {
    * Since when, Unix seconds.
    */
   since: number;
+}
+/**
+ * The three answers of a handoff report, with what is left.
+ */
+export interface Handoff {
+  /**
+   * Changes of the task's own scope that are still needed; they send it back to IMPLEMENT.
+   */
+  changes_needed?: string[];
+  /**
+   * The issue: closed, open or none.
+   */
+  issue: IssueAnswer;
+  /**
+   * Whether all of its pull requests are merged.
+   */
+  prs_merged: boolean;
+  /**
+   * What else is left: follow-up issues, why the issue stays open.
+   */
+  remaining?: string[];
 }
 /**
  * The hold of a [`TaskRow`] (#2956 FR-006).
