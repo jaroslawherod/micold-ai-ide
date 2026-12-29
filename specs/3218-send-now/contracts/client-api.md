@@ -15,7 +15,8 @@ handed over, or was received after a send now, counts as done. With no turn open
 handed-over messages.
 
 `interrupt_and_send` checks in this order: the service's hold, the turn, the entry. The entry may wait or be handed over. A refusal changes
-neither the turn, nor the queue, nor the hold.
+neither the turn, nor the queue, nor the hold. When the named turn is the entry's own and the entry has not been
+received (`when: next`), the answer is `ok` and nothing changes: no interrupt, no move, no hold.
 
 ## Refusals
 
@@ -44,6 +45,7 @@ additions. A handed-over message is not in `queue`.
   `OperationOk(Ack)` or `OperationError` with the `detail` above. `InterruptAndSend` comes with M3: protocol 142,
   capability `send-now/2`, and `StructuredInput.interrupt_and_send: bool`, which the view passes on; the client offers it only then.
 - `DaemonMsg::StructuredInput.handed: Option<Vec<HandedSummary>>`, defaulted: an older daemon's is `None`.
+  `HandedSummary.when` is `next`, `next_pause` or `turn_end` ([../data-model.md](../data-model.md), *View types*).
 - `QueuedSummary.unsure: bool`, defaulted.
 - Capability `send-now/1`: the orchestrator sends `SendNow` only to a daemon that announced it. `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97.
 

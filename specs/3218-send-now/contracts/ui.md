@@ -20,7 +20,7 @@ divider (R-LIST-1), then the waiting messages. The list scrolls inside the card'
 | handed over | `⋮` | `⋮` |
 
 `⋮` (`OverflowMenu`) holds **Interrupt and send now**, last, after a divider, destructive, in words (R-MENU-1, R-BTN-1). Without a turn in
-progress that item is absent, and so is an empty menu. Every control names its message. Touch targets are at least 40 px (R-DENS-1).
+progress, and on a handed-over message with `when: next`, that item is absent, and so is an empty menu. Every control names its message. Touch targets are at least 40 px (R-DENS-1).
 
 This replaces 3001's rule that a phone keeps the three icons on the row: five targets do not fit beside the text at 390 px.
 
@@ -30,6 +30,7 @@ This replaces 3001's rule that a phone keeps the three icons on the row: five ta
 |---|---|
 | handed over, `next_pause`, a command runs | "The worker receives this when its current command finishes." |
 | handed over, `next_pause`, none runs | "The worker receives this at its next pause." |
+| handed over, `next` (the open turn is its own, not yet received) | "The worker receives this next."; no **Interrupt and send now** item |
 | handed over, a stop was asked, or no turn is open | "The worker receives this next." |
 | handed over, `turn_end` | "The worker receives this after its current turn." |
 | waiting, slash command, turn open | no **Send now**; "This command can only be sent between turns." |

@@ -136,6 +136,8 @@ and the rules are today's (FR-024).
   opens a turn (S-1 probed messages written during a command): a receipt-giving CLI sends `queued` and `started` before any answer, so
   there it waits for `started`. A probe of the real CLI in M1 (research S-15) and the live check in quickstart confirm the order. A process that ends first returns it as `unsure` (FR-017). A message that was never sent now keeps today's note, and its
   `started` is ignored.
+- Until it is received, a hand-over whose turn is the open one is shown as `when: next` and cannot be interrupted for
+  itself (FR-011; data-model.md *View types*).
 - `TurnState` keeps the prepared `UserSent` note with each written entry, so a late receipt shows what the worker got, not a later edit.
 - `content::Transcriber` no longer clears the interrupted mark at `UserSent`: a message received between **Stop** and the end of the
   turn would lose it. Every `Result` and `TurnEndedWithoutResult` already takes the mark.
@@ -151,7 +153,7 @@ for it alone closes.
 ### Interrupt and send now (FR-011 to FR-015)
 
 `DaemonState::interrupt_and_send(session, turn, entry)` is one lock section: the service's hold, then the turn, then the entry are
-checked; a waiting entry moves to the end of `handed`; the interrupt is asked as `ask_interrupt` does, which holds what still waits; the
+checked; an entry that is the named turn's own and not received is `ok` with nothing done (FR-011); a waiting entry moves to the end of `handed`; the interrupt is asked as `ask_interrupt` does, which holds what still waits; the
 request is written off the lock. The step writes nothing while the interrupt is pending, so the interrupted turn cannot take the message (R4). A refusal changes
 nothing. When the interrupt was already asked, only the move happens. After an overdue interrupt the message stays `Kept`.
 
@@ -211,11 +213,11 @@ No new log line carries text or a picture's name. `Debug` of `HandedView` prints
 | Layer | What it proves |
 |---|---|
 | core unit: `input.rs`, `turn.rs`, `receipt.rs`, `saved_queue.rs`, `user_message.rs`, `structured_golden.rs`, `content.rs`, `session_input.rs`, `classify.rs`, `protocol_roundtrip.rs`, `schema_hash.rs` | every transition of data-model.md; a `/` message is never a hand-over; order; repeats; the mark; version 1 read and written; an old `StructuredInput` has no `handed`; an interrupted turn keeps its mark with a message received in it |
-| daemon, fake CLI over a socket: `structured_input.rs`, `structured_input_saved.rs` | the fake CLI gets a mode that answers as S-1, S-5, S-8 recorded; without that mode nothing is written during a turn; **Send now** pressed before the first receipt line; write order; two `cancelled` in a row; a retry after a failed write; the process ending before a hand-over that opened a turn `started`, also on a process's first turn before any receipt; without receipts, a hand-over that opens a turn is received and the turn's end returns nothing; the known limit; a restart brings the messages back marked |
+| daemon, fake CLI over a socket: `structured_input.rs`, `structured_input_saved.rs` | the fake CLI gets a mode that answers as S-1, S-5, S-8 recorded; without that mode nothing is written during a turn; **Send now** pressed before the first receipt line; write order; two `cancelled` in a row; a retry after a failed write; the process ending before a hand-over that opened a turn `started`, also on a process's first turn before any receipt; without receipts, a hand-over that opens a turn is received and the turn's end returns nothing; the known limit; a restart brings the messages back marked; `interrupt_and_send` naming an unreceived turn opener is `ok`, writes no interrupt and leaves the hold (M3) |
 | orchestrator, real daemon: `ws_send_now.rs` | N1 to N9 |
 | browser to daemon: `send_now_e2e.rs` with `send-now.spec.ts` (`real orchestrator`) | the press in the web client, the command's end, the message once in the transcript and once on stdin (FR-027) |
 | protocol, Jest | both requests, refusals, `handed` absent and present |
-| client, Jest: `queue.test.ts`, `QueueCard.test.tsx`, `kit.test.tsx`, `TranscriptView.test.tsx` | every row and sentence of contracts/ui.md; reader, disconnected, older daemon, open edit; the dialog names its turn |
+| client, Jest: `queue.test.ts`, `QueueCard.test.tsx`, `kit.test.tsx`, `TranscriptView.test.tsx` | every row and sentence of contracts/ui.md; `when: next` reads "next" and offers no interrupt; reader, disconnected, older daemon, open edit; the dialog names its turn |
 | browser, Playwright on three engines against the mock | the four stories by keyboard, at 390 px and wide; the list scrolls inside the card; screenshots light and dark |
 | quickstart.md §B | one pass with the real Claude Code, by hand |
 

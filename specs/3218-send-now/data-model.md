@@ -21,6 +21,7 @@ All of it is per session. Types are in `crates/micold-core/src/sessions/structur
 | waiting | send now: turn open and not a slash command, or turn idle | `Kept`, at the end of `handed` |
 | waiting | send now of a slash command, turn open | stays; refused `needs_turn_end` alone, skipped in a list |
 | waiting | interrupt and send, the turn named is open | `Kept`, at the end of `handed` |
+| the open turn's own, `Written`, not received | interrupt and send, that turn named | stays; `ok`, no interrupt asked, hold unchanged |
 | `Kept` | step, turn idle, first in `handed` | `Written(turn id)`, and that turn opens |
 | `Kept` | step, turn open, no interrupt asked, receipts known, not a slash command, all before it `Written` | `Written(turn id)` |
 | `Kept` | the process's first receipt line | the step runs, so the row above applies at once |
@@ -64,10 +65,12 @@ Both are read; restored messages are on hold as today.
 
 - `SessionInputView.handed: Option<Vec<HandedView>>`: absent when the daemon does not know this feature; the client then offers none of
   the controls.
-- `HandedView { id, text, pictures, when: next_pause | turn_end }`. `turn_end` when it will not be written during this turn: no receipts,
+- `HandedView { id, text, pictures, when: next | next_pause | turn_end }`. `next` when the open turn is the entry's own (it was written to open it, or
+  the turn was opened for it after a `result`) and it has not been received, whatever the other two would say.
+  Else `turn_end` when it will not be written during this turn: no receipts,
   a slash command, or behind one.
 - `SessionInputView.interrupt_and_send: bool` (M3), left out when false: the daemon announced `send-now/2`.
 - `QueuedView.unsure: bool`, left out when false. `QueuedView.between_turns: bool`, left out when false: the message is a slash command.
 
 The daemon wire's `HandedSummary { id, text, attachments: Vec<AttachmentMeta>, when: HandOverTime }` has the same content; the daemon
-computes `when` (`NextPause` or `TurnEnd`) in `SessionInput::snapshot(receipts)`. `StructuredInput.interrupt_and_send: bool` is defaulted.
+computes `when` (`Next`, `NextPause` or `TurnEnd`) in `SessionInput::snapshot(receipts, open_turn)`, `open_turn` from `TurnState`. `StructuredInput.interrupt_and_send: bool` is defaulted.

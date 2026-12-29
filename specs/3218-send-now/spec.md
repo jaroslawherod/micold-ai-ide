@@ -44,6 +44,7 @@ This feature departs from specs/941-structured-prompt-input, and only for messag
 
 - Q: When the queue was already on hold, does "Interrupt and send now" on one of its messages release the others? → A: No; they stay on hold until **Send queued**. _(agent-resolved: specs/941-structured-prompt-input/spec.md#FR-022)_
 - Q: After a confirmed "Interrupt and send now", do the other waiting messages go on hold or keep going out one per turn? → A: They go on hold, as after **Stop**, until **Send queued**. _(decided by user)_
+- Q: What does a handed-over message show and offer when a turn has just started for it and the agent has not yet shown that it received it? → A: It reads "The worker receives this next." and offers no "Interrupt and send now"; a request to interrupt and send it succeeds without interrupting. _(decided by user)_
 
 ## Terms
 
@@ -261,7 +262,9 @@ that the agent receives nothing until the user acts.
 
 - **FR-011**: While a turn is in progress, each waiting and each handed-over message MUST offer **Interrupt and send
   now**, set apart from **Send now** so that one is not pressed for the other, and in words that say that it
-  interrupts.
+  interrupts. One exception: a handed-over message for which the turn in progress was started, and which is not yet
+  known to be received, MUST NOT offer it and MUST say that the worker receives it next. A request to interrupt and
+  send that message, naming that turn, MUST succeed, MUST interrupt nothing and MUST NOT change the hold.
 - **FR-012**: Before it acts, it MUST warn that the command or subagent that runs now is cancelled and that its
   unfinished work may be lost, and, when a permission request or question waits, that it is withdrawn. It MUST act
   only when the user confirms.

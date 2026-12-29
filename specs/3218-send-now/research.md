@@ -44,6 +44,10 @@ S-13's silent drop means a message sent again after FR-017 needs a **new** `uuid
 - **Rejected**: writing it anyway and assuming receipt: FR-017 could then not tell received from lost.
 - **Decision**: a handed-over message that opens a turn, while no receipt has been seen, counts as received when the
   agent begins to answer (or at the turn's `result`).
+- **Decision** (user): until a turn-opening hand-over is received, the view gives it `when: next`, it offers no
+  **Interrupt and send now**, and an `interrupt_and_send` that names it with that turn answers `ok` and interrupts
+  nothing (FR-011). Else it would read "after its current turn" during its own turn, and the interrupt would end the
+  turn that delivers it while the message counts as received.
 - **Rejected**: counting it received once it is written: a process's first turn is written before any receipt line can
   arrive, so a CLI that dies then (S-14) would lose it.
 
