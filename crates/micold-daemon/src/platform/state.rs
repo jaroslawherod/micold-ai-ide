@@ -3110,6 +3110,12 @@ impl DaemonState {
         });
     }
 
+    /// [`Self::start_token_use`] with a handle of the caller's, for tests.
+    #[doc(hidden)]
+    pub fn use_token_use(&self, handle: TokenUse) {
+        let _ = self.token_use.set(handle);
+    }
+
     /// The collector's handle, when this daemon collects token use.
     pub fn token_use(&self) -> Option<&TokenUse> {
         self.token_use.get()
@@ -6440,6 +6446,15 @@ impl DaemonState {
         }
         drop(live);
         self.mask_session_files(session);
+        self.token_use_gone(session);
+    }
+
+    /// The processes of `session` are gone and what its CLI wrote is whole (#3141).
+    fn token_use_gone(&self, session: SessionId) {
+        self.token_use_tap(|| Tap::Gone {
+            session: session.0.to_string(),
+            at: unix_ms(),
+        });
     }
 
     /// The tools `caller` is offered (#942 FR-001): the prompt tool too when it is a structured
@@ -8254,7 +8269,9 @@ impl DaemonState {
         self.broadcast_origin_events();
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(self.end_leaving(leaving, ptys))
+        let terminals = self.end_leaving(leaving, ptys);
+        ids.into_iter().for_each(|id| self.token_use_gone(id));
+        Ok(terminals)
     }
 
     /// Withdraw the tool-server credentials and binding files of sessions that have left the
@@ -8393,7 +8410,9 @@ impl DaemonState {
         };
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(self.end_leaving(leaving, ptys))
+        let terminals = self.end_leaving(leaving, ptys);
+        ids.into_iter().for_each(|id| self.token_use_gone(id));
+        Ok(terminals)
     }
 
     /// Delete (archive) a session and stop its live processes (T053). Returns the owning project
@@ -8417,7 +8436,9 @@ impl DaemonState {
             self.remove_pasted_images(session, worktree.as_deref());
         }
         self.end_vacant_locations();
-        Ok((owner, self.end_leaving(leaving, ptys)))
+        let terminals = self.end_leaving(leaving, ptys);
+        self.token_use_gone(session);
+        Ok((owner, terminals))
     }
 
     /// Remove a session whose recorded conversation no longer exists (FR-008a, BUG-1795): the

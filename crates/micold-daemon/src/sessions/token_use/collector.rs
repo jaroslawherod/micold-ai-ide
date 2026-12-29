@@ -153,6 +153,15 @@ impl Handle {
         Self { taps, outbox }
     }
 
+    /// A handle whose taps are the caller's to read, for tests of what the daemon says.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn spied() -> (Self, mpsc::Receiver<Tap>) {
+        let (taps, taken) = mpsc::channel(TAPS);
+        let outbox = Arc::default();
+        (Self { taps, outbox }, taken)
+    }
+
     /// Says what happened. It never waits.
     pub fn tap(&self, tap: Tap) {
         if self.taps.try_send(tap).is_err() {
