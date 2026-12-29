@@ -27,6 +27,11 @@ export interface ChildrenPaneProps {
   onOpenQuestion(requestId: string): void;
 }
 
+/** The worker's menu, in the place that the row's layout gives it. */
+function RowMenu({ stacked, worker, title }: { stacked: boolean; worker: ChildRow; title: string }) {
+  return useTableStacked() === stacked ? <WorkerTokenMenu worker={worker} title={title} prefix="child" /> : null;
+}
+
 export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: ChildrenPaneProps) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -65,21 +70,25 @@ export function ChildrenPane({ coordinator, onOpenChild, onOpenQuestion }: Child
                 </AppText>
               </Opener>
             </View>
-            <WorkerTokenMenu worker={c} title={name} prefix="child" />
+            <RowMenu stacked={false} worker={c} title={name} />
           </View>
           <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
           {isOffered(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={project} held={task?.hold != null} /> : null}
         </React.Fragment>,
-        // Its chip and button keep their own width.
-        <View key="state" style={{ alignItems: "flex-start", gap: spacing.xs }}>
-          <StateMark {...mark} label={state} textTestID={`child-state-${c.unit}`} />
-          {c.ready_to_close ? (
-            // Words, not a pill: they wrap in a narrow column.
-            <AppText role="caption" tone="accent" testID={`child-ready-${c.unit}`}>
-              {t("child.readyToClose")}
-            </AppText>
-          ) : null}
-          {c.state === "waiting_on_user" && c.question ? <AppButton compact testID={`child-question-${c.unit}`} label={t("child.toQuestion")} onPress={() => onOpenQuestion(c.question!)} /> : null}
+        // Stacked, the row's menu ends this line: the name keeps the whole width to open the worker (FR-209).
+        <View key="state" style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
+          {/* Its chip and button keep their own width. */}
+          <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start", gap: spacing.xs }}>
+            <StateMark {...mark} label={state} textTestID={`child-state-${c.unit}`} />
+            {c.ready_to_close ? (
+              // Words, not a pill: they wrap in a narrow column.
+              <AppText role="caption" tone="accent" testID={`child-ready-${c.unit}`}>
+                {t("child.readyToClose")}
+              </AppText>
+            ) : null}
+            {c.state === "waiting_on_user" && c.question ? <AppButton compact testID={`child-question-${c.unit}`} label={t("child.toQuestion")} onPress={() => onOpenQuestion(c.question!)} /> : null}
+          </View>
+          <RowMenu stacked worker={c} title={name} />
         </View>,
         <AppText key="project" role="caption" testID={`child-project-${c.unit}`}>
           {`${project} · ${t("child.repositories", { count: c.workspace.length })}`}

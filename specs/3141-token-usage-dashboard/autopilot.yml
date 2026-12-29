@@ -310,6 +310,12 @@ decisions:
     answer: "Not attributed to this PR; root cause not found. origin/main took protocol 140 (#2679), so this PR takes 141"
     by: agent-resolved
     evidence: "test and come-back ordering code unchanged by the PR; drain 2 ms in that test; 0 failures in 30 serial, 96 parallel, 64 loaded, 228 jittered runs and 20 after the merge; worker_pods+token_use 294/0 merged. Other worker_pods flakes (a_kept_pod_is_discarded..., away::a_kept_pod_whose_volume...) also fail on origin/main"
+  - id: CI-3164-2
+    phase: milestones
+    question: "PR #3164 CI: web client e2e red in all browsers, coordinator-workers 3069 FR-209: the worker row's menu took 37 px from the phone row's opener"
+    answer: "Ours, fixed: stacked, the menu ends the state line; in the table it stays beside the name"
+    by: agent-resolved
+    evidence: "chromium mock suite 667 passed, 6 skipped (@latency excluded); jest ChildrenPane|Coordinator|TokenMenu 101 passed"
 reviews:
   - review: spec
     round: 1
