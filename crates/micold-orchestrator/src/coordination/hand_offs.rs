@@ -208,6 +208,15 @@ impl One<'_, '_> {
             return self.saw(if sure { gone } else { Observation::Waits });
         }
         let sure = twice(Some(at));
+        if let Some(since) = unit.person_since.filter(|_| at == Seen::Down) {
+            // A person's start may still be under way (FR-035). A session of theirs that ended is no longer
+            // theirs once the runtime brings it back.
+            if !sure || self.env.queue.now - since < RESUME_SECS {
+                return self.saw(Observation::Waits);
+            }
+            let left = self.env.queue.queue.person_left(&unit.record.id, since);
+            left.map_err(internal)?;
+        }
         let held = Held {
             task: self.task,
             unit,

@@ -541,10 +541,13 @@ worker's session open yourself. What the worker had not read when the hand-off e
 `answer_undelivered`.
 
 **The pod.** It is removed when the hand-off is over and nothing in it is unsaved, as *Closing* above says. When you
-start the worker's session yourself, during the hand-off or after it, the session and its pod are yours: Micold neither stops
+start the worker's session yourself, during the hand-off or after it, with **Start session** or with a message to it while it
+is down, the session and its pod are yours: Micold neither stops
 the session nor removes the pod, however long nothing runs in it and also when everything is saved. It takes the
 place of a worker until then. When you stop or delete the session, or a minute after it ended by itself, the
-pod goes once everything in it is saved; with unsaved work its files are kept as before. **Discard** removes it at any time.
+pod goes once everything in it is saved; with unsaved work its files are kept as before. When its daemon does not answer,
+stopping the session is refused, and the pod is given back all the same, with its files kept; so it is when the pod itself
+fails. **Discard** removes it at any time.
 
 The coordinator is told only when something is left:
 

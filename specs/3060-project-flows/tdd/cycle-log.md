@@ -547,3 +547,19 @@ looks for. `a_session_that_its_daemon_forgot_in_its_turn_is_replaced` came after
 
 - `flow_hand_off::a_session_started_by_hand_…` was red under load and green alone at first: its clock stood still while it waited, so the second look at the session that ended never came a minute after the first. The clock goes on in
   the wait now; the module passed 4 of 4 after it.
+
+### M4b, the findings of round 1
+
+Test first: the commit "red tests for the findings of the first reviews of M4b" has these tests without the fixes.
+
+| Finding | Test | Red |
+|---|---|---|
+| A1, B1: a prompt starts a finished worker that is down | `flow_hand_off::a_prompt_of_a_person_starts_a_finished_worker_for_them` | `left: (Kept, Away)`, `right: (Kept, Present)` |
+| A2: the runtime brings a person's session back for the hand-off | `board_sessions::hand_off::a_session_that_the_runtime_brings_back_is_no_persons` | `left: Some(1004)`, `right: None` for `person_since` |
+| A3: a new start and an earlier "down since" | `board_sessions::hand_off::a_new_start_of_a_person_has_its_own_minute` | `person_since` is gone; only after the person had ended the earlier one, the other case was green |
+| A4: a session out of reach that its person ends | `flow_hand_off::a_session_out_of_reach_that_its_person_ends_gives_its_pod_back` | `left: Some(1700000000)`, `right: None` for `person_since` |
+| A4: a pod that failed | `worker_place::a_persons_pod_that_failed_is_given_back` (core) | `left: Present`, `right: Suspending` |
+| A5: one unread answer, told twice | `queue::tests::an_answer_unread_at_the_end_of_a_hand_off_is_not_told_twice` (lib) | told although the hand-off had ended |
+
+- The first run of A4 after the fix was red for its test: a check of what is unsaved that had begun waits 8 s for the daemon, and the clock went on before the driver noted when that was away. The test waits for the note now.
+- B3: `flow_hand_off::a_session_started_by_hand_…` waited 20 s for the minute, the last check and the release together. It waits for each by itself now.

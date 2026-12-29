@@ -512,6 +512,9 @@ async fn a_session_out_of_reach_that_its_person_ends_gives_its_pod_back() {
         let daemon = row.instance.clone().unwrap();
         stand.listener.kill(&daemon);
         stand.goes_offline(&daemon).await;
+        // A check that has begun waits for the daemon first.
+        let is_away = |w: &WorkerRecord| w.unlinked_since.is_some();
+        stand.worker_when("its pod is seen away", is_away).await;
         stand.passes(200).await;
         let rows = stand.workers().await;
         assert_eq!(rows[0].pod, PodAt::Present, "it may be back");

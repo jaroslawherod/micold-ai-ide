@@ -59,8 +59,9 @@ pub struct Looks {
     lost: Mutex<BTreeSet<String>>,
     /// The sessions of the tasks on hold that were seen without a process (#2956).
     held: Mutex<BTreeSet<String>>,
-    /// Since when the session of a unit that a person runs is seen down (#3060).
-    left: Mutex<BTreeMap<String, i64>>,
+    /// The session of a unit that a person runs (#3060) and that is seen down: when they started it, and
+    /// since when it is down.
+    left: Mutex<BTreeMap<String, (i64, i64)>>,
 }
 
 /// What this look saw, for the next one.
@@ -224,15 +225,19 @@ fn persons_left(
             (Seen::Unknown, None) => !snapshot.daemons.iter().any(|d| d.id == unit.daemon),
             (Seen::Live { .. } | Seen::Starting, _) => false,
         };
-        if !is_over {
+        let Some(since) = unit.person_since.filter(|_| is_over) else {
             down.remove(id);
             continue;
+        };
+        let seen = down.entry(id.to_owned()).or_insert((since, now));
+        if seen.0 != since {
+            // It was started anew.
+            *seen = (since, now);
         }
-        let first = *down.entry(id.to_owned()).or_insert(now);
-        let since = unit.person_since.filter(|_| now - first >= RESUME_SECS);
-        if let Some(since) = since {
+        if now - seen.1 >= RESUME_SECS {
             let left = env.queue.queue.person_left(&unit.record.id, since);
             left.map_err(internal)?;
+            down.remove(id);
             tracing::info!(unit = id, "board: the session a person started is over");
         }
     }

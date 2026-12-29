@@ -11,9 +11,7 @@ use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{Ended, WorkerRecord, WorkerState};
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::classify::{changes_daemon, Changes};
-use micold_core::platform::client_api::messages::{
-    ErrorCode, RequestBody, ServerBody, Session, WorkerLoss,
-};
+use micold_core::platform::client_api::messages::{ErrorCode, RequestBody, ServerBody, WorkerLoss};
 use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why};
 
 use super::beside_store::Beside;
@@ -449,6 +447,19 @@ pub(crate) async fn person_starts(
 ) -> Result<(), ApiError> {
     let snapshot = match request {
         RequestBody::RestartSession { .. } | RequestBody::StartWorkerSession { .. } => None,
+        // The daemon starts a session that nothing hosts for them. The other requests of `wakes` are for
+        // one that runs.
+        RequestBody::SendPrompt { session, .. } => {
+            let (coordination, session) = (Arc::clone(coordination), session.clone());
+            let finished = blocking(move || {
+                let worker = coordination.queue.finished_worker(Named::Session(&session));
+                worker.map_err(internal)
+            });
+            if finished.await?.is_none() {
+                return Ok(());
+            }
+            Some(directory.list().await)
+        }
         RequestBody::SendReview { .. } => Some(directory.list().await),
         _ => return Ok(()),
     };
@@ -456,20 +467,22 @@ pub(crate) async fn person_starts(
     blocking(move || {
         let queue = &coordination.queue;
         let start = |named| queue.person_starts(named, coordination.now());
-        match (wakes(&request), snapshot) {
+        // One that runs already gets the text and was started by whoever did.
+        let is_down = |id: &str| {
+            let sessions = snapshot.iter().flat_map(|s| &s.sessions);
+            let mut of_it = sessions.filter(|s| s.id == id);
+            of_it.any(|s| state_of(s) == Seen::Down)
+        };
+        match (wakes(&request), &snapshot) {
             (Some(Named::Location(at)), Some(snapshot)) => {
                 let units = coordination.units.units();
                 let units = units.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
-                // One that runs already gets the review and was started by whoever did.
-                let is_down = |unit: &&StoredUnit| {
-                    let of_it = |s: &&Session| Some(s.id.as_str()) == unit.session_id.as_deref();
-                    let session = snapshot.sessions.iter().find(of_it);
-                    session.is_some_and(|s| state_of(s) == Seen::Down)
-                };
-                for unit in units_at(&snapshot, &units, at).filter(is_down) {
+                let is_down = |unit: &&StoredUnit| unit.session_id.as_deref().is_some_and(is_down);
+                for unit in units_at(snapshot, &units, at).filter(is_down) {
                     start(Named::Unit(unit.record.id.as_str())).map_err(internal)?;
                 }
             }
+            (Some(Named::Session(session)), Some(_)) if !is_down(session) => {}
             (Some(named), _) => {
                 start(named).map_err(internal)?;
             }

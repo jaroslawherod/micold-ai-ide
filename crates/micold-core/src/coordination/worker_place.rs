@@ -314,15 +314,18 @@ fn give_back(record: &WorkerRecord, seen: &Seen) -> Stepped {
 
 /// A finished worker with unsaved work whose pod is there: it is given back at once, or, once
 /// somebody runs its session, after no turn ran in it for a while (FR-001, FR-010). While that is a
-/// person's of a finished task it stays, whatever is saved and however long nothing runs (#3060 FR-035).
+/// person's of a finished task it stays, whatever is saved and however long nothing runs, unless it failed
+/// (#3060 FR-035).
 pub(super) fn kept(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     if seen.instance == Some(InstanceSeen::Absent) {
         return lost(record);
     }
     let lives = matches!(seen.session, Some(SessionSeen::InTurn | SessionSeen::Idle));
+    // Nobody works in a pod that failed.
+    let has_failed = matches!(seen.instance, Some(InstanceSeen::Failed(_)));
     match seen.linked {
         None => return Stepped::stay(record),
-        Some(false) if seen.by_person => {
+        Some(false) if seen.by_person && !has_failed => {
             return Stepped::stay(&WorkerRecord {
                 unlinked_since: record.unlinked_since.or(Some(seen.now)),
                 ..record.clone()

@@ -35,6 +35,12 @@ impl HandOffState {
         }
     }
 
+    /// Whether the worker is still needed for it.
+    #[must_use]
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Due | Self::Running)
+    }
+
     /// The state stored as `text`.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
@@ -142,7 +148,7 @@ impl HandOff {
     /// Whether the worker is still needed for it.
     #[must_use]
     pub fn is_open(&self) -> bool {
-        matches!(self.state, HandOffState::Due | HandOffState::Running)
+        self.state.is_open()
     }
 
     /// Whether a report of the worker counts: it was asked for one. A worker that passed the time is

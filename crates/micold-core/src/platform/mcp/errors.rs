@@ -255,7 +255,8 @@ pub const REFUSALS: &[Refusal] = &[
         "unit_ended",
         ErrorCategory::Conflict,
         "the worker's session is gone (#2823): it ended, or its machine did",
-        "read its inbox messages; close_unit it if it reported done, else start a new worker",
+        "read its inbox messages; close_unit it if it reported done, unless its task is Done, where \
+         the runtime closes it; else start a new worker",
     ),
     row(
         "unit_unreachable",

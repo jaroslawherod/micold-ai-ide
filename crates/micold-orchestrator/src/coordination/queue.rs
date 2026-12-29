@@ -873,6 +873,9 @@ fn tell_undelivered(
     let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
         let mut told = Vec::new();
         for pointer in given_up {
+            if is_handed_off(env.queue, pointer)? {
+                continue;
+            }
             let all = env.messages.list(&pointer.coordinator).map_err(internal)?;
             let unread = all.iter().filter(|(m, s)| {
                 m.message.kind == MessageKind::Answer
@@ -919,6 +922,17 @@ fn tell_undelivered(
             tracing::warn!(code = %error.code, "an undelivered answer was not told: {}", error.message);
         }
     }
+}
+
+/// Whether the hand-off of the worker that `pointer` is for is over: what it did not read is told when that
+/// is settled (#3060 SC-007).
+fn is_handed_off(queue: &SqlQueueStore, pointer: &Pointer) -> Result<bool, CoordinatorCallError> {
+    let Some(session) = pointer.session.as_deref() else {
+        return Ok(false);
+    };
+    let finished = queue.finished_worker(super::holds::Named::Session(session));
+    let state = finished.map_err(internal)?.and_then(|(_, state)| state);
+    Ok(state.is_some_and(|state| !state.is_open()))
 }
 
 /// Types the parked pointers every `every`, until `directory` gives none: beside the capacity watch,
