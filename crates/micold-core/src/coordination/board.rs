@@ -1726,7 +1726,9 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
     let checked = matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip));
     let held = item.open().is_some_and(Open::on_hold);
     let green = !held && (checked && seen.checks == Checks::Green || reported && seen.passed);
-    if green {
+    // Merged: nothing is left to fix, so the count starts anew (#3159).
+    let merged = matches!(seen.want, Some((Phase::Handoff, _)));
+    if green || merged {
         item.bounces = 0;
     }
     item.judged = seen.judged;
@@ -1743,7 +1745,7 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
         });
     }
     open.blocks.clone_from(&seen.blocks);
-    if green {
+    if green || merged {
         // `seen` was read before the count was reset.
         open.blocks.remove(&BlockCause::BounceLimit);
     }

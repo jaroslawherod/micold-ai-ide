@@ -212,7 +212,7 @@ fn decision_row(
 
 /// A task as `list_queue` returns it: no brief, no daemon (FR-062, FR-085).
 pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
-    json!({
+    let mut row = json!({
         "id": t.task.id,
         "title": t.task.title,
         "project": t.task.project,
@@ -237,7 +237,11 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
             if matches!(o.slot, Slot::AfterHold { .. })),
         "first": super::holds::first_value(t, loaded),
         "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
-    })
+    });
+    if let Some(given) = &t.handoff {
+        row["handoff"] = json!(given.report);
+    }
+    row
 }
 
 /// Whether the task waits for room to come back to an earlier phase (FR-014).

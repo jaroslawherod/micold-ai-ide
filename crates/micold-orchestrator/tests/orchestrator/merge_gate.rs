@@ -957,7 +957,7 @@ fn a_stale_claim_is_taken_over_by_a_read_and_a_merge_is_never_repeated() {
             w.gate_at(&hub, &later, &|_, _| ());
             w.gate_at(&hub, &later, &|_, _| ());
             assert_eq!(hub.merges(), merges);
-            let phase = if head == "h2" { "ci" } else { "done" };
+            let phase = if head == "h2" { "ci" } else { "handoff" };
             assert_eq!(w.phase(&task), phase);
             assert!(!w.queue.get(&task).unwrap().unwrap().merged_without_approval);
         });
@@ -1227,7 +1227,7 @@ fn a_claim_is_settled_by_a_read_though_its_unit_was_closed_meanwhile() {
             w.gate_after(&hub, 120),
             ["ann item.merged repo#12@h1 approved"]
         );
-        w.hand_off(&task);
+        assert_eq!(w.phase(&task), "done", "nobody is left to ask");
         assert_eq!(hub.merges(), 0);
     });
 }
