@@ -295,7 +295,7 @@ fn up(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     let hands_off = seen.task == Some(TaskSeen::HandsOff) && !seen.by_person;
     let is_back = match seen.session {
         Some(SessionSeen::InTurn | SessionSeen::Idle) => true,
-        Some(SessionSeen::Ended) => (!record.by_hand || hands_off) && seen.at_rest,
+        Some(SessionSeen::Ended) => hands_off || (!record.by_hand && seen.at_rest),
         None => false,
     };
     if is_back {

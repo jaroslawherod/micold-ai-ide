@@ -228,7 +228,10 @@ impl One<'_, '_> {
                 return self.saw(Observation::Waits);
             }
             let left = self.env.queue.queue.person_left(&unit.record.id, since);
-            left.map_err(internal)?;
+            if !left.map_err(internal)? {
+                // They started it anew, or ended it, since the look began.
+                return self.saw(Observation::Waits);
+            }
         }
         let held = Held {
             task: self.task,

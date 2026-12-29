@@ -11,7 +11,9 @@ use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::{Ended, TaskSeen, WorkerRecord, WorkerState};
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::classify::{changes_daemon, Changes};
-use micold_core::platform::client_api::messages::{ErrorCode, RequestBody, ServerBody, WorkerLoss};
+use micold_core::platform::client_api::messages::{
+    Daemon, DaemonStatus, ErrorCode, RequestBody, ServerBody, WorkerLoss,
+};
 use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why};
 
 use super::beside_store::Beside;
@@ -487,6 +489,12 @@ pub(crate) async fn person_starts(
     request: &RequestBody,
 ) -> Result<(), ApiError> {
     let snapshot = match request {
+        // Refused, for nothing answers there: it makes the session nobody's, and takes it from nobody.
+        RequestBody::RestartSession { daemon, .. }
+            if is_out_of_reach(coordination, directory, daemon).await? =>
+        {
+            return Ok(());
+        }
         RequestBody::RestartSession { .. } | RequestBody::StartWorkerSession { .. } => None,
         // The daemon starts a session that nothing hosts for them. The other requests of `wakes` are for
         // one that runs.
@@ -532,6 +540,23 @@ pub(crate) async fn person_starts(
         Ok(())
     })
     .await
+}
+
+/// Whether `daemon` is that of a worker without its pod (#2968), and is not linked.
+async fn is_out_of_reach(
+    coordination: &Arc<CoordinationService>,
+    directory: &dyn ListSessions,
+    daemon: &str,
+) -> Result<bool, ApiError> {
+    let (coordination, of) = (Arc::clone(coordination), daemon.to_owned());
+    let rows = blocking(move || coordination.worker_pods.list().map_err(internal)).await?;
+    let mut its = rows.iter().filter(|row| row.instance.as_ref() == Some(&of));
+    if !its.any(WorkerRecord::is_without_pod) {
+        return Ok(false);
+    }
+    let daemons = directory.list().await.daemons;
+    let is_online = |d: &Daemon| d.id == daemon && d.status == DaemonStatus::Online;
+    Ok(!daemons.iter().any(is_online))
 }
 
 /// A person ended `session`: a finished worker's is no longer theirs, and its pod goes once all in it is
