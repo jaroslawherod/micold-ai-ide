@@ -10,12 +10,13 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
-phase: tasks
-next_step: "Run the scoped tasks review round 2 (/tmp/s/tasks-review-r2-prompt.txt, sonnet, scope design); when clean, record it for the head, mark PR #3148 ready and merge; then M1."
+phase: milestones
+next_step: "M1 review round 2 fixed (F1, F2); run round 3 scoped to the diff since cd7e822 (/tmp/s/m1-review-r3-prompt.txt), then the PR (labels visual-update, run-e2e)."
 prs:
   - pr: 3148
     purpose: design
-    state: open
+    state: merged
+    sha: 62eb45f401b37e263d312fc273b38b63f8466135
 milestones:
   - id: M1
     tasks: T001-T063
@@ -43,6 +44,37 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: M1
+    unit: M1 3141
+    model: sonnet
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: scoped-clippy
+        status: run
+        result: "green for micold-core, -daemon, -orchestrator, -e2e; cargo fmt --check green"
+      - gate: crate-tests
+        status: run
+        result: "micold-core, -daemon, -orchestrator, -e2e: all green but the 6 tests that fail as root (core: settings x2, worktree_leftovers x2; daemon: mutation_semantics, settings_service_write)"
+      - gate: client
+        status: run
+        result: "tsc, eslint green; jest 3549 passed; playwright chromium against the mock 665 passed, 6 skipped, 1 latency case failed under load and passed alone"
+      - gate: e2e-real-browser
+        status: run
+        result: "T060: cargo test -p micold-orchestrator --test orchestrator token_use_e2e -- --include-ignored: 5 passed, among them token_use_in_the_browser (export dist-e2e, chromium 1243 by executablePath)"
+      - gate: smoke
+        status: run
+        result: "token-use-smoke.py against claude 2.1.358, micold-fake-model and token-use-check on this host: every check passed; scripts/tests suite 15 of 15; the image run is CI's"
+      - gate: docs
+        status: run
+        result: "check-doc-set-complete.sh complete; plan-drift M1 none (drift-M1.md)"
+      - gate: client-visual
+        status: excluded
+        reason: "the look changes on purpose: label visual-update; baselines are git-ignored and CI captures its own"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "Firefox and WebKit are not installed here (Chromium 1243 only). CI runs Chromium alone on a pull request and all three on main, the nightly and under the run-e2e or full-ci label (ci.yml, job client-e2e matrix), so the PR takes run-e2e"
 decisions:
   - id: D1
     phase: spec
@@ -170,6 +202,127 @@ decisions:
     answer: "By time, a turn's result with the time it arrived: what a later look finds behind it is not counted as covered by it"
     by: agent-resolved
     evidence: "tasks review round 1 F2, F5; contracts/analysis.md head and 5"
+  - id: D47
+    phase: milestones
+    question: "Where is US1.6 (two workers in turn) tested?"
+    answer: "In core view.rs (rows of two sessions): no cheap way to give a task a second worker on the e2e stand"
+    by: agent-resolved
+    evidence: "closing a unit ends its task"
+  - id: D48
+    phase: milestones
+    question: "An output's entry did not keep its tool, which US3.2 lists"
+    answer: "Extra::Output {tool}, stored as the name's place in n (worst body stays under 200,000)"
+    by: agent-resolved
+    evidence: "data-model.md, day.rs test"
+  - id: D49
+    phase: milestones
+    question: "When is nothing `before_recording`?"
+    answer: "A task that ran and ended and has no record"
+    by: agent-resolved
+    evidence: "US1.7"
+  - id: D41
+    phase: milestones
+    question: "The pure analysis cannot read the flow's step files, which Files (analysis.md §2) compares against; where do they come from?"
+    answer: "A Setup given with the note, in memory only: home, secret mask, step texts (contract updated)"
+    by: agent-resolved
+    evidence: "analysis.md head: no file access; LaunchNote holds no text"
+  - id: D42
+    phase: milestones
+    question: "RUNTIME_TEXTS was to hold the fixed sentences of a returned task; are there any?"
+    answer: "No: a returned task is an inbox event read through read_inbox, so only briefing.rs sentences and pointer_text"
+    by: agent-resolved
+    evidence: "micold-orchestrator/src/coordination/board.rs tell_returned stores an event with a JSON body"
+  - id: D43
+    phase: milestones
+    question: "A fork's zeroed request keeps its write kinds under cache_creation; is it all figures 0?"
+    answer: "Yes: the four headline figures decide (contract updated)"
+    by: agent-resolved
+    evidence: "fixtures/transcripts/fork.jsonl c_msg_0003; analysis.md §7 says it is skipped"
+  - id: D44
+    phase: milestones
+    question: "How does a replay from the noted excess give the same records again?"
+    answer: "Start.given (from which `given` sums count) and Excess.killed (where Killed was judged) are noted too (data-model.md updated)"
+    by: agent-resolved
+    evidence: "analysis.md §5: the same records come again after a restart"
+  - id: D45
+    phase: milestones
+    question: "What does the daemon keep of what was confirmed? A record does not name its subagent's file."
+    answer: "The request ids (data-model.md updated)"
+    by: agent-resolved
+    evidence: "UseRecord has subagent: bool only"
+  - id: D46
+    phase: milestones
+    question: "token-use-check must give the README's sums, which leave out what only cost-state counts"
+    answer: "It drops cost-state lines (analysis.md §8 updated)"
+    by: agent-resolved
+    evidence: "compact.jsonl: the reported figures hold the compaction's own request"
+  - id: D50
+    phase: milestones
+    question: "Whose are the skills and agents that a flow worker gets by --plugin-dir and --agents?"
+    answer: "The frozen folder's skills are the project's; an agent is Micold's unless a step it runs has layer project; micold-flow: names are Micold's by prefix (contract updated)"
+    by: agent-resolved
+    evidence: "flow/micold_flow/combine.py SKILLS = .claude/skills; layer in the bundle's steps"
+  - id: D51
+    phase: milestones
+    question: "token-use-check has no launch note; how does the smoke check find the role prompt?"
+    answer: "In the transcript's prompt_snapshot.systemPrompt, the record the analysis reads; the other figures from token-use-check"
+    by: agent-resolved
+    evidence: "analysis.md §8; scripts/checks/token-use-smoke.py"
+  - id: D52
+    phase: milestones
+    question: "The CLI writes both write kinds as 0 when the API names only their sum, so writes were lost"
+    answer: "What the sum holds above the two kinds counts as write_5m, for requests and for modelUsage (contracts/analysis.md §1 updated)"
+    by: agent-resolved
+    evidence: "smoke run: cache_creation_input_tokens 1000 beside ephemeral 0 and 0"
+  - id: D53
+    phase: milestones
+    question: "A link straight to the page Token use said the orchestrator cannot be reached"
+    answer: "Nothing is asked before the first snapshot"
+    by: agent-resolved
+    evidence: "token_use_in_the_browser; useTokenUse.ts"
+  - id: D54
+    phase: milestones
+    question: "Which name of a modelUsage entry matches the requests' message.model (review A1)?"
+    answer: "The key without a trailing [..]; canonicalModel is not used (contracts/analysis.md §1 updated)"
+    by: agent-resolved
+    evidence: "canonicalModel is the CLI's short name, which can drop the date that message.model has"
+  - id: D55
+    phase: milestones
+    question: "How is an open turn kept when a provisioned daemon is removed (review A2)?"
+    answer: "Its sessions are stopped before the drain, as contracts/link.md already says; a stop closes the turn and its requests are handed over"
+    by: agent-resolved
+    evidence: "a_remove_ends_the_sessions_before_it_drains"
+  - id: D56
+    phase: milestones
+    question: "A session lost before its first batch now has a row (review A3); what does its page show?"
+    answer: "The page with the lost note instead of an empty state; the released-worker test counts the worker's own session too"
+    by: agent-resolved
+    evidence: "a_lost_session_without_a_request_is_said_to_be_lost; a_released_workers_daemon_is_drained_first"
+  - id: D57
+    phase: milestones
+    question: "CI: platform/ imports no domain. Where do the token-use types and calls go?"
+    answer: "Records, owners, kinds and the launch note are in micold_core::platform::token_use (re-exported by sessions::token_use); the daemon's handle, taps and outbox are in platform/token_use.rs, and sessions/token_use fills them; no baseline entry. A launch is noted only where a collector is set"
+    by: agent-resolved
+    evidence: "scripts/checks/check-platform-imports.py; docs/development/session-operations.md"
+  - id: CI-3164-1
+    phase: milestones
+    question: "PR #3164 CI failed worker_pods::done::the_first_task_goes_before_a_come_back on afc608a7a: ours?"
+    answer: "Not attributed to this PR; root cause not found. origin/main took protocol 140 (#2679), so this PR takes 141"
+    by: agent-resolved
+    evidence: "test and come-back ordering code unchanged by the PR; drain 2 ms in that test; 0 failures in 30 serial, 96 parallel, 64 loaded, 228 jittered runs and 20 after the merge; worker_pods+token_use 294/0 merged. Other worker_pods flakes (a_kept_pod_is_discarded..., away::a_kept_pod_whose_volume...) also fail on origin/main"
+  - id: CI-3164-2
+    phase: milestones
+    question: "PR #3164 CI: web client e2e red in all browsers, coordinator-workers 3069 FR-209: the worker row's menu took 37 px from the phone row's opener"
+    answer: "Ours, fixed: stacked, the menu ends the state line; in the table it stays beside the name"
+    by: agent-resolved
+    evidence: "chromium mock suite 667 passed, 6 skipped (@latency excluded); jest ChildrenPane|Coordinator|TokenMenu 101 passed"
+  - id: CI-3164-3
+    phase: milestones
+    question: "PR #3164 CI: ws_session_token::restart_session_reholds_a_booked_location_after_an_unmapping_the_link_missed failed (left 0, right 1): ours?"
+    answer: "Not ours: test-side race on main since #2680 (the returned link sends the owed order after listed_online). Fixed in the test: wait for that order, hold the entry again, then require the restart to drop it"
+    by: agent-resolved
+    evidence: "origin/main 37/40 and branch 36/40 failures before; 0/250 after (100 of them loaded); ws_session_token 29/0"
+
 reviews:
   - review: spec
     round: 1
@@ -219,6 +372,108 @@ reviews:
     snapshot: "03382e551e907a04bc8253d7f13bbeb29757850a:6ae86d9f25fe2e530f332e7784fee92d69a86f09"
     head: 6ae86d9f25fe2e530f332e7784fee92d69a86f09
     verdict: "CLEAN (same review, bound to the PR)"
+  - review: A
+    round: 1
+    scope: M1
+    snapshot: "6582d9cf5cfa55d98123fe7d15e523dee517f741:b5a10a1e7bfa2ccbb12160083004dd2d593d4112"
+    head: b5a10a1e7bfa2ccbb12160083004dd2d593d4112
+    verdict: "CHANGES 8 findings (7 major, 1 minor), all fixed; A1 keys by the name without [..], not canonicalModel (D54)"
+  - review: B
+    round: 1
+    scope: M1
+    snapshot: "6582d9cf5cfa55d98123fe7d15e523dee517f741:b5a10a1e7bfa2ccbb12160083004dd2d593d4112"
+    head: b5a10a1e7bfa2ccbb12160083004dd2d593d4112
+    verdict: "CHANGES 5 findings (3 major, 2 minor), all fixed"
+  - review: ui
+    round: 1
+    scope: M1
+    snapshot: "6582d9cf5cfa55d98123fe7d15e523dee517f741:b5a10a1e7bfa2ccbb12160083004dd2d593d4112"
+    head: b5a10a1e7bfa2ccbb12160083004dd2d593d4112
+    verdict: "CHANGES 8 findings (3 major, 5 minor) and one axe check, all fixed; axe finds nothing with label-content-name-mismatch on"
+  - review: A
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: pending
+  - review: B
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: pending
+  - review: ui
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: pending
+  - review: A
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: "MINOR-ONLY F2 (minor): the drain could run before a stop ended; fixed test-first after the round"
+  - review: B
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: "CHANGES F1 (major): SessionProbe::end_sessions had no test; fixed test-first (removing_a_daemon_in_a_turn_keeps_that_turns_request)"
+  - review: ui
+    round: 2
+    scope: M1
+    snapshot: "c38219492d61337c5f13b82b9df43c2c92a6df7e:8f973527c740c84fea033aac3c4bd5b756ee50db"
+    head: 8f973527c740c84fea033aac3c4bd5b756ee50db
+    verdict: CLEAN
+  - review: A
+    round: 3
+    scope: M1
+    snapshot: "267d12fb3f8b2409dfb422e6e9c456756a3da832:f31486e1182b25391f9dec5e9d9dfe027e8edda8"
+    head: f31486e1182b25391f9dec5e9d9dfe027e8edda8
+    verdict: pending
+  - review: B
+    round: 3
+    scope: M1
+    snapshot: "267d12fb3f8b2409dfb422e6e9c456756a3da832:f31486e1182b25391f9dec5e9d9dfe027e8edda8"
+    head: f31486e1182b25391f9dec5e9d9dfe027e8edda8
+    verdict: pending
+  - review: A
+    round: 3
+    scope: M1
+    snapshot: "3b22c0747b58df168d14c0b85f9f84b440ad7756:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: CLEAN
+  - review: B
+    round: 3
+    scope: M1
+    snapshot: "3b22c0747b58df168d14c0b85f9f84b440ad7756:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: CLEAN
+  - review: A
+    round: 3
+    scope: "3164"
+    snapshot: "3b22c0747b58df168d14c0b85f9f84b440ad7756:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: CLEAN
+  - review: B
+    round: 3
+    scope: "3164"
+    snapshot: "3b22c0747b58df168d14c0b85f9f84b440ad7756:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: CLEAN
+  - review: ui
+    round: 3
+    scope: M1
+    snapshot: "e6b2c2486206ca43ec6e1104f1959584234da9fe:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: "CLEAN (no client change since the UI review)"
+  - review: ui
+    round: 3
+    scope: "3164"
+    snapshot: "e6b2c2486206ca43ec6e1104f1959584234da9fe:c3a616c810fc6d35191a8e20b4126f137deed1cd"
+    head: c3a616c810fc6d35191a8e20b4126f137deed1cd
+    verdict: "CLEAN (no client change since the UI review)"
 declined: []
 handover: None.
 escalation: None.
@@ -239,3 +494,8 @@ phase_times:
     started_at: "2026-12-28T22:24:18Z"
     ended_at: "2026-12-28T22:31:34Z"
     wall_seconds: 436
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-28T22:31:34Z"
+    ended_at: "2026-12-29T05:37:40Z"
+    wall_seconds: 25566

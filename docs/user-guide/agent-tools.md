@@ -20,7 +20,7 @@ These tools only read. None of them changes anything.
 
 | Tool | What it answers |
 |---|---|
-| `whoami` | Which session is asking, its project, the worktree it runs in, and its AI CLI |
+| `whoami` | Which session is asking, its project, the worktree it runs in, and its AI CLI. The worker of a task also gets its `task`: the `id`, the `phase` and `waiting`, which is what the task waits for, or `null`. For a place in IMPLEMENT, `waiting` has the `position` that the [board](coordinators.md) shows. When the task cannot be read, `task` is `{"state": "unknown"}` with a `note`: ask again. |
 | `list_worktrees` | The project's worktrees as the sidebar lists them: `default` (the project folder itself) first, then each worktree with its branch, its health (`clean`, `missing` or `prunable`), whether the application created it, how many sessions it hosts and, for one an assistant created, its `parent` and `parent_state`. `parent` narrows the list to one worktree's direct children |
 | `list_branches` | Every local and remote-tracking branch, the worktree it is checked out in, and, when a new worktree could not use it, the same explanation the new-worktree dialog gives |
 | `list_sessions` | The project's sessions with their label, AI CLI, state, activity and worktree. The calling session is marked. A session that another session started also names that session (`origin`) and whether it still exists (`origin_state`: `known` or `removed`); sessions you started carry neither. A session in a worktree that has a parent also carries `parent` and `parent_state` (see [Which worktree created this one](#which-worktree-created-this-one-parent)), whichever session started it. It can be narrowed to one worktree |
@@ -557,13 +557,16 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | `resume_task` | the coordinator, when you asked for it | Takes the hold of a `task` away; its worker goes on once there is room and is told by the runtime. |
 | `run_task_first` | the coordinator, when you asked for it | Runs a `task` before all others, and puts the tasks in `hold` on hold for it. Without `hold` and without room nothing changes: the answer has `needs_choice`, and `room` with what is full and which tasks have it, so that the coordinator asks you which to hold. `hold: []` marks the task without holding one. |
 | `clear_task_first` | the coordinator, when you asked for it | Takes that mark away. Tasks that were put on hold for it stay on hold. |
-| `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when that phase is full or a question is open. |
+| `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when something holds it. What that is stands in `waiting` (for a place in IMPLEMENT with the `position` in the line), `blocks` (an open question, for example) and `on_hold`, as in `list_queue`. `next` says it in words, with what to do now. |
 | `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 | `report_not_ready` | the worker of a task | Says, before a plan is recorded, that the task does not say enough to be done, with 1 to 20 texts in `missing` (each at most 1 KiB, together 12 KiB): the task goes back to TODO, the worker's unit is closed and its session ends. A repeat gets the same answer. See [A task that is not ready](project-flows.md#a-task-that-is-not-ready). |
 
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
-when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
+when it had to wait, the worker ends its turn, and once the task has its place a `phase_open` event tells it to go
+on. The worker gets a line in its session for that event, also after its session was away or stopped, and one
+more line when it then rests for 30 seconds without reading the event. A worker whose task moved at once did
+not wait: it gets the usual line, which is not repeated. `report_pr` moves the task to CI, and
 green checks move it to REVIEW/SHIP. Once its pull requests merge it is in HANDOFF: a `handoff` event tells
 the worker to check the task and to report with `report_done` and `handoff`; `changes_needed` sends it
 back to IMPLEMENT. While a task is in CI or REVIEW/SHIP its worker's session is
@@ -597,6 +600,17 @@ decision, the note and the outcome, `review_waiting` once when a task waits long
 `merged_without_approval` when somebody else merged it. A `returned` event for requested changes
 carries the user's `note`. A task is done when its pull requests merged, or when its worker
 reports `succeeded` without a pull request.
+
+A task can ship in several pull requests, one after another. The worker says with `more_follows` in
+`report_pr` that more follow the one it reports. When that one merges, the task does not end: it goes
+back to IMPLEMENT, waiting for room there if it must, and a `returned` event with the cause
+`part_merged` names the merged pull requests. The worker brings its workspace up to the base branch and
+opens the next one, which needs its own approval. The word of the latest report decides: `more_follows`
+given says so, the first report of a pull request without it says that nothing follows, and a repeated
+one without it says nothing. A `report_done` with `succeeded` also says that nothing follows. The task
+is done once its last pull request merges, or when the worker reports `succeeded` with all of them
+merged. Until then no list calls its unit ready to close. A task on hold stays on hold and goes on after
+the resume.
 
 `start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,
 `task_waiting` (naming the task it comes after, which is not in CI yet), `project_not_assigned` (the
@@ -742,7 +756,7 @@ turn with a question in its text (`worker_question`).
 
 | Tool | Who calls it | What it does |
 |---|---|---|
-| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. Answers the task's `phase` (or how it ended), its `blocks`, what it is `waiting` for and what to do `next`. |
+| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several, and `more_follows` says whether more pull requests of the task follow this one. Answers the task's `phase` (or how it ended), its `blocks`, what it is `waiting` for and what to do `next`. |
 | `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported; `task` links it to a started task, as its worker's report would. |
 | `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref) with `ready_to_close`. |
 | `get_pr` | the coordinator | The same for one `project`, `number` and optional `repository`. |
@@ -1047,7 +1061,72 @@ category and the only code for it). The more specific codes are the role rules a
 | `removed` | `refused_by_policy` | the coordinator is being removed; nothing was created |
 | `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
 | `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
+| `mcp_only` | `refused_by_policy` | the [`micold` command](#from-the-shell-the-micold-command) was used for a tool that asks you over MCP; nothing was done. Call the MCP tool that `next` names |
+| `not_connected` | `service_error` | the `micold` command found no way to Micold's tools in this session; nothing was called |
+| `outcome_unknown` | `service_error` | the `micold` command got no complete answer; the change may have been made. Look before repeating the call |
+| `output_not_written` | `service_error` | the result of the `micold` command could not be written, for example to a full disk. A call was made all the same: do not repeat one that changes something |
 
+
+## From the shell: the `micold` command
+
+A connected assistant can also call its Micold tools from its shell, with the command `micold`. Use it
+when only a part of a long answer matters: the assistant passes the answer to a filter or a script, and
+only what that prints enters its context. It is also handy to combine or repeat calls. For one small call,
+the MCP tool is as good. The assistant is told about the command when its session starts.
+
+```sh
+micold                                        # how to use it
+micold tools                                  # every tool with a short description
+micold tools create_worktree                  # one tool's description and inputs
+micold call list_sessions | grep -o '"label":"[^"]*"'
+micold call get_session '{"session":"6f1c..."}'
+micold call send_session_input - < input.json  # the inputs from a file, for long texts
+```
+
+The inputs are one JSON object, in one quoted argument or on standard input with `-`. Claude Code asks
+about a here-document (`- <<'EOF'`) that holds JSON, whatever the command is; a file avoids that.
+
+A success prints one JSON document on standard output, the same as the tool's MCP answer. Anything else
+leaves standard output empty and prints the refusal on standard error, as
+`{"error": {"category", "code", "message", "next"}}`.
+
+| Exit status | Means |
+|---|---|
+| `0` | Success |
+| `1` | A refusal or an error, also when the session is not connected or the command line is wrong |
+| `3` | You can still answer the dialog: repeat the call with the `confirmation_id` the refusal names |
+
+The command waits up to 120 seconds for an answer. The AI CLI's own time limit for shell commands can end it
+earlier; a dialog that had no answer yet then closes and nothing is done.
+
+### What the command may do
+
+It acts as the session it runs in. The [role rules](#role-rules), the
+[requests that wait for you](#requests-that-wait-for-you) and the [log](#what-the-log-records) are the same
+as for an MCP call. The assistant may run it without a permission question, as it may use the MCP tools; what
+it runs beside the command, such as `jq`, stays under the session's own rules.
+
+**Some tools work over MCP only.** When a coordinator's rules say that a tool
+[always asks](daemon-configuration.md#coordinator), Claude Code asks you about the MCP call. It cannot see which
+tool a shell command calls, so the command refuses such a tool with the code `mcp_only`, unless Micold shows a
+dialog of its own for it. With the built-in rules these are `delete_worktree`, `close_unit` and
+`cancel_task` in a coordinator's session, and none in other sessions.
+
+**Your own rules for the MCP tools do not cover the command.** A rule such as `mcp__micold__create_session` in
+your Claude Code or Copilot settings, or a sub-agent's list of tools, says nothing about the shell. So:
+
+- A tool that you deny or want to be asked about over MCP can still be called with the command.
+- A sub-agent that has a shell can use the command, also when its list has no Micold tool.
+
+To withhold the command, write a rule for the shell: deny `Bash(micold:*)` in Claude Code's settings, or give
+Copilot the arguments `--deny-tool` and `shell(micold:*)` (`args` of the [AI CLI's configuration](daemon-configuration.md)). To withhold single tools, withhold the command and keep your
+rules for the MCP tools.
+
+### Where it does not work
+
+In a regular terminal, in a session of an AI CLI that is [not connected](#which-sessions-are-connected), and in
+a session that started without its tools, the command ends with status `1` and the code `not_connected`. It
+never offers the tools of your other MCP servers.
 
 ## Which sessions are connected
 
@@ -1093,7 +1172,8 @@ when you stop using the application.
 
 The assistant is allowed to use the `micold` tools without asking you each time. They reach
 nothing outside the project the session already works in, and they change only what you could
-change from the sidebar.
+change from the sidebar. The same holds for the [`micold` command](#from-the-shell-the-micold-command): it is
+allowed, and Copilot is told of it, with arguments and variables of the session alone.
 
 ## What the log records
 

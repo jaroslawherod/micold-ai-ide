@@ -9,6 +9,7 @@ import { modelValues } from "../model";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockLargeDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
+import { MOCK_NOTHING, mockNothingSession, mockNothingView, mockTokenUse } from "./tokenUse";
 
 /** How long the mock's start stays on each step (#1957), so a test can walk it with a timer. */
 export const MOCK_PROVISION_STEP_MS = 200;
@@ -535,6 +536,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const phaseLimit = (row: TaskRow): number => {
     const board = snap.projectBoards?.find((b) => b.project === row.project) ?? mockBoard(row.project, {});
     return row.phase === "todo" || row.phase === "handoff" || ended(row) ? Infinity : board.limits[row.phase as Exclude<Phase, "todo" | "handoff">];
+  };
+  // For IMPLEMENT at the end of the line of its project: no rule here orders it.
+  const phaseWait = (project: string, phase: Phase): TaskRow["waiting"] => {
+    if (phase !== "implement") return { cause: "phase", phase };
+    const before = (snap.tasks ?? []).filter((t) => t.project === project && t.waiting?.cause === "phase" && t.waiting.phase === phase);
+    return { cause: "phase", phase, position: before.length + 1 };
   };
   const returnHasRoom = (project: string) => {
     const board = snap.projectBoards?.find((b) => b.project === project) ?? mockBoard(project, {});
@@ -1905,6 +1912,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
         coordinatorOf(coordinator);
         return (snap.prs ?? []).filter((p) => p.coordinator === coordinator).map((p) => structuredClone(p));
       },
+      async getTokenUse(subject, _period) {
+        const nothing = subject.kind === "session" ? MOCK_NOTHING.find((n) => mockNothingSession(n) === subject.id) : undefined;
+        if (nothing) return mockNothingView(subject, nothing);
+        // A worker's session, which its coordinator's children name, has figures too.
+        const session = () => snap.sessions.find((x) => x.id === subject.id)?.name ?? (snap.children ?? []).find((c) => c.session === subject.id)?.session;
+        const name = subject.kind === "task" ? (snap.tasks ?? []).find((t) => t.id === subject.id)?.title : session();
+        if (name === undefined) throw new ApiError("not_found");
+        return mockTokenUse(subject, name);
+      },
       async getTaskPlan(task) {
         const plan = taskPlans.get(task);
         if (!plan) throw new ApiError("refused", "not_found");
@@ -1995,7 +2011,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         // No rule here gives room: a test pushes what the runtime does next.
         const next: TaskRow =
           row.phase === "todo" ? { ...rest, holds_slot: true }
-          : { ...rest, waits_since: Math.floor(Date.now() / 1000), waiting: full ? { cause: "phase", phase: row.phase as Phase } : { cause: "machine" } };
+          : { ...rest, waits_since: Math.floor(Date.now() / 1000), waiting: full ? phaseWait(row.project, row.phase as Phase) : { cause: "machine" } };
         pushOrdered(next, "dependency");
         return structuredClone(next);
       },
@@ -2036,7 +2052,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         // No rule here merges: a test pushes what the runtime does next.
         const next: TaskRow =
           decision === "approve" ? { ...decided, ...(prs.some((p) => reviewRequired.has(p.key)) ? { waiting: { cause: "github_review" as const } } : {}) }
-          : decision === "request_changes" ? (returnHasRoom(row.project) ? { ...decided, phase: "implement", phase_since: now } : { ...decided, returning: true, waiting: { cause: "phase", phase: "implement" } })
+          : decision === "request_changes" ? (returnHasRoom(row.project) ? { ...decided, phase: "implement", phase_since: now } : { ...decided, returning: true, waiting: phaseWait(row.project, "implement") })
           : decision === "reject_close" ? { ...decided, phase: "rejected", phase_since: now, holds_slot: false }
           : { ...fresh, phase: "todo", phase_since: now };
         pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);

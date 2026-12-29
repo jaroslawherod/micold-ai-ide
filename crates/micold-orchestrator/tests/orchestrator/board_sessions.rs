@@ -68,17 +68,17 @@ use super::store_support::{dialect_handles, text_rows};
 use super::support::claim;
 
 /// The coordinator whose row starting a unit makes.
-const C: &str = micold_core::coordination::unit::IMPLICIT_COORDINATOR;
+pub(super) const C: &str = micold_core::coordination::unit::IMPLICIT_COORDINATOR;
 
 /// The directory of one daemon, `d1`, whose sessions stop and start at once unless told not to.
 #[derive(Default)]
-struct Fake {
-    snapshot: Mutex<Snapshot>,
+pub(super) struct Fake {
+    pub(super) snapshot: Mutex<Snapshot>,
     calls: Mutex<Vec<String>>,
     /// A restart that does not bring the session back.
     dead: Mutex<bool>,
     /// A session that takes no prompt.
-    deaf: Mutex<bool>,
+    pub(super) deaf: Mutex<bool>,
     /// A create whose answer is lost: the session is there.
     cut: Mutex<bool>,
     /// A stop that gets no answer: the session runs on.
@@ -94,7 +94,7 @@ struct Fake {
 }
 
 impl Fake {
-    fn state(&self, session: &str, state: SessionState) {
+    pub(super) fn state(&self, session: &str, state: SessionState) {
         let mut snapshot = self.snapshot.lock().unwrap();
         let found = snapshot.sessions.iter_mut().find(|s| s.id == session);
         found.unwrap().state = state;
@@ -145,7 +145,7 @@ impl Fake {
         });
     }
 
-    fn called(&self) -> Vec<String> {
+    pub(super) fn called(&self) -> Vec<String> {
         std::mem::take(&mut *self.calls.lock().unwrap())
     }
 
@@ -307,25 +307,25 @@ impl SendPrompt for Fake {
     }
 }
 
-struct World {
+pub(super) struct World {
     db: Arc<StoreHandle>,
-    queue: SqlQueueStore,
-    messages: SqlMessageStore,
+    pub(super) queue: SqlQueueStore,
+    pub(super) messages: SqlMessageStore,
     prs: SqlPrStore,
-    units: SqlUnitStore,
-    outbox: Outbox,
+    pub(super) units: SqlUnitStore,
+    pub(super) outbox: Outbox,
     looks: Looks,
-    fake: Fake,
-    runtime: tokio::runtime::Runtime,
+    pub(super) fake: Fake,
+    pub(super) runtime: tokio::runtime::Runtime,
     room: bool,
     /// The flow of its task.
     flow: Option<HandedFlow>,
     /// The units whose session was seen live again.
     up: Mutex<Vec<String>>,
-    now: i64,
+    pub(super) now: i64,
 }
 
-fn each(case: impl Fn(World)) {
+pub(super) fn each(case: impl Fn(World)) {
     for (_, handle, _keep) in dialect_handles() {
         let tenant = TenantId::default;
         let fake = Fake::default();
@@ -364,7 +364,7 @@ fn each(case: impl Fn(World)) {
 }
 
 impl World {
-    fn env(&self) -> QueueEnv<'_> {
+    pub(super) fn env(&self) -> QueueEnv<'_> {
         QueueEnv {
             queue: &self.queue,
             messages: &self.messages,
@@ -374,7 +374,7 @@ impl World {
         }
     }
 
-    fn message_env(&self) -> MessageEnv<'_> {
+    pub(super) fn message_env(&self) -> MessageEnv<'_> {
         MessageEnv {
             messages: &self.messages,
             units: &self.units,
@@ -383,7 +383,12 @@ impl World {
     }
 
     fn call(&self, tool: &str, args: Value) -> Value {
-        let (value, _) = serve(
+        self.told(tool, args).0
+    }
+
+    /// [`Self::call`], with the pointers it made.
+    pub(super) fn told(&self, tool: &str, args: Value) -> (Value, Vec<Pointer>) {
+        serve(
             &self.env(),
             C,
             &["a".to_owned()],
@@ -392,12 +397,11 @@ impl World {
             tool,
             &args.to_string(),
         )
-        .unwrap();
-        value
+        .unwrap()
     }
 
     /// A task of project `a` and its worker, which was just made.
-    fn starting(&self) -> (String, String) {
+    pub(super) fn starting(&self) -> (String, String) {
         let made = self.call(
             "enqueue_task",
             json!({"project": "a", "title": "one", "brief": "do the thing"}),
@@ -414,13 +418,13 @@ impl World {
     }
 
     /// The worker of `task` is there, live in its workspace.
-    fn link(&self, task: &str, unit: &str) {
+    pub(super) fn link(&self, task: &str, unit: &str) {
         self.queue.link_unit(task, unit).unwrap();
         self.fake.place(&format!("s-{task}"), &task_branch(task));
     }
 
     /// A task of project `a` whose worker implements, live in its workspace.
-    fn implementing(&self) -> (String, String) {
+    pub(super) fn implementing(&self) -> (String, String) {
         let (task, unit) = self.starting();
         self.link(&task, &unit);
         record_plan(&self.env(), &unit, "first this").unwrap();
@@ -436,6 +440,11 @@ impl World {
     }
 
     fn report(&self, unit: &str) -> String {
+        self.report_told(unit).0
+    }
+
+    /// [`Self::report`], with the pointers it made.
+    pub(super) fn report_told(&self, unit: &str) -> (String, Vec<Pointer>) {
         let made = self
             .prs
             .register(C, "a", "repo", 12, Some(unit), self.now)
@@ -443,8 +452,8 @@ impl World {
         let Registered::Monitor(m) = made else {
             panic!("watched elsewhere");
         };
-        reported(&self.env(), unit, report_ms()).unwrap();
-        m.id
+        let pointers = reported(&self.env(), unit, report_ms()).unwrap();
+        (m.id, pointers)
     }
 
     fn read(&self, monitor: &str, head: &str, ci: Ci) {
@@ -531,7 +540,7 @@ impl World {
         );
     }
 
-    fn look(&self) -> Vec<Pointer> {
+    pub(super) fn look(&self) -> Vec<Pointer> {
         let env = SessionsEnv {
             queue: self.env(),
             directory: &self.fake,
@@ -569,7 +578,7 @@ impl World {
             .count()
     }
 
-    fn unit(&self, unit: &str) -> StoredUnit {
+    pub(super) fn unit(&self, unit: &str) -> StoredUnit {
         let units = self.units.units().unwrap();
         units
             .into_iter()
@@ -642,7 +651,7 @@ impl World {
     }
 
     /// What `session`'s `read_inbox` gives.
-    fn inbox(&self, unit: &str, session: &str) -> Value {
+    pub(super) fn inbox(&self, unit: &str, session: &str) -> Value {
         let caller = Caller::Worker {
             unit: Box::new(self.unit(unit)),
             session: session.to_owned(),

@@ -19,5 +19,6 @@ pub mod retired_env;
 pub mod settings;
 pub(crate) mod text_enum;
 pub mod theme;
+pub mod token_use;
 pub mod tokens;
 pub mod unix_time;

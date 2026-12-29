@@ -123,9 +123,12 @@ test("a viewer sees the board and no action", async ({ page }) => {
   await page.keyboard.press("Escape");
   await provisionMock(page, "setRole", "viewer");
   await expect(page.getByTestId("task-t1")).toBeVisible();
-  // A viewer's card has no action, so no menu.
-  await expect(page.getByTestId("task-menu-t1")).toHaveCount(0);
-  await expect(page.getByTestId("task-cancel-t1")).toHaveCount(0);
+  // A viewer's menu has what only reads (#3141), and nothing that changes.
+  await expect(await taskAction(page, "t1", "tokens")).toBeVisible();
+  const offered = await page.getByRole("menuitem").evaluateAll((items) => items.map((i) => i.getAttribute("data-testid")));
+  const reads = ["task-plan-t1", "task-open-t1", "task-tokens-t1"];
+  expect(offered.filter((id) => !reads.includes(id!))).toEqual([]);
+  expect(offered).toContain("task-tokens-t1");
 });
 
 test("a limit set in Settings holds on the board, and the default comes back", async ({ page }) => {

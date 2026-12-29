@@ -167,7 +167,9 @@ fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     api.until("its pod back to hand off", RELEASED, || {
         (!of_worker("pods").is_empty()).then_some(())
     });
-    let binding = binding_files_in(&api.cluster, daemon).remove(0);
+    let binding = api.until("its binding file", RELEASED, || {
+        binding_files_in(&api.cluster, daemon).into_iter().next()
+    });
     let (worker, forward) = tools_in(&api.cluster, api, daemon, &binding);
     let answers = json!({"prs_merged":true,"issue":"none"});
     worker.call(
@@ -449,7 +451,7 @@ fn untouched(crew: &Crew<'_>, worker: &AtWork) {
 /// None of `events` is told.
 fn untold(crew: &Crew<'_>, events: &[&str]) {
     for event in events {
-        assert_eq!(crew.events(event), 0, "{event}");
+        assert_eq!(crew.events_of_type(event), 0, "{event}");
     }
 }
 

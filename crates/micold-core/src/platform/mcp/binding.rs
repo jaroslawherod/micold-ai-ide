@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use super::command::COMMAND;
 use super::jsonrpc::SERVER_NAME;
 use crate::sessions::provider::ToolServerSupport;
 
@@ -161,6 +162,19 @@ pub fn plan(
         args,
         file_contents: serde_json::to_string_pretty(&document).expect("JSON always serialises"),
     })
+}
+
+/// `base` with the permission to run the `micold` command in the session's shell without a question
+/// (#3180, contracts/command.md *Launch*).
+pub fn plan_command(support: ToolServerSupport, mut base: BindingPlan) -> BindingPlan {
+    match support {
+        ToolServerSupport::McpConfigArg => base.args.push(format!("Bash({COMMAND}:*)")),
+        ToolServerSupport::AdditionalMcpConfig => base
+            .args
+            .extend(["--allow-tool".to_string(), format!("shell({COMMAND}:*)")]),
+        ToolServerSupport::Unsupported { .. } => {}
+    }
+    base
 }
 
 /// One upstream the session reaches through the relay (#2175, FR-040): the relay URL for it and the
@@ -356,6 +370,48 @@ mod relay_tests {
             .args
             .ends_with(&["--allow-tool".to_string(), "micold-metrics".to_string()]));
         assert_eq!(plan_relay(support, base(support), &[], 10), base(support));
+    }
+
+    /// #3180: the permission follows that of the tools, before those of relayed servers.
+    #[test]
+    fn the_command_is_allowed_beside_the_tools() {
+        for (support, tail) in [
+            (
+                ToolServerSupport::McpConfigArg,
+                &[
+                    "--allowedTools",
+                    "mcp__micold",
+                    "Bash(micold:*)",
+                    "mcp__micold-metrics",
+                ][..],
+            ),
+            (
+                ToolServerSupport::AdditionalMcpConfig,
+                &[
+                    "--allow-tool",
+                    "micold",
+                    "--allow-tool",
+                    "shell(micold:*)",
+                    "--allow-tool",
+                    "micold-metrics",
+                ],
+            ),
+        ] {
+            let before = base(support);
+            let plan = plan_relay(
+                support,
+                plan_command(support, before.clone()),
+                &[relay()],
+                10,
+            );
+            assert!(plan
+                .args
+                .ends_with(&tail.iter().map(|a| a.to_string()).collect::<Vec<_>>()));
+            assert_eq!(
+                plan_command(support, before.clone()).file_contents,
+                before.file_contents
+            );
+        }
     }
 
     #[test]

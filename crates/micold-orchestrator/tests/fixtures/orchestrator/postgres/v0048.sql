@@ -1,4 +1,4 @@
--- Schema version 48 seed (#3159): version 47's rows, and the handoff report kept with a task.
+-- Schema version 48 seed (#3155): version 47's rows, and what a task's worker said about the pull requests that follow.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -81,4 +81,4 @@ INSERT INTO task_flows VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700',
 UPDATE queue_tasks SET flow_refusal = '{"kind":"unreadable","reason":"no_answer","detail":"the labels of issue #7"}';
 INSERT INTO task_hand_offs VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','due',0,145,NULL,NULL,NULL,0);
 UPDATE units SET person_since = 146;
-UPDATE queue_tasks SET handoff = '{"phase":"handoff","report":{"prs_merged":true,"changes_needed":[],"issue":"closed","remaining":[]}}';
+UPDATE queue_tasks SET follow = '{"more":true,"done_void":true,"parts":1,"part_at":147,"merged":["tool#11"]}';

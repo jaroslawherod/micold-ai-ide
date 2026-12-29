@@ -10,11 +10,11 @@ use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
     absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, observe, settle,
     wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark,
-    Given, Handoff, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
-    ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
+    Follow, Given, Handoff, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts,
+    PrTrouble, ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
-use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
+use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage, RUNTIME_SENDER};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
@@ -25,13 +25,29 @@ use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
 use super::beside_store::{Beside, LastStart, Wrote};
+use super::board::PHASE_OPEN_EVENT;
 use super::decisions_store::StoredDecision;
 use super::go_ahead_store::GivenAnswer;
+use super::holds::HoldNote;
 use super::messages::BOUNCE_QUESTION;
-use super::queue_store::{Failure, HandoffGiven, SqlQueueStore, StoredTask, COLUMNS};
+use super::queue_store::{json_of, Failure, HandoffGiven, SqlQueueStore, StoredTask, COLUMNS};
 use super::task_flows_store::FixedFlow;
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
+
+/// An unread `phase_open` event about the last move of a task that is in IMPLEMENT (#2903).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GoOn {
+    pub message: String,
+    pub task: String,
+    /// The number of the move.
+    pub seq: i64,
+    pub coordinator: String,
+    /// The worker's session, which the event is addressed to.
+    pub session: String,
+    /// A line for it is outstanding.
+    pub line_made: bool,
+}
 
 /// What a board run knows from outside the queue's tables.
 #[derive(Clone, Copy)]
@@ -529,6 +545,9 @@ impl Loaded {
                     t.evidence.add(seen.tell_conflict.clone());
                     t.trouble.clone_from(&seen.record);
                 }
+                if !seen.part.is_empty() {
+                    self.hand_part(id, &seen.part, reads.now);
+                }
                 found.insert(id.clone(), (seen.evidence.clone(), seen.given.clone()));
                 let change = absorb(&mut self.board, id, &seen, reads.now);
                 // HANDOFF is entered at once, not by `settle` (#3159).
@@ -559,6 +578,23 @@ impl Loaded {
             self.pods_wanted(reads.now);
         }
         changes
+    }
+
+    /// The pull requests `merged` of the item `id` are over with more to follow (#2814 FR-039): it is
+    /// reported no more, the rules read them no more, and what decided their merge is carried out.
+    fn hand_part(&mut self, id: &str, merged: &[String], now: i64) {
+        let handed = Evidence::earlier_part(merged);
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.follow.hand(merged, now);
+            t.evidence.add(handed.clone());
+            t.reported_at = None;
+            (t.trouble.returned, t.trouble.told) = (None, None);
+        }
+        if let Some(facts) = self.facts.get_mut(id) {
+            (facts.more_follows, facts.reported_at) = (false, None);
+            facts.evidence.add(handed);
+        }
+        self.edit_decision(id, |d| d.finished_at = Some(now));
     }
 
     /// What this run decided about the workers without a pod (#2968, data-model.md *State table*): one
@@ -847,6 +883,7 @@ pub(crate) async fn lock_board_in(
 /// (research R8).
 fn starts_anew(t: &mut StoredTask) {
     t.evidence = Evidence::default();
+    t.follow = Follow::default();
     (t.reported_at, t.unit, t.hold_note) = (None, None, None);
     t.handoff = None;
 }
@@ -857,6 +894,72 @@ fn goes_on(t: &StoredTask, old: &StoredTask) -> bool {
 }
 
 impl SqlQueueStore {
+    /// What the worker of `unit` says about the pull requests that follow (#2814 FR-039): `more` of a
+    /// report, or with none a successful `done`.
+    pub(crate) fn said_follows(&self, unit: &str, more: Option<bool>) -> Result<(), StoreError> {
+        let Some(task) = self.of_unit(unit)? else {
+            return Ok(());
+        };
+        self.edit_follow(&task.task.id, |follow| match more {
+            Some(more) => follow.say(more),
+            None => follow.done(),
+        })
+    }
+
+    /// The worker of the task `id` reported the pull request `key` (FR-039).
+    pub(crate) fn reported_pr(&self, id: &str, key: &str) -> Result<(), StoreError> {
+        self.edit_follow(id, |follow| follow.report(key))
+    }
+
+    /// Takes back what a refused report of the worker of the task `id` said of what follows, unless a
+    /// part was handed back meanwhile.
+    pub(crate) fn unsaid(&self, id: &str, before: &Follow) -> Result<(), StoreError> {
+        self.edit_follow(id, |follow| {
+            if follow.parts == before.parts {
+                (follow.more, follow.done_void) = (before.more, before.done_void);
+            }
+        })
+    }
+
+    /// The worker of the task `id` was told of its last part by the message after a resume.
+    pub(crate) fn part_told(&self, id: &str) -> Result<(), StoreError> {
+        self.edit_follow(id, |follow| follow.merged.clear())
+    }
+
+    /// Under the board's lock, as a run writes it too.
+    fn edit_follow(&self, id: &str, edit: impl FnOnce(&mut Follow)) -> Result<(), StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            lock_board_in(&mut tx, &self.tenant()).await?;
+            let read = "SELECT follow FROM queue_tasks WHERE tenant_id = $1 AND id = $2";
+            let row = sqlx::query(read)
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .fetch_optional(&mut *tx)
+                .await?;
+            let Some(row) = row else {
+                return Ok(());
+            };
+            let stored: Option<String> = row.try_get("follow")?;
+            let before: Follow = stored
+                .map(|text| serde_json::from_str(&text).map_err(|e| bad(e.to_string())))
+                .transpose()?
+                .unwrap_or_default();
+            let mut follow = before.clone();
+            edit(&mut follow);
+            if follow == before {
+                return Ok(());
+            }
+            sqlx::query("UPDATE queue_tasks SET follow = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .bind(json_text(&follow, follow == Follow::default())?)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await
+        })
+    }
+
     /// The defaults of the install (`[kanban]`), for every project without its own.
     pub fn set_kanban(&self, defaults: KanbanDefaults) {
         *self
@@ -1328,6 +1431,7 @@ impl SqlQueueStore {
                     .map(|given| given.report.clone()),
                 trouble: t.trouble.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
+                more_follows: t.follow.more,
                 no_unit: t.unit.is_none(),
                 coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
                 project_unselected: selection.is_some_and(|s| !s.contains(&t.task.project)),
@@ -1377,9 +1481,13 @@ impl SqlQueueStore {
                     // without: the item would end before they are. Linking stores `reported_at`
                     // (milliseconds) when it is over, linked or not.
                     let linked = t.reported_at.is_some_and(|r| r >= at.saturating_mul(1000));
-                    let linking =
-                        *named && f.prs.is_empty() && f.worker == Worker::Running && !linked;
-                    f.done = outcome.filter(|_| !linking);
+                    // Those of earlier parts are not the ones it names.
+                    let mut known = f.prs.iter().map(PrFacts::key);
+                    let none = known.all(|key| t.evidence.in_earlier_part(&key));
+                    let linking = *named && none && f.worker == Worker::Running && !linked;
+                    // A success from before the worker said that more follows counts no more.
+                    let void = t.follow.done_void && *outcome == Some(Outcome::Succeeded);
+                    f.done = outcome.filter(|_| !linking && !void);
                 }
             }
             facts.insert(t.task.id.clone(), f);
@@ -1697,6 +1805,8 @@ impl SqlQueueStore {
                 .await?
                 .try_get("s")?;
         let mut stored = Vec::new();
+        // #3141: dates the part of a request; `now` has only seconds.
+        let at_ms = super::board::wall_ms();
         for change in changes {
             let (item, from, to, cause) = match &change {
                 Change::Moved {
@@ -1715,8 +1825,8 @@ impl SqlQueueStore {
             };
             seq += 1;
             sqlx::query(
-                "INSERT INTO board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                "INSERT INTO board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at, \
+                 at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(self.tenant())
             .bind(seq)
@@ -1725,6 +1835,7 @@ impl SqlQueueStore {
             .bind(to)
             .bind(cause.as_str())
             .bind(now)
+            .bind(at_ms)
             .execute(&mut *conn)
             .await?;
             stored.push((seq, change));
@@ -1790,9 +1901,9 @@ impl SqlQueueStore {
              on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
              hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
              auto_start_held = COALESCE($41, auto_start_held), \
-             trouble = $42, auto_fix = $43, \
+             trouble = $42, auto_fix = $43, follow = $45, \
              flow_refusal = CASE WHEN $30 = 1 THEN COALESCE($44, flow_refusal) ELSE NULL END, \
-             handoff = $45 \
+             handoff = $46 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1855,6 +1966,7 @@ impl SqlQueueStore {
                 .as_ref()
                 .filter(|_| t.flow_refusal != old.flow_refusal),
         )?)
+        .bind(json_text(&t.follow, t.follow == Follow::default())?)
         .bind(some_json(t.handoff.as_ref())?)
         .execute(&mut *conn)
         .await?;
@@ -2058,5 +2170,56 @@ impl SqlQueueStore {
             })
             .collect::<Result<_, sqlx::Error>>()
             .map_err(|e| self.db.corrupt(format!("a board move: {e}")))
+    }
+
+    /// The unread `phase_open` events whose worker still has to act on them: its task is in IMPLEMENT
+    /// since that move and not on hold, no message after a resume tells of it, and its unit runs in
+    /// the session the event is addressed to. Of parked units, or of the others.
+    pub(crate) fn unread_go_ons(&self, parked: bool) -> Result<Vec<GoOn>, StoreError> {
+        let rows = self.db.run(async {
+            sqlx::query(
+                "SELECT m.id, b.task_id, b.seq, t.coordinator_id, u.session_id, t.hold_note, \
+                 COALESCE(s.pointer_pending, 0) AS line_made FROM queue_tasks t \
+                 JOIN board_moves b ON b.tenant_id = t.tenant_id AND b.task_id = t.id \
+                 AND b.seq = (SELECT MAX(l.seq) FROM board_moves l \
+                 WHERE l.tenant_id = t.tenant_id AND l.task_id = t.id) \
+                 JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id \
+                 JOIN messages m ON m.tenant_id = t.tenant_id \
+                 AND m.coordinator_id = t.coordinator_id AND m.from_session = $3 \
+                 AND m.request_id = $4 || ':' || t.id || ':' || CAST(b.seq AS TEXT) \
+                 AND m.kind = 'event' AND m.to_session = u.session_id \
+                 LEFT JOIN message_state s ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+                 WHERE t.tenant_id = $1 AND t.phase = $2 AND t.on_hold_at IS NULL \
+                 AND b.to_phase = $2 AND b.cause = $5 AND u.state = 'running' \
+                 AND (u.parked_at IS NOT NULL) = ($6 = 1) AND s.acked_at IS NULL ORDER BY m.seq",
+            )
+            .bind(self.tenant())
+            .bind(Phase::Implement.as_str())
+            .bind(RUNTIME_SENDER)
+            .bind(PHASE_OPEN_EVENT)
+            .bind(MoveCause::Planned.as_str())
+            .bind(i64::from(parked))
+            .fetch_all(self.db.pool())
+            .await
+        })?;
+        let read = |r: &AnyRow| -> Result<Option<GoOn>, sqlx::Error> {
+            let seq = r.try_get("seq")?;
+            let note: Option<HoldNote> = json_of(r, "hold_note")?;
+            if note.is_some_and(|n| n.covers_move(seq)) {
+                return Ok(None);
+            }
+            Ok(Some(GoOn {
+                message: r.try_get("id")?,
+                task: r.try_get("task_id")?,
+                seq,
+                coordinator: r.try_get("coordinator_id")?,
+                session: r.try_get("session_id")?,
+                line_made: r.try_get::<i64, _>("line_made")? != 0,
+            }))
+        };
+        rows.iter()
+            .filter_map(|r| read(r).transpose())
+            .collect::<Result<_, _>>()
+            .map_err(|e| self.db.corrupt(format!("a go-on event: {e}")))
     }
 }

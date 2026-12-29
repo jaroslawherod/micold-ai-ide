@@ -381,7 +381,7 @@ own jq:
 | --- | --- |
 | `lint`: clippy | `-p <crate>` for the selected crates; `--workspace` when the plan is full, names `*`, or names every crate. `cargo fmt` and clippy of `micold-core` stay workspace-wide. |
 | `test`: the coverage run under nextest | the same selection |
-| `test-extras`: build, doctests, timed, release budgets (#2633) | the same selection; the `micold-core` and `micold-daemon` steps (release budgets, timed history tests) run when the selection has that crate |
+| `test-extras`: build, doctests, timed, release budgets (#2633) | the same selection; the `micold-core`, `micold-daemon` and `micold-orchestrator` steps (release budgets, timed history tests, the `micold` command in the real AI CLIs) run when the selection has that crate |
 | `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list and a full plan |
 | `client-e2e`: Playwright (one job per browser, #2618) | the changed spec files; every spec for `*`, and on a full e2e run (a push to main, `run-e2e`) that changes the client at all, since the release gate reuses it (#2850); none when the plan lists none (each browser job runs `--project=<browser> --pass-with-no-tests`) |
 
@@ -444,7 +444,9 @@ Two jobs, both needing `classify` only, so both start with the run (#2845):
   [coverage of the changed lines](diff-guardrails.md#diff-coverage) as its last step. The build has no
   debuginfo (#2462): a failing test still prints its message and location.
 - **`test-extras`** (#2633) runs what is not the coverage run, uninstrumented: the build of the selected
-  crates, the timed history tests (`NEXTEST_TIMED`), the doctests and the release budgets. Each step
+  crates, the timed history tests (`NEXTEST_TIMED`), the doctests, the release budgets and the `micold`
+  command in the real Claude Code and Copilot (#3180, versions from `packaging/sandbox/Containerfile`,
+  a stand-in for the model). Each step
   runs even when an earlier one failed. No PostgreSQL service: no step runs the store suite.
 
 `ci complete` reads both results, and the diff coverage step's own.

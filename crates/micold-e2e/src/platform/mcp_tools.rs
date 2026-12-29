@@ -157,6 +157,13 @@ impl Tools {
     }
 }
 
+/// How many events of the `read_inbox` reply `inbox` are of `kind`.
+pub fn events_of_type(inbox: &Value, kind: &str) -> usize {
+    inbox["events"]
+        .as_array()
+        .map_or(0, |all| all.iter().filter(|e| e["type"] == kind).count())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,5 +178,16 @@ mod tests {
             .output()
             .expect("sh");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+    }
+
+    /// #3200: the request id of a `worker_back` names the absence that it ends.
+    #[test]
+    fn a_worker_that_is_back_does_not_count_as_one_that_was_unreachable() {
+        let inbox = json!({"events": [{
+            "type": "worker_back",
+            "request_id": "worker_unreachable:unit:7:back",
+        }]});
+        assert_eq!(events_of_type(&inbox, "worker_unreachable"), 0);
+        assert_eq!(events_of_type(&inbox, "worker_back"), 1);
     }
 }

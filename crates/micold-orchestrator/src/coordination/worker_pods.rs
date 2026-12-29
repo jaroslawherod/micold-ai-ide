@@ -31,6 +31,7 @@ use micold_core::platform::client_api::messages::{
     CloneReason, CloneState, Location, Project, SessionState, Snapshot,
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::platform::protocol::routing::WireDaemonId;
 use micold_core::trackers::github_url::RepoIdentity;
 use micold_core::workspaces::project_identity::ProjectIdentity;
 use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why, SAVED_IDS};
@@ -907,6 +908,7 @@ impl WorkerPods {
             Effect::GiveBack => {
                 if let Some(id) = &row.instance {
                     self.hands.stop_instance(id).await;
+                    self.hang_up(id);
                 }
             }
             Effect::BringBack => {
@@ -957,7 +959,10 @@ impl WorkerPods {
                 }
             }
             Effect::Check => {
-                seen.unsaved = Some(self.unsaved(row).await);
+                let Some(unsaved) = self.unsaved(row).await else {
+                    return false;
+                };
+                seen.unsaved = Some(unsaved);
                 self.look_again(row, seen).await;
                 return true;
             }
@@ -996,6 +1001,14 @@ impl WorkerPods {
             return;
         }
         self.hands.start_instance(&id).await;
+    }
+
+    /// End what still waits for the daemon of instance `id`, which was stopped: what comes back for
+    /// it is a new process, and a lost link alone leaves a request waiting out its deadline (#3190).
+    fn hang_up(&self, id: &str) {
+        if let (Some(shared), Ok(daemon)) = (self.shared.upgrade(), WireDaemonId::new(id)) {
+            shared.hub().end_link(&daemon);
+        }
     }
 
     /// Take back what the worker's session was handed, and delete the instance with its volume.
@@ -1330,14 +1343,32 @@ impl WorkerPods {
         directory.check_unsaved_work(daemon, asked, saved).await
     }
 
-    /// [`Self::unsaved_work`] as a step reads it.
-    async fn unsaved(&self, row: &WorkerRecord) -> UnsavedSeen {
-        let work = tokio::time::timeout(self.check_limit, self.unsaved_work(row)).await;
+    /// [`Self::unsaved_work`] as a step reads it; `None` once the volume that is read is gone,
+    /// which the next look acts on.
+    async fn unsaved(&self, row: &WorkerRecord) -> Option<UnsavedSeen> {
+        let work = tokio::select! {
+            work = tokio::time::timeout(self.check_limit, self.unsaved_work(row)) => work,
+            () = self.volume_goes(row) => return None,
+        };
         let work = work.unwrap_or_else(|_| UnsavedWork::unknown(Why::Offline));
-        match work.read {
+        Some(match work.read {
             _ if work.is_empty() => UnsavedSeen::Nothing,
             ReadState::Read => UnsavedSeen::Left(json!(work).to_string()),
             ReadState::Unknown => UnsavedSeen::Unknown(json!(work).to_string()),
+        })
+    }
+
+    /// Return once `row`'s daemon is unlinked and its volume is gone. A lost link only parks its
+    /// requests, so one that waits for that daemon would wait out its deadline (#3185).
+    async fn volume_goes(&self, row: &WorkerRecord) {
+        let Some(id) = row.instance.as_deref() else {
+            return std::future::pending().await;
+        };
+        loop {
+            tokio::time::sleep(self.poll).await;
+            if self.hands.linked(id).await != Some(true) && self.emptied(id).await {
+                return;
+            }
         }
     }
 }

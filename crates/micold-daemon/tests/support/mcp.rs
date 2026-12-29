@@ -325,11 +325,21 @@ pub async fn raw_request(addr: SocketAddr, request: &[u8]) -> (u16, String) {
 
 /// `POST /mcp` with `json` and, if given, `Authorization: Bearer <bearer>`.
 pub async fn post_mcp(addr: SocketAddr, bearer: Option<&str>, json: &str) -> (u16, String) {
+    post_to(addr, "/mcp", bearer, json).await
+}
+
+/// [`post_mcp`] on `path`.
+pub async fn post_to(
+    addr: SocketAddr,
+    path: &str,
+    bearer: Option<&str>,
+    json: &str,
+) -> (u16, String) {
     let auth = bearer
         .map(|b| format!("Authorization: Bearer {b}\r\n"))
         .unwrap_or_default();
     let request = format!(
-        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\n{auth}Content-Length: {}\r\n\r\n{json}",
+        "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\n{auth}Content-Length: {}\r\n\r\n{json}",
         json.len()
     );
     raw_request(addr, request.as_bytes()).await
@@ -337,13 +347,24 @@ pub async fn post_mcp(addr: SocketAddr, bearer: Option<&str>, json: &str) -> (u1
 
 /// Call `tool` with `arguments` as `bearer`, returning the `CallToolResult`.
 pub async fn call_tool(addr: SocketAddr, bearer: &str, tool: &str, arguments: Value) -> Value {
+    call_tool_at(addr, "/mcp", bearer, tool, arguments).await
+}
+
+/// [`call_tool`] on `path`: `/mcp`, or `/command` as the `micold` command does (#3180).
+pub async fn call_tool_at(
+    addr: SocketAddr,
+    path: &str,
+    bearer: &str,
+    tool: &str,
+    arguments: Value,
+) -> Value {
     let request = json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
         "params": {"name": tool, "arguments": arguments}
     });
-    let (status, body) = post_mcp(addr, Some(bearer), &request.to_string()).await;
+    let (status, body) = post_to(addr, path, Some(bearer), &request.to_string()).await;
     assert_eq!(status, 200, "tools/call {tool}: {body}");
     let response: Value = serde_json::from_str(&body).expect("JSON response");
     response["result"].clone()

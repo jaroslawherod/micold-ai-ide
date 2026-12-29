@@ -622,6 +622,20 @@ pub fn settle_exited(
     Ok(changed)
 }
 
+/// [`settle_exited`] as the exit watch runs it: an end is a capacity transition, whether or not a
+/// place in a phase opens (#2958). The units whose state changed.
+pub fn settle_ended(
+    env: &super::queue::QueueEnv<'_>,
+    stopped: &[String],
+) -> Result<Vec<String>, CoordinatorCallError> {
+    let needed = super::board_sessions::needed_units(env)?;
+    let changed = settle_exited(&env.message_env(), stopped, &needed)?;
+    if !changed.is_empty() {
+        env.queue.bump_capacity().map_err(internal)?;
+    }
+    Ok(changed)
+}
+
 /// How often [`watch_worker_exits`] looks for a capacity change (research R18): a coordinator
 /// running again, a daemon coming or going, a selection changing. Within SC-009's 5 s.
 const CAPACITY_WATCH: std::time::Duration = std::time::Duration::from_secs(2);
@@ -1111,13 +1125,7 @@ pub(crate) fn watch_worker_exits(
             let store = std::sync::Arc::clone(&coordination);
             let handle = tokio::runtime::Handle::current();
             let settled = tokio::task::spawn_blocking(move || {
-                let env = MessageEnv {
-                    messages: &*store.messages,
-                    units: &*store.units,
-                    now: store.now(),
-                };
-                let done = super::board_sessions::needed_units(&store.queue_env())
-                    .and_then(|needed| settle_exited(&env, &stopped, &needed));
+                let done = settle_ended(&store.queue_env(), &stopped);
                 if done.as_ref().is_ok_and(|c| !c.is_empty()) {
                     store.messages_changed();
                     super::queue::capacity_changed(&store, &*directory, &handle, false, true);
@@ -1384,6 +1392,8 @@ pub fn serve(
         ("close_unit", Caller::Coordinator { id, .. }) => {
             let session = required(&args, "session")?;
             close_unit::run(env, id, session)?;
+            // Its session ends now, whether or not a place in a phase opens (#2958).
+            queue.queue.bump_capacity().map_err(internal)?;
             Ok((json!({ "session": session, "state": "done" }), vec![]))
         }
         _ => Err(not_found("tool")),

@@ -164,6 +164,7 @@ mod terminal_history_format;
 mod terminal_history_schedule;
 mod terminal_history_snapshot;
 mod terminal_history_text;
+mod token_use_transcripts;
 mod tokens;
 mod tokens_contrast;
 mod tokens_move;

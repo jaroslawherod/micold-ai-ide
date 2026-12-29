@@ -19,6 +19,7 @@ use micold_e2e::platform::env::cluster_or_skip;
 use micold_e2e::platform::mcp_tools::{on_daemon, Tools, EACH_SESSION_CLI};
 use serde_json::{json, Value};
 
+use crate::harness::restart_orchestrator;
 use crate::rig::{
     assert_no_daemon_names, bindings, decide, end_workers, merges, ready_on_both, refusal, start,
     Reviewed, Running, REPO,
@@ -44,6 +45,27 @@ fn new_worker(
     );
     let (tools, forward) = tools_in(cluster, api, &binding.0, &binding.1);
     (tools, forward, binding)
+}
+
+/// The merged `task` is in HANDOFF: the worker that runs now and did not in `before` reports that
+/// nothing is left (#3159).
+fn hand_off(
+    cluster: &Cluster,
+    api: &Api,
+    coordinator: &str,
+    task: &str,
+    before: &BTreeSet<(String, String)>,
+) {
+    api.until("the item is in HANDOFF", Duration::from_secs(120), || {
+        (row(api, coordinator, task)["phase"] == "handoff").then_some(())
+    });
+    let (worker, forward, _) = new_worker(cluster, api, before);
+    let answers = json!({"prs_merged":true,"issue":"none"});
+    worker.call(
+        "report_done",
+        json!({"outcome":"succeeded","body":"handed off","handoff":answers}),
+    );
+    drop((worker, forward));
 }
 
 /// Sets the project's limits through the client API.
@@ -561,7 +583,7 @@ fn reviewed(
     worker.call("report_pr", json!({"number": pr}));
     api.until("the item passed its checks", PARKED_OR_BACK_WITHIN, || {
         let phase = board(coordinator, &task).0["phase"].clone();
-        (phase == "review_ship" || phase == "done").then_some(())
+        (phase == "review_ship" || phase == "handoff").then_some(())
     });
     Reviewed { task, pr }
 }
@@ -632,6 +654,7 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
     let coordinator = Running::start(&cluster, &api, &format!("gate-{stamp}"), &[IDENTITY]);
     let others = bindings(&cluster);
     let merged = |api: &Api, item: &Reviewed| {
+        hand_off(&cluster, api, &coordinator.made.id, &item.task, &others);
         api.until("the item is DONE", Duration::from_secs(90), || {
             (row(api, &coordinator.made.id, &item.task)["phase"] == "done").then_some(())
         });
@@ -734,6 +757,7 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
     assert_eq!(kept["decision"]["kind"], "approve", "{kept}");
     assert_eq!(merges(&again, second.pr), 0, "GitHub waits for a review");
     script_green(&again, second.pr, "h2", &json!({"review": "APPROVED"}));
+    hand_off(&cluster, &again, &coordinator_id, &second.task, &others);
     again.until("the item is DONE", Duration::from_secs(90), || {
         (row(&again, &coordinator_id, &second.task)["phase"] == "done").then_some(())
     });
@@ -742,4 +766,75 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
         .connect()
         .ask(json!({"type":"remove_coordinator","coordinator":coordinator_id}));
     ok(removed.expect("remove_coordinator"), "remove_coordinator");
+}
+
+/// #3155 (SC-014, FR-039): two pull requests in a row. The first merges with more to follow: the item
+/// goes back to IMPLEMENT and its worker is told, also over a restart of the orchestrator; only the
+/// merge of the second ends it. The project merges by itself.
+#[test]
+fn a_task_with_two_pull_requests_in_a_row_ends_after_the_second() {
+    let Some(cluster) = cluster_or_skip("coordinator::board") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    cluster
+        .wait_ready(Duration::from_secs(180))
+        .expect("the orchestrator pod is Ready");
+    ready_on_both(&api);
+    let _approval = ApprovalOn(&cluster);
+    require_approval(&api, false);
+    let stamp = stamp();
+    map_token(&api, &format!("parts-{stamp}"));
+    let issue = 400_000_000 + 10 * (stamp % 100_000);
+    let (first, second) = (issue + 1, issue + 2);
+    api.fake_control(
+        "/__issue",
+        Some(&json!({"repo": REPO, "number": issue, "labels": ["fast-path"]})),
+    );
+    let coordinator = Running::start(&cluster, &api, &format!("parts-{stamp}"), &[IDENTITY]);
+    let task = enqueue(&coordinator, "in parts", issue);
+    let others = bindings(&cluster);
+    script_green(&api, first, "h1", &json!({}));
+    let (_, worker, forward) = start(&cluster, &api, &coordinator, &task);
+    worker.call("report_pr", json!({"number": first, "more_follows": true}));
+    drop((worker, forward));
+
+    wait_for_phase(&api, &coordinator, &task, "implement", 120);
+    assert_eq!(merges(&api, first), 1, "one merge request");
+    let (worker, _forward, _) = new_worker(&cluster, &api, &others);
+    returned_naming(&api, &worker, "part_merged");
+
+    restart_orchestrator(&api);
+    let again = Api::open(&cluster);
+    let coordinator_id = coordinator.made.id.clone();
+    again.until(
+        "the item is still in IMPLEMENT after the restart",
+        Duration::from_secs(180),
+        || {
+            let listed = again.try_connect().and_then(|mut ws| {
+                ws.ask(json!({"type":"list_queue","coordinator":coordinator_id}))
+                    .ok()
+            })?;
+            let rows = listed["tasks"].as_array()?;
+            let row = rows.iter().find(|t| t["id"] == json!(task))?;
+            (row["phase"] == "implement").then_some(())
+        },
+    );
+
+    script_green(&again, second, "h2", &json!({}));
+    // The worker's daemon links again a moment after the restart.
+    again.until("the report is taken", Duration::from_secs(90), || {
+        let answer = worker.result("report_pr", json!({"number": second}));
+        (answer["isError"] == json!(false)).then_some(())
+    });
+    hand_off(&cluster, &again, &coordinator_id, &task, &others);
+    again.until("the item is DONE", Duration::from_secs(120), || {
+        (row(&again, &coordinator_id, &task)["phase"] == "done").then_some(())
+    });
+    assert_eq!(merges(&again, second), 1, "one merge request");
+    // A closed unit is named by its session: its `project / worktree` names a live one only.
+    let done = row(&again, &coordinator_id, &task);
+    let session = done["session"].as_str().expect("a session").to_owned();
+    end_workers(&coordinator, &[session]);
 }

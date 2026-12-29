@@ -31,7 +31,7 @@ it carries out an effect; `rows()` puts them on the snapshot's rows as `lost`. A
 | `rows` | rows made for the owner: id, state, cause, `attempt`, `created_by`, created, updated, revoked, emptied |
 | `owned` | the current daemons of the coordinators in `coordinator_runtime.live()`, and rows made for a worker of one of them; read only when a record is stale; not known = forget none |
 
-`emptied` is `Supervisor::target` = `Emptied`, asked only for a row that is `running` or `failed` and not linked.
+`emptied` is `Supervisor::target` = `Emptied`, asked only for a row that is `running`, `version_mismatch` or `failed` and not linked. An emptied row is made `failed` with `volume_replaced` and its pod is stopped; the volume stays (#3156).
 `attempt` of a row the orchestrator made never goes back to 0, also when the listener was down and the start used none up.
 
 ## Terms the step computes

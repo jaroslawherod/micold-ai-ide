@@ -1,0 +1,152 @@
+// #3141 (contracts/ui.md): the page Token use against the fake backend: the ways in from the board,
+// a worker's row and a session (SC-003), reload, Back, the keyboard alone, and both widths, languages
+// and schemes under axe.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { boardTask, createCoordinator, dialRealOrchestrator, menuHasFocus, openAllSessions, openDeskPart, openFromOverview, pushChange, REAL, seedChildren, signInToDesk, startInLocale } from "./helpers";
+
+async function board(page: Page, width = 1280): Promise<void> {
+  await page.setViewportSize({ width, height: 900 });
+  await signInToDesk(page);
+  await createCoordinator(page, "use-c");
+  await openDeskPart(page, "kanban");
+  await pushChange(page, boardTask("a", "ci", 0, { unit: "u1" }));
+  // On a phone one column shows at a time (3069).
+  if (width < 600) await page.getByRole("radio", { name: /^CI / }).click();
+  await expect(page.getByTestId("task-a")).toBeVisible();
+}
+
+/** The part, the source and the tool that cost most stand on the page (SC-003). */
+async function mostExpensive(page: Page): Promise<void> {
+  await expect(page.getByTestId("token-use-parts").locator('[data-testid^="token-use-part-"]').first()).toHaveAttribute("data-testid", "token-use-part-implementation");
+  await expect(page.getByTestId("token-use-sources").locator('[data-testid^="token-use-source-"]').first()).toHaveAttribute("data-testid", "token-use-source-conversation");
+  await expect(page.getByTestId("token-use-tools")).toContainText("Read");
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+});
+
+test("from the board to the most expensive part, source and tool in two steps, and Back", async ({ page }) => {
+  await board(page);
+  await page.getByTestId("task-menu-a").click();
+  await page.getByTestId("task-tokens-a").click();
+  await expect(page).toHaveURL(/\/token-use\?.*of=task/);
+  await expect(page.getByTestId("token-use-title")).toHaveText("Token use: task a");
+  await mostExpensive(page);
+  await expect(page.getByTestId("token-use-sessions")).toContainText("first implementation session");
+  await page.goBack();
+  await expect(page.getByTestId("task-a")).toBeVisible();
+});
+
+test("from a worker's row and from a session", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signInToDesk(page);
+  await createCoordinator(page, "use-c");
+  await seedChildren(page);
+  await page.getByTestId("coordinator-tab-chat").click();
+  await page.getByTestId("desk-worker-menu-u1").click();
+  await page.getByTestId("desk-worker-tokens-u1").click();
+  await expect(page.getByTestId("token-use-total")).toBeVisible();
+  await page.getByTestId("token-use-back").click();
+
+  await openAllSessions(page);
+  await openFromOverview(page, "feature-3", "session 5");
+  await page.getByTestId("session-menu").click();
+  await page.getByTestId("token-use-action").click();
+  await expect(page).toHaveURL(/of=session/);
+  await expect(page.getByTestId("token-use-total")).toBeVisible();
+});
+
+test("a reload keeps the page and its sorting", async ({ page }) => {
+  await page.goto("/token-use?of=session&id=d1-p1-l1-s1");
+  await page.getByRole("button", { name: /GitHub/ }).click();
+  await expect(page.getByTestId("token-use-total")).toBeVisible();
+  await page.reload();
+  const signIn = page.getByRole("button", { name: /GitHub/ });
+  await expect(signIn.or(page.getByTestId("token-use-total"))).toBeVisible();
+  if (await signIn.isVisible()) await signIn.click();
+  await expect(page.getByTestId("token-use-total")).toBeVisible();
+  await expect(page).toHaveURL(/of=session&id=d1-p1-l1-s1/);
+});
+
+test("the keyboard alone opens the page, sorts and goes back", async ({ page }) => {
+  await board(page);
+  await page.getByTestId("task-menu-a").focus();
+  await page.keyboard.press("Enter");
+  await menuHasFocus(page.getByTestId("task-tokens-a"));
+  await page.getByTestId("task-tokens-a").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("token-use-total")).toBeVisible();
+  await page.getByRole("button", { name: "Sort by CI fixes" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/sort=ci_fixes/);
+  await expect(page.locator('[data-testid^="token-use-session-"]').first()).toHaveAttribute("data-testid", "token-use-session-use-worker-2");
+  await page.getByTestId("token-use-back").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("task-a")).toBeVisible();
+});
+
+for (const [width, locale, scheme] of [
+  [360, "en", "light"],
+  [360, "pl", "dark"],
+  [1440, "en", "dark"],
+  [1440, "pl", "light"],
+] as const) {
+  test(`${width}px in ${locale}, ${scheme}: nothing overflows and axe finds nothing`, async ({ page }) => {
+    await startInLocale(page, locale);
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: scheme });
+    await board(page, width);
+    await page.getByTestId("task-menu-a").click();
+    await page.getByTestId("task-tokens-a").click();
+    await expect(page.getByTestId("token-use-sessions")).toBeVisible();
+    await expect(page.getByTestId("token-use-title")).toContainText(locale === "pl" ? "Zużycie tokenów" : "Token use");
+    // With every source's named parts open: a long name wraps.
+    const rows = page.getByTestId("token-use-sources").locator('[data-testid^="token-use-source-"]');
+    const folds = rows.locator('[aria-expanded="false"]');
+    await expect(folds.first()).toBeVisible();
+    while ((await folds.count()) > 0) await folds.first().click();
+    const overflow = await page.getByTestId("token-use-page").evaluate((n) => [n, ...Array.from(n.querySelectorAll("*"))].some((e) => e.getBoundingClientRect().right > window.innerWidth + 1));
+    expect(overflow).toBe(false);
+    const found = (await new AxeBuilder({ page }).include('[data-testid="token-use-page"]').analyze()).violations;
+    expect(found.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  });
+}
+
+// T060: (a) to (c) of plan.md M1 over the real protocol. `crates/micold-orchestrator/tests/orchestrator/token_use_e2e.rs`
+// plays the task to its merge, releases the worker, restarts the orchestrator and runs this with its own view in hand.
+test("against a real orchestrator and daemon: a released task's parts, sources and largest output", async ({ page }) => {
+  test.skip(!REAL, "token_use_e2e.rs runs this one");
+  type Figures = { total: number };
+  const view = JSON.parse(process.env.MICOLD_E2E_VIEW!) as {
+    total: Figures;
+    parts: { part: string; figures: Figures }[];
+    sources: { source: string; figures: Figures }[];
+    outputs: { label: string; tokens: number }[];
+    tools: { tool: string }[];
+  };
+  const shown = (n: number) => new Intl.NumberFormat("en").format(n);
+  const sum = (rows: { figures: Figures }[]) => rows.reduce((n, r) => n + r.figures.total, 0);
+  await dialRealOrchestrator(page, REAL!);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/token-use?of=task&id=${process.env.MICOLD_E2E_TASK}`);
+  await expect(page.getByTestId("token-use-total-number")).toHaveText(shown(view.total.total));
+  // (a) the CI fixes apart, and the parts add up to the total.
+  expect(sum(view.parts)).toBe(view.total.total);
+  for (const part of ["plan", "implementation", "ci_fixes"]) {
+    const of = view.parts.filter((p) => p.part === part);
+    await expect(page.getByTestId(`token-use-part-${part}`)).toContainText(shown(sum(of)));
+  }
+  // (b) the sources add up to the total, each marked as estimated.
+  expect(sum(view.sources)).toBe(view.total.total);
+  for (const s of view.sources.filter((s) => s.figures.total > 0)) {
+    const row = page.getByTestId(`token-use-source-${s.source}`);
+    await expect(row).toContainText(shown(s.figures.total));
+    await expect(row).toContainText("estimate");
+  }
+  // (c) the largest output and tool.
+  await expect(page.getByTestId("token-use-tools")).toContainText(view.tools[0]!.tool);
+  const largest = page.getByTestId("token-use-outputs");
+  await expect(largest).toContainText(view.outputs[0]!.label);
+  await expect(largest).toContainText(shown(view.outputs[0]!.tokens));
+});

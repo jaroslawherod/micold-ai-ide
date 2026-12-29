@@ -11,7 +11,8 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use crate::coordination::board::{change, check_report, Projects};
 use crate::coordination::holds::worker_may_act;
-use crate::coordination::messages::{internal, refusal, store, Pointer};
+use crate::coordination::messages::{refusal, store, Pointer};
+use crate::coordination::pr_watch::internal;
 use crate::coordination::queue::QueueEnv;
 
 /// What is reported.
@@ -58,6 +59,11 @@ pub fn run(
         event_type: None,
     };
     let (stored, pointer) = store(&env.message_env(), done)?;
+    // FR-039: success says that nothing follows.
+    if report.outcome == Outcome::Succeeded {
+        let unit = unit.record.id.as_str();
+        env.queue.said_follows(unit, None).map_err(internal)?;
+    }
     let mut pointers: Vec<Pointer> = pointer.into_iter().collect();
     if let Some((task, handoff)) = handoff {
         let (_, told, _) = change(env, &Projects::default(), None, |board| {
@@ -84,7 +90,11 @@ fn check_handoff(
         return Ok(None);
     };
     let prs = board.facts.get(&task.task.id).map(|f| f.prs.as_slice());
-    let prs = latest(prs.unwrap_or_default());
+    // Those of an earlier part are over (#3155).
+    let prs: Vec<_> = latest(prs.unwrap_or_default())
+        .into_iter()
+        .filter(|pr| !task.evidence.in_earlier_part(&pr.key()))
+        .collect();
     // Nothing is left to merge: no pull request, or only ones HANDOFF was entered for.
     let handed = prs.iter().all(|pr| task.evidence.has_handed(pr));
     let at_work = task.place_in(Phase::Plan) || task.place_in(Phase::Implement);

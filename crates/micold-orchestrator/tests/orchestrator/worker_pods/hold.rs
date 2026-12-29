@@ -74,6 +74,55 @@ impl Drop for NoAnswer {
     }
 }
 
+/// The first read of what is unsaved in a worktree waits from [`Self::begins`] until this is dropped;
+/// every later one goes through. It waits in a clean filter, which `git status` runs for a file that
+/// was written again.
+pub(super) struct HeldRead {
+    /// The git directory, where the filter leaves its marks.
+    dir: PathBuf,
+}
+
+impl HeldRead {
+    /// Of the worktree `at`.
+    pub(super) fn of(at: &Path) -> Self {
+        let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let dir = PathBuf::from(git(at, &common).trim());
+        std::fs::write(at.join("filtered"), "").unwrap();
+        git(at, &["add", "filtered"]);
+        git(at, &["commit", "-qm", "filtered"]);
+        let (begun, ends) = (dir.join("read-begun"), dir.join("read-ends"));
+        // It ends with its volume too, which takes the marks away.
+        let filter = format!(
+            "if mkdir '{0}' 2>/dev/null; then while [ -d '{0}' ] && [ ! -e '{1}' ]; do sleep 0.02; done; fi; cat",
+            begun.display(),
+            ends.display()
+        );
+        git(at, &["config", "filter.held.clean", &filter]);
+        std::fs::create_dir_all(dir.join("info")).unwrap();
+        std::fs::write(dir.join("info/attributes"), "filtered filter=held\n").unwrap();
+        // Another time of writing than the index has: `git status` compares the content.
+        let file = std::fs::File::options()
+            .write(true)
+            .open(at.join("filtered"));
+        file.unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap();
+        Self { dir }
+    }
+
+    /// Wait until the held read is under way.
+    pub(super) async fn begins(&self) {
+        let begun = self.dir.join("read-begun");
+        until("what is unsaved is read", async || begun.is_dir()).await;
+    }
+}
+
+impl Drop for HeldRead {
+    fn drop(&mut self) {
+        let _ = std::fs::write(self.dir.join("read-ends"), "");
+    }
+}
+
 /// What is unsaved in a worktree is read until [`Self::ends`]: `git status` opens two files of what is ignored, one
 /// after the other, and waits at each for somebody who writes it. Nothing gives up on the read before,
 /// in a stand of [`Stand::with_slow_reads`].
