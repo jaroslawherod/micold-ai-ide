@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: plan
-next_step: "plan unit (continued): plan review round 2 on the fix diff, then tasks unit"
+next_step: "plan unit (continued): apply the answer to the escalation (plan review round 3, F1), then tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -100,20 +100,30 @@ reviews:
     snapshot: "3e6e3e4aa6f3e66a95cdfa995181eccdc433ecfc:7dbfa9b06570ba7e1ed022372a84f4279df529c4"
     head: 04cd27a52072f66b6171fb2f08ec8ae9e4bfa375
     verdict: "CHANGES: 5 MAJOR, 3 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: plan
+    snapshot: "5906f9219906861178a2eb07bc5ec1ae725b3e57:bbeb084620dce0508a2fa3d8b973e6c29fdaa516"
+    head: 10e4c94f92c4843adf9cf2a524e50bc8478264d7
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, all fixed"
+  - review: Plan review
+    round: 3
+    scope: plan
+    snapshot: "f06309deb9038afb45ec50234804b8d842827712:10e4c94f92c4843adf9cf2a524e50bc8478264d7"
+    head: 10e4c94f92c4843adf9cf2a524e50bc8478264d7
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR; MINOR fixed, MAJOR escalated"
 declined: []
 handover: |
-  Done: plan.md, data-model.md, contracts/{client-api,ui}.md, quickstart.md written, research.md R8 to R10 added; ui-design ran (no
-  deviation from the rules). Plan review round 1 (opus): 5 MAJOR, 3 MINOR, all held up, all fixed and committed, not re-reviewed.
-  Next: 1) plan review round 2: scoped, model sonnet, rubrics/plan.md, fix diff from review-snapshot.sh diff with the round 1 snapshot in
-  reviews. It covers spec.md too: FR-014 got an exception and an assumption changed (D8). 2) Fix, commit, record the verdict.
-  3) next_step "tasks unit", return DONE.
-  Round 1 findings and fixes: F1 first receipt line runs the step at once. F2 InterruptAndSend gated by send-now/2, protocol 142 and the
-  view flag interrupt_and_send in all artifacts. F3 returned entries keep their hand-over order (returned number), row for a failed write, lookup order.
-  F4 a hand-over that opens a turn stays in handed until started when receipts are known; without receipts, written counts as received.
-  F5 the pipe race of an interrupt is an explicit exception of FR-014. F6 the UserSent note is kept with the written entry.
-  F7 HandedSummary fields. F8 only disabledReason and divider are new in the menu.
+  Done: plan artifacts; plan review rounds 1 to 3 (round limit reached). Round 3: F2 (MINOR) fixed; F1 (MAJOR) holds and is escalated.
+  Next: after the answer, apply it to spec.md, data-model.md, contracts/{ui,client-api}.md, plan.md tests; then next_step "tasks unit".
   LSP is not available in this session; use grep.
-escalation: None.
+escalation: |
+  Category 5 (non-convergence): the plan review's third and last round still found a MAJOR.
+  Question: how should a handed-over message that has just opened its own turn behave until the agent starts to answer (agent without receipts, or a process's first turn)?
+  Finding: data-model.md View types and contracts/ui.md give it no state: it reads 'after its current turn' while its own turn runs, and still offers Interrupt and send now, which would interrupt that very turn; the message then counts as received and is not sent again.
+  Option A (Recommended): define the state. It reads 'The worker receives this next.' and offers no Interrupt and send now; an interrupt_and_send that names it succeeds without interrupting; FR-011 says so; one daemon and one client test; one more scoped review round. Why: keeps FR-017 intact and reuses a sentence already in contracts/ui.md.
+  Option B: drop the state. The message counts as received once written, as every message does today, and FR-017 and the spec assumption name the exception. Simpler; a process that dies before answering its first turn leaves the message in the transcript although the worker may not have got it.
+  Evidence: review round 3 F1; research.md R4 and S-8 (no probe of an interrupt on a turn opener); spec.md FR-011, FR-017.
 followups: []
 phase_times:
   - phase: clarify

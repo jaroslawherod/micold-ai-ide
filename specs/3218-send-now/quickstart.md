@@ -23,3 +23,5 @@ On the local kind stack, in a structured session:
 4. Again, with **Send now**, and stop the session during the sleep. Expected: the message is back, on hold, with the note; after a
    resume nothing is sent until you press.
 5. Check the card at 390 px and wide, in the light and dark theme, against [contracts/ui.md](contracts/ui.md).
+6. Restart the service, open the session while it is idle and press **Send now** on a waiting message. Expected: in the CLI's output
+   `command_lifecycle` `queued` and `started` for it come before the first line of the answer (the assumption in [plan.md](plan.md)).

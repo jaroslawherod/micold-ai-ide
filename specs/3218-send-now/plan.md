@@ -130,8 +130,9 @@ and the rules are today's (FR-024).
 - On `started`, the reader emits `UserSent` in its place among the events and reports the entry to the daemon state, which removes it
   from `handed` and tells every window. A handed-over message that opens a turn follows the same rule; the write alone never receives it,
   because a process's first receipt line can only come after its first write. While no receipt has been seen, it leaves `handed` as
-  received at the first event of the agent's answer or at the turn's `result`, its note put before that event. A receipt-giving CLI sends
-  `queued` before any answer (S-1), so there it waits for `started`. A process that ends first returns it as `unsure` (FR-017). A message that was never sent now keeps today's note, and its
+  received at the first event of the agent's answer or at the turn's `result`, its note put before that event. Assumption, not probed for a message that
+  opens a turn (S-1 probed messages written during a command): a receipt-giving CLI sends `queued` and `started` before any answer, so
+  there it waits for `started`. The M1 fake CLI and a live check in quickstart confirm the order. A process that ends first returns it as `unsure` (FR-017). A message that was never sent now keeps today's note, and its
   `started` is ignored.
 - `TurnState` keeps the prepared `UserSent` note with each written entry, so a late receipt shows what the worker got, not a later edit.
 - `content::Transcriber` no longer clears the interrupted mark at `UserSent`: a message received between **Stop** and the end of the
