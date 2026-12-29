@@ -230,7 +230,12 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
       <DeskChat coordinator={c} tight={!full} actions={actions} />
     </>
   ) : (
-    <ScrollView style={{ flex: 1, minHeight: 0 }} testID="coordinator-tab-body" contentContainerStyle={{ padding: spacing.md }}>
+    <ScrollView
+      // Scrolling to a focused control leaves room for its ring (R-COLOR-5).
+      style={{ flex: 1, minHeight: 0, ...({ scrollPaddingBlock: spacing.xs } as object) }}
+      testID="coordinator-tab-body"
+      contentContainerStyle={{ padding: spacing.md }}
+    >
       {tab === "children" ? workers : board}
     </ScrollView>
   );
