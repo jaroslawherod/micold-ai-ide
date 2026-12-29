@@ -8,14 +8,19 @@ When: a reviewer returned.
   the spec, and record the reason in the ledger's *Declined review findings*.
 - Fix every BLOCKER and MAJOR that holds up. Fix a MINOR only if it takes a few minutes.
 - **Stop when clean.** `CLEAN`, or only MINORs: the review is done; fixing MINORs needs no new
-  round. Otherwise fix, commit, and dispatch a **new** reviewer, never the old one.
+  round as long as the fix touches only the files those findings name. A fix that touches another
+  file gets a scoped re-review (*Round 2 and later*), as does a fix for a BLOCKER or MAJOR: fix,
+  commit, and dispatch a **new** reviewer, never the old one.
 - **Exception: a fix that changes prose only** (wording in spec, plan, docs or comments; no code,
   test, config or behaviour-bearing requirement) needs no new round. Check the fix yourself
   against the finding and record `fixed, prose only` in the ledger. A fix that adds or changes a
   claim about behaviour, evidence or results is not prose only: re-review it.
 
 After the fixes are committed, record each round's verdict with `scripts/autopilot/record-verdict.sh`
-(head = `git rev-parse HEAD`, before the ledger commit). A fix committed after the record makes the
+(head = `git rev-parse HEAD`, before the ledger commit). For `MINOR-ONLY` pass `--files <f1,f2>`,
+the repository-relative files the findings name, and the reviewer's `<tree>:<head>` snapshot: exit 2
+names a file the fix touched outside them, so re-review that fix (scoped, `model: "sonnet"`) and
+record its verdict. A fix committed after the record makes the
 verdict stale: review it and record again ([merge.md](merge.md), *A verdict belongs to one head*).
 
 ## Round 2 and later
