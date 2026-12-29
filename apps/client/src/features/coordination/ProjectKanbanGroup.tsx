@@ -150,7 +150,9 @@ function Fields({ project, board, beginSave }: GroupProps) {
   const valid = labelOk && NUMBERS.every((f) => withinRange(values[f.name]!, f.min, f.max));
   const submit = () => {
     setDone(false);
-    const own = { limits: {} as Record<string, unknown>, rules: {} as Record<string, unknown> };
+    // The save replaces the whole override: the rules without a field here go back as they are.
+    const { auto_start, max_waiting_in_plan } = board.own.rules ?? {};
+    const own = { limits: {} as Record<string, unknown>, rules: { auto_start, max_waiting_in_plan } as Record<string, unknown> };
     for (const f of NUMBERS) if (values[f.name]!.trim() !== "") own[f.table][f.name] = Number(values[f.name]);
     if (label !== "") own.rules[LABEL] = label;
     if (values[NO_CHECKS] !== "default") own.rules[NO_CHECKS] = values[NO_CHECKS] === "yes";

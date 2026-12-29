@@ -89,6 +89,7 @@ export function useDeskBar({ coordinator: c, worker, view, onNeeds = false, phon
               </AppText>
               <AutoFixSwitch
                 label={t("coordinator.autoFix.label")}
+                hint={t("coordinator.autoFix.hint")}
                 value={autoFix.shown}
                 disabled={autoFix.busy || !mayChange}
                 {...(autoFix.failure ? { failure: t("settings.saveFailed", { reason: t(autoFix.failure) }) } : {})}
