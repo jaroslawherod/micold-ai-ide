@@ -253,7 +253,7 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
         made["id"].as_str().expect("a task id").to_owned()
     };
     let task = enqueue("one", json!({ "number": ISSUE }));
-    let (_, daemon) = crew.run_task(&task, STARTS);
+    let (unit, daemon) = crew.run_task(&task, STARTS);
     let said = || format!("the worker's tools said:\n{}", Asked::of(&api).answers());
     let what = "the pull request that waits for the owner";
     api.until_explained(what, WORKS, said, || {
@@ -315,9 +315,11 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
     let merged = merges(&api, PULL);
     ok(decide(&api, &item, "approve", "h1"), "decide_task");
     api.until("the merge", Duration::from_secs(90), || {
-        (crew.task(&item.task)?["phase"] == "done").then_some(())
+        (crew.task(&item.task)?["phase"] == "handoff").then_some(())
     });
     assert_eq!(merges(&api, PULL), merged + 1);
+    // The scripted worker gives no handoff report: closing its unit ends the merged task.
+    crew.tools.call("close_unit", json!({"session": unit}));
     crew.gone(&daemon, RELEASED);
 
     // Only the first rule: the worker looks at its flow and says no more.

@@ -382,7 +382,7 @@ describe("the board pane (#2814 US2)", () => {
   it("shares the width among its columns, down to a smallest one (3069 FR-204)", async () => {
     const { task, push } = await mounted();
     await push(task("a", "todo", 0));
-    for (const column of ["todo", "plan", "implement", "ci", "review_ship", "done"]) {
+    for (const column of ["todo", "plan", "implement", "ci", "review_ship", "handoff", "done"]) {
       const style = StyleSheet.flatten(screen.getByTestId(`${BOARD}-${column}`).props.style);
       expect(style).toMatchObject({ flexGrow: 1, flexBasis: 0, minWidth: BOARD_COLUMN_MIN_WIDTH });
       expect(style.width).toBeUndefined();

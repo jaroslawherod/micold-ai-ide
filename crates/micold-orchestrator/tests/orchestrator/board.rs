@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use micold_core::coordination::board::{
-    BlockCause, Full, HostNeed, ItemState, Outside, Phase, Pool, Rooms, Slot,
+    BlockCause, Full, Handoff, HostNeed, IssueAnswer, ItemState, Outside, Phase, Pool, Rooms, Slot,
 };
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::kanban::KanbanDefaults;
@@ -18,7 +18,7 @@ use micold_core::coordination::message::{
 use micold_core::coordination::pr_monitor::{
     CheckLink, Ci, CiReason, Mergeable, PrDetails, PrRead, PrState, Review, ReviewLink,
 };
-use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitId, UnitState};
+use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
 use micold_core::coordination::worker_pod::{Accepted, WorkerRecord, WorkerState};
 use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
@@ -105,6 +105,32 @@ fn limits(plan: u32, implement: u32, ci: u32, review_ship: u32) -> KanbanDefault
     (d.limits.plan, d.limits.implement) = (plan, implement);
     (d.limits.ci, d.limits.review_ship) = (ci, review_ship);
     d
+}
+
+/// The worker of `task`, which is in HANDOFF, reports that nothing is left; the task is done then.
+pub(super) fn hand_off(queue: &SqlQueueStore, units: &[StoredUnit], task: &str, now: i64) {
+    let phase = |queue: &SqlQueueStore| queue.get(task).unwrap().unwrap().phase_text().to_owned();
+    assert_eq!(phase(queue), "handoff");
+    let projects = Projects::default();
+    let reads = Reads {
+        units,
+        selections: &projects.selections,
+        registry: None,
+        removed: None,
+        lost: None,
+        fresh: false,
+        now,
+    };
+    let report = Handoff {
+        prs_merged: true,
+        changes_needed: Vec::new(),
+        issue: IssueAnswer::None,
+        remaining: Vec::new(),
+    };
+    queue
+        .change(reads, |board| board.hand_off(task, report))
+        .unwrap();
+    assert_eq!(phase(queue), "done");
 }
 
 /// The time of a report made now: later than any read before it, which would count as made for it.
@@ -250,6 +276,10 @@ impl World {
             .unwrap()
             .phase_text()
             .to_owned()
+    }
+
+    pub(super) fn hand_off(&self, task: &str) {
+        hand_off(&self.queue, &self.units.units().unwrap(), task, self.now);
     }
 
     pub(super) fn events(&self, kind: &str) -> Vec<(Option<String>, String)> {
@@ -509,7 +539,8 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
         w.read(&monitor, PrState::Open, Ci::Passing);
         assert_eq!(w.phase(&task), "review_ship");
         w.read(&monitor, PrState::Merged, Ci::Passing);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.events("handoff").len(), 1, "its worker is told");
+        w.hand_off(&task);
         for (phase, entered) in [(Phase::Implement, 0), (Phase::ReviewShip, 0)] {
             assert_eq!(w.queue.entered(phase).unwrap().len(), entered, "it left");
         }
@@ -530,7 +561,8 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
             ("plan", "implement", "planned"),
             ("implement", "ci", "reported"),
             ("ci", "review_ship", "green"),
-            ("review_ship", "done", "merged"),
+            ("review_ship", "handoff", "merged"),
+            ("handoff", "done", "handed_off"),
         ];
         let path =
             path.map(|(from, to, cause)| [&*task, from, to, cause, "1000"].map(str::to_owned));
@@ -547,8 +579,9 @@ fn a_merge_read_in_ci_ends_the_item_and_it_waits_for_nothing() {
         let monitor = w.report(&task, 12);
         assert_eq!(w.phase(&task), "ci");
         w.read(&monitor, PrState::Merged, Ci::Pending);
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         assert_eq!(w.row(&task)["waiting"], Value::Null);
+        w.hand_off(&task);
     });
 }
 
@@ -693,8 +726,9 @@ fn a_dependent_waits_without_a_place_until_its_dependency_is_in_review() {
         w.read(&one, PrState::Merged, Ci::Passing);
         assert_eq!(
             (w.phase(&first), w.phase(&second)),
-            ("done".into(), "review_ship".into())
+            ("handoff".into(), "review_ship".into())
         );
+        w.hand_off(&first);
     });
 }
 
@@ -2199,12 +2233,12 @@ fn the_answer_to_a_report_of_merged_work_says_that_the_item_is_over() {
         // Merged on GitHub: the read made for the report ends the item.
         w.read_at(&monitor, "h3", "t1", PrState::Merged, Ci::Failing);
         reported(&w.env(), &unit, report_ms()).unwrap();
-        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.phase(&task), "handoff");
         let answer = w.answered(&unit);
-        assert_eq!(answer["phase"], "done");
+        assert_eq!(answer["phase"], "handoff");
         assert_eq!(answer["blocks"], json!([]));
         let next = answer["next"].as_str().unwrap();
-        assert!(next.contains("the item is over (done)"), "{next}");
+        assert!(next.contains("report_done with handoff"), "{next}");
         assert_eq!(w.events("bounce_question_closed").len(), 1);
     });
 }
@@ -3159,5 +3193,56 @@ fn run_task_first_without_room_changes_nothing_and_asks_whom_to_hold() {
             .unwrap()["first"]
             .clone();
         assert_eq!(lacks["place"], 1);
+    });
+}
+
+/// #3159: a merged task is done only after the three answers; in-scope work returns it to
+/// IMPLEMENT, and the next merge asks again.
+#[test]
+fn a_merged_task_is_done_after_its_handoff_and_work_left_returns_it() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let monitor = w.report(&task, 12);
+        w.read(&monitor, PrState::Merged, Ci::Passing);
+        assert_eq!(w.phase(&task), "handoff");
+        check_report(&w.env(), &unit).unwrap();
+
+        let mut mine = w.units.units().unwrap().into_iter();
+        let mine = mine.find(|u| u.record.id.as_str() == unit).unwrap();
+        let caller = Caller::Worker {
+            unit: Box::new(mine),
+            session: format!("s-{task}"),
+        };
+        let done = |handoff: Value| {
+            let mut args = json!({"outcome": "succeeded", "body": "checked"});
+            if !handoff.is_null() {
+                args["handoff"] = handoff;
+            }
+            serve_message(&w.env(), &caller, "report_done", &args.to_string())
+                .map_err(|refused| refused.code)
+        };
+        assert_eq!(done(Value::Null).unwrap_err(), "handoff_required");
+        let claims = json!({"prs_merged": false, "issue": "none"});
+        assert_eq!(done(claims).unwrap_err(), "handoff_contradicts");
+        assert_eq!(w.phase(&task), "handoff");
+
+        let left = json!({"prs_merged": true, "issue": "open", "changes_needed": ["the docs"]});
+        done(left).unwrap();
+        assert_eq!(w.phase(&task), "implement", "the old merge keeps it there");
+        w.advance();
+        assert_eq!(w.phase(&task), "implement");
+        assert_eq!(
+            w.row(&task)["handoff"]["changes_needed"],
+            json!(["the docs"])
+        );
+
+        let second = w.report(&task, 13);
+        w.read(&second, PrState::Merged, Ci::Passing);
+        assert_eq!(w.phase(&task), "handoff");
+        assert_eq!(w.row(&task)["handoff"], Value::Null, "it is asked anew");
+        done(json!({"prs_merged": true, "issue": "closed"})).unwrap();
+        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.row(&task)["handoff"]["issue"], "closed");
     });
 }

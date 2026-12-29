@@ -63,7 +63,7 @@ use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
 use serde_json::{json, Value};
 
-use super::board::report_ms;
+use super::board::{hand_off, report_ms};
 use super::store_support::{dialect_handles, text_rows};
 use super::support::claim;
 
@@ -514,11 +514,21 @@ impl World {
                 });
             });
             self.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            self.hand_off(task);
         }
         let ended = !self.queue.get(task).unwrap().unwrap().is_open();
         assert_eq!(ended, kind != DecisionKind::RejectTodo);
         let id = self.unit(unit).record.id;
         self.units.set_state(&id, UnitState::Done).unwrap();
+    }
+
+    fn hand_off(&self, task: &str) {
+        hand_off(
+            &self.queue,
+            &self.units.units().unwrap(),
+            task,
+            self.env().now,
+        );
     }
 
     fn look(&self) -> Vec<Pointer> {
@@ -789,6 +799,7 @@ fn the_worker_of_an_item_that_was_merged_on_github_is_parked_before_its_unit_is_
         let monitor = w.report(&unit);
         w.fake.state(&session, SessionState::Working);
         w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        w.hand_off(&task);
         assert!(!w.queue.get(&task).unwrap().unwrap().is_open());
         w.look();
         w.look();
@@ -843,6 +854,7 @@ fn a_worker_whose_unit_was_closed_during_its_last_turn_is_stopped_once() {
         let monitor = w.report(&unit);
         w.fake.state(&session, SessionState::Working);
         w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        w.hand_off(&task);
         w.look();
         let caller = Caller::Coordinator {
             id: C.to_owned(),
@@ -872,6 +884,7 @@ fn the_unit_of_a_finished_item_is_parked_before_its_session_is_stopped() {
             let (task, unit) = w.implementing();
             let monitor = w.report(&unit);
             w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            w.hand_off(&task);
             if closed {
                 w.units
                     .set_state(&UnitId::new(&unit), UnitState::Done)
@@ -903,6 +916,7 @@ fn a_finished_items_worker_is_stopped_after_a_crash_between_park_and_stop() {
             let stop = format!("stop s-{task}");
             let monitor = w.report(&unit);
             w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            w.hand_off(&task);
             if closed {
                 w.units
                     .set_state(&UnitId::new(&unit), UnitState::Done)
@@ -933,6 +947,7 @@ fn a_stop_of_a_finished_items_worker_that_fails_is_made_again() {
             let stop = format!("stop s-{task}");
             let monitor = w.report(&unit);
             w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            w.hand_off(&task);
             if closed {
                 w.units
                     .set_state(&UnitId::new(&unit), UnitState::Done)
@@ -2073,6 +2088,7 @@ fn a_held_task_that_ends_leaves_its_dead_worker_alone() {
         w.units.set_state(&id, UnitState::Failed).unwrap();
         w.hold(&task);
         w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        w.hand_off(&task);
         assert!(!w.queue.get(&task).unwrap().unwrap().is_open());
         let unit = w.unit(&unit);
         assert_eq!(unit.record.state, UnitState::Failed);

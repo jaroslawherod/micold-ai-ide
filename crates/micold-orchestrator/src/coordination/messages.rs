@@ -1225,12 +1225,16 @@ pub(crate) fn clipped(text: &str, max: usize) -> &str {
 fn handoff_of(args: &Value) -> Result<Option<Handoff>, CoordinatorCallError> {
     match args.get("handoff") {
         None | Some(Value::Null) => Ok(None),
-        Some(value) => serde_json::from_value(value.clone()).map(Some).map_err(|error| {
-            refusal(
-                "invalid_argument",
-                format!("handoff must be {{prs_merged, changes_needed, issue, remaining}}: {error}"),
-            )
-        }),
+        Some(value) => serde_json::from_value(value.clone())
+            .map(Some)
+            .map_err(|error| {
+                refusal(
+                    "invalid_argument",
+                    format!(
+                        "handoff must be {{prs_merged, changes_needed, issue, remaining}}: {error}"
+                    ),
+                )
+            }),
     }
 }
 

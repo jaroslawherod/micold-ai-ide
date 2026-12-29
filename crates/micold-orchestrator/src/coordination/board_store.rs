@@ -8,10 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
-    Handoff,
     absorb, answer_resumes, asks_for_pod, lacks_pod_only, merged_without_approval, observe, settle,
     wants_session, AutoFix, BlockCause, Board, Change, Checks, Ending, Evidence, Facts, FirstMark,
-    Given, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
+    Given, Handoff, HoldEnd, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, PrTrouble,
     ReviewClock, Slot, StartState, Trouble, TroubleRecord, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
@@ -29,8 +28,7 @@ use super::beside_store::{Beside, LastStart, Wrote};
 use super::decisions_store::StoredDecision;
 use super::go_ahead_store::GivenAnswer;
 use super::messages::BOUNCE_QUESTION;
-use super::queue_store::{
-    HandoffGiven,Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::queue_store::{Failure, HandoffGiven, SqlQueueStore, StoredTask, COLUMNS};
 use super::task_flows_store::FixedFlow;
 use super::worker_pods_store::{rows_in, PodWrite};
 use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;

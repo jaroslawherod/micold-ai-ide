@@ -7,8 +7,8 @@ use std::sync::{Arc, RwLock};
 
 use micold_core::access::worker_access::AccessRefusal;
 use micold_core::coordination::board::{
-    Handoff,
-    AutoFix, BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock, Slot, TroubleRecord,
+    AutoFix, BlockCause, Ending, Evidence, Handoff, ItemState, Phase, ReviewClock, Slot,
+    TroubleRecord,
 };
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::pr_monitor::CheckLink;

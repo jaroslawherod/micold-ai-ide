@@ -162,6 +162,19 @@ fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
     );
     assert!(!of_worker("pvc").is_empty(), "its claim stays");
     is("MERGED");
+    // Its worker comes back to hand off (#3159).
+    reached("handoff");
+    api.until("its pod back to hand off", RELEASED, || {
+        (!of_worker("pods").is_empty()).then_some(())
+    });
+    let binding = binding_files_in(&api.cluster, daemon).remove(0);
+    let (worker, forward) = tools_in(&api.cluster, api, daemon, &binding);
+    let answers = json!({"prs_merged":true,"issue":"none"});
+    worker.call(
+        "report_done",
+        json!({"outcome":"succeeded","body":"handed off","handoff":answers}),
+    );
+    drop((worker, forward));
     reached("done");
     crew.gone(daemon, RELEASED);
 }

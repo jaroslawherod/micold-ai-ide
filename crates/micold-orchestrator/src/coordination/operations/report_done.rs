@@ -76,9 +76,10 @@ fn check_handoff(
 ) -> Result<Option<(String, Handoff)>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     let board = env.queue.board(&units).map_err(internal)?;
-    let mine = board.tasks.iter().find(|t| {
-        t.is_open() && t.unit.as_deref() == Some(unit.record.id.as_str())
-    });
+    let mine = board
+        .tasks
+        .iter()
+        .find(|t| t.is_open() && t.unit.as_deref() == Some(unit.record.id.as_str()));
     let Some(task) = mine else {
         return Ok(None);
     };
@@ -87,10 +88,8 @@ fn check_handoff(
     // Nothing is left to merge: no pull request, or only ones HANDOFF was entered for.
     let handed = prs.iter().all(|pr| task.evidence.has_handed(pr));
     let at_work = task.place_in(Phase::Plan) || task.place_in(Phase::Implement);
-    let finishes = at_work
-        && report.outcome == Outcome::Succeeded
-        && report.prs.is_empty()
-        && handed;
+    let finishes =
+        at_work && report.outcome == Outcome::Succeeded && report.prs.is_empty() && handed;
     let in_handoff = task.place_in(Phase::Handoff);
     if !in_handoff && !finishes {
         return Ok(None);

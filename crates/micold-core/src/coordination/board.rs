@@ -1595,7 +1595,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
     let stopped = record.stopped().is_some();
     let waited = facts.trouble.stopped().filter(|_| !stopped);
     let hold_ended = waited.map(|hold| {
-        if ending.is_some() || decided == Some(DecisionKind::RejectTodo) {
+        if ending.is_some() || hands_off || decided == Some(DecisionKind::RejectTodo) {
             HoldEnd::Ended
         } else {
             HoldEnd::of(hold, facts, &given.trouble)

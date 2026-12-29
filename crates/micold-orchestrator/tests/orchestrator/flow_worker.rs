@@ -318,6 +318,7 @@ impl Stand {
             "heads": [{"repository": pr["repository"], "number": number, "head": head}]});
         let said = ws.ask(approve).await;
         assert_ne!(said["type"], "error", "{said}");
+        self.hands_off(office, row, task).await;
         self.nothing_left(office).await;
         assert_eq!(self.task(office, task).await["phase"], "done");
         let merge = format!("/repos/acme/a/pulls/{number}/merge");

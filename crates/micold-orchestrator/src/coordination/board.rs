@@ -1430,6 +1430,9 @@ fn report_next(task: &StoredTask) -> String {
         );
     }
     let blocks = task.blocks();
+    if task.place_in(Phase::Handoff) && blocks.is_empty() {
+        return HANDOFF_NEXT.to_owned();
+    }
     if blocks.is_empty() {
         let now = match task.place_in(Phase::Implement) {
             true => "the item goes to CI by itself when its pull request is read and CI has room",
