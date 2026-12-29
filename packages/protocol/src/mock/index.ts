@@ -9,7 +9,7 @@ import { modelValues } from "../model";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockLargeDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
-import { MOCK_NOTHING, MOCK_REMOVED_COORDINATOR, mockCoordinatorTokenUse, mockNothingSession, mockNothingView, mockProjectTokenUse, mockTokenUse } from "./tokenUse";
+import { MOCK_NOTHING, MOCK_REMOVED_COORDINATOR, MOCK_ROWS, mockCoordinatorTokenUse, mockNothingSession, mockNothingView, mockProjectTokenUse, mockTokenUse } from "./tokenUse";
 
 /** How long the mock's start stays on each step (#1957), so a test can walk it with a timer. */
 export const MOCK_PROVISION_STEP_MS = 200;
@@ -1930,7 +1930,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         // A worker's session, which its coordinator's children name, has figures too.
         const session = () => snap.sessions.find((x) => x.id === subject.id)?.name ?? (snap.children ?? []).find((c) => c.session === subject.id)?.session;
         const task = subject.kind === "task" ? (snap.tasks ?? []).find((t) => t.id === subject.id) : undefined;
-        const name = subject.kind === "task" ? task?.title : session();
+        const name = (subject.kind === "task" ? task?.title : session()) ?? MOCK_ROWS[subject.id];
         if (name === undefined) throw new ApiError("not_found");
         // The coordinator that handed the task out, also one that is gone.
         return mockTokenUse(subject, name, task?.coordinator ? [{ id: task.coordinator, name: coordinatorName(task.coordinator) }] : []);

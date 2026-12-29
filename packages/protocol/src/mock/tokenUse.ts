@@ -219,6 +219,16 @@ export function mockTokenUse(subject: Subject, name: string | null, coordinators
   return { ...view, subagents: figures(420_000), rows, coordinators: subject.kind === "task" ? coordinators : [] };
 }
 
+/** What the rows of the mock's project and coordinator name, so that a row opens a page. */
+export const MOCK_ROWS: Readonly<Record<string, string>> = {
+  "use-task-1": "Fix the login",
+  "use-task-2": "Token use dashboard",
+  "use-task-3": "Remove the old settings page",
+  "use-loose-1": "Session without a task in the app",
+  "use-coordinator-1": "Coordinator: first session",
+  "use-coordinator-2": "Coordinator: after the compaction",
+};
+
 /** A project: its tasks and one session without a task, and its coordinators' tokens beside. */
 export function mockProjectTokenUse(subject: Subject, name: string, period: Period, coordinators: CoordinatorLink[]): TokenUseView {
   const view = full(subject, name, PARTS, PERIOD_SCALE[period], "use-worker-1", true);
@@ -226,9 +236,9 @@ export function mockProjectTokenUse(subject: Subject, name: string, period: Peri
   return {
     ...view,
     rows: [
-      rowOf("task", "use-task-1", "Fix the login", 9, login, [["plan", 0.2], ["implementation", 0.6], ["ci_fixes", 0.2]]),
-      rowOf("task", "use-task-2", "Token use dashboard", 11, dashboard, [["plan", 0.3], ["implementation", 0.7]]),
-      rowOf("task", "use-task-3", "Remove the old settings page", 13, cleanup, [["implementation", 0.8], ["ci", 0.2]]),
+      rowOf("task", "use-task-1", MOCK_ROWS["use-task-1"]!, 9, login, [["plan", 0.2], ["implementation", 0.6], ["ci_fixes", 0.2]]),
+      rowOf("task", "use-task-2", MOCK_ROWS["use-task-2"]!, 11, dashboard, [["plan", 0.3], ["implementation", 0.7]]),
+      rowOf("task", "use-task-3", MOCK_ROWS["use-task-3"]!, 13, cleanup, [["implementation", 0.8], ["ci", 0.2]]),
       rowOf("session", "use-loose-1", null, 15, loose, []),
     ],
     beside: figures(Math.floor(view.total.total / 4)),
@@ -246,10 +256,10 @@ export function mockCoordinatorTokenUse(subject: Subject, name: string | null, p
     ...view,
     removed: subject.id === MOCK_REMOVED_COORDINATOR,
     rows: [
-      rowOf("session", "use-coordinator-1", "Coordinator: first session", 8, first, [["user", 0.5], ["worker_reports", 0.5]]),
-      rowOf("session", "use-coordinator-2", "Coordinator: after the compaction", 16, second, [["user", 0.3], ["worker_questions", 0.7]]),
-      rowOf("task", "use-task-1", "Fix the login", 9, login, [["plan", 0.2], ["implementation", 0.8]]),
-      rowOf("task", "use-task-2", "Token use dashboard", 11, dashboard, [["implementation", 1]]),
+      rowOf("session", "use-coordinator-1", MOCK_ROWS["use-coordinator-1"]!, 8, first, [["user", 0.5], ["worker_reports", 0.5]]),
+      rowOf("session", "use-coordinator-2", MOCK_ROWS["use-coordinator-2"]!, 16, second, [["user", 0.3], ["worker_questions", 0.7]]),
+      rowOf("task", "use-task-1", MOCK_ROWS["use-task-1"]!, 9, login, [["plan", 0.2], ["implementation", 0.8]]),
+      rowOf("task", "use-task-2", MOCK_ROWS["use-task-2"]!, 11, dashboard, [["implementation", 1]]),
     ],
     beside: figures(beside),
   };

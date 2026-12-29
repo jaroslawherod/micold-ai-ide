@@ -241,4 +241,13 @@ describe("the mock's default models (#2992)", () => {
     const { api } = createMockApi();
     for (const kind of ["project", "coordinator"] as const) await expect(api.orchestrator.getTokenUse({ kind, id: "none" }, "d30")).rejects.toMatchObject({ code: "not_found" });
   });
+
+  it("every row of a project or a coordinator opens a page (#3141)", async () => {
+    const { api } = createMockApi();
+    const rows = [
+      ...(await api.orchestrator.getTokenUse({ kind: "project", id: APP }, "d30")).rows,
+      ...(await api.orchestrator.getTokenUse({ kind: "coordinator", id: "use-removed" }, "d30")).rows,
+    ];
+    for (const r of rows) expect((await api.orchestrator.getTokenUse({ kind: r.kind, id: r.id }, "all")).total.total).toBeGreaterThan(0);
+  });
 });
