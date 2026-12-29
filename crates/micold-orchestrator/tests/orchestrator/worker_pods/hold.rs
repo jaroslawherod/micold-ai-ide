@@ -91,8 +91,9 @@ impl HeldRead {
         git(at, &["add", "filtered"]);
         git(at, &["commit", "-qm", "filtered"]);
         let (begun, ends) = (dir.join("read-begun"), dir.join("read-ends"));
+        // It ends with its volume too, which takes the marks away.
         let filter = format!(
-            "if mkdir '{}' 2>/dev/null; then while [ ! -e '{}' ]; do sleep 0.02; done; fi; cat",
+            "if mkdir '{0}' 2>/dev/null; then while [ -d '{0}' ] && [ ! -e '{1}' ]; do sleep 0.02; done; fi; cat",
             begun.display(),
             ends.display()
         );
