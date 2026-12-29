@@ -19,23 +19,23 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 
 ## Phase 2: Foundational
 
-- [ ] T002 [P] Tests for the store in `orch-tests/orchestrator/main_ci.rs` (new, `mod main_ci` in
+- [X] T002 [P] Tests for the store in `orch-tests/orchestrator/main_ci.rs` (new, `mod main_ci` in
   `orch-tests/orchestrator/main.rs`), on SQLite and on PostgreSQL as `store_suite.rs` does: state and budget
   round-trip over a reopened store; `state` is none before the first list; state and events are saved in one
   transaction, and a message that cannot be inserted saves nothing; a state that cannot be read is an error and
   is not replaced
-- [ ] T003 Migration `0047_main_ci.sql` (next free number at the merge) in
+- [X] T003 Migration `0047_main_ci.sql` (next free number at the merge) in
   `crates/micold-orchestrator/migrations/{sqlite,postgres}/`: table `main_ci` with `tenant_id TEXT NOT NULL`,
   `repository TEXT NOT NULL` (`owner/name`, lower case), `state TEXT`, `requests TEXT NOT NULL`, primary key
   (`tenant_id`, `repository`); its upgrade fixtures
   `crates/micold-orchestrator/tests/fixtures/orchestrator/{sqlite,postgres}/v0047.sql` with a row in `main_ci`
   (same number as the migration), so that `store_migrations::every_shipped_version_upgrades_to_the_newest_with_its_data_intact` passes
-- [ ] T004 `SqlMainCiStore` in `orch/main_ci_store.rs` (`load`, `save_requests` before a request is sent,
+- [X] T004 `SqlMainCiStore` in `orch/main_ci_store.rs` (`load`, `save_requests` before a request is sent,
   `save` with `messages_store::insert_in`, rolled back whole when it answers `None`), a field of
   `CoordinationService` in `orch/service.rs`
 - [X] T005 [P] Move the reason of a failed answer out of `read_batch` into `reason_of` in `orch/pr_watch.rs`;
   behaviour unchanged, `orch-tests/orchestrator/pr_monitors.rs` and `merge_gate.rs` pass as they are (FR-014)
-- [ ] T006 [P] Scripted runs in `crates/micold-e2e/src/trackers/fake_github.rs`, with its own tests there:
+- [X] T006 [P] Scripted runs in `crates/micold-e2e/src/trackers/fake_github.rs`, with its own tests there:
   `POST /__main_ci` as `contracts/events.md` gives it (a run with a higher attempt keeps the jobs of its
   earlier ones), and the five `GET` routes with the filters `branch`, `event`, `status`, `page`, `per_page`
 
@@ -45,7 +45,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
 
 **Independent Test**: let a run on main end as failed and read the coordinator's inbox.
 
-- [ ] T007 [US1] Core tests in `core/main_ci.rs` (`mod tests`), for FR-002, FR-004, FR-005, FR-008 and FR-012:
+- [X] T007 [US1] Core tests in `core/main_ci.rs` (`mod tests`), for FR-002, FR-004, FR-005, FR-008 and FR-012:
   request paths (branch percent-encoded) and parsing of recorded answers; which runs count (R3, unknown
   workflow asked once); job results of failed and passed runs, skipped jobs, the nameless job; first read and
   its 24 hours, the newest run with a result by each of the three events; further pages to `read_to` and after
@@ -55,7 +55,7 @@ Short paths below: `core/` is `crates/micold-core/src/coordination/`, `orch/` is
   the body of `main_ci_failed` with 20 jobs, `more_failed_jobs`, long and multi-byte names
   within `MAX_BODY_BYTES`, and `meaning`; every event here is for a coordinator not yet told; failed runs' jobs are
   requested first, newest first, and a passed run's jobs are urgent only for a broken or told job (R5)
-- [ ] T008 [US1] `next`, `take`, `tell` in `core/main_ci.rs` as `research.md` R2 to R5, R7 and R8 and `data-model.md`
+- [X] T008 [US1] `next`, `take`, `tell` in `core/main_ci.rs` as `research.md` R2 to R5, R7 and R8 and `data-model.md`
   give them, only as far as T007 tests: `tell` answers `main_ci_failed` for the broken jobs, all new; comparing
   them with what was told is T017, `main_ci_recovered` is T020; `messages::clipped` moves to
   `core/` (the orchestrator uses it from there, no copy)

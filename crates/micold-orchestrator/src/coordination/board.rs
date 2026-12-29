@@ -18,12 +18,13 @@ use serde_json::{json, Value};
 
 use super::beside_store::Beside;
 use super::holds::Told;
-use super::messages::{ask_bounces, clipped, pointers_of, store_event, store_event_for, Pointer};
+use super::messages::{ask_bounces, pointers_of, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
 use crate::coordination::board_store::{
     bounce_request, bounce_requests, Advanced, Loaded, PrReport, Reads,
 };
 use crate::coordination::queue_store::StoredTask;
+use micold_core::coordination::message::clipped;
 
 /// The longest plan, in bytes (FR-021, `too_large`).
 pub const MAX_PLAN_BYTES: usize = 16 * 1024;

@@ -54,6 +54,8 @@
 //! (#2816), and `POST /repos/{repo}/issues` files one. Such an issue, while open, is in the
 //! repository's issue list and is found by a search for a text in its title or body. `GET /__issues`
 //! returns them all: `[{"repo":"octo/repo","number":100,"title":"...","body":"...","state":"open"}]`.
+//!
+//! Scripted workflow runs (#2905): `POST /__main_ci`, see [`super::fake_github_runs`].
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -222,6 +224,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
         .to_owned();
     let reply = if request.path() == "/__pr" && request.method == "POST" {
         script_pr(&request.body)
+    } else if request.path() == "/__main_ci" && request.method == "POST" {
+        script_runs(&request.body)
     } else if request.path() == "/__issue" && request.method == "POST" {
         script_issue(&request.body)
     } else if request.path() == "/__issues" {
@@ -477,6 +481,9 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     }
     if let Some(reply) = repository(path, token, repos) {
         return reply;
+    }
+    if let Some((status, body)) = lock(&RUNS).answer(&request.target) {
+        return Reply::json(status, &body);
     }
     match path {
         // What `gh auth status` reads: the token's scopes and whose it is.
@@ -922,6 +929,19 @@ fn issue_request(request: &Request) -> Option<Reply> {
     })
 }
 
+/// The scripted workflow runs; see [`super::fake_github_runs`].
+static RUNS: Mutex<super::fake_github_runs::Runs> =
+    Mutex::new(super::fake_github_runs::Runs::new());
+
+fn script_runs(body: &[u8]) -> Reply {
+    let script: Value = serde_json::from_slice(body).unwrap_or_default();
+    if lock(&RUNS).script(&script) {
+        Reply::json(200, &json!({"ok": true}))
+    } else {
+        Reply::json(400, &json!({"message": "repo and runs are required"}))
+    }
+}
+
 fn script_pr(body: &[u8]) -> Reply {
     let script: Value = serde_json::from_slice(body).unwrap_or_default();
     let (Some(repo), Some(number)) = (script["repo"].as_str(), script["number"].as_u64()) else {
@@ -1305,6 +1325,23 @@ mod tests {
         assert_eq!(ask("PUT", merge, at("h0")).0, 409, "another head");
         assert_eq!(ask("PUT", merge, at("h1")).0, 200);
         assert_eq!(ask("PUT", merge, at("h1")).0, 405, "once");
+    }
+
+    #[test]
+    fn scripted_runs_are_read_over_rest() {
+        let run = json!({"id": 1, "workflow_id": 7, "branch": "main", "status": "completed"});
+        let script = json!({"repo": "octo/runs", "runs": [run]});
+        assert_eq!(script_runs(script.to_string().as_bytes()).status, 200);
+        assert_eq!(script_runs(b"{}").status, 400);
+        let request = Request {
+            method: "GET".to_owned(),
+            target: "/repos/octo/runs/actions/runs?branch=main".to_owned(),
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
+        let reply = route(&request, "Bearer fake-good", Path::new("/nowhere"), false);
+        let answer: Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!((reply.status, &answer["total_count"]), (200, &json!(1)));
     }
 
     #[test]
