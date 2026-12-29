@@ -43,8 +43,9 @@ A closed standard output is not an error of the command: it ends without a messa
 `POST /command` on the tool server, with the credential, body limit and JSON-RPC form of `POST /mcp`. Differences:
 
 - `tools/list` never holds the permission prompt tool, and a call of it is answered as for an unknown tool, in every kind of session.
-- `tools/call` of a tool that the session's `ask` rules cover and that is not `adopt_worktree`, `delete_worktree`, `delete_session`, `interrupt_session` or
-  `stop_session` answers `mcp_only`. Nothing is done, no dialog opens, and a tool that changes something leaves the audit line of a refusal
+- `tools/call` of a tool that the session's `ask` rules cover answers `mcp_only`, unless the tool shows Micold's dialog for this caller: `adopt_worktree`,
+  `delete_worktree`, `delete_session`, `interrupt_session` or `stop_session`, but not a coordinator's `delete_worktree` when the daemon has an orchestrator,
+  which serves it without a dialog. Nothing is done, no dialog opens, and a tool that changes something leaves the audit line of a refusal
   (`outcome=refused_by_policy`).
 
 ## New refusal codes

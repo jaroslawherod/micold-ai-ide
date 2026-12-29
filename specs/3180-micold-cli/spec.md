@@ -23,10 +23,11 @@ and script results and read only what it needs. This is a starting point beside 
   optional details, as the user guide lists them). A **pending** refusal is `needs_confirmation` with outcome `pending`: the user can still answer.
 - **Tool with a dialog**: a tool for which Micold itself shows the user a dialog in every open window before each change it makes (`stop_session`,
   `interrupt_session`, `delete_session`, `delete_worktree`, `adopt_worktree`). `create_issue` and `comment_on_issue` are not among them: their dialog
-  covers later writes too.
+  covers later writes too. A coordinator's
+  `delete_worktree` that the orchestrator serves shows no such dialog: in that session it is not a tool with a dialog.
 - **Always-ask tool**: a tool that the permission rules Micold writes for a session always ask about; today only a coordinator's session has such rules.
-  Built in are `stop_session`, `interrupt_session`, `delete_session` and `delete_worktree`, which have a dialog, and `close_unit` and `cancel_task`,
-  which have none. The daemon configuration can set another list. An **MCP-only tool** is an always-ask tool without a dialog.
+  Built in are `stop_session`, `interrupt_session` and `delete_session`, which have a dialog, and `delete_worktree`, `close_unit` and `cancel_task`,
+  which have none in a coordinator's session. The daemon configuration can set another list. An **MCP-only tool** is an always-ask tool without a dialog.
 
 ## Clarifications
 
@@ -82,14 +83,14 @@ the MCP call can ask the user about it. Rules that the user wrote for the MCP to
 
 1. **Given** a role rule set to `block`, **When** a worker runs the command for a call that rule refuses, **Then** it gets the refusal that the MCP call
    gets, and nothing changes.
-2. **Given** an open window, **When** an agent, also a coordinator's, asks to delete a worktree through the command, **Then** the same dialog appears;
+2. **Given** an open window, **When** a worker's agent asks to delete a worktree through the command, **Then** the same dialog appears;
    Confirm deletes the worktree and the command exits with success; Deny changes nothing and the command exits with the status for a refusal.
 3. **Given** a dialog nobody answers within 60 seconds, **When** the command returns, **Then** its exit status is the one for a pending confirmation,
    different from both others, and the refusal it prints holds the request's number. **When** the user then confirms and the agent repeats the call with
    that number, by command or by MCP, **Then** the operation is performed once.
-4. **Given** a changing call made through the command, **When** it ends, **Then** the log has exactly one line for it, with the caller, tool, target and
-   outcome that the MCP call would log.
-5. **Given** a coordinator's session with the built-in rules, **When** its agent runs the command for an MCP-only tool (`close_unit` or `cancel_task`),
+4. **Given** a changing call made through the command, **When** it ends, **Then** the log holds for it what it holds for the MCP call: one line with the caller, tool, target and
+   outcome, or none where the MCP call logs none (a coordinator's calls that the orchestrator serves).
+5. **Given** a coordinator's session with the built-in rules, **When** its agent runs the command for an MCP-only tool (`delete_worktree`, `close_unit` or `cancel_task`),
    however it writes the call, **Then** the tool does not run, no dialog appears, the refusal has a code of its own and names the MCP call to use, and
    the exit status is the one for a refusal. **When** the agent then makes that MCP call, **Then** the user is asked as today.
 6. **Given** a session, **When** anyone looks for its credential in the command's arguments, its output, its error output, its help or the logs,
@@ -248,14 +249,14 @@ command says that this session has no access to Micold's tools, and scripts noti
 ### Measurable Outcomes
 
 - **SC-001**: For 100% of the tools offered to a session, the command lists the tool and shows its inputs, and a call reaches it, except for the MCP-only
-  tools, of which 100% are refused with the MCP call to use (with the built-in rules: none in a worker's session, two in a coordinator's). With one more
+  tools, of which 100% are refused with the MCP call to use (with the built-in rules: none in a worker's session, three in a coordinator's). With one more
   tool in the catalogue this holds without another change.
 - **SC-002**: For a list of 50 sessions of which the agent needs one name, the text that enters the agent's context through the command and a filter is at
   most 5% of the text that the MCP call adds.
 - **SC-003**: In a new session of each connected AI CLI, the first run of the command succeeds with zero setup steps and zero permission questions (for
   GitHub Copilot, measured by the recorded run of FR-020, or reported as not measured).
 - **SC-004**: Of the calls that a role rule refuses, that need a confirmation, or that always ask, zero go through by command that would not go through
-  by MCP, and every changing call leaves exactly one log line.
+  by MCP, and every changing call leaves the log lines that the MCP call leaves (a refusal of FR-013 leaves one).
 - **SC-005**: A search for the credential in the process list, the command's output and the logs, during and after successful and failed calls, finds none.
 - **SC-006**: A command call takes at most half a second longer than the matching MCP call.
 - **SC-007**: A script can tell success, refusal or error, and pending confirmation apart by the exit status alone in 100% of the cases in this spec.

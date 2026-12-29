@@ -37,7 +37,12 @@ environment at its start, beside `SESSION_CWD_VAR`, so a daemon started inside a
 ## R4. Always-ask rules
 
 **Decision**: use the `Rules` that `HookReceiver::coordinator_rules` holds for the session, which its settings file is written from. A rule covers a tool when its
-name part (the text before a `(`) is `mcp__micold`, or matches `mcp__micold__<tool>` with `*` for any text. A covered tool that is not in `DIALOG_TOOLS` is refused as `mcp_only`.
+name part (the text before a `(`) is `mcp__micold`, or matches `mcp__micold__<tool>` with `*` for any text. A covered tool that shows no dialog on the path the call takes is refused as `mcp_only`: a tool not in `DIALOG_TOOLS`, or a
+coordinator's `delete_worktree` when there is a gateway (`coordinator_route` in `platform/mcp/tools.rs` sends it to the orchestrator before `ask_user`).
+The map is filled only by `start_coordinator_session`; when it holds nothing for a coordinator's session (resumed after a daemon restart), the rules are
+resolved again from the daemon configuration, so the command does not open up.
+
+**Rejected**: a dialog for that call (it would change the MCP call, FR-017).
 
 **Why**: one source, so the command and the settings file cannot disagree, also when the configuration sets another list. A rule with a condition in
 parentheses counts for the whole tool: refusing too much only sends the agent to MCP. The permission mode is not read (spec, Clarifications).
@@ -73,6 +78,11 @@ leaves them out of the prompt unless started with `--allow-all-mcp-server-instru
 directory only `.github/instructions/*.instructions.md` was read; `AGENTS.md` was not. The appended system prompt was in the first request of Claude Code.
 
 **Rejected**: the MCP `instructions` (above); a file in the worktree (it is the user's).
+
+**Decision, length**: when the system prompt with the text would be longer than one argument may be (`MAX_ARGUMENT_BYTES`), the session starts without the text
+and keeps the permission and the variable (FR-017).
+
+**Rejected**: refusing the start, which would refuse a session that starts today.
 
 ## R7. Real programs in CI
 

@@ -66,7 +66,8 @@ What the command accepts, prints and exits with, the route, the new refusal code
    so the prompt tool is unknown there. `tools/call` goes to a new `tools::call_by_command`, which refuses an MCP-only tool and logs that as other refusals
    are, and otherwise calls `tools::call`.
 5. **Rules in force** (`sessions/hooks.rs`): `HookReceiver::always_asks(session, tool)` reads the `coordinator_rules` map that the session's settings file is
-   written from.
+   written from, and answers nothing when the map has no entry. `tools::call_by_command` then resolves the rules again for a coordinator, and treats a
+   coordinator's `delete_worktree` with a gateway as a tool without a dialog (research R4).
 6. **Launch** (`platform/state.rs`): `with_gh_shim_path` writes the script beside `gh` (the daemon's `platform/mcp/command.rs` holds its content and writes it with
    `platform/script_file.rs`; `access/gh_shim.rs` does not change) and records whether it is there. For a bound session with the command in place `ai_cli_extra`
    adds the permission, the variable and the text ([contract](contracts/command.md#launch)). The arguments keep their order: the binding stays last.
@@ -111,6 +112,8 @@ FR-014 needs no code: nothing passes the AI CLI's own MCP rules to the server. A
   MICOLD_REAL_CLI_DIR="$RUNNER_TEMP/clis/bin" cargo nextest run -p micold-orchestrator --test command_real_cli --run-ignored only --no-tests fail --no-fail-fast
   ```
 
+- That step runs only when the CI plan has Rust. A PR that only bumps a CLI pin in `packaging/sandbox/Containerfile` has `plan_rust` false and does not run
+  `command_real_cli`; the new pin is checked by the next change to Rust code that selects `micold-orchestrator`, or by a full run (label `full-ci`).
 - Unit and daemon tests as in the table. The 60 s wait runs on tokio's paused clock, as in `mcp_confirmations.rs`; the e2e waits it once.
 
 ## Project Structure

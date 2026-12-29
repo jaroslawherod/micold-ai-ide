@@ -11,6 +11,6 @@
 3. **By hand**, in a Claude Code session of the local stack:
    - Ask: "with the micold command, print only the names of the tools". The command runs without a question.
    - `micold call whoami` equals the answer of the MCP tool `whoami`.
-   - `micold call delete_worktree '{"worktree":"<one>"}'`: the dialog appears; Deny ends with status 1.
+   - `micold call delete_worktree '{"worktree":"<one>"}'` in a worker's session: the dialog appears; Deny ends with status 1.
    - In a coordinator's session, `micold call close_unit '{"unit":"x"}'` ends with status 1 and code `mcp_only`.
    - In a regular terminal, `micold tools` ends with status 1 and "not connected".
