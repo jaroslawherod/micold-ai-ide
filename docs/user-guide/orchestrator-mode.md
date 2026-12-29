@@ -502,8 +502,11 @@ holds the secret. The orchestrator keeps it; the daemon adds it on each call.
 2. Map the credential to the projects that may use it (*Upstreams of each project*). A project with
    none gets none, and a daemon is handed only the credentials of the project it works on.
 3. Every session of such a project finds one extra MCP server per credential in its tool list
-   (`micold-<name>`): a local address and a token, nothing else. This holds for a session started by
-   a work order, from the app, or by an agent from a session that holds its location's task. The
+   (`micold-<name>`): a local address and a token, nothing else. This holds for every session: one
+   started by a work order, from the app, by an agent or by a review send. For a session the daemon
+   starts on its own, the orchestrator hands the daemon the mapped upstreams ahead of time (in
+   memory only), so a daemon holds them for its projects even while no session runs. An older daemon
+   gives such a session its upstreams only after *Restart and refresh configuration*. The
    token belongs to the location's task (one per location), not to a work order, so sessions of the
    same location share its lifetime. The daemon forwards each call to the real server with the real
    header, streams the answer back and refuses any call that carries another token. The token stops

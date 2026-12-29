@@ -36,7 +36,7 @@ below produces `VERDICT-REFUSED` (exit 7) unless noted.
 | C5 | The latest round of a required review is `CHANGES` or `pending` (or any text not starting `CLEAN`/`MINOR-ONLY`) | `<review> round <n> is not approved (<verdict>)` | `reviews[].verdict` |
 | C6 | The latest round's head is not a 40-hex SHA (missing or malformed field) | `<review> round <n> has no valid head` | `reviews[].head` |
 | C7 | The reviewed head or the current head cannot be found locally even after a fetch | `reviewed head or current head unreachable` | `reviews[].head` |
-| C8 | The heads differ outside ledger files and the change is not a clean replay (code changed since the review, or a merge commit / empty range on either side) | `head changed since the review`, `... has a merge commit or no change` | `reviews[].head` |
+| C8 | The heads differ outside ledger files and the PR's work changed (code changed since the review, a conflict resolution included, or an empty diff on either side). A replay or a conflict-free merge of the base is not a change (#2725) | `head changed since the review`, `... has no change` | `reviews[].head` |
 | C9 | The heads cannot be compared, or the base branch cannot be fetched | `heads cannot be compared`, `base unreadable` | none |
 | C10 | `gh` fails while reading PR comments or posting the `verdict carried` comment | `comments unreadable (gh failed)`, `carry comment not posted (gh failed)` | none |
 | C11 | The guard itself exits non-zero without a `VERDICT-REFUSED` line, or prints no head | `guard failed: ...`, `guard gave no head` | none |
@@ -82,6 +82,11 @@ failure slug of FR-003, and check the exit code and the `reason=` line.
    with that condition's distinct code and slug.
 7. **Given** any outcome, **When** the check runs, **Then** it posts no PR comment, writes no file
    in the repository and pushes nothing.
+8. **Given** an approved verdict and a head that differs from the reviewed one only by a
+   conflict-free merge of `main`, **When** the check runs, **Then** it exits 0 and prints
+   `reason=carried`, and the guard carries the verdict (#2725).
+9. **Given** a merge of `main` whose conflict resolution edits the PR's own lines, **When** the check
+   runs, **Then** it exits with the code for `verdict-stale` (#2725).
 
 ---
 
@@ -168,6 +173,21 @@ call, so each line has a running cost.
 3. **Given** `AUTOPILOT_LOG_DIR` is unset, **When** `wait-merge.sh` runs in a worktree, **Then** its
    log files land under `<worktree>/.autopilot/logs/`, not `/tmp`; the merge task's recipe uses
    the same directory.
+
+### MINOR-only rounds (#2725)
+
+A round whose findings are all MINOR and whose fix touches only the files those findings name is
+approved without a reviewer round. `record-verdict.sh ... MINOR-ONLY --files <f1,f2>` compares
+`git diff --name-only` from the snapshot's reviewed head to the recorded head (ledger files excluded)
+with the list, and exits 2 naming the first file outside it. A BLOCKER or MAJOR finding, or a fix that
+touches another file, needs a scoped re-review.
+
+**Acceptance Scenarios**:
+
+1. **Given** a `MINOR-ONLY` verdict and a fix of the named files only, **When** it is recorded with
+   `--files`, **Then** the row is written.
+2. **Given** a fix that touches another file, **When** it is recorded with `--files`, **Then** the
+   command exits 2 naming that file and writes no row.
 
 ### Edge Cases
 
@@ -270,7 +290,8 @@ call, so each line has a running cost.
 
 - A `PreToolUse` hook refusing `wait-merge.sh` without a fresh verdict (#2670), and #2671, #2672:
   dropped by the issue.
-- Changing the guard's rules, output lines or exit codes; the carry-over rules stay as they are.
+- Changing the guard's rules, output lines or exit codes; the carry-over rules stay as they are
+  (changed later by #2725, C8).
 - Merging past a refusal, or any change to CI.
 
 ## Assumptions

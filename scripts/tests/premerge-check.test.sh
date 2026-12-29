@@ -98,6 +98,15 @@ check "verdict-stale: code changed since the review" 16 '^last: reason=verdict-s
 check "verdict-stale: the detail line is the guard's re-review text" 16 '^Review B M1 round 1: head changed since the review$' pc "$L" 8
 check "parity: verdict-stale" 0 '^agree$' agree "$L" 8
 
+setup; advance_main b.txt b; merge_main; P1="$(head_of)"; pr_json "$d/fx" 8 "$P1"
+check "carried: a conflict-free merge of main passes (#2725)" 0 '^last: reason=carried$' pc "$L" 8
+check "carried: a main merge names both heads" 0 "^carried $H -> $P1$" pc "$L" 8
+check "parity: carried main merge" 0 '^agree$' agree "$L" 8
+
+setup; advance_main code.txt other; merge_main resolved; pr_json "$d/fx" 8 "$(head_of)"
+check "verdict-stale: a conflict edit of the PR's lines (#2725)" 16 '^last: reason=verdict-stale$' pc "$L" 8
+check "parity: conflict edit" 0 '^agree$' agree "$L" 8
+
 setup; move_base; pr_json "$d/fx" 8 "$(head_of)"; sed -i 's/"baseRefName":"main"/"baseRefName":"no-such-base"/' "$d/fx/pr-8.json"
 check "heads-incomparable: the base cannot be fetched" 17 '^last: reason=heads-incomparable$' pc "$L" 8
 check "parity: heads-incomparable" 0 '^agree$' agree "$L" 8

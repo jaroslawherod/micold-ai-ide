@@ -1212,6 +1212,114 @@
     "changes": []
    },
    {
+    "role": "viewer",
+    "send": {
+     "type": "withdraw_approval",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "operator",
+    "send": {
+     "type": "withdraw_approval",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "withdraw_approval",
+     "task": "none"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "withdraw_approval",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "review_ship",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 0,
+      "unit": "u-t1",
+      "waiting": {
+       "cause": "decision"
+      },
+      "auto_fix": {
+       "value": "default",
+       "in_force": true
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 0,
+        "unit": "u-t1",
+        "waiting": {
+         "cause": "decision"
+        },
+        "auto_fix": {
+         "value": "default",
+         "in_force": true
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "withdraw_approval",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_approved",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
     "role": "owner",
     "send": {
      "type": "decide_task",
