@@ -30,7 +30,8 @@ When: the chore flow starts. The scope is the issue's text. No spec, plan or tas
    ([../rules/unit.md](../rules/unit.md), *Check the flow*): a path outside the docs set, or a docs
    path a script or test reads, ends the docs-only chore (a script or CI change stays a chore; changed
    behaviour is `NEXT:`). *Otherwise:* run the cheap checks that fit the diff ([gate.md](gate.md)).
-   Meanwhile run the `code-review` skill at `low` on `origin/main...HEAD` in a fresh subagent. Fix
+   Meanwhile run the `code-review` skill at `low` on `origin/main...HEAD` in a fresh subagent
+   (`model: "sonnet"`). Fix
    real findings and a red gate, and repeat. A second round of fixes that still leaves a real
    finding: escalate (category 5). No review B.
 6. Open the PR per [pr.md](pr.md). The body says how the change was proven (e.g. "failed 7/200 on

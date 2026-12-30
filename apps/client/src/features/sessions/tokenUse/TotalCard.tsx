@@ -1,16 +1,15 @@
 // The total (contracts/ui.md *Content* 3): the number, its kinds written out, the subagents' part.
 import type { Figures } from "@micold/protocol";
-import React from "react";
+import React, { type ReactNode } from "react";
 import { View } from "react-native";
 import { AppText } from "../../../ui";
 import { useTranslator } from "../../../i18n/IntlProvider";
 import { spacing } from "../../../theme/tokens.generated";
-import { Figure } from "./Figure";
+import { Figure, TokensSentence } from "./Figure";
 import { Section } from "./Section";
-import { formatTokens } from "./format";
 
-export function TotalCard({ total, subagents }: { total: Figures; subagents: Figures }) {
-  const { locale, t } = useTranslator();
+export function TotalCard({ total, subagents, children }: { total: Figures; subagents: Figures; children?: ReactNode }) {
+  const { t } = useTranslator();
   const kinds = [
     ["tokenUse.input", total.input],
     ["tokenUse.written", total.written],
@@ -32,8 +31,9 @@ export function TotalCard({ total, subagents }: { total: Figures; subagents: Fig
         ))}
       </View>
       {subagents.total > 0 ? (
-        <AppText testID="token-use-subagents">{t("tokenUse.subagents", { tokens: formatTokens(locale, subagents.total).shown })}</AppText>
+        <TokensSentence id="tokenUse.subagents" numbers={{ tokens: subagents.total }} testID="token-use-subagents" />
       ) : null}
+      {children}
     </Section>
   );
 }

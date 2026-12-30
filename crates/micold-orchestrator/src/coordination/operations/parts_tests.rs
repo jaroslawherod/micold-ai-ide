@@ -170,6 +170,8 @@ fn change<R>(board: &Board, now: i64, f: impl FnOnce(&mut Loaded) -> R) -> R {
         registry: None,
         removed: None,
         lost: None,
+        back: None,
+        daemons: None,
         fresh: false,
         now,
     };

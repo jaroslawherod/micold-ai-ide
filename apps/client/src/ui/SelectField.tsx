@@ -26,10 +26,12 @@ export interface SelectFieldProps<T extends string> {
   disabled?: boolean;
   /** The field's label and accessible name. */
   label: string;
+  /** Where room is short, as in a top bar: the value alone, the label only for a screen reader. */
+  compact?: boolean;
   testID?: string;
 }
 
-export function SelectField<T extends string>({ value, options, onChange, disabled = false, label, testID }: SelectFieldProps<T>) {
+export function SelectField<T extends string>({ value, options, onChange, disabled = false, label, compact = false, testID }: SelectFieldProps<T>) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   const { open, setOpen, anchorRef: field } = useMenuOverlay<React.ComponentRef<typeof View>>(disabled);
@@ -63,10 +65,12 @@ export function SelectField<T extends string>({ value, options, onChange, disabl
         ring.style,
       ]}
     >
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <AppText role="caption" tone="muted">
-          {label}
-        </AppText>
+      <View style={compact ? undefined : { flex: 1, minWidth: 0 }}>
+        {compact ? null : (
+          <AppText role="caption" tone="muted">
+            {label}
+          </AppText>
+        )}
         <AppText numberOfLines={1}>{selected?.label}</AppText>
       </View>
       <AppIcon name={open ? "chevron-up" : "chevron-down"} size={20} color={theme.colors.onSurfaceVariant} />

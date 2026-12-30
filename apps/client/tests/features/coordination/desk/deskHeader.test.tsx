@@ -95,6 +95,7 @@ it("a viewer's menu only reads", async () => {
   await act(async () => mock.control.setRole("viewer"));
   await press("desk-menu");
   expect(screen.getByTestId("desk-open-state")).toBeTruthy();
+  expect(screen.getByTestId("coordinator-token-use")).toBeTruthy();
   expect(screen.queryByTestId("coordinator-edit")).toBeNull();
   expect(screen.queryByTestId("coordinator-remove")).toBeNull();
   expect(screen.getByTestId("coordinator-tab-chat")).toBeTruthy();

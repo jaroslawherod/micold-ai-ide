@@ -214,36 +214,28 @@ class Index(unittest.TestCase):
         flow = HEAD + '[actions.check]\nreplace = { run = "make | test", paths = ["src/**"] }\n[actions.review]\nskip = "small"\n'
         index = combined(self, {FLOW: flow}).bundle["index"]
         for name in ORDER:
-            self.assertEqual(index.count(f"| `{name}` |"), int(name != "hand-off"), name)
+            self.assertEqual(index.count(f"| `{name}` |"), 1, name)
         self.assertIn("make \\| test", index)
         self.assertIn("skipped: small", index)
         self.assertIn("src/**", index)
         self.assertIn("micold-flow:run-flow", index)
 
-    def test_the_hand_off_is_the_runtimes_until_it_runs_as_the_flow_says(self):
-        """Its text describes it, so the index does not: each action once."""
-        for files in [{}, {WORKER: "<!-- micold: replace -->\nx\n"}]:
-            result = combined(self, files)
-            self.assertNotIn("hand-off", result.bundle["index"])
-            self.assertEqual(action(result, "hand-off")["column"], "done")
+    def test_under_a_replacement_it_has_the_hand_off_alone(self):
+        """The prompt of the hand-off brings it: the project's text says nothing of it."""
+        index = combined(self, {WORKER: "<!-- micold: replace -->\nx\n"}).bundle["index"]
+        rows = [line for line in index.splitlines() if line.startswith("| done") or line.startswith("| implement")]
+        self.assertEqual(rows, ["| done | `hand-off` | hand-off (prompt) |"])
 
 
 class HandOff(unittest.TestCase):
-    def test_each_entry_is_a_mistake(self):
+    def test_a_project_adds_to_it_and_replaces_it(self):
         flow = HEAD + '''[actions.hand-off]
 before = [{ run = "a" }]
 replace = { run = "b" }
-after = [
-  { run = "c" },
-  { run = "d" },
-]
+after = [{ run = "c" }]
 '''
-        found = combine(project(self, {FLOW: flow})).mistakes
-        self.assertEqual([(m.line, m.where, m.reason) for m in found],
-                         [(line, "hand-off", "hand-off cannot be changed yet") for line in (4, 5, 6)])
-
-    def test_a_table_without_an_entry_is_none(self):
-        combined(self, {FLOW: HEAD + "[actions.hand-off]\n"})
+        steps = action(combined(self, {FLOW: flow}), "hand-off")["steps"]
+        self.assertEqual([(s["part"], s["run"]) for s in steps], [("before", "a"), ("replace", "b"), ("after", "c")])
 
 
 class Bundle(unittest.TestCase):

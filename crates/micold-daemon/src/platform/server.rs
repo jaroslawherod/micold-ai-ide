@@ -530,6 +530,10 @@ pub async fn run() -> io::Result<()> {
 /// feels immediate, cheap enough to be negligible at idle with a handful of sessions (US4).
 const SUPERVISION_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// How often the catalog is pushed for the activity times of working sessions (#3157): far inside
+/// the orchestrator's stuck window of 15 minutes.
+const ACTIVITY_PUSH_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Minimum gap between two live-output lines forwarded for the *same* create stage (BUG-009, T123).
 /// A submodule fetch emits thousands of lines; the user needs to see it moving, not to read them.
 /// Fast enough to read as motion, slow enough that the wire cost is nil.
@@ -876,7 +880,8 @@ pub async fn supervisor_tick(state: &Arc<DaemonState>) {
     for (session, content) in clipboard {
         state.broadcast(DaemonMsg::ClipboardStore { session, content });
     }
-    if !changed.is_empty() || named > 0 || signals_changed {
+    let refresh = state.activity_refresh_due(ACTIVITY_PUSH_EVERY);
+    if !changed.is_empty() || named > 0 || signals_changed || refresh {
         state.broadcast_catalog();
     }
     // The screen first, the record second — then persist the names that changed (feature
@@ -1701,6 +1706,14 @@ where
                     (result, d)
                 });
                 answer_queue_change(state, id, req, changed);
+            }
+            ClientMsg::SendNow {
+                req,
+                session,
+                entries,
+            } => {
+                let sent = state.send_now(session, &entries);
+                answer_queue_change(state, id, req, sent.map(|d| (OperationResult::Ack, d)));
             }
             ClientMsg::QueueRelease { req, session } => {
                 let delivery = state.release_queue(session);

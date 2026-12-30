@@ -55,6 +55,49 @@
       ],
       "type": "object"
     },
+    "AgentRow2": {
+      "description": "A subagent's run.",
+      "properties": {
+        "agent_type": {
+          "description": "Its type.",
+          "type": "string"
+        },
+        "at": {
+          "description": "When it began, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "model": {
+          "description": "Its model.",
+          "type": "string"
+        },
+        "returned": {
+          "description": "The size of what it returned.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session": {
+          "description": "The session.",
+          "type": "string"
+        },
+        "total": {
+          "description": "The tokens of its own requests.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session",
+        "at",
+        "agent_type",
+        "model",
+        "total",
+        "returned"
+      ],
+      "type": "object"
+    },
     "AllowedSecret": {
       "description": "A credential a Kubernetes daemon may receive.",
       "oneOf": [
@@ -365,6 +408,33 @@
           "type": "object"
         }
       ]
+    },
+    "CauseRow": {
+      "description": "The rebuilds of one cause among those listed and kept.",
+      "properties": {
+        "cause": {
+          "description": "As in [`RebuildRow`].",
+          "type": "string"
+        },
+        "count": {
+          "description": "How many.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "Their tokens.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cause",
+        "count",
+        "tokens"
+      ],
+      "type": "object"
     },
     "Change": {
       "description": "One change of the feed.",
@@ -910,6 +980,30 @@
           "type": "string"
         }
       ]
+    },
+    "CiRoundRow": {
+      "description": "The tokens of one round of CI fixes.",
+      "properties": {
+        "figures": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Figures"
+            }
+          ],
+          "description": "Its tokens."
+        },
+        "round": {
+          "description": "From 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "round",
+        "figures"
+      ],
+      "type": "object"
     },
     "CiState": {
       "description": "A pull request's CI (FR-071, FR-078).",
@@ -2393,6 +2487,40 @@
           "type": "object"
         },
         {
+          "description": "Hand messages that wait to the agent at its next pause, in the queue's order; answered `ok`,\nalso for one that was sent now before. Refused `queue_gone`, `needs_turn_end`, `session_held`,\n`not_running` or `send_now_outdated` (#3218).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "entries": {
+              "description": "The entries, from the session's input; at least one.",
+              "items": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "send_now",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "entries"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The whole input of a pending permission prompt, whose preview may be cut; answered\n`permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).",
           "properties": {
             "daemon": {
@@ -3130,6 +3258,47 @@
           "required": [
             "type",
             "subject"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Mark a suggestion of a project or coordinator, or take the mark back; answered\n`suggestion_marked` (#3141). Refused `invalid` for another subject, an unknown rule or a\nday after today.",
+          "properties": {
+            "key": {
+              "description": "The suggestion's key.",
+              "type": "string"
+            },
+            "rule": {
+              "description": "The rule's name, as in a view's suggestions.",
+              "type": "string"
+            },
+            "state": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/MarkState"
+                }
+              ],
+              "description": "What it is now."
+            },
+            "subject": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Subject"
+                }
+              ],
+              "description": "The project or coordinator."
+            },
+            "type": {
+              "const": "mark_suggestion",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "subject",
+            "rule",
+            "key",
+            "state"
           ],
           "type": "object"
         },
@@ -5372,6 +5541,95 @@
         }
       ]
     },
+    "CompactionRow": {
+      "description": "A compaction of a context.",
+      "properties": {
+        "after": {
+          "description": "The context's tokens after it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "at": {
+          "description": "When, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "before": {
+          "description": "The context's tokens before it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session": {
+          "description": "The session.",
+          "type": "string"
+        },
+        "trigger": {
+          "description": "What started it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "at",
+        "before",
+        "after",
+        "trigger"
+      ],
+      "type": "object"
+    },
+    "Comparison": {
+      "description": "Before and after the day a suggestion was done. `before` and `after` are both there, or\nneither while a side has fewer than 3.",
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "From that day on; a coordinator: after it."
+        },
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Before that day."
+        },
+        "left_out": {
+          "description": "Tasks or days whose record has the finding only within *other names*.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missing_after": {
+          "description": "The same of the second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missing_before": {
+          "description": "How many tasks or days the first side lacks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "missing_before",
+        "missing_after",
+        "left_out"
+      ],
+      "type": "object"
+    },
     "ConfirmationOperation": {
       "description": "The destructive operation an agent asked the user to confirm (#2284).",
       "oneOf": [
@@ -5693,6 +5951,26 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "CoordinatorLink": {
+      "description": "A coordinator a project's or a task's page leads to.",
+      "properties": {
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name; `None` once it was removed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "CoordinatorRow": {
@@ -6288,6 +6566,59 @@
           "type": "string"
         }
       ]
+    },
+    "DoneRow": {
+      "description": "A suggestion marked done.",
+      "properties": {
+        "compare": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Comparison"
+            }
+          ],
+          "description": "Before and after."
+        },
+        "done_on": {
+          "description": "The day it was done, since 1970-01-01 UTC.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "key": {
+          "description": "As in [`SuggestionRow`].",
+          "type": "string"
+        },
+        "rule": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TokenRule"
+            }
+          ],
+          "description": "As in [`SuggestionRow`]."
+        },
+        "still_occurs": {
+          "description": "It was found again in work that began after that day.",
+          "type": "boolean"
+        },
+        "suggestion": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SuggestionRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is found of it in the period."
+        }
+      },
+      "required": [
+        "rule",
+        "key",
+        "done_on",
+        "still_occurs",
+        "compare"
+      ],
+      "type": "object"
     },
     "EnrollmentTokenRow": {
       "description": "An enrollment token as the list shows it: no secret, not even a hash (#1729 FR-019).",
@@ -7023,6 +7354,39 @@
         }
       ]
     },
+    "Evidence": {
+      "description": "Where the largest case of a finding is.",
+      "properties": {
+        "at": {
+          "description": "When it began, in Unix milliseconds, where a list keeps it.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "What it was called on; the task's title for CI fixes; empty where no list keeps it.",
+          "type": "string"
+        },
+        "session": {
+          "description": "The session.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The task, for repeated CI fixes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "session",
+        "label"
+      ],
+      "type": "object"
+    },
     "EvidenceKind": {
       "description": "What a record is evidence of.",
       "oneOf": [
@@ -7077,6 +7441,33 @@
           "type": "string"
         }
       ]
+    },
+    "FailedRow": {
+      "description": "The failed calls of one tool.",
+      "properties": {
+        "failed": {
+          "description": "Its failed calls.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "The tokens their outputs added and cost to carry.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tool": {
+          "description": "The tool.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "failed",
+        "tokens"
+      ],
+      "type": "object"
     },
     "FailingCheck": {
       "description": "A failing check of a pull request (#2814).",
@@ -7899,6 +8290,63 @@
       ],
       "type": "object"
     },
+    "HandedView": {
+      "description": "One message sent now that the agent has not received (#3218): not editable, not removable.",
+      "properties": {
+        "id": {
+          "description": "The entry it was in the queue.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pictures": {
+          "description": "Its pictures, in order, without their bytes.",
+          "items": {
+            "$ref": "#/definitions/QueuedPicture"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "Its whole text.",
+          "type": "string"
+        },
+        "when": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HandedWhen"
+            }
+          ],
+          "description": "When the agent receives it."
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "pictures",
+        "when"
+      ],
+      "type": "object"
+    },
+    "HandedWhen": {
+      "description": "When the agent receives a message sent now.",
+      "oneOf": [
+        {
+          "const": "next",
+          "description": "Next: the open turn is its own.",
+          "type": "string"
+        },
+        {
+          "const": "next_pause",
+          "description": "At its next pause between commands, in this turn.",
+          "type": "string"
+        },
+        {
+          "const": "turn_end",
+          "description": "After this turn.",
+          "type": "string"
+        }
+      ]
+    },
     "HeldToken": {
       "description": "One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a\nvalue.",
       "properties": {
@@ -8566,6 +9014,130 @@
         }
       ]
     },
+    "MarkState": {
+      "description": "What `mark_suggestion` sets.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Done on this day, since 1970-01-01 UTC.",
+          "properties": {
+            "done": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "done"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "not_useful",
+          "description": "Not useful.",
+          "type": "string"
+        },
+        {
+          "const": "open",
+          "description": "No mark: open again.",
+          "type": "string"
+        }
+      ]
+    },
+    "Measures": {
+      "description": "What helps to see why a session is expensive.",
+      "properties": {
+        "agents": {
+          "description": "The 20 largest subagent runs.",
+          "items": {
+            "$ref": "#/definitions/AgentRow2"
+          },
+          "type": "array"
+        },
+        "causes_at_least": {
+          "description": "A day's list of rebuilds was cut: the figures of `rebuild_causes` are lower bounds.",
+          "type": "boolean"
+        },
+        "ci_rounds": {
+          "description": "A task's or project's CI fix rounds.",
+          "items": {
+            "$ref": "#/definitions/CiRoundRow"
+          },
+          "type": "array"
+        },
+        "compactions": {
+          "description": "The 20 latest compactions.",
+          "items": {
+            "$ref": "#/definitions/CompactionRow"
+          },
+          "type": "array"
+        },
+        "failed": {
+          "description": "The tools with failed calls, the most tokens first.",
+          "items": {
+            "$ref": "#/definitions/FailedRow"
+          },
+          "type": "array"
+        },
+        "more_agents": {
+          "description": "`agents` is not all.",
+          "type": "boolean"
+        },
+        "more_compactions": {
+          "description": "`compactions` is not all.",
+          "type": "boolean"
+        },
+        "more_rebuilds": {
+          "description": "`rebuilds` is not all.",
+          "type": "boolean"
+        },
+        "peak": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PeakRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The largest context; `None` without a request."
+        },
+        "rebuild_causes": {
+          "description": "All kept rebuilds by cause, the largest first.",
+          "items": {
+            "$ref": "#/definitions/CauseRow"
+          },
+          "type": "array"
+        },
+        "rebuilds": {
+          "description": "The 20 largest rebuilds.",
+          "items": {
+            "$ref": "#/definitions/RebuildRow"
+          },
+          "type": "array"
+        },
+        "startup": {
+          "description": "The startup parts, largest first.",
+          "items": {
+            "$ref": "#/definitions/StartupRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "startup",
+        "rebuilds",
+        "rebuild_causes",
+        "causes_at_least",
+        "compactions",
+        "agents",
+        "failed",
+        "ci_rounds",
+        "more_rebuilds",
+        "more_compactions",
+        "more_agents"
+      ],
+      "type": "object"
+    },
     "MemoryEvents": {
       "description": "The cumulative `memory.events` counters of a cgroup.",
       "properties": {
@@ -8905,6 +9477,27 @@
         "turns",
         "figures",
         "models"
+      ],
+      "type": "object"
+    },
+    "PeakRow": {
+      "description": "The largest context of the subject's sessions.",
+      "properties": {
+        "at": {
+          "description": "When, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "Its tokens.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tokens",
+        "at"
       ],
       "type": "object"
     },
@@ -10817,6 +11410,10 @@
     "QueuedView": {
       "description": "One message that waits.",
       "properties": {
+        "between_turns": {
+          "description": "The agent takes it only between turns: `send_now` refuses it during one (#3218).",
+          "type": "boolean"
+        },
         "id": {
           "description": "The entry, as the queue requests name it.",
           "format": "uint64",
@@ -10833,6 +11430,10 @@
         "text": {
           "description": "Its whole text.",
           "type": "string"
+        },
+        "unsure": {
+          "description": "It was sent now, and the agent may not have received it (#3218).",
+          "type": "boolean"
         }
       },
       "required": [
@@ -10856,6 +11457,42 @@
           "type": "string"
         }
       ]
+    },
+    "RebuildRow": {
+      "description": "A cache that was written again.",
+      "properties": {
+        "at": {
+          "description": "When, in Unix milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "cause": {
+          "description": "`compaction`, `changed`, `pause` or `unknown`.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "`micold` or `harness`.",
+          "type": "string"
+        },
+        "session": {
+          "description": "The session.",
+          "type": "string"
+        },
+        "tokens": {
+          "description": "The tokens written again.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session",
+        "at",
+        "tokens",
+        "cause",
+        "owner"
+      ],
+      "type": "object"
     },
     "RegistryProject": {
       "description": "One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).",
@@ -13353,6 +13990,19 @@
           "type": "object"
         },
         {
+          "description": "The answer to `mark_suggestion` (#3141).",
+          "properties": {
+            "type": {
+              "const": "suggestion_marked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `get_startup` (#2061 M6a3).",
           "properties": {
             "startup": {
@@ -14565,6 +15215,16 @@
     "SessionInputView": {
       "description": "What a structured session's windows show of its input.",
       "properties": {
+        "handed": {
+          "description": "The messages sent now that the agent has not received, in the order it receives them. Absent\nfrom a daemon that does not know `send_now`, which is then not offered (#3218).",
+          "items": {
+            "$ref": "#/definitions/HandedView"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "hold": {
           "description": "The daemon holds the queue: none of it is sent until it is released.",
           "type": "boolean"
@@ -14783,6 +15443,42 @@
         "state",
         "started_at",
         "output_lines"
+      ],
+      "type": "object"
+    },
+    "SideRow": {
+      "description": "The medians of one side of a comparison, per task or per turn.",
+      "properties": {
+        "n": {
+          "description": "The tasks or days.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "saving": {
+          "description": "The finding's expected saving, price-weighted.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "description": "The total tokens.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weighted": {
+          "description": "The total, price-weighted.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n",
+        "saving",
+        "total",
+        "weighted"
       ],
       "type": "object"
     },
@@ -15135,6 +15831,46 @@
           "type": "string"
         }
       ]
+    },
+    "StartupRow": {
+      "description": "One named part of what a context started with.",
+      "properties": {
+        "name": {
+          "description": "As in [`SourceItem`].",
+          "type": "string"
+        },
+        "not_used": {
+          "description": "A tool, server, skill or agent that no session of the view used.",
+          "type": "boolean"
+        },
+        "part": {
+          "description": "As in [`SourceItem`].",
+          "type": "string"
+        },
+        "source": {
+          "description": "As in [`SourceRow`].",
+          "type": "string"
+        },
+        "thing": {
+          "description": "As in [`SourceItem`].",
+          "type": "string"
+        },
+        "tokens": {
+          "description": "Its tokens at the start, of all contexts.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "part",
+        "thing",
+        "name",
+        "tokens",
+        "not_used"
+      ],
+      "type": "object"
     },
     "StartupRun": {
       "description": "How a run of a daemon's start script ended (#2061 M6a3).",
@@ -15525,7 +16261,7 @@
       "type": "object"
     },
     "SubjectKind": {
-      "description": "Whose token use is asked for. A project's and a coordinator's come with M2.",
+      "description": "Whose token use is asked for.",
       "oneOf": [
         {
           "const": "task",
@@ -15536,8 +16272,115 @@
           "const": "session",
           "description": "One session.",
           "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "A project, by its registry identity: its tasks and its sessions without a task.",
+          "type": "string"
+        },
+        {
+          "const": "coordinator",
+          "description": "A coordinator: its own sessions, with the tasks it handed out beside them.",
+          "type": "string"
         }
       ]
+    },
+    "SuggestionOwner": {
+      "description": "Whose change a suggestion is.",
+      "oneOf": [
+        {
+          "const": "micold",
+          "description": "Micold's own tools, skills, agents and messages.",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "The project's instructions and settings.",
+          "type": "string"
+        },
+        {
+          "const": "coordinator",
+          "description": "The coordinator's state area.",
+          "type": "string"
+        }
+      ]
+    },
+    "SuggestionRow": {
+      "description": "One suggested change.",
+      "properties": {
+        "cases": {
+          "description": "How many cases.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The largest case; `None` for a part never used."
+        },
+        "key": {
+          "description": "The tool, file, part (`<thing>:<name>`), cause or agent type; `ci_fixes` for that rule.",
+          "type": "string"
+        },
+        "owner": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SuggestionOwner"
+            }
+          ],
+          "description": "Who can make the change."
+        },
+        "rule": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TokenRule"
+            }
+          ],
+          "description": "The rule it comes from."
+        },
+        "sessions": {
+          "description": "The sessions it was found in.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tasks": {
+          "description": "The tasks it was found in.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "The tokens the change would have saved; 0 for a rebuild, which saves weighted only.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weighted": {
+          "description": "The same, price-weighted.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rule",
+        "key",
+        "owner",
+        "cases",
+        "tasks",
+        "sessions",
+        "tokens",
+        "weighted"
+      ],
+      "type": "object"
     },
     "TakenMessage": {
       "description": "A waiting message taken back into the prompt: its text and pictures, no longer in the queue.",
@@ -16143,6 +16986,10 @@
             "null"
           ]
         },
+        "slot_released": {
+          "description": "It gave its place up because its worker is dead, and holds none until that runs again (#2904).",
+          "type": "boolean"
+        },
         "start_cause": {
           "anyOf": [
             {
@@ -16295,12 +17142,72 @@
         }
       ]
     },
+    "TokenRule": {
+      "description": "A rule of the suggested changes (FR-021).",
+      "oneOf": [
+        {
+          "const": "oversized_output",
+          "description": "An oversized tool output.",
+          "type": "string"
+        },
+        {
+          "const": "read_again",
+          "description": "An unchanged file read again.",
+          "type": "string"
+        },
+        {
+          "const": "never_used",
+          "description": "A startup part never used.",
+          "type": "string"
+        },
+        {
+          "const": "cache_rebuilt",
+          "description": "The cache rebuilt after a pause, or after a changed model or effort.",
+          "type": "string"
+        },
+        {
+          "const": "subagent_return",
+          "description": "A subagent returned too much.",
+          "type": "string"
+        },
+        {
+          "const": "ci_fixes",
+          "description": "Repeated CI fixes.",
+          "type": "string"
+        }
+      ]
+    },
     "TokenUseView": {
-      "description": "The token use of a task or a session.",
+      "description": "The token use of a task, a session, a project or a coordinator.",
       "properties": {
         "at_least": {
           "description": "A session's figures are lower bounds.",
           "type": "boolean"
+        },
+        "beside": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Figures"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Not part of `total`: a project's coordinators', or the tasks a coordinator handed out."
+        },
+        "coordinators": {
+          "description": "The coordinators of a project, or the one that handed out a task.",
+          "items": {
+            "$ref": "#/definitions/CoordinatorLink"
+          },
+          "type": "array"
+        },
+        "done": {
+          "description": "Those marked done.",
+          "items": {
+            "$ref": "#/definitions/DoneRow"
+          },
+          "type": "array"
         },
         "incomplete": {
           "description": "Sessions that lack something.",
@@ -16308,6 +17215,14 @@
             "$ref": "#/definitions/IncompleteNote"
           },
           "type": "array"
+        },
+        "measures": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Measures"
+            }
+          ],
+          "description": "The measurements."
         },
         "micold_tool_outputs": {
           "description": "Micold's tools' outputs, counted as conversation and named beside Micold.",
@@ -16329,6 +17244,13 @@
             "string",
             "null"
           ]
+        },
+        "not_useful": {
+          "description": "Those marked not useful.",
+          "items": {
+            "$ref": "#/definitions/SuggestionRow"
+          },
+          "type": "array"
         },
         "nothing": {
           "anyOf": [
@@ -16367,14 +17289,14 @@
           "type": "boolean"
         },
         "rows": {
-          "description": "A task's sessions.",
+          "description": "A task's sessions; a project's tasks and sessions without one; a coordinator's sessions\nand the tasks it handed out. The 500 newest.",
           "items": {
             "$ref": "#/definitions/UseRow"
           },
           "type": "array"
         },
         "rows_left": {
-          "description": "Sessions that are not in `rows`.",
+          "description": "Rows that are not in `rows`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -16401,6 +17323,13 @@
             }
           ],
           "description": "What it is of."
+        },
+        "suggestions": {
+          "description": "The open suggestions, the largest weighted saving first. Savings can overlap.",
+          "items": {
+            "$ref": "#/definitions/SuggestionRow"
+          },
+          "type": "array"
         },
         "tools": {
           "description": "By tool, largest first.",
@@ -16433,8 +17362,13 @@
         "reads",
         "more_outputs",
         "more_reads",
+        "measures",
+        "suggestions",
+        "done",
+        "not_useful",
         "rows",
-        "rows_left"
+        "rows_left",
+        "coordinators"
       ],
       "type": "object"
     },
@@ -16747,7 +17681,7 @@
       "type": "object"
     },
     "UseRow": {
-      "description": "One session of a task.",
+      "description": "One task or session in a list.",
       "properties": {
         "figures": {
           "allOf": [
@@ -16758,8 +17692,16 @@
           "description": "Its tokens."
         },
         "id": {
-          "description": "The session.",
+          "description": "The task or session.",
           "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SubjectKind"
+            }
+          ],
+          "description": "`task` or `session`: what `id` names and which page it opens."
         },
         "name": {
           "description": "Its name, where it is known.",
@@ -16782,6 +17724,7 @@
         }
       },
       "required": [
+        "kind",
         "id",
         "started",
         "figures",

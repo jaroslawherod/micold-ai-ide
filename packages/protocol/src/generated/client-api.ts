@@ -521,6 +521,23 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The entries, from the session's input; at least one.
+       *
+       * @minItems 1
+       */
+      entries: [number, ...number[]];
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "send_now";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The prompt's id, from `permission_requested`.
        */
       prompt: number;
@@ -886,6 +903,25 @@ export type ClientRequest1 =
        */
       subject: Subject;
       type: "get_token_use";
+    }
+  | {
+      /**
+       * The suggestion's key.
+       */
+      key: string;
+      /**
+       * The rule's name, as in a view's suggestions.
+       */
+      rule: string;
+      /**
+       * What it is now.
+       */
+      state: MarkState;
+      /**
+       * The project or coordinator.
+       */
+      subject: Subject;
+      type: "mark_suggestion";
     }
   | {
       /**
@@ -1967,9 +2003,18 @@ export type ReviewOutcome = "applied" | "answered";
  */
 export type Period = "d7" | "d30" | "d90" | "all";
 /**
- * Whose token use is asked for. A project's and a coordinator's come with M2.
+ * Whose token use is asked for.
  */
-export type SubjectKind = "task" | "session";
+export type SubjectKind = "task" | "session" | "project" | "coordinator";
+/**
+ * What `mark_suggestion` sets.
+ */
+export type MarkState =
+  | {
+      done: number;
+    }
+  | "not_useful"
+  | "open";
 /**
  * See [`StartupScriptForm::on_failure`].
  */
@@ -2702,6 +2747,9 @@ export type ServerMessage1 =
        * What was asked for.
        */
       view: TokenUseView;
+    }
+  | {
+      type: "suggestion_marked";
     }
   | {
       /**
@@ -3734,6 +3782,10 @@ export type CommandKindName = "skill" | "custom" | "built_in" | "app";
  */
 export type TerminalReason = "config" | "mcp" | "agents" | "login" | "logout" | "cli";
 /**
+ * When the agent receives a message sent now.
+ */
+export type HandedWhen = "next" | "next_pause" | "turn_end";
+/**
  * Where a session's turn stands.
  */
 export type TurnView =
@@ -3829,6 +3881,15 @@ export type ChangedFileStatus = "added" | "modified" | "deleted" | "renamed" | "
  * What a review comment's state means to the user (#2061 M5e2).
  */
 export type CommentStatus = "draft" | "sent" | "applied" | "answered";
+/**
+ * A rule of the suggested changes (FR-021).
+ */
+export type TokenRule =
+  "oversized_output" | "read_again" | "never_used" | "cache_rebuilt" | "subagent_return" | "ci_fixes";
+/**
+ * Whose change a suggestion is.
+ */
+export type SuggestionOwner = "micold" | "project" | "coordinator";
 /**
  * Why there is nothing to show.
  */
@@ -6203,6 +6264,10 @@ export interface TaskRow {
    */
   session?: string | null;
   /**
+   * It gave its place up because its worker is dead, and holds none until that runs again (#2904).
+   */
+  slot_released?: boolean;
+  /**
    * How its last start ended, while it waits in TODO after one without a worker (#2915).
    */
   start_cause?: StartEnd | null;
@@ -6533,6 +6598,11 @@ export interface SessionCommand {
  */
 export interface SessionInputView {
   /**
+   * The messages sent now that the agent has not received, in the order it receives them. Absent
+   * from a daemon that does not know `send_now`, which is then not offered (#3218).
+   */
+  handed?: HandedView[] | null;
+  /**
    * The daemon holds the queue: none of it is sent until it is released.
    */
   hold: boolean;
@@ -6546,11 +6616,11 @@ export interface SessionInputView {
   turn: TurnView;
 }
 /**
- * One message that waits.
+ * One message sent now that the agent has not received (#3218): not editable, not removable.
  */
-export interface QueuedView {
+export interface HandedView {
   /**
-   * The entry, as the queue requests name it.
+   * The entry it was in the queue.
    */
   id: number;
   /**
@@ -6561,6 +6631,10 @@ export interface QueuedView {
    * Its whole text.
    */
   text: string;
+  /**
+   * When the agent receives it.
+   */
+  when: HandedWhen;
 }
 /**
  * A picture of a message that waits.
@@ -6574,6 +6648,31 @@ export interface QueuedPicture {
    * Its size in bytes.
    */
   size: number;
+}
+/**
+ * One message that waits.
+ */
+export interface QueuedView {
+  /**
+   * The agent takes it only between turns: `send_now` refuses it during one (#3218).
+   */
+  between_turns?: boolean;
+  /**
+   * The entry, as the queue requests name it.
+   */
+  id: number;
+  /**
+   * Its pictures, in order, without their bytes.
+   */
+  pictures: QueuedPicture[];
+  /**
+   * Its whole text.
+   */
+  text: string;
+  /**
+   * It was sent now, and the agent may not have received it (#3218).
+   */
+  unsure?: boolean;
 }
 /**
  * One model the agent reported it accepts. No effort support: the effort chip has its own.
@@ -7045,7 +7144,7 @@ export interface PlanWindow {
   used_tenths: number;
 }
 /**
- * The token use of a task or a session.
+ * The token use of a task, a session, a project or a coordinator.
  */
 export interface TokenUseView {
   /**
@@ -7053,9 +7152,25 @@ export interface TokenUseView {
    */
   at_least: boolean;
   /**
+   * Not part of `total`: a project's coordinators', or the tasks a coordinator handed out.
+   */
+  beside?: Figures | null;
+  /**
+   * The coordinators of a project, or the one that handed out a task.
+   */
+  coordinators: CoordinatorLink[];
+  /**
+   * Those marked done.
+   */
+  done: DoneRow[];
+  /**
    * Sessions that lack something.
    */
   incomplete: IncompleteNote[];
+  /**
+   * The measurements.
+   */
+  measures: Measures;
   /**
    * Micold's tools' outputs, counted as conversation and named beside Micold.
    */
@@ -7072,6 +7187,10 @@ export interface TokenUseView {
    * Its name.
    */
   name?: string | null;
+  /**
+   * Those marked not useful.
+   */
+  not_useful: SuggestionRow[];
   /**
    * Why there is nothing to show.
    */
@@ -7093,11 +7212,12 @@ export interface TokenUseView {
    */
   removed: boolean;
   /**
-   * A task's sessions.
+   * A task's sessions; a project's tasks and sessions without one; a coordinator's sessions
+   * and the tasks it handed out. The 500 newest.
    */
   rows: UseRow[];
   /**
-   * Sessions that are not in `rows`.
+   * Rows that are not in `rows`.
    */
   rows_left: number;
   /**
@@ -7113,6 +7233,10 @@ export interface TokenUseView {
    */
   subject: Subject;
   /**
+   * The open suggestions, the largest weighted saving first. Savings can overlap.
+   */
+  suggestions: SuggestionRow[];
+  /**
    * By tool, largest first.
    */
   tools: ToolRow[];
@@ -7120,6 +7244,190 @@ export interface TokenUseView {
    * All requests.
    */
   total: Figures;
+}
+/**
+ * Tokens of requests, by kind.
+ */
+export interface Figures {
+  /**
+   * Input tokens neither written to nor read from the cache.
+   */
+  input: number;
+  /**
+   * Output tokens.
+   */
+  output: number;
+  /**
+   * Read from the cache.
+   */
+  read: number;
+  /**
+   * The part of `total` whose kinds and models are estimated.
+   */
+  split_estimated: number;
+  /**
+   * The sum of the four.
+   */
+  total: number;
+  /**
+   * The price-weighted figure.
+   */
+  weighted: number;
+  /**
+   * Written to the cache.
+   */
+  written: number;
+}
+/**
+ * A coordinator a project's or a task's page leads to.
+ */
+export interface CoordinatorLink {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its name; `None` once it was removed.
+   */
+  name?: string | null;
+}
+/**
+ * A suggestion marked done.
+ */
+export interface DoneRow {
+  /**
+   * Before and after.
+   */
+  compare: Comparison;
+  /**
+   * The day it was done, since 1970-01-01 UTC.
+   */
+  done_on: number;
+  /**
+   * As in [`SuggestionRow`].
+   */
+  key: string;
+  /**
+   * As in [`SuggestionRow`].
+   */
+  rule: TokenRule;
+  /**
+   * It was found again in work that began after that day.
+   */
+  still_occurs: boolean;
+  /**
+   * What is found of it in the period.
+   */
+  suggestion?: SuggestionRow | null;
+}
+/**
+ * Before and after the day a suggestion was done. `before` and `after` are both there, or
+ * neither while a side has fewer than 3.
+ */
+export interface Comparison {
+  /**
+   * From that day on; a coordinator: after it.
+   */
+  after?: SideRow | null;
+  /**
+   * Before that day.
+   */
+  before?: SideRow | null;
+  /**
+   * Tasks or days whose record has the finding only within *other names*.
+   */
+  left_out: number;
+  /**
+   * The same of the second.
+   */
+  missing_after: number;
+  /**
+   * How many tasks or days the first side lacks.
+   */
+  missing_before: number;
+}
+/**
+ * The medians of one side of a comparison, per task or per turn.
+ */
+export interface SideRow {
+  /**
+   * The tasks or days.
+   */
+  n: number;
+  /**
+   * The finding's expected saving, price-weighted.
+   */
+  saving: number;
+  /**
+   * The total tokens.
+   */
+  total: number;
+  /**
+   * The total, price-weighted.
+   */
+  weighted: number;
+}
+/**
+ * One suggested change.
+ */
+export interface SuggestionRow {
+  /**
+   * How many cases.
+   */
+  cases: number;
+  /**
+   * The largest case; `None` for a part never used.
+   */
+  evidence?: Evidence | null;
+  /**
+   * The tool, file, part (`<thing>:<name>`), cause or agent type; `ci_fixes` for that rule.
+   */
+  key: string;
+  /**
+   * Who can make the change.
+   */
+  owner: SuggestionOwner;
+  /**
+   * The rule it comes from.
+   */
+  rule: TokenRule;
+  /**
+   * The sessions it was found in.
+   */
+  sessions: number;
+  /**
+   * The tasks it was found in.
+   */
+  tasks: number;
+  /**
+   * The tokens the change would have saved; 0 for a rebuild, which saves weighted only.
+   */
+  tokens: number;
+  /**
+   * The same, price-weighted.
+   */
+  weighted: number;
+}
+/**
+ * Where the largest case of a finding is.
+ */
+export interface Evidence {
+  /**
+   * When it began, in Unix milliseconds, where a list keeps it.
+   */
+  at?: number | null;
+  /**
+   * What it was called on; the task's title for CI fixes; empty where no list keeps it.
+   */
+  label: string;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * The task, for repeated CI fixes.
+   */
+  task?: string | null;
 }
 /**
  * A session whose figures lack something.
@@ -7137,6 +7445,227 @@ export interface IncompleteNote {
    * The session.
    */
   session: string;
+}
+/**
+ * What helps to see why a session is expensive.
+ */
+export interface Measures {
+  /**
+   * The 20 largest subagent runs.
+   */
+  agents: AgentRow2[];
+  /**
+   * A day's list of rebuilds was cut: the figures of `rebuild_causes` are lower bounds.
+   */
+  causes_at_least: boolean;
+  /**
+   * A task's or project's CI fix rounds.
+   */
+  ci_rounds: CiRoundRow[];
+  /**
+   * The 20 latest compactions.
+   */
+  compactions: CompactionRow[];
+  /**
+   * The tools with failed calls, the most tokens first.
+   */
+  failed: FailedRow[];
+  /**
+   * `agents` is not all.
+   */
+  more_agents: boolean;
+  /**
+   * `compactions` is not all.
+   */
+  more_compactions: boolean;
+  /**
+   * `rebuilds` is not all.
+   */
+  more_rebuilds: boolean;
+  /**
+   * The largest context; `None` without a request.
+   */
+  peak?: PeakRow | null;
+  /**
+   * All kept rebuilds by cause, the largest first.
+   */
+  rebuild_causes: CauseRow[];
+  /**
+   * The 20 largest rebuilds.
+   */
+  rebuilds: RebuildRow[];
+  /**
+   * The startup parts, largest first.
+   */
+  startup: StartupRow[];
+}
+/**
+ * A subagent's run.
+ */
+export interface AgentRow2 {
+  /**
+   * Its type.
+   */
+  agent_type: string;
+  /**
+   * When it began, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * Its model.
+   */
+  model: string;
+  /**
+   * The size of what it returned.
+   */
+  returned: number;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * The tokens of its own requests.
+   */
+  total: number;
+}
+/**
+ * The tokens of one round of CI fixes.
+ */
+export interface CiRoundRow {
+  /**
+   * Its tokens.
+   */
+  figures: Figures;
+  /**
+   * From 1.
+   */
+  round: number;
+}
+/**
+ * A compaction of a context.
+ */
+export interface CompactionRow {
+  /**
+   * The context's tokens after it.
+   */
+  after: number;
+  /**
+   * When, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * The context's tokens before it.
+   */
+  before: number;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * What started it.
+   */
+  trigger: string;
+}
+/**
+ * The failed calls of one tool.
+ */
+export interface FailedRow {
+  /**
+   * Its failed calls.
+   */
+  failed: number;
+  /**
+   * The tokens their outputs added and cost to carry.
+   */
+  tokens: number;
+  /**
+   * The tool.
+   */
+  tool: string;
+}
+/**
+ * The largest context of the subject's sessions.
+ */
+export interface PeakRow {
+  /**
+   * When, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * Its tokens.
+   */
+  tokens: number;
+}
+/**
+ * The rebuilds of one cause among those listed and kept.
+ */
+export interface CauseRow {
+  /**
+   * As in [`RebuildRow`].
+   */
+  cause: string;
+  /**
+   * How many.
+   */
+  count: number;
+  /**
+   * Their tokens.
+   */
+  tokens: number;
+}
+/**
+ * A cache that was written again.
+ */
+export interface RebuildRow {
+  /**
+   * When, in Unix milliseconds.
+   */
+  at: number;
+  /**
+   * `compaction`, `changed`, `pause` or `unknown`.
+   */
+  cause: string;
+  /**
+   * `micold` or `harness`.
+   */
+  owner: string;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * The tokens written again.
+   */
+  tokens: number;
+}
+/**
+ * One named part of what a context started with.
+ */
+export interface StartupRow {
+  /**
+   * As in [`SourceItem`].
+   */
+  name: string;
+  /**
+   * A tool, server, skill or agent that no session of the view used.
+   */
+  not_used: boolean;
+  /**
+   * As in [`SourceItem`].
+   */
+  part: string;
+  /**
+   * As in [`SourceRow`].
+   */
+  source: string;
+  /**
+   * As in [`SourceItem`].
+   */
+  thing: string;
+  /**
+   * Its tokens at the start, of all contexts.
+   */
+  tokens: number;
 }
 /**
  * One large output, or one file read again.
@@ -7206,39 +7735,6 @@ export interface PartRow {
   turns: number;
 }
 /**
- * Tokens of requests, by kind.
- */
-export interface Figures {
-  /**
-   * Input tokens neither written to nor read from the cache.
-   */
-  input: number;
-  /**
-   * Output tokens.
-   */
-  output: number;
-  /**
-   * Read from the cache.
-   */
-  read: number;
-  /**
-   * The part of `total` whose kinds and models are estimated.
-   */
-  split_estimated: number;
-  /**
-   * The sum of the four.
-   */
-  total: number;
-  /**
-   * The price-weighted figure.
-   */
-  weighted: number;
-  /**
-   * Written to the cache.
-   */
-  written: number;
-}
-/**
  * The tokens of one model and effort.
  */
 export interface ModelRow {
@@ -7256,7 +7752,7 @@ export interface ModelRow {
   model: string;
 }
 /**
- * One session of a task.
+ * One task or session in a list.
  */
 export interface UseRow {
   /**
@@ -7264,9 +7760,13 @@ export interface UseRow {
    */
   figures: Figures;
   /**
-   * The session.
+   * The task or session.
    */
   id: string;
+  /**
+   * `task` or `session`: what `id` names and which page it opens.
+   */
+  kind: SubjectKind;
   /**
    * Its name, where it is known.
    */

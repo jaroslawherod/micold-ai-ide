@@ -28,7 +28,7 @@ A reader is `forbidden`; an unknown session `not_found`; a terminal one `refused
 | `needs_turn_end` | `needs_turn_end` | `send_now` of one slash command during a turn | The worker can take this command only between turns. |
 | `turn_ended` | `turn_ended` | the named turn is not open | The turn had already ended. Nothing was interrupted. |
 | `session_held` | `held` | a start-up script runs or the service holds the sessions back | The session is kept from working right now. The message keeps waiting. |
-| `not_running` | `not_running` | the agent does not run | existing text |
+| `session_not_running` | `not_running` | the agent does not run | existing text (existing) |
 | `send_now_outdated` | none | the daemon did not announce `send-now/1` (`send_now`) or `send-now/2` (`interrupt_and_send`) | This daemon is too old for this. Update it. |
 | `on_hold`, `waits_for_room` | none | the worker's task is on hold or waits for room (#2956) | as for `send_prompt` |
 
@@ -39,10 +39,10 @@ A reader is `forbidden`; an unknown session `not_found`; a terminal one `refused
 `session_input` and `transcript_opened.input` carry the extended `SessionInputView` ([../data-model.md](../data-model.md)). All fields are
 additions. A handed-over message is not in `queue`.
 
-## Daemon wire, protocol 140 → 141
+## Daemon wire, protocol 141 → 142
 
 - `ClientMsg::SendNow { req, session, entries: Vec<QueueEntryId> }` and `ClientMsg::InterruptAndSend { req, session, turn, entry }`, answered
-  `OperationOk(Ack)` or `OperationError` with the `detail` above. `InterruptAndSend` comes with M3: protocol 142,
+  `OperationOk(Ack)` or `OperationError` with the `detail` above. `InterruptAndSend` comes with M3: protocol 143,
   capability `send-now/2`, and `StructuredInput.interrupt_and_send: bool`, which the view passes on; the client offers it only then.
 - `DaemonMsg::StructuredInput.handed: Option<Vec<HandedSummary>>`, defaulted: an older daemon's is `None`.
   `HandedSummary.when` is `next`, `next_pause` or `turn_end` ([../data-model.md](../data-model.md), *View types*).

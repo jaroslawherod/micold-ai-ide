@@ -28,8 +28,9 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tier**: light
 ```
 
-**Tier** picks the model that implements the milestone. Cheaper tiers cost less per call; the
-session model is for work that needs judgment.
+**Tier** picks the effort that implements the milestone; every tier runs on Sonnet
+([../flows/feature.md](../flows/feature.md)). Lower effort costs less; higher effort is for work that needs
+judgment.
 
 - `docs`: every task's file paths are docs or spec files (no code, tests, scripts, CI or build
   config).

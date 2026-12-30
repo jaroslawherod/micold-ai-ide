@@ -1168,7 +1168,9 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "report_done",
         description: "Report your unit's outcome to your coordinator (workers only), with the \
-            pull requests you opened. The unit stays running until the coordinator closes it.",
+            pull requests you opened. The unit stays running: once your task is Done the runtime \
+            may ask you for its hand-off, and closes the unit after it; any other unit the \
+            coordinator closes.",
         properties: || {
             json!({
                 "outcome": {"type": "string", "enum": ["succeeded", "failed"]},
@@ -1240,7 +1242,8 @@ const TOOLS: &[Tool] = &[
             lists; a kept worker keeps its files and takes no place, and its pod comes back for a \
             session that is started in it; it is released by itself once its work is pushed; lost says \
             that its work was gone already. On a worker that is \
-            still starting it cancels the start.",
+            still starting it cancels the start. The runtime itself closes the unit of a task that is \
+            Done; a call before that cancels the hand-off of its issue.",
         properties: session_property,
         required: &["session"],
         read_only: false,
@@ -1547,6 +1550,27 @@ const TOOLS: &[Tool] = &[
             })
         },
         required: &["missing"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "report_hand_off",
+        description: "Report the hand-off of your task (workers only): the last turn, which the runtime \
+            asks for once the task is Done. The runtime reads the issue after it, tells your \
+            coordinator when it is open and closes your unit: end your turn. Not before you were \
+            asked. A repeat gets the same answer.",
+        properties: || {
+            json!({
+                "outcome": {"type": "string", "enum": ["finished", "left"],
+                    "description": "`finished`: every acceptance line holds and the issue is closed. \
+                        `left`: something is left, or stopped you."},
+                "body": {"type": "string", "minLength": 1,
+                    "description": "How each acceptance line was checked, and what is left with the \
+                        numbers of its issues, at most 8 KiB."},
+            })
+        },
+        required: &["outcome", "body"],
         read_only: false,
         destructive: false,
         shipped: true,
@@ -1985,6 +2009,7 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         | "report_pr"
         | "record_plan"
         | "report_not_ready"
+        | "report_hand_off"
         | "report_plan_invalid"
         | "watch_pr"
         | "list_prs"

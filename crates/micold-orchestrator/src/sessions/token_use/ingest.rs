@@ -40,6 +40,9 @@ pub enum Stored {
     NotYet,
 }
 
+/// What one change of the feed is about: a session, its project and its coordinator.
+type Of = (String, Option<String>, Option<String>);
+
 /// The one writer of the token-use tables.
 pub struct TokenUse {
     pub(super) db: Arc<StoreHandle>,
@@ -48,8 +51,8 @@ pub struct TokenUse {
     writer: Mutex<HashMap<(String, String), i64>>,
     /// The instances that were asked for their rest, each by one call.
     pub(super) asked: Mutex<HashMap<String, Arc<tokio::sync::OnceCell<()>>>>,
-    /// What was stored since the feed looked last, one for a session.
-    changes: Mutex<BTreeMap<String, Touched>>,
+    /// What was stored since the feed looked last, one for a session or a mark's subject.
+    changes: Mutex<BTreeMap<Of, Touched>>,
     stored: tokio::sync::Notify,
 }
 
@@ -67,7 +70,13 @@ impl TokenUse {
     /// Keeps `touched` for the feed and wakes it.
     pub(crate) fn tell(&self, touched: Touched) {
         let mut changes = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
-        changes.insert(touched.session.clone(), touched);
+        // A mark has no session: it is told by its project or coordinator.
+        let of = (
+            touched.session.clone(),
+            touched.project.clone(),
+            touched.coordinator.clone(),
+        );
+        changes.insert(of, touched);
         self.stored.notify_one();
     }
 

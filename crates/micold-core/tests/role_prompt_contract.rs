@@ -119,15 +119,19 @@ fn the_worker_prompts_match_the_catalog() {
     for text in [template(Role::Worker), OWN] {
         check(text, "worker", "(coordinators only", &all);
     }
-    let all = [&all[..], &["report_not_ready"]].concat();
+    let all = [&all[..], &["report_not_ready", "report_hand_off"]].concat();
     check(WORKER_TEMPLATE, "worker", "(coordinators only", &all);
 }
 
-/// #3060 FR-019: this repository's workers keep the instructions of before the flows.
+/// #3060 FR-019: this repository's workers keep the instructions of before the flows, but for what comes
+/// after the merge, which the hand-off of the preset takes over.
 #[test]
 fn this_repositorys_workers_read_what_they_read_before_the_flows() {
     let own = OWN.strip_prefix(REPLACE_MARKER).expect("it replaces");
-    assert_eq!(own.trim(), template(Role::Worker).trim());
+    let (before, after) = template(Role::Worker).split_once("## Handoff\n").unwrap();
+    let (_, jobs) = after.split_once("Say what is missing.\n\n").unwrap();
+    let expected = format!("{before}## Background jobs\n\n{jobs}");
+    assert_eq!(own.trim(), expected.trim());
 }
 
 /// #3060 FR-018, US2.12: an action is described where the flow's table has it, and nowhere else.
@@ -190,6 +194,7 @@ fn the_worker_prompt_names_the_program_by_its_full_path() {
         ),
         ("wait: hand in the plan", "record_plan("),
         ("wait: report the pull request", "report_pr("),
+        ("action done: hand-off", "report_hand_off("),
         ("stop: ask your coordinator", "ask_coordinator"),
     ] {
         let row = text
@@ -301,6 +306,24 @@ fn the_coordinator_prompt_says_where_the_user_answers_a_user_only_question() {
     }
 }
 
+/// #3229 FR-014: a compaction takes the notes out of the context, so they are read again after it.
+#[test]
+fn the_coordinator_prompt_says_to_read_the_notes_again_after_a_compaction() {
+    let text = include_str!("../prompts/coordinator.md");
+    let said = text
+        .lines()
+        .find(|line| line.contains("`memory.md`") && line.contains("Read all three"))
+        .expect("the prompt says when to read the notes");
+    for part in [
+        "`decisions.md`",
+        "`notes/`",
+        "when you start or resume",
+        "again after your context was compacted",
+    ] {
+        assert!(said.contains(part), "`{part}` is missing: {said}");
+    }
+}
+
 /// #2901 FR-014: what a coordinator does about a question a worker wrote instead of asking it.
 #[test]
 fn the_coordinator_prompt_says_how_to_answer_a_worker_question() {
@@ -312,6 +335,38 @@ fn the_coordinator_prompt_says_how_to_answer_a_worker_question() {
     for part in ["send_session_input", "answer_question", "ask the user"] {
         assert!(said.contains(part), "{said}");
     }
+}
+
+/// #3060 FR-030, FR-032: a task without a pull request is Done with the report of its worker, whose hand-off a
+/// `close_unit` would cancel.
+#[test]
+fn a_coordinator_does_not_close_the_unit_of_a_task_that_is_done() {
+    let text = include_str!("../prompts/coordinator.md");
+    let line = |start: &str| {
+        let found = text.lines().find(|line| line.starts_with(start));
+        found.unwrap_or_else(|| panic!("no line {start}"))
+    };
+    let done = line("- done:");
+    for part in ["leave the unit alone", "the runtime closes the unit after"] {
+        assert!(done.contains(part), "`{part}` is missing: {done}");
+    }
+    let close = line("- `close_unit(session)`");
+    for part in [
+        "Do not call it for a task that is Done",
+        "cancels the hand-off",
+    ] {
+        assert!(close.contains(part), "`{part}` is missing: {close}");
+    }
+    let event = line("- event:");
+    assert!(event.contains("a task is Done, but its issue"), "{event}");
+    let listing = catalog();
+    let tools = listing.as_array().or(listing["tools"].as_array()).unwrap();
+    let report = tools.iter().find(|tool| tool["name"] == "report_done");
+    let said = report.unwrap()["description"].as_str().unwrap();
+    assert!(
+        said.contains("the runtime may ask you for its hand-off"),
+        "{said}"
+    );
 }
 
 /// #2996 FR-036: what a coordinator can propose, and what tells it that a script failed.
@@ -387,8 +442,13 @@ fn a_tool_written_without_arguments_is_still_a_catalogued_tool() {
 }
 
 #[test]
-fn the_worker_prompts_have_a_handoff_section() {
-    for text in [template(Role::Worker), WORKER_TEMPLATE, OWN] {
+fn the_worker_prompt_without_a_flow_has_a_handoff_section() {
+    for text in [WORKER_TEMPLATE, OWN] {
+        assert!(!text.to_lowercase().contains("handoff"), "the flow has it");
+        assert!(text.contains("background shell job"));
+    }
+    {
+        let text = template(Role::Worker);
         assert!(
             text.contains("## Handoff"),
             "the worker prompt lost its Handoff section"

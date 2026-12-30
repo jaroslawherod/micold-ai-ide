@@ -342,6 +342,32 @@ class Reported(unittest.TestCase):
             stand.next()
             self.assertEqual(stand.says("done", "ready/1"), "passed: ready/1")
 
+    def test_a_hand_off_that_is_asked_for_again_has_its_time_again(self):
+        """The runtime asks again after 30 minutes, in the same session as a rule (#3060 FR-031)."""
+        for late in [False, True]:
+            with self.subTest(late=late):
+                stand = Stand(self, flow('[actions.hand-off]\nbefore = [{ run = "true" }]\n'))
+                stand.to("open-pr/1")
+                stand.passes()
+                stand.call("at", "done")
+                self.assertEqual(stand.passes("hand-off/2")[0], ["hand-off/1"])
+                with stand.later(31):
+                    if late:
+                        self.assertEqual(stand.says("done", "hand-off/2"), STOP)
+                    self.assertEqual(stand.says("at", "done"), "at: done")
+                    self.assertEqual(stand.next(), "hand-off/2", "what passed is not asked for again")
+                    self.assertEqual(stand.says("done", "hand-off/2"), "passed: hand-off/2")
+
+    def test_a_stop_for_another_reason_stays_when_the_hand_off_is_asked_for_again(self):
+        stand = Stand(self, flow('[actions.hand-off]\nbefore = [{ run = "exit 2" }]\n'))
+        stand.to("open-pr/1")
+        stand.passes()
+        stand.call("at", "done")
+        self.assertEqual(stand.next(), "hand-off/1")
+        stand.call("run", "hand-off/1")
+        stand.call("at", "done")
+        self.assertEqual(stand.next(), STOP)
+
     def test_the_report(self):
         stand = Stand(self, flow(
             '[actions.check]\nreplace = { run = "exit $(cat ../../code)" }\n[actions.review-plan]\nskip = "plans are short"\n'

@@ -1,0 +1,789 @@
+flow: feature
+issue: 2904
+slug: dead-worker-slot
+input: "Issue #2904: A dead worker session frees its slot after a timeout and can be restarted in one click"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+effort: high
+model: opus
+supervised: false
+worktree_branch: task-8b961de9
+started: 2026-12-28
+phase: milestones
+next_step: "Wait for CI of PR 3165. Red round 2 of 3 (run 52558973850, mutants 3/4) had one survivor, board_store.rs `freed |=` to `&=`, killed by 44ae42c59; `wants_session_in` to `Ok(false)` got a test too. Only 2 of the 54 mutants of that shard fit its time budget. 418374a41 fixed two board.rs tests (a needless borrow clippy refused, and a unit parked only in memory). main up to 691739d10 (#2903), then 08c3b26e0 (#3218, docs only), is merged; only .specify/feature.json conflicted each time, so it now has the content of main (pass SPECIFY_FEATURE_DIRECTORY to spec-kit scripts); the migration is now 0050. T035 is open. No merge without the explicit approval of the user"
+prs:
+  - pr: 3165
+    purpose: "Milestone M1, design and code"
+    state: open
+milestones:
+  - id: M1
+    tasks: "T001-T035"
+    tier: full
+    deliverable: "A dead worker frees its slot after 15 minutes, loses its marks when it runs again, and is restarted from its card."
+    pr: 3165
+    state: running
+tasks:
+  - id: S
+    unit: Spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec only, no code changed"
+  - id: C
+    unit: Clarify unit
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec only, no code changed"
+  - id: P
+    unit: Plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "design only, no code changed"
+  - id: T
+    unit: Tasks unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: check-doc-set-complete
+        status: run
+        result: "pass"
+      - gate: scoped-gate
+        status: excluded
+        reason: "specs only, no code changed"
+  - id: M1
+    unit: "Milestone M1 2904"
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "script not run; by hand: fmt clean, clippy of core and orchestrator clean, core board tests 175 passed, orchestrator board, dead_worker, messages and queue tests 231 passed, board_sessions 72 passed after the last test change"
+      - gate: client tests
+        status: run
+        result: "board, workerPod and i18n Jest files: 267 passed; tsc and eslint clean"
+      - gate: ui-review
+        status: run
+        result: "CLEAN by static check; no lint, no screenshots, no look at the screen"
+      - gate: full gate
+        status: excluded
+        reason: "CI runs the workspace"
+      - gate: sandbox runtime
+        status: excluded
+        reason: "no change in how sessions run in a container"
+decisions:
+  - id: D1
+    phase: spec
+    question: "How many PRs does the run make?"
+    answer: "One, for design and code, instead of the flow's design, milestone and close PRs; it is merged only with the user's explicit approval"
+    by: user
+    evidence: "issue #2904, plan comment, section Steps"
+  - id: D2
+    phase: spec
+    question: "Which workers are dead, and after what time is the slot given up?"
+    answer: "Those marked worker_stopped, worker_failed, workspace_lost or unreachable (D5), for a fixed 15 minutes that is no setting"
+    by: user
+    evidence: "issue #2904, plan comment, section Design 1"
+  - id: D3
+    phase: spec
+    question: "Is a restart offered for an unreachable machine?"
+    answer: "No, only for a stopped or failed worker: a request to a machine that does not answer cannot succeed"
+    by: agent-resolved
+    evidence: "issue #2904, plan comment, section Design 3; spec.md FR-013"
+  - id: D4
+    phase: clarify
+    question: "Does an item on an offline shared daemon give its slot up?"
+    answer: "Yes, 15 minutes after the mark unreachable, which is set once the daemon is offline for longer than 180 seconds (FR-018)"
+    by: agent-resolved
+    evidence: "issue #2904, Goal; orchestrator answer; 2814 FR-038; coordination/messages.rs UNREACHABLE_SECS and LostWatch"
+  - id: D5
+    phase: clarify
+    question: "Does an item whose workspace is gone give its slot up (FR-008)?"
+    answer: "Yes, after the same 15 minutes"
+    by: agent-resolved
+    evidence: "orchestrator answer; issue #2904, Goal"
+  - id: D6
+    phase: clarify
+    question: "What does a restarted worker do while its phase is full (FR-012)?"
+    answer: "It is parked once its turn ends, until a slot frees"
+    by: agent-resolved
+    evidence: "orchestrator answer; 2956 FR-011 and FR-035; 2814 FR-030"
+  - id: D7
+    phase: plan
+    question: "How is a failed worker seen to run again after its daemon itself restarted?"
+    answer: "By the changed boot_id at the link: the failed units of that daemon get seen_down (research R5 c)"
+    by: agent-resolved
+    evidence: "daemon server.rs awaits resume_after_restart before the link; link.rs already gets restarted from observe_restart"
+  - id: D8
+    phase: tasks
+    question: "Why is the milestone not split, although it is more than one session?"
+    answer: "The issue plan asks for one PR (D1), and US1 alone would leave stale marks on released items; implement it as several units by phase inside that PR"
+    by: agent-resolved
+    evidence: "D1; tasks.md Implementation Strategy"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "b7cb33a7bb602c6abffa7074b6dfe7946799dcc0:54e15172983018dac76970eef2e87414859543a8"
+    head: 6a179d5ac1c87e0d4a8ae4b77f54eeda64a64f38
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "f71bbd7a16e411f371d15395b5bfa9e855c52c8c:6a179d5ac1c87e0d4a8ae4b77f54eeda64a64f38"
+    head: 7eb3e36a2ca4c1c7c6eb97e7508d7b5f0e0e17e6
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR, both fixed"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "5224623611a2b1ecb1e526d7b6be34fce4325d8e:7eb3e36a2ca4c1c7c6eb97e7508d7b5f0e0e17e6"
+    head: c777e3cd722bba042d1133a979e948dfefc7834a
+    verdict: "CLEAN: 1 MINOR, fixed"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "da959b4beaf580f6fe958841dc02ea7876e14530:b699b98b6b7659f743dd06b5e5379545a2289ae9"
+    head: f847efc149b42a6015f37d7da3c590aee04cd85d
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "5cd6862ac0f704c313808df3cc36b41ec01f50f3:f847efc149b42a6015f37d7da3c590aee04cd85d"
+    head: f847efc149b42a6015f37d7da3c590aee04cd85d
+    verdict: CLEAN
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "62e8d2638f4e3dcfa8d67366c8bf04c2c44e6909:ec11dd09ecac823cbeb2c33312a0b59e06603ce7"
+    head: 01139a6e7aafa466c43099e22613b03db5d936ce
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "9fbb7dbb71a79ef9341e6b6153ddf7262f4738cc:01139a6e7aafa466c43099e22613b03db5d936ce"
+    head: 953fdadeea1b3d41337485272aae0f3e461c5c07
+    verdict: "CLEAN: 1 MINOR, fixed, prose only"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "65725ceea5a7ed75e6f3ee86ccc13ce9b3cc03fa:975fe6b74314e5f3a411a0f59cd307d3792c4413"
+    head: 975fe6b74314e5f3a411a0f59cd307d3792c4413
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, all fixed"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "0b61d91d00d732b86451a09d1ac380d44c7f7572:7b05d55b2c3223bc7428626ea521eb25c7307771"
+    head: 7b05d55b2c3223bc7428626ea521eb25c7307771
+    verdict: "CLEAN: 1 MINOR, fixed, fix under test"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "0b61d91d00d732b86451a09d1ac380d44c7f7572:7b05d55b2c3223bc7428626ea521eb25c7307771"
+    head: 7b05d55b2c3223bc7428626ea521eb25c7307771
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR, fixes under test"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "2dafc720d3c161cb496c5de1b7a562309c7fc8a6:0a38b8f799c79b3e9dd1fc04002ef0bebd5fd77b"
+    head: 829be853d5bf7abd7e0e240dbf7e1ee53bb35373
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR, both fixed"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "f2b02c2245ac74c3f31fae9f78553d23ae834bc7:9e138d5e1a725aca541eede8a1fc61f12116bc36"
+    head: 9e138d5e1a725aca541eede8a1fc61f12116bc36
+    verdict: CLEAN
+  - review: Review B
+    round: 3
+    scope: M1
+    snapshot: "f2b02c2245ac74c3f31fae9f78553d23ae834bc7:9e138d5e1a725aca541eede8a1fc61f12116bc36"
+    head: 9e138d5e1a725aca541eede8a1fc61f12116bc36
+    verdict: CLEAN
+declined:
+  - milestone: M1
+    review: TDD verify
+    finding: "TDD audit 4: an older test calls queue.change instead of advance"
+    why: "the units of that file are not in the database that a resume writes; board_sessions.rs covers the way through advance"
+  - milestone: M1
+    review: TDD verify
+    finding: "TDD audit 6: dead since is not asserted over unreachable to stopped in the orchestrator"
+    why: "the rule is in the core and tested there for every cause (dead_since_is_the_first_mark_and_stays_over_another_and_a_moment_without)"
+  - milestone: M1
+    review: TDD verify
+    finding: "TDD audit 7: assert_ne of the slot"
+    why: "LOW; the test is about the mark, not about the room"
+handover: None.
+escalation: None.
+followups:
+  - "AppPopover was about one word wide right to left at 390 px since 5793d82ef (PR 3144); fixed in PR 3165 (089afff23), approved by the coordinator"
+  - "Flaky, not fixed here: worker_pods::done::the_first_task_goes_before_a_come_back (mutants 2/4 of run 52503984722) failed with the same end state in run 52498258386 of another PR. The put-away worker gets the free place before the first task. Again in the baseline of mutants 0/4 of run 52532714766 (head 2c20273ad): issue 3193, no push, the failed job is rerun once the run is over"
+  - "Seen once each on 089afff23, cause unknown: worker_pods::away::a_kept_pod_whose_volume_is_gone_is_released_in_silence (build + test) and worker_pods::a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work (mutants 3/4). All three passed 60 of 60 locally each, 12 at a time, on the merge bd079eea0. Issue 3121 is about another test of that file. Tracked by issues 3185 (volume) and 3190 (discard); the volume test also failed in runs of PRs 3183 and 3179"
+  - "Flaky, not ours: ws_session_token::restart_session_reholds_a_booked_location_after_an_unmapping_the_link_missed (baseline of mutants 2/4 and 3/4, run 52532714766). It fails before its restart, so not through note_session_restarted: since 79f1fa940 (PR 3171, on main) the relink sends the owed upstream order, and the test asserts the old entry is still there. A 500 ms delay before the assertion fails it every time; PR 3182 (client only) failed the same way. Issue 3191, fix in PR 3197; the failed jobs are rerun, no push"
+  - "Flaky, not ours: kind check tuning::t5_without_the_listener_a_killed_worker_holds_until_its_larger_pod (workers2, job 162553780290 of run 52532714766), one worker_unreachable event where none is expected (tuning.rs:386). Same line and values on main at 54e151729 (job 162013990710), which has none of this code. Cause not found: the relink bound of that suite is 900 s and the test ran 139 s. Issue 3200; main with PR 3197 is merged and pushed instead of a rerun"
+  - "Not shown to be caught, beyond the time budget of mutants 3/4: in messages.rs, `!any` before set_daemon_looks(None) and daemon_looks to None passed the board, session, message and coordination unit tests (local run on 44ae42c59, stopped before the rest of the suite)"
+phase_times:
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-28T19:46:38Z"
+    ended_at: "2026-12-28T19:56:29Z"
+    wall_seconds: 591
+  - phase: plan
+    kind: work
+    started_at: "2026-12-28T19:56:29Z"
+    ended_at: "2026-12-28T20:09:48Z"
+    wall_seconds: 799
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-28T20:09:48Z"
+    ended_at: "2026-12-28T20:16:19Z"
+    wall_seconds: 391
+  - phase: implement
+    kind: work
+    started_at: "2026-12-28T20:16:19Z"
+    ended_at: "2026-12-28T20:17:09Z"
+    wall_seconds: 50
+tokens:
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 42
+    cache_read: 1375344
+    cache_write: 100393
+    output: 13032
+    cost_eq: 403522
+    wall_s: 468
+    tool_calls: 35
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 2904 [a7cd09]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 297346
+    cache_write: 100733
+    output: 13636
+    cost_eq: 223847
+    wall_s: 561
+    tool_calls: 13
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review spec 2904 round 3 [a8fe99]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 47613
+    cache_write: 22117
+    output: 1598
+    cost_eq: 40404
+    wall_s: 412
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review spec 2904 [a95459]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 183058
+    cache_write: 64964
+    output: 7132
+    cost_eq: 135181
+    wall_s: 283
+    tool_calls: 9
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Review spec 2904 round 2 [adc645]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 129246
+    cache_write: 41875
+    output: 6446
+    cost_eq: 97508
+    wall_s: 383
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 2904 [afa8d8]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 34
+    cache_read: 1005088
+    cache_write: 128169
+    output: 26212
+    cost_eq: 391814
+    wall_s: 433
+    tool_calls: 23
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 118
+    cache_read: 3037695
+    cache_write: 458251
+    output: 68056
+    cost_eq: 1292276
+    wall_s: 2540
+    tool_calls: 90
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 60
+    cache_read: 1485492
+    cache_write: 293866
+    output: 46980
+    cost_eq: 750842
+    wall_s: 1277
+    tool_calls: 45
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 58
+    cache_read: 1552203
+    cache_write: 164385
+    output: 21076
+    cost_eq: 541434
+    wall_s: 1263
+    tool_calls: 45
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 12
+    cache_read: 703412
+    cache_write: 8156
+    output: 2000
+    cost_eq: 96666
+    wall_s: 580
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review plan 2904 round 2 [a079d0]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 244429
+    cache_write: 70878
+    output: 8155
+    cost_eq: 153829
+    wall_s: 1347
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Clarify 2904 [a7cd09]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 223402
+    cache_write: 8553
+    output: 1177
+    cost_eq: 38920
+    wall_s: 13
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [a7df48]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 289135
+    cache_write: 74998
+    output: 9124
+    cost_eq: 168295
+    wall_s: 69
+    tool_calls: 13
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 2904 part 2 [aa985e]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 1103499
+    cache_write: 168254
+    output: 13622
+    cost_eq: 388799
+    wall_s: 1017
+    tool_calls: 27
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 2904 [ac496a]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 1326247
+    cache_write: 164980
+    output: 27925
+    cost_eq: 478501
+    wall_s: 889
+    tool_calls: 37
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 2904 part 3 [ada586]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 542064
+    cache_write: 67405
+    output: 10755
+    cost_eq: 192264
+    wall_s: 1361
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review plan 2904 [aeafca]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 470322
+    cache_write: 174332
+    output: 19821
+    cost_eq: 364066
+    wall_s: 1247
+    tool_calls: 29
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 250
+    cache_read: 7940205
+    cache_write: 1195807
+    output: 160635
+    cost_eq: 3173616
+    wall_s: 9063
+    tool_calls: 225
+    rebuilds: 3
+    review_rounds: "5"
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 152
+    cache_read: 5151026
+    cache_write: 877390
+    output: 120280
+    cost_eq: 2213392
+    wall_s: 5804
+    tool_calls: 154
+    rebuilds: 3
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 98
+    cache_read: 2789179
+    cache_write: 318417
+    output: 40355
+    cost_eq: 960224
+    wall_s: 3259
+    tool_calls: 71
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 245020
+    cache_write: 2630
+    output: 670
+    cost_eq: 33116
+    wall_s: 351
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 2904 [a0e5fc]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 36
+    cache_read: 988195
+    cache_write: 92042
+    output: 21446
+    cost_eq: 321138
+    wall_s: 1752
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "general-purpose [a427f5]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 347351
+    cache_write: 79985
+    output: 12788
+    cost_eq: 198670
+    wall_s: 1524
+    tool_calls: 15
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks review 2904 [a77c55]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 500747
+    cache_write: 173644
+    output: 15329
+    cost_eq: 343789
+    wall_s: 1691
+    tool_calls: 30
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks review 2904 round 2 [acdc06]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 87353
+    cache_write: 46828
+    output: 3792
+    cost_eq: 86238
+    wall_s: 1741
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Plan 2904 part 3 [ada586]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 74509
+    cache_write: 798
+    output: 444
+    cost_eq: 10670
+    wall_s: 7
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 328
+    cache_read: 10183380
+    cache_write: 1591734
+    output: 215104
+    cost_eq: 4167237
+    wall_s: 16129
+    tool_calls: 298
+    rebuilds: 5
+    review_rounds: "7"
+  - phase: tasks
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 168
+    cache_read: 5726282
+    cache_write: 1051832
+    output: 136053
+    cost_eq: 2567851
+    wall_s: 7502
+    tool_calls: 185
+    rebuilds: 4
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 160
+    cache_read: 4457098
+    cache_write: 539902
+    output: 79051
+    cost_eq: 1599386
+    wall_s: 8627
+    tool_calls: 113
+    rebuilds: 1
+    review_rounds: -
+  - phase: implement
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 250206
+    cache_write: 2713
+    output: 844
+    cost_eq: 34670
+    wall_s: 397
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: implement
+    kind: unit
+    unit: "Tasks 2904 [a0e5fc]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 281393
+    cache_write: 4217
+    output: 1080
+    cost_eq: 38817
+    wall_s: 12
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: implement
+    kind: unit
+    unit: "Milestone M1 2904 [a15a60]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 146375
+    cache_write: 81203
+    output: 3355
+    cost_eq: 132928
+    wall_s: 1802
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: implement
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 350
+    cache_read: 10861354
+    cache_write: 1679867
+    output: 220383
+    cost_eq: 4373652
+    wall_s: 18340
+    tool_calls: 320
+    rebuilds: 5
+    review_rounds: "7"
+  - phase: implement
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 180
+    cache_read: 5872657
+    cache_write: 1133035
+    output: 139408
+    cost_eq: 2700779
+    wall_s: 9304
+    tool_calls: 203
+    rebuilds: 4
+    review_rounds: -
+  - phase: implement
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 170
+    cache_read: 4988697
+    cache_write: 546832
+    output: 80975
+    cost_eq: 1672873
+    wall_s: 9036
+    tool_calls: 117
+    rebuilds: 1
+    review_rounds: -

@@ -55,7 +55,8 @@ impl Transcriber {
                     ..
                 } if says_interrupted(blocks) => self.stop_asked = true,
                 StructuredEvent::UserSent { text, .. } => {
-                    self.stop_asked = false;
+                    // A stop that was asked stays until the turn's end: a message sent now can be
+                    // received in the turn that ends interrupted (#3218).
                     push(
                         &mut out,
                         Role::User,
@@ -1008,6 +1009,14 @@ mod tests {
         );
     }
 
+    /// #3218: a message sent now can be received between the stop and the end of its turn.
+    #[test]
+    fn a_message_received_after_a_stop_keeps_the_turns_mark() {
+        let asked = StructuredEvent::InterruptAsked;
+        let shown = transcribed(&[&[asked, sent("now")], &[result(true, "aborted")]]);
+        assert_eq!(shown.last(), Some(&(String::new(), true, true, false)));
+    }
+
     #[test]
     fn the_clis_own_line_is_the_mark_and_no_entry() {
         for line in [
@@ -1045,7 +1054,8 @@ mod tests {
         let shown = transcribed(&[
             &[asked.clone(), result(false, "done")],
             &[sent("next"), result(true, "failed")],
-            &[asked, sent("again"), result(true, "failed too")],
+            &[asked, result(true, "aborted")],
+            &[sent("again"), result(true, "failed too")],
         ]);
         let outcomes: Vec<_> = shown.into_iter().filter(|e| e.2).collect();
         assert_eq!(
@@ -1053,6 +1063,7 @@ mod tests {
             [
                 ("done".to_owned(), false, true, false),
                 ("failed".to_owned(), false, true, false),
+                (String::new(), true, true, false),
                 ("failed too".to_owned(), false, true, false),
             ]
         );

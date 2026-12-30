@@ -1,15 +1,16 @@
 //! Type a text of a coordinator into a worker's session (`send_session_input`). A worker whose task
-//! is on hold reads it when the task goes on (#2956).
+//! is on hold reads it when the task goes on (#2956), one that is brought back for the hand-off of its
+//! task then, and that of a task that was handed off gets nothing any more (#3060).
 
 use micold_core::coordination::message::MessageStore;
-use micold_core::coordination::unit::{CoordinatorId, StoredUnit};
+use micold_core::coordination::unit::{CoordinatorId, StoredUnit, UnitState};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
 
 use super::workers::{no_session, running, session_place, session_refusal, unit_ref, Workers};
 use crate::coordination::daemons::SendPrompt;
-use crate::coordination::holds::{read_later, waits_code};
+use crate::coordination::holds::{read_later, takes_messages, waits_code, Named};
 use crate::coordination::messages::{store_event_for, MessageEnv};
 
 /// Send `text` to the worker of `id` that `target` names; `messages` keeps it for one on hold.
@@ -25,12 +26,28 @@ pub fn run(
     text: &str,
     now: i64,
 ) -> Result<Value, CoordinatorCallError> {
-    let unit = running(workers.named(id, target)?)?;
+    let unit = workers.named(id, target)?;
+    let handing_off = match workers.queue {
+        Some(queue) => takes_messages(queue, Named::Unit(unit.record.id.as_str()))?,
+        None => false,
+    };
+    let is_down = unit.is_parked() || unit.record.state != UnitState::Running;
+    if let (true, Some(messages)) = (handing_off && is_down, messages) {
+        let kept = (
+            "you were being brought back for the hand-off",
+            "in_hand_off",
+        );
+        let mut value = keep_input(workers, messages, &unit, text, kept, now)?;
+        value["next"] = json!("the worker reads it when it is back for the hand-off of its task");
+        return Ok(value);
+    }
+    let unit = running(unit)?;
     if let Err(refused) = workers.awake(&unit) {
         let (Some(code), Some(messages)) = (waits_code(&refused), messages) else {
             return Err(refused);
         };
-        return keep_input(workers, messages, &unit, text, code, now);
+        let kept = ("your task was on hold", code);
+        return keep_input(workers, messages, &unit, text, kept, now);
     }
     let snapshot = handle.block_on(host.list());
     let (session, _, _) = session_place(&snapshot, &unit, workers.lost)?;
@@ -41,16 +58,16 @@ pub fn run(
 }
 
 /// The event of a worker with what its coordinator typed while its task was on hold (#2956).
-const SESSION_INPUT_EVENT: &str = "session_input";
+pub(in crate::coordination) const SESSION_INPUT_EVENT: &str = "session_input";
 
-/// Keeps `text`, which the coordinator typed for `unit`, whose task waits as `code` says: it reads it
-/// when the task goes on.
+/// Keeps `text`, which the coordinator typed for `unit` while what the first of `kept` says, and which it
+/// reads once it goes on; the second names that in the answer.
 fn keep_input(
     workers: Workers<'_>,
     messages: &dyn MessageStore,
     unit: &StoredUnit,
     text: &str,
-    code: &str,
+    (meanwhile, code): (&str, &str),
     now: i64,
 ) -> Result<Value, CoordinatorCallError> {
     let Some(session) = unit.session_id.as_deref() else {
@@ -69,7 +86,7 @@ fn keep_input(
         Some(unit.record.id.as_str()),
         &uuid::Uuid::new_v4().to_string(),
         SESSION_INPUT_EVENT,
-        "your coordinator wrote while your task was on hold",
+        &format!("your coordinator wrote while {meanwhile}"),
         text,
     )?;
     let mut value = json!({

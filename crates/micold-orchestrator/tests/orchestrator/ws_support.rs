@@ -269,6 +269,8 @@ impl Api {
             a.capabilities
                 .remove(micold_core::coordination::work_order::CAP_MCP_RELAY);
             a.capabilities
+                .remove(micold_core::coordination::work_order::CAP_SEND_NOW);
+            a.capabilities
                 .remove(micold_core::coordination::work_order::CAP_PERMISSION_AUTO);
             a.capabilities
                 .remove(micold_core::coordination::work_order::CAP_CLAUDE_STATE);

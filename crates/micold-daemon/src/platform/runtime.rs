@@ -6,6 +6,10 @@ use std::sync::Arc;
 use crate::platform::server::memory_source;
 use crate::platform::state::DaemonState;
 
+/// What the structured sessions' stdout readers report to the input driver (#941, #3218).
+pub(super) type InputFeed =
+    crate::sessions::plan_usage::Feed<crate::sessions::structured::InputReport>;
+
 /// Keep the sessions from resuming when this is another start in the same pod and the
 /// configuration says to wait for the orchestrator (#2996).
 pub(super) fn hold_resume_on_another_start(state: &DaemonState, starts: Option<u64>) {

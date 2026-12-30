@@ -11,18 +11,23 @@ model: opus
 supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
-phase: tasks
-next_step: "design PR open; after its merge, milestone M1"
+phase: milestones
+next_step: "milestone M1: CI and merge of PR #3241, then M2"
 prs:
   - pr: 3222
     purpose: design
+    state: merged
+    sha: 08c3b26e0
+  - pr: 3241
+    purpose: M1
     state: open
 milestones:
   - id: M1
+    pr: 3241
     tasks: T001-T020
     tier: full
     deliverable: "send_now on /api/ws delivers waiting messages at the worker's next pause, once; an unconfirmed one comes back on hold and marked. Kept whole above the split threshold: the daemon announces send-now/1, so a part without US4 would let a later client lose messages"
-    state: queued
+    state: handover
   - id: M2
     tasks: T021-T031
     tier: full
@@ -60,6 +65,28 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: specification only, no code
+  - id: M1
+    unit: "Milestone M1 3218"
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "run by hand per crate (clippy --workspace, micold-core, the daemon's lib, main and structured_* targets, the orchestrator's ws_ tests): green, but for two tests this shell's own limits fail (a setgid TMPDIR; oom_score_adj already 1000); CI runs them"
+      - gate: api-types.sh --check
+        status: run
+        result: "exit 0"
+      - gate: "typecheck of @micold/protocol and @micold/client"
+        status: run
+        result: "exit 0 for both, on the head merged with main 141"
+      - gate: client-e2e
+        status: excluded
+        reason: "nothing visible changes in M1"
+      - gate: sandbox and kind suites
+        status: excluded
+        reason: "on demand only (#2475)"
 decisions:
   - id: D1
     phase: spec
@@ -115,6 +142,12 @@ decisions:
     answer: "Option A: a state of its own. It reads 'The worker receives this next.', offers no Interrupt and send now, and interrupt_and_send naming it succeeds without interrupting (FR-011)"
     by: user
     evidence: "answer to the open escalation, passed on in the tasks unit's prompt"
+  - id: D10
+    phase: milestones
+    question: "Most of M1's tests were not seen red before their code (constitution I). What now?"
+    answer: "The order cannot be redone. It is a recorded deviation, named in the body of PR #3241. The user accepted it for M1 on 2026-12-30 (option A), as the coordinator reports. From M2 on each test is written and seen red first"
+    by: user
+    evidence: "review B round 1 F1; tdd/cycle-log.md, Deviation from constitution I"
 reviews:
   - review: Spec review
     round: 1
@@ -170,8 +203,54 @@ reviews:
     snapshot: "dcd4add1b0e4e0dfcd5c9a47b13070d496f605e1:e74f42eaf904b893f9892543bcf10bd3076d66b5"
     head: 3ec89cb13467141757c4d58f05a62f11fe94ad9f
     verdict: "MINOR-ONLY: 2 MINOR, fixed, prose only; scoped round approved with the escalation's answer (option A)"
-declined: []
-handover: None.
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "747720e07d1fec8d0d5846461a29f718bdfaee4e:afdea20f623fd2f89a241c618bcf7503548034a9"
+    head: 9f28ce3c6dd1cca0c3b8da97bec135c1c1a1d087
+    verdict: "CHANGES: 4 MAJOR; 3 fixed, F2 declined"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "6253e6e5463f4255f9fd4f62735de9f96bb42790:fd7ebf9d00bed25cb273931c104967bb8e74f9c2"
+    head: 9f28ce3c6dd1cca0c3b8da97bec135c1c1a1d087
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "ea439d378e48256bb64e1a2031978fb08c748df6:2fb0005a2b75e851f899037d80eadae3bc5ffd2d"
+    head: 9f28ce3c6dd1cca0c3b8da97bec135c1c1a1d087
+    verdict: "CLEAN: 1 MINOR, fixed, prose only"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "089a4a6e2553ff562ee028a77435326d26cf0ef6:58978f20980231956094465f9c0825295a63fc11"
+    head: e5c38a0237ffcab494068fb49e13dee4d4fd533d
+    verdict: "CHANGES: 1 MAJOR, recorded as a deviation (D10), it cannot be redone; 1 MINOR, fixed"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "f5f06b6bc5d84fa3cdcf04b8142c7000d8f9018e:187ec015da8dae94389f6fa6597ef96601bde796"
+    head: e5c38a0237ffcab494068fb49e13dee4d4fd533d
+    verdict: "MINOR-ONLY: 3 MINOR, fixed, prose only"
+  - review: Review A
+    round: 4
+    scope: M1
+    snapshot: "b6be8f5098ebf6bbd405c7e72881aede58e46cd3:0bc53f6e03b351575b6f97afea510930b01a8459"
+    head: 0bc53f6e03b351575b6f97afea510930b01a8459
+    verdict: "CLEAN: scoped to the changes after round 3 and the merge of main; not counted"
+declined:
+  - milestone: M1
+    review: A
+    finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
+    why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
+handover: |
+  Part 7. Review B is done (2 rounds, CLEAN) and main is merged in. PR #3241 is open and ready;
+  the orchestrator waits on CI and merges. The user accepted the deviation of D10.
+  CI was red on the platform import check only (the other jobs were cancelled by it); the code it named
+  moved to the session domain, the baseline is unchanged.
+  Test runs here: TMPDIR in /dev/shm, `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
+  `mise exec -- scripts/dev/build-lock.sh cargo`, detached.
 escalation: None.
 followups: []
 phase_times:
@@ -185,6 +264,11 @@ phase_times:
     started_at: "2026-12-29T19:33:03Z"
     ended_at: "2026-12-29T19:51:45Z"
     wall_seconds: 1122
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-29T19:51:45Z"
+    ended_at: "2026-12-29T20:34:20Z"
+    wall_seconds: 2555
 tokens:
   - phase: clarify
     kind: unit
@@ -604,5 +688,140 @@ tokens:
     cost_eq: 1843145
     wall_s: 14119
     tool_calls: 128
+    rebuilds: 4
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 38
+    cache_read: 1419839
+    cache_write: 9786
+    output: 3817
+    cost_eq: 180678
+    wall_s: 2634
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Milestone M1 3218 [a08b7f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 38
+    cache_read: 2628755
+    cache_write: 234238
+    output: 32721
+    cost_eq: 719316
+    wall_s: 4688
+    tool_calls: 50
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Scoped review 3218 turn-opener state [a6a0c5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 189330
+    cache_write: 43457
+    output: 6402
+    cost_eq: 105276
+    wall_s: 117
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 3218 [a6b26a]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 382605
+    cache_write: 4555
+    output: 1293
+    cost_eq: 50426
+    wall_s: 15
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 3218 part 2 [aaffbf]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 40
+    cache_read: 1230181
+    cache_write: 88397
+    output: 14942
+    cost_eq: 308264
+    wall_s: 2316
+    tool_calls: 19
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 492
+    cache_read: 14939899
+    cache_write: 1832801
+    output: 303855
+    cost_eq: 5368948
+    wall_s: 29976
+    tool_calls: 375
+    rebuilds: 8
+    review_rounds: "9"
+  - phase: tasks
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 24
+    cache_read: 409946
+    cache_write: 57654
+    output: 10809
+    cost_eq: 167131
+    wall_s: 55
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 166
+    cache_read: 6720483
+    cache_write: 1004943
+    output: 157127
+    cost_eq: 2714028
+    wall_s: 10720
+    tool_calls: 189
+    rebuilds: 4
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 302
+    cache_read: 7809470
+    cache_write: 770204
+    output: 135919
+    cost_eq: 2487789
+    wall_s: 19201
+    tool_calls: 174
     rebuilds: 4
     review_rounds: -
