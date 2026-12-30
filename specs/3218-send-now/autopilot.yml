@@ -301,7 +301,7 @@ handover: |
   Runs: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"; Jest with
   `pnpm --filter @micold/client exec jest <file>` (all of tests/features takes over 4 minutes: detach it).
   Rust: TMPDIR on /dev/shm, `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
-  `mise exec -- scripts/dev/build-lock.sh cargo`, detached. No Rust was built yet in M2. Disk: 22 GB free.
+  `mise exec -- scripts/dev/build-lock.sh cargo`, detached. `cargo check -p micold-daemon --all-targets` and fmt passed for `input_reported`. Disk: 22 GB free.
 escalation: None.
 followups: []
 phase_times:
