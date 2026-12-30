@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, HandedView, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { MarkState, TokenRule, Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView } from "./generated/client-api";
+import type { MarkState, TokenRule, Period, Subject as TokenSubject, TokenUseView, AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView, AreaFile, StateFileWrite, ImplementationRules } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DefaultModels, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -363,6 +363,16 @@ export interface OrchestratorApi {
   workerSettings(project: string, before?: string): Promise<WorkerSettingsView>;
   /** Takes a change back whose value is still in force (#2996 FR-032). Refused `not_found`. */
   revertWorkerChange(change: string): Promise<RevertOutcome>;
+  /** The files of a coordinator's state area (#3160). Refused `area_missing`, `daemon_offline`, `daemon_too_old`, `removed`. */
+  listStateFiles(coordinator: string): Promise<AreaFile[]>;
+  /** One file of it. Refused as `listStateFiles`, and `file_missing`, `invalid_area_path`. */
+  readStateFile(coordinator: string, path: string): Promise<StateFileContent>;
+  /** Replaces a file if it is still the version `base` (none: it must not exist); a `conflict` wrote nothing. */
+  writeStateFile(coordinator: string, path: string, content: string, base?: string): Promise<StateFileWrite>;
+  /** A project's implementation rules (#3160). */
+  implementationRules(project: string): Promise<ImplementationRules>;
+  /** Replaces them if they are still the version `base`; `saved: false` wrote nothing and `rules` is what is there. */
+  setImplementationRules(project: string, text: string, base: string): Promise<{ saved: boolean; rules: ImplementationRules }>;
   /** The daemon's issue label to commit type mapping, in order. */
   getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
   /** Replaces the mapping; resolves with the mapping read back from the daemon. */
@@ -486,7 +496,14 @@ export interface RepositoryEntry {
   harness: boolean;
 }
 
-export type { AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView };
+export type { AutoFix, DefaultModelRole, CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, FlowRefusal, FlowUnread, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView, WithoutPod, ComingBack, Cited, EvidenceKind, ProposalAnswer, ProposalOutcome, ProposalState, RevertOutcome, WorkerChangeRow, WorkerProposal, WorkerSettingRow, WorkerSettingsView, AreaFile, StateFileWrite, ImplementationRules };
+
+/** One file of a coordinator's state area as read; no `content` when it is too large or not text. */
+export interface StateFileContent {
+  content?: string;
+  version: string;
+  editable: boolean;
+}
 
 /** The user's answer to a question: free text, or one of its options (#2778 M3, FR-033). */
 export type QuestionAnswer = { text: string } | { option: string };

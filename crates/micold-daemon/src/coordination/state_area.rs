@@ -9,6 +9,8 @@
 //!
 //! Every function here runs `git` or touches the disk: call it off the async runtime.
 
+mod files;
+
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -286,6 +288,11 @@ impl StateArea {
     /// of the staged paths.
     fn commit(&self, subject: impl FnOnce(&[&str]) -> String) -> io::Result<bool> {
         let _one = COMMITTING.lock().unwrap_or_else(|e| e.into_inner());
+        self.commit_locked(subject)
+    }
+
+    /// [`Self::commit`] with [`COMMITTING`] held by the caller.
+    fn commit_locked(&self, subject: impl FnOnce(&[&str]) -> String) -> io::Result<bool> {
         let worktree = self.worktree();
         git(&worktree, &["add", "-A"])?;
         let staged = git(&worktree, &["diff", "--cached", "--name-only"])?;
