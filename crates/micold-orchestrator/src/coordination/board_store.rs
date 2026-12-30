@@ -24,6 +24,7 @@ use micold_core::platform::client_api::flow_refusal::FlowRefusal;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
+use super::auto_fix::fixes_itself;
 use super::beside_store::{Beside, LastStart, Wrote};
 use super::board::PHASE_OPEN_EVENT;
 use super::decisions_store::StoredDecision;
@@ -503,7 +504,7 @@ impl Loaded {
         for t in &self.tasks {
             if let Some(facts) = self.facts.get_mut(&t.task.id) {
                 let coordinator = self.auto_fix.get(&t.task.coordinator).copied();
-                facts.ask_first = !t.auto_fix.in_force(coordinator.unwrap_or(true));
+                facts.ask_first = !fixes_itself(t.auto_fix, coordinator.unwrap_or(true));
                 facts.trouble.clone_from(&t.trouble);
                 facts.now = now;
             }

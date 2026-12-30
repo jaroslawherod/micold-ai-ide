@@ -4049,12 +4049,13 @@ impl AutoFix {
         }
     }
 
-    /// Whether the worker fixes them, when its coordinator's value is `coordinator`.
-    pub fn in_force(self, coordinator: bool) -> bool {
+    /// The task's own value; `None` for [`Self::Default`]. What holds is
+    /// [`resolve`](crate::coordination::settings::resolve)'s.
+    pub fn own(self) -> Option<bool> {
         match self {
-            Self::Default => coordinator,
-            Self::On => true,
-            Self::Off => false,
+            Self::Default => None,
+            Self::On => Some(true),
+            Self::Off => Some(false),
         }
     }
 }

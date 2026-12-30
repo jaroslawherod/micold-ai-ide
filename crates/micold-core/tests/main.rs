@@ -34,6 +34,7 @@ mod client_api_schema;
 mod client_api_vectors;
 mod client_routing_contract;
 mod codex_provider;
+mod coordination_settings;
 mod daemon_gone;
 mod daemon_instance_crd;
 mod daemon_reconnect;

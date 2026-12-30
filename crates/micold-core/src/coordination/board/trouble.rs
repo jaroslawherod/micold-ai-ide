@@ -514,6 +514,7 @@ mod tests {
     use super::super::returns::seeds;
     use super::super::tests::{item, pr, reported, tight, With};
     use super::*;
+    use crate::coordination::settings::resolve;
 
     const WEB: &str = "web#1";
 
@@ -566,7 +567,9 @@ mod tests {
             (AutoFix::On, false, true),
             (AutoFix::Off, true, false),
         ] {
-            assert_eq!(own.in_force(coordinator), in_force, "{own:?}");
+            let coordinator = (!coordinator).then_some(false);
+            let found = resolve(own.own(), coordinator, None, true);
+            assert_eq!(found.value, in_force, "{own:?}");
             let text = serde_json::to_value(own).unwrap();
             assert_eq!(text, own.as_str());
             assert_eq!(AutoFix::parse(text.as_str()), own);

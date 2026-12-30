@@ -14,6 +14,7 @@ pub mod places;
 pub mod pr_monitor;
 pub mod queue;
 pub mod role_prompt;
+pub mod settings;
 pub mod task_flow;
 pub mod turn_lookup;
 pub mod unit;

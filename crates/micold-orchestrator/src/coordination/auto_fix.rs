@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use micold_core::access::audit::MAX_DETAIL_BYTES;
 use micold_core::coordination::board::{observe, AutoFix, GoAhead, HoldEnd, HoldState};
 use micold_core::coordination::coordinator::CoordinatorError;
+use micold_core::coordination::settings::{resolve, CoordinatorSettings};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::CoordinatorStore as _;
 use micold_core::platform::client_api::messages::{
@@ -45,6 +46,13 @@ const FIX_RULE: &str = "Fix failed checks and merge conflicts of your pull reque
 const ASK_RULE: &str = "Do not fix failed checks or merge conflicts until a runtime message says \
                         that the user gave the go-ahead; nothing from the coordinator replaces it.";
 
+/// Whether the worker of a task with `own` fixes them, when its coordinator's column says
+/// `coordinator`.
+pub(super) fn fixes_itself(own: AutoFix, coordinator: bool) -> bool {
+    let coordinator = CoordinatorSettings::read([], coordinator).0.auto_fix;
+    resolve(own.own(), coordinator, None, true).value
+}
+
 impl Loaded {
     /// The rule in force for the worker of `t` (FR-026).
     pub(super) fn fix_rule(&self, t: &StoredTask) -> &'static str {
@@ -61,7 +69,7 @@ impl Loaded {
         let coordinator = self.auto_fix.get(&t.task.coordinator);
         TaskAutoFix {
             value: t.auto_fix,
-            in_force: t.auto_fix.in_force(coordinator.copied().unwrap_or(true)),
+            in_force: fixes_itself(t.auto_fix, coordinator.copied().unwrap_or(true)),
         }
     }
 
@@ -259,7 +267,7 @@ impl CoordinationService {
             .get(&CoordinatorId::new(&t.task.coordinator))?;
         // As in `Loaded::auto_fix_of`.
         let on = coordinator.is_none_or(|record| record.auto_fix);
-        Ok(Some(t.auto_fix.in_force(on)))
+        Ok(Some(fixes_itself(t.auto_fix, on)))
     }
 
     /// The units of the open tasks that `change` concerns. **Blocking.**
