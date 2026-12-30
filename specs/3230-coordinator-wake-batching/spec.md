@@ -25,7 +25,7 @@ one line, "N messages, call `read_inbox`", into the coordinator's session, unles
 - In 105 of them the coordinator only read its inbox (23% of those tokens).
 - 69 carried only `stuck` events (20%), and 52 only `capacity_free` events (11%).
 
-This feature departs from two earlier requirements, and only for the coordinator's inbox:
+This feature departs from three earlier requirements, and only for the coordinator's inbox:
 
 | Earlier requirement | What changes |
 |---|---|
@@ -176,7 +176,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 
 - **Nothing in the inbox**: nothing is ever typed.
 - **A coordinator in a turn**: an event that becomes due during a turn is handled as today. If the coordinator reads its inbox in that turn before the event is due, the event does not become due.
-- **An event that arrives after a line was typed and before the inbox is read**: the next `read_inbox` returns it, so it needs no line, apart from the repetitions of FR-009 when the coordinator does not read its inbox.
+- **An event that arrives after a line was typed and before the inbox is read**: the next `read_inbox` returns it, so it needs no line, apart from the repetitions of FR-009 when the coordinator does not read its inbox, and unless everything that line told of has since closed or been withdrawn (FR-012).
 - **An event that arrives after the inbox was read, while the coordinator still works on what it read**: it is a waiting event and gets its line by its class. An unacknowledged older message does not hold it back.
 - **The coordinator's session is away or stopped for longer than the window or the maximum age**: nothing is lost. When it is back, one line covers everything that is due.
 - **A line cannot be typed**: it is typed later, as today, and stays one line.
@@ -203,7 +203,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 - **FR-004**: An event of the class *grouped* MUST be due 60 seconds after it was stored. Events that arrive later MUST NOT move that time.
 - **FR-005**: An event of the class *quiet* MUST be due 30 minutes after it was stored. Before that it MUST NOT cause a wake-up.
 - **FR-006**: When a waiting event is due and no line is outstanding that its coordinator has yet to act on by reading its inbox, one line MUST be typed. For *grouped* and *quiet* it MUST be typed at most 10 seconds after the event is due, while the session can take a line. The line counts every message in the inbox, of every class.
-- **FR-007**: One line MUST cover everything in the inbox when it is typed, and what arrives before the coordinator reads the inbox: none of these events causes another wake-up of its own, apart from the repetitions of FR-009.
+- **FR-007**: One line MUST cover everything in the inbox when it is typed, and what arrives before the coordinator reads the inbox: none of these events causes another wake-up of its own, apart from the repetitions of FR-009 and unless everything that line told of has since closed or been withdrawn (FR-012).
 - **FR-008**: `read_inbox` MUST return every message that is neither acknowledged nor withdrawn nor a closed question, of every class, also one that is not due. An event that `read_inbox` returned MUST NOT become due any more. It stays in the inbox until it is acknowledged, and FR-009 can still remind of it.
 - **FR-009**: The rules by which a line is typed again (the coordinator is back, or its turn ended before it handled its messages: specs/2814-kanban-phase-capacity FR-038) MUST stay for these messages:
   - each message in the inbox, of every class, that a line told of, until `read_inbox` returned it;
@@ -222,7 +222,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 
 - **FR-013**: A coordinator MUST get at most one `stuck` for one silence of one worker. A silence is the same one as long as the worker did nothing since it began, also over a restart of the orchestrator.
 - **FR-014**: An unacknowledged `stuck` MUST be withdrawn once the runtime learns that the worker did something after the silence began, that its session ended or was started again, or that its unit is closed.
-- **FR-015**: A coordinator MUST NOT get a `capacity_free` that offers nothing new. It offers nothing new when all of these hold: it names only tasks, each with the same phase, that one earlier `capacity_free` to this coordinator named; the coordinator acknowledged that one while at least one of its tasks could be started, as the runtime's last look at the room found it; and since then the coordinator started no task and was refused no start, and the named tasks became startable again only because room went away and came back.
+- **FR-015**: A coordinator MUST NOT get a `capacity_free` that offers nothing new. It offers nothing new when all of these hold: it names only tasks, each with the same phase, that one earlier `capacity_free` to this coordinator named; the coordinator acknowledged that one while at least one of its tasks could be started, as the runtime's last look at the room found it (when that look could not tell, it does not count as acknowledged while it held, so the offer may be sent again); and since then the coordinator started no task and was refused no start, and the named tasks became startable again only because room went away and came back.
 - **FR-016**: Every `capacity_free` that offers something new MUST still be sent, under the conditions of today.
 - **FR-017**: An unacknowledged `capacity_free` MUST be withdrawn once the runtime sees that none of the tasks it names can be started. For FR-015 a withdrawn one counts as never sent.
 - **FR-018**: A withdrawn event MUST NOT be returned by `read_inbox`, MUST NOT be counted by a line and MUST NOT cause one. The history MUST still hold it, with the time at which it was withdrawn. Its acknowledgement MUST succeed without effect.
