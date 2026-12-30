@@ -133,6 +133,10 @@ the side column is `NavigationDrawer` (240 to 480 px, resized with `ResizeHandle
 `NavigationRail`, a `navigation` landmark); below 600 px it is `ModalDrawer`, opened by the navigation icon. A
 session's changes open in their own panel on the right where there is room (see *Changes view*).
 
+Drawer and rail are flat with a 1 px `outlineVariant` edge. The rail's selected destination is one
+`primaryContainer` tile (`shape.medium`) holding its icon and label, and its New session button is flat with
+the same corner. `e2e/geometry.spec.ts` (*the frame at …*) checks the regions at 1280 and 390 px.
+
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon and home link; `ContextBar` fills the rest
 from the slot in `barSlot.tsx`, where screens publish their identity, state, views, details and menu with
 `useBarPart`; `barFit.ts` says what is given up when room runs out), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;

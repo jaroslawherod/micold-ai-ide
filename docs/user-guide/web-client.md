@@ -925,7 +925,8 @@ and the widest. The client remembers the width in this browser.
 The navigation icon collapses the drawer to a rail 80 px wide holding, from the top, **New session**
 as a plus-only button, **Coordinators**, **Overview**, and an expand button (**Show navigation**) at its foot. On the
 desk it holds an icon for each coordinator, with its badge, **All sessions** with the number that wait for you, and
-a [mark for the connection](coordinators.md#connection-and-plan-usage). The page
+a [mark for the connection](coordinators.md#connection-and-plan-usage). The one you are on
+is filled, icon and name together. The page
 takes the room the drawer gave up. To reach the filter, the tree or **Add project**, expand the rail
 again with that button or the navigation icon: the drawer comes back at the width you left it.
 
