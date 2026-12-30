@@ -31,22 +31,40 @@ fn exists(api: &Api, name: &str) -> bool {
         == "yes"
 }
 
-fn interrupted(api: &Api) -> Vec<Value> {
+/// The interrupted tasks of `project`. The orchestrator and the daemon are the suite's: what an
+/// earlier test left there is listed too.
+fn interrupted(api: &Api, project: &str) -> Vec<Value> {
     let reply = api
         .connect()
         .ask(json!({"type":"list_interrupted_tasks"}))
         .expect("list_interrupted_tasks");
     assert_eq!(reply["type"], "interrupted_tasks", "{reply}");
-    reply["tasks"].as_array().expect("tasks").clone()
+    let mut tasks = reply["tasks"].as_array().expect("tasks").clone();
+    tasks.retain(|t| t["project"] == project);
+    tasks
 }
 
-fn held(api: &Api, daemon: &str) -> Vec<Value> {
+/// The tokens `daemon` holds for the own checkout of `project`. An earlier test's projects stay
+/// placed on the daemon, and after a restart their checkouts hold a token too until the daemon
+/// finds no session there.
+fn held(api: &Api, daemon: &str, project: &str) -> Vec<Value> {
     let reply = api
         .connect()
         .ask(json!({"type":"get_held_tokens","daemon":daemon}))
         .expect("get_held_tokens");
     assert_eq!(reply["type"], "held_tokens", "{reply}");
-    reply["tokens"].as_array().expect("tokens").clone()
+    let mut tokens = reply["tokens"].as_array().expect("tokens").clone();
+    let task = format!("location:{project}#");
+    tokens.retain(|t| t["task"] == task.as_str());
+    tokens
+}
+
+/// Whether the daemon itself answers for `project`: a stateless daemon that restarted does not
+/// until the orchestrator has given it the project again.
+fn knows(api: &Api, daemon: &str, project: &str) -> bool {
+    api.connect()
+        .ask(json!({"type":"list_branches","daemon":daemon,"project":project}))
+        .is_ok_and(|reply| reply["type"] != "error")
 }
 
 #[test]
@@ -75,8 +93,12 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
         "create_session",
     );
     assert_eq!(created["type"], "session_created", "{created}");
-    assert_eq!(held(&api, daemon).len(), 1, "the location's task is held");
-    assert!(interrupted(&api).is_empty());
+    assert_eq!(
+        held(&api, daemon, &project).len(),
+        1,
+        "the location's task is held"
+    );
+    assert!(interrupted(&api, &project).is_empty());
 
     // The daemon keeps nothing on disk between runs (FR-023, T070).
     api.until(
@@ -90,16 +112,21 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     let listed = api.until(
         "the restart to interrupt the task",
         Duration::from_secs(180),
-        || Some(interrupted(&api)).filter(|rows| !rows.is_empty()),
+        || Some(interrupted(&api, &project)).filter(|rows| !rows.is_empty()),
     );
     assert_eq!(listed.len(), 1, "{listed:?}\n{}", api.diagnostics());
     assert_eq!(listed[0]["daemon"], daemon);
-    assert_eq!(listed[0]["project"], json!(project));
     api.wait_online(daemon, Duration::from_secs(120));
     // The orchestrator hands the restarted daemon the token of the location the task was at
     // before it resumes anything there (#2614), so the task stays listed interrupted while its
-    // location is held again: a session the daemon resumes there has its token.
-    let reheld = held(&api, daemon);
+    // location is held again: a session the daemon resumes there has its token. The daemon answers
+    // for the project only after that.
+    api.until(
+        "the restarted daemon to know the project again",
+        Duration::from_secs(180),
+        || knows(&api, daemon, &project).then_some(()),
+    );
+    let reheld = held(&api, daemon, &project);
     assert_eq!(reheld.len(), 1, "the location is held again: {reheld:?}");
 
     let task = listed[0]["task"].as_str().expect("a task id");
@@ -112,8 +139,12 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
         "restart_task",
     );
     assert_eq!(restarted["type"], "ok", "{restarted}");
-    assert_eq!(held(&api, daemon).len(), 1, "the task holds a fresh token");
-    assert!(interrupted(&api).is_empty());
+    assert_eq!(
+        held(&api, daemon, &project).len(),
+        1,
+        "the task holds a fresh token"
+    );
+    assert!(interrupted(&api, &project).is_empty());
 }
 
 /// #2299: a project cloned after the daemon went stateless is listed again once the first daemon restarts
@@ -155,12 +186,6 @@ fn a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts() {
     api.until(
         "the restarted daemon to list the project again",
         Duration::from_secs(180),
-        || {
-            let reply = api
-                .connect()
-                .ask(json!({"type":"list_branches","daemon":daemon,"project":project}))
-                .ok()?;
-            (reply["type"] != "error").then_some(())
-        },
+        || knows(&api, daemon, &project).then_some(()),
     );
 }
