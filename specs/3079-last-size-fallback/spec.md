@@ -243,6 +243,8 @@ what it says.
   installation that finds no node now shows how much no node has free, and so can settle "there is no room" alone: room in
   a quota would not change it. The free size of the nodes and the quotas cannot be read, so "there is room" is not said
   until a later change makes them readable.
+  **Decided limit (user, 2026-12-30)**: "no room" or "not known" is enough for the issue's "show whether the cluster has
+  room for it now"; no new cluster right.
 - **FR-022**: The answer MUST NOT stop, delay or change a confirmation, and MUST NOT need another step. A proposal whose
   answer is late or fails MUST be readable and answerable as before.
 
