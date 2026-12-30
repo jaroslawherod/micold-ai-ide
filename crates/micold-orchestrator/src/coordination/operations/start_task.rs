@@ -3,6 +3,7 @@
 //! on the board and fix the flow with it, start its worker, then link the unit and type the brief; a
 //! start that is refused puts the task back into TODO.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -31,7 +32,7 @@ use crate::coordination::board::{change, Projects};
 use crate::coordination::coordinator_calls::{display_name, selection_of, CallRefusal, CallerRole};
 use crate::coordination::daemons::SendPrompt;
 use crate::coordination::flow_program::{Checked, FlowProgram, TIME_LIMIT};
-use crate::coordination::flow_source::{at_once, Repository, Unread};
+use crate::coordination::flow_source::{at_once, Keeping, Repository, Unread};
 use crate::coordination::placing::{candidates_for, placed_of, row_of};
 use crate::coordination::pr_watch::source_in;
 use crate::coordination::queue::{
@@ -74,6 +75,7 @@ pub(crate) async fn run(
     rows: Vec<ProjectRow>,
     task: String,
 ) -> Result<Value, CoordinatorCallError> {
+    let mut spent = Spent::new();
     let now = coordination.now();
     let pods = coordination.worker_service().cloned();
     let until = Until::of_start();
@@ -112,6 +114,7 @@ pub(crate) async fn run(
     let caller = CallerRole::Coordinator(id.clone());
     let (store, judging) = (Arc::clone(&coordination), Arc::clone(shared));
     let named = rows.clone();
+    spent.done("cluster");
     let (task, branch, checked, workers) = tokio::task::spawn_blocking(move || {
         let (record, selection) = selection_of(&store, &id, &named)?;
         let env = QueueEnv {
@@ -121,6 +124,7 @@ pub(crate) async fn run(
         let coordinator = id.as_str();
         // Read before the claim: it decides the phase whose place is taken (FR-024).
         let issue = reads_fast_path(&store, &task, bounds.github);
+        spent.done("labels");
         let mut checked = Vec::new();
         let mut judge_project = |project: &str| {
             let row = row_of(&named, project).ok_or(CallRefusal::NotFound);
@@ -128,13 +132,18 @@ pub(crate) async fn run(
             // What a worker on a machine has is known there alone: the daemon's own allowlist counts.
             let mut variables = None;
             let mut bounds = bounds;
+            let mut branches = BTreeMap::new();
             if let Some((template, of_template)) = &template {
                 unread.clone().map_or(Ok(()), Err)?;
-                judge(&judging, &store, &named, row, coordinator, *template, until)?;
+                let judged = judge(&judging, &store, &named, row, coordinator, *template, until);
+                spent.done("access");
+                branches = judged?;
                 variables = Some(variables_of(row, of_template, settings.as_ref()));
             } else {
                 let (base, asked) = (store.github_api(), Instant::now());
-                checked = project_access::repositories(&base, store.tokens(), &named, row)?;
+                let answered = project_access::repositories(&base, store.tokens(), &named, row);
+                spent.done("access");
+                checked = answered?;
                 let candidates = candidates_for(&judging, &named, project);
                 let placed = placed_of(row);
                 let access = project_access::project(row, checked.clone(), &candidates, &placed);
@@ -149,7 +158,8 @@ pub(crate) async fn run(
                 &task,
                 &issue,
                 variables.as_deref(),
-                bounds,
+                (&branches, bounds),
+                &mut spent,
             )?)
         };
         let claimed = admit(
@@ -160,6 +170,9 @@ pub(crate) async fn run(
             issue.fast_path,
             &mut judge_project,
         );
+        if let Err(refused) = &claimed {
+            tracing::warn!(task, code = %refused.code, spent = %spent.laps, "start refused");
+        }
         if template.is_some() && claimed.as_ref().is_err_and(for_want_of_room) {
             untold(&store, &task)?;
         }
@@ -276,6 +289,29 @@ fn for_want_of_room(refused: &CoordinatorCallError) -> bool {
     matches!(&*refused.code, "no_capacity" | "kept_for_first")
 }
 
+/// Where the time of a start went, for the log of a refused one (#3228).
+struct Spent {
+    since: Instant,
+    laps: String,
+}
+
+impl Spent {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            laps: String::new(),
+        }
+    }
+
+    /// `phase` ends now.
+    fn done(&mut self, phase: &str) {
+        let took = self.since.elapsed().as_millis();
+        self.since = Instant::now();
+        let comma = if self.laps.is_empty() { "" } else { ", " };
+        self.laps.push_str(&format!("{comma}{phase} {took} ms"));
+    }
+}
+
 /// Until when a start may read its flow and check it.
 #[derive(Debug, Clone, Copy)]
 struct Bounds {
@@ -315,14 +351,16 @@ fn variables_of(
 
 /// The flow that `task` of the project `row`, one of `rows`, gets if it starts now, and the facts that go
 /// with it (#3060, FR-014, FR-015): the files of the harness repository's default branch, checked.
-/// `variables`: the names a worker has, when they are known. **Blocking**, not past `bounds`.
+/// `variables`: the names a worker has, when they are known. `branches`: the default branches that
+/// GitHub named to this start already. **Blocking**, not past `bounds`.
 fn fixed_flow(
     coordination: &CoordinationService,
     (rows, row): (&[ProjectRow], &ProjectRow),
     task: &str,
     issue: &IssueRead,
     variables: Option<&[String]>,
-    bounds: Bounds,
+    (branches, bounds): (&BTreeMap<String, String>, Bounds),
+    spent: &mut Spent,
 ) -> Result<FixedFlow, FlowRefusal> {
     let unreadable = |why: Unread| FlowRefusal::Unreadable {
         reason: why.reason,
@@ -348,7 +386,7 @@ fn fixed_flow(
     let repositories = at_once(&row.repositories, |one| {
         // The row's own branch may be that of the repository which was the harness before.
         let known = one.default_branch.as_ref().filter(|b| !b.trim().is_empty());
-        let base = match known {
+        let base = match known.or_else(|| branches.get(&one.label)) {
             Some(base) => base.clone(),
             None => {
                 let (repo, gh) = of_github(&one.label)?;
@@ -364,8 +402,9 @@ fn fixed_flow(
             base,
             harness: one.harness,
         })
-    })
-    .map_err(unreadable)?;
+    });
+    spent.done("default branches");
+    let repositories = repositories.map_err(unreadable)?;
     let project = display_name(&row.identity, &row.name);
     let harness = repositories.iter().find(|one| one.harness).ok_or_else(|| {
         unreadable(Unread {
@@ -374,14 +413,21 @@ fn fixed_flow(
         })
     })?;
     let (repo, gh) = of_github(&harness.label).map_err(unreadable)?;
+    let kept = Keeping {
+        gh: &gh,
+        kept: &coordination.flow_objects,
+    };
     let github = Repository {
         repo: &repo,
-        gh: &gh,
+        gh: &kept,
     };
-    let files = github.files(&harness.base).map_err(unreadable)?;
+    let files = github.files(&harness.base);
+    spent.done("files");
+    let files = files.map_err(unreadable)?;
     let left = |end: Instant| end.saturating_duration_since(Instant::now());
     let within = bounds.check.map_or(TIME_LIMIT, left);
     let checked = FlowProgram::installed().combine(&files, variables, &project, within);
+    spent.done("check");
     let (bundle, flow) = match checked {
         Ok(Checked::Flow(bundle, flow)) => (bundle, flow),
         Ok(Checked::Mistakes(mistakes)) => {
