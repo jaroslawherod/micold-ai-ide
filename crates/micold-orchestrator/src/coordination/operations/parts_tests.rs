@@ -146,7 +146,6 @@ fn done(board: &Board, w: &Worker, numbers: &[u64]) -> Vec<PrRef> {
         outcome: Outcome::Succeeded,
         body: "",
         prs: prs.clone(),
-        handoff: None,
     };
     let env = env_at(board, wall_ms() / 1000);
     report_done::run(&env, &board.unit(w.session), w.session, report).unwrap();

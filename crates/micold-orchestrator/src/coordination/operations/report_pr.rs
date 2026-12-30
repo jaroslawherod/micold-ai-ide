@@ -35,7 +35,7 @@ pub fn run(
         return Err(refusal(
             "wrong_phase",
             "the item is in HANDOFF: if changes are still needed, say them in changes_needed of \
-             report_done; the item then returns to IMPLEMENT",
+             report_hand_off; the item then returns to IMPLEMENT",
         ));
     }
     let repository = link_check(unit, project_of, repository)?;
@@ -142,7 +142,6 @@ mod tests {
                 outcome,
                 body: "",
                 prs: vec![],
-                handoff: None,
             };
             report_done::run(&env, &unit, "s1", report).unwrap();
         };

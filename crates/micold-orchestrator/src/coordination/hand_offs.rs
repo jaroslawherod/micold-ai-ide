@@ -214,6 +214,10 @@ impl One<'_, '_> {
         if let Some(row) = row.filter(|row| row.is_without_pod()) {
             return self.brings_pod_back(unit, row, asked);
         }
+        // A held task is left alone (#2956); its try has not begun.
+        if self.task.on_hold() {
+            return self.saw(Observation::NoRoom);
+        }
         let at = self.at;
         if at != Seen::Unknown && workspace_is_lost(self.snapshot, unit, self.shown) {
             let sure = twice(None);
@@ -459,12 +463,14 @@ fn words(w: &Words<'_>) -> String {
         );
     }
     text.push_str(
-        "Your task is Done on the board. One more turn is left, its hand-off: change no code in it. Call \
+        "Your task is in HANDOFF: its work is merged or reported. One more turn is left, the hand-off: \
+         change no code in it. Call \
          `\"$MICOLD_FLOW_PROGRAM\" at done`, then `\"$MICOLD_FLOW_PROGRAM\" next`, and do each step that it \
          gives, as the skill `micold-flow:run-flow` says, until it answers `action done`. Then call the \
-         MCP tool `report_hand_off(outcome, body)`: `finished` when every acceptance line holds and the \
-         issue is closed, `left` when something is left; `body` says how you checked each line, and what \
-         is left. Your session ends after it.",
+         MCP tool `report_hand_off(prs_merged, issue, body, changes_needed?, remaining?)`: whether \
+         all your pull requests are merged, whether the issue is `closed`, `open` or `none`, in \
+         `changes_needed` what of this task's own scope is still needed (it sends the task back to \
+         IMPLEMENT), in `remaining` what else is left; `body` says how you checked each line.",
     );
     let minutes = TRY_SECS / 60;
     text.push_str(&format!(" You have {minutes} minutes."));

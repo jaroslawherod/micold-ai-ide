@@ -1556,21 +1556,28 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "report_hand_off",
-        description: "Report the hand-off of your task (workers only): the last turn, which the runtime \
-            asks for once the task is Done. The runtime reads the issue after it, tells your \
-            coordinator when it is open and closes your unit: end your turn. Not before you were \
-            asked. A repeat gets the same answer.",
+        description: "Report the hand-off of your task (workers only): the turn the runtime asks for \
+            while the task is in HANDOFF, after its pull requests merged or after you reported success \
+            without one. Say whether the task is complete. With changes_needed the task returns to \
+            IMPLEMENT; else it is Done, the runtime reads the issue, tells your coordinator when it is \
+            open and closes your unit: end your turn. Not before you were asked. A repeat gets the same \
+            answer.",
         properties: || {
             json!({
-                "outcome": {"type": "string", "enum": ["finished", "left"],
-                    "description": "`finished`: every acceptance line holds and the issue is closed. \
-                        `left`: something is left, or stopped you."},
+                "prs_merged": {"type": "boolean",
+                    "description": "Whether all your pull requests are merged."},
+                "changes_needed": {"type": "array", "items": {"type": "string"},
+                    "description": "Changes of this task's own scope that are still needed; they send \
+                        it back to IMPLEMENT."},
+                "issue": {"type": "string", "enum": ["closed", "open", "none"],
+                    "description": "The issue: closed, still open, or the task has none."},
+                "remaining": {"type": "array", "items": {"type": "string"},
+                    "description": "What else is left: follow-up issues, why the issue stays open."},
                 "body": {"type": "string", "minLength": 1,
-                    "description": "How each acceptance line was checked, and what is left with the \
-                        numbers of its issues, at most 8 KiB."},
+                    "description": "How each acceptance line was checked, at most 8 KiB."},
             })
         },
-        required: &["outcome", "body"],
+        required: &["prs_merged", "issue", "body"],
         read_only: false,
         destructive: false,
         shipped: true,

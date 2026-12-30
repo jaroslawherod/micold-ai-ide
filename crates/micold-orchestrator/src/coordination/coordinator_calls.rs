@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use micold_core::coordination::board::Handoff;
 use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::unit::{CoordinatorId, StoredUnit};
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
@@ -363,8 +364,9 @@ pub async fn answer(
         return serve_not_ready(coordination, directory, caller, session, args).await;
     }
     if tool == "report_hand_off" {
+        let handle = Handle::current();
         return tokio::task::spawn_blocking(move || {
-            serve_hand_off(&coordination, caller, session, &args)
+            serve_hand_off(&coordination, &*directory, &handle, caller, session, &args)
         })
         .await
         .map_err(internal)?;
@@ -780,10 +782,12 @@ async fn serve_not_ready(
     Ok(answer)
 }
 
-/// Serve `report_hand_off` (#3060 FR-029) of a worker: the board's next look reads the issue and closes the
-/// unit. **Blocking.**
+/// Serve `report_hand_off` (#3060 FR-029, #3159) of a worker: with the changes it names the task returns to
+/// IMPLEMENT; else the board's next look reads the issue and closes the unit. **Blocking.**
 fn serve_hand_off(
     coordination: &CoordinationService,
+    directory: &dyn SendPrompt,
+    handle: &Handle,
     caller: CallerRole,
     session: String,
     args: &str,
@@ -795,9 +799,20 @@ fn serve_hand_off(
         ));
     };
     let args = args_of(args)?;
-    let text = |name: &str| args[name].as_str().unwrap_or_default();
+    let body = args["body"].as_str().unwrap_or_default().to_owned();
+    let mut answers = args.clone();
+    if let Some(answers) = answers.as_object_mut() {
+        answers.remove("body");
+    }
+    let handoff: Handoff = serde_json::from_value(answers).map_err(|error| {
+        refusal(
+            "invalid_argument",
+            format!("a hand-off says prs_merged, issue and body: {error}"),
+        )
+    })?;
     let (env, store) = (coordination.queue_env(), &coordination.hand_offs);
-    let said = report_hand_off::run(&env, store, &unit, text("outcome"), text("body"))?;
+    let (said, pointers) = report_hand_off::run(&env, store, &unit, handoff, &body)?;
+    deliver_or_park(coordination, directory, handle, &pointers);
     coordination.messages_changed();
     Ok(said.to_string())
 }

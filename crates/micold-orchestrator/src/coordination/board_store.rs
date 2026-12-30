@@ -687,6 +687,10 @@ impl Loaded {
         if to == Phase::Handoff {
             t.handoff = None;
         }
+        // The success it reported before says nothing of the work that is left.
+        if cause == MoveCause::WorkLeft {
+            t.follow.done_void = true;
+        }
         // The user knows of what it went on for (#3072 FR-020).
         if cause == MoveCause::ChecksFailed && counted {
             t.failure_log.extend(failing);
@@ -1205,7 +1209,14 @@ impl SqlQueueStore {
         let auto_fix = self.auto_fix_in(&mut *conn).await?;
         let handing_off = super::hand_offs_store::open_in(&mut *conn, &self.tenant()).await?;
         let (mut facts, reports) = self
-            .facts_in(&mut *conn, &tasks, &plans, &approval_off, reads)
+            .facts_in(
+                &mut *conn,
+                &tasks,
+                &plans,
+                &approval_off,
+                &handing_off,
+                reads,
+            )
             .await?;
         let decisions = self.decisions_in(&mut *conn).await?;
         for d in &decisions {
@@ -1381,6 +1392,7 @@ impl SqlQueueStore {
         tasks: &[StoredTask],
         plans: &BTreeMap<String, PlanInfo>,
         approval_off: &BTreeSet<String>,
+        handing_off: &BTreeSet<String>,
         reads: Reads<'_>,
     ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, Vec<PrReport>>), sqlx::Error> {
         let questions: BTreeSet<String> = sqlx::query(
@@ -1491,6 +1503,14 @@ impl SqlQueueStore {
                 .or_default()
                 .insert((pr.repository.clone(), pr.number), pr);
         }
+        // Only a task with a flow has a hand-off (#3060).
+        let with_flow: BTreeSet<String> =
+            sqlx::query_scalar("SELECT task_id FROM task_flows WHERE tenant_id = $1")
+                .bind(self.tenant())
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .collect();
         let (mut facts, mut of_task) = (BTreeMap::new(), BTreeMap::new());
         for t in tasks.iter().filter(|t| t.is_open()) {
             let selection = reads.selections.get(&t.task.coordinator);
@@ -1507,6 +1527,8 @@ impl SqlQueueStore {
                     .as_ref()
                     .filter(|given| t.place_in(given.phase))
                     .map(|given| given.report.clone()),
+                hands_off: with_flow.contains(&t.task.id),
+                handoff_over: !handing_off.contains(&t.task.id),
                 trouble: t.trouble.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
                 more_follows: t.follow.more,

@@ -35,15 +35,6 @@ const MAX_REASON_BYTES: usize = 4 * 1024;
 pub const PHASE_OPEN_EVENT: &str = "phase_open";
 /// The event of a worker whose item came back to it (FR-033).
 pub const RETURNED_EVENT: &str = "returned";
-/// The event that tells a worker that its task is in HANDOFF (#3159).
-pub const HANDOFF_EVENT: &str = "handoff";
-/// What its worker does in HANDOFF.
-const HANDOFF_NEXT: &str = "your pull requests are merged. Check against the base branch that the \
-    task is complete: every acceptance criterion of its issue, and no change still needed. Close the \
-    issue when it is complete (if closing is refused, do not work around it: report it open and \
-    recommend closing), remove a stale in-progress label, post the Tokens line and file follow-ups \
-    as issues. Then call report_done with handoff {prs_merged, changes_needed, issue: \
-    closed|open|none, remaining}; changes_needed of this task's own scope sends it back to IMPLEMENT";
 /// The one event of a worker whose task goes on after a hold (#2956 FR-012).
 pub const RESUMED_EVENT: &str = "resumed";
 /// The `cause` of a [`RESUMED_EVENT`] when nothing happened during the hold.
@@ -420,8 +411,9 @@ fn tell_move(
     if cause == MoveCause::Planned {
         return tell_phase_open(env, task, seq);
     }
+    // The hand-off types its own prompt into the worker's session (#3060).
     if task.place_in(Phase::Handoff) {
-        return tell_handoff(env, board, task);
+        return Ok(None);
     }
     // Told by `tell_part`, once for its part, also without a move.
     if cause == MoveCause::PartMerged {
@@ -562,10 +554,7 @@ fn returned_body(
         "phase": task.phase_text(),
         "prs": prs,
         "reason": task.plan_invalid,
-        "next": match task.place_in(Phase::Handoff) {
-            true => HANDOFF_NEXT.to_owned(),
-            false => next_step(cause, note.is_some(), given, by_flow),
-        },
+        "next": next_step(cause, note.is_some(), given, by_flow),
         "changes_needed": task
             .handoff
             .as_ref()
@@ -1161,33 +1150,6 @@ fn tell_question_closed(
 }
 
 /// Tells the worker that its item is in IMPLEMENT. A unit without a session is not told.
-/// Tells the worker of `task` what HANDOFF asks of it; once for each time the item entered it.
-fn tell_handoff(
-    env: &QueueEnv<'_>,
-    board: &Loaded,
-    task: &StoredTask,
-) -> Result<Option<Pointer>, CoordinatorCallError> {
-    let Some((unit, session)) = worker_of(env, task)? else {
-        return Ok(None);
-    };
-    let (_, pointer) = store_event_for(
-        &env.message_env(),
-        &task.task.coordinator,
-        Some(&session),
-        Some(&unit),
-        &format!("{HANDOFF_EVENT}:{}:{}", task.task.id, task.since),
-        HANDOFF_EVENT,
-        "your pull requests merged: hand off",
-        &with_note(json!({
-            "task": task.task.id,
-            "phase": task.phase_text(),
-            "next": HANDOFF_NEXT,
-            "rule": board.fix_rule(task),
-        })),
-    )?;
-    Ok(pointer)
-}
-
 fn tell_phase_open(
     env: &QueueEnv<'_>,
     task: &StoredTask,
@@ -1249,10 +1211,6 @@ pub(crate) fn tell_again(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, Coordinator
         pointers.extend(told(env, tell_question_closed(env, &board, &request)));
     }
     pointers.extend(tell_entered(env, &board, None));
-    let handing_off = |t: &&StoredTask| t.place_in(Phase::Handoff) && !t.on_hold();
-    for task in board.tasks.iter().filter(handing_off) {
-        pointers.extend(told(env, tell_handoff(env, &board, task)));
-    }
     let at_work = |t: &&StoredTask| t.place_in(Phase::Implement) && !t.on_hold();
     for task in board.tasks.iter().filter(at_work) {
         // One that was reported since is judged with the read of that report.
@@ -1546,7 +1504,7 @@ fn report_next(task: &StoredTask) -> String {
     }
     let blocks = task.blocks();
     if task.place_in(Phase::Handoff) && blocks.is_empty() {
-        return HANDOFF_NEXT.to_owned();
+        return "end your turn: the runtime asks you for the hand-off in your session".to_owned();
     }
     if blocks.is_empty() {
         let now = match task.place_in(Phase::Implement) {
