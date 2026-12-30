@@ -121,7 +121,7 @@ describe("a coordinator's choices on the desk", () => {
     expect(screen.getByTestId("new-coordinator-failure")).toHaveTextContent("Tick at least one project.");
     await toggle();
     await save();
-    expect(projects).toHaveBeenCalledWith(id, [PROJECT]);
+    expect(projects).toHaveBeenCalledWith(id, [PROJECT], undefined);
     expect(choices).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByTestId("new-coordinator-dialog")).toBeNull());
   });

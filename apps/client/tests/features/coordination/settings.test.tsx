@@ -1,6 +1,7 @@
 // #3247 T012: the settings view of a coordinator, and the confirmation before merges go without approval.
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { ApiError, type CallerRole } from "@micold/protocol";
+import { confirmationOf } from "../../../src/features/coordination/settings/ApprovalConfirm";
 import en from "../../../src/i18n/en.json";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { openDesk, press, PROJECT, push, taskRow, withCoordinators, type Mock } from "./desk/support";
@@ -178,5 +179,62 @@ describe("what moved from the details panel", () => {
     expect(save).toHaveBeenCalledWith(id, { model: "sonnet", effort: "high", worker_model: "opus", worker_effort: null });
     expect(screen.getByTestId("coordinator-settings-worker-model-source")).toHaveTextContent(en["coordinatorSettings.model.coordinator"]);
     expect(screen.getByTestId("coordinator-settings-worker-effort-source")).toHaveTextContent(en["coordinatorSettings.effort.default"]);
+  });
+});
+
+describe("adding a project to a coordinator that merges without approval", () => {
+  /** The edit dialog of such a coordinator, with a second project ticked. */
+  async function adding(role: CallerRole = "owner") {
+    const { mock, ids } = await withCoordinators("alpha");
+    const id = ids.alpha!;
+    const other = await otherProject(mock);
+    const confirm = confirmationOf(await mock.api.orchestrator.previewApproval({ kind: "coordinator", coordinator: id, value: "not_required" }));
+    await mock.api.orchestrator.setCoordinatorSetting(id, { setting: "approval", value: "not_required" }, confirm);
+    mock.control.setRole(role);
+    await openDesk(mock, { id });
+    await press("desk-menu");
+    await press("coordinator-edit");
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /^web / })).toBeTruthy());
+    await act(async () => void fireEvent.press(screen.getByRole("checkbox", { name: /^web / })));
+    return { mock, id, other };
+  }
+  const selected = async (mock: Mock) => (await mock.api.orchestrator.listCoordinators())[0]!.projects;
+
+  it("asks the owner first, naming the added project, and sends the confirmation", async () => {
+    const { mock, id, other } = await adding();
+    const save = jest.spyOn(mock.api.orchestrator, "setCoordinatorProjects");
+    await press("new-coordinator-submit");
+    expect(screen.getByTestId("approval-confirm-projects")).toHaveTextContent("web", { exact: false });
+    expect(screen.getByTestId("approval-confirm-projects")).toHaveTextContent(en["approvalConfirm.addedProjects"], { exact: false });
+    expect(save).not.toHaveBeenCalled();
+    await press("approval-confirm-cancel");
+    expect(screen.getByTestId("new-coordinator-dialog")).toBeTruthy();
+    await press("new-coordinator-submit");
+    await press("approval-confirm-confirm");
+    expect(save).toHaveBeenCalledWith(id, [PROJECT, other].sort(), { projects: [other], tasks: [] });
+    expect(await selected(mock)).toContain(other);
+    expect(screen.queryByTestId("new-coordinator-dialog")).toBeNull();
+    expect(screen.queryByTestId("approval-confirm")).toBeNull();
+  });
+
+  it("asks again with the new list when the save answers that the confirmation is outdated", async () => {
+    const { mock, other } = await adding();
+    const preview = await mock.api.orchestrator.previewApproval({ kind: "projects", coordinator: (await mock.api.orchestrator.listCoordinators())[0]!.id, projects: [PROJECT, other] });
+    jest.spyOn(mock.api.orchestrator, "setCoordinatorProjects").mockResolvedValueOnce({ outcome: "confirmation_outdated", preview });
+    await press("new-coordinator-submit");
+    await press("approval-confirm-confirm");
+    expect(screen.getByText(en["approvalConfirm.outdated"])).toBeTruthy();
+    await press("approval-confirm-confirm");
+    expect(await selected(mock)).toContain(other);
+  });
+
+  it("lets an operator save without asking, who then reads why it was refused", async () => {
+    const { mock, other } = await adding("operator");
+    const preview = jest.spyOn(mock.api.orchestrator, "previewApproval");
+    await press("new-coordinator-submit");
+    expect(preview).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("approval-confirm")).toBeNull();
+    expect(screen.getByTestId("new-coordinator-failure")).toHaveTextContent(en["refusal.coordinator.ownerOnly"]);
+    expect(await selected(mock)).not.toContain(other);
   });
 });

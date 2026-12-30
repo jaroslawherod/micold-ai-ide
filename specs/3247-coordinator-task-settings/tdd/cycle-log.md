@@ -31,3 +31,7 @@
 ## T012 follow-up: tests of the old place
 - Red: 9 tests in coordinatorChoices, coordinatorModels and desk/autoFix looked for the worker line and switch in the details panel.
 - Green: they open the settings view (31/31). e2e specs moved too (not run).
+
+## T012: project added to a coordinator that merges without approval
+- Red: 2 tests, no `approval-confirm` on the edit dialog's save.
+- Green: owner gets the server's preview, confirms, and `confirmation_outdated` asks again; an operator reads `owner_only`.
