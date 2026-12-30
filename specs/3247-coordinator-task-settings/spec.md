@@ -16,6 +16,7 @@
 - **Installation default**: what holds when no level above has a value: the administrator's configuration, the default models of Settings, the worker template, or the built-in value.
 - **Value in force**: the value that holds for one task, together with its **source**, the level it comes from.
 - **Approval**: "a merge needs the owner's approval", *required* or *not required*. **Loosening** is any change by which a merge that needed the approval no longer needs it.
+- **Linked tasks**: tasks of one project that name the same issue or have reported the same pull request, directly or through other tasks. It makes no difference which coordinator they belong to, which came first or whether they have ended, as DONE or otherwise. A link never ends.
 - **Owner, operator, viewer**: the roles of an account. A role holds for the whole installation; no project and no coordinator has an owner of its own. So "the owner" of a coordinator that covers several projects is any account with the role owner, as for each of these projects.
 
 ## The settings
@@ -68,7 +69,7 @@ On a task the owner picks default, required or not required. The task's choice w
 
 1. **Given** the coordinator is set to "not required" and a task to "required", **When** the task turns green, **Then** it waits for the owner's approval.
 2. **Given** approval is required everywhere and the owner set one task to "not required", **When** it turns green, **Then** it merges, and is shown as merged automatically without an approval.
-3. **Given** a task without an override, **When** the value of its coordinator or project changes, **Then** the task follows, and its control shows the new value and source.
+3. **Given** a task without an override and without a "required" of a linked task, **When** the value of its coordinator or project changes, **Then** the task follows, and its control shows the new value and source.
 4. **Given** a green task waits for approval, **When** the owner sets it to "not required", **Then** a confirmation says that it merges now, and after it the task merges.
 5. **Given** a green task would merge without approval, **When** the owner sets it to "required" before its merge was sent to GitHub, **Then** it is not merged and waits for the owner.
 
@@ -89,9 +90,11 @@ A coordinator or worker cannot change the approval at any level, and an operator
 3. **Given** a coordinator set to "not required", **When** an operator adds a project to it, whatever that project's own value, **Then** the whole change is refused with the reason, and an owner can make it after a confirmation that names the added project.
 4. **Given** a coordinator set to "not required", **When** an operator removes a project from it, or saves its projects unchanged, **Then** that works as today.
 5. **Given** a coordinator that was just created, **When** anybody looks at it, **Then** it has no value of its own; the approval cannot be given with the creation.
-6. **Given** a coordinator set to "not required" and a queued task of it that the owner set to "required", **When** the coordinator cancels the task and queues the same issue again, **Then** the new task needs the approval too, and its control names the first task as the source.
-7. **Given** the same, **When** the coordinator queues a second task for the same issue first and cancels the first one afterwards, or never, **Then** the second one needs the approval all the same.
-8. **Given** a task that needs the approval through another task, **When** the owner sets it to "not required", **Then** that holds for this task only.
+6. **Given** a coordinator set to "not required" and a queued task of it that the owner set to "required", **When** the coordinator queues a second task for the same issue, before or after it cancels the first one or without cancelling it, **Then** the second one needs the approval too, and its control names the first task as the source.
+7. **Given** the same, **When** the first task ends as DONE, by a merge or by a report of success without a pull request, **Then** the second one still needs the approval.
+8. **Given** task A set to "required" and cancelled, and task B for the same issue that reported a pull request, **When** task C, which names no issue, reports that pull request, **Then** C needs the approval, with A as the source.
+9. **Given** linked tasks that need the approval, **When** the owner sets one of them to "not required", **Then** that holds for this task only and the others still need it, also when it is the task where "required" was set.
+10. **Given** the same, **When** the owner sets one of them to "default", **Then** a confirmation names the linked tasks that would no longer need the approval, and after it "required" is lifted for all of them, also when the task where it was set has ended.
 
 ---
 
@@ -197,7 +200,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 - **An open window or a client from before this feature**: it keeps reading and changing the project's values as before.
 - **Two users change the same value at once**: the last one stored holds, both are audited, and every open window shows it.
 - **Saving fails** (no connection, a cluster that refuses): the control goes back to the stored value and says why.
-- **An ended task** shows no control. A task rejected back to TODO keeps its overrides.
+- **An ended task** shows no control. A "required" set there still holds for its linked tasks and is lifted at any of them that has not ended; when all have ended, at the next one that is queued. A task rejected back to TODO keeps its overrides.
 - **Browsers and phones**: all controls work by keyboard and touch in every supported browser and on a narrow screen.
 
 ## Requirements *(mandatory)*
@@ -207,7 +210,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 **One mechanism (milestone 1)**
 
 - **FR-001**: Each setting MUST have exactly the levels of the table in *The settings*. Phase limits, `return_overflow`, `no_checks_green`, `fast_path_label`, the git author and every other project setting MUST stay project settings without an override.
-- **FR-002**: The value in force of a setting for a task MUST be the task's override (for the approval also one that holds for it through FR-038), else the value of the task's coordinator, else the value of the task's project, else the installation default, skipping the levels the setting does not have. A worker that a coordinator starts without a task has no task level: its model, effort, memory and processor MUST be resolved from the next level on. One rule MUST decide this for all settings of the table, including the one of #3072, and MUST give the value together with its source.
+- **FR-002**: The value in force of a setting for a task MUST be the task's override (for the approval also a "required" that holds for it as a linked task, FR-038), else the value of the task's coordinator, else the value of the task's project, else the installation default, skipping the levels the setting does not have. A worker that a coordinator starts without a task has no task level: its model, effort, memory and processor MUST be resolved from the next level on. One rule MUST decide this for all settings of the table, including the one of #3072, and MUST give the value together with its source.
 - **FR-003**: Everything that acts on or shows a value MUST use the value in force of the task it is about: the merge, the board, the questions, the reminders, automatic starts, worker starts and what agents read. No place may decide by the project's value alone.
 - **FR-004**: The upgrade MUST NOT change or copy a stored value. Without a coordinator value and an override every setting MUST behave as before, with the project's existing value as fallback. The setting of #3072 MUST keep its stored values and its behaviour.
 - **FR-005**: A user MUST be able to set and to remove each coordinator value and each override in the app. Values outside a setting's allowed range or choices MUST be refused with that range or those choices; the ranges are the project's of today.
@@ -222,16 +225,16 @@ For a task that needs a large build, the user sets the memory limit or the proce
 - **FR-011**: Only an owner may set, change or remove the approval, for a task, a coordinator or a project, in either direction. Everybody else MUST be refused with that reason.
 - **FR-012**: While a coordinator is set to "not required", only an owner may add a project to it. The change of an operator MUST be refused as a whole, whatever the project's own value is. An owner MUST be asked to confirm, with the names of the added projects.
 - **FR-013**: No other action of an operator, coordinator or worker may loosen the approval of a task: not creating, stopping or removing a coordinator, removing a project from it, or queueing, starting, restarting, rejecting, cancelling or holding a task.
-- **FR-038**: The override "required" of a task MUST hold also for every other task of the same project that names the same issue or has reported one of the same pull requests, and that has no approval override of its own. This MUST NOT depend on the coordinator of the other task, on which of them was queued first, or on whether the first one ended unmerged meanwhile. It ends when an owner changes or removes that override, or when the task that has it is DONE; for one other task it ends when an owner gives that task an override of its own. The source shown for such a task MUST be the task that has the override. An override "not required", and an override of any other setting, MUST hold for its own task only.
-- **FR-014**: A change that lets merges go without approval MUST be confirmed by the owner in the app. The confirmation MUST name the projects reached, the tasks in REVIEW/SHIP whose value in force would become "not required", and the projects that count pull requests without checks as green. It MUST take effect only while the coordinator still has the projects that were named.
+- **FR-038**: "Required" MUST be a property of all linked tasks together, not of one task. Set at one task, it holds for every task linked to it now or later, except a task with an override "not required". "Not required" holds for its own task only and lifts nothing for the others. Only an owner can lift "required": the choice "default" at any task it holds for removes it for all linked tasks. The source shown MUST be the task where it was set, the first one if there are several; the audit entry names the task where the change was made. An override of any other setting MUST hold for its own task only. A new task that neither names the issue nor reports a pull request of an earlier task is not linked and is not caught by this rule.
+- **FR-014**: A change that lets merges go without approval MUST be confirmed by the owner in the app. The confirmation MUST name the projects reached, the tasks in REVIEW/SHIP whose value in force would become "not required" (when "required" is lifted for linked tasks, all of these that have not ended, in any phase), and the projects that count pull requests without checks as green. It MUST take effect only while the projects it reaches, and for a lifted "required" the tasks, are still the ones that were named.
 - **FR-015**: A task whose value in force is "required" MUST NOT be merged by the runtime without the owner's approval, whatever its coordinator and project say; one whose value is "not required" MUST merge under the conditions a project without approval has today, and the audit entry of that merge MUST name the setting and the source of its value. A change to "required" MUST stop every merge that was not yet sent to GitHub.
 - **FR-016**: The board, the actions **Approve** and **Withdraw approval**, and the marks about merges without approval MUST follow the task's value in force. A board MUST say which of its projects merge without approval for this coordinator, and a task that differs from them MUST say so itself.
 
 **What the app shows (every milestone)**
 
 - **FR-017**: The settings of a coordinator MUST be on its page and hold every setting of the table that has a coordinator level, the one of #3072 and the worker model and effort included. A setting without a coordinator value MUST show what its tasks get instead, per project where the projects differ.
-- **FR-018**: A task MUST offer every setting of the table that has a task level, with the choice "default" that removes the override and shows what it stands for.
-- **FR-019**: Wherever the app shows one of these values, it MUST say its source: this task, this coordinator, the project by name, or the installation default. For the setting of #3072 a coordinator's "on" counts as the installation default, since the two cannot be told apart and mean the same.
+- **FR-018**: A task MUST offer every setting of the table that has a task level, with the choice "default" that removes the override and shows what it stands for. For the approval of linked tasks FR-038 says what "default" removes; where a task has "not required", it removes only that, and the control says beforehand when "required" of the linked tasks then holds.
+- **FR-019**: Wherever the app shows one of these values, it MUST say its source: this task, a linked task by name (approval only, FR-038), this coordinator, the project by name, or the installation default. For the setting of #3072 a coordinator's "on" counts as the installation default, since the two cannot be told apart and mean the same.
 - **FR-020**: The project's settings MUST keep the project values and MUST say that they hold where no coordinator value or override does, naming the coordinators that have their own.
 - **FR-021**: The controls MUST follow the UI design rules, and work by keyboard, by touch and on a narrow screen in every supported browser.
 
@@ -262,7 +265,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 
 **Documentation (every milestone)**
 
-- **FR-037**: The user guide MUST describe, with each milestone, its settings, their levels and order, who may change them, when a change takes effect and what agents read. With milestone 3 it MUST say that a coordinator's worker model and effort now go before the project's confirmed value and what that changes for a setup that has both. The pull request of milestone 3 MUST say the same.
+- **FR-037**: The user guide MUST describe, with each milestone, its settings, their levels and order, who may change them, when a change takes effect and what agents read. With milestone 1 it MUST say that "approval required" holds for linked tasks and how an owner lifts it, that a new task that neither names the issue nor reports a pull request of the earlier one is not caught, and that setting the coordinator to "required" covers that case. With milestone 3 it MUST say that a coordinator's worker model and effort now go before the project's confirmed value and what that changes for a setup that has both. The pull request of milestone 3 MUST say the same.
 
 ### What this changes in earlier rules
 
@@ -282,7 +285,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 
 - **Setting**: one row of the table: its levels, its allowed values, who may change it.
 - **Coordinator value**: at most one per coordinator and setting; absent means "look further".
-- **Task override**: at most one per task and setting; kept as long as the task, and never copied to another one. The approval "required" also holds for other tasks for the same work, so it is kept after its task ended unmerged (FR-038).
+- **Task override**: at most one per task and setting; kept as long as the task, and never copied to another one. The exception is the approval "required": it belongs to all linked tasks together and stays, however they end, until an owner lifts it (FR-038).
 - **Value in force**: computed, never stored: the value and its source, for one task, or for one coordinator in one project.
 - **Audit entry**: a change of a coordinator value or override, with before and after.
 
@@ -303,8 +306,8 @@ For a task that needs a large build, the user sets the memory limit or the proce
 
 - The change of the approval stays the owner's in both directions, as it is for the project today; the issue only demands it for loosening. This leaves no case to judge which direction a change has.
 - An operator may not add a project to a coordinator that merges without approval even when the project itself does not require it: the coordinator's value would outlast a later change of the project's.
-- A new task that names neither the issue nor a pull request of an earlier one is new work and follows its coordinator, also when a person would see the same work in it. An owner who wants every merge approved sets the coordinator to "required".
-- Where one issue is split over several tasks, "required" on one of them holds for all without an override of their own (FR-038). This is the strict side; the owner can set the others to "not required".
+- A new task that neither names the issue nor reports a pull request of an earlier one cannot be recognised as the same work. It follows its coordinator, also when a person would see the same work in it. This limit is accepted and documented (FR-037); an owner who wants every merge approved sets the coordinator to "required".
+- Where one issue is split over several tasks, or gets new ones after the first is DONE, "required" on one of them holds for all (FR-038). This is the strict side; the owner can set single ones to "not required" or lift it for all.
 - "Memory" of a task is the memory limit. The memory request follows it as it does for a project.
 - The approval, pace, model and effort of a coordinator hold in all its projects; there is no value for one coordinator in one project.
 - A coordinator's values can be set once it exists, not while it is created, except the worker model and effort, which are offered there already.
