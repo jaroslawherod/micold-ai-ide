@@ -25,13 +25,13 @@ No open clarification.
 
 | Principle | Result |
 |---|---|
-| I. Test-First | PASS. The rules are pure functions in `micold-core`, tested first; each FR has a test layer below; each milestone ends with a test over real sockets, M2 with one on kind (a pod's size is the cluster's behaviour). |
+| I. Test-First | PASS. The rules are pure functions in `micold-core`, tested first; each FR has a test layer below; M1 and M3 end with a test over real sockets and M2 with Playwright, M1 also with one on kind (a pod's size is the cluster's behaviour). |
 | II. Multi-Session | PASS. The choice is in the row of one unit; that a second waiting worker stays as it is, is a test. |
 | III. Worktree Integration | PASS. No worktree, file or volume is touched. |
 | IV. Kubernetes Runtime, User-Owned Data | PASS. Pods only; state in the custom resource and the cluster's database; nothing leaves the cluster. |
 | V. TypeScript Client, Rust Core | PASS. Generated types; the stages of the choice are an enum. |
 | VI. Linux Daemons, Web Reach | PASS. Playwright on three engines; no browser branch. |
-| VII. Documentation | PASS. The guide ships in the same pull request as the behaviour. |
+| VII. Documentation | PASS. Each pull request ships its part of the guide. |
 | VIII. Reusable Components | PASS. `AppButton`, `AppText`, `AppBanner`, `AppLoading`, `Mark`, `ReadNote`; no new primitive. |
 | IX. Standard, Domain-Named Layout | PASS. New files stand in `coordination` and `fleet`. The web socket only translates and calls one use case; the work over time is the existing step function. |
 
@@ -199,14 +199,9 @@ say, and that only a user can choose in the app. #2996's spec gets a line at FR-
 
 ## Milestones
 
-One pull request; each milestone is one session, reviewed on its own.
-
-| | Content | Done when | Needs |
-|---|---|---|---|
-| M1 The pod | `keepLastSize`, CRD, `Made::of`, hashes, fake cluster | core, CRD, `listener_reconcile` tests | |
-| M2 The choice | `last_size.rs` in core, step, migration, store, use case, request, driver, audit, message, diagnostics, view; case on kind | orchestrator tests, `t10` on kind | M1 |
-| M3 The answer about room | reading of the words, `cluster_room`, request | core and socket tests | |
-| M4 Client and docs | mockup, `WorkerPod`, `ProposalRoom`, catalogues, guide, prompt | jest, Playwright, `ui-review`, docs build | M2, M3 |
+Three, each one pull request: [tasks.md](tasks.md#milestones). M1 the pod and the choice in the orchestrator (the client
+API takes the choice; nothing in the app offers it yet), M2 the choice in the app, M3 the answer about room. The pod alone
+is not a milestone: nothing to observe.
 
 ## Risks
 
