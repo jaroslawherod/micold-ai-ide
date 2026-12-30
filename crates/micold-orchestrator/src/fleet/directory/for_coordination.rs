@@ -7,17 +7,19 @@ use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::platform::client_api::messages::{
     Branch, BranchSource, ContentEntry, DaemonDetail, NewSessionKind, Snapshot,
 };
-use micold_core::platform::protocol::messages::{ClientMsg, HoldAnswer, OperationResult};
+use micold_core::platform::protocol::messages::{
+    ClientMsg, HoldAnswer, OperationResult, TaskFlowRef,
+};
 use micold_core::trackers::github_url::RepoIdentity;
 use micold_core::workspaces::unsaved::{UnsavedWork, Why};
 
-use super::{drain_token_use, CreateOptions, InProcess, REQ};
+use super::{drain_token_use, ApiError, CreateOptions, ErrorCode, InProcess, REQ, STEPS_DEADLINE};
 use crate::coordination::coordinator_hooks::AreaRestore;
 use crate::coordination::coordinator_runtime::AreaAsk;
 use crate::coordination::daemons::{
     Answer, EndSession, HandFlow, LayOutWorkspace, ListDaemons, ListSessions, MakeWorktree,
-    OpenSession, PickModel, Provisioning, ReadSession, RemoveWorktree, RestartSession, SendPrompt,
-    StartSession, StateAreas, StopSession, WorkerDaemon,
+    OpenSession, PickModel, Provisioning, ReadSession, ReadSteps, RemoveWorktree, RestartSession,
+    SendPrompt, StartSession, StateAreas, StepsAnswer, StopSession, WorkerDaemon,
 };
 use crate::coordination::task_flows_store::HandedFlow;
 use crate::fleet::link_start::WorkspaceAsk;
@@ -100,6 +102,21 @@ impl EndSession for InProcess {
 impl HandFlow for InProcess {
     fn put_task_flow<'a>(&'a self, daemon: &'a str, flow: &'a HandedFlow) -> Answer<'a, ()> {
         self.put_task_flow_on(daemon, flow).boxed()
+    }
+}
+
+impl ReadSteps for InProcess {
+    fn read_steps<'a>(&'a self, daemon: &'a str, flow: &'a TaskFlowRef) -> Answer<'a, StepsAnswer> {
+        async move {
+            let answer = tokio::time::timeout(STEPS_DEADLINE, self.read_steps_of(daemon, flow));
+            answer.await.unwrap_or_else(|_| {
+                Err(ApiError::new(
+                    ErrorCode::Timeout,
+                    "the host did not say in time which steps ran",
+                ))
+            })
+        }
+        .boxed()
     }
 }
 

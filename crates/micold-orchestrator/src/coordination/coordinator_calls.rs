@@ -4,6 +4,7 @@
 //! call is handled; any other call names one of its own units by `project / worktree`.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::unit::{CoordinatorId, StoredUnit};
@@ -17,8 +18,9 @@ use serde_json::{json, Value};
 use tokio::runtime::Handle;
 
 use super::coordinator_wakes::{self, Typing};
-use super::daemons::{Daemons, SendPrompt, ToolHost};
+use super::daemons::{Daemons, ReadSteps, ReportHost, SendPrompt, ToolHost};
 use super::messages::{Caller, Pointer};
+use super::operations::judge_report::{Judgement, STEPS_MISSING};
 use super::operations::workers::{ProjectFacts, Workers};
 use super::operations::{
     create_session, create_worktree, delete_worktree, get_session, list_sessions, neighbourhood,
@@ -26,6 +28,7 @@ use super::operations::{
     report_plan_invalid, send_session_input, start_capacity, start_session, start_task,
 };
 use super::placing::{candidates_for, fresh_facts};
+use super::pr_watch::{LiveFacts, PrEnv};
 use super::queue::QueueEnv;
 use super::service::CoordinationService;
 use super::start_flow::INTERNAL_CAUSE;
@@ -365,8 +368,9 @@ pub async fn answer(
         return serve_not_ready(coordination, directory, caller, session, args).await;
     }
     if tool == "report_hand_off" {
+        let handle = Handle::current();
         return tokio::task::spawn_blocking(move || {
-            serve_hand_off(&coordination, caller, session, &args)
+            serve_hand_off(&coordination, &*directory, &handle, caller, session, &args)
         })
         .await
         .map_err(internal)?;
@@ -495,7 +499,7 @@ pub(crate) fn project_arg(args: &str) -> String {
 /// by the unit it runs as; then type the due pointers into their readers' sessions.
 async fn serve_messages(
     coordination: Arc<CoordinationService>,
-    directory: Arc<dyn SendPrompt>,
+    directory: Arc<dyn ReportHost>,
     caller: CallerRole,
     session: String,
     tool: String,
@@ -509,6 +513,28 @@ async fn serve_messages(
             now,
             ..coordination.queue_env()
         };
+        let until = Instant::now() + pr_watch::CALL_LIMIT;
+        let facts = LiveFacts {
+            coordination: &coordination,
+            directory: &*directory,
+            handle: &handle,
+            until,
+        };
+        let prs = PrEnv {
+            facts: &facts,
+            ..coordination.pr_env(now)
+        };
+        // Judged before anything of the report is stored (#3061 FR-011).
+        let judged = match (&who, tool.as_str()) {
+            (Caller::Worker { unit, .. }, "report_done") => {
+                let (outcome, named) = messages::done_prs(unit, &args)?;
+                match named.is_empty() {
+                    true => Judgement::default(),
+                    false => report_done::judge(&prs, &env, unit, outcome, &named)?,
+                }
+            }
+            _ => Judgement::default(),
+        };
         let served = messages::serve(&env, &who, &tool, &args);
         coordination.messages_changed();
         let (mut value, pointers) = served?;
@@ -517,11 +543,21 @@ async fn serve_messages(
         if let (Caller::Worker { unit, .. }, "report_done") = (&who, tool.as_str()) {
             // FR-070: a done's PRs register their monitors and link the unit; never a failure.
             let id = value["id"].as_str().unwrap_or_default();
-            let prs = report_done::named_prs(env.messages, unit, id);
-            if !prs.is_empty() {
-                let env = coordination.pr_env(now);
-                value["prs"] = Value::Array(pr_watch::link_done(&env, unit, &prs));
-                let told = pr_watch::reported_fresh(&coordination, &env, unit.record.id.as_str());
+            let named = report_done::named_prs(env.messages, unit, id);
+            if !named.is_empty() {
+                let links = pr_watch::link_done(&prs, unit, &named, &judged);
+                // One that was refused, or could not be judged, and one that is not the task's are no report of
+                // it (#3061).
+                let linked = links.iter().any(|one| one["pr_link"] == "linked");
+                value["prs"] = Value::Array(links);
+                let told = match linked || judged.refused.is_empty() && judged.unread.is_empty() {
+                    true => {
+                        let unit = unit.record.id.as_str();
+                        let accepted = &judged.accepted;
+                        pr_watch::reported_fresh(&coordination, &prs, unit, accepted, until)
+                    }
+                    false => Ok(vec![]),
+                };
                 // The `done` and its links are stored also when the report is refused.
                 coordination.prs_wake.notify_one();
                 coordination.messages_changed();
@@ -593,7 +629,7 @@ fn task_state_of(
 #[allow(clippy::too_many_arguments)]
 async fn serve_prs(
     coordination: Arc<CoordinationService>,
-    directory: Arc<dyn SendPrompt>,
+    directory: Arc<dyn ReportHost>,
     caller: CallerRole,
     session: String,
     rows: Vec<ProjectRow>,
@@ -611,15 +647,31 @@ async fn serve_prs(
             }
             Caller::Worker { .. } => vec![],
         };
-        let env = coordination.pr_env(now);
+        let until = Instant::now() + pr_watch::CALL_LIMIT;
+        let facts = LiveFacts {
+            coordination: &coordination,
+            directory: &*directory,
+            handle: &handle,
+            until,
+        };
+        let env = PrEnv {
+            facts: &facts,
+            ..coordination.pr_env(now)
+        };
         let queue = coordination.queue_env();
-        let (mut value, registered) =
-            pr_watch::serve(&env, &queue, &who, &selection, &project_of, &tool, &args)?;
+        let served = pr_watch::serve(&env, &queue, &who, &selection, &project_of, &tool, &args);
+        if matches!(&served, Err(refused) if refused.code == STEPS_MISSING) {
+            // Its pull request is watched now, and its card says that it was refused.
+            coordination.prs_wake.notify_one();
+            coordination.messages_changed();
+        }
+        let (mut value, registered) = served?;
         let Some(registered) = registered else {
             return Ok(value.to_string());
         };
         if let Some(unit) = &registered.unit {
-            let pointers = pr_watch::reported_fresh(&coordination, &env, unit)?;
+            let pointers =
+                pr_watch::reported_fresh(&coordination, &env, unit, &registered.accepted, until)?;
             deliver_or_park(&coordination, &*directory, &handle, &pointers);
             if tool == "report_pr" {
                 // The report is stored: without its board the answer is only shorter.
@@ -768,6 +820,7 @@ async fn serve_not_ready(
             ));
         };
         let missing = missing_of(&args_of(&args)?)?;
+        pr_watch::pull_steps(&served, &*daemons, &handle, &unit);
         let (value, pointers) = report_not_ready::run(&served.queue_env(), &unit, missing)?;
         served.messages_changed();
         deliver_or_park(&served, &*daemons, &handle, &pointers);
@@ -786,6 +839,8 @@ async fn serve_not_ready(
 /// unit. **Blocking.**
 fn serve_hand_off(
     coordination: &CoordinationService,
+    directory: &dyn ReadSteps,
+    handle: &Handle,
     caller: CallerRole,
     session: String,
     args: &str,
@@ -798,6 +853,7 @@ fn serve_hand_off(
     };
     let args = args_of(args)?;
     let text = |name: &str| args[name].as_str().unwrap_or_default();
+    pr_watch::pull_steps(coordination, directory, handle, &unit);
     let (env, store) = (coordination.queue_env(), &coordination.hand_offs);
     let said = report_hand_off::run(&env, store, &unit, text("outcome"), text("body"))?;
     coordination.messages_changed();
@@ -1265,6 +1321,17 @@ mod tests {
             _: &'a str,
         ) -> crate::coordination::daemons::Answer<'a, ()> {
             unreachable!("no session is listed")
+        }
+    }
+
+    impl ReadSteps for ListOnly {
+        fn read_steps<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a micold_core::platform::protocol::messages::TaskFlowRef,
+        ) -> crate::coordination::daemons::Answer<'a, crate::coordination::daemons::StepsAnswer>
+        {
+            unreachable!("its flow needs no step")
         }
     }
 

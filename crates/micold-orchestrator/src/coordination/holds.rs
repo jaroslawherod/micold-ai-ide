@@ -858,6 +858,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::WithdrawApproval { .. }
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
+        | RequestBody::GetTaskSteps { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::AnswerWorkerProposal { .. }

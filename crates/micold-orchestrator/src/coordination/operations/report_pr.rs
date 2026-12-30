@@ -1,19 +1,23 @@
 //! A worker names a pull request of its work (`report_pr`, FR-070): it is monitored for its
 //! coordinator and linked to its unit.
 
+use micold_core::coordination::task_steps::Reader;
 use micold_core::coordination::unit::StoredUnit;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
 use crate::coordination::board::check_report;
+use crate::coordination::board_store::AcceptedPr;
 use crate::coordination::holds::worker_may_act;
+use crate::coordination::operations::judge_report;
 use crate::coordination::pr_monitors_store::Monitor;
 use crate::coordination::pr_watch::{internal, link_check, refusal, register, PrEnv, ProjectRepos};
 use crate::coordination::queue::QueueEnv;
 
 /// Report pull request `number` of `repository` (or of its only one) by the worker `unit`, with
 /// whether `more` follow it (#2814 FR-039). Refused while its task is on hold or in PLAN, and for one
-/// that another coordinator monitors. The monitor, and whether an earlier part of the task held the
-/// pull request: then nothing changes.
+/// that another coordinator monitors; with `steps_missing` when steps of its task's flow did not pass for its
+/// commit (#3061). The monitor, whether an earlier part of the task held the pull request, as then nothing
+/// changes, and what was accepted.
 pub fn run(
     prs: &PrEnv<'_>,
     env: &QueueEnv<'_>,
@@ -22,12 +26,14 @@ pub fn run(
     repository: Option<&str>,
     number: u64,
     more: Option<bool>,
-) -> Result<(Monitor, bool), CoordinatorCallError> {
+) -> Result<(Monitor, bool, Vec<AcceptedPr>), CoordinatorCallError> {
     let id = unit.record.id.as_str();
     worker_may_act(env.queue, id)?;
     check_report(env, id)?;
     let repository = link_check(unit, project_of, repository)?;
     let earlier = in_earlier_part(env, id, &repository, number)?;
+    let named = (repository.clone(), number);
+    let accepted = judge_report::one(prs, env, unit, &named, Reader::Worker)?;
     let task = env.queue.of_unit(id).map_err(internal)?;
     let key = format!("{repository}#{number}");
     let before = task.as_ref().map(|t| t.follow.clone()).unwrap_or_default();
@@ -67,7 +73,7 @@ pub fn run(
     if let Some(task) = task.filter(|_| !earlier) {
         env.queue.reported_pr(&task, &key).map_err(internal)?;
     }
-    Ok((monitor, earlier))
+    Ok((monitor, earlier, accepted))
 }
 
 /// Whether pull request `number` of `repository` merged with an earlier part of the task of `unit`.

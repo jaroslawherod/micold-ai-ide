@@ -234,6 +234,8 @@ pub enum PrRead {
         review: Review,
         /// The head commit.
         head: Option<String>,
+        /// The head branch.
+        branch: Option<String>,
         /// The page.
         url: Option<String>,
         /// What the board needs of it (#2814).
@@ -276,6 +278,7 @@ pub fn apply(previous: &PrRecord, read: &PrRead) -> PrRecord {
             review,
             head,
             url,
+            branch: _,
             details,
         } => {
             let head = head.clone().or_else(|| previous.head.clone());
@@ -419,7 +422,7 @@ pub fn read_query(targets: &[PrTarget]) -> String {
     for (i, t) in targets.iter().enumerate() {
         doc.push_str(&format!(
             " pr{i}: repository(owner: {}, name: {}) {{ pullRequest(number: {}) {{ state merged \
-             url headRefOid baseRefName reviewDecision isDraft mergeable mergeStateStatus \
+             url headRefOid headRefName baseRefName reviewDecision isDraft mergeable mergeStateStatus \
              latestOpinionatedReviews(first: 20, writersOnly: true) {{ nodes {{ id state submittedAt url }} }} \
              commits(last: 1) {{ nodes {{ commit {{ \
              statusCheckRollup {{ state contexts(first: 100) {{ totalCount nodes {{ __typename \
@@ -564,6 +567,7 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
         failing_checks: read.failing.iter().map(|c| c.name.clone()).collect(),
         review,
         head: pr["headRefOid"].as_str().map(str::to_owned),
+        branch: pr["headRefName"].as_str().map(str::to_owned),
         url: pr["url"].as_str().map(str::to_owned),
         details: Box::new(PrDetails {
             checks: read.failing,
@@ -601,6 +605,7 @@ mod tests {
             },
             review,
             head: Some(head.into()),
+            branch: None,
             url: Some("https://github.com/o/r/pull/1".into()),
             details: Box::default(),
         }
@@ -836,7 +841,7 @@ mod tests {
     fn a_graphql_answer_reads_state_checks_and_review() {
         let data = serde_json::json!({
             "pr0": {"pullRequest": {"state": "OPEN", "merged": false, "url": "u", "headRefOid": "h1",
-                "reviewDecision": "CHANGES_REQUESTED",
+                "headRefName": "one", "reviewDecision": "CHANGES_REQUESTED",
                 "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
                     {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "FAILURE"},
                     {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
@@ -856,6 +861,7 @@ mod tests {
                 failing_checks: vec!["build".into()],
                 review: Review::ChangesRequested,
                 head: Some("h1".into()),
+                branch: Some("one".into()),
                 url: Some("u".into()),
                 details
             }
@@ -1074,6 +1080,7 @@ mod tests {
             "mergeable",
             "mergeStateStatus",
             "isDraft",
+            "headRefName",
             "baseRefName",
         ] {
             assert_eq!(q.matches(field).count(), 2, "{field}: {q}");

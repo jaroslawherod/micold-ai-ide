@@ -12,8 +12,8 @@ file twice.
 | `crates/micold-core/src/coordination/message.rs` (`C/message.rs`) | T004, T006 |
 | `crates/micold-core/src/coordination/pr_monitor.rs` (`C/pr_monitor.rs`) | T003 |
 | `crates/micold-core/src/coordination/briefing.rs` (`C/briefing.rs`) | T016 |
-| `crates/micold-orchestrator/migrations/sqlite/0053_wake_classes.sql`, `crates/micold-orchestrator/migrations/postgres/0053_wake_classes.sql` | T004 |
-| `crates/micold-orchestrator/tests/fixtures/orchestrator/sqlite/v0053.sql`, `crates/micold-orchestrator/tests/fixtures/orchestrator/postgres/v0053.sql` | T004 |
+| `crates/micold-orchestrator/migrations/sqlite/0054_wake_classes.sql`, `crates/micold-orchestrator/migrations/postgres/0054_wake_classes.sql` | T004 |
+| `crates/micold-orchestrator/tests/fixtures/orchestrator/sqlite/v0054.sql`, `crates/micold-orchestrator/tests/fixtures/orchestrator/postgres/v0054.sql` | T004 |
 | `crates/micold-orchestrator/tests/orchestrator/store_migrations.rs`, `crates/micold-orchestrator/tests/orchestrator/store_suite.rs` (`T/store_migrations.rs`, `T/store_suite.rs`) | T004 |
 | `crates/micold-orchestrator/src/coordination/messages_store.rs` (`O/messages_store.rs`) | T004 |
 | `crates/micold-orchestrator/src/coordination/coordinator_wakes.rs` (`O/coordinator_wakes.rs`) | T007, T008, T010, T012, T014 |

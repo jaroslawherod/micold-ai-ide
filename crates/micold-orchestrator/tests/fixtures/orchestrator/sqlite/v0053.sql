@@ -1,4 +1,4 @@
--- Schema version 53 seed (#3230): version 52's rows, a listed and withdrawn message and an offer of room.
+-- Schema version 53 seed (#3061): version 52's rows, and what a task's worker did and reported.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -41,7 +41,7 @@ INSERT INTO project_repositories VALUES ('default','remote:github.com/acme-org/t
 INSERT INTO placement_reservations VALUES ('default','6b1f0c3e-2a4d-4e5f-8a9b-0c1d2e3f4a5c','d1','implicit/remote:github.com/acme-org/tool/w2',125,245);
 INSERT INTO project_settings_warnings VALUES ('default','remote:github.com/acme-org/tool','ignored:web:hooks','ignored_item','{"repository":"web","item":"hooks"}',126);
 INSERT INTO messages VALUES ('default','9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d','question',1,127,'c1','s2',NULL,'8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','r1',NULL,'Which base?','main or next','["main","next"]',NULL,NULL,NULL);
-INSERT INTO message_state VALUES ('default','9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',128,NULL,NULL,NULL,NULL,NULL,1,130,131);
+INSERT INTO message_state VALUES ('default','9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',128,NULL,NULL,NULL,NULL,NULL,1);
 INSERT INTO queue_tasks VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','c1','remote:github.com/acme-org/tool','Fix login','Fix the login form',0,NULL,'queued',NULL,1,NULL,129,129,NULL,'todo',129,NULL,NULL,NULL,1,'tool',7,0,NULL,NULL,NULL,1,'[{"pr":"tool#12","head":"0123456789abcdef","checks":[{"name":"build","url":"https://ci.example.org/1"}]}]','{"tool#12":{"checks":{"0123456789abcdef":"2026-12-01T10:00:00Z"}}}',0,NULL,2,'Do it over',NULL,NULL,0,0,'{"project":"tool","missing":[{"item":"author"}]}',1,'failed','worker.pod.image',140,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,145,0);
 INSERT INTO task_decisions VALUES ('default','2f1e0d9c-8b7a-4695-8f43-2e1d0c9b8a70','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','reject_todo','u1','ann','Do it over','[{"repository":"tool","number":12,"head":"0123456789abcdef","result":"closed"}]',132,NULL,NULL,NULL,NULL,133,NULL);
 INSERT INTO capacity_versions VALUES ('default',1);
@@ -88,4 +88,6 @@ INSERT INTO token_use_days VALUES ('default','s1',0,'{"v":1}');
 INSERT INTO token_use_requests VALUES ('default','msg_1','s1');
 INSERT INTO token_use_marks VALUES ('default','project','p1','never_used','tool','done',0,'u1',152);
 INSERT INTO implementation_rules VALUES ('default','remote:github.com/acme-org/app','Write the test first.','Ada',147);
-INSERT INTO capacity_offers VALUES ('default','9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','c1','plan',1);
+INSERT INTO task_steps VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','d1g',1798329600000,4,'{"standing":null,"actions":[]}','{"standing":null,"passed":0,"total":0}',153);
+INSERT INTO step_reports VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool',5,'d1g','c0ffee',152000,NULL,NULL,NULL);
+INSERT INTO step_reports VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool',6,'d1g',NULL,NULL,'beef','[]',153000);
