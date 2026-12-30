@@ -1,6 +1,6 @@
-// One column of a board (#2814 FR-050): its name, `n/limit`, how many items are paused beside it, a
-// full or over-full mark as an icon with words, and its cards or an empty line. A foldable column
-// starts folded.
+// One column of a board (#2814 FR-050): its name, `n/limit`, how many items are paused, without a place
+// or on hold beside it, a full or over-full mark as an icon with words, and its cards or an empty line.
+// A foldable column starts folded.
 import React, { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useTheme } from "react-native-paper";
@@ -18,6 +18,8 @@ export interface BoardColumnProps {
   count: number;
   limit?: number;
   paused: number;
+  /** The items that gave their place up, as their worker is dead (#2904). */
+  released?: number;
   /** The items on hold (#2956). */
   onHold?: number;
   mark?: "full" | "over";
@@ -28,7 +30,7 @@ export interface BoardColumnProps {
   children?: ReactNode;
 }
 
-export function BoardColumn({ title, label, count, limit, paused, onHold = 0, mark, foldable = false, wide = false, testID, children }: BoardColumnProps) {
+export function BoardColumn({ title, label, count, limit, paused, released = 0, onHold = 0, mark, foldable = false, wide = false, testID, children }: BoardColumnProps) {
   const t = useT();
   const theme = useTheme();
   const [open, setOpen] = useState(!foldable);
@@ -52,6 +54,11 @@ export function BoardColumn({ title, label, count, limit, paused, onHold = 0, ma
             {t("board.paused", { count: paused })}
           </AppText>
         ) : null}
+        {released > 0 ? (
+          <AppText role="labelMedium" testID={`${testID}-released`}>
+            {t("board.released.count", { count: released })}
+          </AppText>
+        ) : null}
         {onHold > 0 ? (
           <AppText role="labelMedium" testID={`${testID}-on-hold`}>
             {t("board.hold.count", { count: onHold })}
@@ -59,7 +66,7 @@ export function BoardColumn({ title, label, count, limit, paused, onHold = 0, ma
         ) : null}
       </View>
       {foldable && count > 0 ? <FoldToggle open={open} label={t(open ? "board.hide" : "board.show", { phase: title })} onToggle={() => setOpen(!open)} /> : null}
-      {count + paused + onHold === 0 ? <AppText role="caption" tone="muted">{t("board.columnEmpty")}</AppText> : open ? children : null}
+      {count + paused + released + onHold === 0 ? <AppText role="caption" tone="muted">{t("board.columnEmpty")}</AppText> : open ? children : null}
     </View>
   );
 }

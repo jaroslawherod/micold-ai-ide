@@ -363,9 +363,12 @@ fn works_after(board: &Board, item: &Item) -> bool {
 fn asks_of(board: &Board, at: usize, item: &Item, open: &Open) -> Vec<Ask> {
     let returning = open.want.filter(|w| w.cause.is_return());
     let to_todo = returning.is_some_and(|w| w.cause == MoveCause::RejectedToTodo);
-    let resumed_blocked =
-        matches!(open.slot, Slot::AfterHold { .. }) && !open.blocks.is_empty() && !to_todo;
-    if open.on_hold() && !to_todo || resumed_blocked {
+    let rests = match open.slot {
+        Slot::OnHold | Slot::Released => true,
+        Slot::AfterHold { .. } => !open.blocks.is_empty(),
+        Slot::Taken | Slot::Paused => false,
+    };
+    if rests && !to_todo {
         return Vec::new();
     }
     let mut asks = Vec::new();
@@ -440,7 +443,7 @@ fn asks_of(board: &Board, at: usize, item: &Item, open: &Open) -> Vec<Ask> {
                 }
             }
         },
-        Slot::Paused | Slot::OnHold => {}
+        Slot::Paused | Slot::OnHold | Slot::Released => {}
     }
     asks
 }

@@ -73,10 +73,14 @@ const UNIT_WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The daemons that run a live, unparked unit: the ones whose sessions the unit ladder must read.
 fn watched_daemons(units: &[micold_core::coordination::unit::StoredUnit]) -> BTreeSet<String> {
+    use micold_core::coordination::unit::UnitState;
     units
         .iter()
-        .filter(|u| {
-            u.record.state == micold_core::coordination::unit::UnitState::Running && !u.is_parked()
+        .filter(|u| match u.record.state {
+            UnitState::Running => !u.is_parked(),
+            // A start of its session, which takes it back, is seen by its daemon's word (#2904).
+            UnitState::Failed => true,
+            UnitState::Done | UnitState::Stopped => false,
         })
         .map(|u| u.daemon.clone())
         .collect()
@@ -856,7 +860,33 @@ impl RestartHost for InProcess {
         })
         .map_err(missing)?;
         // `ok` promises the daemon read it.
-        read_so_far(link).await
+        read_so_far(link).await?;
+        self.note_restarted(link.daemon().to_string(), session)
+            .await;
+        Ok(())
+    }
+}
+
+impl InProcess {
+    /// Notes for a failed worker that `session` was started again: no watch on its daemon need be open
+    /// to be told of it (#2904).
+    async fn note_restarted(&self, daemon: String, session: SessionId) {
+        let Some(services) = self.shared.services().cloned() else {
+            return;
+        };
+        let session = session.0.to_string();
+        let noted = tokio::task::spawn_blocking(move || {
+            let noted = services
+                .coordination
+                .queue
+                .note_session_restarted(&daemon, &session);
+            if let Err(error) = noted {
+                tracing::warn!(daemon, session, %error, "the restart of a session was not noted for its worker");
+            }
+        });
+        if let Err(error) = noted.await {
+            tracing::warn!(%error, "the restart of a session was not noted for its worker");
+        }
     }
 }
 
@@ -5939,9 +5969,10 @@ mod tests {
     }
 
     /// #2286 M9: the unit of a started session carries the session's id (the unit ladder matches a
-    /// daemon's session summary to its unit by it), and only a live, unparked unit's daemon is watched.
+    /// daemon's session summary to its unit by it), and the daemon of a live, unparked or of a failed unit
+    /// is watched.
     #[tokio::test]
-    async fn a_recorded_unit_carries_its_session_and_only_live_units_are_watched() {
+    async fn a_recorded_unit_carries_its_session_and_live_and_failed_units_are_watched() {
         use micold_core::coordination::unit::UnitState;
         use micold_core::fleet::store::{MemoryUnitStore, UnitStore};
         let (directory, _saving) = bare();
@@ -5958,15 +5989,15 @@ mod tests {
         };
         assert_eq!(session_of("w1").as_deref(), Some("s1"));
         assert_eq!(session_of("w2").as_deref(), Some("s2"));
-        let failed = rows.iter().find(|u| u.record.worktree == "w3").unwrap();
-        store
-            .set_state(&failed.record.id, UnitState::Failed)
-            .unwrap();
+        for (worktree, state) in [("w2", UnitState::Stopped), ("w3", UnitState::Failed)] {
+            let ended = rows.iter().find(|u| u.record.worktree == worktree).unwrap();
+            store.set_state(&ended.record.id, state).unwrap();
+        }
         let watched = watched_daemons(&store.units().unwrap());
         assert_eq!(
             watched.into_iter().collect::<Vec<_>>(),
-            ["d1".to_owned(), "d2".to_owned()],
-            "a failed unit's daemon is not kept watched for it"
+            ["d1".to_owned(), "d3".to_owned()],
+            "a failed unit's session may be started again (#2904)"
         );
     }
 

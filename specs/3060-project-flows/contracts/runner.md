@@ -3,7 +3,7 @@
 `bin/micold-flow` of the plugin, called by the worker through its shell with the full path that its instructions give. It finds the
 frozen flow by `MICOLD_FLOW_DIR`, the task's facts by `MICOLD_FLOW_CONTEXT` ([bundle.md](bundle.md), *Task
 context*) and its journal by `MICOLD_FLOW_JOURNAL`; the daemon sets all three, and `MICOLD_FLOW_REPOS`, a JSON list of `label`
-and `path` of each worktree. It asks neither GitHub nor the orchestrator. Without a readable context every call
+and `path` of each worktree. `MICOLD_FLOW_PROGRAM` is the full path of this program. It asks neither GitHub nor the orchestrator. Without a readable context every call
 answers `stop`.
 
 The first line of an answer says what it is: `step <id> (<kind>): <name>`, `cut off: run it again`, `wait: …`, `action done: …`,
@@ -21,7 +21,7 @@ ends with 0, but `run` with 1 when the command did.
 | `flow <name>` | `choose-flow` chose this flow. Accepted while a step of `choose-flow` is in hand or was the last one, and in a journal that knows of no choice, because it was lost after it |
 | `returned red\|changes\|conflict` | The task came back to Implement: opens the matching action and starts new counts |
 | `returned merged` | A pull request of the task merged and more follow (#2814 FR-039): a new visit of Implement, from wherever the flow stands there; a flow that is planning goes on planning |
-| `at todo\|plan\|implement\|done` | The task stands in this column: opens its first action and starts new counts. Where the flow is there already, nothing |
+| `at todo\|plan\|implement\|done` | The task stands in this column: opens its first action and starts new counts. Where the flow is there already, nothing; but `at done` gives the step in hand its time again, also after a stop because it was late, and keeps what passed: the runtime asks for a hand-off a second time |
 | `answered` | The coordinator answered a `stop`: the step is given again and its count starts anew |
 | `report` | What ran, what was skipped or did not apply and why, for the pull request and the reports |
 

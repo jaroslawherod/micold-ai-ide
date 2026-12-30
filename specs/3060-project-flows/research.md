@@ -211,8 +211,8 @@ as for a failed start (`queue_store::set_held`) and ends the **First** mark. No 
 (`board_sessions.rs`). `clear_away` in `merge_gate.rs` and `unclosed` in `board_sessions.rs` leave out a unit
 whose hand-off is open; `Loaded::wants_session` is true for it. So resuming, waiting for room and delivering
 messages are the paths of today. Two rules are the hand-off's own, since a worker of an open task may try for ever
-and a hand-off may not: a start that failed counts as a try, so the second try makes a new session at once instead
-of after three failed resumes (`RESUME_TRIES`), and waiting for the session has a limit that stands still only
+and a hand-off may not: a start that failed counts as a try, so the try after it makes a new session at once (after any other
+failed try the same conversation is resumed) instead of after three failed resumes (`RESUME_TRIES`), and waiting for the session has a limit that stands still only
 while there is no room (data-model.md, `task_hand_offs`). The worker ends it with a new tool `report_hand_off(outcome, body)`; the
 runtime then reads the issue itself and tells the coordinator when it is open. Limits: 30 minutes for a try,
 counted from the delivered prompt; two tries.

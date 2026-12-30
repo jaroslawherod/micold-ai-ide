@@ -142,7 +142,8 @@ no room. How much memory a number of workers needs:
 
 **Closing.** A worker is over when its task is **Done** or when the coordinator closed it. Done counts however it
 came about: the runtime merged the pull request, somebody merged it on GitHub, or the worker reported success
-without one. Nobody has to ask for the removal. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
+without one. A worker that follows a project's flow first does the hand-off of its task, as
+[After the merge](#after-the-merge) says, and is over when that has ended. Nobody has to ask for the removal. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
 removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
 and was not merged, no stash. Files that git ignores do not count. Else its files are **kept**, the
 coordinator is told, and **Workers** lists the worker first, with the names of the files, commits and
@@ -155,7 +156,8 @@ You have two ways on:
   to commit and push. When all places are taken, the row reads *Waits for room*: the next free place is
   kept for it, after a coordinator that waits and a task that [runs first](#put-a-task-on-hold-or-run-one-first). Once everything is saved, the worker is
   removed by itself. When you leave it with unsaved work and it does nothing for ten minutes, its pod is
-  given back again.
+  given back again. The worker of a task that is **Done** is yours from then on: see
+  [After the merge](#after-the-merge).
 - **Discard** shows the list once more and removes the files. It needs no pod and no place. This cannot be undone.
   When the work changed since you looked, you are asked again with the new list.
 
@@ -344,7 +346,9 @@ are in the **⋮** menu of its card; what it waits for, a block, a refusal and a
 `2/3` in a column's header means two of its three places are taken. The limits belong to the project
 and count the tasks of all its coordinators; a task of another coordinator says so. A column with no
 free place is marked **Full**, and **Over the limit** when you lowered the limit under what it holds:
-nothing stops then, but nothing enters until there is room.
+nothing stops then, but nothing enters until there is room. A task that gave up its place because its
+worker stayed [dead](#when-a-worker-is-dead) is not in `2/3`; the header counts it apart, for example
+*1 without a place*.
 
 The coordinator starts the tasks in **To do**; from there on a task moves by itself, and only when
 the next column has a free place. Until then it is **paused**: it stays where it is, says what it
@@ -376,8 +380,9 @@ later phase, or one marked to [run first](#put-a-task-on-hold-or-run-one-first),
   to other work; its worktree and its conversation stay. When the task needs it again the same
   session resumes, and when that fails three times a new one starts in the same worktree. When its
   machine has no room, the task says that it waits for it.
-- **Blocked** says that someone has to act. The task keeps its place, and the coordinator is told
-  once. The mark goes away by itself when its cause does:
+- **Blocked** says that someone has to act. The task keeps its place, unless its worker is
+  [dead](#when-a-worker-is-dead), and the coordinator is told once. The mark goes away by itself when its
+  cause does:
 
   | Cause | What to do |
   |---|---|
@@ -385,8 +390,8 @@ later phase, or one marked to [run first](#put-a-task-on-hold-or-run-one-first),
   | it waits for your go-ahead | Its checks failed or it conflicts, and **Fix automatically** is off for it: answer under **Needs you**, or turn it on. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Needs you**. Green checks of a new report clear it too. |
-  | its worker failed, or stopped | Choose **Open worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
-  | its worker cannot be reached for now | Nothing at first: its work is on its volume, and the worker goes on when its pod is back. See [A pod for each worker](#a-pod-for-each-worker) for one that stays away. |
+  | its worker failed, or stopped | Choose **Restart worker** on the card, or **Open worker** to see why first. Once the worker runs the mark goes, and it is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
+  | its worker cannot be reached for now | Nothing at first: the worker goes on when its pod or its machine is back. A machine that several workers share gets this mark when it is offline for longer than 180 seconds and the task needs its worker; one that waits for an update does not count as offline. See [A pod for each worker](#a-pod-for-each-worker) for a pod that stays away. |
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
   | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
   | its project is not selected, or was removed | Select the project again. |
@@ -404,6 +409,29 @@ later phase, or one marked to [run first](#put-a-task-on-hold-or-run-one-first),
 - **Show plan** in a task's menu opens the recorded plan. For a task with an issue, the plan is also one comment
   on that issue; a new plan edits the comment.
 - **Open worker** opens the transcript of the task's worker.
+- **Restart worker**, under **Open worker**, is there as soon as a task is **Blocked** because its worker
+  failed or stopped, unless the task is on hold. It starts the same session again in the same worktree,
+  with its conversation, and asks nothing. Owners and operators have it, also for a task of another
+  coordinator. The card says *Restarting the worker…* meanwhile. When the restart does not work, the card
+  says why, the task stays **Blocked** and you can try again.
+
+#### When a worker is dead
+
+A worker is dead while its task is **Blocked** because it failed or stopped, cannot be reached, or its
+workspace is gone. A worker that is parked, on hold or waits for your answer is not dead.
+
+**Its place is freed.** After 15 minutes the task gives up its place, and waiting tasks can use it. The
+card stays in its column with its cause and says *Holds no place*. It does not move or merge, but you can
+still cancel or reject it, or send it back to **To do**. Nothing of the worker is removed: its session,
+worktree, branch, pull request, conversation and pod stay. The 15 minutes count from the first of these
+causes, also when the cause changes, and start again once the worker has run.
+
+**When the worker runs again,** by **Restart worker**, from its session, or because its machine or
+workspace is back, the mark goes within a minute. Other causes of **Blocked** stay. A task that gave up
+its place takes one as soon as there is room, before new tasks. Until then it says *Resumed: waits for a
+free place*, does not move, and its worker is parked once its turn ends. With the place the same
+session is resumed and told to go on, if the task needs it. A task in **Review and ship** keeps its
+approval, and the wait does not count towards the reminder.
 
 The order in **To do** is a priority hint: **Move up** and **Move down** move a task, and **Cancel task**
 cancels it. Moving a task starts nothing. A task that comes after one you cancel is blocked, and the
@@ -481,7 +509,10 @@ lost. The column's header counts such tasks beside the others, for example *1 on
   A worker whose worktree the coordinator deleted meanwhile does not go on when you resume its task.
 
 **Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Waits for a
-free place*. Its worker goes on in the same conversation, and is told that it was stopped.
+free place*. Its worker goes on in the same conversation, and is told that it was stopped. When the worker had
+failed or stopped, **Resume** takes that mark away and the worker is started once the task has its place.
+If it stops or fails while the task still waits, the card says *Holds no place* at once, and you can
+[restart it](#when-a-worker-is-dead).
 
 **Run first** opens a list of what is full and which tasks have that room. Tick those to put on hold for
 it; the dialog says when it is enough. You need not tick any: the task then gets the next place that is free. A task
@@ -566,6 +597,38 @@ Switching it off names the tasks in **Review and ship** that would then merge, a
 also warns when the project counts pull requests without checks as green. The board of such a project says
 **Merges without approval** under its name.
 
+### After the merge
+
+A task that is **Done** may still have a worker at work: it gets one more turn, the hand-off, checks the acceptance lines on the default
+branch, comments them on the issue and closes it. The task takes no place meanwhile, and the next ones go on. Its worker is closed, and
+its pod goes, once the hand-off is over. Where workers have pods of their own, the pod may have been given back while the task waited for its
+checks, a review or the merge. Then it comes back for the hand-off on the same files, with the same conversation; when all places are taken
+it waits for the next free one, as long as it takes. A project can change the steps, see
+[After the merge](project-flows.md#after-the-merge) in *Project flows*.
+
+**Messages.** Until the hand-off is over, what the coordinator sends the worker, and what the coordinator or you answer it, reaches it.
+After that nobody would read it, so it is refused at once with `task_finished`, and nothing is stored: for more
+work, make a new task. The task stays Done. This also holds for a task that had no hand-off, and while you have the
+worker's session open yourself. What the worker had not read when the hand-off ended is told to the coordinator, as
+`answer_undelivered`.
+
+**The pod.** It is removed when the hand-off is over and nothing in it is unsaved, as *Closing* above says. When you
+start the worker's session yourself, during the hand-off or after it, with **Start session**, also while its pod is on its way back, or with a message to it while it
+is down, the session and its pod are yours: Micold neither stops
+the session nor removes the pod, however long nothing runs in it and also when everything is saved. It takes the
+place of a worker until then. When you stop or delete the session, or a minute after it ended by itself, the
+pod goes once everything in it is saved; with unsaved work its files are kept as before. When its daemon does not answer,
+stopping the session is refused, and the pod is given back all the same, with its files kept; so it is when the pod itself
+fails. **Discard** removes it at any time.
+
+The coordinator is told only when something is left:
+
+| Event | Means | What to do |
+|---|---|---|
+| `issue_left_open` | The hand-off ended and the issue is open, or could not be read for 10 minutes (`unknown` says why). It has the worker's `outcome` and `report`. A task without an issue sends it when its worker says that something is left | See to what is left, for more work with a new task, and close the issue once nothing is |
+| `hand_off_given_up` | The worker did not finish the hand-off, or its pod did not come back for it, with the `reason`. The task stays Done | Check the acceptance lines yourself and close the issue, or make a new task |
+| `answer_undelivered` | The hand-off is over, and the worker did not confirm that it read this answer or message; `text` is what was sent | Make a new task when it asked for more work |
+
 ### Pull requests
 
 A pull request chip reads `project/repository #number · state · CI status` once a worker
@@ -578,8 +641,8 @@ under the workers says why (for example, the project has no GitHub token for the
 When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
 changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
 its failing checks and whether a reviewer asked for changes. The runtime closes the worker of a
-task that is **Done**, also when somebody merged the pull request on GitHub, and stops its session once its turn is
-over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
+task that is **Done**, also when somebody merged the pull request on GitHub, once its [hand-off](#after-the-merge) is over,
+and stops its session once its turn is over. A worker without a task on the board shows **Ready to close** once its latest pull request in each repository
 merged; it becomes *done* when the coordinator closes it.
 
 ### When a worker needs more
