@@ -97,3 +97,4 @@ The red tests are committed before their code; the commit is named `test(3218): 
 | T022 | `pnpm --filter @micold/client exec jest --selectProjects protocol -t "sent now\|send_now"` | 8 of 8 failed: `sendNow is not a function`; a stop drops `handed` |
 | T023 | `pnpm --filter @micold/client exec jest tests/ui/kit.test.tsx -t 3218` | 3 of 3 failed: no reason, no divider, a disabled menu button is not disabled |
 | T024, T028 | `… exec jest tests/features/sessions/transcript/queue.test.ts tests/i18n/refusal-reasons.test.ts` | 14 failed: `offersSendNow`, `offersSendAll`, `handedGroups`, `commandRuns` are not functions; three reasons have no text |
+| T025, T026, T027 | `… exec jest tests/features/sessions/transcript/QueueCard.test.tsx` | 19 of 46 failed: no **Send now**, no **Send all now**, no menu, no `handed-row`, no sentence, the old hold hint. Four new ones passed at once, they say that a control is absent (no turn, older daemon, open edit, agent not running) |

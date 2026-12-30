@@ -1,9 +1,11 @@
 // The messages that wait in a session's queue, above its composer (#3001 US2, US3): what they say, and for
-// one who may write, edit, take back, remove and the release of a queue on hold. An open edit, a take-back
+// one who may write, edit, take back, remove and the release of a queue on hold. Send now hands them to the agent
+// during its turn; until it received them they are shown apart (#3218). An open edit, a take-back
 // on its way and a notice are drafts of the session (platform/drafts): they outlive a remount, and an
 // answer that comes while another session is shown reaches its own.
 import React, { useEffect, useRef, useState } from "react";
-import { ScrollView, type ScrollViewInstance, View } from "react-native";
+import { ScrollView, type ScrollViewInstance, useWindowDimensions, View } from "react-native";
+import { useTheme } from "react-native-paper";
 import type { DaemonId, QueuedView, SessionId, SessionInputView } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { errorKeyOf } from "../../../platform/api/errors";
@@ -11,17 +13,17 @@ import { useMayChange } from "../../../platform/api/useMayChange";
 import { useDraft } from "../../../platform/drafts";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
-import { QUEUE_FOLDED_HEIGHT, QUEUE_HOLD_REASON_HEIGHT, QUEUE_EDIT_MAX_HEIGHT, QUEUE_MAX_HEIGHT, QUEUE_MAX_HEIGHT_TIGHT, YIELDS } from "../../../theme/layout";
+import { isWide, QUEUE_FOLDED_HEIGHT, QUEUE_HOLD_REASON_HEIGHT, QUEUE_EDIT_MAX_HEIGHT, QUEUE_MAX_HEIGHT, QUEUE_MAX_HEIGHT_TIGHT, YIELDS } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
-import { AppBanner, AppButton, AppCard, AppListRow, AppPill, AppText, type BannerTone } from "../../../ui";
+import { AppBanner, AppButton, AppCard, AppPill, AppText, type BannerTone } from "../../../ui";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { FoldToggle } from "../../../ui/FoldToggle";
-import { IconAction } from "../../../ui/IconAction";
 import { putBack, useComposerDraft, useQueueTake } from "./composerDraft";
+import { HandedOver } from "./HandedOver";
 import { lastOpen } from "./opens";
 import { QueuedEdit } from "./QueuedEdit";
-import { editRefused, editRequest, holdOf, isGone, needsReopen, settled, shownEdit, startEdit, startTake, takeLost, type QueueEdit } from "./queue";
-import { oneLine } from "./toolCards";
+import { QueueRow, type Focusable, type RowControl } from "./QueueRow";
+import { editRefused, editRequest, handedGroups, holdOf, isGone, needsReopen, offersSendAll, offersSendNow, settled, shownEdit, startEdit, startTake, takeLost, waitsForTurnEnd, type QueueEdit } from "./queue";
 
 /** What the last action came to, when it did not do what was asked. */
 interface Notice {
@@ -32,11 +34,7 @@ interface Notice {
   pictures?: string[];
 }
 
-/** How much of a message its buttons' names carry. */
-const NAME_LENGTH = 40;
 const NO_QUEUE: readonly QueuedView[] = [];
-
-type Focusable = { focus?: () => void; querySelector?: (selector: string) => Focusable | null };
 
 export interface QueueCardProps {
   daemon: DaemonId;
@@ -44,6 +42,8 @@ export interface QueueCardProps {
   input: SessionInputView | null;
   /** The transcript is live and connected: the input can be trusted and changed. */
   enabled: boolean;
+  /** A command of the main agent runs: what is handed over is received when it finishes. */
+  commandRuns: boolean;
   /** Which open of a transcript `input` belongs to; a later open has a greater number. */
   opened: number;
   /** Little height is left for the view: the card starts folded to its header. */
@@ -66,10 +66,11 @@ export interface QueueCardProps {
   reopen(): void;
 }
 
-export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = false, low = false, onEditing, giveWay = false, onWantsHeight, onLeastHeight, room = Infinity, focusComposer, reopen }: QueueCardProps) {
+export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, opened, tight = false, low = false, onEditing, giveWay = false, onWantsHeight, onLeastHeight, room = Infinity, focusComposer, reopen }: QueueCardProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
+  const { colors } = useTheme();
   const ref = { daemon, session: sessionId };
   const draft = useComposerDraft(sessionId);
   const [storedEdit, setEdit] = useDraft<QueueEdit | null>(`queue-edit:${sessionId}`, null);
@@ -77,6 +78,13 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
   const [notice, setNotice] = useDraft<Notice | null>(`queue-notice:${sessionId}`, null);
   const [removing, setRemoving] = useState<{ id: number; at: number; busy: boolean; failure: MessageId | null } | null>(null);
   const [releasing, setReleasing] = useState(false);
+  // The messages whose Send now is on its way.
+  const [sending, setSending] = useState<readonly number[]>([]);
+  const [sendingAll, setSendingAll] = useState(false);
+  // The card's own width decides; until it is laid out the window's does.
+  const windowWidth = useWindowDimensions().width;
+  const [cardWidth, setCardWidth] = useState<number | null>(null);
+  const narrow = !isWide(cardWidth ?? windowWidth);
   const [unfolded, setUnfolded] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [noticeHeight, setNoticeHeight] = useState(0);
@@ -84,21 +92,27 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
   latest.current = input;
 
   const queue = input?.queue ?? NO_QUEUE;
+  const handed = handedGroups(input, commandRuns);
   const hold = holdOf(input, enabled);
   const edit = storedEdit && mayChange ? shownEdit(storedEdit, input, enabled) : null;
 
   // The focus goes back to where the user was once the change is on screen (FR-021).
-  const editButtons = useRef(new Map<number, Focusable>());
-  const focusNext = useRef<{ entry: number; at: number; when: "listed" | "removed" } | null>(null);
+  const controls = useRef({ send: new Map<number, Focusable>(), edit: new Map<number, Focusable>() });
+  const register = (id: number) => (control: RowControl, node: Focusable | null) => {
+    if (node) controls.current[control].set(id, node);
+    else controls.current[control].delete(id);
+  };
+  const focusNext = useRef<{ entry: number; at: number; when: "listed" | "removed" | "sent" } | null>(null);
   useEffect(() => {
     const next = focusNext.current;
     if (!next) return;
     const listed = queue.some((q) => q.id === next.entry);
     // Not on screen yet: the row still is, or the form is still in the row's place.
-    if (next.when === "removed" ? listed : edit !== null) return;
+    if (next.when === "listed" ? edit !== null : listed) return;
     focusNext.current = null;
-    const target = listed ? next.entry : next.when === "removed" ? queue[Math.min(next.at, queue.length - 1)]?.id : undefined;
-    const to = target === undefined ? undefined : editButtons.current.get(target);
+    const target = next.when === "listed" ? (listed ? next.entry : undefined) : queue[next.when === "sent" ? next.at : Math.min(next.at, queue.length - 1)]?.id;
+    const { send, edit: edits } = controls.current;
+    const to = target === undefined ? undefined : ((next.when === "sent" ? send.get(target) : undefined) ?? edits.get(target));
     // On the web the node is the button's surface, and the button is in it.
     if (to) (to.querySelector?.("button, [tabindex]") ?? to).focus?.();
     else focusComposer();
@@ -184,6 +198,37 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
       },
     );
   };
+  // What is said is only why: after a lost answer the messages may be handed over all the same.
+  const sendRefused = (err: unknown) => setNotice(isGone(err) ? { tone: "info", id: "queue.gone" } : { tone: "error", id: errorKeyOf(err) });
+  const sendNow = (q: QueuedView, at: number) => {
+    setNotice(null);
+    setSending((now) => [...now, q.id]);
+    const answered = () => setSending((now) => now.filter((id) => id !== q.id));
+    orchestrator.sendNow(ref, [q.id]).then(
+      () => {
+        focusNext.current = { entry: q.id, at, when: "sent" };
+        answered();
+      },
+      (err: unknown) => {
+        answered();
+        sendRefused(err);
+      },
+    );
+  };
+  const sendAllNow = () => {
+    setNotice(null);
+    setSendingAll(true);
+    orchestrator.sendNow(ref, queue.map((q) => q.id)).then(
+      () => {
+        setSendingAll(false);
+        focusComposer();
+      },
+      (err: unknown) => {
+        setSendingAll(false);
+        sendRefused(err);
+      },
+    );
+  };
   const release = () => {
     setReleasing(true);
     setNotice(null);
@@ -208,47 +253,35 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
       <QueuedEdit edit={edit} enabled={enabled && input !== null} onChange={setEdit} onSave={save} onClose={closeEdit} />
     </View>
   ) : null;
-  const row = (q: QueuedView, at: number) => {
-    if (form && edit?.entry === q.id) return form;
-    const text = oneLine(q.text) || t("queue.pictureOnly");
-    const name = text.length > NAME_LENGTH ? `${text.slice(0, NAME_LENGTH)}…` : text;
-    const blocked = take ? t("queue.takeBackBusy") : drafting ? t("queue.takeBackBlocked") : undefined;
-    return (
-      <AppListRow
+  const blocked = take ? t("queue.takeBackBusy") : drafting ? t("queue.takeBackBlocked") : undefined;
+  const row = (q: QueuedView, at: number) =>
+    form && edit?.entry === q.id ? (
+      form
+    ) : (
+      <QueueRow
         key={q.id}
-        testID="queue-row"
-        title={text}
-        {...(q.pictures.length > 0 ? { subtitle: q.pictures.map((p) => p.name).join(", ") } : {})}
-        trailing={
-          mayChange ? (
-            <View style={{ flexDirection: "row" }}>
-              <IconAction
-                ref={(node) => {
-                  if (node) editButtons.current.set(q.id, node as unknown as Focusable);
-                  else editButtons.current.delete(q.id);
-                }}
-                testID="queue-edit-open"
-                icon="pencil-outline"
-                label={t("queue.edit", { text: name })}
-                disabled={!enabled || edit !== null}
-                {...(edit ? { disabledReason: t("queue.editBusy") } : {})}
-                onPress={() => {
-                  setNotice(null);
-                  setEdit(startEdit(q));
-                }}
-              />
-              <IconAction testID="queue-take-back" icon="undo-variant" label={t("queue.takeBack", { text: name })} disabled={!enabled || blocked !== undefined} {...(blocked ? { disabledReason: blocked } : {})} onPress={() => takeBack(q)} />
-              <IconAction testID="queue-remove-open" icon="trash-can-outline" label={t("queue.remove", { text: name })} disabled={!enabled} onPress={() => setRemoving({ id: q.id, at, busy: false, failure: null })} />
-            </View>
-          ) : undefined
-        }
+        message={q}
+        narrow={narrow}
+        mayChange={mayChange}
+        enabled={enabled && !sending.includes(q.id)}
+        sends={offersSendNow(q, input)}
+        betweenTurns={waitsForTurnEnd(q, input)}
+        editBusy={edit !== null}
+        takeBlocked={blocked}
+        register={register(q.id)}
+        onSend={() => sendNow(q, at)}
+        onEdit={() => {
+          setNotice(null);
+          setEdit(startEdit(q));
+        }}
+        onTakeBack={() => takeBack(q)}
+        onRemove={() => setRemoving({ id: q.id, at, busy: false, failure: null })}
       />
     );
-  };
 
   const lost = notice?.pictures && notice.pictures.length > 0 ? t("queue.takenPictures", { names: notice.pictures.join(", ") }) : null;
   const showNotice = notice !== null && mayChange;
-  const showCard = (queue.length > 0 || form !== null) && (open || !giveWay);
+  const showCard = (queue.length > 0 || handed.length > 0 || form !== null) && (open || !giveWay);
   // The list, which holds the reason of the hold in a tight view, is folded: the header says it.
   const foldedReason = tight && !open && hold === "stopped";
   const wants = !tight || !showCard ? 0 : QUEUE_FOLDED_HEIGHT + (open ? QUEUE_MAX_HEIGHT_TIGHT : foldedReason ? QUEUE_HOLD_REASON_HEIGHT : 0);
@@ -265,6 +298,15 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
       {t(hint)}
     </AppText>
   ) : null;
+  const sendsAll = mayChange && offersSendAll(input);
+  const releases = hold === "held" && mayChange;
+  const allHint = sendsAll && editing ? (
+    <AppText role="caption" tone="muted">
+      {t("queue.editBusy")}
+    </AppText>
+  ) : null;
+  const messages = handed.reduce((n, g) => n + g.messages.length, 0);
+  const title = queue.length > 0 ? t("queue.title", { count: queue.length }) : messages > 0 ? t("queue.handedTitle", { count: messages }) : null;
   return (
     <>
       {showNotice || showCard ? (
@@ -283,21 +325,26 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
           ) : null}
           {showCard ? (
             <AppCard testID="queue-card" padding="sm" gap="xs" shrink>
-              <View testID="queue-header" onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height + CARD_EDGES)} style={{ gap: spacing.xs }}>
+              <View testID="queue-header" onLayout={({ nativeEvent: { layout } }) => {
+                setHeaderHeight(layout.height + CARD_EDGES);
+                setCardWidth(layout.width + CARD_EDGES);
+              }} style={{ gap: spacing.xs }}>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
-                  {queue.length === 0 ? null : tight && !edit ? (
-                    <FoldToggle open={open} label={t("queue.title", { count: queue.length })} onToggle={() => setUnfolded((o) => !o)} />
+                  {title === null ? null : tight && !edit ? (
+                    <FoldToggle open={open} label={title} onToggle={() => setUnfolded((o) => !o)} />
                   ) : (
-                    <AppText role="heading">{t("queue.title", { count: queue.length })}</AppText>
+                    <AppText role="heading">{title}</AppText>
                   )}
                   {hold === "none" ? null : (
                     <View testID="queue-hold" accessibilityLiveRegion="polite">
                       <AppPill tone="warning" icon="pause" label={t("queue.onHold")} />
                     </View>
                   )}
-                  {hold === "held" && mayChange ? <AppButton testID="queue-send" emphasis="tonal" compact label={t("queue.send")} disabled={!enabled || releasing} onPress={release} /> : null}
-                  </View>
+                  {sendsAll && open ? <AppButton testID="queue-send-all" emphasis={releases ? "text" : "tonal"} compact label={t("queue.sendAll")} disabled={!enabled || sendingAll || editing} onPress={sendAllNow} /> : null}
+                  {releases ? <AppButton testID="queue-send" emphasis="tonal" compact label={t("queue.send")} disabled={!enabled || releasing} onPress={release} /> : null}
+                </View>
                 {!tight || foldedReason ? holdHint : null}
+                {!tight ? allHint : null}
                 {!tight && drafting && mayChange && enabled && queue.length > 0 ? (
                   <AppText role="caption" tone="muted">
                     {t("queue.takeBackBlocked")}
@@ -307,6 +354,9 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
               {open ? (
                 <ScrollView ref={list} testID="queue-list" style={{ flexGrow: 0, flexShrink: 1, minHeight: 0, maxHeight: listMost }}>
                   {tight ? holdHint : null}
+                  {tight ? allHint : null}
+                  <HandedOver groups={handed} />
+                  {handed.length > 0 && (queue.length > 0 || form) ? <View testID="queue-divider" style={{ height: 1, marginVertical: spacing.xs, backgroundColor: colors.outlineVariant }} /> : null}
                   {queue.map(row)}
                   {form && !queue.some((q) => q.id === edit?.entry) ? form : null}
                 </ScrollView>

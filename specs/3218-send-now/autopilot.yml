@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M2: T021, then T024 to T031"
+next_step: "milestone M2: T029 to T031, then the reviews and the PR"
 prs:
   - pr: 3222
     purpose: design
@@ -277,31 +277,26 @@ declined:
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: |
-  M2, part 1. Done, each seen red first (tdd/cycle-log.md, M2): T022 (sendNow, mock) and T023
-  (menu: item `disabledReason` and `divider`, button `disabled`); both MINORs of M1 (D11). No PR yet.
-  Next: T021 (one html file as specs/3001-web-stop-turn-queue/mockups/turn-and-queue.html), then T024 to T031,
-  the reviews and the PR. Commit each red test before its code.
-  Plan from `ui-design` (no need to run it again):
-  - The card's own width by onLayout against BREAKPOINT; before the first layout take the window's width,
-    so the present tests, which look for the wide row's buttons, still hold. No menu on a wide card in M2, none
-    on a handed-over row (its only item is M3's).
-  - Rows: IconAction `send-outline`; the names carry the message. Narrow: Send now, then OverflowMenu with edit
-    (queue.editBusy), take back (its blocked reasons), remove (destructive).
-  - `queue.length` gates the card, its title and the fold: count handed-over messages there too.
-  - Focus: register each row's first control, also in the narrow row; `focusNext` needs a case for a message
-    that was handed over; Send all now goes to the composer. Set it once the controls are enabled again.
-  - Send all now: AppButton compact, tonal alone, text beside Send queued. Sentences: AppText caption muted, one per
-    run of messages that share it, a polite live region. Unsure: AppIcon alert-outline 16, colour `warning`, with words.
-    Divider between the groups: a View of 1 px in outlineVariant.
-  - "A command runs": toolCards() of the main flow has a `running` card and no prompt waits (TranscriptView has both).
-  - The mock offers sendNow only when a test sets `handed` in setSessionInput; during a turn it stays handed over
-    until the test pushes the next input. tests/support/turnQueue.tsx needs `sendNow` in its list and `handed` in input().
-  - `sent now` texts and refusals: contracts/ui.md, contracts/client-api.md; errors.ts lacks needs_turn_end,
-    session_held, send_now_outdated.
+  M2, part 2. Done, each seen red first (tdd/cycle-log.md, M2): T021 to T028. The card, its rows and the group are
+  in QueueCard.tsx, QueueRow.tsx (new: a row and its controls) and HandedOver.tsx; the rules in queue.ts. No PR yet.
+  tsc, eslint of features/sessions, and Jest of QueueCard, TranscriptView, TurnStrip, composerLayout, readOnly,
+  tests/i18n and tests/ui are green; the rest of Jest was not run.
+  Next: T029, T030, T031, then the scoped gate, the reviews (A, B, ui-review) and the PR.
+  - Focus is not tested yet: Jest has no focus, so e2e/send-now.spec.ts must check it (contracts/ui.md, Access):
+    after Send now the next waiting row's Send now or menu, after the last row the composer; after Send all now the
+    composer; after the edit and the remove from the narrow menu (useMenuOverlay also returns the focus).
+  - A narrow card (under 600 px) has edit, take back and remove in the menu `queue-more` ("More actions: <text>"), with
+    the test ids queue-edit-open, queue-take-back, queue-remove-open. So these break at 390 px and on the desk and need
+    the menu: e2e/turn-queue.spec.ts, e2e/desk-bottom.spec.ts, screen `queue-edit` of e2e/visual/screens.ts.
+  - Other test ids: queue-send-now, queue-send-all, handed-row, handed-says, queue-divider, queue-unsure.
+  - The mock offers sendNow only when `handed` is set in setSessionInput; during a turn a message stays handed over
+    until the test pushes the next input. Jest: `handing(input(…), goes(…))` in tests/support/turnQueue.tsx.
+  - Review: a refused send shows only the reason, since after a lost answer the messages may be handed over.
   Runs: export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"; Jest with
   `pnpm --filter @micold/client exec jest <file>` (all of tests/features takes over 4 minutes: detach it).
   Rust: TMPDIR on /dev/shm, `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
-  `mise exec -- scripts/dev/build-lock.sh cargo`, detached. `cargo check -p micold-daemon --all-targets` and fmt passed for `input_reported`. Disk: 22 GB free.
+  `mise exec -- scripts/dev/build-lock.sh cargo`, detached. `cargo check -p micold-daemon --all-targets` and fmt passed
+  for `input_reported` (D11).
 escalation: None.
 followups: []
 phase_times:

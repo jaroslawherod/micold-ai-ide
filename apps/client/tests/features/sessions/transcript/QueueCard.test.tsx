@@ -313,7 +313,8 @@ describe("QueueCard: Send now (#3218)", () => {
     const row = screen.getByTestId("handed-row");
     expect(row).toHaveTextContent(/second.*a\.png/);
     expect(within(row).queryAllByRole("button")).toHaveLength(0);
-    expect(screen.getByText(PAUSE).props.accessibilityLiveRegion).toBe("polite");
+    expect(within(screen.getByTestId("handed-says")).getByText(PAUSE)).toBeTruthy();
+    expect(screen.getByTestId("handed-says").props.accessibilityLiveRegion).toBe("polite");
     expect(screen.getByTestId("queue-divider")).toBeTruthy();
     await s.push(handing(input(busy(), false, waits(1, "first"))));
     expect(screen.queryByTestId("handed-row")).toBeNull();
