@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
 phase: spec
-next_step: "spec unit, part 3: scoped re-review of the FR-038 fix (round 4, allowed by D8), record the verdict, push; then the clarify unit"
+next_step: "spec unit, part 4: apply the answer to the escalation (A: scoped re-review of the last fix; B: none), then the clarify unit"
 prs: []
 milestones: []
 tasks:
@@ -95,7 +95,22 @@ reviews:
     snapshot: "5940dbc1e6b9c0f79b0ee5fa54072ca60981c53c:c8aa7763c7c37d91cd2b57473cc4db19e151626c"
     head: c8aa7763c7c37d91cd2b57473cc4db19e151626c
     verdict: "CHANGES: 3 MAJOR, 1 MINOR (open: FR-038, escalated)"
+  - review: Spec
+    round: 4
+    scope: spec
+    snapshot: "d8d21abe3fb1ba1b07435e0ab78b38ca23c696d9:8f8d56d89ad095f470adb08615d993916f714ecd"
+    head: 488b3807e861643dd0595e21214769fa48a2251c
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR (both fixed, the fix is not re-reviewed: round allowance used up)"
 declined: []
-handover: None.
-escalation: None.
+handover: |
+  Done: the decision on FR-038 (D8) is in the spec; review round 4 (the extra one D8 allows) confirmed the fixes of round 3 and found 1 MAJOR and 1 MINOR, both fixed; branch pushed, no PR.
+  Open: that last fix has had no fresh review. It is the diff 8f8d56d89..HEAD of spec.md: FR-038, FR-018, US3 scenario 10.
+  Next: the answer below. For A one sonnet reviewer on that diff, with round 4's findings; record the verdict. For B record the decision. Then the clarify unit.
+escalation: |
+  Category: 5, non-convergence (the one review round allowed beyond the limit found a MAJOR again; the rules allow no further round without a decision).
+  Question: May one more scoped review round check the fix of the last finding on FR-038?
+  Why: round 4 confirmed that the fixes of round 3 hold. It found that the way to lift "required" was contradictory: a linked task without its own override was already on "default", so choosing "default" could lift nothing. Fixed: every task that "required" holds for shows "required" as its choice, and changing it to "default" lifts it for all linked tasks. The rule the user decided is unchanged.
+  Option A (Recommended): one more scoped round on this fix only (three changed lines of spec.md). A round took about 1 minute and 46k tokens. The fix changes a requirement, and each earlier round on this rule found something.
+  Option B: accept the fix as it is and go on to clarify; the clarify unit and the plan review read the same lines again.
+  Evidence: ledger reviews, Spec round 4; spec.md FR-038, FR-018, US3 scenario 10.
 followups: []
