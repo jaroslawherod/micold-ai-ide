@@ -762,6 +762,13 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
         (row(&again, &coordinator_id, &second.task)["phase"] == "done").then_some(())
     });
     assert_eq!(merges(&again, second.pr), 1, "one merge request");
+    // The worker that came back to hand off still runs, and would hold a place for the next suite.
+    let done = row(&again, &coordinator_id, &second.task);
+    let session = done["session"].as_str().expect("a session");
+    let ended = coordinator
+        .tools
+        .result("delete_worktree", json!({"ref": session}));
+    assert_eq!(ended["isError"], json!(false), "{ended}");
     let removed = again
         .connect()
         .ask(json!({"type":"remove_coordinator","coordinator":coordinator_id}));

@@ -146,7 +146,9 @@ fn no_record_holds_a_token_an_agent_was_given_and_printed() {
     let (tools, _forward) = tools_in(&cluster, &api, &worker.daemon, &worker.binding);
     tools.call(
         "report_done",
-        json!({"outcome":"succeeded","body":format!("{marker}: pushed with {value}")}),
+        // A task without a pull request says with its report whether it is complete (#3159).
+        json!({"outcome":"succeeded","body":format!("{marker}: pushed with {value}"),
+            "handoff":{"prs_merged":true,"issue":"none"}}),
     );
     let inbox = coordinator.tools.call("read_inbox", json!({})).to_string();
     assert!(inbox.contains(&marker), "the report did not arrive");
