@@ -523,7 +523,8 @@ mod tests {
 
     #[test]
     fn what_left_the_inbox_holds_nothing_back_and_is_never_due() {
-        let left: [(&str, fn(&mut MessageState)); 5] = [
+        type Change = fn(&mut MessageState);
+        let left: [(&str, Change); 5] = [
             ("answered", |s| {
                 s.answered_by = Some(AnsweredBy::Coordinator)
             }),

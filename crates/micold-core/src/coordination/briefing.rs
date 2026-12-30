@@ -301,11 +301,11 @@ pub fn orders_paragraph(hold: &[HeldTask], first: &[(String, String)]) -> String
     text
 }
 
-/// Where the session keeps what it must remember (FR-017, FR-019).
 /// How events reach a coordinator that has nothing to do about them (#3230 FR-020).
 const LATE_EVENTS: &str = "An event that needs nothing from you can reach your inbox late and \
 together with others: the time in it says when it happened.\n";
 
+/// Where the session keeps what it must remember (FR-017, FR-019).
 const STATE_AREA: &str = "You work in your state area. Keep what you learn in memory.md, your \
 decisions in decisions.md and anything else under notes/; each change is committed for you. \
 ledger.md lists your units and is written for you: do not edit it.\n";

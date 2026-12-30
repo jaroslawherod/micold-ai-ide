@@ -163,8 +163,9 @@ async fn quiet_events_alone_are_one_line_after_half_an_hour() {
 async fn what_waits_outlives_both_restarts_and_is_told_once() {
     let (mut stand, office) = Stand::with_office().await;
     let typed = stand.at_rest(&office).await;
-    let mut before = typed();
-    for of_orchestrator in [true, false] {
+    let before = typed();
+    for (told, of_orchestrator) in [true, false].into_iter().enumerate() {
+        let before = before + told;
         for event in [CoordinatorEvent::CiFailed, CoordinatorEvent::WorkerStarted] {
             stand.happens(&office, event, 1, 0).await;
         }
@@ -178,7 +179,6 @@ async fn what_waits_outlives_both_restarts_and_is_told_once() {
         stand.sql(A_MINUTE_AGO).await;
         stays(&typed, before + 1).await;
         assert_eq!(stand.reads(&office, true).await, 2);
-        before += 1;
     }
 }
 
