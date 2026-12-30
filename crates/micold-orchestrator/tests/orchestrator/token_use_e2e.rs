@@ -932,11 +932,13 @@ async fn a_done_suggestion_shows_before_and_after() {
     let office = next_session(&stand, &office, &script).await;
     session_total(&stand, &office.session, READING).await;
     coordinator_reads_inbox(&stand, &office).await;
-    merged(&stand, &office).await;
+    let (task, _) = merged(&stand, &office).await;
 
     let today = i64::try_from(stand.clock.wall()).unwrap() / 86_400;
     let of = office.coordinator.as_str();
-    let mut sql = String::new();
+    // Merged, it is in HANDOFF, and one of today's medians once it is Done.
+    let mut sql =
+        format!("UPDATE queue_tasks SET phase = 'done', state = 'done' WHERE id = '{task}';");
     for (n, ago, total, saving) in [
         (1, 2, 10_000, 4_000),
         (2, 1, 20_000, 5_000),
