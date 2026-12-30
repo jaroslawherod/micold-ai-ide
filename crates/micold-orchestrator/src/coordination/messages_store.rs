@@ -355,9 +355,13 @@ impl MessageStore for SqlMessageStore {
     }
 
     fn mark(&self, ids: &[String], patch: &StatePatch) -> Result<(), StoreError> {
+        // One order for every caller: on PostgreSQL two that mark the same rows wait for each other
+        // instead of ending in a deadlock.
+        let mut ids: Vec<&String> = ids.iter().collect();
+        ids.sort();
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            for id in ids {
+            for id in &ids {
                 patch_in(&mut tx, self.tenant.as_str(), id, patch).await?;
             }
             tx.commit().await

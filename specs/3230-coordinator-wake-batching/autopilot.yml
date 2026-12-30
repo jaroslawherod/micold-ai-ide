@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: milestones
-next_step: "milestone M1: read orch-e2e3.log, tick T009, T011, T013, then verify (see handover)"
+next_step: "milestone M1: verify, review B, draft PR (see handover)"
 prs:
   - pr: 3242
     purpose: design
@@ -223,35 +223,26 @@ declined:
     review: speckit-analyze
     finding: "C2: split M1 (16 tasks) into foundation and behaviour"
     why: "phase 2 has no observable deliverable (milestones.md rule 1) and US1 to US3 are one rule; reason recorded under tasks.md Milestones"
+  - milestone: M1
+    review: Review A
+    finding: "F1 MINOR: record_parent_input stores its history row and acknowledges it in a second write, so a look between the two sees a due now event"
+    why: "as on main in structure; the window is one write, the result one extra line, and the fix is a new method of the MessageStore trait; named in the PR"
 handover: |
-  Milestone M1, after part 6. Done and committed: T001 to T008, T010, T012, T014, T015, T016. No PR yet, nothing pushed. No LSP tool here.
+  Milestone M1, part 7. All of T001 to T016 are done; coordinator_wake (five tests) and the nine corrected tests are green (orch-e2e3.log,
+  36 passed). Review A (code-review, high): CLEAN with 2 MINOR: F2 fixed (messages_store.rs mark sorts its ids), F1 declined.
   .autopilot/t.sh <log> <cargo test args> runs one targeted test with its log in .autopilot/logs/.
-  Part 5's 485-test set ran to its end: 474 passed, 9 red. All 9 are expectations that the spec changes (grouped or quiet events give
-  no pointer when stored; the mark is set once the line was typed), none is a bug. They are updated, NOT YET SEEN GREEN:
-  - board an_order_is_stored (task_on_hold is quiet: no pointer);
-  - messages::service ask_answer_and_read_once (marks the typed line itself), workers_on_a_shared_daemon (due after its minute, by
-    wake::first_line), one_worker_that_cannot_be_told_of (looks at the stored messages);
-    a_worker_told_as_unreachable_without_a_pointer_gets_one is REMOVED with the code it tested (POINT_AGAIN_SECS in tell_away_or_back
-    could never be due for a grouped event; the look of coordinator_wakes types a line that is missing);
-  - worker_news woken_once, worker_pods/room.rs typed_when_it_links (three tests), worker_tuning_evidence two_failures_of_one_look:
-    they move created_at back by A_MINUTE_AGO (worker_pods.rs).
-  Next, in this order:
-  1. .autopilot/logs/orch-e2e3.log: coordinator_wake (five tests, never seen green) and those nine. Part 6 started it; it ends with
-     EXIT. If it has none and no cargo runs, the pod restarted: run it again with the filters coordinator_wake board::an_order_is
-     messages::service worker_news two_failures_of_one a_failed_start_that_left a_prompt_that_waited room_announced_before.
-     A red coordinator_wake test is a bug to look at. Then tick T009, T011, T013.
-  2. The filters that never ran: worker_pod worker_tuning pr_ merge hand_off flow_ token_use, one or two a run.
-  3. verify.md: clippy of micold-core and micold-orchestrator with -D warnings (not run yet), review A high, review B sonnet, then the PR
-     as a draft: no merge, no auto-merge. The scoped gate runs whole crates, which this pod does not survive: CI is the gate.
-  To name in the PR as changed tests, beside those above: queue.rs a_change_returns_its_last_pointer, a_refused_change_parks_nothing,
-  a_user_cancel_ends_the_task; unit_supervision.rs a_pointer_that_could_not_be_made, a_question_whose_pointer_could_not_be_made,
-  neither_stuck_nor_compacted, and two that read asked() for parked(); worker_pod_store.rs line 1084; coordinator_wakes.rs
-  a_message_whose_pointer_is_parked (now whose_line_is_not_typed_yet) and a_compaction_alone (now
-  a_returned_message_is_repeated_unless_it_is_quiet).
+  Next: the filters that never ran (orch-m1-f1.log: worker_pod worker_tuning; then pr_ merge hand_off flow_ token_use), clippy of
+  micold-core and micold-orchestrator, review B (sonnet), then the draft PR: no merge, no auto-merge.
+  To name in the PR as changed tests: board an_order_is_stored; messages::service ask_answer_and_read_once, workers_on_a_shared_daemon,
+  one_worker_that_cannot_be_told_of, a_worker_told_as_unreachable_without_a_pointer_gets_one (REMOVED with its code, POINT_AGAIN_SECS);
+  worker_news woken_once; worker_pods/room.rs typed_when_it_links (three); worker_tuning_evidence two_failures_of_one_look;
+  queue.rs a_change_returns_its_last_pointer, a_refused_change_parks_nothing, a_user_cancel_ends_the_task; unit_supervision.rs
+  a_pointer_that_could_not_be_made, a_question_whose_pointer_could_not_be_made, neither_stuck_nor_compacted, and two that read asked()
+  for parked(); worker_pod_store.rs line 1084; coordinator_wakes.rs a_message_whose_pointer_is_parked (now
+  whose_line_is_not_typed_yet) and a_compaction_alone (now a_returned_message_is_repeated_unless_it_is_quiet).
   T015: the guide test was written together with the table, so its red phase was not seen. The guide's text on withdrawn events is M2's.
   Known and kept as on main: in a new process a session first seen away and then up counts as back, so a line that was typed
-  and not read is repeated after a restart of the orchestrator too. FR-011 speaks of what waits, so this was not changed;
-  no e2e test covers it. Tell review B.
+  and not read is repeated after a restart of the orchestrator too. No e2e test covers it. Tell review B.
 escalation: None.
 followups: []
 phase_times:
