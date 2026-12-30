@@ -98,10 +98,11 @@ test("on a phone the conversation takes the pane's width", async ({ page }) => {
 
 // #3001 (contracts/ui.md *Height*): the waiting messages and the turn never push the conversation or the composer away.
 const QUEUE = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, text: `waiting ${i + 1}`, pictures: [] }));
-const setInput = (page: Page, session: string, stop: "none" | "overdue") =>
+/** With `handed` half of the messages are sent now already (#3218). */
+const setInput = (page: Page, session: string, stop: "none" | "overdue", handed = false) =>
   page.evaluate(
-    ([s, q, st]) => (globalThis as unknown as { __micoldMock: { setSessionInput(s: unknown, i: unknown): void } }).__micoldMock.setSessionInput(s, { turn: { phase: "busy", turn: 7, stop: st }, hold: true, queue: q }),
-    [session, QUEUE, stop] as const,
+    ([s, q, st, h]) => (globalThis as unknown as { __micoldMock: { setSessionInput(s: unknown, i: unknown): void } }).__micoldMock.setSessionInput(s, { turn: { phase: "busy", turn: 7, stop: st }, hold: true, queue: q, handed: h }),
+    [session, handed ? QUEUE.slice(10) : QUEUE, stop, handed ? QUEUE.slice(0, 10).map((m) => ({ ...m, when: "next_pause" })) : []] as const,
   );
 const heightInView = (page: Page, id: string) =>
   page.getByTestId(id).evaluate((n) => {
@@ -128,6 +129,24 @@ for (const width of [1280, 390])
       expect(await heightInView(page, "transcript-scroll")).toBeGreaterThanOrEqual(95);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
+
+// #3218 (contracts/ui.md *Layout*): the handed-over messages and the waiting ones scroll together inside the card.
+for (const width of [1280, 390])
+  test(`10 handed-over and 10 waiting messages at ${width} scroll in one list, the composer in view`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openScreen(page, screens.find((s) => s.name === "session-transcript")!, width < 600);
+    await setInput(page, "d1-p1-l1-s1", "none", true);
+    await expect(page.getByTestId("handed-row").first()).toBeInViewport({ ratio: 0.99 });
+    const list = page.getByTestId("queue-list");
+    expect((await list.boundingBox())!.height).toBeLessThanOrEqual(200);
+    await page.getByTestId("queue-row").last().scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("queue-row").last()).toBeInViewport({ ratio: 0.99 });
+    expect(await list.evaluate((n) => n.scrollTop)).toBeGreaterThan(0);
+    await expect(page.getByTestId("queue-header")).toBeInViewport({ ratio: 0.99 });
+    await expect(page.getByTestId("composer-box")).toBeInViewport({ ratio: 0.99 });
+    expect(await heightInView(page, "transcript-scroll")).toBeGreaterThanOrEqual(95);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
 
 // The sidebar tree (#2381 M5.1): the levels differ by badge and guide line, rows and row buttons are
 // compact, and the legend names the badges.

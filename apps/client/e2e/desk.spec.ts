@@ -666,6 +666,32 @@ for (const [width, height] of [[390, 667], [390, 844]] as const)
       expect(await fits(page)).toBe(true);
     });
 
+// #3218 (contracts/ui.md *Layout*): in the folded card of a low view Send all now comes with the list, which scrolls.
+for (const height of [667, 844])
+  test(`messages sent now under a long question at 390x${height} scroll in the card and leave the composer in view`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height });
+    await signInToDesk(page, TWO);
+    await ask(page, "q1", LONG);
+    await page.evaluate(() => {
+      const mock = (globalThis as unknown as { __micoldMock: { setSessionInput(s: string, i: unknown): void } }).__micoldMock;
+      const some = (from: number) => Array.from({ length: 5 }, (_, i) => ({ id: from + i, text: `message ${from + i}`, pictures: [] }));
+      mock.setSessionInput("d1-p1-l1-s1", { turn: { phase: "busy", turn: 7, stop: "none" }, hold: false, queue: some(6), handed: some(1).map((m) => ({ ...m, when: "next_pause" })) });
+    });
+    const chat = page.getByTestId("coordinator-chat");
+    const all = chat.getByRole("button", { name: "Send all now" });
+    await expect(all).toHaveCount(0);
+    await chat.getByRole("button", { name: "5 messages wait" }).click();
+    await expect(all).toBeVisible();
+    await chat.getByTestId("queue-row").last().scrollIntoViewIfNeeded();
+    expect(await chat.getByTestId("queue-list").evaluate((n) => n.scrollTop)).toBeGreaterThan(0);
+    await expect(prompt(page)).toBeInViewport({ ratio: 0.99 });
+    await expect(chat.getByTestId("composer-send")).toBeInViewport({ ratio: 0.99 });
+    expect(await fits(page)).toBe(true);
+    await all.click();
+    await expect(chat.getByTestId("queue-row")).toHaveCount(0);
+    await expect(chat.getByRole("button", { name: "10 messages on their way" })).toBeVisible();
+  });
+
 // 3069 US5, FR-202, FR-203: the right column hides, the choice survives a reload, and the board starts without it.
 test("the side column hides and shows from the bar, is kept after a reload, and starts hidden on the board and the Workers view", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

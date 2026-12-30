@@ -43,6 +43,10 @@ const REASONS = [
   "coordinator_session",
   "queue_pictures_changed",
   "queue_edit_outdated",
+  // Send now (#3218).
+  "needs_turn_end",
+  "session_held",
+  "send_now_outdated",
   "prompt_closed",
   "needs_terminal",
   "not_a_terminal",
