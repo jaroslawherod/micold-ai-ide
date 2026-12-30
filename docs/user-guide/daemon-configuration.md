@@ -652,8 +652,7 @@ value the next time it starts or resumes.
 **What wins over it.** When the coordinator already gets one of `CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT` from you, whatever its value,
 this setting adds nothing. That is a variable in `[[ai.cli]].env`, one of the daemon's that
-`session.env_allowlist` or a project's own allowlist names, one that the environment-include script exports,
-or a [variable of the project's workers](coordinators.md#a-start-up-script-and-variables) that you confirmed.
+`session.env_allowlist` names, or one that the environment-include script exports.
 A variable in `[session.env]` or `[session.secret_env]` does not reach a session today, so it does not count.
 
 **Claude Code's own settings.** Micold does not read them. A window size set there with Claude Code's own

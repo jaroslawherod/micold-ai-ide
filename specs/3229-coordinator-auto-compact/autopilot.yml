@@ -211,7 +211,7 @@ declined:
     review: "Review A"
     finding: "the printout of the resolved configuration lacks the setting"
     why: "It lacks worker_auto_compact too; no requirement asks for it. In followups"
-handover: "Checks done. Review A round 1 done and its 4 fixes committed. Next: scoped re-review of those fixes (A round 2, sonnet), review B (sonnet), record the verdicts, then the draft PR. No PR open yet."
+handover: "Review A round 2 and review B round 1 found one MAJOR, the same: the guide named two sources that do not reach a coordinator. Fixed. Next: scoped re-reviews (A round 3, B round 2, sonnet), record the verdicts, then the draft PR. No PR open yet."
 escalation: None.
 followups:
   - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"
