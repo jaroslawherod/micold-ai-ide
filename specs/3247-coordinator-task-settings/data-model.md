@@ -51,7 +51,7 @@ Input per task, ended ones too: id, title, project, coordinator, issue, pull req
    - `resolve(None, coordinator, project, required)`.
 3. **Void waivers** (R5): repeat until nothing changes: a waiver of a task that has a pull request which is not in its list and which a task that is required has too becomes void, `void_by` that other task (the earliest created). The task is then as in case 2.
 
-`settle` stores what step 3 found, before the change that the transaction makes (R5). So a waiver stays void when the other task no longer needs the approval.
+A load only computes step 3. `settle` stores what it found, in `change_beside` and in `projects_store.rs#update`, under the board's lock and before the change that the transaction makes (R5). So a waiver stays void when the other task no longer needs the approval.
 
 **Changes** (owner only):
 
