@@ -1,14 +1,184 @@
 //! Before and after a suggestion was marked done (contracts/client-api.md §4, FR-024). Pure.
 
-use super::owner::Rule;
-use super::view::SubjectUse;
-use crate::platform::client_api::token_use::Comparison;
+use super::day::{DayUse, OTHER};
+use super::kinds::Kinds;
+use super::owner::{Part, Rule};
+use super::suggest::{part_key, removable};
+use super::view::{plus, thing_name, whole, SubjectUse};
+use crate::platform::client_api::token_use::{Comparison, SideRow, SubjectKind};
+use std::collections::BTreeMap;
+
+/// The fewest and the most of a side.
+const FEWEST: usize = 3;
+const MOST: usize = 20;
+const DAY_S: i64 = 86_400;
+
+/// What a task, or a coordinator's day, spent; thousandths where weighted.
+#[derive(Debug, Clone, Copy, Default)]
+struct Spent {
+    saving: u64,
+    total: Kinds,
+    /// The finding's key stands in it.
+    found: bool,
+    /// Its rule stands in it only under *other names*.
+    folded: bool,
+    /// Turns that started, of a day.
+    turns: u64,
+    /// It has a request.
+    requests: bool,
+}
+
+/// The values of one task or day.
+#[derive(Debug, Clone, Copy)]
+struct Value {
+    saving: u64,
+    total: u64,
+    weighted: u64,
+}
+
+impl Spent {
+    fn add(&mut self, day: &DayUse, rule: Rule, key: &str) {
+        for (cell, used) in &day.parts {
+            plus(&mut self.total, &used.kinds);
+            self.requests = true;
+            if rule == Rule::CiFixes && matches!(cell.part, Part::CiFixes(_)) {
+                self.saving += used.kinds.weighted();
+                self.found = true;
+            }
+        }
+        self.turns += day.turns.values().sum::<u64>();
+        match rule {
+            Rule::CiFixes => {}
+            Rule::NeverUsed => {
+                for (owner, used) in &day.sources {
+                    if part_key(owner) == key && removable(owner) {
+                        self.saving += used.kinds.weighted();
+                        self.found = true;
+                    } else if owner.name == OTHER && key.starts_with(thing_name(owner.thing)) {
+                        self.folded = true;
+                    }
+                }
+            }
+            rule => {
+                for (row, saving) in day.savings.iter().filter(|(k, _)| k.rule == rule) {
+                    if row.key == key {
+                        self.saving += saving.weighted;
+                        self.found = true;
+                    } else if row.key == OTHER {
+                        self.folded = true;
+                    }
+                }
+            }
+        }
+    }
+
+    fn left_out(&self) -> bool {
+        self.folded && !self.found
+    }
+
+    /// Its values, each divided by `per`.
+    fn value(&self, per: u64) -> Value {
+        Value {
+            saving: whole(self.saving) / per,
+            total: self.total.total() / per,
+            weighted: whole(self.total.weighted()) / per,
+        }
+    }
+}
+
+/// The middle, or the mean of the two middle ones, rounded down.
+fn median(values: &[Value], of: impl Fn(&Value) -> u64) -> u64 {
+    let mut all: Vec<u64> = values.iter().map(of).collect();
+    all.sort_unstable();
+    let middle = all.len() / 2;
+    match all.len() % 2 {
+        1 => all[middle],
+        _ => (all[middle - 1] + all[middle]) / 2,
+    }
+}
+
+fn side(values: &[Value]) -> SideRow {
+    SideRow {
+        n: values.len() as u32,
+        saving: median(values, |v| v.saving),
+        total: median(values, |v| v.total),
+        weighted: median(values, |v| v.weighted),
+    }
+}
+
+/// The ended tasks of a project, by when they started, each with whether it is before `done_on`.
+fn tasks(subject: &SubjectUse, rule: Rule, key: &str, done_on: i64) -> Vec<(bool, Spent)> {
+    let mut spent: BTreeMap<(i64, &str), Spent> = BTreeMap::new();
+    for session in &subject.sessions {
+        let Some(task) = session.task.as_deref() else {
+            continue;
+        };
+        let Some(started) = subject.ended.get(task) else {
+            continue;
+        };
+        let task = spent.entry((*started, task)).or_default();
+        for (_, day) in &session.days {
+            task.add(day, rule, key);
+        }
+    }
+    spent
+        .into_iter()
+        .map(|((started, _), spent)| (started.div_euclid(DAY_S) < done_on, spent))
+        .collect()
+}
+
+/// A coordinator's days with requests, but the day itself.
+fn days(subject: &SubjectUse, rule: Rule, key: &str, done_on: i64) -> Vec<(bool, Spent)> {
+    let mut spent: BTreeMap<i64, Spent> = BTreeMap::new();
+    for session in &subject.sessions {
+        for (on, day) in &session.days {
+            spent.entry(*on).or_default().add(day, rule, key);
+        }
+    }
+    spent
+        .into_iter()
+        .filter(|(on, spent)| *on != done_on && spent.requests)
+        .map(|(on, spent)| (on < done_on, spent))
+        .collect()
+}
 
 /// The medians of the ended tasks of a project, or the days of a coordinator, before the day
 /// `done_on` and from it on, of the finding of `rule` and `key` and of the total.
 pub fn compare(subject: &SubjectUse, rule: Rule, key: &str, done_on: i64) -> Comparison {
-    let _ = (subject, rule, key, done_on);
-    todo!()
+    let by_day = subject.subject.kind == SubjectKind::Coordinator;
+    let units = if by_day {
+        days(subject, rule, key, done_on)
+    } else {
+        tasks(subject, rule, key, done_on)
+    };
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    let mut left_out = 0;
+    for (early, spent) in &units {
+        // A day on which no turn started has nothing per turn.
+        let per = if by_day { spent.turns } else { 1 };
+        if per == 0 {
+            continue;
+        }
+        if spent.left_out() {
+            left_out += 1;
+            continue;
+        }
+        let side = if *early { &mut before } else { &mut after };
+        side.push(spent.value(per));
+    }
+    // Both are in order of time: the nearest are the last before and the first after.
+    before.drain(..before.len().saturating_sub(MOST));
+    after.truncate(MOST);
+    let missing = |values: &[Value]| FEWEST.saturating_sub(values.len()) as u32;
+    let (missing_before, missing_after) = (missing(&before), missing(&after));
+    let both = missing_before == 0 && missing_after == 0;
+    Comparison {
+        before: both.then(|| side(&before)),
+        after: both.then(|| side(&after)),
+        missing_before,
+        missing_after,
+        left_out,
+    }
 }
 
 #[cfg(test)]
@@ -18,8 +188,7 @@ mod tests {
     use crate::sessions::token_use::day::{Cell, CellUse, DayUse, SourceUse, OTHER};
     use crate::sessions::token_use::suggest::Marks;
     use crate::sessions::token_use::view::SessionUse;
-    use crate::sessions::token_use::{Kinds, Owner, Part, PartKind, Saving, Source, Thing};
-    use std::collections::BTreeMap;
+    use crate::sessions::token_use::{Owner, PartKind, Saving, Source, Thing};
 
     /// The mark's day.
     const DAY: i64 = 20_000;

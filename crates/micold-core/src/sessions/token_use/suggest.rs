@@ -176,7 +176,7 @@ fn ci_fixes<'a>(subject: &'a SubjectUse, first: i64, found: &mut Findings<'a>) {
 }
 
 /// Whether *never used* can be said of it: a part that is seen to be used and can be removed.
-fn removable(owner: &Owner) -> bool {
+pub(super) fn removable(owner: &Owner) -> bool {
     matches!(
         owner.thing,
         Thing::Tool | Thing::Server | Thing::Skill | Thing::Agent
@@ -186,7 +186,7 @@ fn removable(owner: &Owner) -> bool {
         && owner.name != OTHER
 }
 
-fn part_key(owner: &Owner) -> String {
+pub(super) fn part_key(owner: &Owner) -> String {
     format!("{}:{}", thing_name(owner.thing), owner.name)
 }
 
