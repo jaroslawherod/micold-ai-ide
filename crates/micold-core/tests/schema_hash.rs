@@ -414,9 +414,11 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `DaemonMsg::TokenUseStored`, `OperationResult::TokenUseDrained`).
 /// 141 → 142 for #3218's send now (`ClientMsg::SendNow`, `StructuredInput.handed`,
 /// `QueuedSummary.unsure`).
-/// 142 → 143 for #3218's interrupt and send now (`ClientMsg::InterruptAndSend`,
+/// 142 → 143 for #3160's state area files (`ClientMsg::CoordinatorAreaFiles`,
+/// `OperationResult::CoordinatorAreaFiles`).
+/// 143 → 144 for #3218's interrupt and send now (`ClientMsg::InterruptAndSend`,
 /// `StructuredInput.interrupt_and_send`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 143;
+const FEATURE_026_PROTOCOL_VERSION: u32 = 144;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -615,13 +617,13 @@ fn the_send_now_messages_are_in_the_hashed_source() {
 
 #[test]
 fn the_interrupt_and_send_messages_are_in_the_hashed_source() {
-    // #3218 (version 143, contracts/client-api.md *Daemon wire*).
+    // #3218 (version 144, contracts/client-api.md *Daemon wire*).
     let (messages, _grid, _envelope, _routing) = read_protocol_source();
     let messages = canonicalize(&messages);
     for anchor in ["InterruptAndSend {", "interrupt_and_send: bool,"] {
         assert!(
             messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 143's hash does not cover it"
+            "`{anchor}` is not in messages.rs, so version 144's hash does not cover it"
         );
     }
 }

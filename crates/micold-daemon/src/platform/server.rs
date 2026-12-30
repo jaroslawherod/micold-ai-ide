@@ -2708,6 +2708,7 @@ where
             | ClientMsg::CoordinatorLedgerWrite { req, .. }
             | ClientMsg::CoordinatorAreaRemove { req, .. }
             | ClientMsg::CoordinatorAreaRestore { req, .. }
+            | ClientMsg::CoordinatorAreaFiles { req, .. }
             | ClientMsg::TokenUseDrain { req }
                 if origin != Origin::Link =>
             {
@@ -2968,6 +2969,52 @@ where
                         },
                     ),
                     Err(e) => send_io_error(state, id, req, "failed to write the ledger", &e),
+                }
+            }
+            // #3160: the user's view of the area's files.
+            ClientMsg::CoordinatorAreaFiles {
+                req,
+                coordinator,
+                ask,
+            } => {
+                let serving = Arc::clone(state);
+                let answered = tokio::task::spawn_blocking(move || {
+                    serving.coordinator_area_files(&coordinator, ask)
+                })
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)));
+                match answered {
+                    Ok(answer) => state.send(
+                        id,
+                        DaemonMsg::OperationOk {
+                            req,
+                            result: OperationResult::CoordinatorAreaFiles(answer),
+                        },
+                    ),
+                    Err(e) => {
+                        let kind = match e.kind() {
+                            io::ErrorKind::NotFound => ErrorKind::NotFound,
+                            io::ErrorKind::InvalidInput => ErrorKind::InvalidInput,
+                            _ => {
+                                send_io_error(state, id, req, "failed to use the state area", &e);
+                                continue;
+                            }
+                        };
+                        state.send(
+                            id,
+                            DaemonMsg::OperationError {
+                                req,
+                                kind,
+                                message: e.to_string(),
+                                // The reason the orchestrator answers its client with.
+                                detail: Some(if kind == ErrorKind::NotFound {
+                                    e.to_string()
+                                } else {
+                                    "invalid_area_path".into()
+                                }),
+                            },
+                        );
+                    }
                 }
             }
             // #2460 M5: the area restored from the orchestrator's backup, its parts joined on this

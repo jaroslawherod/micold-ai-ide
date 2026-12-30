@@ -90,10 +90,11 @@ it("edits the projects, then removes after its confirmation and goes to another 
   expect(screen.getByTestId("coordinator-chat").props.accessibilityLabel).toBe("beta");
 });
 
-it("a viewer's menu has Token use and nothing that changes", async () => {
+it("a viewer's menu only reads", async () => {
   const { mock } = await desk();
   await act(async () => mock.control.setRole("viewer"));
   await press("desk-menu");
+  expect(screen.getByTestId("desk-open-state")).toBeTruthy();
   expect(screen.getByTestId("coordinator-token-use")).toBeTruthy();
   expect(screen.queryByTestId("coordinator-edit")).toBeNull();
   expect(screen.queryByTestId("coordinator-remove")).toBeNull();

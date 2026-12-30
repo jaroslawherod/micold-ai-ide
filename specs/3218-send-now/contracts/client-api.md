@@ -42,7 +42,7 @@ additions. A handed-over message is not in `queue`.
 ## Daemon wire, protocol 141 → 142
 
 - `ClientMsg::SendNow { req, session, entries: Vec<QueueEntryId> }` and `ClientMsg::InterruptAndSend { req, session, turn, entry }`, answered
-  `OperationOk(Ack)` or `OperationError` with the `detail` above. `InterruptAndSend` comes with M3: protocol 143,
+  `OperationOk(Ack)` or `OperationError` with the `detail` above. `InterruptAndSend` comes with M3: protocol 144,
   capability `send-now/2`, and `StructuredInput.interrupt_and_send: bool`, which the view passes on; the client offers it only then.
 - `DaemonMsg::StructuredInput.handed: Option<Vec<HandedSummary>>`, defaulted: an older daemon's is `None`.
   `HandedSummary.when` is `next`, `next_pause` or `turn_end` ([../data-model.md](../data-model.md), *View types*).

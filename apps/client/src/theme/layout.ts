@@ -87,3 +87,9 @@ export function gridColumns(width: number, wide: boolean): number {
 
 /** The widest prose is drawn in a conversation, in px (R-TCARD-1); tables, code and cards take the pane (3069 FR-201). */
 export const COLUMN_WIDTH = 720;
+
+/** A coordinator's state area (#3160): the file list's width, and the pane that shows it beside a file. */
+export const STATE_LIST_WIDTH = 240;
+export const STATE_SIDE_MIN_PANE = 640;
+/** The most a project's implementation rules take before they scroll in their field (#3160). */
+export const RULES_MAX_HEIGHT = 320;
