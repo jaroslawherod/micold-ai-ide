@@ -462,7 +462,11 @@
 /// And 144 → 145 for #3061's steps of a task: `ClientMsg::TaskSteps` (sent only on a link whose verdict
 /// listed `task-steps/1`), `ClientMsg::ReadTaskSteps` (sent only to a daemon announcing it) and
 /// `OperationResult::TaskSteps` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 145;
+///
+/// And 145 → 146 for #2740 M2a's controls (`DaemonMsg::AiCliAvailability.capabilities`: the
+/// `StructuredCapabilities` of every CLI; defaulted, so a 142 daemon's answer still decodes and
+/// reads as "unknown"; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 146;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;
