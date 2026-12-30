@@ -4334,7 +4334,8 @@ mod coordinator_area_tests {
     /// #3061: the steps travel as the text the daemon wrote, and "it cannot tell them" is said.
     #[test]
     fn the_steps_of_a_task_survive_both_wires() {
-        let task = crate::coordination::work_order::TaskId::new("t-1");
+        let task: crate::coordination::work_order::TaskId =
+            serde_json::from_value(serde_json::json!("t-1")).unwrap();
         let digest = "0".repeat(64);
         let steps = "{\"reason\":\"“a”\\n\"}".to_owned();
         let pushed = ClientMsg::TaskSteps {

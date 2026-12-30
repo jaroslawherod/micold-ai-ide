@@ -2868,7 +2868,7 @@ pub enum ServerBody {
         /// Another one once a step of the task changed.
         version: String,
         /// The steps, as the worker's daemon told them last.
-        steps: crate::coordination::task_steps::StepsView,
+        steps: crate::platform::client_api::task_steps::StepsView,
     },
     /// The answer to `list_prs` (#2778 M6), in registration order.
     Prs {
@@ -3916,7 +3916,7 @@ pub struct TaskStepsRow {
     pub version: Option<String>,
     /// The step in hand, or the one its flow stopped at; absent between two steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub standing: Option<crate::coordination::task_steps::ShortStanding>,
+    pub standing: Option<crate::platform::client_api::task_steps::ShortStanding>,
     /// How many passed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub passed: u32,
@@ -3935,7 +3935,7 @@ pub struct RefusedReport {
     /// The commit it was refused for.
     pub commit: String,
     /// The steps that did not pass for it.
-    pub missing: Vec<crate::coordination::task_steps::MissingStep>,
+    pub missing: Vec<crate::platform::client_api::task_steps::MissingStep>,
 }
 
 /// A failing check and its page.
