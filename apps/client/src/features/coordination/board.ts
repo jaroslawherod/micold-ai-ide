@@ -106,6 +106,10 @@ export function approvalFor(snapshot: Pick<Snapshot, "coordinators" | "projectBo
   return { in_force: required ? "required" : "not_required", source: { level: "project", id: project } };
 }
 
+/** The words for where an approval comes from (#3247, FR-019). */
+export const approvalSourceId = ({ source }: SettingInForce): MessageId =>
+  source.level === "coordinator" ? "coordinatorSettings.source.coordinator" : source.level === "installation" ? "coordinatorSettings.source.installation" : "coordinatorSettings.source.project";
+
 /** Whether `task` merges without approval: the value in force for it, the project's where it has none. */
 export const mergesUnapproved = (board: ProjectBoard | undefined, task: TaskRow): boolean =>
   task.settings?.approval ? task.settings.approval.in_force === "not_required" : board?.require_approval === false;

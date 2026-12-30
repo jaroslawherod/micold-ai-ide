@@ -49,7 +49,7 @@ export function ApprovalConfirm({ preview, added = false, outdated = false, busy
       title={t("approvalConfirm.title")}
       body={t(added ? "approvalConfirm.addedBody" : "approvalConfirm.body")}
       notice={outdated ? t("approvalConfirm.outdated") : null}
-      confirmLabel={t(added ? "approvalConfirm.addedConfirm" : "approvalConfirm.confirm")}
+      confirmLabel={t(added ? "approvalConfirm.addedConfirm" : "settings.project.approval.switchOff")}
       cancelLabel={t("common.cancel")}
       busy={busy}
       failure={failure}
@@ -57,7 +57,7 @@ export function ApprovalConfirm({ preview, added = false, outdated = false, busy
       onDismiss={onDismiss}
     >
       <View style={{ gap: spacing.md }}>
-        <Named testID="approval-confirm-projects" title={t(added ? "approvalConfirm.addedProjects" : "approvalConfirm.projects")} names={preview.projects.map(project)} />
+        <Named testID="approval-confirm-projects" title={t(added ? "approvalConfirm.addedProjects" : "settings.orchestratorProjects.title")} names={preview.projects.map(project)} />
         <Named testID="approval-confirm-tasks" title={t("approvalConfirm.tasks")} names={preview.tasks.map((id) => tasks?.find((x) => x.id === id)?.title ?? id)} />
         <Named testID="approval-confirm-no-checks" title={t("approvalConfirm.noChecksGreen")} names={preview.no_checks_green.map(project)} />
       </View>

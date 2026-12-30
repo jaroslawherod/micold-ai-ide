@@ -99,11 +99,11 @@ function ApprovalCard({ coordinator: c }: { coordinator: CoordinatorView }) {
   return (
     <AppCard gap="sm">
       <AppText role="bodyStrong" accessibilityRole="header">
-        {t("coordinatorSettings.approval")}
+        {t("settings.project.approval.title")}
       </AppText>
       <SettingControl<ApprovalChoice>
         testID="coordinator-approval"
-        label={t("coordinatorSettings.approval")}
+        label={t("settings.project.approval.title")}
         value={shown}
         options={[
           { value: "default", label: fallback },

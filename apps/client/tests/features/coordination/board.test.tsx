@@ -954,7 +954,7 @@ describe("the approval in force for a task (#3247 FR-016)", () => {
     expect(screen.getByTestId(`${BOARD}-unapproved-source`)).toHaveTextContent(en["coordinatorSettings.source.coordinator"]);
     await push(task("a", "ci", 0, inForce("not_required")), task("b", "ci", 1, inForce("required")));
     expect(screen.queryByTestId("task-approval-a")).toBeNull();
-    expect(screen.getByTestId("task-approval-b")).toHaveTextContent(/Needs approval$/);
+    expect(screen.getByTestId("task-approval-b")).toHaveTextContent(/Needs approval\. Set for this coordinator\.$/);
   });
 });
 

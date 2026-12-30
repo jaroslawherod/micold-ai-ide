@@ -139,6 +139,9 @@ export const screens: Screen[] = [
   { name: "sessions-rail", query: "", steps: async (page, narrow) => { if (!narrow) { await tid(page, "nav-toggle").click(); await tid(page, "rail").waitFor(); } } },
   { name: "desk-edit", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "coordinator-edit").click(); await tid(page, "new-coordinator-dialog").waitFor(); } },
   { name: "board-steps", query: "", desk: true, steps: openStepsCard },
+  // The coordinator's own settings (#3247), and the question before merges go without approval.
+  { name: "coordinator-settings", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "desk-open-settings").click(); await tid(page, "coordinator-settings").waitFor(); } },
+  { name: "coordinator-settings-confirm", query: "", desk: true, steps: async (page) => { await tid(page, "desk-menu").click(); await tid(page, "desk-open-settings").click(); await tid(page, "coordinator-approval-not_required").click(); await tid(page, "approval-confirm-projects").waitFor(); } },
   {
     name: "board-steps-dialog",
     query: "",
