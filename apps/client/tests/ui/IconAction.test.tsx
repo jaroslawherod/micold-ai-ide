@@ -1,7 +1,7 @@
 // 2174 T049 (FR-036, FR-039, contracts/client-ui.md IconAction): a Paper IconButton in a tooltip, a
 // 48 px target, named by its label; the tooltip shows on hover, focus and long press.
 import React from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { isEmpty } from "../../src/platform/dialogStack";
 import { buildTheme } from "../../src/theme/buildTheme";
@@ -47,6 +47,20 @@ describe("IconAction", () => {
     expect(screen.getByTestId("tooltip")).toHaveTextContent("Settings");
     await act(async () => fireEvent(screen.getByTestId("action"), off));
     expect(screen.queryByTestId("tooltip")).toBeNull();
+  });
+
+  // Placed by its button before it is measured, it can reach past the window and scroll the page for a
+  // frame, and is measured in the room right of the button only (#3184).
+  it("keeps a tip that is not measured yet at the window's start and top, then places it", async () => {
+    const measured = jest.spyOn(View.prototype as unknown as { measureInWindow(done: (...box: number[]) => void): void }, "measureInWindow");
+    measured.mockImplementation((done) => done(700, 0, 48, 48));
+    await show();
+    await act(async () => fireEvent(screen.getByTestId("action"), "focus"));
+    const at = () => StyleSheet.flatten(screen.getByTestId("tooltip").props.style as never) as { top: number; start: number; opacity: number };
+    expect(at()).toMatchObject({ top: 0, start: 0, opacity: 0 });
+    await act(async () => fireEvent(screen.getByTestId("tooltip"), "layout", { nativeEvent: { layout: { width: 80, height: 28 } } }));
+    expect(at()).toMatchObject({ top: 53, start: 660, opacity: 1 });
+    measured.mockRestore();
   });
 
   it("shows the tooltip on a long press", async () => {

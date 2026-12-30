@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use super::board_store::AcceptedPr;
 use super::daemons::{ReadSteps, StepsAnswer};
-use super::messages::{store_event_for, Caller, MessageEnv, Pointer};
+use super::messages::{store_event_about, store_worker_event, Caller, MessageEnv, Pointer};
 use super::operations::judge_report::{Asked, Judgement, NoFacts, ReportFacts};
 use super::operations::{get_pr, list_prs, report_done, report_pr, watch_pr};
 use super::queue::QueueEnv;
@@ -657,13 +657,12 @@ pub(crate) fn apply_read_since(
                 version,
                 "coordinator",
             );
-            let (_, p) = store_event_for(
+            let (_, p) = store_event_about(
                 &menv,
                 &m.coordinator,
                 None,
-                None,
                 &key,
-                event.as_str(),
+                event.coordinator_event(),
                 &subject,
                 &body,
             )?;
@@ -687,10 +686,10 @@ pub(crate) fn apply_read_since(
                     version,
                     &link.unit,
                 );
-                let (stored, p) = store_event_for(
+                let (stored, p) = store_worker_event(
                     &menv,
                     &m.coordinator,
-                    Some(session),
+                    session,
                     Some(&link.unit),
                     &key,
                     event.as_str(),

@@ -4,6 +4,7 @@
 use micold_core::coordination::board::Phase;
 use micold_core::coordination::message::MAX_BODY_BYTES;
 use micold_core::coordination::unit::StoredUnit;
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::platform::mcp::tools::MAX_MISSING;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -15,8 +16,6 @@ use crate::coordination::messages::{close_questions_of, event, Pointer};
 use crate::coordination::queue::{internal, refusal, QueueEnv};
 use crate::coordination::queue_store::StoredTask;
 
-/// The event of the coordinator.
-pub const NOT_READY_EVENT: &str = "not_ready";
 /// The longest text of what is missing, in bytes.
 const MAX_TEXT_BYTES: usize = 1024;
 /// What the event says beside what is missing, at most: the rest of a message is for that.
@@ -49,10 +48,9 @@ pub fn run(
         }
         board.told.push(event(
             &task.task.coordinator,
-            None,
             Some(id),
             &key(id),
-            NOT_READY_EVENT,
+            CoordinatorEvent::NotReady,
             &format!("not ready: {}", task.task.title),
             &json!({
                 "task": task.task.id,
@@ -86,7 +84,7 @@ pub fn run(
 }
 
 fn key(unit: &str) -> String {
-    format!("{NOT_READY_EVENT}:{unit}")
+    format!("{}:{unit}", CoordinatorEvent::NotReady.as_str())
 }
 
 /// `missing` without blanks around its texts, when it says something and fits into the event.
@@ -160,9 +158,11 @@ mod tests {
         /// What the coordinator was told of tasks that were not ready.
         fn told(&self) -> Vec<Value> {
             let all = self.coordination.messages.list("c1").unwrap().into_iter();
-            all.filter(|(m, _)| m.message.event_type.as_deref() == Some(NOT_READY_EVENT))
-                .map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
-                .collect()
+            all.filter(|(m, _)| {
+                m.message.event_type.as_deref() == Some(CoordinatorEvent::NotReady.as_str())
+            })
+            .map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
+            .collect()
         }
     }
 

@@ -6,6 +6,7 @@ use micold_core::coordination::board::Pool;
 use micold_core::coordination::message::NewMessage;
 use micold_core::coordination::placement::PlacedRepository;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     Failure, InstanceSeen, Seen, TaskSeen, WorkerCause, WorkerRecord, WorkerState,
@@ -18,7 +19,7 @@ use serde_json::json;
 use sqlx::AnyConnection;
 
 use super::placing::placed_of;
-use super::worker_pods::{of_worker, ref_of, text, WorkerPods, PUT_AWAY_EVENT};
+use super::worker_pods::{of_worker, ref_of, text, WorkerPods};
 use super::worker_pods_store::TookPlace;
 use crate::coordination::board_store::Loaded;
 use crate::coordination::queue_store::StoredTask;
@@ -225,8 +226,12 @@ pub(super) fn put_away(
     });
     of_worker(
         new,
-        &format!("{PUT_AWAY_EVENT}:{}:{since}", new.unit),
-        PUT_AWAY_EVENT,
+        &format!(
+            "{}:{}:{since}",
+            CoordinatorEvent::WorkerPutAway.as_str(),
+            new.unit
+        ),
+        CoordinatorEvent::WorkerPutAway,
         "a worker is no longer unreachable: it was put away",
         &body,
     )

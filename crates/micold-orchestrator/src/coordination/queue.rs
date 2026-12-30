@@ -12,13 +12,12 @@ use micold_core::coordination::board::{
 };
 use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::message::{pointer_text, MessageKind, MessageStore};
-use micold_core::coordination::queue::{
-    capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
-};
+use micold_core::coordination::queue::{capacity_free_for, Candidate, StartRefusal, Task};
 use micold_core::coordination::settings::InForce;
 use micold_core::coordination::task_flow::ContextIssue;
 use micold_core::coordination::task_steps::StepsView;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
@@ -47,9 +46,6 @@ use crate::coordination::board_store::{Capacity, Loaded};
 use crate::coordination::coordinator_runtime_store::RuntimeRow;
 use crate::coordination::decisions_store::StoredDecision;
 use crate::coordination::queue_store::{SqlQueueStore, StoredTask};
-
-/// The `event` type that tells a coordinator an answer of it did not reach its worker (#2899).
-pub(crate) const ANSWER_UNDELIVERED_EVENT: &str = "answer_undelivered";
 
 /// The queue tools a coordinator has (contracts/mcp-tools.md, *Queue tools*); a worker has none.
 pub const QUEUE_TOOLS: &[&str] = &[
@@ -620,7 +616,10 @@ pub fn emit_capacity_free(
             continue;
         }
         let version = capacity.of(&coordinator);
-        let key = format!("{CAPACITY_FREE_EVENT}:{coordinator}:v{version}");
+        let key = format!(
+            "{}:{coordinator}:v{version}",
+            CoordinatorEvent::CapacityFree.as_str()
+        );
         // Not told: one is still unread, or this version was used, and it stays marked.
         let untold = env
             .messages
@@ -629,7 +628,8 @@ pub fn emit_capacity_free(
             .iter()
             .any(|(m, s)| {
                 m.message.request_id == key
-                    || m.message.event_type.as_deref() == Some(CAPACITY_FREE_EVENT)
+                    || m.message.event_type.as_deref()
+                        == Some(CoordinatorEvent::CapacityFree.as_str())
                         && s.acked_at.is_none()
             });
         if untold {
@@ -640,7 +640,7 @@ pub fn emit_capacity_free(
             &env.message_env(),
             &coordinator,
             &key,
-            CAPACITY_FREE_EVENT,
+            CoordinatorEvent::CapacityFree,
             "capacity free: you can start a queued task",
             &body,
         )?);
@@ -731,9 +731,9 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
     Ok(())
 }
 
-/// The pointers a stopped process may not have typed: one for each reader with one outstanding, the
-/// coordinators, whatever is left of their items and workers (#2977), and the workers that run. A
-/// reader that did get it reads its inbox once more.
+/// The pointers a stopped process may not have typed: one for each worker that runs and has one
+/// outstanding. A reader that did get it reads its inbox once more. A coordinator's line is marked only
+/// after it was typed, so the first look finds the one that is still due (#3230).
 fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     let running: BTreeSet<&str> = units
@@ -742,15 +742,13 @@ fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
         .filter_map(|u| u.session_id.as_deref())
         .collect();
     let all = env.messages.list_all().map_err(internal)?;
-    let readers: BTreeSet<(&str, Option<&str>)> = all
+    let readers: BTreeSet<(&str, &str)> = all
         .iter()
-        .map(|(m, _)| {
-            (
-                m.message.coordinator.as_str(),
-                m.message.to_session.as_deref(),
-            )
+        .filter_map(|(m, _)| {
+            let session = m.message.to_session.as_deref()?;
+            Some((m.message.coordinator.as_str(), session))
         })
-        .filter(|(_, session)| session.is_none_or(|s| running.contains(s)))
+        .filter(|(_, session)| running.contains(session))
         .collect();
     Ok(readers
         .into_iter()
@@ -758,10 +756,10 @@ fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
             let theirs = all
                 .iter()
                 .filter(|(m, _)| m.message.coordinator == coordinator);
-            let count = super::outbox::outstanding(theirs, session).len();
+            let count = super::outbox::outstanding(theirs, Some(session)).len();
             (count > 0).then(|| Pointer {
                 coordinator: coordinator.to_owned(),
-                session: session.map(str::to_owned),
+                session: Some(session.to_owned()),
                 text: pointer_text(count),
             })
         })
@@ -904,27 +902,17 @@ fn sessions_looked_at(
     }
 }
 
-/// Types the parked pointers whose session is placed; the others wait for the next tick.
+/// Types the parked pointers of workers whose session is placed; the others wait for the next tick.
 /// **Blocking.**
 fn deliver_parked(
     coordination: &crate::coordination::service::CoordinationService,
     directory: &dyn super::daemons::SendPrompt,
     handle: &tokio::runtime::Handle,
 ) {
-    // A removed coordinator reads nothing any more, and its pointers do not expire. Rows that cannot be
-    // read drop none.
-    let live = coordination.coordinator_runtime.live().ok();
-    let removed = |p: &Pointer| {
-        p.session.is_none()
-            && live
-                .as_ref()
-                .is_some_and(|rows| !rows.iter().any(|r| r.coordinator == p.coordinator))
-    };
     let (due, given_up) = coordination
         .outbox
         .take_due(&*coordination.messages, coordination.now());
-    let (since, pointers): (Vec<i64>, Vec<Pointer>) =
-        due.into_iter().filter(|(_, p)| !removed(p)).unzip();
+    let (since, pointers): (Vec<i64>, Vec<Pointer>) = due.into_iter().unzip();
     let left =
         super::coordinator_calls::deliver_pointers(coordination, directory, handle, &pointers);
     for (since, pointer) in since.into_iter().zip(pointers) {
@@ -974,13 +962,12 @@ fn tell_undelivered(
                     "next": "the worker was not told of your answer; it stays in its inbox. \
                              Look at it with get_session, and nudge it with send_session_input",
                 });
-                let (_, pointer) = super::messages::store_event_for(
+                let (_, pointer) = super::messages::store_event_about(
                     &env.message_env(),
                     &pointer.coordinator,
-                    None,
                     answer.message.unit.as_deref(),
                     &format!("answer_undelivered:{}", answer.id),
-                    ANSWER_UNDELIVERED_EVENT,
+                    CoordinatorEvent::AnswerUndelivered,
                     &format!("answer not delivered: {}", question.message.subject),
                     &body.to_string(),
                 )?;
@@ -1055,7 +1042,6 @@ pub(crate) fn board_tick(
 ) -> Option<Capacity> {
     board_changed(coordination, directory, handle, true);
     sessions_looked_at(coordination, directory, handle, room, came_up);
-    super::coordinator_wakes::look(coordination, directory, handle);
     deliver_parked(coordination, directory, handle);
     // GitHub may take minutes to answer, and the watch waits for this tick.
     let posting = std::sync::Arc::clone(coordination);
@@ -1764,7 +1750,8 @@ mod tests {
             .changed_by_user(&task, Ok(vec![coordinator.clone(), worker.clone()]))
             .unwrap();
         assert_eq!(first, Some(worker));
-        assert_eq!(coordination.outbox.parked(), [coordinator]);
+        assert!(coordination.outbox.parked().is_empty());
+        assert_eq!(coordination.outbox.asked(), [coordinator.coordinator]);
     }
 
     #[test]
@@ -1775,6 +1762,7 @@ mod tests {
         let refused = coordination.changed_by_user(&task, Err(refusal("not_blocked", "no")));
         assert_eq!(refused.unwrap_err().code, "not_blocked");
         assert!(coordination.outbox.parked().is_empty());
+        assert!(coordination.outbox.asked().is_empty());
     }
 
     #[test]
@@ -1797,10 +1785,11 @@ mod tests {
         assert_eq!(row.id, a);
         let state = coordination.queue.get(&a).unwrap().unwrap().task.state;
         assert_eq!(state, TaskState::Cancelled);
-        // Whatever the cancel made is either typed to the user's caller or kept for the tick:
-        // never lost.
-        let kept = coordination.outbox.parked().len() + usize::from(first.is_some());
-        assert!(kept >= 1, "the blocked dependent's event is told");
+        // The event waits its minute (#3230), so it hands over no pointer now.
+        assert_eq!(first, None);
+        let all = coordination.messages.list("c1").unwrap();
+        let kinds: Vec<_> = all.iter().map(|(m, _)| &m.message.event_type).collect();
+        assert_eq!(kinds.len(), 1, "the blocked dependent's event: {kinds:?}");
     }
 
     /// One workspace, on the branch of `worktree`, and no session in it. Keeps what a session made
@@ -1977,7 +1966,7 @@ mod tests {
     #[test]
     fn a_go_on_event_without_a_line_gets_one_beside_the_capacity_watch() {
         use crate::coordination::board::{advance, record_plan, Projects};
-        use crate::coordination::messages::store_event_for;
+        use crate::coordination::messages::store_worker_event;
         use crate::coordination::operations::fixtures::Board;
         use micold_core::coordination::board::Limits;
         use micold_core::coordination::kanban::KanbanDefaults;
@@ -1999,8 +1988,8 @@ mod tests {
         record_plan(&env, &unit, "p").unwrap();
         // An earlier line is outstanding, so the event makes none.
         let messages = env.message_env();
-        let to = (Some("s1"), Some(unit.as_str()));
-        store_event_for(&messages, "c1", to.0, to.1, "k", "note", "s", "{}").unwrap();
+        let to = ("s1", Some(unit.as_str()));
+        store_worker_event(&messages, "c1", to.0, to.1, "k", "note", "s", "{}").unwrap();
         places(2);
         assert!(advance(&env, &Projects::default()).unwrap().is_empty());
         assert_eq!(board.shown(&task)["phase"], "implement");
@@ -2060,8 +2049,9 @@ mod tests {
         deliver_parked(&board.coordination, &typist, runtime.handle());
         deliver_parked(&board.coordination, &typist, runtime.handle());
         let all = env.messages.list("c1").unwrap().into_iter();
-        let told =
-            all.filter(|(m, _)| m.message.event_type.as_deref() == Some(ANSWER_UNDELIVERED_EVENT));
+        let told = all.filter(|(m, _)| {
+            m.message.event_type.as_deref() == Some(CoordinatorEvent::AnswerUndelivered.as_str())
+        });
         told.map(|(m, _)| m.message.body).collect()
     }
 }

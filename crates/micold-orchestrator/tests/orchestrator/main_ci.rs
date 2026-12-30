@@ -341,6 +341,15 @@ impl World {
         self.messages.patch(&all[0].0.id, &patch).unwrap();
     }
 
+    /// Notes the line of the only event as typed, as `coordinator_wakes::type_line` does: a
+    /// coordinator's event is not marked when its pointer is made (#3230).
+    fn typed(&self) {
+        self.patch_event(StatePatch {
+            pointer_pending: Some(true),
+            ..StatePatch::default()
+        });
+    }
+
     fn refuse(&self, token: &str, head: &str) {
         let mut refused = self.github.refused.lock().unwrap();
         refused.insert(token.to_owned(), head.to_owned());
@@ -630,6 +639,7 @@ fn a_restart_tells_nothing_again_and_still_tells_the_recovery() {
         let mut w = World::over(Arc::clone(&db));
         w.ended(1, 900, "failure", LINT);
         assert_eq!(w.round().len(), 1, "{dialect}");
+        w.typed();
         let runs = w.github.runs.lock().unwrap().clone();
         let mut w = World::over(db);
         *w.github.runs.lock().unwrap() = runs;
@@ -723,6 +733,7 @@ fn an_event_without_its_pointer_gets_it_after_a_restart() {
     assert_eq!(pointers.len(), 1);
     assert_eq!(pointers[0].coordinator, "c1");
     assert_eq!(w.events("c1").len(), 1, "no second message");
+    w.typed();
     w.memory = Memory::default();
     assert_eq!(w.next_round(), [], "it has one");
     // One that was read needs none.
@@ -732,26 +743,6 @@ fn an_event_without_its_pointer_gets_it_after_a_restart() {
     });
     w.memory = Memory::default();
     assert_eq!(w.next_round(), []);
-}
-
-#[test]
-fn a_pointer_that_could_not_be_noted_is_made_in_the_next_cycle() {
-    let mut w = world();
-    let run = |w: &World, sql: &'static str| {
-        let run = async { sqlx::query(sql).execute(w.db.pool()).await.map(|_| ()) };
-        w.db.block_on(run).unwrap().unwrap();
-    };
-    run(
-        &w,
-        "CREATE TRIGGER broken BEFORE UPDATE ON message_state BEGIN SELECT RAISE(ABORT, 'no'); END",
-    );
-    w.ended(1, 60, "failure", LINT);
-    assert_eq!(w.round(), []);
-    assert_eq!(w.events("c1").len(), 1);
-    run(&w, "DROP TRIGGER broken");
-    assert_eq!(w.next_round().len(), 1);
-    assert_eq!(w.next_round(), []);
-    assert_eq!(w.events("c1").len(), 1);
 }
 
 #[test]

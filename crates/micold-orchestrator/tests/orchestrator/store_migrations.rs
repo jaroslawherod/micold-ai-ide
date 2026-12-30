@@ -1323,6 +1323,45 @@ fn the_dead_since_migration_reads_the_earliest_mark_of_a_dead_worker() {
     }
 }
 
+/// #3230 T004: a message of before the migration was neither listed nor withdrawn, and no offer of
+/// room is known.
+#[test]
+fn the_wake_classes_migration_leaves_every_message_unlisted_and_no_offer_known() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_wake_classes.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        target.execute(
+            "INSERT INTO message_state (tenant_id, message_id, pointer_pending) \
+             VALUES ('default','m1',1)",
+        );
+        drop(target.open().unwrap());
+        let kept = "SELECT count(*) FROM message_state WHERE message_id = 'm1' \
+             AND pointer_pending = 1 AND listed_at IS NULL AND withdrawn_at IS NULL";
+        assert_eq!(target.int(kept), 1, "{dialect}");
+        assert_eq!(
+            target.int("SELECT count(*) FROM capacity_offers"),
+            0,
+            "{dialect}"
+        );
+        // One row for each task of an offer.
+        target.execute(
+            "INSERT INTO capacity_offers (tenant_id, message_id, task_id, coordinator_id, phase, \
+             held) VALUES ('default','m1','t1','c1','plan',1), ('default','m1','t2','c1','plan',1)",
+        );
+        assert_eq!(
+            target.int("SELECT count(*) FROM capacity_offers WHERE held = 1"),
+            2,
+            "{dialect}"
+        );
+    }
+}
+
 /// #2968 T002: a worker of before has its pod, and nobody knows what it was given.
 #[test]
 fn the_worker_places_migration_leaves_every_pod_where_it_is() {
