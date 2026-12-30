@@ -13,17 +13,18 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M1, after the design PR merges"
+next_step: "M1: T001-T005 (flag, CRD, adapters), then T006-T007, T008-T016, T017-T024"
 prs:
   - pr: 3265
     purpose: design
-    state: open
+    state: merged
+    sha: 6d4704ac9
 milestones:
   - id: M1
     tasks: T001-T024
     tier: full
     deliverable: Go on at the last size, in the orchestrator and through the client API
-    state: queued
+    state: running
   - id: M2
     tasks: T025-T031
     tier: full
@@ -78,6 +79,28 @@ tasks:
       - gate: cargo build and tests
         status: excluded
         reason: specs only, no code changed
+  - id: M1
+    unit: Milestone M1 3079
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: CRD and api-types regeneration up to date
+        status: run
+        result: pending
+      - gate: e2e inventory script suite
+        status: run
+        result: pending
+      - gate: kind case t10
+        status: excluded
+        reason: kind runs in CI only
+      - gate: full gate, sandbox runtime, client-e2e, ui-review
+        status: excluded
+        reason: CI is the gate; no visual change in M1
 decisions:
   - id: D1
     phase: spec

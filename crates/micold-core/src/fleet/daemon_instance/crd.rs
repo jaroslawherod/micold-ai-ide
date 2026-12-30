@@ -31,7 +31,10 @@ pub const SETTINGS_PLURAL: &str = "workersettings";
 pub const PARENT_RULE: &str = "self.role == 'worker' ? has(self.parent) : !has(self.parent)";
 /// The CEL rule keeping the project's values to workers.
 pub const SETTINGS_REF_RULE: &str = "self.role == 'worker' || !has(self.workerSettingsRef)";
-/// The CEL rule keeping every spec field but `suspended` as created; `workerSettingsRef` may be
+/// The CEL rule keeping the last size to workers (#3079).
+pub const KEEP_LAST_SIZE_RULE: &str =
+    "self.role == 'worker' || !has(self.keepLastSize) || !self.keepLastSize";
+/// The CEL rule keeping every spec field but `suspended` and `keepLastSize` as created; `workerSettingsRef` may be
 /// set once, for the workers there were before it (#2996).
 pub const IMMUTABLE_RULE: &str = "oldSelf.templateRef == self.templateRef && oldSelf.role == self.role && oldSelf.daemonId == self.daemonId && oldSelf.displayName == self.displayName && has(oldSelf.parent) == has(self.parent) && (!has(self.parent) || oldSelf.parent == self.parent) && (!has(oldSelf.workerSettingsRef) || (has(self.workerSettingsRef) && oldSelf.workerSettingsRef == self.workerSettingsRef))";
 /// The CEL rule keeping a `WorkerSettings` with its project.
@@ -100,10 +103,13 @@ pub fn template_manifest() -> Value {
 /// The `daemoninstances.micold.dev` CRD.
 pub fn instance_manifest() -> Value {
     let mut spec = schema_of::<DaemonInstanceSpec>();
+    // Left out of an object when false, so the derived schema names no default (#3079).
+    spec["properties"]["keepLastSize"]["default"] = json!(false);
     spec["x-kubernetes-validations"] = json!([
         {"rule": PARENT_RULE, "message": "parent is required for a worker and forbidden for a coordinator"},
         {"rule": SETTINGS_REF_RULE, "message": "workerSettingsRef is for a worker only"},
-        {"rule": IMMUTABLE_RULE, "message": "only spec.suspended may change, and spec.workerSettingsRef be set once"}
+        {"rule": KEEP_LAST_SIZE_RULE, "message": "keepLastSize is for a worker only"},
+        {"rule": IMMUTABLE_RULE, "message": "only spec.suspended and spec.keepLastSize may change, and spec.workerSettingsRef be set once"}
     ]);
     let mut status = schema_of::<DaemonInstanceStatus>();
     status["required"] = json!(["phase"]);

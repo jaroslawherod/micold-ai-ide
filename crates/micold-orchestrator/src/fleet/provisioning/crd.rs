@@ -475,6 +475,7 @@ impl CrdProvisioner {
             display_name: daemon.name.chars().take(80).collect(),
             worker_settings_ref,
             suspended: false,
+            keep_last_size: false,
         })
     }
 

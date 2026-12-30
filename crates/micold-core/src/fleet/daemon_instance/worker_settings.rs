@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::spec::{apart, memory_bytes, parse_cpu_milli, DaemonTemplateSpec};
+use super::spec::{apart, memory_bytes, parse_cpu_milli, AppliedSettings, DaemonTemplateSpec};
 use crate::coordination::coordinator::{NamedPicks, OfProject, SessionPicks, WorkerSession};
 use crate::coordination::worker_settings_view::CLI_DEFAULT;
 use crate::fleet::worker_file::WorkerFile;
@@ -410,6 +410,17 @@ pub fn source_hash(settings: Option<&WorkerSettingsSpec>) -> String {
     short_hash(&json!(of_a_pod(settings)))
 }
 
+/// The stamp of a pod's source: [`source_hash`], with `keep_last_size` in it when that is set
+/// (#3079), so that without a template neither pod passes for the other.
+pub(super) fn pod_source(settings: Option<&WorkerSettingsSpec>, keep_last_size: bool) -> String {
+    let source = source_hash(settings);
+    if keep_last_size {
+        short_hash(&json!({"source": source, "keepLastSize": true}))
+    } else {
+        source
+    }
+}
+
 /// `settings` with only what a pod is made from.
 fn of_a_pod(settings: WorkerSettingsSpec) -> WorkerSettingsSpec {
     WorkerSettingsSpec {
@@ -439,6 +450,53 @@ pub fn pod_values(
     let cpu_milli = u32::try_from(effective_cpu(settings, template)?.size).unwrap_or(u32::MAX);
     let cpu_request_milli =
         u32::try_from(effective_cpu_request(settings, template)?).unwrap_or(u32::MAX);
+    Some(values_of(
+        settings,
+        (memory_bytes, memory_request_bytes),
+        (cpu_milli, cpu_request_milli),
+    ))
+}
+
+/// The values of a pod that keeps the sizes of the `last` one (#3079): each limit cut to the
+/// larger of the template's maximum and the limit in force, each request to its limit; all else is
+/// of the values in force. `None` as for [`pod_values`], and when `last` cannot be read.
+pub(super) fn kept_pod_values(
+    settings: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+    last: &AppliedSettings,
+) -> Option<PodValues> {
+    let cpu = |text: &str| parse_cpu_milli(text).map(u64::from);
+    let limits = template.limits();
+    let memory_cap =
+        (limits.memory.range(memory_bytes)?.1).max(effective_memory(settings, template)?.size);
+    let cpu_cap = (limits.cpu.range(cpu)?.1).max(effective_cpu(settings, template)?.size);
+    let memory = memory_bytes(&last.memory)?.min(memory_cap);
+    let memory_request = match &last.memory_request {
+        Some(request) => memory_bytes(request)?.min(memory),
+        None => memory,
+    };
+    let millis = |size: u64| u32::try_from(size).unwrap_or(u32::MAX);
+    let processor = cpu(&last.cpu)?.min(cpu_cap);
+    let processor_request = match &last.cpu_request {
+        Some(request) => cpu(request)?.min(processor),
+        None => processor,
+    };
+    Some(PodValues {
+        source_hash: pod_source(settings, true),
+        ..values_of(
+            settings,
+            (memory, memory_request),
+            (millis(processor), millis(processor_request)),
+        )
+    })
+}
+
+/// A pod of these sizes, each a limit and its request, with all else of `settings`.
+fn values_of(
+    settings: Option<&WorkerSettingsSpec>,
+    (memory_bytes, memory_request_bytes): (u64, u64),
+    (cpu_milli, cpu_request_milli): (u32, u32),
+) -> PodValues {
     let beside_sizes = WorkerSettingsSpec {
         memory: None,
         memory_request: None,
@@ -452,7 +510,7 @@ pub fn pod_values(
     if let Some(request) = apart(Some(cpu_request_milli), cpu_milli) {
         in_force["cpuRequest"] = json!(request);
     }
-    Some(PodValues {
+    PodValues {
         memory_bytes,
         memory_request_bytes,
         cpu_milli,
@@ -460,7 +518,7 @@ pub fn pod_values(
         settings_hash: short_hash(&in_force),
         source_hash: source_hash(settings),
         file: WorkerFile::of(settings),
-    })
+    }
 }
 
 #[cfg(test)]

@@ -132,6 +132,7 @@ fn coordinator(id: &str) -> DaemonInstanceSpec {
         display_name: format!("coord {id}"),
         worker_settings_ref: None,
         suspended: false,
+        keep_last_size: false,
     }
 }
 
@@ -2164,4 +2165,26 @@ async fn an_invalid_template_names_the_broken_rule_in_the_status_and_the_log() {
         let said = |line: &&str| line.contains(name.as_str()) && line.contains(RULE);
         assert_eq!(text.lines().filter(said).count(), 1, "{name}: {text}");
     }
+}
+
+/// #3079: a worker told to keep its last size gets a pod of it, and one of the values in force
+/// once it is no longer told to.
+#[tokio::test]
+async fn a_kept_worker_gets_a_pod_of_its_last_size_until_the_flag_is_dropped() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("2Gi"));
+    let (name, pod) = w.runs("w1").await;
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.store.keep_last_size(&name, true);
+    w.kill(&pod).await;
+    w.passes(4).await;
+    assert_eq!(memory_of(&w.live(&name).await.1), 2 * GIB);
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+
+    w.store.keep_last_size(&name, false);
+    w.passes(3).await;
+    let pod = w.live(&name).await.0;
+    w.kill(&pod).await;
+    w.passes(4).await;
+    assert_eq!(memory_of(&w.live(&name).await.1), 8 * GIB);
 }
