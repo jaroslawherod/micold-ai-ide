@@ -13,7 +13,10 @@ worktree_branch: task-62c77695
 started: 2026-12-30
 phase: milestones
 next_step: "design PR merge, then milestone M1"
-prs: []
+prs:
+  - pr: 3242
+    purpose: design
+    state: open
 milestones:
   - id: M1
     tasks: "T001-T016"
@@ -186,6 +189,11 @@ phase_times:
     started_at: "2026-12-30T01:15:07Z"
     ended_at: "2026-12-30T01:32:35Z"
     wall_seconds: 1048
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-30T01:32:35Z"
+    ended_at: "2026-12-30T01:39:22Z"
+    wall_seconds: 407
 tokens:
   - phase: spec
     kind: unit
@@ -576,4 +584,139 @@ tokens:
     wall_s: 35287
     tool_calls: 110
     rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 4
+    cache_read: 111886
+    cache_write: 1581
+    output: 722
+    cost_eq: 17965
+    wall_s: 1062
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "general-purpose [a4a9a3]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 665941
+    cache_write: 117606
+    output: 16492
+    cost_eq: 296080
+    wall_s: 9863
+    tool_calls: 17
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Plan 3230 part 2 [a57719]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 2
+    cache_read: 123416
+    cache_write: 847
+    output: 392
+    cost_eq: 15363
+    wall_s: 7
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks review 3230 [a67f8b]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 382116
+    cache_write: 120597
+    output: 9972
+    cost_eq: 238830
+    wall_s: 9970
+    tool_calls: 17
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks review 3230 round 2 [aa870e]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 74691
+    cache_write: 33742
+    output: 2255
+    cost_eq: 60930
+    wall_s: 10012
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 3230 [adac6c]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 54
+    cache_read: 2055833
+    cache_write: 118534
+    output: 23665
+    cost_eq: 472130
+    wall_s: 10037
+    tool_calls: 36
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 432
+    cache_read: 14014011
+    cache_write: 1813410
+    output: 301731
+    cost_eq: 5310608
+    wall_s: 128170
+    tool_calls: 390
+    rebuilds: 4
+    review_rounds: "9"
+  - phase: tasks
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 206
+    cache_read: 7444798
+    cache_write: 1048619
+    output: 173938
+    cost_eq: 2925150
+    wall_s: 61909
+    tool_calls: 222
+    rebuilds: 2
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 226
+    cache_read: 6569213
+    cache_write: 764791
+    output: 127793
+    cost_eq: 2385458
+    wall_s: 66261
+    tool_calls: 168
+    rebuilds: 2
     review_rounds: -
