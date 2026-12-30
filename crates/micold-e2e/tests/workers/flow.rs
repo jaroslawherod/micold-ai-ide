@@ -326,7 +326,7 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
     let merged = merges(&api, PULL);
     ok(decide(&api, &item, "approve", "h1"), "decide_task");
     api.until("the merge", Duration::from_secs(90), || {
-        (crew.task(&item.task)?["phase"] == "done").then_some(())
+        (crew.task(&item.task)?["phase"] == "handoff").then_some(())
     });
     assert_eq!(merges(&api, PULL), merged + 1);
 
@@ -352,6 +352,7 @@ fn f1_a_project_goes_from_its_issue_to_the_merge_by_its_flow_and_without_one_by_
     for line in ACCEPTANCE {
         assert!(result.contains(&format!("- {line}: holds")), "{result}");
     }
+    assert_eq!(crew.task(&item.task).expect("the task")["phase"], "done");
     crew.gone(&daemon, RELEASED);
 
     // Only the first rule: the worker looks at its flow and says no more.
