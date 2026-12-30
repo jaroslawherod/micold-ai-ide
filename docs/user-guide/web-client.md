@@ -507,7 +507,8 @@ Sessions of an offline daemon stay on their (dimmed) cards but are not counted; 
 
 A daemon runs your projects and sessions. Where the orchestrator makes daemons, you do nothing for it: on a new install
 [one is made by itself](provisioned-daemons.md#the-daemon-that-is-made-by-itself). While none is online, the Overview, the
-coordinator desk, **Add project**, **New session** and the parts of Settings that need one say which of these holds:
+coordinator desk, **Add project**, **New session** and the parts of Settings that need one say which of these holds (the
+desk says nothing while the daemon of the coordinator it shows is online):
 
 - **Waiting for Micold's workspace**: a daemon is being made or is starting, or one that ran is not linked right now. The page
   becomes usable by itself when it is connected; there is no need to reload.
@@ -1062,6 +1063,8 @@ its [workers](coordinators.md#workers), its [board](coordinators.md#board), wher
 [approve a task, ask for changes or reject it](coordinators.md#approval-and-merge), the
 [pull requests](coordinators.md#pull-requests) and [what needs you](coordinators.md#needs-you). A project's
 repositories are in Settings › Projects ([Projects and their repositories](projects.md)).
+
+How many tokens a task, a worker or a session used, and on what, is on its [Token use](token-use.md) page.
 
 ## Settings
 

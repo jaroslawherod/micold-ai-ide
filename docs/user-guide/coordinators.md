@@ -49,6 +49,7 @@ removed while it waits.
 | `coordinator.pod.failed` | any other failure, named in `cause_detail` |
 | `coordinator.pod.lost` | its daemon was lost (see below) again within ten minutes of running |
 | `coordinator.pod.session_ended` | its session ended again within ten minutes of running |
+| `coordinator.pod.rollout` | a template change is replacing its pod; it stays `running` and no attempt is used |
 
 A start while the daemon listener is not running waits for it and uses up no attempt.
 
@@ -103,6 +104,12 @@ only what the backup does not hold.
 When only the session ends and the daemon stays linked, the session is started again in the same
 state area, whose notes are kept; its prompt lists the coordinator's live units. A daemon that
 relinks within the bound with its session still running changes nothing.
+
+A change of the daemon template (its image, for instance) replaces the pod on the same volume, and
+is not a loss. However long the new pod takes, or if its image never starts, the daemon is kept, the
+coordinator stays `running` with the cause `coordinator.pod.rollout`, and no attempt is used; it takes
+no goals until the pod is back. Restoring or fixing the template brings it back with no manual start.
+The relink bound starts again when the rollout is over.
 
 A recovery counts like a start: a loss within ten minutes of running uses up one attempt, and after
 the third in a row the coordinator is `failed`, cause `coordinator.pod.lost` (or
@@ -342,6 +349,13 @@ nothing stops then, but nothing enters until there is room.
 The coordinator starts the tasks in **To do**; from there on a task moves by itself, and only when
 the next column has a free place. Until then it is **paused**: it stays where it is, says what it
 waits for, and its worker is told when it may go on. You cannot drag a task to another column.
+
+A card that waits for **Implement** also shows its position in the line, for example *Paused: waits for a free
+place in Implement, position 2*. Position 1 is the next to get a free place. The line is counted per project,
+over the tasks of all its coordinators. Blocked tasks, tasks on hold and tasks whose dependency is not ready
+are not in it and have no position.
+A position is where the task stands now, not a promise: it can get worse, because a task that returns from a
+later phase, or one marked to [run first](#put-a-task-on-hold-or-run-one-first), goes before it.
 
 - A task that comes after another one can start when that one is in **CI**. When its own checks are
   green first, it is paused without a place until the other one is in **Review and ship**, so it

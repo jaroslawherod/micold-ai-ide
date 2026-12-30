@@ -24,7 +24,7 @@ pub struct CoordinationService {
     pub(crate) coordinators: Arc<crate::coordination::coordinators_store::SqlCoordinatorStore>,
     /// The default models of Settings (#2992, migration 0039).
     pub(crate) default_models: crate::coordination::default_models_store::SqlDefaultModelsStore,
-    /// The projects' implementation rules (#3160, migration 0048).
+    /// The projects' implementation rules (#3160, migration 0050).
     pub(crate) rules: crate::coordination::rules_store::SqlRulesStore,
     /// The coordinators' runtime and state areas (#2460, migration 0019).
     pub(crate) coordinator_runtime:
@@ -63,6 +63,8 @@ pub struct CoordinationService {
     pub(crate) looks: crate::coordination::board_sessions::Looks,
     /// What the last look at the coordinators' sessions saw (#2995 FR-038).
     pub(crate) wakes: crate::coordination::coordinator_wakes::Wakes,
+    /// What the looks at the unread go-on events remember (#2903).
+    pub(crate) go_ons: crate::coordination::go_on::GoOns,
     /// The PR monitors (#2778 M6, migration 0025).
     pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
     /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
@@ -156,6 +158,7 @@ impl CoordinationService {
             merging: Default::default(),
             looks: Default::default(),
             wakes: Default::default(),
+            go_ons: Default::default(),
             prs: Arc::new(crate::coordination::pr_monitors_store::SqlPrStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

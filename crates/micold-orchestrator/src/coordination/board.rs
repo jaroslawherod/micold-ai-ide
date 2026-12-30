@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::coordination::board::{
     BlockCause, Change, DecidedPr, DecisionKind, Gate, Given, ItemState, Judged, MoveCause, Phase,
-    PrFacts, PrResult, PrTrouble, Trouble,
+    PrFacts, PrResult, PrTrouble, Trouble, WaitCause,
 };
 use micold_core::coordination::message::MAX_BODY_BYTES;
 use micold_core::coordination::pr_monitor::PrState;
@@ -18,9 +18,9 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
 use super::beside_store::Beside;
-use super::holds::Told;
+use super::holds::{room_words, Told};
 use super::messages::{ask_bounces, clipped, pointers_of, store_event, store_event_for, Pointer};
-use super::queue::{internal, refusal, task_value, QueueEnv};
+use super::queue::{internal, refusal, task_value, waiting, QueueEnv};
 use super::worker_pods::cause_text;
 use crate::coordination::board_store::{
     bounce_request, bounce_requests, Advanced, Loaded, PrReport, Reads,
@@ -283,6 +283,9 @@ fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     for task in conflicts.filter(|t| !t.on_hold()) {
         pointers.extend(told(env, tell_conflict(env, board, task)));
     }
+    for task in board.tasks.iter().filter(|t| t.follow.parts > 0) {
+        pointers.extend(told(env, tell_part(env, board, task)));
+    }
     for task in &board.tasks {
         let id = &task.task.id;
         if let (Some(cause), Some(at)) = (still_cause(board.judged(id)), task.reported_at) {
@@ -350,6 +353,36 @@ fn tell_conflict(
     tell_returned(env, board, task, &key, cause, &given(told.trouble.clone()))
 }
 
+/// Tells the worker of `task` that a part of it merged and that the task goes on (#2814 FR-039), once
+/// it works on it again. A resume tells of a part that merged while the task was on hold.
+fn tell_part(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    task: &StoredTask,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let works = task.place_in(Phase::Plan) || task.place_in(Phase::Implement);
+    // The message after a resume goes first: it may tell of the part.
+    let resuming = task
+        .hold_note
+        .as_ref()
+        .is_some_and(|n| n.untold().is_some());
+    if !works || task.on_hold() || task.follow.merged.is_empty() || resuming {
+        return Ok(None);
+    }
+    // With the time: a task that starts anew counts its parts anew.
+    let (parts, at) = (task.follow.parts, task.follow.part_at);
+    let key = format!("{RETURNED_EVENT}:{}:part:{parts}:{at}", task.task.id);
+    let cause = MoveCause::PartMerged.as_str();
+    tell_returned(env, board, task, &key, cause, &given(Trouble::default()))
+}
+
+/// Whether the message after the resume of `task` is still to tell of its last part: one that merged
+/// since the hold.
+fn held_for(task: &StoredTask) -> bool {
+    let note = task.hold_note.as_ref().filter(|n| n.untold().is_some());
+    !task.follow.merged.is_empty() && note.is_some_and(|n| task.follow.part_at >= n.held_at)
+}
+
 /// What a move into its phase tells the worker of `task`. Nothing while the user is asked about its
 /// failed checks: the worker hears of them with the answer (FR-035). Nothing either once the worker
 /// reported again: what brought the item back is over, and its checks may be green (BUG-2936).
@@ -367,6 +400,10 @@ fn tell_move(
     }
     if cause == MoveCause::Planned {
         return tell_phase_open(env, task, seq);
+    }
+    // Told by `tell_part`, once for its part, also without a move.
+    if cause == MoveCause::PartMerged {
+        return Ok(None);
     }
     let works = task.place_in(Phase::Plan) || task.place_in(Phase::Implement);
     if !cause.is_return() || !works || task.blocks().contains(&BlockCause::BounceLimit) {
@@ -471,6 +508,10 @@ fn returned_body(
     let trouble = &given.trouble;
     let reports = board.reports(&task.task.id);
     let mut prs: Vec<Value> = Vec::new();
+    if cause == MoveCause::PartMerged.as_str() {
+        let merged = task.follow.merged.iter();
+        prs.extend(merged.map(|pr| json!({ "pr": pr, "merged": true })));
+    }
     for (pr, t) in &trouble.0 {
         let report = reports.iter().find(|r| r.failure.pr == *pr);
         prs.push(pr_value(pr, t, given.cleared, report));
@@ -527,6 +568,10 @@ fn next_by_flow(cause: &str, note: bool, trouble: &Trouble) -> String {
             format!("when you are in a step, finish it first; then {TELL_THE_FLOW}")
         }
         GOES_ON => "go on with it: ask micold-flow for the next step".to_owned(),
+        "part_merged" => format!(
+            "the pull requests named here are merged and the task goes on: bring the workspace up to \
+             its base branch, then {TELL_THE_FLOW}"
+        ),
         _ => TELL_THE_FLOW.to_owned(),
     };
     let checks = trouble.0.values().any(|t| t.checks_key.is_some());
@@ -583,6 +628,12 @@ fn next_step(cause: &str, note: bool, given: &Given, by_flow: bool) -> String {
         }
         "planned" => ("your plan is recorded and IMPLEMENT has room: go on", false),
         GOES_ON => ("go on with it", false),
+        "part_merged" => {
+            return "the pull requests named here are merged and the task goes on: bring the \
+                    workspace up to its base branch, open the next pull request and report it with \
+                    report_pr, with more_follows when more follow after it"
+                .to_owned();
+        }
         "changes_requested" if note => ("do what the note asks", true),
         "checks_failed" | STILL_FAILED if checks => ("", true),
         "checks_failed" | STILL_FAILED => ("fix what failed", true),
@@ -653,6 +704,7 @@ pub(super) fn tell_resumed(
     }
     let still = still_cause(board.judged(id));
     let cause = match (still, last) {
+        _ if held_for(task) => MoveCause::PartMerged.as_str(),
         (Some(still), _) => still,
         (None, Some((_, cause)))
             if task.since >= note.held_at && (cause == MoveCause::Planned || cause.is_return()) =>
@@ -706,6 +758,9 @@ pub(super) fn tell_resumed(
         seq: last.map_or(0, |(seq, _)| seq),
         report: task.reported_at.filter(|_| still.is_some()),
     };
+    if cause == MoveCause::PartMerged.as_str() {
+        env.queue.part_told(id).map_err(internal)?;
+    }
     env.queue
         .resume_told(id, note.held_at, told)
         .map_err(internal)?;
@@ -1184,20 +1239,55 @@ pub fn record_plan(
         Ok(task.task.id)
     })?;
     let (id, pointers) = judged(env, recorded, pointers)?;
+    for (seq, change) in &done.moves {
+        if matches!(change, Change::Moved { item, to: Phase::Implement, .. } if *item == id) {
+            env.outbox.note_at_once(&id, *seq);
+        }
+    }
     let task = done
         .after
         .task(&id)
         .ok_or_else(|| internal("a planned task is gone"))?;
-    let next = if task.place_in(Phase::Implement) {
-        "go on: implement the plan"
-    } else {
-        "wait for the phase_open event before you implement: IMPLEMENT has no room, or a question \
-         of yours is open"
-    };
-    Ok((
-        json!({ "task": id, "phase": task.phase_text(), "next": next }),
-        pointers,
-    ))
+    let row = task_value(task, &done.after);
+    let answer = json!({
+        "task": id,
+        "phase": row["phase"],
+        "waiting": row["waiting"],
+        "blocks": row["blocks"],
+        "on_hold": row["on_hold"],
+        "next": plan_next(task, waiting(task, &done.after).as_ref()),
+    });
+    Ok((answer, pointers))
+}
+
+/// The next step of the worker that recorded the plan of `task`, which waits for `cause` (#2903 FR-006).
+fn plan_next(task: &StoredTask, cause: Option<&WaitCause>) -> String {
+    if task.place_in(Phase::Implement) {
+        return "go on: implement the plan".to_owned();
+    }
+    if task.on_hold() {
+        return "the task is still in PLAN and on hold: end your turn; you are told when it goes on"
+            .to_owned();
+    }
+    let blocks = task.blocks();
+    if !blocks.is_empty() {
+        let why = blocked_words(blocks);
+        return format!("the task is still in PLAN and is blocked: {why}");
+    }
+    if let Some(WaitCause::Phase {
+        phase: Phase::Implement,
+        position: Some(position),
+    }) = cause
+    {
+        return format!(
+            "the task is still in PLAN: it waits for a place in IMPLEMENT, at position {position}. \
+             End your turn; a `phase_open` event in your inbox tells you when to go on"
+        );
+    }
+    format!(
+        "the task is still in PLAN: it waits for {}. End your turn; you are told when to go on",
+        room_words(cause)
+    )
 }
 
 fn phase_label(task: &StoredTask) -> &'static str {
@@ -1364,6 +1454,18 @@ pub fn report_answer(
     }))
 }
 
+/// The open item `unit` works on as its worker reads it (#2903 FR-007): the phase and the wait of
+/// `list_queue`. None for a unit without an open item.
+pub fn task_state(env: &QueueEnv<'_>, unit: &str) -> Result<Option<Value>, CoordinatorCallError> {
+    let units = env.units.units().map_err(internal)?;
+    let board = env.queue.board(&units).map_err(internal)?;
+    let of_unit = |t: &&StoredTask| t.is_open() && t.unit.as_deref() == Some(unit);
+    Ok(board.tasks.iter().find(of_unit).map(|task| {
+        let row = task_value(task, &board);
+        json!({ "id": row["id"], "phase": row["phase"], "waiting": row["waiting"] })
+    }))
+}
+
 /// The next step of the worker that reported the pull requests of `task`.
 fn report_next(task: &StoredTask) -> String {
     if !task.is_open() {
@@ -1384,8 +1486,13 @@ fn report_next(task: &StoredTask) -> String {
              to do"
         );
     }
+    format!("the item is blocked: {}", blocked_words(blocks))
+}
+
+/// What a worker does about each of `blocks`.
+fn blocked_words(blocks: BTreeSet<BlockCause>) -> String {
     let why: Vec<&str> = blocks.into_iter().map(blocked_next).collect();
-    format!("the item is blocked: {}", why.join("; "))
+    why.join("; ")
 }
 
 /// What a worker that just reported does about the mark `cause`.
@@ -1512,5 +1619,29 @@ mod tests {
         assert!(next.contains(TELL_THE_FLOW), "{next}");
         assert!(!next.contains(fix) && !next.contains(merge), "{next}");
         assert!(next.contains("Do not fix the failed checks"), "{next}");
+    }
+
+    /// #2903 FR-006: a wait in PLAN that is not for a place in IMPLEMENT is named, without a position.
+    #[test]
+    fn a_plan_that_waits_for_something_else_is_told_for_what() {
+        let board = crate::coordination::operations::fixtures::Board::new();
+        let (task, _) = board.worker("one", "s1");
+        let task = board.coordination.queue.get(&task).unwrap().unwrap();
+        let plan = WaitCause::Phase {
+            phase: Phase::Plan,
+            position: None,
+        };
+        for (cause, words) in [
+            (Some(WaitCause::Machine), "room on its machine"),
+            (Some(WaitCause::Dependency), "the task it comes after"),
+            (Some(WaitCause::OnHoldDependency), "the task it comes after"),
+            (Some(plan), "a place in PLAN"),
+            (None, "the room it needs"),
+        ] {
+            let next = plan_next(&task, cause.as_ref());
+            let says = format!("still in PLAN: it waits for {words}. End your turn; you are told");
+            assert!(next.contains(&says), "{cause:?}: {next}");
+            assert!(!next.contains("position"), "{cause:?}: {next}");
+        }
     }
 }

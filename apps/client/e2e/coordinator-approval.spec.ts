@@ -158,7 +158,8 @@ test("an operator cannot approve and reads why; a viewer decides nothing (s19)",
   await expect(page.getByTestId("task-reject-a")).toBeEnabled();
   await page.keyboard.press("Escape");
   await provisionMock(page, "setRole", "viewer");
-  await expect(page.getByTestId("task-menu-a")).toHaveCount(0);
+  // The menu stays, for what only reads (#3141).
+  await expect(await taskAction(page, "a", "tokens")).toBeVisible();
   await expect(page.getByTestId(/^task-(approve|reject|changes)-/)).toHaveCount(0);
   await expect(item(page, "review_ship", "a")).toBeVisible();
 });

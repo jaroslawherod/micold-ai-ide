@@ -694,7 +694,9 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "whoami",
         description: "Identify the calling session: its id, its project (name and path), the \
-            worktree it runs in (\"default\" is the project root) and its AI CLI.",
+            worktree it runs in (\"default\" is the project root) and its AI CLI. A coordinator's \
+            worker also gets its task: id, phase and waiting (what it waits for; for a place in \
+            IMPLEMENT also the position in the line, 1 first).",
         properties: no_properties,
         required: &[],
         read_only: true,
@@ -1498,11 +1500,15 @@ const TOOLS: &[Tool] = &[
             its checks fail or changes are requested. Report it again after you pushed a fix. \
             The answer names the phase of your task, what blocks it, what it waits for and, in \
             next, what you do now. \
-            repository is required when your project has several.",
+            repository is required when your project has several. When more pull requests of your \
+            task follow this one, set more_follows: its merge then brings the task back to you \
+            instead of ending it.",
         properties: || {
             json!({
                 "repository": {"type": "string"},
                 "number": {"type": "integer", "minimum": 1},
+                "more_follows": {"type": "boolean",
+                    "description": "Whether more pull requests of your task follow this one."},
             })
         },
         required: &["number"],
@@ -1738,6 +1744,11 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
     json!({ "tools": tools })
 }
 
+/// Whether `tool` is one that is offered.
+pub fn is_offered(tool: &str) -> bool {
+    TOOLS.iter().any(|t| t.name == tool && t.shipped)
+}
+
 /// The tools whose operation asks the user first; they take an optional `confirmation_id`
 /// (spec 2349 FR-004).
 pub const CONFIRMING_TOOLS: [&str; 7] = [
@@ -1748,6 +1759,16 @@ pub const CONFIRMING_TOOLS: [&str; 7] = [
     "interrupt_session",
     "create_issue",
     "comment_on_issue",
+];
+
+/// The tools that show Micold's dialog before each change they make (#3180). The two issue tools of
+/// [`CONFIRMING_TOOLS`] are not among them: one allow covers later writes too.
+pub const DIALOG_TOOLS: [&str; 5] = [
+    "adopt_worktree",
+    "delete_worktree",
+    "stop_session",
+    "delete_session",
+    "interrupt_session",
 ];
 
 /// The coordinator's tools on GitHub issues (#2816), served by the orchestrator.
@@ -1806,7 +1827,7 @@ pub fn parse_call(name: &str, arguments: &Value) -> Result<Operation, OpError> {
 
 /// [`parse_call`], keeping a confirming tool's `confirmation_id` beside the operation.
 pub fn parse_tool_call(name: &str, arguments: &Value) -> Result<ParsedCall, OpError> {
-    if !TOOLS.iter().any(|t| t.name == name && t.shipped) {
+    if !is_offered(name) {
         return Err(unknown_tool(name));
     }
     let operation = parse_operation(name, arguments)?;
@@ -1827,7 +1848,7 @@ pub fn parse_tool_call(name: &str, arguments: &Value) -> Result<ParsedCall, OpEr
     })
 }
 
-fn unknown_tool(name: &str) -> OpError {
+pub(super) fn unknown_tool(name: &str) -> OpError {
     OpError::invalid_input(format!("unknown tool \"{name}\""))
 }
 
@@ -2347,6 +2368,15 @@ mod tests {
             .find(|t| t["name"] == name)
             .unwrap_or_else(|| panic!("{name} is listed"))
             .clone()
+    }
+
+    #[test]
+    fn the_confirming_tools_are_those_with_a_dialog_and_the_two_issue_writes() {
+        let with_issues: Vec<_> = DIALOG_TOOLS
+            .into_iter()
+            .chain(["create_issue", "comment_on_issue"])
+            .collect();
+        assert_eq!(with_issues, CONFIRMING_TOOLS);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! A project's implementation rules (#3160, migration 0048): one row per project, replaced only by
+//! A project's implementation rules (#3160, migration 0050): one row per project, replaced only by
 //! a change made from the text that is there.
 
 use std::sync::Arc;

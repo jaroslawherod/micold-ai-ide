@@ -15,6 +15,30 @@ pub struct Rules {
     pub ask: Vec<String>,
 }
 
+impl Rules {
+    /// Whether an `ask` rule covers Micold's `tool`, in every permission mode. A rule with a
+    /// condition in parentheses counts for the whole tool.
+    pub fn always_asks(&self, tool: &str) -> bool {
+        let tool = format!("mcp__micold__{tool}");
+        self.ask.iter().any(|rule| {
+            let name = rule.split('(').next().unwrap_or_default().trim();
+            name == "mcp__micold" || matches(name, &tool)
+        })
+    }
+}
+
+/// Whether `text` is `pattern`, in which each `*` stands for any text.
+fn matches(pattern: &str, text: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == text,
+        Some((start, rest)) => text.strip_prefix(start).is_some_and(|text| {
+            (0..=text.len())
+                .filter(|at| text.is_char_boundary(*at))
+                .any(|at| matches(rest, &text[at..]))
+        }),
+    }
+}
+
 /// Micold tools that only read.
 const READ_TOOLS: [&str; 16] = [
     "get_issue",
@@ -192,6 +216,13 @@ pub fn resolve(area: &Path, allow: Option<&[String]>, ask: Option<&[String]>) ->
     rules
 }
 
+impl crate::platform::daemon_config::Coordinator {
+    /// The permission rules of a coordinator's session in `area` by this configuration.
+    pub fn rules(&self, area: &Path) -> Rules {
+        resolve(area, self.allow.as_deref(), self.ask.as_deref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,5 +332,43 @@ mod tests {
         let rules = resolve(area(), None, Some(&[]));
         assert!(rules.ask.is_empty());
         assert_eq!(rules.allow, defaults(area()).allow);
+    }
+
+    /// #3180 (research R4): what the `micold` command counts as a tool that always asks.
+    #[test]
+    fn a_tool_always_asks_when_an_ask_rule_covers_it() {
+        let rules = defaults(area());
+        for tool in ASK_TOOLS {
+            assert!(rules.always_asks(tool), "{tool}");
+        }
+        for tool in READ_TOOLS.iter().chain(&QUEUE_TOOLS) {
+            assert!(!rules.always_asks(tool), "{tool}");
+        }
+        let ask = |rule: &str| resolve(area(), None, Some(&[rule.to_owned()]));
+        for rule in [
+            "mcp__micold",
+            "mcp__micold__*",
+            "mcp__micold__close_unit",
+            "mcp__micold__close_*",
+            "mcp__micold__*_unit",
+            "mcp__micold__c*s*_unit",
+            "mcp__micold__close_unit(unit:x)",
+            "mcp__*",
+        ] {
+            assert!(ask(rule).always_asks("close_unit"), "{rule}");
+        }
+        for rule in [
+            "mcp__micold__close",
+            "mcp__micold__close_unit_x",
+            "mcp__micold__*_session",
+            "mcp__micold-metrics",
+            "mcp__other__close_unit",
+            "Bash(micold:*)",
+            "close_unit",
+            "",
+        ] {
+            assert!(!ask(rule).always_asks("close_unit"), "{rule}");
+        }
+        assert!(!resolve(area(), None, Some(&[])).always_asks("close_unit"));
     }
 }

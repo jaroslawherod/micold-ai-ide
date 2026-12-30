@@ -277,6 +277,8 @@ pub struct Pushes {
     pub facts: Option<super::facts::FactsTiming>,
     /// Its areas' backups, on this timing, when it listed `coordinator-area-backup/1`.
     pub backup: Option<super::area_backup::BackupTiming>,
+    /// Its token use, when it listed `token-use/1` (#3141).
+    pub token_use: bool,
 }
 
 /// [`steady_link`], with a peer gateway for daemon `peer` installed in the state for as long as
@@ -308,10 +310,30 @@ where
     };
     let _cleared = ClearGateway(state.clone().zip(gateway.clone()));
     // Only when the verdict listed `daemon-facts/1`: an older orchestrator cannot decode the frame.
-    let Pushes { facts, backup } = pushes;
+    let Pushes {
+        facts,
+        backup,
+        token_use,
+    } = pushes;
     let mut reporter = facts
         .zip(state.clone())
         .map(|(timing, state)| super::facts::Reporter::new(timing, state));
+    // Only when the verdict listed `token-use/1` (#3141): the batches go on the backup queue too,
+    // so every other frame goes before them.
+    let outbox = state
+        .as_ref()
+        .filter(|_| token_use)
+        .and_then(|state| state.token_use())
+        .map(|token_use| Arc::clone(token_use.outbox()));
+    let (answers, answered) = mpsc::unbounded_channel();
+    let _token_use = outbox.map(|outbox| {
+        AbortOnDrop(tokio::spawn(super::token_use::send(
+            outbox,
+            answered,
+            backup_tx.clone(),
+            control_frame,
+        )))
+    });
     // Only when the verdict listed `coordinator-area-backup/1` (#2460 M4): the areas' bundles go
     // in parts on their own queue, written only when no other frame waits, until the link ends.
     let _backup = backup.zip(state.clone()).map(|(timing, state)| {
@@ -363,6 +385,10 @@ where
                             if let Some(c) = conns.get(&conn.0) {
                                 c.acked(seq);
                             }
+                        }
+                        Ok(Some(DaemonMsg::TokenUseStored { n, stored })) => {
+                            // Nothing waits for it on a link that sends none.
+                            let _ = answers.send((n, stored));
                         }
                         Ok(Some(DaemonMsg::LinkResume { conns: held })) => resume(conns, &held, &out_tx),
                         Ok(Some(DaemonMsg::PeerAnswer { req, result })) => {

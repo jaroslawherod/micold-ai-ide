@@ -5,6 +5,7 @@ import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { AppBanner } from "../../ui/AppBanner";
 import { AppText } from "../../ui/AppText";
+import { useOpenTokenUse } from "./tokenUse/open";
 import type { OverflowMenuItem } from "../../ui/OverflowMenu";
 import { sessionMark } from "../../ui/StateIndicator";
 import { useBarPart } from "../platform/shell/barSlot";
@@ -117,10 +118,13 @@ export function SessionContent({
   const pasteReady = usePasteReady(sessionId);
   const split = useSideBySide({ offered: !!terminal && wide, others, split: !!companion, onPick: (other) => setPair([sessionId, other]), onClose: () => setPair(null) });
 
+  const openTokenUse = useOpenTokenUse();
+
   // The session's part of the top bar (3069 FR-003, FR-006, FR-008).
   const menu: OverflowMenuItem[] = [
     ...(terminal && mayChange && pasteReady ? [{ id: "terminal-paste", label: t("terminal.paste"), icon: "content-paste", onPress: () => pasteInto(sessionId) }] : []),
     ...split.items,
+    ...(session ? [{ id: "token-use-action", label: t("tokenUse.menu"), icon: "chart-box-outline", onPress: () => openTokenUse({ kind: "session", id: sessionId }) }] : []),
     ...(daemon && mayChange
       ? [
           ...(location && !location.isDefault ? [{ id: "rename-session-action", label: t("session.rename.action"), icon: "pencil-outline", onPress: () => setAsking("rename") }] : []),

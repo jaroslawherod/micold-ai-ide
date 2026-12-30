@@ -93,7 +93,7 @@ page.on("websocket", (socket) =>
   }),
 );
 
-/** What decides the missing-daemon notice, by id and state only: the notices shown, and the daemons, their provisioned rows and the projects' placement after a reload. */
+/** What decides the missing-daemon notice, by id and state only: the notices shown, and the daemons, their provisioned rows and the projects' placement, from the snapshot a reload gets. */
 async function daemonState() {
   const shown = await page.locator('[data-testid^="no-daemon-"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
   snapshot = undefined;
@@ -180,6 +180,9 @@ async function workers() {
  * section for them, and the address the section had opens Settings at its first one. */
 async function noDaemons(name) {
   await expect(page.locator('[data-testid^="no-daemon-"]')).toHaveCount(0);
+  // Read on a pass too: which daemons the page had while it showed no notice (#3133).
+  say(`daemons ${await daemonState()}`);
+  await selected(name);
   await page.goto(new URL("/settings?section=daemons", page.url()).href);
   await see(id("settings-body-account"));
   await expect(id("settings-section-account")).toHaveAttribute("aria-selected", "true");

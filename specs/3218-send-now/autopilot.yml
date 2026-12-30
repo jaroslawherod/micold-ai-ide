@@ -1,0 +1,608 @@
+flow: feature
+issue: 3218
+slug: send-now
+input: "Issue #3218: \"Send now\" for messages pending to a busy worker. User decisions: deliver at the next pause between commands without interrupting; per message and all at once; a separate \"Interrupt and send now\" with a warning; structured sessions only; coordinator option (#3219) and merging (#3220) out."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:ui"
+effort: default
+model: opus
+supervised: false
+worktree_branch: task-9fd9bc69
+started: 2026-12-29
+phase: tasks
+next_step: "design PR open; after its merge, milestone M1"
+prs:
+  - pr: 3222
+    purpose: design
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T020
+    tier: full
+    deliverable: "send_now on /api/ws delivers waiting messages at the worker's next pause, once; an unconfirmed one comes back on hold and marked. Kept whole above the split threshold: the daemon announces send-now/1, so a part without US4 would let a later client lose messages"
+    state: queued
+  - id: M2
+    tasks: T021-T031
+    tier: full
+    deliverable: "Send now and Send all now on the queue card of the web client"
+    state: queued
+  - id: M3
+    tasks: T032-T039
+    tier: full
+    deliverable: "Interrupt and send now, with its warning, through all layers"
+    state: queued
+tasks:
+  - id: spec
+    unit: Spec 3218
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: specification only, no code
+  - id: tasks
+    unit: Tasks 3218
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: check-doc-set-complete
+        status: run
+        result: complete
+      - gate: check-criteria-observables
+        status: run
+        result: "exit 0 (spec has no table)"
+      - gate: scoped-gate
+        status: excluded
+        reason: specification only, no code
+decisions:
+  - id: D1
+    phase: spec
+    question: "When is a message sent now delivered?"
+    answer: "At the worker's next pause between commands, without interrupting"
+    by: user
+    evidence: "issue #3218, Decided by the user"
+  - id: D2
+    phase: spec
+    question: "One message or all?"
+    answer: "Both: Send now on each waiting message and one control for all of them"
+    by: user
+    evidence: "coordinator, passed on in the unit's prompt"
+  - id: D3
+    phase: spec
+    question: "Is there an interrupting variant?"
+    answer: "Yes, a separate, clearly marked Interrupt and send now with a warning that the running command or subagent is cancelled"
+    by: user
+    evidence: "coordinator, passed on in the unit's prompt"
+  - id: D4
+    phase: spec
+    question: "Coordinator option, merging identical messages, terminal sessions?"
+    answer: "Not in this feature: #3219, #3220; structured sessions only"
+    by: user
+    evidence: "coordinator, passed on in the unit's prompt"
+  - id: D5
+    phase: spec
+    question: "What becomes of a handed-over message when the agent ends before it received it?"
+    answer: "It is a waiting message again, on hold, noted as possibly not received, and never sent again by itself"
+    by: agent-resolved
+    evidence: "specs/941-structured-prompt-input/spec.md FR-005, FR-021, FR-022"
+  - id: D6
+    phase: spec
+    question: "What does Stop do to a handed-over message?"
+    answer: "The worker receives it after the interrupted turn; the waiting ones go on hold"
+    by: agent-resolved
+    evidence: "specs/941-structured-prompt-input/research.md P-6; spec.md Clarifications Q2"
+  - id: D7
+    phase: clarify
+    question: "After Interrupt and send now, do the other waiting messages go on hold or keep going out?"
+    answer: "They go on hold, as after Stop, until Send queued"
+    by: user
+    evidence: "answer to the clarify escalation (US3 scenario 6, FR-015), passed on in the plan unit's prompt"
+  - id: D8
+    phase: plan
+    question: "May an interrupt reach the turn that the agent began by itself for a handed-over message?"
+    answer: "Only in the moment before the agent's report of the ended turn is read; the spec names it as an exception to FR-014"
+    by: agent-resolved
+    evidence: "research.md R4 Remaining race, S-5 and S-8; plan review round 1 F5"
+  - id: D9
+    phase: tasks
+    question: "How does a handed-over message behave when it has just opened its own turn and is not yet known to be received?"
+    answer: "Option A: a state of its own. It reads 'The worker receives this next.', offers no Interrupt and send now, and interrupt_and_send naming it succeeds without interrupting (FR-011)"
+    by: user
+    evidence: "answer to the open escalation, passed on in the tasks unit's prompt"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "3991d0be7fc811a784d6e11b7a61bc515c7cb016:3acdca4b929828de576f960993bc99199e23f06a"
+    head: ca3c6a0c15017b9c0c90d3985832001162ed25e6
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: spec
+    snapshot: "0fac8638caba4eec63a7c88b0a25492b13de8a02:3acdca4b929828de576f960993bc99199e23f06a"
+    head: ca3c6a0c15017b9c0c90d3985832001162ed25e6
+    verdict: "CLEAN: 2 MINOR, fixed and re-reviewed in round 3"
+  - review: Spec review
+    round: 3
+    scope: spec
+    snapshot: "05e74a4f425484832b69643c525e61735cdcfa56:e037feb9564ccdbd194a9ef1d92c6c5abdced446"
+    head: 45fb00e1ea15fde37fa7299c94d3f0738f20901a
+    verdict: "MINOR-ONLY: 1 MINOR, fixed"
+  - review: Plan review
+    round: 1
+    scope: plan
+    snapshot: "3e6e3e4aa6f3e66a95cdfa995181eccdc433ecfc:7dbfa9b06570ba7e1ed022372a84f4279df529c4"
+    head: 04cd27a52072f66b6171fb2f08ec8ae9e4bfa375
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: plan
+    snapshot: "5906f9219906861178a2eb07bc5ec1ae725b3e57:bbeb084620dce0508a2fa3d8b973e6c29fdaa516"
+    head: 10e4c94f92c4843adf9cf2a524e50bc8478264d7
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, all fixed"
+  - review: Plan review
+    round: 3
+    scope: plan
+    snapshot: "f06309deb9038afb45ec50234804b8d842827712:10e4c94f92c4843adf9cf2a524e50bc8478264d7"
+    head: 10e4c94f92c4843adf9cf2a524e50bc8478264d7
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR; MINOR fixed, MAJOR escalated"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "f6cca04cfcfca8fd5694694147b346287a6c4fce:c94c056772c8533b8ac693c570ad41fffcf49e4d"
+    head: 12fb9a38a8748c0b701cd1eb4ab8cff7759f3adc
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "8564acec7e7c5886b1033df2073fd9fe6ee7a995:12fb9a38a8748c0b701cd1eb4ab8cff7759f3adc"
+    head: 12b5507abdc9c3f24fd2de73b66965c141212d8a
+    verdict: "MINOR-ONLY: 2 MINOR, fixed"
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "dcd4add1b0e4e0dfcd5c9a47b13070d496f605e1:e74f42eaf904b893f9892543bcf10bd3076d66b5"
+    head: 3ec89cb13467141757c4d58f05a62f11fe94ad9f
+    verdict: "MINOR-ONLY: 2 MINOR, fixed, prose only; scoped round approved with the escalation's answer (option A)"
+declined: []
+handover: None.
+escalation: None.
+followups: []
+phase_times:
+  - phase: clarify
+    kind: work
+    started_at: "2026-12-29T19:08:34Z"
+    ended_at: "2026-12-29T19:33:03Z"
+    wall_seconds: 1469
+  - phase: plan
+    kind: work
+    started_at: "2026-12-29T19:33:03Z"
+    ended_at: "2026-12-29T19:51:45Z"
+    wall_seconds: 1122
+tokens:
+  - phase: clarify
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 54
+    cache_read: 1205350
+    cache_write: 68883
+    output: 15640
+    cost_eq: 336555
+    wall_s: 1161
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec 3218 [a3fb5f]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 32
+    cache_read: 958475
+    cache_write: 108483
+    output: 25018
+    cost_eq: 356573
+    wall_s: 339
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec re-review 3218 round 3 [a708ac]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 6
+    cache_read: 46172
+    cache_write: 23993
+    output: 1154
+    cost_eq: 40384
+    wall_s: 323
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Plan 3218 [a99d6e]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 602725
+    cache_write: 188291
+    output: 26603
+    cost_eq: 428667
+    wall_s: 1010
+    tool_calls: 28
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec review 3218 [ab07dd]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 186208
+    cache_write: 59120
+    output: 6402
+    cost_eq: 124543
+    wall_s: 229
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Clarify 3218 [ad589e]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 14
+    cache_read: 219298
+    cache_write: 56725
+    output: 5568
+    cost_eq: 120690
+    wall_s: 401
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Spec re-review 3218 round 2 [ae34e0]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 18334
+    cache_write: 39576
+    output: 3697
+    cost_eq: 69792
+    wall_s: 286
+    tool_calls: 5
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: unit
+    unit: "Trace pending messages to workers [af8efb]"
+    model_name: haiku-5-5
+    effort_level: default
+    executes: unit
+    input: 24
+    cache_read: 409946
+    cache_write: 57654
+    output: 10809
+    cost_eq: 167131
+    wall_s: 55
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 162
+    cache_read: 3646508
+    cache_write: 602725
+    output: 94891
+    cost_eq: 1644335
+    wall_s: 3804
+    tool_calls: 115
+    rebuilds: 2
+    review_rounds: "3"
+  - phase: clarify
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 24
+    cache_read: 409946
+    cache_write: 57654
+    output: 10809
+    cost_eq: 167131
+    wall_s: 55
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 74
+    cache_read: 1966706
+    cache_write: 412619
+    output: 63591
+    cost_eq: 1030473
+    wall_s: 1979
+    tool_calls: 71
+    rebuilds: 1
+    review_rounds: -
+  - phase: clarify
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 64
+    cache_read: 1269856
+    cache_write: 132452
+    output: 20491
+    cost_eq: 446731
+    wall_s: 1770
+    tool_calls: 32
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 20
+    cache_read: 519605
+    cache_write: 6920
+    output: 3278
+    cost_eq: 82211
+    wall_s: 1040
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Re-review tasks 3218 round 2 [a12395]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 165666
+    cache_write: 64779
+    output: 3386
+    cost_eq: 114480
+    wall_s: 2112
+    tool_calls: 8
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review tasks 3218 round 1 [a2a1fd]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 203588
+    cache_write: 77466
+    output: 9078
+    cost_eq: 162591
+    wall_s: 2044
+    tool_calls: 12
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Re-review 3218 plan [a2b200]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 32
+    cache_read: 578671
+    cache_write: 66961
+    output: 13982
+    cost_eq: 211510
+    wall_s: 1729
+    tool_calls: 15
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Tasks 3218 [a6b26a]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 36
+    cache_read: 1244811
+    cache_write: 117445
+    output: 32577
+    cost_eq: 434208
+    wall_s: 2132
+    tool_calls: 34
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan re-review 3218 round 2 [a6be0e]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 67377
+    cache_write: 39744
+    output: 5416
+    cost_eq: 83506
+    wall_s: 1603
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [a78924]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 435453
+    cache_write: 76183
+    output: 11365
+    cost_eq: 195615
+    wall_s: 1932
+    tool_calls: 13
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan review round 1 3218 [a96163]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 8
+    cache_read: 177884
+    cache_write: 120720
+    output: 16747
+    cost_eq: 252431
+    wall_s: 458
+    tool_calls: 20
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3218 [a99d6e]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 2
+    cache_read: 188291
+    cache_write: 5893
+    output: 465
+    cost_eq: 28523
+    wall_s: 7
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [aa34cd]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 188713
+    cache_write: 83494
+    output: 12707
+    cost_eq: 186784
+    wall_s: 106
+    tool_calls: 11
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3218 part 2 [aa4152]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 34
+    cache_read: 1555259
+    cache_write: 154007
+    output: 34525
+    cost_eq: 520694
+    wall_s: 1544
+    tool_calls: 35
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan re-review 3218 round 3 [ae66b5]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 117363
+    cache_write: 36031
+    output: 6263
+    cost_eq: 88100
+    wall_s: 1695
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 358
+    cache_read: 9089189
+    cache_write: 1452368
+    output: 244680
+    cost_eq: 4004988
+    wall_s: 20206
+    tool_calls: 279
+    rebuilds: 7
+    review_rounds: "8"
+  - phase: plan
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 24
+    cache_read: 409946
+    cache_write: 57654
+    output: 10809
+    cost_eq: 167131
+    wall_s: 55
+    tool_calls: 12
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 128
+    cache_read: 4091728
+    cache_write: 770705
+    output: 124406
+    cost_eq: 1994712
+    wall_s: 6032
+    tool_calls: 139
+    rebuilds: 3
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 206
+    cache_read: 4587515
+    cache_write: 624009
+    output: 109465
+    cost_eq: 1843145
+    wall_s: 14119
+    tool_calls: 128
+    rebuilds: 4
+    review_rounds: -

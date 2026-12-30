@@ -1,0 +1,245 @@
+//! The token use of a task or a session as a client reads it (#3141,
+//! specs/3141-token-usage-dashboard/contracts/client-api.md §1). Numbers are whole tokens.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Whose token use is asked for. A project's and a coordinator's come with M2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubjectKind {
+    /// A task of the board: all sessions that worked on it.
+    Task,
+    /// One session.
+    Session,
+}
+
+/// The thing whose token use this is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Subject {
+    /// What it is.
+    pub kind: SubjectKind,
+    /// Its id.
+    pub id: String,
+}
+
+/// The days that count. Ignored for a task and a session.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Period {
+    /// Today and the 6 days before, UTC.
+    D7,
+    /// Today and the 29 days before.
+    D30,
+    /// Today and the 89 days before.
+    D90,
+    /// All there is.
+    #[default]
+    All,
+}
+
+/// Why there is nothing to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Nothing {
+    /// No turn has been collected yet.
+    NotYet,
+    /// It worked before token use was recorded.
+    BeforeRecording,
+    /// Its AI CLI is one whose token use is not read.
+    OtherCli,
+    /// Its daemon is of a release that records none.
+    OldDaemon,
+    /// Nothing in the period.
+    NoneInPeriod,
+}
+
+/// Tokens of requests, by kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Figures {
+    /// Input tokens neither written to nor read from the cache.
+    pub input: u64,
+    /// Written to the cache.
+    pub written: u64,
+    /// Read from the cache.
+    pub read: u64,
+    /// Output tokens.
+    pub output: u64,
+    /// The sum of the four.
+    pub total: u64,
+    /// The price-weighted figure.
+    pub weighted: u64,
+    /// The part of `total` whose kinds and models are estimated.
+    pub split_estimated: u64,
+}
+
+/// A session whose figures lack something.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct IncompleteNote {
+    /// The session.
+    pub session: String,
+    /// `unreadable`, `other_cli` or `lost`.
+    pub reason: String,
+    /// The last collected turn, in Unix milliseconds.
+    pub at: Option<i64>,
+}
+
+/// The tokens of one model and effort.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ModelRow {
+    /// The model's id.
+    pub model: String,
+    /// The effort, where it is known.
+    pub effort: Option<String>,
+    /// Its tokens.
+    pub figures: Figures,
+}
+
+/// The tokens of one part of the work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PartRow {
+    /// `plan`, `implementation`, `ci`, `ci_fixes`, `review_changes`, `conflict_fixes`,
+    /// `review_and_ship` or `other` for a task.
+    pub part: String,
+    /// The round of `ci_fixes`, from 1.
+    pub round: Option<u32>,
+    /// Turns that started in it.
+    pub turns: u64,
+    /// Its tokens.
+    pub figures: Figures,
+    /// By model and effort.
+    pub models: Vec<ModelRow>,
+}
+
+/// One named thing under a source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SourceItem {
+    /// `role_prompt`, `tool`, `instructions`, ...
+    pub part: String,
+    /// What the name names: `tool`, `server`, `skill`, `file`, ...
+    pub thing: String,
+    /// Empty when there is one of its kind.
+    pub name: String,
+    /// Its tokens.
+    pub figures: Figures,
+    /// The figures are an estimate.
+    pub estimated: bool,
+}
+
+/// The tokens one source put into the context.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SourceRow {
+    /// `micold`, `harness`, `claude_code` or `conversation`.
+    pub source: String,
+    /// The sum of its items.
+    pub figures: Figures,
+    /// By name, largest first.
+    pub items: Vec<SourceItem>,
+}
+
+/// The outputs of one tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ToolRow {
+    /// The tool's name.
+    pub tool: String,
+    /// Its calls.
+    pub calls: u64,
+    /// Those that failed.
+    pub failed: u64,
+    /// Tokens its outputs added.
+    pub added: u64,
+    /// Tokens later requests carried of them.
+    pub carried: u64,
+    /// `added` and `carried`.
+    pub sum: u64,
+}
+
+/// One large output, or one file read again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EntryRow {
+    /// The session.
+    pub session: String,
+    /// The tool.
+    pub tool: String,
+    /// What it was called on.
+    pub label: String,
+    /// When it began, in Unix milliseconds.
+    pub at: i64,
+    /// Its size.
+    pub tokens: u64,
+    /// Requests that carried it.
+    pub requests: u64,
+    /// Tokens they carried of it.
+    pub carried: u64,
+    /// Price-weighted.
+    pub weighted: u64,
+    /// How often the file was read, for `reads`.
+    pub reads: u32,
+}
+
+/// The tokens of one part, in a row of the list of sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RowPart {
+    /// As in [`PartRow`].
+    pub part: String,
+    /// As in [`PartRow`].
+    pub round: Option<u32>,
+    /// Its tokens.
+    pub figures: Figures,
+}
+
+/// One session of a task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UseRow {
+    /// The session.
+    pub id: String,
+    /// Its name, where it is known.
+    pub name: Option<String>,
+    /// Its first request, in Unix milliseconds.
+    pub started: i64,
+    /// Its tokens.
+    pub figures: Figures,
+    /// By part.
+    pub parts: Vec<RowPart>,
+}
+
+/// The token use of a task or a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TokenUseView {
+    /// What it is of.
+    pub subject: Subject,
+    /// Its name.
+    pub name: Option<String>,
+    /// It is gone and only its record is left.
+    pub removed: bool,
+    /// Why there is nothing to show.
+    pub nothing: Option<Nothing>,
+    /// Sessions that lack something.
+    pub incomplete: Vec<IncompleteNote>,
+    /// A session's figures are lower bounds.
+    pub at_least: bool,
+    /// All requests.
+    pub total: Figures,
+    /// The part of `total` that subagents used.
+    pub subagents: Figures,
+    /// By part of the work, largest first.
+    pub parts: Vec<PartRow>,
+    /// By source, largest first.
+    pub sources: Vec<SourceRow>,
+    /// Micold's tools' outputs, counted as conversation and named beside Micold.
+    pub micold_tool_outputs: u64,
+    /// By tool, largest first.
+    pub tools: Vec<ToolRow>,
+    /// The 20 largest outputs.
+    pub outputs: Vec<EntryRow>,
+    /// The files read again, the 20 largest.
+    pub reads: Vec<EntryRow>,
+    /// `outputs` is not all.
+    pub more_outputs: bool,
+    /// `reads` is not all.
+    pub more_reads: bool,
+    /// A task's sessions.
+    pub rows: Vec<UseRow>,
+    /// Sessions that are not in `rows`.
+    pub rows_left: u32,
+}

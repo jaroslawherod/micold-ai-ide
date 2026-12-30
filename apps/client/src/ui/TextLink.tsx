@@ -17,9 +17,11 @@ export interface TextLinkProps {
   testID?: string;
   /** The link is the title of what holds it: set in the title's size, with a touch target on a phone. */
   title?: boolean;
+  /** The link has a row of its own: as wide as it, with a touch target's height. */
+  row?: boolean;
 }
 
-export function TextLink({ label, href, onPress, testID, title = false }: TextLinkProps) {
+export function TextLink({ label, href, onPress, testID, title = false, row = false }: TextLinkProps) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   const phone = useWindowDimensions().width < BREAKPOINT;
@@ -36,7 +38,7 @@ export function TextLink({ label, href, onPress, testID, title = false }: TextLi
       }}
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
-      style={[{ alignSelf: "flex-start", maxWidth: "100%" }, title && phone ? { minHeight: TOUCH_TARGET } : null, ring.style]}
+      style={[{ alignSelf: "flex-start", maxWidth: "100%" }, title && phone ? { minHeight: TOUCH_TARGET } : null, row ? { alignSelf: "stretch", justifyContent: "center", minHeight: TOUCH_TARGET } : null, ring.style]}
     >
       <Text variant={title ? "titleSmall" : "bodySmall"} style={{ color: theme.colors.primary, textDecorationLine: "underline" }}>
         {label}

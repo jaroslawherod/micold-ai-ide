@@ -92,7 +92,7 @@ export function Desk() {
       <DeskNotifiers shown={coordinator} onOpenSession={openSession} />
       <AppShell {...shell} drawer={list}>
         <View testID="desk" style={{ flex: 1, minHeight: 0 }}>
-          <DeskNoDaemon />
+          <DeskNoDaemon coordinator={shown} />
           {coordinator ? (
             <Coordinator key={coordinator.id} coordinator={coordinator} address={address} />
           ) : coordinators && !awaited ? (
@@ -120,11 +120,15 @@ export function Desk() {
   );
 }
 
-/** Why nothing can run now, above whatever the desk shows (#3074). */
-function DeskNoDaemon() {
+/**
+ * Why nothing can run now, above whatever the desk shows (#3074). Nothing while the daemon of the shown
+ * coordinator's state area is online: it takes no session of a person, but it does the desk's work (#3133).
+ */
+function DeskNoDaemon({ coordinator }: { coordinator?: string }) {
   const t = useT();
   const noDaemon = useNoDaemon();
-  return noDaemon ? (
+  const works = useSnapshot((s) => coordinator !== undefined && !!s.snapshot?.projects.some((p) => p.coordinator === coordinator && s.snapshot!.daemons.some((d) => d.id === p.daemonId && d.status === "online")));
+  return noDaemon && !works ? (
     <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
       <NoDaemonNotice t={t} state={noDaemon} />
     </View>

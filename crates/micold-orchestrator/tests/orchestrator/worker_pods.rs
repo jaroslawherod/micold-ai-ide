@@ -33,6 +33,7 @@ use micold_daemon::platform::state::DaemonState;
 use micold_e2e::trackers::fake_github;
 use micold_orchestrator::access::audit_store::SqlAuditStore;
 use micold_orchestrator::access::auth_store::SqlAuthStore;
+use micold_orchestrator::coordination::board::wall_ms;
 use micold_orchestrator::coordination::coordinator_runtime_store::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
@@ -69,7 +70,7 @@ mod done;
 #[path = "flow_refusal_e2e.rs"]
 mod flow_refusal_e2e;
 #[path = "flow_start.rs"]
-mod flow_start;
+pub(crate) mod flow_start;
 #[path = "flow_worker.rs"]
 mod flow_worker;
 mod hold;
@@ -77,6 +78,8 @@ mod merged;
 mod resize;
 mod room;
 mod settings;
+#[path = "token_use_e2e.rs"]
+mod token_use_e2e;
 #[path = "user_daemon_e2e.rs"]
 mod user_daemon_e2e;
 #[path = "worker_tuning_changes.rs"]
@@ -104,10 +107,14 @@ const TEMPLATE: &str = "default";
 /// The project that workers work on; the played remotes have it.
 const A: &str = "remote:github.com/acme/a";
 
+/// How often a played daemon reads the transcripts (#3141).
+const TOKEN_USE_LOOK: Duration = micold_daemon::sessions::token_use::collector::INTERVAL;
+
 /// How often the played listener and the provisioner look.
 const LOOK: Duration = Duration::from_millis(20);
-/// How long what is unsaved may take to be read: longer than any test, so that one that holds the read back
-/// ([`hold::SlowRead`]) decides when it ends.
+/// How long what is unsaved may take to be read in a test that holds the read back ([`hold::SlowRead`]): longer
+/// than any test, so that it decides when that ends. Every other test has the bounds in use, as a read of a daemon
+/// that goes meanwhile ends by them alone.
 const UNSAVED_WAIT: Duration = Duration::from_secs(600);
 
 /// What the played listener does with an instance.
@@ -174,6 +181,8 @@ struct PlayedListener {
     plays: Mutex<(Play, BTreeMap<String, Play>)>,
     /// Its daemons are of a release that cannot be asked for unsaved work.
     old: std::sync::atomic::AtomicBool,
+    /// Daemons linked from now on do not announce `token-use-drain/1` (#3141).
+    no_drain: std::sync::atomic::AtomicBool,
     /// Its daemons are of a release that runs no flows (#3060).
     no_flows: std::sync::atomic::AtomicBool,
     pods: Mutex<BTreeMap<String, Pod>>,
@@ -187,11 +196,13 @@ struct PlayedListener {
     minter: Arc<FakeMinter>,
     /// How long the provisioner waits for a daemon, or for room for a worker's.
     enrol: Duration,
+    /// How long what is unsaved may take to be read, when not as long as usual.
+    unsaved_wait: Option<Duration>,
 }
 
 impl PlayedListener {
     /// A listener that runs every instance of the orchestrator on `socket`.
-    async fn start(socket: PathBuf, enrol: Duration) -> Arc<Self> {
+    async fn start(socket: PathBuf, enrol: Duration, unsaved_wait: Option<Duration>) -> Arc<Self> {
         let lease = Arc::new(MemoryLease::default());
         lease
             .put(&LeaseRecord {
@@ -216,6 +227,7 @@ impl PlayedListener {
             base: Mutex::new(base),
             plays: Mutex::default(),
             old: Default::default(),
+            no_drain: Default::default(),
             no_flows: Default::default(),
             pods: Mutex::default(),
             left: Mutex::default(),
@@ -223,6 +235,7 @@ impl PlayedListener {
             most: Default::default(),
             minter: FakeMinter::new(),
             enrol,
+            unsaved_wait,
         });
         let weak = Arc::downgrade(&listener);
         tokio::spawn(async move {
@@ -405,12 +418,16 @@ impl PlayedListener {
         let state = Arc::new(DaemonState::new(catalog));
         super::support::keeps_flows(&state, &data);
         state.set_pasted_data_dir(data);
-        state.set_unsaved_deadline(UNSAVED_WAIT);
+        if let Some(wait) = self.unsaved_wait {
+            state.set_unsaved_deadline(wait);
+        }
         state.recover_clones(None, Some(&clones));
         state.with_clones(|clones, _| {
             clones.set_base(self.base.lock().unwrap().clone());
             clones.set_helper(env!("CARGO_BIN_EXE_micold-daemon").into());
         });
+        // It reads what its sessions use, as a daemon with an orchestrator does (#3141).
+        state.start_token_use(&home.join("data"), TOKEN_USE_LOOK);
         // It follows the turns, as a daemon that serves does.
         micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
         state
@@ -419,6 +436,10 @@ impl PlayedListener {
     fn link(&self, id: &str, state: Arc<DaemonState>) -> LinkedDaemon {
         let config = config(id, &self.socket);
         let mut announced = announcement(&config);
+        if self.no_drain.load(std::sync::atomic::Ordering::SeqCst) {
+            let new = micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN;
+            announced.capabilities.retain(|c| c != new);
+        }
         if self.old.load(std::sync::atomic::Ordering::SeqCst) {
             let new = micold_core::coordination::work_order::CAP_UNSAVED_WORK;
             announced.capabilities.retain(|c| c != new);
@@ -523,6 +544,8 @@ struct Stand {
     service: Arc<ProvisioningService>,
     listener: Arc<PlayedListener>,
     templates: Arc<FakeTemplates>,
+    /// The orchestrator's clock, kept over a restart.
+    clock: Arc<TestClock>,
 }
 
 impl Stand {
@@ -530,10 +553,27 @@ impl Stand {
         Self::start_with(CrdBounds::default().enrol).await
     }
 
+    /// [`Self::start`] on a clock that goes with the system's.
+    async fn start_running() -> Self {
+        let dir = Arc::new(tempfile::tempdir().unwrap());
+        let enrol = CrdBounds::default().enrol;
+        let listener =
+            PlayedListener::start(dir.path().join("orchestrator.sock"), enrol, None).await;
+        let templates = Arc::new(FakeTemplates::new());
+        templates.put(TEMPLATE, template(4));
+        Self::on_clock(dir, listener, templates, None, TestClock::running()).await
+    }
+
     /// [`Self::start`] with `enrol` as the bound of a start.
     async fn start_with(enrol: Duration) -> Self {
+        Self::start_reading(enrol, None).await
+    }
+
+    /// [`Self::start_with`], where what is unsaved may take `unsaved_wait` to be read.
+    async fn start_reading(enrol: Duration, unsaved_wait: Option<Duration>) -> Self {
         let dir = Arc::new(tempfile::tempdir().unwrap());
-        let listener = PlayedListener::start(dir.path().join("orchestrator.sock"), enrol).await;
+        let socket = dir.path().join("orchestrator.sock");
+        let listener = PlayedListener::start(socket, enrol, unsaved_wait).await;
         let templates = Arc::new(FakeTemplates::new());
         templates.put(TEMPLATE, template(4));
         Self::on(dir, listener, templates).await
@@ -555,6 +595,19 @@ impl Stand {
         templates: Arc<FakeTemplates>,
         user_daemon: Option<KindSettings>,
     ) -> Self {
+        let clock = TestClock::new(1_700_000_000);
+        Self::on_clock(dir, listener, templates, user_daemon, clock).await
+    }
+
+    /// [`Self::on_with`], on `clock`.
+    async fn on_clock(
+        dir: Arc<tempfile::TempDir>,
+        listener: Arc<PlayedListener>,
+        templates: Arc<FakeTemplates>,
+        user_daemon: Option<KindSettings>,
+        clock: Arc<TestClock>,
+    ) -> Self {
+        let start = clock.wall();
         let made = Arc::new(OnceLock::new());
         let slot = Arc::clone(&made);
         let provisioner = CrdProvisioner::new(
@@ -567,7 +620,7 @@ impl Stand {
                 enrol: listener.enrol,
                 ..CrdBounds::default()
             },
-            Arc::new(|| 1_700_000_000),
+            Arc::new(move || start),
         );
         let api_templates = Arc::clone(&templates);
         let instances = Arc::clone(&listener.instances);
@@ -576,51 +629,45 @@ impl Stand {
         let options = ApiOptions {
             pod_poll: LOOK,
             upkeep_poll: LOOK,
-            unsaved_wait: Some(UNSAVED_WAIT),
+            unsaved_wait: listener.unsaved_wait,
             // A client that waits for the clock to go on reads nothing meanwhile.
             idle: Duration::from_secs(600),
             github_api: listener.github.base.clone(),
             ..fast()
         };
-        let api = Api::start_provisioning_on(
-            TestClock::new(1_700_000_000),
-            dir,
-            options,
-            move |handle| {
-                let tenant = TenantId::default();
-                let (ca, _) = BuiltinCa::generate(1_700_000_000).unwrap();
-                let enrollment = Arc::new(EnrollmentService::new(
-                    tenant.clone(),
-                    Arc::new(SqlAuthStore::new(Arc::clone(handle), tenant.clone())),
-                    Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant.clone())),
-                    Arc::new(ca),
-                    CertLifetime::default(),
-                ));
-                let of_worker =
-                    Arc::new(SqlWorkerPodStore::new(Arc::clone(handle), tenant.clone()));
-                let service = Arc::new(ProvisioningService::new(
-                    Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
-                    vec![Arc::new(provisioner.with_settings(of_worker))],
-                    minter,
-                    Arc::new(LinkOutcomeSink::new()),
-                    Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
-                    Arc::new(|| 1_700_000_000),
-                ));
-                service.set_coordinator_template(CoordinatorTemplate {
-                    api: api_templates,
-                    instances,
-                    settings,
-                    name: TEMPLATE.to_owned(),
-                    relink_secs: 180,
-                    on_unlinked: OnUnlinked::Replace,
-                });
-                if let Some(settings) = user_daemon {
-                    service.set_user_daemon(settings);
-                }
-                let _ = slot.set(Arc::clone(&service));
-                (service, Some(enrollment))
-            },
-        )
+        let api = Api::start_provisioning_on(Arc::clone(&clock), dir, options, move |handle| {
+            let tenant = TenantId::default();
+            let (ca, _) = BuiltinCa::generate(start).unwrap();
+            let enrollment = Arc::new(EnrollmentService::new(
+                tenant.clone(),
+                Arc::new(SqlAuthStore::new(Arc::clone(handle), tenant.clone())),
+                Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant.clone())),
+                Arc::new(ca),
+                CertLifetime::default(),
+            ));
+            let of_worker = Arc::new(SqlWorkerPodStore::new(Arc::clone(handle), tenant.clone()));
+            let service = Arc::new(ProvisioningService::new(
+                Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
+                vec![Arc::new(provisioner.with_settings(of_worker))],
+                minter,
+                Arc::new(LinkOutcomeSink::new()),
+                Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
+                Arc::new(move || start),
+            ));
+            service.set_coordinator_template(CoordinatorTemplate {
+                api: api_templates,
+                instances,
+                settings,
+                name: TEMPLATE.to_owned(),
+                relink_secs: 180,
+                on_unlinked: OnUnlinked::Replace,
+            });
+            if let Some(settings) = user_daemon {
+                service.set_user_daemon(settings);
+            }
+            let _ = slot.set(Arc::clone(&service));
+            (service, Some(enrollment))
+        })
         .await;
         let service = Arc::clone(made.get().expect("the orchestrator built its provisioning"));
         Self {
@@ -628,6 +675,7 @@ impl Stand {
             service,
             listener,
             templates,
+            clock,
         }
     }
 
@@ -647,15 +695,17 @@ impl Stand {
 
     /// [`Self::restart`] with `sql` run on the store in between.
     async fn restart_after(self, sql: &'static str) -> Self {
+        let clock = Arc::clone(&self.clock);
         let (dir, listener, templates) = self.stop().await;
         run_sql(dir.path(), sql).await;
-        Self::on(dir, listener, templates).await
+        Self::on_clock(dir, listener, templates, None, clock).await
     }
 
     /// The orchestrator stopped and started again on its data; the pods live on.
     async fn restart(self) -> Self {
+        let clock = Arc::clone(&self.clock);
         let (dir, listener, templates) = self.stop().await;
-        Self::on(dir, listener, templates).await
+        Self::on_clock(dir, listener, templates, None, clock).await
     }
 }
 
@@ -1664,6 +1714,25 @@ impl Stand {
     /// `claude`, which does `turns`.
     async fn with_clean_office(turns: Turns) -> (Self, Office) {
         let (stand, office) = Self::with_office().await;
+        stand.seeded(office, turns)
+    }
+
+    /// [`Self::with_clean_office`] on a clock that goes with the system's (#3141).
+    async fn with_office_now(turns: Turns) -> (Self, Office) {
+        let (stand, office) = Self::start_running().await.furnished().await;
+        stand.seeded(office, turns)
+    }
+
+    /// [`Self::with_office_now`] over a repository whose stand-in does `script`.
+    async fn with_office_scripted(script: &str) -> (Self, Office) {
+        let (stand, office) = Self::start_running().await.furnished().await;
+        stand.listener.seed("acme/a", script);
+        (stand, office)
+    }
+
+    /// The stand with `office`, its repository showing nothing of the stand-in `claude`.
+    fn seeded(self, office: Office, turns: Turns) -> (Self, Office) {
+        let stand = self;
         let script = match turns {
             Turns::End => {
                 let turn = crate::structured::fixture("text-turn.jsonl");
@@ -2123,7 +2192,11 @@ async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
     std::fs::write(at.join("draft"), "").unwrap();
     let args = json!({"session": row.unit});
     let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
-    assert_eq!(kept["state"], "kept", "{kept}");
+    // What is unsaved may take longer to read than the call waits for it (FR-033).
+    let state = kept["state"].as_str().unwrap();
+    assert!(["kept", "checking"].contains(&state), "{kept}");
+    let is_kept = |w: &WorkerRecord| w.state == WorkerState::Kept && w.unsaved.is_some();
+    stand.worker_when("its work is kept", is_kept).await;
     stand.sql(COUNT_REVIVED).await;
     // At such a second every tick of the capacity watch looks at the sessions of ended workers.
     // The daemon is silent until it is asked after the leap.
@@ -2332,6 +2405,39 @@ async fn a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work() 
     let audit = stand.audited("worker.discarded").await;
     assert_eq!(audit.len(), 1);
     assert!(audit[0].1.contains("could not be read"), "{audit:?}");
+}
+
+/// #3190: the pod of a kept worker is given back while a discard reads what is unsaved in it. The
+/// stopped daemon answers nothing more, so the discard is judged by what was read last, at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_discard_whose_pod_is_given_back_under_it_shows_what_was_read_last() {
+    // No deadline ends a read here: only the end of the pod does.
+    let (stand, office) = Stand::with_slow_reads().await;
+    let row = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    stand.is_away(&row).await;
+    let mut ws = stand.api.client().await;
+    let started = ws
+        .ask(json!({"id":1,"type":"start_worker_session","unit":row.unit}))
+        .await;
+    assert_eq!(started["type"], "ok", "{started}");
+    stand.is_back(&row).await;
+
+    let read = hold::HeldRead::of(&at);
+    ws.send(json!({"id":2,"type":"discard_worker_pod","unit":row.unit,"seen":""}))
+        .await;
+    read.begins().await;
+    // Nobody uses the session for ten minutes, so the pod is given back.
+    stand.leaps(601).await;
+    stand.is_away(&row).await;
+
+    let shown = ws.reply(2).await;
+    assert_eq!(shown["type"], "loss_confirmation", "{shown}");
+    let unsaved = &shown["workers"][0]["unsaved"];
+    assert_eq!(unsaved["read"], "read", "{shown}");
+    assert!(unsaved.to_string().contains("draft"), "{shown}");
 }
 
 /// FR-028: what would change a worker's daemon is refused; one without a worker may be removed,
@@ -2550,4 +2656,44 @@ async fn a_worker_in_its_own_pod_starts_with_the_rule_of_its_task() {
         state.held_fix_rules().of(&of_worker) == Some(true)
     })
     .await;
+}
+
+/// #3141 T045: on the running clock a message's times are those the system's clock gives, which
+/// transcripts and `at_ms` carry too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_and_acknowledged_now_has_times_near_the_systems() {
+    let (stand, office) = Stand::with_office_now(Turns::End).await;
+    let row = stand.worker(&office, "feat/now").await;
+    let ask = json!({"subject": "Which port?", "request_id": "now"});
+    let (daemon, session) = (row.instance.as_ref().unwrap(), stand.session(&row).await);
+    let asked = stand.call_from(daemon, &session, "ask_coordinator", ask);
+    asked.await.unwrap();
+    let inbox = stand.call(&office, "read_inbox", json!({})).await.unwrap();
+    let lists = inbox.as_object().unwrap().values();
+    let ids: Vec<&Value> = lists
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter(|e| e.to_string().contains("Which port?"))
+        .map(|e| &e["id"])
+        .collect();
+    let ack = json!({ "ack": ids });
+    stand.call(&office, "read_inbox", ack).await.unwrap();
+    let now = wall_ms() / 1_000;
+    let (sent, acked) = read(stand.dir(), |db| {
+        db.block_on(async {
+            sqlx::query_as::<_, (i64, i64)>(
+                "SELECT m.created_at, s.acked_at FROM messages m JOIN message_state s \
+                 ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+                 WHERE m.subject = 'Which port?'",
+            )
+            .fetch_one(db.pool())
+            .await
+        })
+        .unwrap()
+        .unwrap()
+    })
+    .await;
+    for at in [sent, acked] {
+        assert!((now - at).abs() <= 2, "{at} is not near {now}");
+    }
 }

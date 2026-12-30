@@ -410,12 +410,19 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 138 → 139 for #3060's flow of a task (`ClientMsg::PutTaskFlow`, `{SessionCreate,
 /// WorkspaceProvision}.flow`, `OperationResult::TaskFlowStored`, `SessionSummary.flow_missing`).
 /// 139 → 140 for #2679's upstreams ahead of a start (`WorkOrderKind::Upstreams`).
-/// 140 → 141 for #3160's state area files (`ClientMsg::CoordinatorAreaFiles`,
+/// 140 → 141 for #3141's token use (`ClientMsg::{TokenUse, TokenUseDrain}`,
+/// `DaemonMsg::TokenUseStored`, `OperationResult::TokenUseDrained`).
+/// 141 → 142 for #3160's state area files (`ClientMsg::CoordinatorAreaFiles`,
 /// `OperationResult::CoordinatorAreaFiles`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 141;
+const FEATURE_026_PROTOCOL_VERSION: u32 = 142;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
+    assert_eq!(
+        micold_core::platform::protocol::version::MIN_COMPATIBLE_PROTOCOL_VERSION,
+        97,
+        "new messages go only to a peer that announced them"
+    );
     assert_eq!(
         PROTOCOL_VERSION, FEATURE_026_PROTOCOL_VERSION,
         "the protocol version moved. If that is another feature's bump, update this constant \

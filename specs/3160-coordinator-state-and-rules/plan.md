@@ -7,13 +7,13 @@
 - `micold-daemon/src/coordination/state_area/files.rs`: list, read, write (under `COMMITTING`).
 - Link: `ClientMsg::CoordinatorAreaFiles { req, coordinator, ask }`, orchestrator-only, capability
   `coordinator-area-files/1`; answered `OperationResult::CoordinatorAreaFiles`. A conflict is an answer, not
-  an error, so it carries the current text. Protocol 140 → 141.
+  an error, so it carries the current text. Protocol 141 → 142.
 - Orchestrator: routes to the daemon of the coordinator's runtime row; stores the event after a write.
 - Client API: `ListStateFiles`, `ReadStateFile` (read access), `WriteStateFile` (owner, operator).
 
 ## Rules
 
-- Table `implementation_rules` (tenant, project, text, updated_by, updated_at), migration 0048.
+- Table `implementation_rules` (tenant, project, text, updated_by, updated_at), migration 0050.
 - Client API: `GetImplementationRules` (read), `SetImplementationRules` (owner, operator).
 - Delivery as the fix rule (#3072): `WorkOrder.rules` / `WorkspaceAccess.rules`, held by the daemon per task,
   rendered by `role_prompt`. Orders are handed out again on a change.

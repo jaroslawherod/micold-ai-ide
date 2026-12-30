@@ -24,8 +24,8 @@ use micold_core::platform::mcp::peer::{
 };
 use micold_core::platform::mcp::policy::{self, Caller, ConfirmedOp, PolicyDecision, TargetFacts};
 use micold_core::platform::mcp::tools::{
-    is_mutating_tool, parse_call, parse_tool_call, CreateWorktreeRequest, LineCount, NonEmptyText,
-    Operation, SessionRef, StartSession, WorktreeRef,
+    is_mutating_tool, is_offered, parse_call, parse_tool_call, CreateWorktreeRequest, LineCount,
+    NonEmptyText, Operation, SessionRef, StartSession, WorktreeRef, DIALOG_TOOLS,
 };
 use micold_core::platform::protocol::messages::{
     ActivitySignal, AdoptParent, ConfirmOperation, CoordinatorCallError, DaemonMsg, IssueDraft,
@@ -82,13 +82,25 @@ pub async fn call(
     state: Arc<DaemonState>,
     caller: SessionId,
     name: String,
+    arguments: Value,
+    hangup: CancellationToken,
+) -> (Result<Value, OpError>, Option<Deferred>) {
+    let gateway = state.peer_gateway();
+    call_through(gateway, state, caller, name, arguments, hangup).await
+}
+
+/// [`call`], routed by `gateway`.
+async fn call_through(
+    // #1727: with a gateway, a qualified ref names a session of another daemon of the project.
+    gateway: Option<Arc<dyn PeerGateway>>,
+    state: Arc<DaemonState>,
+    caller: SessionId,
+    name: String,
     mut arguments: Value,
     hangup: CancellationToken,
 ) -> (Result<Value, OpError>, Option<Deferred>) {
     // The first-prompt bound is counted from here, the request (FR-017).
     let asked = tokio::time::Instant::now();
-    // #1727: with a gateway, a qualified ref names a session of another daemon of the project.
-    let gateway = state.peer_gateway();
     if let Some(gateway) = &gateway {
         // A ref this daemon listed with its own prefix goes back to every tool in its local form.
         strip_own_prefix(&mut arguments, gateway.own_daemon());
@@ -103,6 +115,7 @@ pub async fn call(
         }
     }
     let own_daemon = gateway.as_ref().map(|g| g.own_daemon().clone());
+    let task_from = gateway.clone().filter(|_| name == "whoami");
     let merge_sessions = gateway.filter(|_| name == "list_sessions");
     let (parsed, follow_up) = match parse_tool_call(&name, &arguments) {
         Ok(call) => (Ok(call.operation), call.follow_up),
@@ -212,6 +225,13 @@ pub async fn call(
         }
         (result, _) => result,
     };
+    // A coordinator is no worker of a task: it reads today's answer (#2903 FR-007).
+    let result = match (result, &task_from) {
+        (Ok(who), Some(gateway)) if !is_coordinator(&state, caller).await => {
+            Ok(with_task(gateway.as_ref(), caller, who).await)
+        }
+        (result, _) => result,
+    };
     if let Some(mut object) = audited {
         let parent = reached.map(|(session, parent): (SessionId, String)| {
             object = session.0.to_string();
@@ -243,6 +263,63 @@ pub async fn call(
         );
     }
     (result, deferred)
+}
+
+/// [`call`] made by the `micold` command (#3180). A tool that the session's permission rules always
+/// ask about, and that shows no dialog of Micold's own, is refused before anything is done: over MCP
+/// the AI CLI asks the user, and about a shell command it does not.
+pub async fn call_by_command(
+    state: Arc<DaemonState>,
+    caller: SessionId,
+    name: String,
+    arguments: Value,
+    hangup: CancellationToken,
+) -> (Result<Value, OpError>, Option<Deferred>) {
+    // Read once: a link that comes up after the check would take the call past the dialog that the
+    // check counted on.
+    let gateway = state.peer_gateway();
+    match is_mcp_only(&state, gateway.is_some(), caller, &name).await {
+        Ok(false) => call_through(gateway, state, caller, name, arguments, hangup).await,
+        Ok(true) => {
+            let error = OpError::mcp_only(&name);
+            if is_mutating_tool(&name) {
+                let target = parse_call(&name, &arguments).map(|op| op.audit_target());
+                tracing::info!(
+                    target: "micold::mcp",
+                    caller = %caller.0,
+                    op = %name,
+                    target = %target.unwrap_or_default(),
+                    outcome = %error.category.as_str(),
+                    "tool call"
+                );
+            }
+            (Err(error), None)
+        }
+        Err(error) => (Err(error), None),
+    }
+}
+
+/// Whether only the MCP call can ask the user about `tool`, for `caller` (#3180, research R4), when
+/// the call is routed with an orchestrator (`linked`) or without.
+async fn is_mcp_only(
+    state: &Arc<DaemonState>,
+    linked: bool,
+    caller: SessionId,
+    tool: &str,
+) -> Result<bool, OpError> {
+    if !is_offered(tool) {
+        return Ok(false);
+    }
+    let (st, name) = (Arc::clone(state), tool.to_owned());
+    blocking(move || {
+        let (who, project) = resolve_caller(&st, caller)?;
+        let coordinator = who.role == micold_core::workspaces::depth::Role::Coordinator;
+        // The orchestrator serves this one before any dialog (`coordinator_route`).
+        let no_dialog = coordinator && name == "delete_worktree" && linked;
+        let asks_itself = DIALOG_TOOLS.contains(&name.as_str()) && !no_dialog;
+        Ok(!asks_itself && st.always_asks(caller, coordinator, &project.path, &name))
+    })
+    .await
 }
 
 /// The request id a mutating call carried or produced, and how its confirmation ended, for its
@@ -407,17 +484,8 @@ async fn coordinator_route(
         if let Err(error) = parse_tool_call(name, arguments) {
             return Some(Err(error));
         }
-    } else {
-        let st = Arc::clone(state);
-        let is_coordinator = blocking(move || {
-            let (who, _) = resolve_caller(&st, caller)?;
-            Ok(who.role == micold_core::workspaces::depth::Role::Coordinator)
-        })
-        .await
-        .unwrap_or(false);
-        if !is_coordinator {
-            return None;
-        }
+    } else if !is_coordinator(state, caller).await {
+        return None;
     }
     let done = gateway
         .coordinator_call(caller.0.to_string(), name.to_owned(), arguments.to_string())
@@ -437,6 +505,43 @@ async fn coordinator_route(
             .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
         Err(error) => Err(refused_call(error)),
     })
+}
+
+/// Whether `caller` is stored here as a coordinator; no when that cannot be read.
+async fn is_coordinator(state: &Arc<DaemonState>, caller: SessionId) -> bool {
+    let st = Arc::clone(state);
+    blocking(move || {
+        let (who, _) = resolve_caller(&st, caller)?;
+        Ok(who.role == micold_core::workspaces::depth::Role::Coordinator)
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// How long `whoami` waits for the caller's task.
+const TASK_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The answer `who` of `whoami` with the task `caller` works on, as the orchestrator gives it (#2903
+/// FR-007): as it is for a session that works on none, and with a note when that cannot be read (FR-008).
+async fn with_task(gateway: &dyn PeerGateway, caller: SessionId, mut who: Value) -> Value {
+    let (session, tool) = (caller.0.to_string(), "task_state".to_owned());
+    let asked = gateway.coordinator_call(session, tool, "{}".to_owned());
+    let answer = match tokio::time::timeout(TASK_WAIT, asked).await {
+        Ok(Ok(text)) => serde_json::from_str::<Value>(&text).ok(),
+        Ok(Err(_)) | Err(_) => None,
+    };
+    let task = answer.as_ref().and_then(|answer| answer.get("task"));
+    match task {
+        Some(Value::Null) => {}
+        Some(task @ Value::Object(_)) => who["task"] = task.clone(),
+        _ => {
+            who["task"] = json!({
+                "state": "unknown",
+                "note": "the state of your task could not be read; ask again",
+            });
+        }
+    }
+    who
 }
 
 /// The MCP error of a call the orchestrator refused.

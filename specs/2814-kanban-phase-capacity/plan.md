@@ -294,6 +294,11 @@ bounce limit. `board_sessions.rs` compares it with the snapshot:
 - The cause is one durable `event` for the worker, keyed `return:<task>:v<item version>`, so a retry stores it once and
   a replaced worker reads that same event.
 
+BUG-3155: a merged part (FR-039) returns the item with a cause of its own, as the same durable `returned` event; in
+IMPLEMENT or PLAN there is no move and only the event. The merged pull requests are kept with the item's evidence, so one
+merge does this once, also across a restart. The cause is `part_merged`; a flow-led worker answers it with
+`micold-flow returned merged`, which the runner of #3060 gets for this.
+
 A bounce that reaches `max_ci_bounces` stores one question of the item, already escalated, that only a user can answer.
 The answer resets the count, clears the mark and is what the worker reads.
 
@@ -370,6 +375,9 @@ overrides are a JSON column of `project_registry`, changed through `UpdateProjec
 The feed row `ProjectBoard` carries the effective values, so a change shows in open windows and `advance` runs at once.
 
 ### The board (M1)
+
+BUG-3155: the ending "every pull request merged" reads only those of the current part and holds while the part says that more
+follows (`pr_monitor_units`, a new column). The client has no change: it shows the phase it is sent.
 
 `boardOf(snapshot, project)` builds the columns from the `Task` rows of the feed and the `ProjectBoard` row. It is the
 only place in the client that counts, by `holds_slot`; items paused for a dependency are a second number in the header. On
@@ -462,6 +470,7 @@ dependents can already keep their dependency out.
 | SC-004 | `merge_gate.rs` tests and K3 | M3 |
 | SC-007 | a table test: every `BlockCause` and `WaitCause` has a key in `en` and `pl` and shows on `BoardItem` | M1 to M3 |
 | SC-009 | the accessibility, `pseudo`, `rtl` and `screenshots` specs with a seeded board | M1 to M3 |
+| FR-039, SC-014 (BUG-3155) | rule tables, `worker_pods/merged.rs`, a kind journey of two pull requests in a row | M7 |
 
 ## Test strategy
 
@@ -506,3 +515,6 @@ dependents can already keep their dependency out.
 
 **Bugfix**: 2026-12-24 — BUG-2936 Updated from bugfix patch (*Parking and resuming*).
 **Bugfix**: 2026-12-25 — BUG-2995 Updated from bugfix patch (*Parking and resuming*).
+**Bugfix**: 2026-12-29 — BUG-3155 Updated from bugfix patch (*Parking and resuming*, *The board*): a pull request link stores
+that more follow (FR-039). A merged part is a return to IMPLEMENT with its own cause, or with no move when the item is there
+already; what was handed back is kept with the item, so one merge does it once, and no longer counts for the end.

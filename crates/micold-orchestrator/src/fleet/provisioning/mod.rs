@@ -53,6 +53,16 @@ pub trait DaemonProbe: Send + Sync {
     fn live_sessions<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>> {
         self.sessions(daemon)
     }
+
+    /// Stop what `daemon` runs, before it is drained: an open turn hands over nothing.
+    fn end_sessions<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    /// Have `daemon` hand over its token use, before it is deleted (#3141 FR-003).
+    fn drain_token_use<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// The probe of a deployment that cannot ask: no daemon is known to run a session.
@@ -235,6 +245,11 @@ pub trait Provisioner: Send + Sync {
     /// could not be asked.
     fn reinstate<'a>(&'a self, _daemon: &'a ProvisionedRow) -> BoxFuture<'a, Result<bool, String>> {
         Box::pin(async { Ok(false) })
+    }
+    /// Whether a template change is replacing what runs `daemon`, on the same volume (#2820);
+    /// `None` when the target cannot be asked. A target with no templates never does.
+    fn rolling<'a>(&'a self, _daemon: &'a ProvisionedRow) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async { Some(false) })
     }
     /// What the target holds now.
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState>;

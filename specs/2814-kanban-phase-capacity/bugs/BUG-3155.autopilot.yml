@@ -1,0 +1,113 @@
+# schema: ledger
+flow: bugfix
+issue: 3155
+slug: multi-pr-task
+input: "#3155 A task that ships several pull requests is marked done after the first one merges"
+labels:
+  - "bug"
+  - "flow:bugfix"
+  - "area:coordinator"
+effort: default
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-1vfsfv
+started: 2026-12-29
+phase: implement
+next_step: "Review A M7 round 2 (scoped, /tmp/bug3155-review/review-a-M7-r2.md), then open the PR from /tmp/bug3155-review/pr-title.txt and pr-body.md"
+prs: []
+milestones:
+  - id: M7
+    tasks: T083-T088
+    tier: full
+    deliverable: a worker says that more pull requests follow, and the task ends only after the last one merges
+    state: running
+tasks:
+  - id: Bugfix 3155
+    unit: Bugfix 3155
+    model: sonnet
+    effort: default
+    executes: unit
+    state: running
+    gates:
+      - gate: "reproduction on a481046 (cargo test -p micold-orchestrator --test orchestrator repro_3155)"
+        status: run
+        result: "red as reported: phase done, expected implement"
+      - gate: speckit-bugfix-verify
+        status: run
+        result: "BUG patched and traceable; FR-047, US4.20, edge case, superseded table and plan sections contradicted or were missing, all fixed"
+  - id: M7 3155
+    unit: Milestone M7 3155
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy -D warnings (core, orchestrator, e2e, daemon), cargo fmt --check"
+        status: run
+        result: green
+      - gate: "micold-core and micold-orchestrator tests, flow.test.sh, e2e-inventory.test.sh, check-doc-set-complete.sh"
+        status: run
+        result: "green but 4 core tests that fail for root, and the flaky a_kept_pod_whose_volume_is_gone_is_released_in_silence (1 of 2 alone)"
+      - gate: "kind journey coordinator::board two pull requests in a row"
+        status: excluded
+        reason: "no cluster here; compiled, CI kube-e2e runs it"
+      - gate: "visual pass"
+        status: excluded
+        reason: "visual-change.sh exits 1"
+      - gate: "review A round 1 fixes (F1-F8): clippy -D warnings (core, orchestrator, e2e, daemon), cargo fmt --check, micold-core and micold-orchestrator tests, flow.test.sh"
+        status: run
+        result: "green but the 4 core tests that fail for root; failed once each and passed again: a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work, auth_http a_refused_local_link; a_kept_pod_whose_volume_is_gone_is_released_in_silence fails on origin/main too"
+decisions:
+  - id: D1
+    phase: bugfix
+    question: How does the runtime learn that more pull requests follow, and when does the task end?
+    answer: "report_pr more_follows; a later unflagged merge or a succeeded done with all merged ends it (the coordinator's decided design); edge cases in FR-039"
+    by: agent-resolved
+    evidence: "unit prompt, decided design; spec.md FR-039"
+  - id: D2
+    phase: bugfix
+    question: Bugfix or feature?
+    answer: "Bugfix: the coordinator chose the flow and the design, and the fix is six tasks. FR-039 is new behaviour, which rubrics/bug.md would send to the feature flow"
+    by: agent-resolved
+    evidence: "issue #3155 labels flow:bugfix; unit prompt"
+  - id: D3
+    phase: bugfix
+    question: Which flag holds when a part has several pull requests?
+    answer: "The latest word of the part: more_follows given, or a first report without it; a repeated report without it says nothing (review F2)"
+    by: agent-resolved
+    evidence: "findings r1 F2; spec.md FR-039"
+reviews:
+  - review: Review bug patch
+    round: 1
+    scope: M7
+    snapshot: "24246692feac529a24a5e7ce4b3038afe8abfc3f:02af0e8cb7bfd968a6ec381980111ed206a8b661"
+    head: 02af0e8cb7bfd968a6ec381980111ed206a8b661
+    verdict: "CHANGES (6 findings, all fixed in ef01542)"
+  - review: Review bug patch
+    round: 2
+    scope: M7
+    snapshot: "1311c44a8b1a59414639987a225dc3fa08c27ae9:ef015424779f5219bc445813562521f1309fd0fc"
+    head: ef015424779f5219bc445813562521f1309fd0fc
+    verdict: "CLEAN (2 MINORs, fixed with M7)"
+  - review: Review A M7
+    round: 1
+    scope: M7
+    snapshot: "45c985fc73362be00b0ba409eb4cbe8578ef01f6:bf02599d336e75f8dd3a451f588ed4f6e09fcbe7"
+    head: bf02599d336e75f8dd3a451f588ed4f6e09fcbe7
+    verdict: "CHANGES (8 findings: 5 MAJOR, 3 MINOR)"
+  - review: Review A M7
+    round: 2
+    scope: M7
+    snapshot: "7a2b605c70fee16cd93d8bc70df898b3602d1ea0:2c013684702be4a3e516a3e7328c7ee1d21a03bb"
+    head: 2c013684702be4a3e516a3e7328c7ee1d21a03bb
+    verdict: CLEAN
+declined: []
+handover: None.
+escalation: None.
+followups: []
+phase_times:
+  - phase: bugfix
+    kind: work
+    started_at: "2026-12-29T07:44:35Z"
+    ended_at: "2026-12-29T09:47:50Z"
+    wall_seconds: 7395

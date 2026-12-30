@@ -645,6 +645,14 @@ pub enum RequestBody {
         /// The daemon's id.
         daemon: String,
     },
+    /// The token use of a task or a session; answered `token_use` (#3141).
+    GetTokenUse {
+        /// Whose.
+        subject: super::token_use::Subject,
+        /// Which days count.
+        #[serde(default)]
+        period: super::token_use::Period,
+    },
     /// Run the daemon's Claude sign-in check now; answered `claude_state` with the new report
     /// (#1952, FR-011). Carries no credential (FR-010).
     RefreshClaudeState {
@@ -2177,6 +2185,7 @@ impl RequestBody {
             | Self::RemoveGithubToken { .. }
             | Self::MapProjectToken { .. }
             | Self::ListProjectRegistry
+            | Self::GetTokenUse { .. }
             | Self::ListCoordinators
             | Self::AddProjectRepository { .. }
             | Self::RemoveProjectRepository { .. }
@@ -2780,6 +2789,11 @@ pub enum ServerBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<PlanUsage>,
     },
+    /// The answer to `get_token_use` (#3141).
+    TokenUse {
+        /// What was asked for.
+        view: Box<super::token_use::TokenUseView>,
+    },
     /// The answer to `get_startup` (#2061 M6a3).
     Startup {
         /// The daemon's start script and last run.
@@ -3261,7 +3275,7 @@ impl CoordinatorCause {
             | "coordinator.pod.failed"
             | "coordinator.pod.no_template" => Self::StartFailed,
             "coordinator.pod.lost" => Self::Lost,
-            "coordinator.pod.listener_not_running" => Self::Waiting,
+            "coordinator.pod.listener_not_running" | "coordinator.pod.rollout" => Self::Waiting,
             "coordinator.pod.no_place" => Self::NoPlace,
             "coordinator.pod.unschedulable" => Self::NoNode,
             "coordinator.pod.quota_exceeded" => Self::Quota,
@@ -5359,6 +5373,23 @@ pub enum ChangeKind {
     Remove {
         /// Which.
         entity: EntityRef,
+    },
+    /// Token use was stored for a session: a view it touches is stale (#3141). In no snapshot.
+    TokenUse {
+        /// The session.
+        session: String,
+        /// The task it works on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<String>,
+        /// Its project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+        /// The coordinator whose session it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        coordinator: Option<String>,
+        /// The coordinator that handed out its task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        handed_by: Option<String>,
     },
 }
 
