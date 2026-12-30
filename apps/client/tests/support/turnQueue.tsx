@@ -1,7 +1,7 @@
 // A structured session's view whose transcript events and queue requests the test scripts (#3001).
 import React from "react";
 import { act } from "@testing-library/react-native";
-import { ApiError, daemonId, projectId, sessionId, type CallerRole, type QueuedView, type SessionInputView, type TranscriptEvent, type TurnView } from "@micold/protocol";
+import { ApiError, daemonId, projectId, sessionId, type CallerRole, type HandedView, type QueuedView, type SessionInputView, type TranscriptEvent, type TurnView } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/sessions/transcript/TranscriptView";
 import { renderWithApi } from "./renderWithApi";
@@ -12,6 +12,10 @@ export const waits = (id: number, text: string, ...names: string[]): QueuedView 
 export const busy = (stop: "none" | "asked" | "overdue" = "none", turn = 7): TurnView => ({ phase: "busy", turn, stop });
 export const IDLE: TurnView = { phase: "idle" };
 export const input = (turn: TurnView, hold = false, ...queue: QueuedView[]): SessionInputView => ({ turn, hold, queue });
+
+/** The same with these messages handed over; without this the daemon knows no Send now (#3218). */
+export const handing = (view: SessionInputView, ...handed: HandedView[]): SessionInputView => ({ ...view, handed });
+export const goes = (id: number, text: string, when: HandedView["when"] = "next_pause", ...names: string[]): HandedView => ({ ...waits(id, text, ...names), when });
 
 /** One settled answer of a scripted request: it resolves, or is refused with this error. */
 interface Pending {
@@ -45,7 +49,7 @@ export function scriptedQueue(role: CallerRole = "owner", { coordinator = false 
       pending.push({ resolve: (v) => act(async () => resolve(v as never)), reject: (e) => act(async () => reject(e)) });
     });
   };
-  for (const name of ["stopTurn", "stopSession", "editQueued", "removeQueued", "takeQueued", "releaseQueue", "readPermissionInput"] as const) mock.api.orchestrator[name] = ask(name) as never;
+  for (const name of ["stopTurn", "stopSession", "editQueued", "removeQueued", "takeQueued", "releaseQueue", "sendNow", "readPermissionInput"] as const) mock.api.orchestrator[name] = ask(name) as never;
   const send = (e: TranscriptEvent) => act(async () => [...listeners].forEach((cb) => cb(e)));
   let stream = 0;
   return {

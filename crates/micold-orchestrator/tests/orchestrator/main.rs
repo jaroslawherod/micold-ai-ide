@@ -61,6 +61,7 @@ mod queue;
 mod read_structured_events;
 mod restart;
 mod secrecy;
+mod send_now_e2e;
 mod shutdown;
 mod start_flow;
 mod store_config;

@@ -11858,7 +11858,10 @@ impl DaemonState {
     /// Change `session`'s input by what its process `process` reported, then go on with what it gives
     /// the CLI now. `change` is told whether `process` is the one that runs. `turn_changed`: another
     /// turn of it is open than before the report, or none. **Blocking**: it writes the delivery.
-    pub fn input_reported(
+    ///
+    /// `change` runs under the locks of the state and of the queues: it must not take either, write to
+    /// the CLI or wait.
+    pub(crate) fn input_reported(
         &self,
         session: SessionId,
         process: u64,

@@ -938,25 +938,9 @@ impl Stand {
         Arc::clone(&pod.unwrap().state)
     }
 
-    /// Playwright on the case of `spec` for a real orchestrator, which is this one. Needs Node, Chromium and
-    /// the export `apps/client/dist-e2e`.
+    /// [`Api::browser`] on the case of `spec`.
     fn browser(&self, spec: &str) -> tokio::process::Command {
-        let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
-        let token = micold_orchestrator::access::authn::STATIC_TOKEN;
-        let mut browser = tokio::process::Command::new("npx");
-        browser
-            .args([
-                "playwright",
-                "test",
-                "-c",
-                "playwright.real.config.ts",
-                spec,
-            ])
-            .current_dir(client)
-            .env("MICOLD_REAL_ORCHESTRATOR", self.api.addr.to_string())
-            .env("MICOLD_REAL_TOKEN", token)
-            .kill_on_drop(true);
-        browser
+        self.api.browser(spec)
     }
 
     /// A task of the coordinator's queue on project [`A`].

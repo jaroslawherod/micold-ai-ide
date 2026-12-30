@@ -329,7 +329,10 @@ mod tests {
         ] {
             for value in ["70", "0", ""] {
                 for setting in [tokens(180_000), AutoCompact::Off] {
-                    let before = vec![(name.to_owned(), value.to_owned())];
+                    let before = vec![
+                        ("LANG".to_owned(), "C".to_owned()),
+                        (name.to_owned(), value.to_owned()),
+                    ];
                     let mut env = before.clone();
                     setting.apply_unless_set(AiCli::ClaudeCode, &mut env);
                     assert_eq!(env, before, "{setting:?}");
