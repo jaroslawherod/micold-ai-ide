@@ -87,6 +87,7 @@ What each setting is needed for:
 | start a worker (`start_task`, a coordinator's `create_worktree`) | yes, one that can push | yes |
 | let a coordinator list and read issues | yes: *Issues: Read-only* | no |
 | let a coordinator file and comment on issues | yes: *Issues: Read and write* | no |
+| tell a coordinator that [CI fails on the default branch](coordinators.md#ci-on-the-default-branch) | yes: *Actions: Read-only* and *Metadata: Read-only* | no |
 
 A coordinator never holds the token
 ([Reading and writing GitHub issues](coordinators.md#reading-and-writing-github-issues)).

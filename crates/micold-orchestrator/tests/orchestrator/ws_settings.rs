@@ -571,7 +571,7 @@ async fn the_github_token_is_stored_on_the_daemons_machine_and_never_sent_back()
 
 /// A `tracing` writer that keeps what is logged.
 #[derive(Clone, Default)]
-struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+pub(crate) struct LogBuffer(pub(crate) std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 
 impl std::io::Write for LogBuffer {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
