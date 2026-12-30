@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::attachment::ImageAttachment;
 use super::event::StructuredEvent;
 use super::saved_queue::SavedMessage;
-use super::turn::{HandOver, TurnId, TurnState};
+use super::turn::{HandOver, InterruptOutcome, TurnId, TurnState};
 use super::user_message::{is_slash_command, UserMessageRefusal};
 
 /// How many messages received after a send now are remembered, so that a repeated press is no
@@ -402,15 +402,7 @@ impl SessionInput {
                 self.queue.push_back(queued);
             } else {
                 done = true;
-                let number = self.next_hand_over();
-                self.handed.push_back(HandedMessage {
-                    id: queued.id,
-                    message: queued.message,
-                    queued_by: queued.queued_by,
-                    number,
-                    at: HandedAt::Kept,
-                });
-                self.revision += 1;
+                self.keep_to_hand_over(queued);
             }
         }
         self.hold &= !self.queue.is_empty();
@@ -432,8 +424,38 @@ impl SessionInput {
         held: bool,
         turn: &mut TurnState,
     ) -> Result<Option<u32>, QueueRefusal> {
-        let _ = (named, entry, held, turn);
-        Ok(None)
+        if held {
+            return Err(QueueRefusal::Held);
+        }
+        if !turn.is_open(named) {
+            return Err(QueueRefusal::TurnEnded);
+        }
+        if !self.handed.iter().any(|h| h.id == entry) {
+            let at = self.position(entry)?;
+            let queued = self.queue.remove(at).expect("found");
+            self.keep_to_hand_over(queued);
+            self.hold &= !self.queue.is_empty();
+        }
+        Ok(match turn.ask_interrupt(named) {
+            InterruptOutcome::Write { ask } => {
+                self.on_interrupt();
+                Some(ask)
+            }
+            InterruptOutcome::AlreadyAsked | InterruptOutcome::NotThisTurn => None,
+        })
+    }
+
+    /// Put a waiting message behind what was sent now, for the next `step` to write.
+    fn keep_to_hand_over(&mut self, queued: QueuedMessage) {
+        let number = self.next_hand_over();
+        self.handed.push_back(HandedMessage {
+            id: queued.id,
+            message: queued.message,
+            queued_by: queued.queued_by,
+            number,
+            at: HandedAt::Kept,
+        });
+        self.revision += 1;
     }
 
     /// The agent has entry `id`. Also one that came back as not known to be received, unless it
