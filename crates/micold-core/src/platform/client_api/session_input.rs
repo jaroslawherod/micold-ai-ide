@@ -54,6 +54,13 @@ pub enum QueueChange {
     Release,
     /// Hand messages to the agent at its next pause (#3218).
     SendNow(Vec<u64>),
+    /// Interrupt `turn` and have the agent answer `entry` next (#3218).
+    InterruptAndSend {
+        /// The turn the client saw busy.
+        turn: u64,
+        /// The message.
+        entry: u64,
+    },
 }
 
 /// Where a session's turn stands.
@@ -217,14 +224,14 @@ impl SessionInputView {
         hold: bool,
         queue: &[QueuedSummary],
         handed: Option<&[HandedSummary]>,
-        _interrupt_and_send: bool,
+        interrupt_and_send: bool,
     ) -> Self {
         Self {
             turn: phase.into(),
             hold,
             queue: queue.iter().map(QueuedView::from).collect(),
             handed: handed.map(|handed| handed.iter().map(HandedView::from).collect()),
-            interrupt_and_send: false,
+            interrupt_and_send,
         }
     }
 }

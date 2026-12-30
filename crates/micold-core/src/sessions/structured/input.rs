@@ -156,7 +156,7 @@ impl QueueRefusal {
             Self::Refused(why) => why.code(),
             Self::NeedsTurnEnd => "needs_turn_end",
             Self::Held => "held",
-            Self::TurnEnded => "",
+            Self::TurnEnded => "turn_ended",
         }
     }
 }

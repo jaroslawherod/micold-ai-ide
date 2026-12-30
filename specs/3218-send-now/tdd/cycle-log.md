@@ -111,3 +111,4 @@ T030 ran for the first time after its code (T025 to T029) and passed: it is the 
 - **T032** red with inert stubs: `cargo test -p micold-core --lib -- platform::client_api coordination::work_order sessions::structured::input`:
   167 passed, 5 failed (the empty `CAP_INTERRUPT_AND_SEND`, `interrupt_and_send` not a request kind, its JSON not read, the view
   field always false, `TurnEnded` without a wire name).
+- **T032** green: the three filters above and `--test main`: 752 and 1932 passed; the stale schema was regenerated (`scripts/dev/api-types.sh`).

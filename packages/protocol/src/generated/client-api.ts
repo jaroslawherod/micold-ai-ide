@@ -538,6 +538,25 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      /**
+       * The turn, as the session's input names it.
+       */
+      turn: number;
+      type: "interrupt_and_send";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The prompt's id, from `permission_requested`.
        */
       prompt: number;
@@ -6478,6 +6497,10 @@ export interface SessionInputView {
    * The daemon holds the queue: none of it is sent until it is released.
    */
   hold: boolean;
+  /**
+   * The daemon knows **Interrupt and send now** (#3218), which is offered only then.
+   */
+  interrupt_and_send?: boolean;
   /**
    * The messages that wait, in delivery order.
    */

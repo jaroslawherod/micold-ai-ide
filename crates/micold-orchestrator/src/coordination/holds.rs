@@ -753,6 +753,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ListDaemons
         | RequestBody::ListDaemonDetails
         | RequestBody::ForgetDaemon { .. }
+        | RequestBody::InterruptAndSend { .. }
         | RequestBody::ReconnectDaemon { .. }
         | RequestBody::CreateEnrollmentToken { .. }
         | RequestBody::ListEnrollmentTokens

@@ -1420,7 +1420,8 @@ fn queue_deadline(change: &QueueChange) -> std::time::Duration {
         QueueChange::Edit { .. }
         | QueueChange::Remove(_)
         | QueueChange::Release
-        | QueueChange::SendNow(_) => LIST_DEADLINE,
+        | QueueChange::SendNow(_)
+        | QueueChange::InterruptAndSend { .. } => LIST_DEADLINE,
     }
 }
 
@@ -2739,6 +2740,9 @@ impl InProcess {
                 session,
                 entries: entries.into_iter().map(QueueEntryId).collect(),
             },
+            QueueChange::InterruptAndSend { .. } => {
+                return Err(ApiError::refused("refused", "not served yet"));
+            }
         };
         let done = Self::operation_with(&mut conversation, &request, deadline, queue_refusal).await;
         let done = done.map_err(unanswered)?;

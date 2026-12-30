@@ -1449,6 +1449,10 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::InterruptAndSend { .. } => {
+                let refused = ApiError::refused("refused", "not served yet");
+                return Err(Box::new(refused.to_message(id)));
+            }
             RequestBody::TakeQueued {
                 daemon,
                 session,

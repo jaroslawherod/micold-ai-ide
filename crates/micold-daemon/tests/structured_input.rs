@@ -193,7 +193,8 @@ impl Window {
                 phase,
                 hold,
                 queue,
-                handed, ..
+                handed,
+                ..
             }) => self.inputs.entry(session).or_default().push(Seen {
                 phase,
                 hold,

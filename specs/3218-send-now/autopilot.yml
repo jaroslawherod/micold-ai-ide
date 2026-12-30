@@ -98,7 +98,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: "client lint, typecheck and Jest"
         status: run
@@ -115,6 +115,28 @@ tasks:
       - gate: "client-e2e, chromium"
         status: run
         result: "on the last fix: send-now and turn-queue 33 of 33, the queue cases of geometry, desk and desk-bottom 27 of 27 (filter: queue, waiting, send now; 44 of 44 in the run before that fix, whose filter is not recorded); the rest is left to CI"
+      - gate: mise run gate
+        status: excluded
+        reason: "CI runs it"
+  - id: M3
+    unit: "Milestone M3 3218"
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: "client lint, typecheck and Jest"
+        status: run
+        result: pending
+      - gate: ui-review
+        status: run
+        result: pending
+      - gate: "client-e2e, chromium"
+        status: run
+        result: pending
       - gate: mise run gate
         status: excluded
         reason: "CI runs it"
@@ -315,7 +337,7 @@ declined:
     review: A
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
-handover: "M3, T032 in progress: core tests for the wire, classify and request JSON are written and red (cycle-log M3); next stubs and their tests (CAP_INTERRUPT_AND_SEND, view field, QueueRefusal::TurnEnded), then code. No PR yet."
+handover: "M3: T032 done. Next T033 (input.rs, red first), then T034-T039. Orchestrator ws.rs/directory.rs/holds.rs hold refusing stubs for T035; daemon sends interrupt_and_send: false until T034. No PR yet. Logs in /tmp/claude-scratch-3218."
 escalation: None.
 followups: []
 phase_times:

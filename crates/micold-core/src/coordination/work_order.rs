@@ -150,7 +150,7 @@ pub const CAP_SEND_NOW: &str = "send-now/1";
 /// A daemon that interrupts a turn and sends a message now (#3218): the orchestrator sends
 /// `InterruptAndSend` only to one that announced it. Daemon-announced only: not in
 /// [`ORCHESTRATOR_CAPABILITIES`].
-pub const CAP_INTERRUPT_AND_SEND: &str = "";
+pub const CAP_INTERRUPT_AND_SEND: &str = "send-now/2";
 
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
