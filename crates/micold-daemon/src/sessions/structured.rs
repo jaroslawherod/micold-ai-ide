@@ -18,15 +18,15 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use backend::{backend_for, BackendStart, StructuredBackend};
+use backend::{backend_for, BackendStart, PermissionAsk, StructuredBackend};
 use micold_core::sessions::session::{KindRefusal, PermissionMode, SessionId};
+use micold_core::sessions::structured::acp::PermissionVerdict;
 use micold_core::sessions::structured::commands::parse_initialize;
-use micold_core::sessions::structured::control::{
-    encode_apply_effort, encode_set_mode, encode_set_model, next_request_id, parse_set_model,
-};
+use micold_core::sessions::structured::control::{next_request_id, parse_set_model};
 use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
 use micold_core::sessions::structured::input::{Message, QueueEntryId};
 use micold_core::sessions::structured::model::ModelChoice;
+use micold_core::sessions::structured::permission::PromptCall;
 use micold_core::sessions::structured::Receipt;
 use micold_core::sessions::structured::{
     ControlOutcome, EventHistory, InterruptAsk, LineSplitter, NoticeKind, SequencedEvent,
@@ -232,7 +232,18 @@ pub enum ControlFailed {
     Stopped,
     /// Writing the request to the CLI's stdin failed.
     Unsent(io::Error),
+    /// The CLI has no such setter, or did not advertise it: nothing was sent.
+    Unsupported,
 }
+
+/// How long an interrupt may wait for a startup handshake the agent never answers before the
+/// process is killed and the turn ends interrupted.
+pub const HANDSHAKE_GRACE: Duration = Duration::from_secs(15);
+
+/// The user's side of an agent's permission request, handed over by the stdout reader: the call to
+/// show, and where the verdict goes. The handler must answer once, and may do so from any thread.
+pub type PermissionHandler =
+    Arc<dyn Fn(PromptCall, Box<dyn FnOnce(PermissionVerdict) + Send>) + Send + Sync>;
 
 /// Why a running session's CLI did not change its permission mode (FR-017): the user is told this.
 #[derive(Debug)]
@@ -253,6 +264,9 @@ impl From<ControlFailed> for ModeChangeFailed {
             ControlFailed::NoAnswer => Self::NoAnswer,
             ControlFailed::Stopped => Self::Stopped,
             ControlFailed::Unsent(err) => Self::Unsent(err),
+            ControlFailed::Unsupported => {
+                Self::Refused("This agent has no such setting.".to_owned())
+            }
         }
     }
 }
@@ -414,6 +428,7 @@ pub fn effort_change_failed(failed: &ControlFailed) -> String {
         ControlFailed::Unsent(err) => {
             format!("The effort change could not be sent to the CLI: {err}")
         }
+        ControlFailed::Unsupported => "This agent has no effort setting.".to_owned(),
     }
 }
 
@@ -438,6 +453,10 @@ pub fn model_change_failed(failed: &ControlFailed) -> String {
         ControlFailed::Stopped => "Claude stopped before it answered.".to_owned(),
         ControlFailed::Unsent(err) => {
             format!("The model change could not be sent to the CLI: {err}")
+        }
+        ControlFailed::Unsupported => {
+            "This agent does not advertise a model setting; the choice applies to its next session."
+                .to_owned()
         }
     }
 }
@@ -598,6 +617,10 @@ pub struct StructuredSession {
     /// Set before the daemon kills the process: its exit was asked for, so an idle exit adds no
     /// note (#2232 R1 b).
     stop_asked: Arc<AtomicBool>,
+    /// Where an interrupt ends the session's pending permission requests, for a backend whose
+    /// protocol makes the client answer them on cancel (#2740 M2a review M1): set once by
+    /// [`Self::spawn_serving`].
+    cancel_endings: std::sync::OnceLock<Arc<crate::sessions::permission::Endings>>,
 }
 
 /// How many of a session's two readers have not yet seen end-of-file.
@@ -641,17 +664,64 @@ impl StructuredSession {
         on_report: impl FnMut(InputReport) + Send + 'static,
         on_end: impl FnOnce() + Send + 'static,
     ) -> io::Result<Self> {
-        Self::spawn_resuming(id, spec, extra_args, None, on_event, on_report, on_end)
+        Self::spawn_resuming(
+            id, spec, extra_args, None, None, on_event, on_report, on_end,
+        )
+    }
+
+    /// [`Self::spawn`] for the daemon: an ACP agent's permission requests become tasks on `tasks`
+    /// (see [`crate::sessions::permission::serve_acp`]), served by the service with the state.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_serving(
+        id: SessionId,
+        spec: &LaunchSpec,
+        extra_args: &[OsString],
+        tasks: tokio::sync::mpsc::UnboundedSender<crate::platform::state::AcpTask>,
+        endings: Arc<crate::sessions::permission::Endings>,
+        on_event: impl FnMut(StructuredEvent) + Send + 'static,
+        on_report: impl FnMut(InputReport) + Send + 'static,
+        on_end: impl FnOnce() + Send + 'static,
+    ) -> io::Result<Self> {
+        let watching = Arc::clone(&endings);
+        let handler: PermissionHandler = Arc::new(move |call, reply| {
+            // Watched here, on the reader thread, before the request is queued: the turn's or the
+            // process's end is signalled from this same thread, after the line that asked, so an
+            // end can never fall between the ask and the task that serves it (review M2).
+            let ending = watching.watch(id);
+            // A send fails only once the service is stopping: the agent is told nothing, and its
+            // process ends with the service.
+            let _ = tasks.send(Box::new(move |state| {
+                Box::pin(async move {
+                    crate::sessions::permission::serve_acp(&state, id, call, ending, reply).await;
+                })
+            }));
+        });
+        let session = Self::spawn_resuming(
+            id,
+            spec,
+            extra_args,
+            None,
+            Some(handler),
+            on_event,
+            on_report,
+            on_end,
+        )?;
+        let _ = session.cancel_endings.set(endings);
+        Ok(session)
     }
 
     /// [`Self::spawn`] that resumes the provider's own conversation `resume` (an ACP `sessionId`,
     /// [`Self::provider_session_id`] of the process before), where the CLI's protocol can; a CLI
     /// that cannot starts a new conversation and says so (#2740).
+    ///
+    /// `permissions` serves the CLI's own permission requests (ACP): without it each is declined.
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn_resuming(
         id: SessionId,
         spec: &LaunchSpec,
         extra_args: &[OsString],
         resume: Option<String>,
+        permissions: Option<PermissionHandler>,
         on_event: impl FnMut(StructuredEvent) + Send + 'static,
         on_report: impl FnMut(InputReport) + Send + 'static,
         on_end: impl FnOnce() + Send + 'static,
@@ -818,16 +888,39 @@ impl StructuredSession {
                         &reader_emit,
                         &reader_stop_asked,
                         // What the backend asks of the daemon in answer to a line (#2740).
-                        |line| {
-                            let written = write_whole(&mut lock(&reader_stdin), line);
-                            if let Err(err) = written {
-                                // A lost reply (a held prompt, a permission answer) leaves the
-                                // agent waiting: say so rather than stall the turn unexplained.
-                                tracing::warn!(session = %id.0, %err, "a reply to the agent could not be written");
-                                lock(&reader_emit_reply).emit(StructuredEvent::Notice {
-                                    kind: NoticeKind::Info,
-                                    text: format!("A reply to the agent could not be sent: {err}"),
-                                });
+                        |line| write_reply(id, &reader_stdin, &reader_emit_reply, line),
+                        // A permission request waits for the user, off this thread.
+                        |ask| {
+                            let call = ask.call.clone();
+                            let (stdin, emit, backend) = (
+                                Arc::clone(&reader_stdin),
+                                Arc::clone(&reader_emit_reply),
+                                Arc::clone(&reader_backend),
+                            );
+                            let answer = move |verdict| {
+                                let line = backend.encode_permission_reply(&ask, verdict);
+                                write_reply(id, &stdin, &emit, &line);
+                                ask
+                            };
+                            match &permissions {
+                                Some(handler) => {
+                                    handler(
+                                        call,
+                                        Box::new(move |verdict| {
+                                            answer(verdict);
+                                        }),
+                                    );
+                                }
+                                None => {
+                                    let ask = answer(PermissionVerdict::Cancelled);
+                                    lock(&reader_emit_reply).emit(StructuredEvent::Notice {
+                                        kind: NoticeKind::Info,
+                                        text: format!(
+                                            "Declined a permission request: {}",
+                                            ask.call.tool_name
+                                        ),
+                                    });
+                                }
                             }
                         },
                         |read| {
@@ -909,6 +1002,7 @@ impl StructuredSession {
             output_ended,
             torn_down: AtomicBool::new(false),
             stop_asked,
+            cancel_endings: std::sync::OnceLock::new(),
         };
         // #943 R1: ask for the commands and models before anything else reaches stdin; the
         // answer is not waited for. A CLI that cannot take it leaves the list unknown.
@@ -1083,11 +1177,55 @@ impl StructuredSession {
                 }
                 emit.emit(StructuredEvent::InterruptAsked);
             }
-            return write_whole(
+            write_whole(
                 &mut stdin,
                 &self.backend.encode_interrupt(&next_request_id()),
-            )
-            .map(|()| true);
+            )?;
+            drop(stdin);
+            // The agent waits for the answer of each request it asked, and the user can no longer
+            // give one: withdraw them, which answers each `cancelled` (review M1).
+            if self.backend.answers_prompts_on_cancel() {
+                if let Some(endings) = self.cancel_endings.get() {
+                    endings.end(
+                        self.id,
+                        micold_core::platform::protocol::messages::WithdrawReason::TurnEnded,
+                    );
+                }
+            }
+            return Ok(true);
+        }
+    }
+
+    /// Whether the CLI's startup handshake is still open: an interrupt then cancels nothing in the
+    /// agent, and one that never answers needs [`Self::watch_stalled_interrupt`].
+    pub fn handshake_open(&self) -> bool {
+        self.backend.handshake_open()
+    }
+
+    /// [`Self::watch_stalled_interrupt_after`] with [`HANDSHAKE_GRACE`].
+    pub fn watch_stalled_interrupt(self: &Arc<Self>, turn: TurnId) {
+        self.watch_stalled_interrupt_after(turn, HANDSHAKE_GRACE);
+    }
+
+    /// After an interrupt of `turn` written while the handshake was open: end the process if the
+    /// turn is still open after `grace` (an agent that never answers cannot cancel its turn), so
+    /// the reader's end-of-file closes it interrupted. Runs on its own thread.
+    pub fn watch_stalled_interrupt_after(self: &Arc<Self>, turn: TurnId, grace: Duration) {
+        let session = Arc::clone(self);
+        let started = std::thread::Builder::new()
+            .name(format!("stream-stall-{}", self.id))
+            .spawn(move || {
+                std::thread::sleep(grace);
+                if lock(&session.turn).is_open(turn)
+                    && session.handshake_open()
+                    && !session.output_ended()
+                {
+                    tracing::warn!(session = %session.id.0, "the agent never answered its handshake; ending it for the interrupt");
+                    let _ = session.kill();
+                }
+            });
+        if let Err(err) = started {
+            tracing::warn!(session = %self.id.0, %err, "the stalled-interrupt watch did not start");
         }
     }
 
@@ -1113,12 +1251,16 @@ impl StructuredSession {
         choice: &ModelChoice,
     ) -> Result<(String, oneshot::Receiver<ControlOutcome>), ControlFailed> {
         let request_id = next_request_id();
+        let line = self
+            .backend
+            .encode_set_model(&request_id, choice)
+            .ok_or(ControlFailed::Unsupported)?;
         let answer = self
             .control
             .wait_for(&request_id)
             .ok_or(ControlFailed::Stopped)?;
         self.note_model_ask(&request_id, choice, false);
-        if let Err(err) = self.write_line(&encode_set_model(&request_id, choice)) {
+        if let Err(err) = self.write_line(&line) {
             self.forget_model_ask(&request_id);
             return Err(ControlFailed::Unsent(err));
         }
@@ -1155,6 +1297,10 @@ impl StructuredSession {
         level: Option<&EffortLevel>,
     ) -> Result<(String, oneshot::Receiver<ControlOutcome>), ControlFailed> {
         let request_id = next_request_id();
+        let line = self
+            .backend
+            .encode_apply_effort(&request_id, level)
+            .ok_or(ControlFailed::Unsupported)?;
         let answer = self
             .control
             .wait_for(&request_id)
@@ -1162,7 +1308,7 @@ impl StructuredSession {
         let mut stdin = lock(&self.stdin);
         self.write_deferred(&mut stdin);
         self.note_effort_ask(&request_id, Some(choice.clone()), level.cloned(), false);
-        if let Err(err) = write_whole(&mut stdin, &encode_apply_effort(&request_id, level)) {
+        if let Err(err) = write_whole(&mut stdin, &line) {
             self.forget_effort_ask(&request_id);
             return Err(ControlFailed::Unsent(err));
         }
@@ -1296,7 +1442,13 @@ impl StructuredSession {
             return;
         };
         let request_id = next_request_id();
-        let line = encode_apply_effort(&request_id, level.as_ref());
+        // A CLI with no effort setter is sent nothing (its choice applies to the next launch).
+        let Some(line) = self
+            .backend
+            .encode_apply_effort(&request_id, level.as_ref())
+        else {
+            return;
+        };
         let pick = choice.is_some();
         if pick {
             self.effort_pick_sent.store(true, Ordering::SeqCst);
@@ -1319,8 +1471,12 @@ impl StructuredSession {
             return;
         };
         let request_id = next_request_id();
+        // A CLI with no model setter, or none advertised, is sent nothing (the next launch applies it).
+        let Some(line) = self.backend.encode_set_model(&request_id, &choice) else {
+            return;
+        };
         self.note_model_ask(&request_id, &choice, true);
-        if let Err(err) = write_whole(stdin, &encode_set_model(&request_id, &choice)) {
+        if let Err(err) = write_whole(stdin, &line) {
             self.forget_model_ask(&request_id);
             tracing::warn!(session = %self.id.0, %err, "the deferred model change could not be written");
         }
@@ -1346,10 +1502,14 @@ impl StructuredSession {
     /// not touched. The write may block briefly on the pipe, as a user message's does.
     pub async fn set_permission_mode(&self, mode: PermissionMode) -> Result<(), ModeChangeFailed> {
         let request_id = next_request_id();
-        match self
-            .send_control(&request_id, &encode_set_mode(&request_id, mode))
-            .await?
-        {
+        if let Some(why) = self.backend.mode_refusal(mode) {
+            return Err(ModeChangeFailed::Refused(why));
+        }
+        // A CLI with no mode to switch (or none advertised): the mode is Micold's alone.
+        let Some(line) = self.backend.encode_set_mode(&request_id, mode) else {
+            return Ok(());
+        };
+        match self.send_control(&request_id, &line).await? {
             ControlOutcome::Success(_) => Ok(()),
             ControlOutcome::Error { message, .. } => Err(ModeChangeFailed::Refused(message)),
         }
@@ -1492,6 +1652,7 @@ fn note_hand_over(emit: &mut Emit, ended: HandOverEnd) -> Handed {
 /// the end, a turn still in progress ends with its note, the last event of this process, and the
 /// end is reported with the turn it cut off. An idle exit the daemon did not ask for
 /// (`stop_asked`) returns its note instead, for the caller to emit after the process end.
+#[allow(clippy::too_many_arguments)]
 fn read_events(
     stdout: impl io::Read,
     backend: &dyn StructuredBackend,
@@ -1499,9 +1660,10 @@ fn read_events(
     emit: &Mutex<Emit>,
     stop_asked: &AtomicBool,
     reply: impl FnMut(&str),
+    on_ask: impl FnMut(PermissionAsk),
     mut on_read: impl FnMut(Read),
 ) -> Option<StructuredEvent> {
-    read_lines(stdout, backend, reply, |line| {
+    read_lines(stdout, backend, reply, on_ask, |line| {
         let event = match line {
             FromCli::Event(event) => *event,
             FromCli::Receipt(receipt) => {
@@ -1594,17 +1756,34 @@ enum FromCli {
     Receipt(Receipt),
 }
 
+/// Write `line`, a reply to the agent's own request (a held prompt, a permission answer), to the
+/// CLI's stdin. A lost reply leaves the agent waiting: say so rather than stall the turn
+/// unexplained.
+fn write_reply(id: SessionId, stdin: &Mutex<Option<ChildStdin>>, emit: &Mutex<Emit>, line: &str) {
+    if let Err(err) = write_whole(&mut lock(stdin), line) {
+        tracing::warn!(session = %id.0, %err, "a reply to the agent could not be written");
+        lock(emit).emit(StructuredEvent::Notice {
+            kind: NoticeKind::Info,
+            text: format!("A reply to the agent could not be sent: {err}"),
+        });
+    }
+}
+
 /// Read `stdout` to its end, each line's events and receipt in order, the trailing partial line last.
 fn read_lines(
     mut stdout: impl io::Read,
     backend: &dyn StructuredBackend,
     mut reply: impl FnMut(&str),
+    mut on_ask: impl FnMut(PermissionAsk),
     mut on_line: impl FnMut(FromCli),
 ) {
     let mut one = |line: &str| {
         let outcome = backend.on_line(line);
         for write in &outcome.writes {
             reply(write);
+        }
+        for ask in outcome.asks {
+            on_ask(ask);
         }
         if let Some(receipt) = outcome.receipt {
             on_line(FromCli::Receipt(receipt));
@@ -1799,6 +1978,7 @@ mod tests {
             bytes,
             &backend::ClaudeBackend,
             |_| {},
+            |ask| panic!("no permission ask expected: {ask:?}"),
             |line| match line {
                 FromCli::Event(event) => got.push(*event),
                 FromCli::Receipt(receipt) => panic!("no receipt expected: {receipt:?}"),

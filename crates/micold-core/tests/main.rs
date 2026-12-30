@@ -19,6 +19,7 @@ mod support;
 #[path = "support/test_wiring.rs"]
 mod test_wiring;
 
+mod acp_controls;
 mod acp_decode;
 mod agent_run;
 mod ai_cli_registry;

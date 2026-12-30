@@ -63,6 +63,7 @@ async fn ask_env(
                 req: got,
                 available,
                 env,
+                ..
             }) => {
                 assert_eq!(
                     got, req,

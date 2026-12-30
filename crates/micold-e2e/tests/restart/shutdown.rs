@@ -64,7 +64,7 @@ fn prepared(name: &str) -> Option<(Cluster, Api)> {
     Some((cluster, api))
 }
 
-/// A SIGTERM into the container, then a second one a second later: `/readyz` is 503 within a few
+/// A SIGTERM into the container and at once a second one to the same process: `/readyz` is 503 within a few
 /// seconds when the poll catches it, the client is told and closed 1012, the container exits 0 inside the deadline, and a
 /// second signal does not hold it up.
 #[test]
@@ -104,13 +104,11 @@ fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
     };
     let signalled = Instant::now();
     // The image is distroless, so the signal goes in from the kind node (Cluster::signal_orchestrator).
+    // The second signal follows at once, while it drains, and goes to the same process (it may
+    // already be gone): never to the replacement, which it would stop (#3209).
     cluster
-        .signal_orchestrator("TERM")
-        .unwrap_or_else(|e| panic!("the first SIGTERM was not sent: {e}"));
-
-    // A second signal while it drains (it may already be gone: the exec then fails, harmlessly).
-    std::thread::sleep(Duration::from_secs(1));
-    let _ = cluster.signal_orchestrator("TERM");
+        .signal_orchestrator_twice("TERM")
+        .unwrap_or_else(|e| panic!("SIGTERM was not sent: {e}"));
 
     let (noticed, closed) = until_closed(&mut ws);
     assert!(noticed, "the client was not sent going_away ({closed})");
@@ -157,6 +155,11 @@ fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
 
     ready(&cluster);
     api.wait_online(DAEMONS[0], Duration::from_secs(120));
+    assert_eq!(
+        restarts(&cluster),
+        before + 1,
+        "one drain, one restart: the second SIGTERM changed nothing and missed the replacement"
+    );
 }
 
 /// What a rollout does: the pod is deleted, the orchestrator gets the kubelet's SIGTERM, tells the

@@ -109,6 +109,44 @@ pub fn agent_capabilities(result: &Value) -> AgentCapabilities {
     }
 }
 
+/// What a `session/new` (or `session/load`) result advertises the client may change.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AdvertisedControls {
+    /// `modes.availableModes[].id`.
+    pub modes: Vec<String>,
+    /// The `configOptions` entry of category `mode`: its id and the values it takes.
+    pub mode_option: Option<(String, Vec<String>)>,
+    /// `models.availableModels[].modelId` (unstable in ACP).
+    pub models: Vec<String>,
+}
+
+/// The setters a `session/new` result advertises; everything absent stays empty.
+pub fn advertised_controls(result: &Value) -> AdvertisedControls {
+    let ids = |list: &Value, key: &str| -> Vec<String> {
+        list.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item[key].as_str().map(str::to_string))
+            .collect()
+    };
+    let mode_option = result["configOptions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|option| option["category"].as_str() == Some("mode"))
+        .and_then(|option| {
+            Some((
+                option["id"].as_str()?.to_string(),
+                ids(&option["options"], "value"),
+            ))
+        });
+    AdvertisedControls {
+        modes: ids(&result["modes"]["availableModes"], "id"),
+        mode_option,
+        models: ids(&result["models"]["availableModels"], "modelId"),
+    }
+}
+
 /// The `sessionId` of a `session/new` result.
 pub fn session_id_of(result: &Value) -> Option<String> {
     result["sessionId"].as_str().map(str::to_string)
@@ -266,7 +304,9 @@ pub struct StopOutcome {
 pub fn stop_outcome(reason: &str) -> StopOutcome {
     let (subtype, is_error, notice) = match reason {
         "end_turn" => ("success", false, None),
-        "cancelled" => ("cancelled", false, None),
+        // An error result, as Claude's interrupted turn is: the transcript shows it as interrupted
+        // when Stop was asked (M1c L2).
+        "cancelled" => ("cancelled", true, None),
         "refusal" | "max_tokens" | "max_turn_requests" => (
             reason,
             true,

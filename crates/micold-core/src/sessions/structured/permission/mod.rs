@@ -14,7 +14,7 @@ pub use decision::{answer, input_preview, validate, DecisionRefusal, PREVIEW_BYT
 pub use request::{
     classify, parse_call, Malformed, PromptCall, Question, QuestionOption, RequestKind,
 };
-pub use rules::AllowRule;
+pub use rules::{AllowRule, AlwaysScope};
 
 use crate::sessions::session::PermissionMode;
 

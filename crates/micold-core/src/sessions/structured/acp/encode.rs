@@ -70,3 +70,40 @@ pub fn encode_error_reply(id: &Value, method: &str) -> String {
         "error": {"code": -32601, "message": format!("Method not found: {method}")}
     }))
 }
+
+/// `session/set_mode`: switch the agent to its advertised mode `mode_id`.
+pub fn encode_set_mode(id: u64, session_id: &str, mode_id: &str) -> String {
+    request(
+        id,
+        "session/set_mode",
+        json!({"sessionId": session_id, "modeId": mode_id}),
+    )
+}
+
+/// `session/set_config_option`: set the advertised option `config_id` to `value`.
+pub fn encode_set_config_option(id: u64, session_id: &str, config_id: &str, value: &str) -> String {
+    request(
+        id,
+        "session/set_config_option",
+        json!({"sessionId": session_id, "configId": config_id, "value": value}),
+    )
+}
+
+/// `session/set_model` (unstable in ACP: a dialect fallback for agents that advertise models but no
+/// config option for them).
+pub fn encode_set_model(id: u64, session_id: &str, model_id: &str) -> String {
+    request(
+        id,
+        "session/set_model",
+        json!({"sessionId": session_id, "modelId": model_id}),
+    )
+}
+
+/// The reply to the agent's permission request `id` that picks its option `option_id`.
+pub fn encode_permission_selected(id: &Value, option_id: &str) -> String {
+    line(json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {"outcome": {"outcome": "selected", "optionId": option_id}}
+    }))
+}
