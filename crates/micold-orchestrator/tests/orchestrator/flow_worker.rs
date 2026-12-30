@@ -712,9 +712,10 @@ async fn a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator() {
     let late = stand.worker_says(&ready, "report_not_ready", report.clone());
     assert_eq!(late.await.unwrap_err().code, "wrong_phase");
 
-    // One place in Plan, so the next task waits for it.
+    // One place in Plan, so the next task waits for it. Auto-start comes on after this task's start
+    // by hand, which a look of the runtime would else be first to make.
     let mut ws = stand.api.client().await;
-    let kanban = json!({"limits": {"plan": 1}, "rules": {"auto_start": true}});
+    let kanban = json!({"limits": {"plan": 1}});
     let saved = ws
         .ask(json!({"id":1,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
         .await;
@@ -723,6 +724,11 @@ async fn a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator() {
     let (row, before) = stand.by_flow(&office, &files, Some(41)).await;
     let task = row.task.clone().unwrap();
     let next = stand.enqueue(&office, "next").await;
+    let kanban = json!({"limits": {"plan": 1}, "rules": {"auto_start": true}});
+    let saved = ws
+        .ask(json!({"id":3,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
+        .await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
     stand.passes(10).await;
     assert_eq!(stand.task(&office, &next).await["phase"], "todo");
     let first = json!({"task": task, "hold": []});
@@ -773,9 +779,10 @@ async fn a_task_that_is_not_ready_waits_in_to_do_for_its_coordinator() {
     is_not_ready(&stored(stand.dir(), &task).await);
     assert_eq!(told().await.len(), 1);
 
-    // Its coordinator starts it: another start, which begins at the first action.
-    let kanban = json!({"limits": {"plan": 3}, "rules": {"auto_start": true}});
-    ws.ask(json!({"id":3,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
+    // Its coordinator starts it: another start, which begins at the first action. Auto-start goes off
+    // first: a start lifts the hold before it claims the task, and a look in between would claim it.
+    let kanban = json!({"limits": {"plan": 3}, "rules": {"auto_start": false}});
+    ws.ask(json!({"id":4,"type":"update_project","project":A,"patch":{"kanban":kanban}}))
         .await;
     let (again, flow) = stand.works_on(&office, &task).await;
     assert_ne!((&again.unit, &flow.digest), (&row.unit, &before.digest));
