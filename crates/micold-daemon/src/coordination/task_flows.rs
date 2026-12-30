@@ -277,6 +277,7 @@ impl TaskFlows for StoredFlows {
         std::fs::write(files.of("workspace"), folders.join("\n")).map_err(failed)?;
 
         let role = RoleFacts {
+            rules: launch.rules.map(str::to_owned),
             project: launch.project.map(str::to_owned),
             task: Some(facts.task.clone()),
             auto_fix: launch.auto_fix,

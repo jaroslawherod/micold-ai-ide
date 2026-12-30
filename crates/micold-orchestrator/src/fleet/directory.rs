@@ -656,6 +656,19 @@ impl Worker {
             Self::Unit(unit) => coordination.fix_rule_of_unit(unit),
         }
     }
+
+    /// The implementation rules of the task's project (#3160); `None` where there are none.
+    /// **Blocking.**
+    fn rules(
+        &self,
+        coordination: &crate::coordination::service::CoordinationService,
+    ) -> Result<Option<String>, crate::trackers::tokens::TokenFailure> {
+        match self {
+            Self::Task(Some(task)) => coordination.rules_of_task(task),
+            Self::Task(None) => Ok(None),
+            Self::Unit(unit) => coordination.rules_of_unit(unit),
+        }
+    }
 }
 
 /// What [`InProcess::rehold_locations`] sent: the project paths ordered, and the conversations
@@ -2158,6 +2171,7 @@ impl InProcess {
                 _ => Worker::Task(named),
             };
             let auto_fix = worker.fix_rule(&services.coordination)?;
+            let rules = worker.rules(&services.coordination)?;
             let access = given
                 .or(unit.map(|unit| unit.record.project))
                 .unwrap_or_else(|| identity.as_str().to_owned());
@@ -2166,6 +2180,7 @@ impl InProcess {
                 .location_order(&actor, &identity, &access, asked, &dir_name)?;
             Ok::<_, crate::trackers::tokens::TokenFailure>(handed.map(|mut handed| {
                 handed.order.auto_fix = auto_fix;
+                handed.order.rules = rules;
                 handed
             }))
         })
@@ -2186,7 +2201,8 @@ impl InProcess {
             && order.upstreams.is_empty()
             && order.git_identity.is_none()
             && order.tracker.is_none()
-            && order.auto_fix.is_none();
+            && order.auto_fix.is_none()
+            && order.rules.is_none();
         let upstreamed = order.clone();
         let order = ClientMsg::WorkOrder {
             req: REQ,
@@ -3610,6 +3626,18 @@ impl InProcess {
                 "this daemon is too old to hold a coordinator's state area",
             ));
         }
+        if matches!(
+            ask,
+            crate::coordination::coordinator_runtime::AreaAsk::Files { .. }
+        ) && !self.announced(
+            daemon,
+            micold_core::coordination::work_order::CAP_COORDINATOR_AREA_FILES,
+        ) {
+            return Err(ApiError::refused(
+                "daemon_too_old",
+                "this daemon is too old to show a coordinator's state area",
+            ));
+        }
         if let crate::coordination::coordinator_runtime::AreaAsk::Start { picks, .. } = &mut ask {
             *picks = self.sendable(daemon, std::mem::take(picks));
         }
@@ -3618,10 +3646,11 @@ impl InProcess {
             &mut conversation,
             &ask.into_message(REQ),
             COORDINATOR_AREA_DEADLINE,
-            |kind, _| match kind {
-                ErrorKind::Busy => "occupied".into(),
-                ErrorKind::NotFound => "area_missing".into(),
-                other => refusal_reason(other),
+            |kind, detail| match (kind, detail) {
+                (ErrorKind::Busy, _) => "occupied".into(),
+                (ErrorKind::NotFound | ErrorKind::InvalidInput, Some(code)) => code,
+                (ErrorKind::NotFound, None) => "area_missing".into(),
+                (other, _) => refusal_reason(other),
             },
         )
         .await
@@ -3891,6 +3920,7 @@ impl InProcess {
                 .projects
                 .workspace_access(&identity, &labels, task)?;
             access.auto_fix = worker.fix_rule(&services.coordination)?;
+            access.rules = worker.rules(&services.coordination)?;
             Ok::<_, crate::trackers::tokens::TokenFailure>(access)
         })
         .await

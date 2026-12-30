@@ -24,6 +24,8 @@ pub struct CoordinationService {
     pub(crate) coordinators: Arc<crate::coordination::coordinators_store::SqlCoordinatorStore>,
     /// The default models of Settings (#2992, migration 0039).
     pub(crate) default_models: crate::coordination::default_models_store::SqlDefaultModelsStore,
+    /// The projects' implementation rules (#3160, migration 0051).
+    pub(crate) rules: crate::coordination::rules_store::SqlRulesStore,
     /// The coordinators' runtime and state areas (#2460, migration 0019).
     pub(crate) coordinator_runtime:
         crate::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore,
@@ -51,7 +53,7 @@ pub struct CoordinationService {
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
     /// The flow each task got at its start (#3060, migration 0047).
     pub(crate) flows: crate::coordination::task_flows_store::SqlTaskFlowsStore,
-    /// Which steps of those flows ran (#3061, migration 0051).
+    /// Which steps of those flows ran (#3061, migration 0052).
     pub(crate) steps: crate::coordination::task_steps_store::SqlTaskStepsStore,
     /// The hand-off of each finished task (#3060, migration 0047).
     pub(crate) hand_offs: crate::coordination::hand_offs_store::SqlHandOffsStore,
@@ -116,6 +118,10 @@ impl CoordinationService {
                 ),
             ),
             default_models: crate::coordination::default_models_store::SqlDefaultModelsStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
+            rules: crate::coordination::rules_store::SqlRulesStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
             ),

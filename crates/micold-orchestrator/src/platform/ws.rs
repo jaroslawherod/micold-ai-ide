@@ -17,11 +17,12 @@ use std::time::Duration;
 
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
+use micold_core::platform::area_files::{AreaFilesAnswer, AreaFilesAsk};
 use micold_core::platform::client_api::classify::{classify, Access, KINDS};
 use micold_core::platform::client_api::log::Since;
 use micold_core::platform::client_api::messages::{
     Change, ClientRequest, ErrorCode, ProposalAnswer, RequestBody, ServerBody, ServerMessage,
-    SignedInUser,
+    SignedInUser, StateFileWrite,
 };
 use micold_core::platform::client_api::origin::OriginAllowList;
 use micold_core::platform::client_api::session_input::QueueChange;
@@ -2217,6 +2218,66 @@ impl Connection {
             RequestBody::GetCoordinatorRuntime { coordinator } => {
                 runtime_answer(id, self.coordinating(id)?.runtime(coordinator).await)?
             }
+            // A coordinator's state area (#3160): who may as `classify` says.
+            RequestBody::ListStateFiles { coordinator } => {
+                self.state_files(id, coordinator, AreaFilesAsk::List)
+                    .await?
+            }
+            RequestBody::ReadStateFile { coordinator, path } => {
+                let ask = AreaFilesAsk::Read { path };
+                self.state_files(id, coordinator, ask).await?
+            }
+            RequestBody::WriteStateFile {
+                coordinator,
+                path,
+                content,
+                base,
+            } => {
+                let ask = AreaFilesAsk::Write {
+                    path,
+                    content,
+                    base,
+                };
+                self.state_files(id, coordinator, ask).await?
+            }
+            RequestBody::GetImplementationRules { project } => {
+                self.token_store(id, move |s| {
+                    s.coordination
+                        .implementation_rules(&project)
+                        .map(|rules| ServerBody::ImplementationRules { rules })
+                })
+                .await?
+            }
+            RequestBody::SetImplementationRules {
+                project,
+                text,
+                base,
+            } => {
+                let (_, user) = self.named_user();
+                let changed = project.clone();
+                let body = self
+                    .token_store(id, move |s| {
+                        s.coordination
+                            .set_implementation_rules(&user, &project, &text, &base)
+                            .map(|(saved, rules)| ServerBody::ImplementationRulesSaved {
+                                saved,
+                                rules,
+                            })
+                    })
+                    .await?;
+                if matches!(
+                    body,
+                    ServerBody::ImplementationRulesSaved { saved: true, .. }
+                ) {
+                    let coordinating = self.coordinating(id)?;
+                    let project = changed.clone();
+                    tokio::task::spawn_blocking(move || coordinating.tell_rules(&project));
+                    self.hand_out_fix_rule(crate::platform::fix_rule::FixRuleChange::Project(
+                        changed,
+                    ));
+                }
+                body
+            }
             RequestBody::DismissTrackerNotice { project } => {
                 self.token_store(id, move |s| {
                     s.projects
@@ -2451,6 +2512,35 @@ impl Connection {
             ErrorCode::Forbidden,
             why,
         )))
+    }
+
+    /// One request about a coordinator's state area (#3160), answered as the client reads it.
+    async fn state_files(
+        &self,
+        id: u64,
+        coordinator: String,
+        ask: AreaFilesAsk,
+    ) -> Result<ServerBody, Box<ServerMessage>> {
+        let answered = self.coordinating(id)?.state_files(coordinator, ask).await;
+        let answer = answered.map_err(|e| Box::new(e.to_message(id)))?;
+        Ok(match answer {
+            AreaFilesAnswer::Listed(files) => ServerBody::StateFiles { files },
+            AreaFilesAnswer::File {
+                content,
+                version,
+                editable,
+            } => ServerBody::StateFile {
+                content,
+                version,
+                editable,
+            },
+            AreaFilesAnswer::Written { version } => ServerBody::StateFileWritten {
+                outcome: StateFileWrite::Written { version },
+            },
+            AreaFilesAnswer::Conflict { content, version } => ServerBody::StateFileWritten {
+                outcome: StateFileWrite::Conflict { content, version },
+            },
+        })
     }
 
     /// Hand the workers that `change` concerns their new rule; the answer does not wait for it.

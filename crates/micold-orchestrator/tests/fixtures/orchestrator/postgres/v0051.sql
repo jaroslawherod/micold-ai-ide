@@ -1,4 +1,4 @@
--- Schema version 51 seed (#3061): version 50's rows, and what a task's worker did and reported.
+-- Schema version 50 seed (#2904): version 49's rows, with a task whose worker is dead.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -86,6 +86,4 @@ INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, first_at, last
 INSERT INTO token_use_days VALUES ('default','s1',0,'{"v":1}');
 INSERT INTO token_use_requests VALUES ('default','msg_1','s1');
 INSERT INTO token_use_marks VALUES ('default','project','p1','never_used','tool','done',0,'u1',152);
-INSERT INTO task_steps VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','d1g',1798329600000,4,'{"standing":null,"actions":[]}','{"standing":null,"passed":0,"total":0}',153);
-INSERT INTO step_reports VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool',5,'d1g','c0ffee',152000,NULL,NULL,NULL);
-INSERT INTO step_reports VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','tool',6,'d1g',NULL,NULL,'beef','[]',153000);
+INSERT INTO implementation_rules VALUES ('default','remote:github.com/acme-org/app','Write the test first.','Ada',147);

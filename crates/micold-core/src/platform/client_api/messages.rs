@@ -1258,6 +1258,48 @@ pub enum RequestBody {
         /// The coordinator's id.
         coordinator: String,
     },
+    /// The files of a coordinator's state area (#3160); answered `state_files`. Refused
+    /// `area_missing`, `daemon_offline` or `daemon_too_old`.
+    ListStateFiles {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// One file of a coordinator's state area (#3160); answered `state_file`. Refused as
+    /// `list_state_files`, and `file_missing` or `invalid_area_path`.
+    ReadStateFile {
+        /// The coordinator's id.
+        coordinator: String,
+        /// Relative to the area, `/` separated.
+        path: String,
+    },
+    /// Replace one file of a coordinator's state area (#3160), if it is still the version `base`;
+    /// answered `state_file_written`. Owner and operator.
+    WriteStateFile {
+        /// The coordinator's id.
+        coordinator: String,
+        /// `memory.md`, `decisions.md` or a file under `notes/`.
+        path: String,
+        /// The whole new text.
+        content: String,
+        /// The version the text was made from; absent for a file that must not exist yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
+    },
+    /// A project's implementation rules (#3160); answered `implementation_rules`.
+    GetImplementationRules {
+        /// The project's registry identity.
+        project: String,
+    },
+    /// Replace a project's implementation rules (#3160), if they are still the version `base`;
+    /// answered `implementation_rules_saved`. Owner and operator. Refused `too_long`.
+    SetImplementationRules {
+        /// The project's registry identity.
+        project: String,
+        /// The whole new text; empty for no rules.
+        text: String,
+        /// The version of the rules the text was made from.
+        base: String,
+    },
     /// Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there
     /// is none (#2341). Owner only, as `update_project`.
     DismissTrackerNotice {
@@ -2205,6 +2247,11 @@ impl RequestBody {
             | Self::AnswerWorkerProposal { .. }
             | Self::WorkerSettings { .. }
             | Self::RevertWorkerChange { .. }
+            | Self::ListStateFiles { .. }
+            | Self::ReadStateFile { .. }
+            | Self::WriteStateFile { .. }
+            | Self::GetImplementationRules { .. }
+            | Self::SetImplementationRules { .. }
             | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
@@ -2891,6 +2938,38 @@ pub enum ServerBody {
     WorkerSettings {
         /// How the project's workers run.
         settings: Box<WorkerSettingsView>,
+    },
+    /// The answer to `list_state_files` (#3160).
+    StateFiles {
+        /// By path.
+        files: Vec<crate::platform::area_files::AreaFile>,
+    },
+    /// The answer to `read_state_file` (#3160).
+    StateFile {
+        /// The text; absent when it is too large or not text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+        /// Its version, which a write names.
+        version: String,
+        /// Whether the user may write it.
+        editable: bool,
+    },
+    /// The answer to `write_state_file` (#3160).
+    StateFileWritten {
+        /// What came of it.
+        outcome: StateFileWrite,
+    },
+    /// The answer to `get_implementation_rules` (#3160).
+    ImplementationRules {
+        /// The rules now.
+        rules: ImplementationRules,
+    },
+    /// The answer to `set_implementation_rules` (#3160).
+    ImplementationRulesSaved {
+        /// Whether the text is stored; `false` when the rules changed since `base`.
+        saved: bool,
+        /// The rules now: the stored text, or the one that was not seen.
+        rules: ImplementationRules,
     },
     /// The answer to `revert_worker_change` (#2996).
     WorkerChangeReverted {
@@ -3607,6 +3686,46 @@ pub struct WorkerSettingsMark {
     pub project: String,
     /// Another one for other values, limits or changes; it says nothing else.
     pub revision: String,
+}
+
+/// What came of a user's write of a state area file (#3160).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum StateFileWrite {
+    /// Stored and committed.
+    Written {
+        /// The new version.
+        version: String,
+    },
+    /// The file is not the version the text was made from: nothing was written.
+    Conflict {
+        /// The text there now; absent when the file is gone, too large or not text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+        /// Its version; absent when the file is gone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
+}
+
+/// The longest implementation rules, in bytes (#3160).
+pub const MAX_RULES_BYTES: usize = 16 * 1024;
+
+/// A project's implementation rules (#3160): the user's binding text on how its tasks are done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ImplementationRules {
+    /// The project's registry identity.
+    pub project: String,
+    /// The text; empty for no rules.
+    pub text: String,
+    /// The version of `text`, which a change names.
+    pub version: String,
+    /// Who changed them last; absent while nobody did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_by: Option<String>,
+    /// When, in unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
 }
 
 /// The most rows one `list_children` answer carries (contracts/client-api.md).

@@ -22,7 +22,7 @@ flow program (`flow/`)
 
 **Primary Dependencies**: no new crate, npm package or Python package
 
-**Storage**: the orchestrator's database (SQLite and PostgreSQL), one migration `0051_task_steps.sql` with two tables; new keys in the
+**Storage**: the orchestrator's database (SQLite and PostgreSQL), one migration `0052_task_steps.sql` with two tables; new keys in the
 worker's journal on the daemon's volume ([data-model.md](data-model.md))
 
 **Testing**: `unittest` for the flow program, `cargo test`, the orchestrator suite over real sockets with real daemons and the real
@@ -305,7 +305,7 @@ crates/micold-core/src/platform/mcp/errors.rs           # steps_missing, steps_u
 crates/micold-core/prompts/worker.md                    # a report can be refused, and what then
 crates/micold-daemon/src/platform/task_flows.rs, server.rs; coordination/task_flows.rs
 crates/micold-daemon/src/fleet/orchestrator_link/       # new task_steps.rs
-crates/micold-orchestrator/migrations/{sqlite,postgres}/0051_task_steps.sql   # and tests/fixtures/orchestrator/*/v0051.sql
+crates/micold-orchestrator/migrations/{sqlite,postgres}/0052_task_steps.sql   # and tests/fixtures/orchestrator/*/v0052.sql
 crates/micold-orchestrator/src/coordination/            # new task_steps_store.rs, project_flow.rs,
                                                         # operations/{record_steps,judge_report,read_project_flow}.rs;
                                                         # operations/{report_pr,watch_pr,report_done,report_hand_off,
