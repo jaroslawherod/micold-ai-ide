@@ -13,8 +13,8 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -31,7 +31,6 @@
 
 ## Notes
 
-- One marker is open: FR-021 (what the answer about room may be read from), pending with the coordinator. Until it is
-  answered and written as a MUST statement, *testable and unambiguous* stays open.
+- FR-021 is answered by the coordinator (2026-12-30): no new right on the cluster, "not known" where today's do not suffice.
 - The section *What changes from earlier specs* and FR-021 name custom resources and cluster rights, because earlier specs
   made those rules part of the product's contract. How the choice travels is left to the plan.

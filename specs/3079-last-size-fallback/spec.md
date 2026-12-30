@@ -43,6 +43,8 @@ confirmation of a larger size whether the cluster has room for it now.
   refused it counts limits. _(agent-resolved: specs/3110-memory-request/spec.md#FR-009)_
 - Q: What is compared for the answer about room when only a limit is raised? → A: The requests with the nodes, and the
   limits only with a quota that counts limits. _(agent-resolved: specs/3110-memory-request/spec.md#FR-009)_
+- Q: What may the answer about room be read from? → A: Only from what is readable today, with no new right on the
+  cluster; otherwise it is "not known". _(coordinator)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -231,10 +233,11 @@ what it says.
 - **FR-020**: "There is room" and "there is no room" MUST be said only when it is known for the nodes and for each quota that
   applies: the requests against the nodes, and each quota against what it counts, requests or limits. What is missing or cannot be read MUST give "not known". The answer MUST be at most 60 seconds old when the
   proposal is opened, and MUST say that it holds for now: it reserves nothing.
-- **FR-021**: What the answer may be read from: [NEEDS CLARIFICATION: today neither the orchestrator nor the listener may
-  read nodes or the pods of other namespaces (#2689 FR-011: "no ClusterRole"). May the installation get an added read-only
-  right for this, which an administrator can leave out, or must the answer come from what is readable today, so that it is
-  "not known" on most clusters?]
+- **FR-021**: The answer MUST be read only from what the installation may read today. It MUST NOT add a right on the cluster, no
+  ClusterRole and no other one (#2689 FR-011). What these sources do not show MUST give "not known". A worker pod of the
+  installation that finds no node now shows how much no node has free, and so can settle "there is no room" alone: room in
+  a quota would not change it. The free size of the nodes and the quotas cannot be read, so "there is room" is not said
+  until a later change makes them readable.
 - **FR-022**: The answer MUST NOT stop, delay or change a confirmation, and MUST NOT need another step. A proposal whose
   answer is late or fails MUST be readable and answerable as before.
 

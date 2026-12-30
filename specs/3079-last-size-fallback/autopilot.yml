@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: plan
-next_step: "Apply the coordinator's pending answer on FR-021 (what the room answer may read), the only open marker in spec.md; then the plan unit"
+next_step: "plan unit, continued: plan review round 1 (opus), fixes, then tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -37,6 +37,16 @@ tasks:
       - gate: none
         status: excluded
         reason: spec only, no code changed
+  - id: plan
+    unit: Plan 3079
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: none
+        status: excluded
+        reason: plan only, no code changed
 decisions:
   - id: D1
     phase: spec
@@ -74,6 +84,18 @@ decisions:
     answer: "The requests; a limit only with a quota that counts limits"
     by: agent-resolved
     evidence: "specs/3110-memory-request/spec.md#FR-009; crates/micold-core/src/coordination/worker_resize.rs#asks_more_than"
+  - id: D7
+    phase: plan
+    question: "What may the answer about room be read from (FR-021)?"
+    answer: "No new cluster right; only what is readable today, otherwise not known. So there is room is never said for now"
+    by: supervisor
+    evidence: "Coordinator's answer, 2026-12-30, in the plan unit's prompt; research.md R5"
+  - id: D8
+    phase: plan
+    question: "How does the choice reach the pod?"
+    answer: "A boolean keepLastSize on the DaemonInstance; the listener takes the size from status.applied"
+    by: agent-resolved
+    evidence: "specs/2996-coordinator-worker-tuning/spec.md FR-037, FR-038; research.md R1"
 reviews:
   - review: Spec review
     round: 1
@@ -88,7 +110,7 @@ reviews:
     head: 2958a1b0a886f0890597f77c450333543fbf1049
     verdict: "MINOR-ONLY: 2 MINOR, both fixed"
 declined: []
-handover: None.
+handover: "Plan 3079: FR-021 and checklist are done; plan, research, data-model, contracts and quickstart are written and committed, ui-design is applied. Next: review round 1 with rubrics/plan.md (opus), act on it, record the verdict, set next_step to tasks unit. branch-start.sh ran for this unit. No review was run yet, no PR."
 escalation: None.
 followups: []
 phase_times:
