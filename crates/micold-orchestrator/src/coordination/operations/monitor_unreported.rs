@@ -12,7 +12,7 @@ use micold_core::review::pull_request::{
 use micold_core::trackers::github::GhRunner;
 use serde_json::json;
 
-use crate::coordination::messages::{asks, pointer_again, store_event_for, MessageEnv, Pointer};
+use crate::coordination::messages::{asks, pointer_again, store_worker_event, MessageEnv, Pointer};
 use crate::coordination::pr_monitors_store::Registered;
 use crate::coordination::pr_watch::{unit_labels, PrEnv, Source};
 use crate::coordination::queue::{loaded, QueueEnv};
@@ -127,10 +127,14 @@ pub fn run(
                      until then the task stays in IMPLEMENT and nothing is merged. Go on when it is \
                      not finished: this is said once",
         });
-        let (_, pointer) = store_event_for(
+        // Said to the worker: without a session there is nobody to say it to.
+        let Some(session) = unit.session_id.as_deref() else {
+            continue;
+        };
+        let (_, pointer) = store_worker_event(
             &menv,
             coordinator,
-            unit.session_id.as_deref(),
+            session,
             Some(id),
             &key,
             UNREPORTED_EVENT,
@@ -493,8 +497,7 @@ mod tests {
                         units: &*coordination.units,
                         now: coordination.now(),
                     };
-                    store_event_for(&env, "c1", Some("s1"), Some(&id), "k", "note", "s", "b")
-                        .unwrap();
+                    store_worker_event(&env, "c1", "s1", Some(&id), "k", "note", "s", "b").unwrap();
                 }
             };
             let looked = look_while(&board, &id, Gh(Some(false)), true, 1, &during);

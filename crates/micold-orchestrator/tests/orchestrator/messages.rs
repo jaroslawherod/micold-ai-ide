@@ -419,6 +419,13 @@ mod service {
         ) -> Result<bool, micold_core::fleet::store::StoreError> {
             self.0.patch(id, patch)
         }
+        fn mark(
+            &self,
+            ids: &[String],
+            patch: &micold_core::coordination::message::StatePatch,
+        ) -> Result<(), micold_core::fleet::store::StoreError> {
+            self.0.mark(ids, patch)
+        }
         fn claim_answer(
             &self,
             id: &str,

@@ -1,6 +1,7 @@
 //! Tasks on hold and tasks that run first (#2956): what is stored of an order and who gave it.
 
 use micold_core::access::audit::NewAuditEntry;
+use micold_core::coordination::wake::CoordinatorEvent;
 use std::collections::BTreeMap;
 
 use micold_core::coordination::board::{
@@ -31,17 +32,6 @@ use super::queue_store::{SqlQueueStore, StoredTask};
 use super::worker_pods_store::PodWrite;
 use crate::coordination::service::CoordinationService;
 
-/// The event of a coordinator whose task a user put on hold (FR-023).
-pub const TASK_ON_HOLD_EVENT: &str = "task_on_hold";
-/// The event of a coordinator whose task a user resumed.
-pub const TASK_RESUMED_EVENT: &str = "task_resumed";
-
-/// The event of a coordinator whose task a user made run first (FR-023).
-pub const TASK_FIRST_EVENT: &str = "task_first";
-/// The event of a coordinator whose task a user took that mark from.
-pub const TASK_FIRST_REMOVED_EVENT: &str = "task_first_removed";
-/// The event of a coordinator with tasks that were held for a first task that is over, or lost its mark.
-pub const STILL_ON_HOLD_EVENT: &str = "still_on_hold";
 /// The most tasks that one order puts on hold.
 pub(super) const MAX_HELD_AT_ONCE: usize = 200;
 
@@ -332,10 +322,13 @@ impl Loaded {
             event(
                 &t.task.coordinator,
                 None,
-                None,
-                &format!("{}:{id}:{}", order.event, t.orders),
+                &format!("{}:{id}:{}", order.event.as_str(), t.orders),
                 order.event,
-                &format!("{}: {}", order.event.replace('_', " "), t.task.title),
+                &format!(
+                    "{}: {}",
+                    order.event.as_str().replace('_', " "),
+                    t.task.title
+                ),
                 &body.to_string(),
             )
         });
@@ -395,9 +388,12 @@ impl Loaded {
                 told.push(event(
                     coordinator,
                     None,
-                    None,
-                    &format!("{STILL_ON_HOLD_EVENT}:{id}:{}:{coordinator}", first.orders),
-                    STILL_ON_HOLD_EVENT,
+                    &format!(
+                        "{}:{id}:{}:{coordinator}",
+                        CoordinatorEvent::StillOnHold.as_str(),
+                        first.orders
+                    ),
+                    CoordinatorEvent::StillOnHold,
                     &format!("still on hold after: {}", first.task.title),
                     &body.to_string(),
                 ));
@@ -409,32 +405,32 @@ impl Loaded {
 
 /// What an order is called where it is told and audited.
 pub(super) struct Order {
-    event: &'static str,
+    event: CoordinatorEvent,
     action: &'static str,
     next: &'static str,
 }
 
 pub(super) const HOLD: Order = Order {
-    event: TASK_ON_HOLD_EVENT,
+    event: CoordinatorEvent::TaskOnHold,
     action: "task.hold",
     next:
         "it is not dead: do not restart, replace or close it, and do not start its work elsewhere. \
            Only the user's word takes the hold away",
 };
 pub(super) const RESUME: Order = Order {
-    event: TASK_RESUMED_EVENT,
+    event: CoordinatorEvent::TaskResumed,
     action: "task.resume",
     next: "its worker goes on by itself once the room it needs is free",
 };
 pub(super) const FIRST: Order = Order {
-    event: TASK_FIRST_EVENT,
+    event: CoordinatorEvent::TaskFirst,
     action: "task.first",
     next:
         "it goes before every other task that waits for the same room: it starts, or goes on, by \
            itself. The tasks in `held` stay on hold until the user resumes them",
 };
 pub(super) const FIRST_REMOVED: Order = Order {
-    event: TASK_FIRST_REMOVED_EVENT,
+    event: CoordinatorEvent::TaskFirstRemoved,
     action: "task.first_removed",
     next: "it takes its turn among the other tasks again",
 };

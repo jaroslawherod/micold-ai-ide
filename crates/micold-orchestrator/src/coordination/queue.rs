@@ -11,11 +11,10 @@ use micold_core::coordination::board::{
     Phase, Pool, Ready, Slot, WaitCause,
 };
 use micold_core::coordination::message::{pointer_text, MessageKind, MessageStore};
-use micold_core::coordination::queue::{
-    capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
-};
+use micold_core::coordination::queue::{capacity_free_for, Candidate, StartRefusal, Task};
 use micold_core::coordination::task_flow::ContextIssue;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
@@ -38,9 +37,6 @@ use super::operations::{
 use crate::coordination::board_store::{Capacity, Loaded};
 use crate::coordination::decisions_store::StoredDecision;
 use crate::coordination::queue_store::{SqlQueueStore, StoredTask};
-
-/// The `event` type that tells a coordinator an answer of it did not reach its worker (#2899).
-pub(crate) const ANSWER_UNDELIVERED_EVENT: &str = "answer_undelivered";
 
 /// The queue tools a coordinator has (contracts/mcp-tools.md, *Queue tools*); a worker has none.
 pub const QUEUE_TOOLS: &[&str] = &[
@@ -549,7 +545,10 @@ pub fn emit_capacity_free(
             continue;
         }
         let version = capacity.of(&coordinator);
-        let key = format!("{CAPACITY_FREE_EVENT}:{coordinator}:v{version}");
+        let key = format!(
+            "{}:{coordinator}:v{version}",
+            CoordinatorEvent::CapacityFree.as_str()
+        );
         // Not told: one is still unread, or this version was used, and it stays marked.
         let untold = env
             .messages
@@ -558,7 +557,8 @@ pub fn emit_capacity_free(
             .iter()
             .any(|(m, s)| {
                 m.message.request_id == key
-                    || m.message.event_type.as_deref() == Some(CAPACITY_FREE_EVENT)
+                    || m.message.event_type.as_deref()
+                        == Some(CoordinatorEvent::CapacityFree.as_str())
                         && s.acked_at.is_none()
             });
         if untold {
@@ -569,7 +569,7 @@ pub fn emit_capacity_free(
             &env.message_env(),
             &coordinator,
             &key,
-            CAPACITY_FREE_EVENT,
+            CoordinatorEvent::CapacityFree,
             "capacity free: you can start a queued task",
             &body,
         )?);
@@ -903,13 +903,12 @@ fn tell_undelivered(
                     "next": "the worker was not told of your answer; it stays in its inbox. \
                              Look at it with get_session, and nudge it with send_session_input",
                 });
-                let (_, pointer) = super::messages::store_event_for(
+                let (_, pointer) = super::messages::store_event_about(
                     &env.message_env(),
                     &pointer.coordinator,
-                    None,
                     answer.message.unit.as_deref(),
                     &format!("answer_undelivered:{}", answer.id),
-                    ANSWER_UNDELIVERED_EVENT,
+                    CoordinatorEvent::AnswerUndelivered,
                     &format!("answer not delivered: {}", question.message.subject),
                     &body.to_string(),
                 )?;
@@ -1845,7 +1844,7 @@ mod tests {
     #[test]
     fn a_go_on_event_without_a_line_gets_one_beside_the_capacity_watch() {
         use crate::coordination::board::{advance, record_plan, Projects};
-        use crate::coordination::messages::store_event_for;
+        use crate::coordination::messages::store_worker_event;
         use crate::coordination::operations::fixtures::Board;
         use micold_core::coordination::board::Limits;
         use micold_core::coordination::kanban::KanbanDefaults;
@@ -1867,8 +1866,8 @@ mod tests {
         record_plan(&env, &unit, "p").unwrap();
         // An earlier line is outstanding, so the event makes none.
         let messages = env.message_env();
-        let to = (Some("s1"), Some(unit.as_str()));
-        store_event_for(&messages, "c1", to.0, to.1, "k", "note", "s", "{}").unwrap();
+        let to = ("s1", Some(unit.as_str()));
+        store_worker_event(&messages, "c1", to.0, to.1, "k", "note", "s", "{}").unwrap();
         places(2);
         assert!(advance(&env, &Projects::default()).unwrap().is_empty());
         assert_eq!(board.shown(&task)["phase"], "implement");
@@ -1928,8 +1927,9 @@ mod tests {
         deliver_parked(&board.coordination, &typist, runtime.handle());
         deliver_parked(&board.coordination, &typist, runtime.handle());
         let all = env.messages.list("c1").unwrap().into_iter();
-        let told =
-            all.filter(|(m, _)| m.message.event_type.as_deref() == Some(ANSWER_UNDELIVERED_EVENT));
+        let told = all.filter(|(m, _)| {
+            m.message.event_type.as_deref() == Some(CoordinatorEvent::AnswerUndelivered.as_str())
+        });
         told.map(|(m, _)| m.message.body).collect()
     }
 }

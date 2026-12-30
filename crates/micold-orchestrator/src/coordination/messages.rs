@@ -14,6 +14,7 @@ use micold_core::coordination::message::{
     StoredMessage,
 };
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::client_api::messages::{
@@ -272,21 +273,20 @@ pub(super) fn pointer_again(
     pointer_of(env, stored, std::slice::from_ref(stored))
 }
 
-/// Store a runtime `event` of `event_type` for `coordinator`'s own session under `request_id` (its
+/// Store a runtime event of `event_type` for `coordinator`'s own session under `request_id` (its
 /// transition key, so a replay stores nothing twice; #2778 M5, M6), and the pointer to type when it
 /// is new and the coordinator has none outstanding.
 pub fn store_event(
     env: &MessageEnv<'_>,
     coordinator: &str,
     request_id: &str,
-    event_type: &str,
+    event_type: CoordinatorEvent,
     subject: &str,
     body: &str,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
-    Ok(store_event_for(
+    Ok(store_event_about(
         env,
         coordinator,
-        None,
         None,
         request_id,
         event_type,
@@ -296,22 +296,35 @@ pub fn store_event(
     .1)
 }
 
-/// [`store_event`] for reader `to_session` (a worker's; `None` the coordinator's) about `unit`
-/// (#2778 M6, FR-073): the stored event and its pointer.
-#[allow(clippy::too_many_arguments)]
-pub fn store_event_for(
+/// [`store_event`] about `unit` (#2778 M6, FR-073): the stored event and its pointer.
+pub fn store_event_about(
     env: &MessageEnv<'_>,
     coordinator: &str,
-    to_session: Option<&str>,
+    unit: Option<&str>,
+    request_id: &str,
+    event_type: CoordinatorEvent,
+    subject: &str,
+    body: &str,
+) -> Result<(StoredMessage, Option<Pointer>), CoordinatorCallError> {
+    let event = event(coordinator, unit, request_id, event_type, subject, body);
+    store(env, event)
+}
+
+/// [`store_event_about`] for the session `to_session` of a worker.
+#[allow(clippy::too_many_arguments)]
+pub fn store_worker_event(
+    env: &MessageEnv<'_>,
+    coordinator: &str,
+    to_session: &str,
     unit: Option<&str>,
     request_id: &str,
     event_type: &str,
     subject: &str,
     body: &str,
 ) -> Result<(StoredMessage, Option<Pointer>), CoordinatorCallError> {
-    let event = event(
+    let event = worker_event(
         coordinator,
-        to_session,
+        Some(to_session),
         unit,
         request_id,
         event_type,
@@ -321,8 +334,50 @@ pub fn store_event_for(
     store(env, event)
 }
 
-/// A runtime event, as [`store_event_for`] stores it.
+/// A runtime event for a coordinator's inbox, as [`store_event_about`] stores it.
 pub(super) fn event(
+    coordinator: &str,
+    unit: Option<&str>,
+    request_id: &str,
+    event_type: CoordinatorEvent,
+    subject: &str,
+    body: &str,
+) -> NewMessage {
+    runtime_message(
+        coordinator,
+        None,
+        unit,
+        request_id,
+        event_type.as_str(),
+        subject,
+        body,
+    )
+}
+
+/// A runtime event that is none of a coordinator's inbox, and so has no class: one for a worker's
+/// session, or what the question to the user about a worker setting is built on.
+pub(super) fn worker_event(
+    coordinator: &str,
+    to_session: Option<&str>,
+    unit: Option<&str>,
+    request_id: &str,
+    event_type: &str,
+    subject: &str,
+    body: &str,
+) -> NewMessage {
+    runtime_message(
+        coordinator,
+        to_session,
+        unit,
+        request_id,
+        event_type,
+        subject,
+        body,
+    )
+}
+
+/// What both forms of a runtime event are built with.
+fn runtime_message(
     coordinator: &str,
     to_session: Option<&str>,
     unit: Option<&str>,
@@ -840,7 +895,6 @@ fn tell_away_or_back(
     away: Option<i64>,
     about: &dyn Fn(&StoredUnit) -> Option<super::unit_supervision::About>,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
-    use super::worker_pods::{BACK_EVENT, UNREACHABLE_EVENT};
     let coordinator = unit.record.coordinator.as_str();
     let id = unit.record.id.as_str();
     let all = env.messages.list(coordinator).map_err(internal)?;
@@ -849,8 +903,11 @@ fn tell_away_or_back(
         .filter(|(m, _)| m.message.unit.as_deref() == Some(id))
         .rfind(|(m, _)| {
             matches!(
-                m.message.event_type.as_deref(),
-                Some(UNREACHABLE_EVENT | BACK_EVENT)
+                m.message
+                    .event_type
+                    .as_deref()
+                    .and_then(CoordinatorEvent::parse),
+                Some(CoordinatorEvent::WorkerUnreachable | CoordinatorEvent::WorkerBack)
             )
         });
     if let Some(told) =
@@ -860,20 +917,20 @@ fn tell_away_or_back(
             return Ok(Some(pointer));
         }
     }
-    let last = last
-        .map(|(m, _)| m)
-        .filter(|m| m.message.event_type.as_deref() == Some(UNREACHABLE_EVENT));
+    let last = last.map(|(m, _)| m).filter(|m| {
+        m.message.event_type.as_deref() == Some(CoordinatorEvent::WorkerUnreachable.as_str())
+    });
     let (key, kind, subject, cause, next) = match (last, away) {
         (None, Some(since)) => (
             format!("{id}:away:{since}"),
-            UNREACHABLE_EVENT,
+            CoordinatorEvent::WorkerUnreachable,
             "a worker cannot be reached",
             "the machine it runs on does not answer",
             "wait: you are told when it is back, or that it stopped. Do not start its work again",
         ),
         (Some(told), None) => (
             format!("{}:back", told.message.request_id),
-            BACK_EVENT,
+            CoordinatorEvent::WorkerBack,
             "a worker is back",
             "the machine it runs on answers again",
             "its conversation goes on where it was; you are told when its turn was cut off",
@@ -884,12 +941,15 @@ fn tell_away_or_back(
     let Some(about) = about(unit) else {
         return Ok(None);
     };
-    let body = json!({
+    let mut body = json!({
         "task": about.task, "ref": about.reference, "cause": cause, "next": next,
     });
+    // Its session ran all the time: only its machine was away.
+    if kind == CoordinatorEvent::WorkerBack {
+        body["resumed"] = json!(true);
+    }
     let body = body.to_string();
-    let (_, pointer) =
-        store_event_for(env, coordinator, None, Some(id), &key, kind, subject, &body)?;
+    let (_, pointer) = store_event_about(env, coordinator, Some(id), &key, kind, subject, &body)?;
     Ok(pointer)
 }
 
@@ -1817,5 +1877,40 @@ impl crate::coordination::service::CoordinationService {
     /// a `Question` upsert on store, escalate, answer, ack, asker-gone, dismiss).
     pub fn messages_changed(&self) {
         self.coordinator_runtime.changes().notify_waiters();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// An event built by hand would reach a coordinator without a class (#3230 FR-021).
+    #[test]
+    fn a_runtime_event_is_built_here_alone() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coordination");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        assert!(files.len() > 50, "the sources are found");
+        let by_hand = concat!("kind: MessageKind", "::Event");
+        let mut built: Vec<PathBuf> = files
+            .into_iter()
+            .filter(|path| std::fs::read_to_string(path).unwrap().contains(by_hand))
+            .map(|path| path.strip_prefix(&root).unwrap().to_owned())
+            .collect();
+        built.sort();
+        // `parent_input` is history: it has no class.
+        let here = ["messages.rs", "operations/record_parent_input.rs"];
+        assert_eq!(built, here.map(PathBuf::from));
     }
 }

@@ -1258,6 +1258,9 @@ impl MessageStore for Flaky<'_> {
     fn patch(&self, id: &str, patch: &StatePatch) -> Result<bool, StoreError> {
         self.inner.patch(id, patch)
     }
+    fn mark(&self, ids: &[String], patch: &StatePatch) -> Result<(), StoreError> {
+        self.inner.mark(ids, patch)
+    }
     fn claim_answer(&self, id: &str, by: &AnsweredBy, answer: &str) -> Result<bool, StoreError> {
         self.inner.claim_answer(id, by, answer)
     }

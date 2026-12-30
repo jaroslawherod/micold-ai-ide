@@ -40,7 +40,7 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coordination::messages::store_event_for;
+    use crate::coordination::messages::store_worker_event;
     use crate::coordination::operations::fixtures::Board;
 
     #[test]
@@ -49,7 +49,7 @@ mod tests {
         board.worker("one", "s1");
         let queue = board.coordination.queue_env();
         let env = queue.message_env();
-        store_event_for(&env, "c1", Some("s1"), None, "k", "news", "news", "go").unwrap();
+        store_worker_event(&env, "c1", "s1", None, "k", "news", "news", "go").unwrap();
         let id = env.messages.list("c1").unwrap()[0].0.id.clone();
         let acked = |caller: &Caller| {
             run(&env, caller, std::slice::from_ref(&id)).unwrap();

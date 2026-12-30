@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::message::{MessageKind, NewMessage};
+use super::message::{listed, MessageKind, MessageState, NewMessage, StoredMessage};
 
 /// How old a [`WakeClass::Grouped`] event gets before it wakes its coordinator, in seconds.
 pub const GROUPED_SECS: i64 = 60;
@@ -229,8 +229,82 @@ pub fn class_of(message: &NewMessage) -> WakeClass {
     }
 }
 
+/// Why a line is typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineReason {
+    /// A waiting message is due (FR-006).
+    First,
+    /// The coordinator is back, or its turn ended before it handled its messages (FR-009).
+    Repeat,
+}
+
+/// A line to type into a coordinator's session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    /// How many messages the inbox holds.
+    pub count: usize,
+    /// The messages the line tells of, to mark once it was typed. None when it only repeats an
+    /// earlier line.
+    pub tells_of: Vec<String>,
+}
+
+/// Every message of one coordinator with its state, as its store lists them.
+type Messages = [(StoredMessage, MessageState)];
+
+/// The messages in the coordinator's own inbox.
+fn in_inbox(all: &Messages) -> impl Iterator<Item = &(StoredMessage, MessageState)> {
+    all.iter().filter(|(m, s)| listed(m, s, None))
+}
+
+/// Whether `m` is old enough at `now` to wake its coordinator (FR-003 to FR-005).
+fn is_old_enough(m: &StoredMessage, now: i64) -> bool {
+    let age = now.saturating_sub(m.created_at);
+    match class_of(&m.message) {
+        WakeClass::Now => true,
+        WakeClass::Grouped => age > GROUPED_SECS,
+        WakeClass::Quiet => age > QUIET_SECS,
+    }
+}
+
+/// Whether a line was typed that the coordinator did not act on yet by reading its inbox.
+pub fn outstanding(all: &Messages) -> bool {
+    in_inbox(all).any(|(_, s)| s.pointer_pending && s.listed_at.is_none())
+}
+
+/// Whether a waiting message is due at `now` and no line is outstanding (FR-006).
+pub fn first_line(all: &Messages, now: i64) -> bool {
+    let waiting = |s: &MessageState| !s.pointer_pending && s.listed_at.is_none();
+    !outstanding(all) && in_inbox(all).any(|(m, s)| waiting(s) && is_old_enough(m, now))
+}
+
+/// The ids of the messages for which a line can be typed again at `now` (FR-009), oldest first.
+pub fn can_be_repeated(all: &Messages, now: i64) -> Vec<&str> {
+    in_inbox(all)
+        .filter(|(m, s)| match s.listed_at {
+            None => s.pointer_pending || is_old_enough(m, now),
+            Some(_) => class_of(&m.message) != WakeClass::Quiet,
+        })
+        .map(|(m, _)| m.id.as_str())
+        .collect()
+}
+
+/// The line to type at `now` for `reason`, if one is needed. A repetition that is also a first line
+/// tells of every message, as a first line does.
+pub fn line(all: &Messages, reason: LineReason, now: i64) -> Option<Line> {
+    let first = first_line(all, now);
+    if !first && (reason == LineReason::First || can_be_repeated(all, now).is_empty()) {
+        return None;
+    }
+    let ids: Vec<String> = in_inbox(all).map(|(m, _)| m.id.clone()).collect();
+    Some(Line {
+        count: ids.len(),
+        tells_of: if first { ids } else { vec![] },
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::message::AnsweredBy;
     use super::*;
 
     fn message(kind: MessageKind, event_type: Option<&str>, body: &str) -> NewMessage {
@@ -370,6 +444,168 @@ mod tests {
         assert_eq!(class_of_event("from_a_later_version", "{}"), WakeClass::Now);
         let untyped = message(MessageKind::Event, None, "b");
         assert_eq!(class_of(&untyped), WakeClass::Now);
+    }
+
+    type Row = (StoredMessage, MessageState);
+
+    /// The message `id` for the coordinator, stored at 0 and waiting.
+    fn row(id: &str, kind: MessageKind, event_type: Option<&str>) -> Row {
+        let stored = StoredMessage {
+            id: id.into(),
+            seq: 1,
+            created_at: 0,
+            message: message(kind, event_type, "{}"),
+        };
+        (stored, MessageState::default())
+    }
+
+    fn event(id: &str, event_type: &str) -> Row {
+        row(id, MessageKind::Event, Some(event_type))
+    }
+
+    fn at(mut row: Row, created_at: i64) -> Row {
+        row.0.created_at = created_at;
+        row
+    }
+
+    fn with(mut row: Row, change: impl FnOnce(&mut MessageState)) -> Row {
+        change(&mut row.1);
+        row
+    }
+
+    fn told(row: Row) -> Row {
+        with(row, |s| s.pointer_pending = true)
+    }
+
+    fn returned(row: Row) -> Row {
+        with(row, |s| s.listed_at = Some(1))
+    }
+
+    const NOW_EVENT: &str = "worker_idle";
+    const GROUPED_EVENT: &str = "ci_failed";
+    const QUIET_EVENT: &str = "worker_started";
+
+    #[test]
+    fn an_event_is_due_by_its_own_age() {
+        for (event_type, last_early) in [(GROUPED_EVENT, 60), (QUIET_EVENT, 1800)] {
+            let one = [event("a", event_type)];
+            assert!(!first_line(&one, 0), "{event_type}");
+            assert!(!first_line(&one, last_early), "{event_type}");
+            assert!(first_line(&one, last_early + 1), "{event_type}");
+            // What arrives later does not move it.
+            let more = [
+                event("a", event_type),
+                at(event("b", event_type), last_early),
+            ];
+            assert!(!first_line(&more, last_early), "{event_type}");
+            assert!(first_line(&more, last_early + 1), "{event_type}");
+        }
+        assert!(first_line(&[event("a", NOW_EVENT)], 0));
+        assert!(first_line(&[row("q", MessageKind::Question, None)], 0));
+        // A clock that went back makes nothing due.
+        assert!(!first_line(&[at(event("a", GROUPED_EVENT), 500)], 0));
+        assert!(!first_line(&[], 9999));
+    }
+
+    #[test]
+    fn a_line_that_was_not_acted_on_holds_the_next_one_back() {
+        let now = event("n", NOW_EVENT);
+        let typed = told(event("a", GROUPED_EVENT));
+        assert!(outstanding(std::slice::from_ref(&typed)));
+        assert!(!first_line(&[typed.clone(), now.clone()], 9999));
+        // Returned and not acknowledged: the line is acted on (FR-012).
+        let read = [returned(typed), now.clone()];
+        assert!(!outstanding(&read));
+        assert!(first_line(&read, 0));
+        // Returned without a line, it is waiting no more.
+        assert!(!first_line(&[returned(event("a", GROUPED_EVENT))], 9999));
+    }
+
+    #[test]
+    fn what_left_the_inbox_holds_nothing_back_and_is_never_due() {
+        let left: [(&str, fn(&mut MessageState)); 5] = [
+            ("answered", |s| {
+                s.answered_by = Some(AnsweredBy::Coordinator)
+            }),
+            ("dismissed", |s| s.dismissed_at = Some(5)),
+            ("asker gone", |s| s.asker_gone_at = Some(5)),
+            ("acknowledged", |s| s.acked_at = Some(5)),
+            ("withdrawn", |s| s.withdrawn_at = Some(5)),
+        ];
+        for (how, change) in left {
+            let gone = with(row("q", MessageKind::Question, None), change);
+            assert!(!first_line(std::slice::from_ref(&gone), 9999), "{how}");
+            let typed = told(gone);
+            assert!(!outstanding(std::slice::from_ref(&typed)), "{how}");
+            assert!(
+                first_line(&[typed.clone(), event("n", NOW_EVENT)], 0),
+                "{how}"
+            );
+            assert!(can_be_repeated(&[typed], 9999).is_empty(), "{how}");
+        }
+    }
+
+    #[test]
+    fn a_message_of_a_worker_is_none_of_the_coordinators() {
+        let mut worker = told(row("w", MessageKind::Answer, None));
+        worker.0.message.to_session = Some("s1".into());
+        let all = [worker];
+        assert!(!outstanding(&all) && !first_line(&all, 9999));
+        assert!(can_be_repeated(&all, 9999).is_empty());
+    }
+
+    #[test]
+    fn a_line_is_repeated_for_what_was_told_or_became_due_and_was_not_handled() {
+        for event_type in [NOW_EVENT, GROUPED_EVENT, QUIET_EVENT] {
+            let typed = told(event("a", event_type));
+            assert_eq!(can_be_repeated(&[typed], 1), ["a"], "{event_type}");
+            let due = event("a", event_type);
+            assert_eq!(can_be_repeated(&[due], 1801), ["a"], "{event_type}");
+        }
+        for event_type in [GROUPED_EVENT, QUIET_EVENT] {
+            let waits = [told(event("t", NOW_EVENT)), event("a", event_type)];
+            assert_eq!(can_be_repeated(&waits, 60), ["t"], "{event_type}");
+        }
+        for (event_type, again) in [
+            (NOW_EVENT, true),
+            (GROUPED_EVENT, true),
+            (QUIET_EVENT, false),
+        ] {
+            for read in [event("a", event_type), told(event("a", event_type))] {
+                let read = [returned(read)];
+                assert_eq!(
+                    !can_be_repeated(&read, 9999).is_empty(),
+                    again,
+                    "{event_type}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_first_line_tells_of_the_messages_it_counts() {
+        let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+        let waiting = [
+            event("q", QUIET_EVENT),
+            event("g", GROUPED_EVENT),
+            event("n", NOW_EVENT),
+        ];
+        let all_three = Some(Line {
+            count: 3,
+            tells_of: ids(&["q", "g", "n"]),
+        });
+        assert_eq!(line(&waiting, LineReason::First, 0), all_three);
+        assert_eq!(line(&waiting, LineReason::Repeat, 0), all_three);
+        assert_eq!(line(&waiting[..2], LineReason::First, 60), None);
+        assert_eq!(line(&waiting[..2], LineReason::Repeat, 60), None);
+
+        let typed = [told(event("n", NOW_EVENT)), event("q", QUIET_EVENT)];
+        assert_eq!(line(&typed, LineReason::First, 0), None);
+        let again = Line {
+            count: 2,
+            tells_of: vec![],
+        };
+        assert_eq!(line(&typed, LineReason::Repeat, 0), Some(again));
     }
 
     #[test]

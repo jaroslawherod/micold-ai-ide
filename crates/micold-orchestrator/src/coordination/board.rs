@@ -12,6 +12,7 @@ use micold_core::coordination::board::{
 use micold_core::coordination::message::MAX_BODY_BYTES;
 use micold_core::coordination::pr_monitor::PrState;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::fleet::store::CoordinatorStore;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
@@ -19,7 +20,9 @@ use serde_json::{json, Value};
 
 use super::beside_store::Beside;
 use super::holds::{room_words, Told};
-use super::messages::{ask_bounces, clipped, pointers_of, store_event, store_event_for, Pointer};
+use super::messages::{
+    ask_bounces, clipped, pointers_of, store_event, store_worker_event, Pointer,
+};
 use super::queue::{internal, refusal, task_value, waiting, QueueEnv};
 use super::worker_pods::cause_text;
 use crate::coordination::board_store::{
@@ -47,20 +50,6 @@ const TELL_THE_FLOW: &str =
 const NOT_RESOLVED: &str = "conflict_not_resolved";
 /// The same about failed checks.
 const STILL_FAILED: &str = "checks_still_failed";
-/// The event of a coordinator whose item is BLOCKED (FR-036).
-pub const ITEM_BLOCKED_EVENT: &str = "item_blocked";
-/// The event type that tells a coordinator a worker it was told of runs again (#3095).
-pub const ITEM_UNBLOCKED_EVENT: &str = "item_unblocked";
-/// The event of a coordinator whose item's pull requests have no check (FR-018).
-pub const NO_CHECKS_EVENT: &str = "no_checks";
-/// The event of a coordinator whose item waits long in REVIEW/SHIP (FR-046).
-pub const REVIEW_WAITING_EVENT: &str = "review_waiting";
-/// The event of a coordinator about whose item was decided (FR-041).
-pub const ITEM_DECIDED_EVENT: &str = "item_decided";
-/// The event of a coordinator whose item was merged past the approval (FR-047).
-pub const UNAPPROVED_EVENT: &str = "merged_without_approval";
-/// The event of a coordinator whose user need not answer about failed checks any more (BUG-2936).
-pub const QUESTION_CLOSED_EVENT: &str = "bounce_question_closed";
 
 /// How long what is over is told again, in seconds: the keys keep a repeat from being stored twice.
 const RETELL_SECS: i64 = 24 * 3600;
@@ -493,10 +482,10 @@ fn tell_returned(
     let Some((unit, session)) = worker_of(env, task)? else {
         return Ok(None);
     };
-    let (_, pointer) = store_event_for(
+    let (_, pointer) = store_worker_event(
         &env.message_env(),
         &task.task.coordinator,
-        Some(&session),
+        &session,
         Some(&unit),
         key,
         RETURNED_EVENT,
@@ -748,10 +737,10 @@ pub(super) fn tell_resumed(
         "by": note.by.role(),
     });
     body["cut_off"] = json!(note.cut_off);
-    let stored = store_event_for(
+    let stored = store_worker_event(
         &env.message_env(),
         &task.task.coordinator,
-        Some(session),
+        session,
         task.unit.as_deref(),
         &format!("{RESUMED_EVENT}:{id}:{}", note.held_at),
         RESUMED_EVENT,
@@ -888,12 +877,13 @@ fn tell_mark(
         &env.message_env(),
         &task.task.coordinator,
         &format!(
-            "{ITEM_BLOCKED_EVENT}:{}:{}:{}:{since}",
+            "{}:{}:{}:{}:{since}",
+            CoordinatorEvent::ItemBlocked.as_str(),
             task.task.id,
             cause.as_str(),
             what.unwrap_or_default()
         ),
-        ITEM_BLOCKED_EVENT,
+        CoordinatorEvent::ItemBlocked,
         &format!("item blocked: {}", task.task.title),
         &body.to_string(),
     )
@@ -928,12 +918,13 @@ pub(super) fn tell_unblocked(
         &env.message_env(),
         &task.task.coordinator,
         &format!(
-            "{ITEM_UNBLOCKED_EVENT}:{}:{}:{}",
+            "{}:{}:{}:{}",
+            CoordinatorEvent::ItemUnblocked.as_str(),
             mark.task,
             mark.cause.as_str(),
             mark.since
         ),
-        ITEM_UNBLOCKED_EVENT,
+        CoordinatorEvent::ItemUnblocked,
         &format!("item unblocked: {}", task.task.title),
         &body.to_string(),
     )
@@ -1000,8 +991,12 @@ fn tell_no_checks(
     store_event(
         &env.message_env(),
         &task.task.coordinator,
-        &format!("{NO_CHECKS_EVENT}:{}:{since}", task.task.id),
-        NO_CHECKS_EVENT,
+        &format!(
+            "{}:{}:{since}",
+            CoordinatorEvent::NoChecks.as_str(),
+            task.task.id
+        ),
+        CoordinatorEvent::NoChecks,
         &format!("no checks: {}", task.task.title),
         &body.to_string(),
     )
@@ -1031,8 +1026,8 @@ fn tell_overdue(
     store_event(
         &env.message_env(),
         &task.task.coordinator,
-        &format!("{REVIEW_WAITING_EVENT}:{id}:{at}"),
-        REVIEW_WAITING_EVENT,
+        &format!("{}:{id}:{at}", CoordinatorEvent::ReviewWaiting.as_str()),
+        CoordinatorEvent::ReviewWaiting,
         &format!("waits for a review: {}", task.task.title),
         &body.to_string(),
     )
@@ -1056,8 +1051,8 @@ fn tell_unapproved(
     store_event(
         &env.message_env(),
         &task.task.coordinator,
-        &format!("{UNAPPROVED_EVENT}:{id}"),
-        UNAPPROVED_EVENT,
+        &format!("{}:{id}", CoordinatorEvent::MergedWithoutApproval.as_str()),
+        CoordinatorEvent::MergedWithoutApproval,
         &format!("merged without approval: {}", task.task.title),
         &body.to_string(),
     )
@@ -1099,8 +1094,8 @@ fn tell_decided(
     store_event(
         &env.message_env(),
         &task.task.coordinator,
-        &format!("{ITEM_DECIDED_EVENT}:{id}"),
-        ITEM_DECIDED_EVENT,
+        &format!("{}:{id}", CoordinatorEvent::ItemDecided.as_str()),
+        CoordinatorEvent::ItemDecided,
         &format!("decided: {}: {}", d.decision.kind.as_str(), task.task.title),
         &with_note(body),
     )
@@ -1128,8 +1123,11 @@ fn tell_question_closed(
     store_event(
         &env.message_env(),
         &task.task.coordinator,
-        &format!("{QUESTION_CLOSED_EVENT}:{request}"),
-        QUESTION_CLOSED_EVENT,
+        &format!(
+            "{}:{request}",
+            CoordinatorEvent::BounceQuestionClosed.as_str()
+        ),
+        CoordinatorEvent::BounceQuestionClosed,
         &format!("question closed, no answer needed: {}", task.task.title),
         &body.to_string(),
     )
@@ -1144,10 +1142,10 @@ fn tell_phase_open(
     let Some((unit, session)) = worker_of(env, task)? else {
         return Ok(None);
     };
-    let (_, pointer) = store_event_for(
+    let (_, pointer) = store_worker_event(
         &env.message_env(),
         &task.task.coordinator,
-        Some(&session),
+        &session,
         Some(&unit),
         &format!("{PHASE_OPEN_EVENT}:{}:{seq}", task.task.id),
         PHASE_OPEN_EVENT,

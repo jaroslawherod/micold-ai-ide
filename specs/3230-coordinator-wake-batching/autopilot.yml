@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: milestones
-next_step: "milestone M1: T003 (see handover)"
+next_step: "milestone M1: T007 (see handover)"
 prs:
   - pr: 3242
     purpose: design
@@ -224,36 +224,37 @@ declined:
     finding: "C2: split M1 (16 tasks) into foundation and behaviour"
     why: "phase 2 has no observable deliverable (milestones.md rule 1) and US1 to US3 are one rule; reason recorded under tasks.md Milestones"
 handover: |
-  Milestone M1. Done and committed: T001, T002 (C/wake.rs: WakeClass, CoordinatorEvent by the macro
-  coordinator_events!, class_of). No PR yet, nothing pushed. Next: T003. Do T003 to T006, commit, check the context.
-  The first unit read most of messages.rs, coordinator_wakes.rs, outbox.rs and messages_store.rs; what it found
-  (C, O, T as in tasks.md), not implemented yet:
-  Setup: `mise exec -- cargo --version` installed cargo; then export PATH as CLAUDE.md says. No LSP tool here, use grep.
-  T003: event() is called in announce.rs:181, auto_fix.rs:168, holds.rs:332,395, hand_offs.rs:714,
-  worker_pods.rs:1625,1706,1764,1938, worker_proposals.rs:360 (user-only question, text form),416,
-  unit_supervision.rs:931, operations/report_not_ready.rs:50. store_event(_for) in board.rs (8 places), pr_watch.rs:509,539,
-  queue.rs:568,906, hand_offs.rs:584, messages.rs#tell_away_or_back, unit_supervision.rs:942, operations/auto_start.rs:102,
-  operations/monitor_unreported.rs:130, operations/send_session_input.rs:82. For workers only (stay text): phase_open,
-  returned, resumed, unreported_pr, session_input. C/queue.rs has TASK_BLOCKED_EVENT, a second constant for item_blocked.
-  tell_away_or_back in messages.rs also makes a worker_back body: it needs "resumed": true too (contract), beside
-  worker_pods.rs.
-  T004: MessageState and StatePatch are built with all fields only in messages_store.rs#decode. Planned
-  `fn mark(&self, ids: &[String], patch: &StatePatch) -> Result<(), StoreError>`; SQL in one db.begin_write()
-  transaction that shares the UPDATE with patch; an id that is not there is passed over.
-  T005, T006: extract from C/message.rs#inbox one `listed(m, s, reader)` test and use it in wake.rs. Planned:
-  outstanding(all) -> bool, first_line(all, now) -> bool, can_be_repeated(all, now) -> set of ids,
-  line(reason, all, now) -> Option of the messages the line counts; reason First or Repeat, and Repeat counts as First when
-  first_line holds. Only a First line marks (a repetition tells of nothing new, spec Terms). A told message with
-  listed_at null from before the update counts as outstanding.
-  T007 to T009: messages.rs#pointer_of (also used by pointer_again) gets the coordinator branch; Insert::Replay returns no
-  pointer already. Outbox::parked() is a test helper that tests in queue.rs, unit_supervision.rs and
-  board_sessions use to see a coordinator pointer: give the asked coordinators a test helper too. messages_store.rs#tell_in
-  sets pointer_pending for every reader; its callers are beside_store, worker_evidence_store, worker_proposals_store and
-  hand_offs_store. queue.rs#untyped (666) and retry_parked (947), coordinator_calls.rs#deliver_or_skip (903),
-  get_session.rs:58,109 use outstanding or park.
-  T010 to T014: watch_worker_exits in messages.rs selects over two futures at its end; watch joins them as a third. The look
-  is called in queue.rs:987. Row, is_back and reminds in coordinator_wakes.rs keep their rules.
-  Then: verify.md (scoped gate, review A high, review B sonnet), PR as a draft, do not merge and no auto-merge.
+  Milestone M1. Done and committed: T001 to T006. No PR yet, nothing pushed. Next: T007 to T009 in one commit, then
+  T010, T012 to T014, then T011 (e2e), T015, T016, then verify.md (scoped gate, review A high, review B sonnet) and the PR
+  as a draft: do not merge, no auto-merge. No LSP tool here, use grep. C, O, T as in tasks.md.
+  Exists: C/wake.rs has outstanding, first_line, can_be_repeated (ids) and line(all, LineReason::First|Repeat, now) ->
+  Option<Line { count, tells_of }>; tells_of is empty for a pure repetition. MessageStore::mark. store_event and
+  store_event_about take CoordinatorEvent, store_worker_event takes text.
+  Design worked out for T007 to T014, not started:
+  Outbox: `asked` (a set of coordinators). park() puts a pointer without session there; `parked` and take_due keep workers
+  only; holds_one_of goes. Add a test helper asked() beside parked(). Tests to change: queue.rs 1634, 1669 (kept counts),
+  unit_supervision.rs 1573 to 2264, T/board.rs 1288 to 1431, T/worker_pod_store.rs 1084 (tell_in marks workers only).
+  messages.rs#pointer_of: for a coordinator first_line, then the pointer with the count of the inbox, no patch. store_quiet
+  goes (unit_supervision.rs#tell uses it for compacted). queue.rs: untyped for workers only, deliver_parked loses `removed`,
+  board_tick loses the look.
+  type_line(coordination, directory, handle, snapshot, coordinator, reason) -> Typed | NotNeeded | Left: a guard in
+  Wakes.typing (held already: Left); read the inbox, wake::line; session from coordinator_runtime.live(), daemon by
+  coordinator_calls.rs#daemon_of_session; send_prompt; then mark(tells_of, pointer_pending). A mark that fails is kept in
+  memory in Wakes and stored before the next judging, else the look types the line again every 2 s. For Repeat check `owed`
+  again inside the guard. deliver_or_skip returns a pointer as left on Left, and its callers park it, which asks again.
+  watch(coordination, every, directory): each second take `asked` (drop those not live; keep all when the rows cannot be
+  read) and on ticks 0, 2, 4.. judge all live ones; one spawn_blocking for each type_line, not awaited; on Left ask again.
+  Row: `owed` (set when back with a set that is not empty, or when a reminder is due; cleared when a line was typed or the
+  set is empty); the look types only while `up`; First before Repeat. While first_line holds nothing is reminded and the
+  clocks of messages not yet reminded start again, but the mark "reminded" stays. The last typing (session, time, number)
+  is kept beside the rows; the number is given when the typing ended. It settles "back" when its session is the one seen
+  and its number is above the number taken before the list of the last look that showed the session away; for a cut-off
+  turn when its time is after interrupted_at (Unix seconds); for another session always.
+  Not checked: how long InProcess::list (fleet/directory.rs#snapshot, list::gather_watched) can wait for a daemon that
+  does not answer. FR-006 needs the loop to stay below 10 seconds.
+  Test fixtures: operations/mod.rs has Board, Typist and listed(session); a coordinator_runtime row has to be put for c1.
+  The clock of service.rs#alone stands at 1000.
+  T011: move created_at back in the store instead of waiting. T015: .gitattributes exception, see the task.
 escalation: None.
 followups: []
 phase_times:

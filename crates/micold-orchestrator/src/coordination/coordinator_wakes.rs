@@ -8,12 +8,12 @@ use std::sync::{Mutex, PoisonError};
 use micold_core::coordination::message::{
     inbox, pointer_text, MessageState, MessageStore, StoredMessage,
 };
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::platform::client_api::messages::{Session, Snapshot};
 
 use super::board_sessions::{state_of, Seen};
 use super::messages::Pointer;
 use super::outbox::outstanding;
-use super::unit_supervision::COMPACTED_EVENT;
 
 /// How long a coordinator is in no turn with a message whose pointer was typed, in seconds, before
 /// it is typed one more.
@@ -126,7 +126,9 @@ fn unread(all: &[(StoredMessage, MessageState)]) -> (BTreeSet<&str>, usize) {
         &listed.events,
         &listed.notices,
     ];
-    let quiet = |m: &&StoredMessage| m.message.event_type.as_deref() == Some(COMPACTED_EVENT);
+    let quiet = |m: &&StoredMessage| {
+        m.message.event_type.as_deref() == Some(CoordinatorEvent::Compacted.as_str())
+    };
     let listed_ids: BTreeSet<&str> = rows
         .into_iter()
         .flatten()
@@ -257,7 +259,8 @@ mod tests {
                 units: &self.units,
                 now: 0,
             };
-            store_event(&env, "c", key, "done", "s", "b").unwrap();
+            let done = CoordinatorEvent::WorkerIdle;
+            store_event(&env, "c", key, done, "s", "b").unwrap();
         }
 
         fn ack_all(&self) {
@@ -354,7 +357,7 @@ mod tests {
     #[test]
     fn a_compaction_alone_reminds_of_nothing() {
         let r = Rig::default();
-        let event = event("c", None, None, "k", COMPACTED_EVENT, "s", "b");
+        let event = event("c", None, "k", CoordinatorEvent::Compacted, "s", "b");
         r.messages.insert(event, 0).unwrap();
         assert!(!r.woken(&idle("s"), 0));
         assert!(!r.woken(&idle("s"), 100));

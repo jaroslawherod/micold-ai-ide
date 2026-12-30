@@ -13,6 +13,7 @@ use micold_core::coordination::hand_off::{
 use micold_core::coordination::message::{MessageKind, NewMessage};
 use micold_core::coordination::task_flow::{ContextIssue, PromptForm, TaskContext, TaskFlow};
 use micold_core::coordination::unit::{StoredUnit, UnitError, UnitState};
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::platform::client_api::messages::{Session, Snapshot};
@@ -25,18 +26,14 @@ use super::board_sessions::{
     asks_for_pod, replace, seen, task_so_far, workspace_is_lost, Held, Seen, SessionsEnv,
     LISTED_TRIES, RESUME_SECS, RESUME_TRIES, STOP_SECS,
 };
-use super::messages::{close_questions_of, event, pointers_of, store_event_for, unread_pointer};
+use super::messages::{close_questions_of, event, pointers_of, store_event_about, unread_pointer};
 use super::operations::send_session_input::SESSION_INPUT_EVENT;
-use super::queue::{internal, QueueEnv, ANSWER_UNDELIVERED_EVENT};
+use super::queue::{internal, QueueEnv};
 use crate::coordination::board_store::Loaded;
 use crate::coordination::hand_offs_store::SqlHandOffsStore;
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
 
-/// The event of a coordinator whose task's issue is open after the hand-off.
-pub const ISSUE_LEFT_OPEN_EVENT: &str = "issue_left_open";
-/// The event of a coordinator whose task's hand-off was given up.
-pub const HAND_OFF_GIVEN_UP_EVENT: &str = "hand_off_given_up";
 /// The longest text of a report, in bytes: the event that carries it has more to say.
 pub const MAX_REPORT_BYTES: usize = 8 * 1024;
 /// How long after the prompt a session in no turn has not begun it yet, in seconds.
@@ -579,18 +576,10 @@ fn tell_unread(
         });
         let key = format!("unread_at_the_end:{}", sent.id);
         let subject = format!("not read before the task was over: {}", task.task.title);
-        let kind = ANSWER_UNDELIVERED_EVENT;
+        let kind = CoordinatorEvent::AnswerUndelivered;
         let body = body.to_string();
-        let (_, pointer) = store_event_for(
-            &menv,
-            coordinator,
-            None,
-            Some(unit),
-            &key,
-            kind,
-            &subject,
-            &body,
-        )?;
+        let (_, pointer) =
+            store_event_about(&menv, coordinator, Some(unit), &key, kind, &subject, &body)?;
         env.outbox.park(env.now, pointer);
     }
     Ok(())
@@ -689,7 +678,12 @@ fn left_open(
         "next": next,
     });
     let subject = format!("left open: {}", task.task.title);
-    said(task, ISSUE_LEFT_OPEN_EVENT, &subject, &body.to_string())
+    said(
+        task,
+        CoordinatorEvent::IssueLeftOpen,
+        &subject,
+        &body.to_string(),
+    )
 }
 
 fn given_up(task: &StoredTask, issue: Option<&ContextIssue>, hand_off: &HandOff) -> NewMessage {
@@ -705,21 +699,18 @@ fn given_up(task: &StoredTask, issue: Option<&ContextIssue>, hand_off: &HandOff)
         "next": next,
     });
     let subject = format!("hand-off not finished: {}", task.task.title);
-    said(task, HAND_OFF_GIVEN_UP_EVENT, &subject, &body.to_string())
+    said(
+        task,
+        CoordinatorEvent::HandOffGivenUp,
+        &subject,
+        &body.to_string(),
+    )
 }
 
-fn said(task: &StoredTask, kind: &str, subject: &str, body: &str) -> NewMessage {
-    let key = format!("{kind}:{}", task.task.id);
+fn said(task: &StoredTask, kind: CoordinatorEvent, subject: &str, body: &str) -> NewMessage {
+    let key = format!("{}:{}", kind.as_str(), task.task.id);
     let unit = task.unit.as_deref();
-    event(
-        &task.task.coordinator,
-        None,
-        unit,
-        &key,
-        kind,
-        subject,
-        body,
-    )
+    event(&task.task.coordinator, unit, &key, kind, subject, body)
 }
 
 #[cfg(test)]

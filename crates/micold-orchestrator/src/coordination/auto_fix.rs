@@ -7,6 +7,7 @@ use micold_core::access::audit::MAX_DETAIL_BYTES;
 use micold_core::coordination::board::{observe, AutoFix, GoAhead, HoldEnd, HoldState};
 use micold_core::coordination::coordinator::CoordinatorError;
 use micold_core::coordination::unit::CoordinatorId;
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::fleet::store::CoordinatorStore as _;
 use micold_core::platform::client_api::messages::{
     CoordinatorRow, GoAheadPr, GoAheadQuestion, QuestionRow, TaskAutoFix, TaskGoAhead, TaskRow,
@@ -28,9 +29,6 @@ use crate::trackers::tokens::TokenFailure;
 pub const COORDINATOR_AUTO_FIX_SET: &str = "coordinator.auto_fix_set";
 /// The audit action of a changed override of a task.
 pub const TASK_AUTO_FIX_SET: &str = "task.auto_fix_set";
-
-/// The event that tells a coordinator that a task no longer waits for the user's go-ahead, and why.
-pub const GO_AHEAD_ENDED_EVENT: &str = "go_ahead_ended";
 
 /// The audit action of an answer about the trouble of a task.
 pub const TASK_GO_AHEAD: &str = "task.go_ahead";
@@ -168,9 +166,8 @@ impl Loaded {
             Some(event(
                 &t.task.coordinator,
                 None,
-                None,
-                &format!("{GO_AHEAD_ENDED_EVENT}:{id}:{since}"),
-                GO_AHEAD_ENDED_EVENT,
+                &format!("{}:{id}:{since}", CoordinatorEvent::GoAheadEnded.as_str()),
+                CoordinatorEvent::GoAheadEnded,
                 &format!("no longer waits for the go-ahead: {}", t.task.title),
                 &body.to_string(),
             ))

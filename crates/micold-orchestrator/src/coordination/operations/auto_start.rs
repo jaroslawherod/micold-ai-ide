@@ -8,6 +8,7 @@ use micold_core::coordination::queue::{
     auto_start_pick, first_start_pick, AutoStart, Candidate, TaskState,
 };
 use micold_core::coordination::unit::CoordinatorId;
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::platform::protocol::hashing::sha256_hex;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::json;
@@ -22,11 +23,6 @@ use crate::coordination::queue::{candidate, internal, loaded, running_coordinato
 use crate::coordination::queue_store::StoredTask;
 use crate::coordination::service::CoordinationService;
 use crate::platform::runtime::Shared;
-
-/// The event type of a task auto-start started (#2910, FR-008).
-pub const AUTO_STARTED_EVENT: &str = "auto_started";
-/// The event type of a start auto-start tried and failed (#2910, edge case).
-pub const AUTO_START_FAILED_EVENT: &str = "auto_start_failed";
 
 /// The task auto-start starts next among the queues of `running` coordinators, or `None` (#2910).
 pub fn auto_start_next(
@@ -63,7 +59,7 @@ pub fn tell_auto_start(
     let mut why = String::new();
     let (kind, subject, mut body) = match started {
         Ok(unit) => (
-            AUTO_STARTED_EVENT,
+            CoordinatorEvent::AutoStarted,
             format!("auto-started: {}", task.task.title),
             json!({ "task": task.task.id, "title": task.task.title,
                     "project": task.task.project, "unit": unit }),
@@ -80,7 +76,7 @@ pub fn tell_auto_start(
             // The body stays a whole JSON document, however many mistakes there are.
             let cause = clipped(&refused.message, MAX_BODY_BYTES / 2);
             (
-                AUTO_START_FAILED_EVENT,
+                CoordinatorEvent::AutoStartFailed,
                 format!("auto-start failed: {}", task.task.title),
                 json!({ "task": task.task.id, "title": task.task.title,
                         "project": task.task.project, "code": refused.code,
@@ -88,7 +84,7 @@ pub fn tell_auto_start(
             )
         }
     };
-    let mut key = format!("{kind}:{}:a{}", task.task.id, task.attempt);
+    let mut key = format!("{}:{}:a{}", kind.as_str(), task.task.id, task.attempt);
     if task.first.is_some() {
         body["first"] = json!(true);
         // Marked again it is tried again, in the same attempt.
@@ -253,8 +249,9 @@ mod tests {
         }
         assert_eq!(next(), None);
         let told = env.messages.list("c1").unwrap().into_iter();
-        let kinds =
-            told.filter(|(m, _)| m.message.event_type.as_deref() == Some(AUTO_START_FAILED_EVENT));
+        let kinds = told.filter(|(m, _)| {
+            m.message.event_type.as_deref() == Some(CoordinatorEvent::AutoStartFailed.as_str())
+        });
         assert_eq!(kinds.count(), 1);
     }
 
