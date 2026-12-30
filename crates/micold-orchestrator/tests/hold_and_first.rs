@@ -57,7 +57,7 @@ fn github() -> SocketAddr {
         // Each test may be a process of its own, so each process seeds a repository of its own.
         let repos = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("hold_and_first-{}", std::process::id()));
-        fake_github::seed_repo(&repos, "octo/repo");
+        fake_github::seed_review_skipped(&repos, "octo/repo");
         let base = fake_github::start(&repos, true).base;
         std::env::set_var(API_URL_ENV, &base);
         std::env::set_var(POLL_ENV, "1");

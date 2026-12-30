@@ -219,7 +219,7 @@ impl PlayedListener {
         let remotes = tempfile::tempdir().unwrap();
         let base = github_bare(remotes.path(), "acme", "a");
         let hub = tempfile::tempdir().unwrap();
-        fake_github::seed_repo(hub.path(), "acme/a");
+        fake_github::seed_review_skipped(hub.path(), "acme/a");
         let listener = Arc::new(Self {
             instances: Arc::new(FakeInstances::new()),
             settings: Arc::new(FakeWorkerSettings::new()),
@@ -1188,7 +1188,7 @@ async fn a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_a
     let stand = Stand::start().await;
     let remotes = stand.listener.remotes.path().to_path_buf();
     github_bare(&remotes, "other", "b");
-    fake_github::seed_repo(stand.listener.hub.path(), "other/b");
+    fake_github::seed_review_skipped(stand.listener.hub.path(), "other/b");
     let turn = crate::structured::fixture("text-turn.jsonl");
     let script = format!(
         "run echo done > work.txt && git add work.txt && git commit -qm work && \

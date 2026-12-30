@@ -113,3 +113,16 @@ With all types and calls there and a judge that accepts every report: `1 passed;
 
 T017 (the words, the three codes), `the_idle_notice_names_the_steps_that_a_refused_report_lacks` and the `next` of `unreported_pr` (T021)
 were written with their code.
+
+### T022, tests that report without a walk
+
+Before the fixture 5 tests of `hold_and_first.rs` were red with `steps_missing`, naming `review/1 (review): never ran`; with it all 13 pass.
+Seven tests of `flow_hand_off.rs` bring a flow of their own and were red for the same reason; their worker walks the flow now. No
+expectation changed. `a_worker_is_told_each_action_once_and_the_projects_text_behind_it_or_alone` was red with the first words in
+`worker.md`, which named two actions a second time; the words were changed.
+
+### T016, the rest
+
+`a_pull_request_watched_for_a_task_needs_its_steps_too`, `a_returned_task_keeps_its_report_and_its_refusal_when_nothing_was_fixed`,
+`each_of_several_pull_requests_needs_the_steps_for_its_commit` and `a_refused_one_is_told_once_with_its_missing_steps` were written after
+the code of T019 and T021. Their red runs were faults of the tests alone.

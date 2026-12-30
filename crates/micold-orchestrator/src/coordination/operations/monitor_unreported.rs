@@ -250,11 +250,14 @@ fn still_waits(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coordination::board::{change, Projects};
     use crate::coordination::operations::ask_coordinator::{self, Question};
     use crate::coordination::operations::fixtures::{askers, repos, Board};
     use crate::coordination::operations::judge_report::NoFacts;
     use crate::coordination::operations::{hold_task, record_plan, report_pr};
+    use crate::coordination::task_steps_store::StandingRefusal;
     use micold_core::coordination::message::MessageStore as _;
+    use micold_core::coordination::task_steps::{MissingStep, StepKnown};
     use micold_core::fleet::store::UnitStore as _;
     use micold_core::platform::process::RunOutcome;
     use micold_core::trackers::github::GithubRepo;
@@ -354,6 +357,45 @@ mod tests {
         let env = board.coordination.queue_env();
         let board_now = loaded(&env).unwrap();
         assert!(board_now.awaits_report(&board_now.tasks[0].task.id));
+    }
+
+    /// #3061 FR-013: the pull request of a refused report is looked for also beside an accepted one that is open.
+    #[test]
+    fn a_refused_one_is_told_once_with_its_missing_steps() {
+        let board = Board::new();
+        let id = implementing(&board);
+        let coordination = &board.coordination;
+        let env = coordination.queue_env();
+        let prs = coordination.pr_env(coordination.now());
+        let units = coordination.units.units().unwrap();
+        let task = loaded(&env).unwrap().tasks[0].task.id.clone();
+        let refusal = StandingRefusal {
+            commit: "1a2b3c4d5e6f".to_owned(),
+            missing: vec![MissingStep {
+                action: "review".to_owned(),
+                id: "review/1".to_owned(),
+                name: "review".to_owned(),
+                known: StepKnown::NeverRan,
+            }],
+            at: 0,
+        };
+        change(&env, &Projects::default(), None, |board| {
+            board.refuse(&task, &("p".to_owned(), 5), refusal)
+        })
+        .unwrap();
+        report_pr::run(&prs, &env, &units[0], &repos, None, 4, None).unwrap();
+        for _ in 0..2 {
+            assert!(look(&board, &id, Gh(Some(false)), true).monitored);
+        }
+        assert_eq!(events(&board), 1);
+        let all = coordination.messages.list("c1").unwrap();
+        let mut told = all
+            .iter()
+            .filter(|(m, _)| m.message.request_id.contains(":unreported:"));
+        let body = &told.next().unwrap().0.message.body;
+        for part in ["p#5", "review/1 (review): never ran", "report_pr again"] {
+            assert!(body.contains(part), "{part}: {body}");
+        }
     }
 
     #[test]

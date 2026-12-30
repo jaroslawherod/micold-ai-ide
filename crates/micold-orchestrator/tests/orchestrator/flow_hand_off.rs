@@ -22,12 +22,14 @@ fn announces(word: &str) -> Vec<(&'static str, String)> {
 }
 
 impl Stand {
-    /// The worker of `row` plans, commits a change and reports pull request `number`, which is green.
+    /// The worker of `row` plans, commits a change, does the steps for it and reports pull request `number`, which
+    /// is green.
     async fn builds(&self, row: &WorkerRecord, number: u64) {
         let plan = json!({"plan": "make it blue"});
         self.worker_says(row, "record_plan", plan).await.unwrap();
         let at = self.worktree(row);
         commits(&at, "blue.txt", "blue\n");
+        Launched::last_in(&at).walks(&["at", "implement"]);
         // What the CLI leaves there is no work of its worker.
         let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
         self.reports(row, number, green).await;

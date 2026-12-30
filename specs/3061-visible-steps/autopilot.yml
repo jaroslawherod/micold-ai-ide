@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-2xqk4c
 started: 2026-12-29
 phase: milestones
-next_step: "M1: the rest of phase 4 (T014, T016, T022, T023), a fresh unit on this branch; see handover"
+next_step: "M1: the rest of phase 4 (T014, the end of T016, T023, the full runs), a fresh unit on this branch; see handover"
 prs: []
 milestones:
   - id: M1
@@ -106,9 +106,18 @@ tasks:
       - gate: "clippy of the orchestrator with its tests, fmt"
         status: run
         result: clean
+      - gate: "T022: fake_github of micold-e2e; hold_and_first and unreported_pr; 590 tests of the target orchestrator, with worker_pods done, merged, flow_* and token_use"
+        status: run
+        result: "14, 13 + 1 and 581 passed, on SQLite and PostgreSQL 16; of the 9 failed 8 were corrected and pass, the ninth is a_kept_pod_whose_volume_goes_under_a_read, which fails here without the change too"
+      - gate: "judge_report, monitor_unreported; clippy of the orchestrator and micold-e2e with all targets, fmt"
+        status: run
+        result: "14 and 10 passed; clean"
+      - gate: "the kind suites workers and coordinator, whose fake GitHub and F1 changed"
+        status: excluded
+        reason: "no cluster here; they compile, and CI runs them"
       - gate: "the full runs of core, daemon, orchestrator and e2e; clippy of the workspace"
         status: excluded
-        reason: "not yet: T022 is open, so tests that report pull requests with a real daemon are expected to fail; run at the end of phase 4"
+        reason: "not yet: run at the end of phase 4"
       - gate: reviews A and B
         status: excluded
         reason: "once, on the whole diff of M1 after phase 5"
@@ -233,6 +242,12 @@ decisions:
     answer: "They are left out where the ending is looked for, so a removed coordinator or a closed unit still ends it; the wish for CI is dropped at the end, as planned"
     by: agent-resolved
     evidence: "specs/3061-visible-steps/plan.md design 4: every other ending stays; crates/micold-core/src/coordination/board.rs ending looks for Merged first"
+  - id: D21
+    phase: milestones
+    question: "T022 names a fixture under the orchestrator's tests. The kind suites report pull requests without a walk too; where is the one fixture?"
+    answer: "In the fake GitHub of micold-e2e: seed_review_skipped; its program seeds octo/repo with it. F1 walks its own flow, and its pull request gets the commit that the worker pushes (head: pushed)"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/coordinator/board.rs and workers/rows.rs call report_pr at once; workers/flow/rules.json reports after review/2"
 reviews:
   - review: Spec review
     round: 1
@@ -278,22 +293,23 @@ reviews:
     verdict: "CLEAN: 1 MINOR, fixed (two files added to T022)"
 declined: []
 handover: |
-  Phase 4 is half done; every commit builds, no PR is open. Do not run branch-start.sh.
-  Done and ticked: T013, T015, T017 to T021. The rule is in operations/judge_report.rs (trait ReportFacts; NoFacts accepts
-  no report of a task that needs steps; LiveFacts in pr_watch.rs is what serves calls), refusals and their end in
-  board_store.rs (accept, refuse, end_refusals) and task_steps_store.rs, the end time in pr_watch.rs (CALL_LIMIT).
+  Phase 4 lacks T014, the end of T016 and T023; every commit builds, no PR is open. Do not run branch-start.sh.
+  Done and ticked: T013, T015, T017 to T022. The rule is in operations/judge_report.rs, LiveFacts in pr_watch.rs serves calls.
   Next, in this order:
-  1. T022: tests that report a pull request with a real daemon and walk no flow are refused now; not run yet. The shared
-     fixture review_skipped.rs, worker.md and the check of crates/micold-e2e/tests/workers/flow/rules.json are open.
-     The fake GitHub answers headRefName from the script key "branch"; without it a refusal says "of another branch".
-  2. T016, what orch-tests/judge_report.rs lacks: watch_pr with a task (NotLinked is covered in the judge only) and the
-     coordinator's text; a returned task with two repositories (checks_still_failed keeps report and refusal); next of
-     unreported_pr with a refusal and with another accepted one open; three pull requests with a slow GitHub within 18 s;
-     several one after the other; no client request changes a refusal.
-  3. T014, all of it, in orch-tests/flow_steps.rs with the helpers at_its_steps and tries. Holding the push back needs a
-     switch for tests in the daemon (fleet/orchestrator_link/task_steps.rs, send), and a daemon without task-steps/1 one
-     beside no_flows in worker_pods.rs. pull_steps before report_hand_off and report_not_ready has no test yet.
-  4. T023, the guide; then the full runs and clippy of the workspace.
+  1. T014, all of it, in orch-tests/flow_steps.rs with the helpers at_its_steps, tries, missing and Launched::walks.
+     - Push held back: no switch in the daemon. The relay of tests/support/linked_daemon.rs (link_reporting) already sits between
+       daemon and orchestrator and decodes frames: make it general (listen path, upstream path, a function that keeps, changes or
+       drops a frame) and drop those whose JSON has the key TaskSteps. Then a flag no_push on PlayedListener, used in its link().
+       The answer to ReadTaskSteps is an OperationResult and passes.
+     - A daemon without task-steps/1: a flag no_steps beside no_flows in worker_pods.rs, which removes CAP_TASK_STEPS.
+     - GitHub fails: github.fail("/graphql", 502), then 200. It hangs: github.fail("/graphql", fake_github::NO_ANSWER), new and unused
+       so far, for "/graphql" not tried yet.
+     - pull_steps before report_hand_off and report_not_ready has no test yet.
+  2. The end of T016, both need the real calls, so they go into flow_steps.rs: report_done with three pull requests while GitHub hangs
+     ends within 18 s with pr_commit_unread and stores nothing; no client request (decide_task approve, hold_task, resume_task,
+     reorder_queue_task) changes a standing refusal.
+  3. T023, the guide; then the full runs and clippy of the workspace.
+  A report after a return is judged on a read later than it: in judge_report.rs poll again after the report.
   PostgreSQL for the tests: a cluster of its own with trust, as /tmp/micold-pg on port 5439
   (MICOLD_TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5439/postgres); a wrong password makes psql wait for ever.
 escalation: None.

@@ -19,11 +19,13 @@ use micold_orchestrator::coordination::board::{
 };
 use micold_orchestrator::coordination::board_store::AcceptedPr;
 use micold_orchestrator::coordination::operations::judge_report::{
-    one, refuse, run, Asked, Judgement, ReportFacts,
+    self, one, refuse, run, Asked, Judgement, ReportFacts,
 };
-use micold_orchestrator::coordination::operations::{record_steps, report_done, report_not_ready};
+use micold_orchestrator::coordination::operations::{
+    record_steps, report_done, report_not_ready, watch_pr,
+};
 use micold_orchestrator::coordination::pr_monitors_store::Registered;
-use micold_orchestrator::coordination::pr_watch::{link_done, PrEnv};
+use micold_orchestrator::coordination::pr_watch::{link_done, NamedPr, PrEnv, ProjectRepos};
 use micold_orchestrator::coordination::task_flows_store::{FixedFlow, SqlTaskFlowsStore};
 use micold_orchestrator::coordination::task_steps_store::{PrKey, SqlTaskStepsStore};
 use serde_json::{json, Value};
@@ -56,7 +58,7 @@ fn with(actions: Value) -> FixedFlow {
 
 /// The report of a journal in which the steps `ids` passed for `commit` of both repositories.
 fn passed(changes: u64, commit: &str, ids: &[&str]) -> String {
-    let heads: BTreeMap<String, String> = ["repo", "site"]
+    let heads: BTreeMap<String, String> = ["a", "repo", "site"]
         .map(|label| (label.to_owned(), commit.to_owned()))
         .into();
     let result = || StepResult {
@@ -220,6 +222,28 @@ impl Reporter {
         let (code, text) = self.reports(pr).unwrap_err();
         assert_eq!(code, "steps_missing", "{text}");
         text
+    }
+
+    /// The coordinator watches `pr` for the task as `watch_pr` does: the refusal, or that it was accepted.
+    fn is_watched(&self, pr: &PrKey) -> Result<(), (String, String)> {
+        let project_of = |_: &str| {
+            Some(ProjectRepos {
+                identity: "a".to_owned(),
+                name: "a".to_owned(),
+                labels: vec!["a".to_owned()],
+            })
+        };
+        let named = NamedPr {
+            project: "a",
+            repository: Some(&pr.0),
+            number: pr.1,
+        };
+        let (prs, env) = (self.prs(), self.w.env());
+        let (own, task) = (["a".to_owned()], Some(self.task.as_str()));
+        let said = watch_pr::run(&prs, &env, "c1", &own, &project_of, &named, task);
+        let (_, unit, accepted) = said.map_err(|e| (e.code, e.message))?;
+        let taken = reported_with(&env, &unit.unwrap(), report_ms(), &accepted);
+        taken.map(drop).map_err(|e| (e.code, e.message))
     }
 
     /// The numbers of the refusals that stand, as `list_queue` has them.
@@ -587,5 +611,100 @@ fn a_success_is_stored_with_its_refused_pull_requests_named() {
                 branches: vec![one.unit.record.worktree.clone()],
             })
         );
+    });
+}
+
+/// FR-006, FR-009, FR-010: a coordinator's `watch_pr` for a task is judged as its worker's report, in its own words. Without the
+/// worker's daemon, stored steps can prove that all passed, and nothing else.
+#[test]
+fn a_pull_request_watched_for_a_task_needs_its_steps_too() {
+    each(|w| {
+        let one = Reporter::new(w);
+        // The repository of the unit itself.
+        let own = ("a".to_owned(), 5);
+        one.is_open(&own, NEW);
+        one.tells(NEW, &["check/1"]);
+        let (code, text) = one.is_watched(&own).unwrap_err();
+        assert_eq!(code, "steps_missing", "{text}");
+        for part in ["review/1 (review): never ran", "close_unit"] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        assert!(!text.contains("ask_coordinator"), "{text}");
+        assert_eq!((one.standing(), one.links()), (vec![5], vec![true]));
+
+        one.says(Asked::NotLinked);
+        let code = || one.is_watched(&own).unwrap_err().0;
+        assert_eq!(code(), "steps_unread", "nothing is stored");
+        one.stored(1, NEW, &["check/1"]);
+        assert_eq!(code(), "steps_unread", "one is missing by what is stored");
+        assert_eq!(one.standing(), [5]);
+        one.stored(2, NEW, &BOTH);
+        one.is_watched(&own).unwrap();
+        assert_eq!((one.standing(), one.links()), (vec![], vec![false]));
+        assert_eq!(one.phase(), "ci");
+    });
+}
+
+/// FR-007: a task that came back for its checks and has a refused report too. The other one reported unchanged is refused
+/// for the checks, and that takes neither its report nor the refusal back.
+#[test]
+fn a_returned_task_keeps_its_report_and_its_refusal_when_nothing_was_fixed() {
+    each(|w| {
+        let one = Reporter::new(w);
+        one.is_open(&repo(5), NEW);
+        one.is_open(&site(7), OLD);
+        one.reports(&repo(5)).unwrap();
+        assert_eq!(one.phase(), "ci");
+        let monitor = one.w.prs.list(None).unwrap().remove(0);
+        report_ms();
+        one.w
+            .read_at(&monitor.id, NEW, "1", PrState::Open, Ci::Failing);
+        assert_eq!(one.phase(), "implement");
+        one.is_refused(&site(7));
+        // The read made for the report shows the same failure.
+        let env = one.w.env();
+        let accepted = judge_report::one(&one.prs(), &env, &one.unit, &repo(5), Reader::Worker);
+        let at = wall_ms();
+        let failed = PrDetails {
+            checks_key: "1".to_owned(),
+            ..PrDetails::default()
+        };
+        one.w.store_read(&monitor.id, failed, NEW, Ci::Failing);
+        let id = one.unit.record.id.as_str();
+        let refused = reported_with(&env, id, at, &accepted.unwrap()).unwrap_err();
+        assert_eq!(refused.code, "checks_still_failed");
+        assert_eq!(one.standing(), [7]);
+        assert_eq!(one.phase(), "implement");
+        // Green once more, the same commit needs no step again, and the task waits for the refused one alone.
+        one.tells(NEW, &[]);
+        one.reports(&repo(5)).unwrap();
+        report_ms();
+        one.w
+            .read_at(&monitor.id, NEW, "2", PrState::Open, Ci::Passing);
+        assert_eq!(one.phase(), "implement");
+        one.polled(7, PrState::Closed);
+        assert_ne!(one.phase(), "implement");
+    });
+}
+
+/// Scenario 13: each of several pull requests in a row needs the steps for its own commit.
+#[test]
+fn each_of_several_pull_requests_needs_the_steps_for_its_commit() {
+    each(|w| {
+        let one = Reporter::new(w);
+        one.is_open(&repo(5), OLD);
+        one.tells(OLD, &BOTH);
+        one.reports(&repo(5)).unwrap();
+        assert_eq!(one.phase(), "ci");
+        one.is_open(&repo(6), NEW);
+        let text = one.is_refused(&repo(6));
+        assert!(
+            text.contains("repo#6") && text.contains(&OLD[..12]),
+            "{text}"
+        );
+        assert_eq!(one.phase(), "ci", "in CI a refusal holds nothing");
+        one.tells(NEW, &BOTH);
+        one.reports(&repo(6)).unwrap();
+        assert!(one.standing().is_empty());
     });
 }
