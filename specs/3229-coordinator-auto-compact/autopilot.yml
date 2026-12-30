@@ -12,9 +12,14 @@ supervised: false
 worktree_branch: task-3cb0808e
 started: 2026-12-30
 phase: tasks
-next_step: tasks unit
+next_step: "design PR: the user approves the merge; then milestone M1 (T001-T017); T018 is for the close unit"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T017
+    tier: full
+    deliverable: "A Claude Code coordinator starts with an auto-compact window of 180,000 tokens, or with what [session.coordinator_auto_compact] says"
+    state: queued
 tasks:
   - id: spec
     unit: Spec 3229
@@ -46,6 +51,22 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: plan only, no code
+  - id: tasks
+    unit: Tasks 3229
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: check-doc-set-complete
+        status: run
+        result: "complete"
+      - gate: check-criteria-observables
+        status: run
+        result: "exit 0: spec has no criteria table"
+      - gate: scoped-gate
+        status: excluded
+        reason: specs only, no code
 decisions:
   - id: D1
     phase: spec
@@ -132,6 +153,18 @@ reviews:
     snapshot: "b563a857d403e471e4db66cf82b4c41fc79c782f:2af20ae2c7fe26a8cc19f7c7c2875f0557a80402"
     head: 012d3952b40f7bc6f68e7294c02e14ea4003c659
     verdict: "MINOR-ONLY: 2 MINOR, fixed"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "d45fdc8daac28c56c00339a3902b697413384837:53981092efa3951f01ff41f2ab1151160c00991e"
+    head: 8fabaeb56cbec996bc1c6b513a3bdc1206ea6dbb
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR, all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "8b40dfedfa1b7d307804834f30e87524aed612a2:53981092efa3951f01ff41f2ab1151160c00991e"
+    head: 8fabaeb56cbec996bc1c6b513a3bdc1206ea6dbb
+    verdict: "CLEAN: 1 MINOR, fixed in tasks.md (test-proof wording)"
 declined: []
 handover: None.
 escalation: None.
