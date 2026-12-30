@@ -181,6 +181,20 @@ fn bare(mut message: Value, connection_key: &str) -> Value {
     message
 }
 
+/// `value` without the values in force: they are derived from the project and the coordinator
+/// (#3247), so the scenarios do not seed or list them.
+fn underived(mut value: Value) -> Value {
+    match &mut value {
+        Value::Object(map) => {
+            map.remove("settings");
+            map.values_mut().for_each(|v| *v = underived(v.take()));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|v| *v = underived(v.take())),
+        _ => {}
+    }
+    value
+}
+
 /// Sends the step and returns its answer and the changes pushed until the feed is quiet.
 async fn play(ws: &mut Ws, id: u64, send: Value, expected_changes: usize) -> (Value, Vec<Value>) {
     let mut send = send;
@@ -198,10 +212,10 @@ async fn play(ws: &mut Ws, id: u64, send: Value, expected_changes: usize) -> (Va
             break;
         };
         if message["id"] == id {
-            answer = Some(bare(message, "id"));
+            answer = Some(underived(bare(message, "id")));
         } else if message["type"] == "changes" {
             let pushed = message["changes"].as_array().cloned().unwrap_or_default();
-            changes.extend(pushed.into_iter().map(|c| bare(c, "seq")));
+            changes.extend(pushed.into_iter().map(|c| underived(bare(c, "seq"))));
         }
     }
     (answer.expect("an answer"), changes)
@@ -253,7 +267,8 @@ async fn run(scenario: &Value) {
     let first = ws.ask(json!({"id":1,"type":"subscribe"})).await;
     let mut fed = bound.fill(&scenario["seed"]["tasks"]);
     for row in fed.as_array_mut().unwrap() {
-        let listed = first["snapshot"]["tasks"].as_array().unwrap();
+        let listed = underived(first["snapshot"]["tasks"].clone());
+        let listed = listed.as_array().unwrap();
         assert!(
             listed.contains(row),
             "{row} is not in the snapshot: {listed:?}"

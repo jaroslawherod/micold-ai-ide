@@ -162,9 +162,11 @@ for (const { name, locale, dir, text, width = 390 } of [
     }
     await back(page);
     await createCoordinator(page, "payments");
-    await withDetails(page, async () => {
+    await withCoordinatorSettings(page, async () => {
       await expect(newWorkers(page)).toContainText("(Haiku)");
       await expect(newWorkers(page)).toBeInViewport({ ratio: 1 });
+    });
+    await withDetails(page, async () => {
       // The panel keeps its width also where its button stands near the left edge: it was 91 px (#3072).
       await expect.poll(async () => (await page.getByTestId("bar-details-panel").boundingBox())!.width).toBeGreaterThan(280);
     });
