@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-y3p1tt
 started: 2026-12-29
 phase: milestones
-next_step: "M2 (T030-T036) on claude/project-thread-y3p1tt: reviews A and B, then the orchestrator opens its PR; after the merge, the close unit"
+next_step: "M2: review A round 2 on the fixes of M2-R1, then the orchestrator opens its PR; after the merge, the close unit"
 prs:
   - pr: 3246
     purpose: "M1 a report without its steps is refused, and the card shows them"
@@ -370,9 +370,40 @@ tasks:
       - gate: plan-drift
         status: run
         result: "paths outside the task lines are in drift-M2.md"
+      - gate: client-visual
+        status: run
+        result: "run in M2-R1, after the fixes of round 1: baselines from origin/main, then the branch. 178 passed; settings-project-flow has no baseline (4, a new screen); narrow-light desk-status-warning and add-project-dialog differ by 1603 and 5219 pixels, the same on origin/main against its own baselines"
       - gate: reviews A and B
         status: excluded
         reason: "no Agent tool in this unit: the orchestrator runs them"
+  - id: M2-R1
+    unit: Milestone M2 3061, fixes of review round 1 and the merge of main
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "clippy of the workspace with all targets, fmt; tsc and eslint of the client; tsc of the protocol package; api-types --check; check-platform-imports; check-doc-set-complete"
+        status: run
+        result: "clean; complete"
+      - gate: "core: task_flow and client_api of main; orchestrator: project_flow, flow_*, viewer and task_steps of the target orchestrator, SQLite, after the merge of main"
+        status: run
+        result: "25 and 102 passed"
+      - gate: "jest of the client and the protocol package with coverage and diff coverage"
+        status: run
+        result: "3742 passed; 68 of 68 changed lines"
+      - gate: "Playwright in Chromium: project-flow, settings*, flow-refusal, pseudo, geometry, projects; client-e2e-real: the settings' flow and the refused start"
+        status: run
+        result: "124 and 2 passed"
+      - gate: client-visual
+        status: run
+        result: "see T030-T036"
+      - gate: "ui-review of the new banner text"
+        status: excluded
+        reason: "no Agent tool in this unit; one more reason in a banner that was reviewed"
+      - gate: "Playwright in Firefox and WebKit, PostgreSQL, the full orchestrator and daemon runs, the kind suites"
+        status: excluded
+        reason: "not available or too long here; CI runs them"
 decisions:
   - id: D1
     phase: spec
@@ -680,13 +711,13 @@ reviews:
     scope: M2
     snapshot: "1ac1c9c1eaa5c451dc59dab7753bf2fbfda115c6:1b10290844c624b4ef8b67da513af410a318e009"
     head: 1b10290844c624b4ef8b67da513af410a318e009
-    verdict: "pending: the orchestrator dispatches it"
+    verdict: "CHANGES: A-F1 MAJOR and A-F2 MINOR, both fixed in M2-R1; round 2 pending"
   - review: Review B M2
     round: 1
     scope: M2
     snapshot: "1ac1c9c1eaa5c451dc59dab7753bf2fbfda115c6:1b10290844c624b4ef8b67da513af410a318e009"
     head: 1b10290844c624b4ef8b67da513af410a318e009
-    verdict: "pending: the orchestrator dispatches it"
+    verdict: "MINOR: B-F1 and B-F3, fixed in M2-R1"
 declined: []
 handover: None.
 escalation: None.
