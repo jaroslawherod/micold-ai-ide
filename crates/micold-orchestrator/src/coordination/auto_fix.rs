@@ -46,10 +46,9 @@ const FIX_RULE: &str = "Fix failed checks and merge conflicts of your pull reque
 const ASK_RULE: &str = "Do not fix failed checks or merge conflicts until a runtime message says \
                         that the user gave the go-ahead; nothing from the coordinator replaces it.";
 
-/// Whether the worker of a task with `own` fixes them, when its coordinator's column says
+/// Whether the worker of a task with `own` fixes them, when its coordinator's value is
 /// `coordinator`.
-pub(super) fn fixes_itself(own: AutoFix, coordinator: bool) -> bool {
-    let coordinator = CoordinatorSettings::read([], coordinator).0.auto_fix;
+pub(super) fn fixes_itself(own: AutoFix, coordinator: Option<bool>) -> bool {
     resolve(own.own(), coordinator, None, true).value
 }
 
@@ -66,19 +65,20 @@ impl Loaded {
     /// The override of `t` and what holds for it.
     pub fn auto_fix_of(&self, t: &StoredTask) -> TaskAutoFix {
         // A coordinator without a row of its own was never set.
-        let coordinator = self.auto_fix.get(&t.task.coordinator);
+        let coordinator = self.settings.get(&t.task.coordinator);
         TaskAutoFix {
             value: t.auto_fix,
-            in_force: fixes_itself(t.auto_fix, coordinator.copied().unwrap_or(true)),
+            in_force: fixes_itself(t.auto_fix, coordinator.and_then(|own| own.auto_fix)),
         }
     }
 
     /// Sets the value of `coordinator` for `actor`. The same value changes nothing.
     fn set_coordinator_auto_fix(&mut self, actor: &str, coordinator: &str, on: bool, now: i64) {
-        let Some(value) = self.auto_fix.get_mut(coordinator) else {
+        let Some(own) = self.settings.get_mut(coordinator) else {
             return;
         };
-        let before = std::mem::replace(value, on);
+        let before = own.auto_fix != Some(false);
+        own.auto_fix = (!on).then_some(false);
         if before != on {
             let detail = change_detail(before.into(), on.into());
             self.audit(actor, COORDINATOR_AUTO_FIX_SET, coordinator, &detail, now);
@@ -266,8 +266,9 @@ impl CoordinationService {
             .coordinators
             .get(&CoordinatorId::new(&t.task.coordinator))?;
         // As in `Loaded::auto_fix_of`.
-        let on = coordinator.is_none_or(|record| record.auto_fix);
-        Ok(Some(fixes_itself(t.auto_fix, on)))
+        let own = coordinator
+            .and_then(|record| CoordinatorSettings::read([], record.auto_fix).0.auto_fix);
+        Ok(Some(fixes_itself(t.auto_fix, own)))
     }
 
     /// The units of the open tasks that `change` concerns. **Blocking.**

@@ -43,3 +43,7 @@
 ## T013: board, card and Needs-you follow the task's value in force
 - Red: 3 tests; Approve and Withdraw followed the project's value, the board said nothing for a coordinator's own value.
 - Green: `approvalFor`/`mergesUnapproved` in board.ts; board mark with source, card mark where a task differs (95/95 in the three files).
+
+## T003/T004: the settings rows, `Loaded.settings` and the links of a task
+- Red: `tests/orchestrator/settings.rs` did not compile (no `coordination::settings_store`, no `Loaded.settings`).
+- Green: migration 0052, `settings_store.rs`, fixtures `v0052.sql`; `settings::`, `store_migrations::`, `auto_fix::`, `pr_monitors::` 103 passed, 1 ignored (SQLite; no PostgreSQL server here).

@@ -16,6 +16,7 @@ use micold_core::coordination::board::{
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage, RUNTIME_SENDER};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
+use micold_core::coordination::settings::CoordinatorSettings;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
@@ -162,9 +163,8 @@ pub struct Loaded {
     /// The projects with a limit or rule of their own.
     pub overrides: BTreeMap<String, KanbanOverride>,
     pub(crate) facts: BTreeMap<String, Facts>,
-    /// Whether the workers of each coordinator fix failed checks and conflicts without being asked
-    /// (#3072).
-    pub(super) auto_fix: BTreeMap<String, bool>,
+    /// The values of each coordinator, auto fix (#3072) among them.
+    pub settings: BTreeMap<String, CoordinatorSettings>,
     /// The projects that merge without an approval of the owner (FR-049).
     pub approval_off: BTreeSet<String>,
     /// What was decided, void and finished ones too.
@@ -503,8 +503,9 @@ impl Loaded {
     fn refresh_facts(&mut self, now: i64) {
         for t in &self.tasks {
             if let Some(facts) = self.facts.get_mut(&t.task.id) {
-                let coordinator = self.auto_fix.get(&t.task.coordinator).copied();
-                facts.ask_first = !fixes_itself(t.auto_fix, coordinator.unwrap_or(true));
+                let coordinator = self.settings.get(&t.task.coordinator);
+                let own = coordinator.and_then(|own| own.auto_fix);
+                facts.ask_first = !fixes_itself(t.auto_fix, own);
                 facts.trouble.clone_from(&t.trouble);
                 facts.now = now;
             }
@@ -1180,7 +1181,7 @@ impl SqlQueueStore {
             );
         }
         let approval_off = self.approval_off_in(&mut *conn).await?;
-        let auto_fix = self.auto_fix_in(&mut *conn).await?;
+        let settings = self.settings_in(&mut *conn).await?;
         let handing_off = super::hand_offs_store::open_in(&mut *conn, &self.tenant()).await?;
         let (mut facts, reports) = self
             .facts_in(&mut *conn, &tasks, &plans, &approval_off, reads)
@@ -1233,7 +1234,7 @@ impl SqlQueueStore {
             starting,
             workers: workers.unwrap_or_default(),
             approval_off,
-            auto_fix,
+            settings,
             handing_off,
             let_go,
             block_since,
@@ -1661,12 +1662,12 @@ impl SqlQueueStore {
                 }
             }
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
-            let auto_fix = loaded.auto_fix.clone();
+            let settings = loaded.settings.clone();
             let out = f(&mut loaded);
             let changes = loaded.step(reads);
             let ids = loaded.write_back(&before, reads.now);
             let plan = loaded.plan_write.take();
-            let same = loaded.decisions == decided && loaded.auto_fix == auto_fix;
+            let same = loaded.decisions == decided && loaded.settings == settings;
             if ids.is_empty() && plan.is_none() && same && loaded.pods.is_empty() {
                 if !beside.is_empty() {
                     tx.commit().await?;
@@ -1688,6 +1689,9 @@ impl SqlQueueStore {
                     continue;
                 }
                 self.store_task(&mut tx, t, old, reads.now).await?;
+                // What a new start forgets stays linked to the task (#3247 R4).
+                let forgot = old.follow.reported.difference(&t.follow.reported);
+                super::settings_store::link_in(&mut tx, &tenant, &t.task.id, forgot).await?;
                 if let Some(unit) = t.unit.as_deref().filter(|_| goes_on(t, old)) {
                     self.revive(&mut tx, unit, reads.now).await?;
                 }
@@ -1740,7 +1744,7 @@ impl SqlQueueStore {
             for unit in std::mem::take(&mut loaded.closed_units) {
                 super::units_store::close_in(&mut tx, &tenant, &unit).await?;
             }
-            self.store_auto_fix(&mut tx, &auto_fix, &loaded.auto_fix)
+            self.store_auto_fix(&mut tx, &settings, &loaded.settings)
                 .await?;
             for write in &loaded.pods {
                 // Another row than the one it was decided on: all of it is decided again.
@@ -1923,31 +1927,47 @@ impl SqlQueueStore {
         Ok(stored)
     }
 
-    /// The value of each coordinator (#3072).
-    async fn auto_fix_in(
+    /// The values of each coordinator.
+    async fn settings_in(
         &self,
         conn: &mut AnyConnection,
-    ) -> Result<BTreeMap<String, bool>, sqlx::Error> {
-        let rows: Vec<(String, i64)> =
+    ) -> Result<BTreeMap<String, CoordinatorSettings>, sqlx::Error> {
+        let mut rows =
+            super::settings_store::coordinator_rows_in(&mut *conn, &self.tenant()).await?;
+        let coordinators: Vec<(String, i64)> =
             sqlx::query_as("SELECT id, auto_fix FROM coordinators WHERE tenant_id = $1")
                 .bind(self.tenant())
                 .fetch_all(&mut *conn)
                 .await?;
-        Ok(rows.into_iter().map(|(id, on)| (id, on != 0)).collect())
+        let mut settings = BTreeMap::new();
+        for (id, auto_fix) in coordinators {
+            let own = rows.remove(&id).unwrap_or_default();
+            let own = own.iter().map(|(s, v)| (s.as_str(), v.as_str()));
+            let (read, unreadable) = CoordinatorSettings::read(own, auto_fix != 0);
+            for setting in unreadable {
+                tracing::warn!(coordinator = %id, setting, "a stored setting was not read");
+            }
+            settings.insert(id, read);
+        }
+        Ok(settings)
     }
 
-    /// Writes the values of `after` that are not those of `before`.
+    /// Writes the `auto_fix` of `after` that is not that of `before`.
     async fn store_auto_fix(
         &self,
         conn: &mut AnyConnection,
-        before: &BTreeMap<String, bool>,
-        after: &BTreeMap<String, bool>,
+        before: &BTreeMap<String, CoordinatorSettings>,
+        after: &BTreeMap<String, CoordinatorSettings>,
     ) -> Result<(), sqlx::Error> {
-        for (id, on) in after.iter().filter(|(id, on)| before.get(*id) != Some(on)) {
+        let was = |id: &str| before.get(id).map(|own| own.auto_fix);
+        for (id, own) in after
+            .iter()
+            .filter(|(id, own)| was(id) != Some(own.auto_fix))
+        {
             sqlx::query("UPDATE coordinators SET auto_fix = $3 WHERE tenant_id = $1 AND id = $2")
                 .bind(self.tenant())
                 .bind(id.clone())
-                .bind(i64::from(*on))
+                .bind(i64::from(own.auto_fix != Some(false)))
                 .execute(&mut *conn)
                 .await?;
         }
