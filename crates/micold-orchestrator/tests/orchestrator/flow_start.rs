@@ -1094,8 +1094,8 @@ fn a_board_that_moves_between_the_two_looks_starts_no_task_without_a_flow() {
     let selection = ["a".to_owned()];
     let first = w.add("a", "one", None);
     let task = w.add("a", "two", Some(&first));
-    // The first write of a start comes between the looks: the dependency goes with it.
-    let moves = "CREATE TRIGGER moves AFTER UPDATE OF auto_start_held ON queue_tasks BEGIN \
+    // The first write of a refused start comes between the looks: the dependency goes with it.
+    let moves = "CREATE TRIGGER moves AFTER UPDATE OF start_refusal ON queue_tasks BEGIN \
          UPDATE queue_tasks SET after_task = NULL; END";
     let run = |sql: &'static str| {
         let ran = db.block_on(async { sqlx::query(sql).execute(db.pool()).await });
