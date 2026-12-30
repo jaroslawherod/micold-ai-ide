@@ -67,6 +67,8 @@ Paths are below `crates/`. `C` = `micold-core/src/coordination`, `O` = `micold-o
 - A line typed into the same session after the last look that showed it away settles "back", so that a line typed as soon as the session answers is not followed by a second one. For a turn that was cut off, a line typed after the cut does. A typing gets a number, and a look only judges by those from before its list of sessions.
 - The mark "reminded" outlives a line for another message. Today a parked pointer clears it, which was harmless while only one line could be outstanding.
 
+Kept as on `main`: after a restart of the orchestrator, a session that is first seen away and then up counts as back. A line that was typed and not read before the restart is then repeated once. FR-011 speaks of what waits, not of such a line. No end-to-end test covers it.
+
 A first line (R4) wins over a repetition in the same look, and is the only one that marks. While the session is not up, the look types nothing.
 
 ## R8: When a `stuck` is out of date

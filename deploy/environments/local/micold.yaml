@@ -36,6 +36,11 @@ orchestrator:
     - http://localhost:8731
     - http://127.0.0.1:8081
     - http://localhost:8081
+link:
+  service:
+    # (c) daemon pods dial the link by its name in the cluster. Production's NodePort has no number here, so Kubernetes
+    # picks one, at times 30730 or 30731, and the install then fails (#3267).
+    type: ClusterIP
 gateway:
   # (c) no Gateway route.
   enabled: false

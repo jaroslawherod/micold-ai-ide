@@ -1190,7 +1190,8 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "read_inbox",
         description: "Read the messages not yet acknowledged, oldest first: answers and events \
-            for a worker; questions, dones, events and notices for a coordinator. Pass ack with \
+            for a worker; questions, dones, events and notices for a coordinator. A coordinator's \
+            event that needs no action can come late and together with others. Pass ack with \
             the ids you handled.",
         properties: || {
             json!({

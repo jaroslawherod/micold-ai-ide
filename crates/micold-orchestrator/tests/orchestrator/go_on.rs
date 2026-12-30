@@ -9,7 +9,7 @@ use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::messages::{Session, SessionState};
 use micold_orchestrator::coordination::board::{advance, record_plan, Projects};
 use micold_orchestrator::coordination::go_on::{look, GoOns};
-use micold_orchestrator::coordination::messages::{store_event_for, Pointer};
+use micold_orchestrator::coordination::messages::{store_worker_event, Pointer};
 use micold_orchestrator::coordination::outbox::Outbox;
 use micold_orchestrator::coordination::queue::boot;
 use serde_json::json;
@@ -140,10 +140,10 @@ impl Rig {
 
     /// A message that `worker` was reminded of and did not read: its line is outstanding.
     fn earlier(&self, worker: &Worker) -> Option<Pointer> {
-        store_event_for(
+        store_worker_event(
             &self.w.message_env(),
             C,
-            Some(&worker.session),
+            &worker.session,
             Some(&worker.unit),
             "k1",
             "note",

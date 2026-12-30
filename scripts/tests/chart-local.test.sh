@@ -40,6 +40,7 @@ c	^Deployment/micold-orchestrator:.*volumes\[auth-secrets\]
 c	^Service/micold-web
 c	^Service/micold-orchestrator-api$
 c	^Service/micold-orchestrator-relay$
+c	^Service/micold-orchestrator-link:\.spec\.type$
 c	^Deployment/micold-orchestrator:.*containers\[api-relay\]$
 c	^Deployment/micold-orchestrator:.*annotations\.checksum/config$
 c	^NetworkPolicy/.*web
@@ -126,7 +127,7 @@ negative() { # <label> <helm args...>
 }
 negative "state.mode=file" --set state.mode=file
 negative "ops.enabled=false" --set ops.enabled=false
-negative "link.service.type=ClusterIP" --set link.service.type=ClusterIP
+negative "orchestrator.enroll.service.type=NodePort" --set orchestrator.enroll.service.type=NodePort
 negative "resources.limits.cpu=1" --set resources.limits.cpu=1
 
 # The production render is unchanged by this feature (FR-001: one production values file): the chart and
@@ -199,6 +200,9 @@ assert ws["type"] == "NodePort" and ws["ports"][0]["nodePort"] == 30731, ws
 for o in ("http://127.0.0.1:8731", "http://localhost:8731"):
     assert f"--allow-origin={o}" in orch[0]["args"], orch[0]["args"]
 assert "CronJob" in {d["kind"] for d in b}
+# #3267: a node port that Kubernetes picks can be the one a later Service of the install asks for.
+for s in (d for d in b if d["kind"] == "Service" and d["spec"].get("type") in ("NodePort", "LoadBalancer")):
+    assert all(p.get("nodePort") for p in s["spec"]["ports"]), (s["metadata"]["name"], s["spec"])
 PY
 
 # The exact state.mode refusal is the chart's own (kept).

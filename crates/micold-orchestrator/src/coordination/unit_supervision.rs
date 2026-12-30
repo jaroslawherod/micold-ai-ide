@@ -26,15 +26,14 @@ use micold_core::coordination::message::{
 };
 use micold_core::coordination::turn_lookup::{self, Effect, Observation, TurnLookup};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_tuning::{WorkerFailure, CUT_OFF_SECS};
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CoordinatorCallError, SessionSummary, WireLifecycle,
 };
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::messages::{
-    asks, event, pointer_again, store_event_for, store_quiet, turn_end_unseen, MessageEnv,
-};
+use super::messages::{asks, pointer_again, store_event_about, turn_end_unseen, MessageEnv};
 use super::outbox::Outbox;
 use super::worker_evidence::name_failure;
 use micold_core::coordination::unit_ladder::{
@@ -43,17 +42,6 @@ use micold_core::coordination::unit_ladder::{
 };
 use micold_core::sessions::agent_run::AgentRunState;
 use serde_json::json;
-
-/// The event type of a compaction: it asks for no reaction, so it wakes nobody (#2995 FR-038).
-pub const COMPACTED_EVENT: &str = "compacted";
-/// The event type of a worker that a restart cut off in its turn (#2995 FR-037).
-pub const INTERRUPTED_EVENT: &str = "worker_interrupted";
-/// The event type of a worker that ended its turn while its item needs it (#2995 FR-038).
-pub const IDLE_EVENT: &str = "worker_idle";
-/// The event type of a worker that stands at a prompt for the user (#2995 FR-038).
-pub const WAITING_EVENT: &str = "worker_waiting";
-/// A worker ended its turn with a question in its text (#2901).
-pub const QUESTION_EVENT: &str = "worker_question";
 
 /// How long a worker stays cut off, idle or at a prompt, with nothing sent to it, before its
 /// coordinator is told, in seconds.
@@ -110,31 +98,31 @@ pub struct Telling<'a> {
 }
 
 /// What a coordinator is to do about `event_type`.
-fn next_of(event_type: &str) -> &'static str {
+fn next_of(event_type: CoordinatorEvent) -> &'static str {
     match event_type {
-        "stuck" => {
+        CoordinatorEvent::Stuck => {
             "read its last output with read_session_output, then send it on with send_session_input; it is \
              started again when it stays silent"
         }
-        "context_full" => {
+        CoordinatorEvent::ContextFull => {
             "let it finish its step, then have it record what is done and left, and compact or go on \
              in a new session"
         }
-        "escalated" => {
+        CoordinatorEvent::Escalated => {
             "it is not started again by itself: look at what it pushed, then close its unit with \
              close_unit or start its work again"
         }
-        INTERRUPTED_EVENT => {
+        CoordinatorEvent::WorkerInterrupted => {
             "send it on with send_session_input: its last turn was cut off; list_queue shows whether \
              it still is"
         }
-        IDLE_EVENT => {
+        CoordinatorEvent::WorkerIdle => {
             "read its last output, then answer it or send it on with send_session_input"
         }
-        WAITING_EVENT => {
+        CoordinatorEvent::WorkerWaiting => {
             "read what it asks in its session and tell the user, who answers it there"
         }
-        QUESTION_EVENT => {
+        CoordinatorEvent::WorkerQuestion => {
             "answer it with send_session_input: there is no open question for answer_question; when \
              the decision is the user's, ask the user first"
         }
@@ -162,7 +150,7 @@ enum AskedResult {
 /// The event of the question under `key`. The question itself is not in it: an action is logged.
 fn question_event(key: String) -> UnitEvent {
     UnitEvent {
-        event_type: QUESTION_EVENT,
+        event_type: CoordinatorEvent::WorkerQuestion,
         request_id: key,
         subject: "a worker ended its turn with a question".to_owned(),
         body:
@@ -174,7 +162,7 @@ fn question_event(key: String) -> UnitEvent {
 
 /// A state of a worker that its coordinator is told of when it lasts.
 struct Spell {
-    event_type: &'static str,
+    event_type: CoordinatorEvent,
     /// When it began, Unix seconds: with the unit and the kind, what it is told under.
     began: i64,
 }
@@ -184,25 +172,25 @@ impl Spell {
     fn of(summary: &SessionSummary) -> Option<Self> {
         let of = |event_type, began| Self { event_type, began };
         if let Some(at) = summary.interrupted_at {
-            return Some(of(INTERRUPTED_EVENT, at));
+            return Some(of(CoordinatorEvent::WorkerInterrupted, at));
         }
         // A daemon that does not say since when is not told of.
         let since = summary.state_since?;
         if summary.paused_on_user {
-            return Some(of(WAITING_EVENT, since));
+            return Some(of(CoordinatorEvent::WorkerWaiting, since));
         }
         let idle = summary.activity == ActivitySignal::AwaitingInput && !runs_an_agent(summary);
-        idle.then(|| of(IDLE_EVENT, since))
+        idle.then(|| of(CoordinatorEvent::WorkerIdle, since))
     }
 
     fn event(&self, unit: &str) -> UnitEvent {
         let (kind, subject, cause) = match self.event_type {
-            INTERRUPTED_EVENT => (
+            CoordinatorEvent::WorkerInterrupted => (
                 "interrupted",
                 "a worker was cut off in its turn",
                 "a restart ended its turn: it is back with its conversation, and does nothing",
             ),
-            WAITING_EVENT => (
+            CoordinatorEvent::WorkerWaiting => (
                 "waiting",
                 "a worker waits for the user",
                 "it stands at a permission prompt or a question for the user",
@@ -238,7 +226,7 @@ fn runs_an_agent(summary: &SessionSummary) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitEvent {
     /// `escalated`, `stuck`, `context_full`, `compacted`, or the event of a spell.
-    pub event_type: &'static str,
+    pub event_type: CoordinatorEvent,
     /// The transition key, so a replay stores nothing twice.
     pub request_id: String,
     /// One line.
@@ -439,7 +427,7 @@ impl UnitSupervisor {
                     .or_default()
                     .stuck_sent_at = Some(now);
                 UnitAction::Emit(UnitEvent {
-                    event_type: "stuck",
+                    event_type: CoordinatorEvent::Stuck,
                     request_id: format!("{unit}:stuck:{}", report.last_activity_at),
                     subject: format!("{unit} is stuck"),
                     body: format!(
@@ -466,7 +454,7 @@ impl UnitSupervisor {
                     return UnitAction::None;
                 }
                 UnitAction::Emit(UnitEvent {
-                    event_type: "context_full",
+                    event_type: CoordinatorEvent::ContextFull,
                     // The compactions told so far are part of the id: a fill after a compaction is news,
                     // and an id already stored would drop it.
                     request_id: format!(
@@ -494,7 +482,7 @@ impl UnitSupervisor {
         row.compactions_told = count;
         row.context_full_sent = false;
         Some(UnitEvent {
-            event_type: COMPACTED_EVENT,
+            event_type: CoordinatorEvent::Compacted,
             request_id: format!("{unit}:compacted:{}:{count}", row.generation),
             subject: format!("{unit} compacted its context and went on"),
             body: format!("the worker's CLI compacted its context ({count} so far this run)"),
@@ -655,7 +643,7 @@ impl UnitSupervisor {
             }
             (event, began)
         };
-        let idle = event.event_type == IDLE_EVENT;
+        let idle = event.event_type == CoordinatorEvent::WorkerIdle;
         let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
         if told_before(env, telling.outbox, &all, &event)? {
             self.spell_told(key, &event);
@@ -673,7 +661,9 @@ impl UnitSupervisor {
         if idle && !about.needs_worker {
             return None;
         }
-        if event.event_type == INTERRUPTED_EVENT && about.awaits_reason(began, env.now) {
+        if event.event_type == CoordinatorEvent::WorkerInterrupted
+            && about.awaits_reason(began, env.now)
+        {
             return None;
         }
         if idle {
@@ -691,7 +681,7 @@ impl UnitSupervisor {
             }
         }
         let mut event = event;
-        if event.event_type == INTERRUPTED_EVENT {
+        if event.event_type == CoordinatorEvent::WorkerInterrupted {
             self.name_stuck_restart(key, began, &mut event);
         }
         tell(env, telling.outbox, unit, &event, &about, None).ok()?;
@@ -841,7 +831,7 @@ impl UnitSupervisor {
         let mut rows = self.rows();
         let row = rows.entry(unit.to_owned()).or_default();
         row.spell_told = Some(event.request_id.clone());
-        if event.event_type == INTERRUPTED_EVENT {
+        if event.event_type == CoordinatorEvent::WorkerInterrupted {
             row.stuck_restart = None;
         }
     }
@@ -895,7 +885,7 @@ fn told_before(
     Some(true)
 }
 
-/// Stores `e` about `unit` and parks its pointer, but for one that asks for no reaction. `question`
+/// Stores `e` about `unit` and parks its pointer, if a line is due. `question`
 /// is what the worker asked in its text.
 fn tell(
     env: &MessageEnv<'_>,
@@ -916,7 +906,7 @@ fn tell(
         body["question"] = json!(question);
     }
     let refused = about.refused.as_ref().filter(|refused| !refused.is_empty());
-    if let Some(refused) = refused.filter(|_| e.event_type == IDLE_EVENT) {
+    if let Some(refused) = refused.filter(|_| e.event_type == CoordinatorEvent::WorkerIdle) {
         body["refused"] = json!(refused);
         body["next"] = json!(format!(
             "{refused}. Its worker runs these steps and reports again: send it on with send_session_input; a \
@@ -924,7 +914,7 @@ fn tell(
         ));
     }
     let failure = about.failure.as_ref();
-    if let Some(failure) = failure.filter(|_| e.event_type == INTERRUPTED_EVENT) {
+    if let Some(failure) = failure.filter(|_| e.event_type == CoordinatorEvent::WorkerInterrupted) {
         name_failure(&mut body, failure);
         // Tells this failure from a later one of its kind.
         body["at"] = json!(failure.at);
@@ -937,22 +927,9 @@ fn tell(
         body["next"] = json!(format!("{next}; get_worker_diagnostics has more"));
     }
     let body = body.to_string();
-    if e.event_type == COMPACTED_EVENT {
-        let quiet = event(
-            coordinator,
-            None,
-            Some(id),
-            &e.request_id,
-            e.event_type,
-            &e.subject,
-            &body,
-        );
-        return store_quiet(env, quiet);
-    }
-    let (_, pointer) = store_event_for(
+    let (_, pointer) = store_event_about(
         env,
         coordinator,
-        None,
         Some(id),
         &e.request_id,
         e.event_type,
@@ -979,7 +956,7 @@ fn is_live_unit_of(unit: &StoredUnit, daemon: &str, session: &str) -> bool {
 fn escalated(unit: &str, ladder: &Ladder) -> UnitEvent {
     let cause = ladder.last_cause.map_or("unit.unknown", LadderCause::code);
     UnitEvent {
-        event_type: "escalated",
+        event_type: CoordinatorEvent::Escalated,
         request_id: format!("{unit}:escalated"),
         subject: format!("{unit} failed after {} failures", ladder.failures),
         body: cause.to_owned(),
@@ -1065,7 +1042,7 @@ mod tests {
         let UnitAction::Fail(event) = s.on_exit("u", LadderCause::Exited, 300) else {
             panic!("the third failure opens the breaker");
         };
-        assert_eq!(event.event_type, "escalated");
+        assert_eq!(event.event_type, CoordinatorEvent::Escalated);
         assert!(event.body.contains("unit.exited"), "{event:?}");
     }
 
@@ -1094,7 +1071,7 @@ mod tests {
         let UnitAction::Emit(e) = s.on_report("u", &report(0), 61) else {
             panic!("stuck");
         };
-        assert_eq!(e.event_type, "stuck");
+        assert_eq!(e.event_type, CoordinatorEvent::Stuck);
         assert_eq!(s.on_report("u", &report(0), 90), UnitAction::None);
         assert_eq!(
             s.on_report("u", &report(0), 125),
@@ -1341,16 +1318,16 @@ mod tests {
             let UnitAction::Emit(event) = r.observe_compactions(Some(30_000), 1, 12) else {
                 panic!("a compaction must be reported");
             };
-            assert_eq!(event.event_type, "compacted");
+            assert_eq!(event.event_type, CoordinatorEvent::Compacted);
             assert!(event.subject.contains("compacted"), "{}", event.subject);
             assert_eq!(r.observe_compactions(Some(31_000), 1, 13), UnitAction::None);
             assert!(matches!(
                 r.observe_compactions(Some(185_000), 1, 14),
-                UnitAction::Emit(e) if e.event_type == "context_full"
+                UnitAction::Emit(e) if e.event_type == CoordinatorEvent::ContextFull
             ));
             assert!(matches!(
                 r.observe_compactions(Some(40_000), 2, 15),
-                UnitAction::Emit(e) if e.event_type == "compacted"
+                UnitAction::Emit(e) if e.event_type == CoordinatorEvent::Compacted
             ));
             assert_eq!(r.events(), 4);
         }
@@ -1441,7 +1418,6 @@ mod tests {
     mod spells {
         use super::live::{rig, Rig};
         use super::*;
-        use crate::coordination::messages::Pointer;
         use micold_core::coordination::message::{
             AnsweredBy, Insert, MemoryMessageStore, MessageState, MessageStore, StatePatch,
             StoredMessage,
@@ -1482,7 +1458,7 @@ mod tests {
             r.sup.lookup_ended(&unit, &looked[0], 137);
             assert!(!r.sup.lookup_found(&unit, &looked[0], 138));
             r.seen(140, idle(100));
-            assert_eq!(r.told(), [IDLE_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerIdle.as_str()]);
         }
 
         /// #3061 FR-013: what the coordinator reads names the steps, and it is told as often as before.
@@ -1496,7 +1472,7 @@ mod tests {
             for at in [130, 160, 190] {
                 r.seen(at, idle(100));
             }
-            assert_eq!(r.told(), [IDLE_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerIdle.as_str()]);
             let body = r.bodies()[0].clone();
             assert_eq!(body["refused"], REFUSED);
             assert!(body["next"].as_str().unwrap().contains(REFUSED), "{body}");
@@ -1505,7 +1481,7 @@ mod tests {
             r.seen(330, idle(300));
             let body = r.bodies()[1].clone();
             assert_eq!(body.get("refused"), None);
-            assert_eq!(body["next"], next_of(IDLE_EVENT));
+            assert_eq!(body["next"], next_of(CoordinatorEvent::WorkerIdle));
         }
 
         #[test]
@@ -1515,7 +1491,7 @@ mod tests {
             r.seen(100, idle(100));
             r.seen(130, idle(100));
             r.seen(155, idle(100));
-            assert_eq!(r.told(), [IDLE_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerIdle.as_str()]);
         }
 
         #[test]
@@ -1581,7 +1557,7 @@ mod tests {
             let stored = r.messages.insert(
                 NewMessage {
                     kind,
-                    ..event(
+                    ..crate::coordination::messages::worker_event(
                         unit.record.coordinator.as_str(),
                         to_session.as_deref(),
                         Some(unit.record.id.as_str()),
@@ -1602,27 +1578,27 @@ mod tests {
         #[test]
         fn each_is_told_once_after_thirty_seconds_and_wakes_the_coordinator() {
             type Of = Box<dyn Fn(&mut SessionSummary)>;
-            type Case = (&'static str, fn(i64) -> Of);
+            type Case = (CoordinatorEvent, fn(i64) -> Of);
             let of: [Case; 3] = [
-                (INTERRUPTED_EVENT, |at| Box::new(cut_off(at))),
-                (IDLE_EVENT, |at| Box::new(idle(at))),
-                (WAITING_EVENT, |at| Box::new(at_prompt(at))),
+                (CoordinatorEvent::WorkerInterrupted, |at| {
+                    Box::new(cut_off(at))
+                }),
+                (CoordinatorEvent::WorkerIdle, |at| Box::new(idle(at))),
+                (CoordinatorEvent::WorkerWaiting, |at| {
+                    Box::new(at_prompt(at))
+                }),
             ];
             for (kind, spell) in of {
                 let r = at_work();
-                assert_eq!(r.seen(129, spell(100)), UnitAction::None, "{kind}");
+                assert_eq!(r.seen(129, spell(100)), UnitAction::None, "{kind:?}");
                 let UnitAction::Emit(told) = r.seen(130, spell(100)) else {
-                    panic!("{kind} is not told");
+                    panic!("{kind:?} is not told");
                 };
                 assert_eq!(told.event_type, kind);
                 let coordinator = r.unit().record.coordinator.to_string();
-                let parked = r.outbox.parked();
-                assert!(
-                    matches!(&parked[..], [Pointer { coordinator: c, session: None, .. }] if *c == coordinator),
-                    "{kind}: {parked:?}"
-                );
+                assert_eq!(r.outbox.asked(), [coordinator], "{kind:?}");
                 r.seen(200, spell(100));
-                assert_eq!(r.told(), [kind], "told once");
+                assert_eq!(r.told(), [kind.as_str()], "told once");
                 let body = r.messages.list_all().unwrap()[0].0.message.body.clone();
                 let body: serde_json::Value = serde_json::from_str(&body).unwrap();
                 assert_eq!(
@@ -1635,7 +1611,7 @@ mod tests {
                 }
                 // The next spell is a new one.
                 r.seen(300, spell(250));
-                assert_eq!(r.told(), [kind, kind]);
+                assert_eq!(r.told(), [kind.as_str(); 2]);
             }
         }
 
@@ -1692,7 +1668,13 @@ mod tests {
             assert!(!r.sup.cuts_off_a_turn(&id), "it is told");
             r.seen(200, idle(160));
             let bodies = r.bodies();
-            assert_eq!(r.told(), [INTERRUPTED_EVENT, IDLE_EVENT]);
+            assert_eq!(
+                r.told(),
+                [
+                    CoordinatorEvent::WorkerInterrupted.as_str(),
+                    CoordinatorEvent::WorkerIdle.as_str()
+                ]
+            );
             assert_eq!(
                 (
                     &bodies[0]["reason"],
@@ -1714,7 +1696,13 @@ mod tests {
             r.about.as_mut().unwrap().reference = "q / w".into();
             r.seen(300, cut_off(100));
             r.seen(330, idle(200));
-            assert_eq!(r.told(), [INTERRUPTED_EVENT, IDLE_EVENT]);
+            assert_eq!(
+                r.told(),
+                [
+                    CoordinatorEvent::WorkerInterrupted.as_str(),
+                    CoordinatorEvent::WorkerIdle.as_str()
+                ]
+            );
         }
 
         /// A unit silent in its turn since 30: told `stuck` at 100, restarted at 160.
@@ -1746,7 +1734,10 @@ mod tests {
         fn cause_of_cut_off(r: &Rig, at: i64) -> String {
             r.seen(at, cut_off(at));
             r.seen(at + SETTLE_SECS, cut_off(at));
-            assert_eq!(r.told(), ["stuck", INTERRUPTED_EVENT]);
+            assert_eq!(
+                r.told(),
+                ["stuck", CoordinatorEvent::WorkerInterrupted.as_str()]
+            );
             body_of(r, 1)["cause"].as_str().unwrap().to_owned()
         }
 
@@ -1774,7 +1765,7 @@ mod tests {
                 idle(100)(s);
                 cut_off(100)(s);
             });
-            assert_eq!(r.told(), [INTERRUPTED_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerInterrupted.as_str()]);
         }
 
         #[test]
@@ -1789,7 +1780,11 @@ mod tests {
             r.about = about;
             r.about.as_mut().unwrap().needs_worker = true;
             r.seen(204, idle(100));
-            assert_eq!(r.told(), [IDLE_EVENT], "asked again");
+            assert_eq!(
+                r.told(),
+                [CoordinatorEvent::WorkerIdle.as_str()],
+                "asked again"
+            );
         }
 
         #[test]
@@ -1801,7 +1796,7 @@ mod tests {
             let by = AnsweredBy::Coordinator;
             assert!(r.messages.claim_answer(&question, &by, "a").unwrap());
             r.seen(202, idle(100));
-            assert_eq!(r.told()[1], IDLE_EVENT);
+            assert_eq!(r.told()[1], CoordinatorEvent::WorkerIdle.as_str());
         }
 
         #[test]
@@ -1811,7 +1806,7 @@ mod tests {
             r.seen(149, idle(100));
             assert_eq!(r.told().len(), 1);
             r.seen(150, idle(100));
-            assert_eq!(r.told()[1], IDLE_EVENT);
+            assert_eq!(r.told()[1], CoordinatorEvent::WorkerIdle.as_str());
         }
 
         #[test]
@@ -1825,7 +1820,7 @@ mod tests {
             r.seen(210, idle(100));
             assert!(r.told().is_empty(), "it ended ten seconds ago");
             r.seen(230, idle(100));
-            assert_eq!(r.told(), [IDLE_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerIdle.as_str()]);
         }
 
         fn run() -> AgentRun {
@@ -1845,7 +1840,7 @@ mod tests {
                 // `last_activity_at` moves with each look, as a keystroke moves it.
                 r.seen(now, idle(100));
             }
-            assert_eq!(r.told(), [IDLE_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerIdle.as_str()]);
         }
 
         #[test]
@@ -1855,7 +1850,7 @@ mod tests {
             r.seen(129, cut_off(9_000));
             assert!(r.told().is_empty());
             r.seen(130, cut_off(9_000));
-            assert_eq!(r.told(), [INTERRUPTED_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerInterrupted.as_str()]);
         }
 
         #[test]
@@ -1889,15 +1884,22 @@ mod tests {
                 s.state_since = Some(140);
             });
             r.seen(150, idle(145));
-            assert_eq!(r.told(), [IDLE_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerIdle.as_str()]);
             r.seen(175, idle(145));
-            assert_eq!(r.told(), [IDLE_EVENT, IDLE_EVENT]);
+            assert_eq!(
+                r.told(),
+                [
+                    CoordinatorEvent::WorkerIdle.as_str(),
+                    CoordinatorEvent::WorkerIdle.as_str()
+                ]
+            );
         }
 
         /// Stores that fail at one write while `down`.
         struct Flaky<'a> {
             messages: &'a MemoryMessageStore,
             units: &'a MemoryUnitStore,
+            /// Whether it fails once it holds a message, so that a pointer cannot be made.
             down: bool,
             /// Whether its messages cannot be read.
             unread: bool,
@@ -1928,7 +1930,11 @@ mod tests {
                         reason: "unread".into(),
                     });
                 }
-                self.messages.list(c)
+                let all = self.messages.list(c)?;
+                if !all.is_empty() {
+                    self.check()?;
+                }
+                Ok(all)
             }
             fn list_all(&self) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
                 self.messages.list_all()
@@ -1936,6 +1942,10 @@ mod tests {
             fn patch(&self, id: &str, patch: &StatePatch) -> Result<bool, StoreError> {
                 self.check()?;
                 self.messages.patch(id, patch)
+            }
+            fn mark(&self, ids: &[String], patch: &StatePatch) -> Result<(), StoreError> {
+                self.check()?;
+                self.messages.mark(ids, patch)
             }
             fn claim_answer(&self, id: &str, by: &AnsweredBy, a: &str) -> Result<bool, StoreError> {
                 self.messages.claim_answer(id, by, a)
@@ -1996,7 +2006,7 @@ mod tests {
         }
 
         #[test]
-        fn a_pointer_that_could_not_be_stored_is_made_on_the_next_look() {
+        fn a_pointer_that_could_not_be_made_is_made_on_the_next_look() {
             let mut r = at_work();
             for (now, down) in [(130, true), (132, false), (134, false)] {
                 let messages = Flaky {
@@ -2011,26 +2021,22 @@ mod tests {
                     now,
                 };
                 r.seen_in(&env, idle(100));
-                assert_eq!(r.told(), [IDLE_EVENT]);
-                assert_eq!(r.outbox.parked().len(), usize::from(!down), "at {now}");
+                assert_eq!(r.told(), [CoordinatorEvent::WorkerIdle.as_str()]);
+                assert_eq!(r.outbox.asked().len(), usize::from(!down), "at {now}");
                 // Its words may be others by then.
                 r.about.as_mut().unwrap().reference = "q / w".into();
             }
         }
 
         #[test]
-        fn stuck_wakes_and_compacted_does_not() {
+        fn neither_stuck_nor_compacted_asks_for_a_line_at_once() {
             let r = at_work();
             r.seen(100, |s| s.compactions = 1);
-            assert_eq!(r.told(), [COMPACTED_EVENT]);
-            assert!(r.outbox.parked().is_empty());
+            assert_eq!(r.told(), [CoordinatorEvent::Compacted.as_str()]);
+            assert!(r.outbox.asked().is_empty());
             r.seen(200, |s| s.last_activity_at = Some(100));
-            assert_eq!(r.told(), [COMPACTED_EVENT, "stuck"]);
-            assert_eq!(
-                r.outbox.parked().len(),
-                1,
-                "the compaction silences nothing"
-            );
+            assert_eq!(r.told(), [CoordinatorEvent::Compacted.as_str(), "stuck"]);
+            assert!(r.outbox.asked().is_empty(), "each waits its time");
         }
 
         /// #2901: a turn that ended with a question in its text.
@@ -2121,7 +2127,10 @@ mod tests {
             let session = r.unit().session_id;
             message(&r, MessageKind::Event, session, 99);
             r.seen(100, asked(100));
-            assert_eq!(r.told().last().map(String::as_str), Some(QUESTION_EVENT));
+            assert_eq!(
+                r.told().last().map(String::as_str),
+                Some(CoordinatorEvent::WorkerQuestion.as_str())
+            );
         }
 
         #[test]
@@ -2145,7 +2154,13 @@ mod tests {
             r.seen(135, asked(100));
             r.seen(200, idle(200));
             r.seen(230, idle(200));
-            assert_eq!(r.told()[1..], [IDLE_EVENT, IDLE_EVENT]);
+            assert_eq!(
+                r.told()[1..],
+                [
+                    CoordinatorEvent::WorkerIdle.as_str(),
+                    CoordinatorEvent::WorkerIdle.as_str()
+                ]
+            );
         }
 
         #[test]
@@ -2154,14 +2169,10 @@ mod tests {
             let UnitAction::Emit(told) = r.seen(100, asked(100)) else {
                 panic!("the question is not told");
             };
-            assert_eq!(told.event_type, QUESTION_EVENT);
+            assert_eq!(told.event_type, CoordinatorEvent::WorkerQuestion);
             assert!(!format!("{told:?}").contains(ASKED), "an action is logged");
             let unit = r.unit();
-            let parked = r.outbox.parked();
-            assert!(
-                matches!(&parked[..], [Pointer { coordinator, session: None, .. }] if *coordinator == unit.record.coordinator.to_string()),
-                "{parked:?}"
-            );
+            assert_eq!(r.outbox.asked(), [unit.record.coordinator.to_string()]);
             let message = r.messages.list_all().unwrap()[0].0.message.clone();
             assert_eq!(message.event_type.as_deref(), Some("worker_question"));
             assert_eq!(message.unit.as_deref(), Some(unit.record.id.as_str()));
@@ -2191,7 +2202,7 @@ mod tests {
                 asked(300)(s);
                 s.agents = vec![run()];
             });
-            assert_eq!(r.told(), [QUESTION_EVENT; 3]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str(); 3]);
             assert_eq!(body_of(&r, 1)["task"], serde_json::Value::Null);
         }
 
@@ -2216,7 +2227,7 @@ mod tests {
             assert!(r.told().is_empty());
             r.about = about;
             r.seen(155, asked(100));
-            assert_eq!(r.told(), [QUESTION_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str()]);
         }
 
         #[test]
@@ -2228,7 +2239,10 @@ mod tests {
                     s.context_tokens = Some(190_000);
                 });
             }
-            assert_eq!(r.told(), ["context_full", QUESTION_EVENT]);
+            assert_eq!(
+                r.told(),
+                ["context_full", CoordinatorEvent::WorkerQuestion.as_str()]
+            );
         }
 
         #[test]
@@ -2243,15 +2257,15 @@ mod tests {
             for now in [210, 240, 300] {
                 r.seen(now, asked(100));
             }
-            assert_eq!(r.told(), [QUESTION_EVENT]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str()]);
             assert!(r.looked.borrow().is_empty());
             // The next turn end is another one.
             r.seen(400, asked(400));
-            assert_eq!(r.told(), [QUESTION_EVENT; 2]);
+            assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str(); 2]);
         }
 
         #[test]
-        fn a_question_whose_pointer_could_not_be_stored_gets_it_on_the_next_look() {
+        fn a_question_whose_pointer_could_not_be_made_gets_it_on_the_next_look() {
             let r = at_work();
             for (now, down) in [(100, true), (105, false), (110, false)] {
                 let messages = Flaky {
@@ -2266,8 +2280,8 @@ mod tests {
                     now,
                 };
                 r.seen_in(&env, asked(100));
-                assert_eq!(r.told(), [QUESTION_EVENT]);
-                assert_eq!(r.outbox.parked().len(), usize::from(!down), "at {now}");
+                assert_eq!(r.told(), [CoordinatorEvent::WorkerQuestion.as_str()]);
+                assert_eq!(r.outbox.asked().len(), usize::from(!down), "at {now}");
             }
         }
 

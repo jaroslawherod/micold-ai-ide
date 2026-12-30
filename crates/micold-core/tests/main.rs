@@ -19,6 +19,7 @@ mod support;
 #[path = "support/test_wiring.rs"]
 mod test_wiring;
 
+mod acp_controls;
 mod acp_decode;
 mod agent_run;
 mod ai_cli_registry;
@@ -34,6 +35,7 @@ mod client_api_schema;
 mod client_api_vectors;
 mod client_routing_contract;
 mod codex_provider;
+mod coordinator_event_guide;
 mod daemon_gone;
 mod daemon_instance_crd;
 mod daemon_reconnect;

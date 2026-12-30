@@ -6,11 +6,15 @@
 
 use std::path::Path;
 
+use super::coordinator_wake::HALF_AN_HOUR_AGO;
 use super::*;
 use crate::ws_support::Ws;
+use micold_core::coordination::wake::CoordinatorEvent;
+use micold_core::fleet::record::TenantId;
 use micold_core::sessions::token_use::day::{Cell, CellUse, DayUse};
 use micold_core::sessions::token_use::{Kinds, Owner, Part, PartKind, Rule, Saving, Source, Thing};
 use micold_daemon::coordination::state_area::StateArea;
+use micold_orchestrator::coordination::messages_store::SqlMessageStore;
 
 const DAY_MS: i64 = 86_400_000;
 
@@ -616,6 +620,22 @@ async fn coordinator_reads_inbox(stand: &Stand, office: &Office) {
     tokio::time::sleep(Duration::from_millis(1_200)).await;
 }
 
+/// `event` waits in the coordinator's inbox, and `ago` makes it due (#3230): the test waits neither a
+/// minute nor half an hour.
+async fn due(stand: &Stand, office: &Office, event: CoordinatorEvent, ago: &'static str) {
+    until(event.as_str(), async || {
+        let id = office.coordinator.clone();
+        read(stand.dir(), move |db| {
+            let all = SqlMessageStore::new(db, TenantId::default()).list(&id);
+            let mut all = all.unwrap().into_iter();
+            all.any(|(m, _)| m.message.event_type.as_deref() == Some(event.as_str()))
+        })
+        .await
+    })
+    .await;
+    stand.sql(ago).await;
+}
+
 /// The user writes to the coordinator.
 async fn user_writes(stand: &Stand, daemon: &str, session: &str, text: &str) {
     let mut ws = stand.api.client().await;
@@ -649,6 +669,8 @@ async fn a_coordinators_parts_sources_and_outputs() {
     let (worker, task) = stand.briefed(&office).await;
     view_of(&stand, &task, PLAN).await;
     // It is told that the worker started.
+    let started = CoordinatorEvent::WorkerStarted;
+    due(&stand, &office, started, HALF_AN_HOUR_AGO).await;
     total = session_total(&stand, &office.session, total + PLAIN).await;
     coordinator_reads_inbox(&stand, &office).await;
     let says =
@@ -675,6 +697,7 @@ async fn a_coordinators_parts_sources_and_outputs() {
     commit(&stand, &worker, "one");
     let red = json!({"checks": [{"name": "test", "conclusion": "FAILURE"}]});
     stand.reports(&worker, 7, red).await;
+    due(&stand, &office, CoordinatorEvent::CiFailed, A_MINUTE_AGO).await;
     total = session_total(&stand, &office.session, total + PLAIN).await;
     coordinator_reads_inbox(&stand, &office).await;
 

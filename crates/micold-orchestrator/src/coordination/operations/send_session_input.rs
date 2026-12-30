@@ -11,7 +11,7 @@ use tokio::runtime::Handle;
 use super::workers::{no_session, running, session_place, session_refusal, unit_ref, Workers};
 use crate::coordination::daemons::SendPrompt;
 use crate::coordination::holds::{read_later, takes_messages, waits_code, Named};
-use crate::coordination::messages::{store_event_for, MessageEnv};
+use crate::coordination::messages::{store_worker_event, MessageEnv};
 
 /// Send `text` to the worker of `id` that `target` names; `messages` keeps it for one on hold.
 /// **Blocking.**
@@ -79,10 +79,10 @@ fn keep_input(
         now,
     };
     // Its pointer is typed by the resume.
-    store_event_for(
+    store_worker_event(
         &menv,
         unit.record.coordinator.as_str(),
-        Some(session),
+        session,
         Some(unit.record.id.as_str()),
         &uuid::Uuid::new_v4().to_string(),
         SESSION_INPUT_EVENT,

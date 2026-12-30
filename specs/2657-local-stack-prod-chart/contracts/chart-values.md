@@ -42,13 +42,13 @@ The proof failed, so no database claim is bound or annotated (plan D7).
 |---|---|
 | (a) images and pull policy | `image.repository`, `image.tag`, `image.pullPolicy`, `daemons.image`, `web.image.repository`, `web.image.tag`, `web.image.pullPolicy`; the fake GitHub image is applied from `deploy/e2e/fake-github.yaml`, not the chart |
 | (b) test fakes | `-f ci/local-fakes.yaml` keys (`orchestrator.env`, `daemons.env`), `daemons.demo` |
-| (c) access | `orchestrator.auth.secret`, `orchestrator.auth.config`, `orchestrator.api.bindAll` (false), `orchestrator.allowOrigins`, `gateway.enabled`, `gateway.backendTrafficPolicy.enabled`, `web.enabled`, `web.containerPort`, `web.service.port`, and (BUG-2925) `web.service.nodePort`, `orchestrator.api.nodePort`, `orchestrator.api.relayPort` (the `api-relay` container and the `<fullname>-orchestrator-relay` NodePort Service) |
+| (c) access | `orchestrator.auth.secret`, `orchestrator.auth.config`, `orchestrator.api.bindAll` (false), `orchestrator.allowOrigins`, `gateway.enabled`, `gateway.backendTrafficPolicy.enabled`, `web.enabled`, `web.containerPort`, `web.service.port`, and (BUG-2925) `web.service.nodePort`, `orchestrator.api.nodePort`, `orchestrator.api.relayPort` (the `api-relay` container and the `<fullname>-orchestrator-relay` NodePort Service), and (#3267) `link.service.type` (`ClusterIP`: no node port that Kubernetes picks) |
 | (d) data binding | `hostData.path`, `hostData.bindClaims`, `state.persistence.storageClass`, `daemons.storage.storageClass`, `hostData.dump.enabled`, and the sizes that go with them (`state.persistence.size`, `daemons.storage.size`) |
 | (e) daemon count | `daemons.count` |
 | install-time, not a difference | `daemons.enroll.caSha256` (set in both renders of the test), `capabilityChecks` |
 
 Everything else comes from `prod.yaml` and the chart defaults, and is identical: `daemons.mode` (pod), `state.mode` (postgres), `cloudnativepg.enabled`, `resources`,
-`daemons.resources` (4 CPU and 8Gi limits, 500m and 512Mi requests: FR-012), probes, `ops`, security contexts, NetworkPolicy, Service types and names, `link.*`, `orchestrator.ca.*`, `orchestrator.enroll.*`.
+`daemons.resources` (4 CPU and 8Gi limits, 500m and 512Mi requests: FR-012), probes, `ops`, security contexts, NetworkPolicy, Service types (but the link's, group (c)) and names, the rest of `link.*`, `orchestrator.ca.*`, `orchestrator.enroll.*`.
 
 ## The chart test (S1, `scripts/tests/chart-local.test.sh`)
 
@@ -57,7 +57,7 @@ Everything else comes from `prod.yaml` and the chart defaults, and is identical:
    e.g. group (c): the `HTTPRoute` and `BackendTrafficPolicy` absent in B; the `web` Deployment and Service present in B; the `--api-addr` and `--allow-origin` arguments and the `auth-secrets` volume of the orchestrator Deployment;
    group (d): `volumes` / `volumeClaimTemplates` storage class and size lines, the PersistentVolume documents, the orchestrator data volume; group (a): image lines; (e): `replicas`.
    A line matching no pattern fails with the line and "not in an allowed group".
-3. Negative controls, each must make the check fail: B plus `--set daemons.mode=sidecar`; `--set state.mode=file`; `--set daemons.resources.limits.cpu=1`; `--set ops.enabled=false`; a changed `link.service.type`.
+3. Negative controls, each must make the check fail: B plus `--set daemons.mode=sidecar`; `--set state.mode=file`; `--set daemons.resources.limits.cpu=1`; `--set ops.enabled=false`; a changed `orchestrator.enroll.service.type`.
 4. Assertions carried from the old test in meaning (FR-017): `daemons.resources` on every daemon container and on no other; `SEED_DEMO` on `micold-daemon-0` only and only with `daemons.demo`;
    the web image on 8731; both origins allowed; the exact `state.mode` refusal; the daemon pod names `micold-daemon-<i>` with ordinals 0 and 1 and `local-<i>` names; each daemon's claim
    bound by a PersistentVolume on its own directory; sidecar-only assertions (daemon containers in the orchestrator pod, hostPath volumes of the orchestrator pod for daemons) move to a test of

@@ -4,6 +4,7 @@
 //! the driver goes on from it after a restart.
 
 use micold_core::coordination::message::NewMessage;
+use micold_core::coordination::wake::CoordinatorEvent;
 use micold_core::coordination::worker_pod::{Seen, SessionSeen, WorkerRecord, WorkerState};
 use micold_core::coordination::worker_resize::{
     Confirmed, HeldSeen, HoldSeen, Resize, Size, SizesSeen,
@@ -19,7 +20,7 @@ use micold_core::platform::protocol::messages::HoldAnswer;
 use serde_json::json;
 
 use super::worker_diagnostics::Cluster;
-use super::worker_pods::{of_worker, ref_of, text, WorkerPods, WAITING_EVENT};
+use super::worker_pods::{of_worker, ref_of, text, WorkerPods};
 use crate::coordination::service::CoordinationService;
 
 impl Cluster {
@@ -206,8 +207,12 @@ pub(super) fn waits_for_room(
     });
     of_worker(
         new,
-        &format!("{WAITING_EVENT}:{}:{since}", new.unit),
-        WAITING_EVENT,
+        &format!(
+            "{}:{}:{since}",
+            CoordinatorEvent::WorkerWaitingForRoom.as_str(),
+            new.unit
+        ),
+        CoordinatorEvent::WorkerWaitingForRoom,
         "a worker waits for room for its larger workspace",
         &body,
     )
