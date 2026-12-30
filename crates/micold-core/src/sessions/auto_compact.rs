@@ -1,17 +1,34 @@
-//! Auto-compact of a worker session (#2891): whether the CLI compacts its own context when it
-//! fills, and at what share of the window.
+//! Auto-compact of a worker session (#2891) and of a coordinator session (#3229): whether the CLI
+//! compacts its own context when it fills, and at which threshold.
 //!
 //! Pure: a setting, how settings combine, and the launch environment each CLI gets for one. The
 //! default is the CLI's own behaviour, so it adds nothing to a launch.
 
 use serde::Deserialize;
 
+use crate::platform::daemon_config::CoordinatorAutoCompactConfig;
 use crate::sessions::session::AiCli;
 
 /// The highest threshold, in percent of the context window, a setting may name.
 pub const MAX_THRESHOLD_PCT: u8 = 95;
 
-/// What a worker session is told about auto-compact.
+/// The smallest window, in tokens, a setting may name: Claude Code takes a smaller one for this.
+pub const MIN_WINDOW_TOKENS: u64 = 100_000;
+
+/// The window of a coordinator session when nothing is configured. Claude Code compacts about 33K
+/// tokens before the window is full, so near 147K.
+pub const COORDINATOR_WINDOW_TOKENS: u64 = 180_000;
+
+/// When a CLI compacts by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Threshold {
+    /// At this percent of the model's window, `1..=95`.
+    Pct(u8),
+    /// As if the window had this many tokens, at least [`MIN_WINDOW_TOKENS`].
+    Tokens(u64),
+}
+
+/// What a session is told about auto-compact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AutoCompact {
     /// The CLI's own behaviour (Claude Code: on, at its own threshold). Adds nothing to a launch.
@@ -19,8 +36,8 @@ pub enum AutoCompact {
     Default,
     /// Never compact by itself.
     Off,
-    /// Compact by itself, at `threshold_pct` of the window when one is named.
-    On { threshold_pct: Option<u8> },
+    /// Compact by itself, at `threshold` when one is named.
+    On { threshold: Option<Threshold> },
 }
 
 /// Why a setting is refused.
@@ -65,7 +82,9 @@ impl AutoCompact {
         match (mode.map(str::trim).unwrap_or("default"), threshold) {
             ("default", None) => Ok(Self::Default),
             ("off", None) => Ok(Self::Off),
-            ("on", threshold_pct) => Ok(Self::On { threshold_pct }),
+            ("on", pct) => Ok(Self::On {
+                threshold: pct.map(Threshold::Pct),
+            }),
             ("default" | "off", Some(_)) => Err(AutoCompactError::ThresholdWithoutOn),
             (other, _) => Err(AutoCompactError::Mode(other.to_owned())),
         }
@@ -78,7 +97,8 @@ impl AutoCompact {
     }
 
     /// The environment variables `cli` gets for this setting. Only Claude Code has a control:
-    /// `DISABLE_AUTO_COMPACT` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (verified in 2.1.337).
+    /// `DISABLE_AUTO_COMPACT` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (verified in 2.1.337), and
+    /// `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (in 2.1.358).
     /// `DISABLE_COMPACT` is never used: it also turns off a manual `/compact`.
     pub fn env(self, cli: AiCli) -> Vec<(String, String)> {
         let pair = |k: &str, v: String| vec![(k.to_owned(), v)];
@@ -87,9 +107,15 @@ impl AutoCompact {
             (
                 AiCli::ClaudeCode,
                 Self::On {
-                    threshold_pct: Some(p),
+                    threshold: Some(Threshold::Pct(p)),
                 },
             ) => pair("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", p.to_string()),
+            (
+                AiCli::ClaudeCode,
+                Self::On {
+                    threshold: Some(Threshold::Tokens(n)),
+                },
+            ) => pair("CLAUDE_CODE_AUTO_COMPACT_WINDOW", n.to_string()),
             _ => Vec::new(),
         }
     }
@@ -129,6 +155,15 @@ impl AutoCompactConfig {
     }
 }
 
+impl CoordinatorAutoCompactConfig {
+    /// The setting this table says.
+    pub fn setting(&self) -> Result<AutoCompact, AutoCompactError> {
+        Ok(AutoCompact::On {
+            threshold: Some(Threshold::Tokens(COORDINATOR_WINDOW_TOKENS)),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,13 +192,42 @@ mod tests {
                 "70".to_owned()
             )]
         );
-        assert!(env(
-            AutoCompact::On {
-                threshold_pct: None
-            },
-            AiCli::ClaudeCode
-        )
-        .is_empty());
+        assert!(env(AutoCompact::On { threshold: None }, AiCli::ClaudeCode).is_empty());
+    }
+
+    /// #3229 FR-003, FR-011, FR-012.
+    #[test]
+    fn a_threshold_in_tokens_is_the_window_of_claude_and_nothing_elsewhere() {
+        let on = AutoCompact::On {
+            threshold: Some(Threshold::Tokens(180_000)),
+        };
+        assert_eq!(
+            env(on, AiCli::ClaudeCode),
+            [(
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW".to_owned(),
+                "180000".to_owned()
+            )]
+        );
+        for cli in [AiCli::Copilot, AiCli::Pi, AiCli::Codex, AiCli::OpenCode] {
+            assert!(env(on, cli).is_empty(), "{cli:?}");
+        }
+    }
+
+    /// #3229 FR-004, FR-005: what `[session.coordinator_auto_compact]` says without a threshold.
+    #[test]
+    fn a_coordinator_table_without_a_threshold_is_on_at_the_default_window() {
+        let default = AutoCompact::On {
+            threshold: Some(Threshold::Tokens(180_000)),
+        };
+        assert_eq!(
+            CoordinatorAutoCompactConfig::default().setting(),
+            Ok(default),
+            "no table"
+        );
+        for written in ["", "mode = \"on\"\n"] {
+            let table: CoordinatorAutoCompactConfig = toml::from_str(written).unwrap();
+            assert_eq!(table.setting(), Ok(default), "{written:?}");
+        }
     }
 
     #[test]

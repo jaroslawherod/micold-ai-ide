@@ -11,18 +11,19 @@ model: opus
 supervised: false
 worktree_branch: task-3cb0808e
 started: 2026-12-30
-phase: tasks
-next_step: "design PR: the user approves the merge; then milestone M1 (T001-T017); T018 is for the close unit"
+phase: milestones
+next_step: "M1: T012 to T017, then verify, review and open the PR (user approves the merge); T018 is for the close unit"
 prs:
   - pr: 3238
     purpose: Design
-    state: open
+    state: merged
+    sha: c9d27111b482ace47245be6b5a01b07859159ae1
 milestones:
   - id: M1
     tasks: T001-T017
     tier: full
     deliverable: "A Claude Code coordinator starts with an auto-compact window of 180,000 tokens, or with what [session.coordinator_auto_compact] says"
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: Spec 3229
@@ -70,6 +71,25 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: specs only, no code
+  - id: M1
+    unit: Milestone M1 3229
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "pending"
+      - gate: check-doc-set-complete
+        status: run
+        result: "pending"
+      - gate: client-e2e
+        status: excluded
+        reason: nothing visible changes
+      - gate: sandbox
+        status: excluded
+        reason: no change to how sessions run in a container
 decisions:
   - id: D1
     phase: spec
@@ -169,7 +189,19 @@ reviews:
     head: 8fabaeb56cbec996bc1c6b513a3bdc1206ea6dbb
     verdict: "CLEAN: 1 MINOR, fixed in tasks.md (test-proof wording)"
 declined: []
-handover: None.
+handover: |
+  Milestone unit M1, US1 done: T001 to T011 (B1 to B5), committed, not pushed, no PR.
+  Next: T012 to T014 (tests, red first), T015, T016, T017, then tasks/verify.md, review A (high) and B, tasks/pr.md.
+  - T015: CoordinatorAutoCompactConfig::setting() answers the default whatever the table says; both launch sites in
+    crates/micold-daemon/src/platform/state.rs (start_session, respawn_primary) call apply for a coordinator.
+  - T014, T017: in mcp_binding_spawn.rs use coordinator(n), Sandbox::compaction(cli, launch) -> ["NAME=value"], host_config(tables),
+    crash, quit. Crash the fresh run first, then quit and resume: a run that began as a resume is not respawned without its
+    conversation (#1459). A second crash is not respawned at once.
+  - A configuration change in a test: ConfigRuntime (crates/micold-daemon/src/platform/config_watch.rs) has open(path) and check(now).
+  - A worker needs begin_session_task over the folder (see a_worker_session_of_a_task_gets_the_worker_prompt_...).
+  - role_prompt_contract is in the `main` test target: cargo test -p micold-core --test main role_prompt_contract::
+  - Guide: the coordinator section exists with the default only; T016 completes it and corrects the workers' row and section.
+  Open findings: none; no review has run.
 escalation: None.
 followups:
   - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"
@@ -191,6 +223,11 @@ phase_times:
     started_at: "2026-12-30T00:37:11Z"
     ended_at: "2026-12-30T00:48:35Z"
     wall_seconds: 684
+  - phase: tasks
+    kind: work
+    started_at: "2026-12-30T00:48:35Z"
+    ended_at: "2026-12-30T01:31:35Z"
+    wall_seconds: 2580
 tokens:
   - phase: spec
     kind: unit
@@ -536,4 +573,154 @@ tokens:
     wall_s: 7281
     tool_calls: 74
     rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 22
+    cache_read: 1442266
+    cache_write: 13853
+    output: 3218
+    cost_eq: 188045
+    wall_s: 1185
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Milestone M1 3229 [a537dd]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 40
+    cache_read: 2169196
+    cache_write: 344508
+    output: 28439
+    cost_eq: 789790
+    wall_s: 9622
+    tool_calls: 45
+    rebuilds: 2
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks 3229 [aa630c]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 66
+    cache_read: 2656512
+    cache_write: 124249
+    output: 23578
+    cost_eq: 538918
+    wall_s: 7668
+    tool_calls: 37
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "general-purpose [aaf1d8]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 20
+    cache_read: 592737
+    cache_write: 90869
+    output: 12703
+    cost_eq: 236395
+    wall_s: 7204
+    tool_calls: 15
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks review 3229 round 2 [ad5870]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 24518
+    cache_write: 16780
+    output: 1371
+    cost_eq: 30286
+    wall_s: 396
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Plan 3229 part 2 [aea73d]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 2
+    cache_read: 109987
+    cache_write: 1204
+    output: 614
+    cost_eq: 15576
+    wall_s: 12
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: tasks
+    kind: unit
+    unit: "Tasks review 3229 round 1 [aeb0f8]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 459997
+    cache_write: 104500
+    output: 8603
+    cost_eq: 219656
+    wall_s: 372
+    tool_calls: 19
+    rebuilds: 1
+    review_rounds: -
+  - phase: tasks
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 438
+    cache_read: 16233756
+    cache_write: 1763275
+    output: 225596
+    cost_eq: 5136246
+    wall_s: 60475
+    tool_calls: 367
+    rebuilds: 8
+    review_rounds: "7"
+  - phase: tasks
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 218
+    cache_read: 7955524
+    cache_write: 1112305
+    output: 136797
+    cost_eq: 2870138
+    wall_s: 36741
+    tool_calls: 229
+    rebuilds: 5
+    review_rounds: -
+  - phase: tasks
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 220
+    cache_read: 8278232
+    cache_write: 650970
+    output: 88799
+    cost_eq: 2266108
+    wall_s: 23734
+    tool_calls: 138
+    rebuilds: 3
     review_rounds: -

@@ -712,9 +712,7 @@ fn v21_the_worker_auto_compact_default_is_validated() {
     ));
     assert_eq!(
         on.session.worker_auto_compact.setting(),
-        Ok(AutoCompact::On {
-            threshold_pct: Some(70)
-        })
+        AutoCompact::parse(Some("on"), Some(70))
     );
     for bad in [
         "mode = \"on\"\nthreshold_pct = 99\n",

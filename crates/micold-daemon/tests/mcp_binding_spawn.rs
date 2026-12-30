@@ -30,6 +30,14 @@ use micold_core::sessions::terminal::LaunchMode;
 use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
+/// The variables of Claude Code that say whether and when it compacts by itself (#3229).
+const COMPACTION: [&str; 4] = [
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+    "DISABLE_AUTO_COMPACT",
+    "DISABLE_COMPACT",
+];
+
 /// The tests change process-wide variables (`PATH`, `HOME`, …); one at a time.
 static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -94,7 +102,7 @@ impl Sandbox {
                 .iter()
                 .flat_map(std::env::split_paths),
         );
-        let env = Env::set(&[
+        let mut vars = vec![
             ("PATH", Some(std::env::join_paths(path).unwrap())),
             ("HOME", Some(home.path().into())),
             (
@@ -106,9 +114,10 @@ impl Sandbox {
             ("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", None),
             (BINDING_VAR, None),
             ("PI_CODING_AGENT_DIR", Some(home.path().join(".pi").into())),
-        ]);
+        ];
+        vars.extend(COMPACTION.map(|name| (name, None)));
         Self {
-            _env: env,
+            _env: Env::set(&vars),
             bin,
             home,
             project,
@@ -162,17 +171,23 @@ impl Sandbox {
     /// What the `n`th launch of `cli` found: `MICOLD_TOOLS_BINDING`,
     /// `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` and the program that `micold` names.
     async fn launched_env(&self, cli: AiCli, n: usize) -> [String; 3] {
+        let line = self.env_line(cli, n).await;
+        line[..3].to_vec().try_into().unwrap()
+    }
+
+    /// The compaction variables the `n`th launch of `cli` had, each as `NAME=value`.
+    async fn compaction(&self, cli: AiCli, n: usize) -> Vec<String> {
+        let mut line = self.env_line(cli, n).await.split_off(3);
+        line.retain(|var| !var.is_empty());
+        line
+    }
+
+    async fn env_line(&self, cli: AiCli, n: usize) -> Vec<String> {
         self.launch(cli, n).await;
         let file = format!("{}.env", cli.provider().command());
         let body = std::fs::read_to_string(self.bin.path().join(file)).unwrap();
-        let line: Vec<String> = body
-            .lines()
-            .nth(n)
-            .unwrap()
-            .split('\t')
-            .map(Into::into)
-            .collect();
-        line.try_into().unwrap()
+        let line = body.lines().nth(n).unwrap();
+        line.split('\t').map(Into::into).collect()
     }
 
     /// Where the daemon writes the `micold` command.
@@ -186,17 +201,20 @@ impl Sandbox {
 /// A CLI that appends its arguments, tab separated, to `<bin>/<command>.launches`, then waits on
 /// its terminal so it is still a live session when the record is read. A line break within an
 /// argument is recorded as US (0x1f), so a launch is one line. Before that it appends what it finds
-/// in its environment ([`Sandbox::launched_env`]) to `<bin>/<command>.env`.
+/// in its environment ([`Sandbox::launched_env`], [`Sandbox::compaction`]) to `<bin>/<command>.env`.
 fn install_recording_cli(bin: &Path, command: &str) {
     let path = bin.join(command);
+    // `NAME=value` when it is set, also to nothing; else empty.
+    let compaction = COMPACTION.map(|name| format!("\"${{{name}+{name}=${name}}}\""));
     std::fs::write(
         &path,
         format!(
             "#!/bin/sh\nIFS=\"$(printf '\\t')\"\n\
-             printf '%s\\t%s\\t%s\\n' \"$MICOLD_TOOLS_BINDING\" \
-             \"$COPILOT_CUSTOM_INSTRUCTIONS_DIRS\" \"$(command -v micold)\" >> '{}'\n\
+             printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$MICOLD_TOOLS_BINDING\" \
+             \"$COPILOT_CUSTOM_INSTRUCTIONS_DIRS\" \"$(command -v micold)\" {} >> '{}'\n\
              line=$(printf '%s' \"$*\" | tr '\\n' '\\037')\n\
              printf '%s\\n' \"$line\" >> '{}'\ncat > /dev/null\n",
+            compaction.join(" "),
             bin.join(format!("{command}.env")).display(),
             bin.join(format!("{command}.launches")).display()
         ),
@@ -1120,6 +1138,42 @@ async fn a_session_with_no_role_gets_no_role_prompt() {
 
     assert_eq!(role_prompt_of(&plain), None, "{plain:?}");
     assert_eq!(role_prompt_of(&copilot), None, "{copilot:?}");
+}
+
+// --- #3229: the auto-compact setting of a coordinator session ---
+
+const DEFAULT_WINDOW: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW=180000";
+
+fn coordinator(n: u128) -> Session {
+    with_standing(claude(n, None), coordinator_standing())
+}
+
+/// US1.1 to US1.3 (FR-004, FR-007): with nothing configured, with and without a configuration.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_in_a_terminal_has_the_default_window_at_every_launch() {
+    let _guard = ENV.lock().await;
+    for configured in [false, true] {
+        let sandbox = Sandbox::new();
+        let id = sid(0x3229_0001);
+        let state = sandbox.state(vec![coordinator(0x3229_0001)]);
+        if configured {
+            state.set_config(host_config(""));
+        }
+        let had = async |n: usize, launch: &str| {
+            let had = sandbox.compaction(AiCli::ClaudeCode, n).await;
+            assert_eq!(had, [DEFAULT_WINDOW], "{launch}, configured: {configured}");
+        };
+
+        state.start_session(id, LaunchMode::Fresh).unwrap();
+        had(0, "a fresh start").await;
+        // The crash first: a run that began as a resume is not respawned without its conversation.
+        crash(&state, id).await;
+        had(1, "a respawn after a crash").await;
+        quit(&state, id).await;
+        state.start_session(id, LaunchMode::Resume).unwrap();
+        had(2, "a resume").await;
+        kill(&state, id);
+    }
 }
 
 // --- #3072: whether a worker fixes failed checks without asking ---
