@@ -305,48 +305,239 @@ pub struct Looked<'a> {
 /// What a [`look`] came to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Announced {
-    /// Told tasks that cannot be started now: they are told again once they can.
+    /// Told tasks that cannot be started now, and those of a withdrawn offer: they are told again
+    /// once they can.
     pub forgotten: Vec<String>,
     /// The coordinators to tell, each with every task that it can start now.
     pub told: Vec<(String, Vec<TaskSummary>)>,
+    /// Tasks of a list that an offer [`covered`]: nothing is sent, and they count as told.
+    pub covered: Vec<String>,
+    /// What becomes of the offers.
+    pub offers: Judged,
+}
+
+/// Whether a worker gets room, as far as a look can tell (#3230 research R10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Room {
+    /// It does.
+    Free,
+    /// It does not, and that is known.
+    Full,
+    /// Nobody can say: nothing was read, or what was read cannot be trusted yet.
+    Unknown,
+}
+
+/// Whether a task can be started, the room for its worker aside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Startable {
+    /// [`start_check`] admits it.
+    Yes,
+    /// Only room is missing: a full phase, or room kept for a first task.
+    NoRoom,
+    /// It cannot, for another reason: nothing that frees room would change that.
+    Not,
+}
+
+/// Whether `t` is one that its coordinator can be offered.
+pub fn startable(board: &Board, t: &Looked<'_>) -> Startable {
+    let task = t.task;
+    if t.failed || t.auto || runs_first(board, &task.id) {
+        return Startable::Not;
+    }
+    let selection = std::slice::from_ref(&task.project);
+    let target = start_phase(t.fast_path);
+    match start_check(board, &task.coordinator, &task.id, selection, target) {
+        Ok(_) => Startable::Yes,
+        Err(StartRefusal::NoCapacity { .. } | StartRefusal::KeptForFirst { .. }) => {
+            Startable::NoRoom
+        }
+        Err(_) => Startable::Not,
+    }
+}
+
+/// One task of a `capacity_free` that still counts (#3230 research R9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferRow {
+    /// The message that offered it.
+    pub message: String,
+    /// Whose offer it is.
+    pub coordinator: String,
+    /// The task.
+    pub task: String,
+    /// The phase it would enter.
+    pub phase: Phase,
+    /// Whether the last look before the acknowledgement knew that the offer could be started.
+    pub held: bool,
+    /// Whether the message is acknowledged.
+    pub acked: bool,
+    /// Whether the message is withdrawn.
+    pub withdrawn: bool,
+}
+
+/// A `capacity_free` that is neither acknowledged nor withdrawn, with the tasks in its body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenOffer {
+    /// The message.
+    pub message: String,
+    /// Whose it is.
+    pub coordinator: String,
+    /// The ids of the tasks it names.
+    pub tasks: Vec<String>,
+}
+
+/// What a look finds out about the offers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Judged {
+    /// Open offers of which nothing can be started: withdrawn.
+    pub withdrawn: Vec<String>,
+    /// The rows, as (message, task), that go: the task cannot be started for another reason than
+    /// room, or would enter another phase now.
+    pub spent: Vec<(String, String)>,
+    /// The open offers whose `held` changes, with its new value.
+    pub held: Vec<(String, bool)>,
+}
+
+/// Judges the offers by the tasks as they are now (#3230 research R9, R10). `open` are judged by
+/// the tasks in their body, as their rows may be gone. `room`: whether a worker for this task gets
+/// room.
+pub fn judge(
+    board: &Board,
+    tasks: &[Looked<'_>],
+    open: &[OpenOffer],
+    rows: &[OfferRow],
+    room: &dyn Fn(&Task) -> Room,
+) -> Judged {
+    let find = |id: &str| tasks.iter().find(|t| t.task.id == id);
+    let mut judged = Judged {
+        spent: rows
+            .iter()
+            .filter(|row| {
+                find(&row.task).is_none_or(|t| {
+                    start_phase(t.fast_path) != row.phase || startable(board, t) == Startable::Not
+                })
+            })
+            .map(|row| (row.message.clone(), row.task.clone()))
+            .collect(),
+        ..Judged::default()
+    };
+    for offer in open {
+        let rooms: Vec<Room> = offer
+            .tasks
+            .iter()
+            .filter_map(|id| find(id))
+            .filter(|t| startable(board, t) == Startable::Yes)
+            .map(|t| room(t.task))
+            .collect();
+        if rooms.iter().all(|r| *r == Room::Full) {
+            judged.withdrawn.push(offer.message.clone());
+            continue;
+        }
+        let held = rooms.contains(&Room::Free);
+        if rows
+            .iter()
+            .any(|row| row.message == offer.message && row.held != held)
+        {
+            judged.held.push((offer.message.clone(), held));
+        }
+    }
+    judged
+}
+
+/// Whether one offer of `coordinator` already named every task of `list` with its phase, and was
+/// acknowledged while it could be started (#3230 FR-015). Two offers do not cover one list together.
+pub fn covered(rows: &[OfferRow], coordinator: &str, list: &[TaskSummary]) -> bool {
+    let counts =
+        |row: &&OfferRow| row.coordinator == coordinator && row.held && row.acked && !row.withdrawn;
+    rows.iter().filter(counts).any(|offer| {
+        list.iter().all(|task| {
+            rows.iter().filter(counts).any(|row| {
+                row.message == offer.message && row.task == task.id && row.phase == task.target
+            })
+        })
+    })
 }
 
 /// The look at what can be started where every worker gets a pod of its own (#2915 research R7,
 /// FR-014): it compares states, so nothing that made room has to say so. `room` is whether a worker
-/// gets a place now, `quiet` whether nothing is announced yet, and `unread` the coordinators with a
-/// [`CoordinatorEvent::CapacityFree`](super::wake::CoordinatorEvent) that they did not acknowledge.
+/// gets a place now; nothing is told unless it is [`Room::Free`]. `open` and `rows` are the offers
+/// that still count (#3230): an open one that is not withdrawn holds back the next.
 pub fn look(
     running_coordinators: &[String],
     board: &Board,
     tasks: &[Looked<'_>],
-    room: bool,
-    quiet: bool,
-    unread: &BTreeSet<String>,
+    room: Room,
+    open: &[OpenOffer],
+    rows: &[OfferRow],
 ) -> Announced {
+    let offers = judge(board, tasks, open, rows, &|_| room);
+    let is_withdrawn = |offer: &OpenOffer| offers.withdrawn.contains(&offer.message);
+    let withdrawn_tasks: BTreeSet<&str> = open
+        .iter()
+        .filter(|o| is_withdrawn(o))
+        .flat_map(|o| o.tasks.iter().map(String::as_str))
+        .collect();
+    let unread: BTreeSet<&str> = open
+        .iter()
+        .filter(|o| !is_withdrawn(o))
+        .map(|o| o.coordinator.as_str())
+        .collect();
+    let rows: Vec<OfferRow> = rows
+        .iter()
+        .filter(|row| {
+            !offers
+                .spent
+                .iter()
+                .any(|(m, t)| *m == row.message && *t == row.task)
+        })
+        .cloned()
+        .collect();
+
     let could: Vec<(&Task, bool)> = tasks
         .iter()
-        .filter(|t| room && !t.failed && !t.auto)
+        .filter(|t| room == Room::Free && !t.failed && !t.auto)
         .map(|t| (t.task, t.fast_path))
         .collect();
-    let mut startable = capacity_free_for(running_coordinators, board, &could);
-    let named: BTreeSet<&str> = startable
-        .iter()
-        .flat_map(|(_, list)| list.iter().map(|t| t.id.as_str()))
-        .collect();
+    let mut told_now = capacity_free_for(running_coordinators, board, &could);
     let told: BTreeSet<&str> = tasks
         .iter()
         .filter(|t| t.told)
         .map(|t| t.task.id.as_str())
         .collect();
-    let forgotten = told.difference(&named).map(|id| (*id).to_owned()).collect();
-    startable.retain(|(coordinator, list)| {
-        !quiet
-            && !unread.contains(coordinator)
-            && list.iter().any(|t| !told.contains(t.id.as_str()))
+    // What can be started as far as known: with unknown room, a full phase says nothing.
+    let stays: BTreeSet<&str> = tasks
+        .iter()
+        .filter(|t| match (room, startable(board, t)) {
+            (Room::Full, _) | (_, Startable::Not) => false,
+            (Room::Free, found) => found == Startable::Yes,
+            (Room::Unknown, _) => true,
+        })
+        .map(|t| t.task.id.as_str())
+        .collect();
+    let forgotten = told
+        .iter()
+        .filter(|id| !stays.contains(**id))
+        .chain(withdrawn_tasks.iter().filter(|id| told.contains(**id)))
+        .map(|id| (*id).to_owned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    told_now.retain(|(coordinator, list)| {
+        !unread.contains(coordinator.as_str())
+            && list
+                .iter()
+                .any(|t| !told.contains(t.id.as_str()) || withdrawn_tasks.contains(t.id.as_str()))
     });
+    let (repeated, told_now): (Vec<_>, Vec<_>) = told_now
+        .into_iter()
+        .partition(|(coordinator, list)| covered(&rows, coordinator, list));
     Announced {
         forgotten,
-        told: startable,
+        told: told_now,
+        covered: repeated
+            .into_iter()
+            .flat_map(|(_, list)| list.into_iter().map(|t| t.id))
+            .collect(),
+        offers,
     }
 }
 

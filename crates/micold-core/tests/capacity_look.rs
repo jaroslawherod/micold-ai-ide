@@ -6,7 +6,10 @@ use std::collections::BTreeSet;
 use micold_core::coordination::board::{
     start_check, Board, Item, ItemState, Limits, Open, Phase, Slot,
 };
-use micold_core::coordination::queue::{look, Announced, Looked, Task, TaskState};
+use micold_core::coordination::queue::{
+    covered, judge, look, startable, Announced, Judged, Looked, OfferRow, OpenOffer, Room,
+    Startable, Task, TaskState, TaskSummary,
+};
 
 /// A task as it is stored, with what a start left on it.
 #[derive(Clone)]
@@ -67,14 +70,8 @@ fn board(tasks: &[Stored], plan: u32) -> Board {
     }
 }
 
-fn at(
-    tasks: &[Stored],
-    plan: u32,
-    room: bool,
-    quiet: bool,
-    unread: &BTreeSet<String>,
-) -> Announced {
-    let seen: Vec<Looked<'_>> = tasks
+fn looked(tasks: &[Stored]) -> Vec<Looked<'_>> {
+    tasks
         .iter()
         .map(|t| Looked {
             task: &t.task,
@@ -83,9 +80,44 @@ fn at(
             auto: t.auto,
             told: t.told,
         })
+        .collect()
+}
+
+/// The look of a sender with pods: a quiet time makes room that is there unknown. Each coordinator
+/// of `unread` has an open offer of all its tasks, under its own name as the message id.
+fn at(
+    tasks: &[Stored],
+    plan: u32,
+    room: bool,
+    quiet: bool,
+    unread: &BTreeSet<String>,
+) -> Announced {
+    let room = match (room, quiet) {
+        (false, _) => Room::Full,
+        (true, true) => Room::Unknown,
+        (true, false) => Room::Free,
+    };
+    let open: Vec<OpenOffer> = unread
+        .iter()
+        .map(|c| OpenOffer {
+            message: c.clone(),
+            coordinator: c.clone(),
+            tasks: tasks
+                .iter()
+                .filter(|t| t.task.coordinator == *c)
+                .map(|t| t.task.id.clone())
+                .collect(),
+        })
         .collect();
     let running = ["c0".to_owned(), "c1".to_owned()];
-    look(&running, &board(tasks, plan), &seen, room, quiet, unread)
+    look(
+        &running,
+        &board(tasks, plan),
+        &looked(tasks),
+        room,
+        &open,
+        &[],
+    )
 }
 
 fn ids(seen: &Announced) -> Vec<(&str, Vec<&str>)> {
@@ -132,8 +164,10 @@ fn a_told_task_without_room_is_forgotten_quiet_or_not() {
     for quiet in [false, true] {
         let full = at(&tasks, 3, false, quiet, &none);
         assert_eq!((full.forgotten, full.told), (vec!["t0".to_owned()], vec![]));
+        // A full phase is a want of room: with unknown room it says nothing (#3230).
         let busy = at(&tasks, 0, true, quiet, &none);
-        assert_eq!(busy.forgotten, ["t0"], "its phase is full");
+        let expected: &[&str] = if quiet { &[] } else { &["t0"] };
+        assert_eq!(busy.forgotten, expected, "its phase is full");
         // A quiet time alone does not touch what was told.
         assert!(at(&tasks, 3, true, quiet, &none).forgotten.is_empty());
     }
@@ -204,6 +238,9 @@ fn no_sequence_tells_what_would_be_refused_or_forgets_what_would_not() {
                     tasks[n].told = true;
                 }
             }
+            for withdrawn in &seen.offers.withdrawn {
+                unread.remove(withdrawn);
+            }
             for id in &seen.forgotten {
                 let n = tasks.iter().position(|t| t.task.id == *id).unwrap();
                 assert!(!admitted(&tasks, n), "seed {seed} at {now}: forgotten");
@@ -241,4 +278,158 @@ fn a_task_that_starts_by_itself_is_not_announced() {
     assert_eq!(ids(&seen), [("c0", vec!["t2"])]);
     tasks[1].auto = true;
     assert_eq!(at(&tasks, 3, true, false, &none), Announced::default());
+}
+
+// ---- the offers that count (#3230) ----
+
+fn row(message: &str, task: &str) -> OfferRow {
+    OfferRow {
+        message: message.into(),
+        coordinator: "c0".into(),
+        task: task.into(),
+        phase: Phase::Plan,
+        held: true,
+        acked: true,
+        withdrawn: false,
+    }
+}
+
+fn open(message: &str, tasks: &[&str]) -> OpenOffer {
+    OpenOffer {
+        message: message.into(),
+        coordinator: "c0".into(),
+        tasks: tasks.iter().map(|t| (*t).to_owned()).collect(),
+    }
+}
+
+fn summaries(ids: &[&str]) -> Vec<TaskSummary> {
+    ids.iter()
+        .map(|id| TaskSummary {
+            id: (*id).into(),
+            title: String::new(),
+            project: "a".into(),
+            target: Phase::Plan,
+        })
+        .collect()
+}
+
+#[test]
+fn a_task_is_startable_or_wants_room_or_cannot_be_started() {
+    let mut tasks = vec![stored(0), stored(2)];
+    let of = |tasks: &[Stored], plan| startable(&board(tasks, plan), &looked(tasks)[0]);
+    assert_eq!(of(&tasks, 3), Startable::Yes);
+    assert_eq!(of(&tasks, 0), Startable::NoRoom);
+    tasks[0].failed = true;
+    assert_eq!(of(&tasks, 3), Startable::Not);
+    tasks[0].failed = false;
+    tasks[0].auto = true;
+    assert_eq!(of(&tasks, 0), Startable::Not, "other reasons come first");
+    tasks[0].auto = false;
+    tasks[0].phase = Phase::Plan;
+    assert_eq!(of(&tasks, 3), Startable::Not, "it runs");
+}
+
+#[test]
+fn one_offer_that_was_held_acknowledged_and_not_withdrawn_covers() {
+    let list = summaries(&["t0", "t2"]);
+    let one = [row("m1", "t0"), row("m1", "t2")];
+    assert!(covered(&one, "c0", &list));
+    assert!(covered(&one, "c0", &summaries(&["t2"])), "fewer");
+    assert!(!covered(&one, "c1", &list), "another coordinator");
+    assert!(
+        !covered(&one, "c0", &summaries(&["t0", "t2", "t4"])),
+        "more"
+    );
+    let two = [row("m1", "t0"), row("m2", "t2")];
+    assert!(!covered(&two, "c0", &list), "a union does not count");
+    let broken: [fn(&mut OfferRow); 4] = [
+        |r| r.held = false,
+        |r| r.acked = false,
+        |r| r.withdrawn = true,
+        |r| r.phase = Phase::Implement,
+    ];
+    for (n, breaks) in broken.iter().enumerate() {
+        let mut rows = one.clone();
+        rows.iter_mut().for_each(breaks);
+        assert!(!covered(&rows, "c0", &list), "case {n}");
+    }
+}
+
+/// The table of research R10.
+#[test]
+fn an_open_offer_is_withdrawn_or_stays_held_or_not() {
+    let tasks = vec![stored(0), stored(2)];
+    let offers = [open("m1", &["t0", "t2"])];
+    let rows = |held: bool| {
+        ["t0", "t2"].map(|t| OfferRow {
+            held,
+            acked: false,
+            ..row("m1", t)
+        })
+    };
+    let of = |plan, room: Room, held| {
+        judge(
+            &board(&tasks, plan),
+            &looked(&tasks),
+            &offers,
+            &rows(held),
+            &|_| room,
+        )
+    };
+    let withdrawn = Judged {
+        withdrawn: vec!["m1".into()],
+        ..Judged::default()
+    };
+    for room in [Room::Free, Room::Full, Room::Unknown] {
+        assert_eq!(of(0, room, true), withdrawn, "nothing passes: {room:?}");
+    }
+    assert_eq!(of(3, Room::Full, true), withdrawn);
+    let changed = |held: bool| Judged {
+        held: vec![("m1".into(), held)],
+        ..Judged::default()
+    };
+    assert_eq!(of(3, Room::Unknown, true), changed(false));
+    assert_eq!(of(3, Room::Free, false), changed(true));
+    assert_eq!(
+        of(3, Room::Free, true),
+        Judged::default(),
+        "written on a change"
+    );
+    // Its rows may be gone: it is judged by its body.
+    let gone = judge(&board(&tasks, 0), &looked(&tasks), &offers, &[], &|_| {
+        Room::Free
+    });
+    assert_eq!(gone, withdrawn);
+}
+
+#[test]
+fn a_row_goes_when_its_task_cannot_be_started_for_another_reason_than_room() {
+    let mut tasks = vec![stored(0), stored(2)];
+    let rows = [row("m1", "t0"), row("m1", "t2"), row("m1", "gone")];
+    let spent = |tasks: &[Stored], plan| {
+        judge(&board(tasks, plan), &looked(tasks), &[], &rows, &|_| {
+            Room::Full
+        })
+        .spent
+    };
+    let gone = ("m1".to_owned(), "gone".to_owned());
+    assert_eq!(spent(&tasks, 0), [gone.clone()], "want of room keeps them");
+    tasks[0].failed = true;
+    assert_eq!(spent(&tasks, 3), [("m1".to_owned(), "t0".to_owned()), gone]);
+}
+
+#[test]
+fn a_covered_list_is_not_told_and_a_withdrawn_offer_does_not_hold_back_the_next() {
+    let tasks = vec![stored(0), stored(2)];
+    let running = ["c0".to_owned()];
+    let on = board(&tasks, 3);
+    let rows = [row("m1", "t0"), row("m1", "t2")];
+    let seen = look(&running, &on, &looked(&tasks), Room::Free, &[], &rows);
+    assert_eq!((seen.told, seen.covered.len()), (vec![], 2));
+    let mut tasks = tasks;
+    tasks[0].failed = true;
+    let offers = [open("m1", &["t0"])];
+    let seen = look(&running, &on, &looked(&tasks), Room::Free, &offers, &[]);
+    assert_eq!(seen.offers.withdrawn, ["m1"]);
+    assert_eq!(ids(&seen), [("c0", vec!["t2"])]);
 }
