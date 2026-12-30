@@ -37,7 +37,7 @@ This feature departs from two earlier requirements, and only for the coordinator
 - **Coordinator**, **worker**, **task**, **inbox**, **acknowledge**: as specs/2778-coordinator-web uses them. "Inbox" means the
   coordinator's inbox unless it says a worker's.
 - **Wake-up**: one line typed into a coordinator's session that tells it to read its inbox.
-- **Told of**: a line tells of every message that is in the inbox when it is typed. A line that FR-009 types again tells of nothing new: a message that no line told of before stays a waiting event.
+- **Told of**: a line tells of every message that is in the inbox when it is typed. A line that is typed only to repeat an earlier one (FR-009) tells of nothing new: a message that no line told of before stays a waiting event. A line that FR-006 requires too tells of every message in the inbox.
 - **Waiting event**: a message in the inbox that no line told of yet, that `read_inbox` did not return yet and that is not
   withdrawn.
 - **Class**: *now*, *grouped* or *quiet*. It says when a waiting event is due.
