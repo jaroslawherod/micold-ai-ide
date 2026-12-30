@@ -63,6 +63,9 @@ struct State {
     controls: AdvertisedControls,
     /// Setter requests in flight: our numeric id to the daemon's control request id.
     setters: HashMap<u64, String>,
+    /// The agent was switched to a mode of its own that Micold's Default/Auto does not mean
+    /// (Plan, Accept edits, Bypass): a way back must exist.
+    mode_sent: bool,
     /// A `session/load` is in flight: its replayed updates are not appended.
     loading: bool,
     session: Option<String>,
@@ -104,7 +107,36 @@ impl AcpBackend {
     }
 }
 
+/// Where an advertised mode is set.
+enum ModeTarget {
+    /// `session/set_mode` with this mode id.
+    Mode(String),
+    /// `session/set_config_option` with this option and value.
+    Option(String, String),
+}
+
 impl State {
+    /// The agent's own way to set `mode`: an advertised mode, else an advertised mode option. Auto
+    /// and Default also match the other's names, since both mean Micold prompts.
+    fn mode_target(&self, mode: PermissionMode) -> Option<ModeTarget> {
+        let names: Vec<&str> = match mode {
+            PermissionMode::Auto | PermissionMode::Default => {
+                [mode_names(mode), mode_names(PermissionMode::Default)].concat()
+            }
+            _ => mode_names(mode).to_vec(),
+        };
+        let find = |ids: &[String]| {
+            ids.iter()
+                .find(|id| names.contains(&id.to_ascii_lowercase().as_str()))
+                .cloned()
+        };
+        if let Some(mode_id) = find(&self.controls.modes) {
+            return Some(ModeTarget::Mode(mode_id));
+        }
+        let (config, values) = self.controls.mode_option.clone()?;
+        Some(ModeTarget::Option(config, find(&values)?))
+    }
+
     fn id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id
@@ -477,25 +509,47 @@ impl StructuredBackend for AcpBackend {
     }
 
     /// `session/set_mode` for an advertised mode, else `session/set_config_option` for an advertised
-    /// mode option; else `None` and the mode is Micold's alone.
+    /// mode option; else `None` and the mode is Micold's alone ([`Self::mode_refusal`] says when
+    /// that is not allowed).
     fn encode_set_mode(&self, request_id: &str, mode: PermissionMode) -> Option<String> {
         let mut state = lock(&self.state);
-        let wanted = mode_names(mode);
-        let find = |ids: &[String]| {
-            ids.iter()
-                .find(|id| wanted.contains(&id.to_ascii_lowercase().as_str()))
-                .cloned()
-        };
-        if let Some(mode_id) = find(&state.controls.modes) {
-            return state.setter(request_id, |id, session| {
+        let target = state.mode_target(mode)?;
+        let line = match target {
+            ModeTarget::Mode(mode_id) => state.setter(request_id, |id, session| {
                 encode_set_mode(id, session, &mode_id)
-            });
+            }),
+            ModeTarget::Option(config, value) => state.setter(request_id, |id, session| {
+                encode_set_config_option(id, session, &config, &value)
+            }),
+        };
+        if line.is_some() {
+            state.mode_sent = !matches!(mode, PermissionMode::Default | PermissionMode::Auto);
         }
-        let (config, values) = state.controls.mode_option.clone()?;
-        let value = find(&values)?;
-        state.setter(request_id, |id, session| {
-            encode_set_config_option(id, session, &config, &value)
-        })
+        line
+    }
+
+    /// Plan and Accept edits exist only if the agent advertised them (FR-007), and once the session
+    /// is open; Default and Auto, when the agent was switched to a mode of its own, need the way
+    /// back to be advertised, or the agent would keep that mode while Micold shows another.
+    fn mode_refusal(&self, mode: PermissionMode) -> Option<String> {
+        let state = lock(&self.state);
+        let offered = state.mode_target(mode).is_some();
+        match mode {
+            PermissionMode::Plan | PermissionMode::AcceptEdits if !offered => {
+                Some("Antigravity does not offer this mode.".to_string())
+            }
+            PermissionMode::Plan | PermissionMode::AcceptEdits if state.session.is_none() => {
+                Some("Antigravity is still starting; try again in a moment.".to_string())
+            }
+            PermissionMode::Default | PermissionMode::Auto if state.mode_sent && !offered => {
+                Some("Antigravity did not advertise a mode to switch back to.".to_string())
+            }
+            _ => None,
+        }
+    }
+
+    fn answers_prompts_on_cancel(&self) -> bool {
+        true
     }
 
     fn encode_permission_reply(&self, ask: &PermissionAsk, verdict: PermissionVerdict) -> String {

@@ -106,6 +106,18 @@ pub trait StructuredBackend: Send + Sync {
         Some(encode_set_mode(request_id, mode))
     }
 
+    /// Why switching to `mode` cannot be done, when it cannot: the CLI would keep another mode
+    /// while Micold shows this one. `None` for a CLI that can (or whose mode is Micold's alone).
+    fn mode_refusal(&self, _mode: PermissionMode) -> Option<String> {
+        None
+    }
+
+    /// Whether the client must answer the CLI's pending permission requests `cancelled` when it
+    /// interrupts (ACP): the CLI waits for each answer and does not end its turn without it.
+    fn answers_prompts_on_cancel(&self) -> bool {
+        false
+    }
+
     /// The reply to `ask` for `verdict`. Claude asks through its tool server, never on stdout.
     fn encode_permission_reply(&self, _ask: &PermissionAsk, _verdict: PermissionVerdict) -> String {
         String::new()

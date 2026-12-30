@@ -100,6 +100,32 @@ fn a_mode_change_is_sent_only_when_the_agent_advertised_it() {
 }
 
 #[test]
+fn a_mode_the_agent_did_not_advertise_is_refused_and_the_way_back_must_exist() {
+    // Plan and Accept edits are offered only if the agent advertises them (FR-007).
+    let silent = Run::start(&[], None);
+    silent.say("hello");
+    silent.results(1);
+    for mode in [PermissionMode::Plan, PermissionMode::AcceptEdits] {
+        let refused = block_on(silent.session.set_permission_mode(mode));
+        assert!(refused.is_err(), "{mode:?} was accepted");
+    }
+    // An agent with only a bypass-like mode: Bypass goes out, and leaving it cannot.
+    let yolo = Run::start(&[("FAKE_AGY_MODES", "yolo")], None);
+    yolo.say("hello");
+    yolo.results(1);
+    block_on(yolo.session.set_permission_mode(PermissionMode::Bypass)).unwrap();
+    assert!(yolo.log_text().contains(r#""modeId":"yolo""#));
+    assert!(block_on(yolo.session.set_permission_mode(PermissionMode::Default)).is_err());
+    // One that advertises default and bypass can be left again.
+    let both = Run::start(&[("FAKE_AGY_MODES", "1")], None);
+    both.say("hello");
+    both.results(1);
+    block_on(both.session.set_permission_mode(PermissionMode::Bypass)).unwrap();
+    block_on(both.session.set_permission_mode(PermissionMode::Default)).unwrap();
+    assert!(both.log_text().contains(r#""modeId":"default""#));
+}
+
+#[test]
 fn a_model_change_uses_the_fallback_setter_only_for_an_advertised_model_and_effort_has_none() {
     let model = |name: &str| ModelChoice::Named(ModelName::parse(name).unwrap());
     let run = Run::start(&[("FAKE_AGY_MODELS", "1")], None);
@@ -251,6 +277,13 @@ mod prompts {
         _dirs: (tempfile::TempDir, tempfile::TempDir),
     }
 
+    impl Fixture {
+        /// The session's next end, watched as the reader thread watches it before it queues a request.
+        fn ending(&self) -> micold_daemon::sessions::permission::Ending {
+            self.state.prompt_endings().watch(self.session)
+        }
+    }
+
     fn fixture(mode: PermissionMode) -> Fixture {
         let (project, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let mut session = structured_session(SessionLocation::Default);
@@ -301,7 +334,7 @@ mod prompts {
     async fn bypass_allows_once_and_shows_no_prompt() {
         let f = fixture(PermissionMode::Bypass);
         let (call, reply, rx) = ask();
-        serve_acp(&f.state, f.session, call, reply).await;
+        serve_acp(&f.state, f.session, call, f.ending(), reply).await;
         assert_eq!(rx.await.unwrap(), PermissionVerdict::Allow);
         assert!(f.state.prompt_replay().is_empty());
     }
@@ -319,9 +352,11 @@ mod prompts {
             ] {
                 let f = fixture(mode);
                 let (call, reply, rx) = ask();
-                let (state, session) = (Arc::clone(&f.state), f.session);
+                let (state, session, ending) = (Arc::clone(&f.state), f.session, f.ending());
                 let served =
-                    tokio::spawn(async move { serve_acp(&state, session, call, reply).await });
+                    tokio::spawn(
+                        async move { serve_acp(&state, session, call, ending, reply).await },
+                    );
                 let id = pending(&f).await;
                 f.state.decide_prompt(f.session, id, &choice).unwrap();
                 served.await.unwrap();
@@ -334,8 +369,9 @@ mod prompts {
     async fn an_always_allow_answers_the_next_identical_request_without_a_prompt() {
         let f = fixture(PermissionMode::Default);
         let (call, reply, rx) = ask();
-        let (state, session) = (Arc::clone(&f.state), f.session);
-        let served = tokio::spawn(async move { serve_acp(&state, session, call, reply).await });
+        let (state, session, ending) = (Arc::clone(&f.state), f.session, f.ending());
+        let served =
+            tokio::spawn(async move { serve_acp(&state, session, call, ending, reply).await });
         let id = pending(&f).await;
         f.state
             .decide_prompt(f.session, id, &PromptChoice::AlwaysAllow)
@@ -343,17 +379,68 @@ mod prompts {
         served.await.unwrap();
         rx.await.unwrap();
         let (call, reply, rx) = ask();
-        serve_acp(&f.state, f.session, call, reply).await;
+        serve_acp(&f.state, f.session, call, f.ending(), reply).await;
         assert_eq!(rx.await.unwrap(), PermissionVerdict::Allow);
         assert!(f.state.prompt_replay().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_end_before_the_request_is_served_still_withdraws_it() {
+        // The reader watches before it queues the request; the turn then ends before the task runs.
+        let f = fixture(PermissionMode::Default);
+        let ending = f.ending();
+        f.state
+            .prompt_endings()
+            .end(f.session, WithdrawReason::TurnEnded);
+        let (call, reply, rx) = ask();
+        serve_acp(&f.state, f.session, call, ending, reply).await;
+        assert_eq!(rx.await.unwrap(), PermissionVerdict::Cancelled);
+        assert!(f.state.prompt_replay().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_always_allow_matches_the_whole_input_not_only_the_title() {
+        let f = fixture(PermissionMode::Default);
+        let edit = |path: &str| {
+            let (tx, rx) = oneshot::channel();
+            let call = PromptCall {
+                tool_name: "Edit file".into(),
+                input: serde_json::Map::from_iter([("path".to_string(), path.into())]),
+                tool_use_id: Some("call-e".into()),
+            };
+            let reply: Reply = Box::new(move |verdict| {
+                let _ = tx.send(verdict);
+            });
+            (call, reply, rx)
+        };
+        let (call, reply, rx) = edit("a");
+        let (state, session, ending) = (Arc::clone(&f.state), f.session, f.ending());
+        let served =
+            tokio::spawn(async move { serve_acp(&state, session, call, ending, reply).await });
+        let id = pending(&f).await;
+        f.state
+            .decide_prompt(f.session, id, &PromptChoice::AlwaysAllow)
+            .unwrap();
+        served.await.unwrap();
+        assert_eq!(rx.await.unwrap(), PermissionVerdict::AllowAlways);
+        // The same title with another path is asked again.
+        let (call, reply, _rx) = edit("/etc/passwd");
+        let (state, session, ending) = (Arc::clone(&f.state), f.session, f.ending());
+        tokio::spawn(async move { serve_acp(&state, session, call, ending, reply).await });
+        pending(&f).await;
+        // The same input is not.
+        let (call, reply, rx) = edit("a");
+        serve_acp(&f.state, f.session, call, f.ending(), reply).await;
+        assert_eq!(rx.await.unwrap(), PermissionVerdict::Allow);
     }
 
     #[tokio::test]
     async fn the_turns_end_withdraws_the_prompt_and_replies_cancelled() {
         let f = fixture(PermissionMode::Default);
         let (call, reply, rx) = ask();
-        let (state, session) = (Arc::clone(&f.state), f.session);
-        let served = tokio::spawn(async move { serve_acp(&state, session, call, reply).await });
+        let (state, session, ending) = (Arc::clone(&f.state), f.session, f.ending());
+        let served =
+            tokio::spawn(async move { serve_acp(&state, session, call, ending, reply).await });
         pending(&f).await;
         f.state
             .prompt_endings()
@@ -361,5 +448,74 @@ mod prompts {
         served.await.unwrap();
         assert_eq!(rx.await.unwrap(), PermissionVerdict::Cancelled);
         assert!(f.state.prompt_replay().is_empty());
+    }
+}
+
+mod stop_during_a_prompt {
+    //! Stop while a permission request is open, through the daemon's own wiring (review M1, M2).
+
+    use std::sync::Arc;
+
+    use micold_core::platform::protocol::messages::PromptChoice;
+    use micold_core::sessions::session::{PermissionMode, SessionLocation};
+    use micold_core::sessions::structured::StructuredEvent;
+    use micold_daemon::platform::state::AcpTask;
+    use micold_daemon::sessions::structured::StructuredSession;
+
+    use super::super::agy_structured::Run;
+    use crate::mcp::state_over;
+    use crate::structured_support::structured_session;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn withdraws_the_prompt_and_answers_cancelled_so_the_turn_ends() {
+        let (project, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut session = structured_session(SessionLocation::Default);
+        session.permission_mode = PermissionMode::Default;
+        let id = session.id;
+        let state = state_over(
+            vec![(project.path().to_path_buf(), true, vec![session])],
+            store.path(),
+        );
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<AcpTask>();
+        let serving = Arc::clone(&state);
+        tokio::spawn(async move {
+            while let Some(task) = rx.recv().await {
+                tokio::spawn(task(Arc::clone(&serving)));
+            }
+        });
+        let endings = state.shared_prompt_endings();
+        let run = Run::start_by(&[], id, |id, spec, on_event| {
+            StructuredSession::spawn_serving(id, spec, &[], tx, endings, on_event, |_| {}, || {})
+        });
+        run.say_in_turn("permit me");
+        let request = loop {
+            if let Some(
+                micold_core::platform::protocol::messages::DaemonMsg::PermissionRequested {
+                    request,
+                },
+            ) = state.prompt_replay().into_iter().next()
+            {
+                break request;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        };
+        assert_eq!(run.interrupt(), Some(true));
+        run.until("the turn to end", |events| {
+            events
+                .iter()
+                .any(|e| matches!(e, StructuredEvent::Result { .. }))
+        });
+        assert!(state.prompt_replay().is_empty(), "the prompt was withdrawn");
+        assert!(
+            run.log_text()
+                .contains(r#""outcome":{"outcome":"cancelled"}"#),
+            "{}",
+            run.log_text()
+        );
+        // Allow after Stop finds nothing.
+        assert!(state
+            .decide_prompt(id, request.id, &PromptChoice::Allow)
+            .is_err());
+        assert!(run.session.is_alive());
     }
 }

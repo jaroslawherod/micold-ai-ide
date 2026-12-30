@@ -36,10 +36,10 @@ fn claude_keeps_every_control_and_agents_without_a_structured_mode_have_none() {
 }
 
 #[test]
-fn antigravity_offers_cancel_steer_prompts_and_modes_but_no_model_effort_or_pictures() {
+fn antigravity_offers_cancel_prompts_and_modes_but_no_steer_model_effort_or_pictures() {
     let agy = AiCli::Antigravity.structured_capabilities();
-    assert!(agy.interrupt && agy.steer && agy.permission_prompts && agy.mode_switch);
-    assert!(!agy.model_switch && !agy.effort_switch && !agy.images);
+    assert!(agy.interrupt && agy.permission_prompts && agy.mode_switch);
+    assert!(!agy.steer && !agy.model_switch && !agy.effort_switch && !agy.images);
 }
 
 #[test]

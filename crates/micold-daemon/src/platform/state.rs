@@ -6815,9 +6815,13 @@ impl DaemonState {
         session: SessionId,
         call: micold_core::sessions::structured::permission::PromptCall,
         kind: micold_core::sessions::structured::permission::RequestKind,
+        exact_always_allow: bool,
     ) -> crate::sessions::permission::Opened {
         let inner = self.lock();
-        let opened = inner.prompts.lock().open(session, call, kind);
+        let opened = inner
+            .prompts
+            .lock()
+            .open_scoped(session, call, kind, exact_always_allow);
         let mut begins_waiting = false;
         if let crate::sessions::permission::Opened::Pending {
             broadcast,
@@ -6869,6 +6873,11 @@ impl DaemonState {
     /// watch (FR-011).
     pub fn prompt_endings(&self) -> &crate::sessions::permission::Endings {
         &self.prompt_endings
+    }
+
+    /// [`Self::prompt_endings`], shared with a session's reader.
+    pub fn shared_prompt_endings(&self) -> Arc<crate::sessions::permission::Endings> {
+        Arc::clone(&self.prompt_endings)
     }
 
     /// Withdraw every pending permission request of `session` for `reason`, telling every client
@@ -9719,6 +9728,7 @@ impl DaemonState {
             spec,
             extra,
             self.acp_permissions.sender(),
+            Arc::clone(&self.prompt_endings),
             on_event,
             on_report,
             on_end,

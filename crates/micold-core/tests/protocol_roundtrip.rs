@@ -1467,6 +1467,36 @@ fn a_confirmation_without_target_daemon_reads_back_none() {
 }
 
 #[test]
+fn an_availability_answer_of_protocol_142_reads_back_with_no_capabilities() {
+    // #2740 M2a B1: a daemon below 143 sends no `capabilities`; the answer must still decode,
+    // and empty means "unknown", not "no capabilities".
+    let mut value = serde_json::to_value(DaemonMsg::AiCliAvailability {
+        req: 7,
+        available: vec![AiCli::ClaudeCode],
+        env: None,
+        capabilities: vec![(
+            AiCli::ClaudeCode,
+            AiCli::ClaudeCode.structured_capabilities(),
+        )],
+    })
+    .unwrap();
+    value["AiCliAvailability"]
+        .as_object_mut()
+        .unwrap()
+        .remove("capabilities");
+    let DaemonMsg::AiCliAvailability {
+        available,
+        capabilities,
+        ..
+    } = serde_json::from_value(value).unwrap()
+    else {
+        panic!("wrong variant");
+    };
+    assert_eq!(available, vec![AiCli::ClaudeCode]);
+    assert!(capabilities.is_empty());
+}
+
+#[test]
 fn the_minimum_compatible_version_stays_97() {
     assert_eq!(
         micold_core::platform::protocol::version::MIN_COMPATIBLE_PROTOCOL_VERSION,

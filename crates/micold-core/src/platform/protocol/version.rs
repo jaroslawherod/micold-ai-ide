@@ -451,7 +451,8 @@
 /// `send-now/1`), and the defaulted `DaemonMsg::StructuredInput.handed` and `QueuedSummary.unsure`,
 /// which an older daemon does not send (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 /// And 142 → 143 for #2740 M2a's controls (`DaemonMsg::AiCliAvailability.capabilities`: the
-/// `StructuredCapabilities` of every CLI).
+/// `StructuredCapabilities` of every CLI; defaulted, so a 142 daemon's answer still decodes and
+/// reads as "unknown"; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 pub const PROTOCOL_VERSION: u32 = 143;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).

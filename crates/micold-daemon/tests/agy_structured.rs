@@ -60,6 +60,31 @@ impl Run {
         resume: Option<&str>,
         permissions: Option<PermissionHandler>,
     ) -> Self {
+        Self::start_by(env, SessionId(Uuid::new_v4()), |id, spec, on_event| {
+            StructuredSession::spawn_resuming(
+                id,
+                spec,
+                &[],
+                resume.map(str::to_string),
+                permissions,
+                on_event,
+                |_| {},
+                || {},
+            )
+        })
+    }
+
+    /// A run whose session `spawn` makes, given the session's id, its launch spec and the sink of
+    /// its events.
+    pub(crate) fn start_by(
+        env: &[(&str, &str)],
+        id: SessionId,
+        spawn: impl FnOnce(
+            SessionId,
+            &LaunchSpec,
+            Box<dyn FnMut(StructuredEvent) + Send>,
+        ) -> std::io::Result<StructuredSession>,
+    ) -> Self {
         fake_on_path();
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("requests.log");
@@ -79,15 +104,10 @@ impl Run {
         };
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&events);
-        let session = StructuredSession::spawn_resuming(
-            SessionId(Uuid::new_v4()),
+        let session = spawn(
+            id,
             &spec,
-            &[],
-            resume.map(str::to_string),
-            permissions,
-            move |event| sink.lock().unwrap().push(event),
-            |_| {},
-            || {},
+            Box::new(move |event| sink.lock().unwrap().push(event)),
         )
         .expect("the fake agent starts");
         Self {

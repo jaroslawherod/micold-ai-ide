@@ -12,7 +12,7 @@
 #   FAKE_AGY_SLOW_NEW   session/new answers after a pause (seconds, default 1)
 #   FAKE_AGY_CRASH      a session/prompt makes the process die (stderr line, exit 1)
 #   FAKE_AGY_SILENT_INIT initialize is never answered (a handshake that hangs)
-#   FAKE_AGY_MODES      session/new advertises the modes default and bypass
+#   FAKE_AGY_MODES      session/new advertises the modes default and bypass; "yolo": only the mode yolo
 #   FAKE_AGY_MODELS     session/new advertises the model fake-model-2 (unstable set_model)
 #   GEMINI_HOME         where `login` writes its login file
 
@@ -72,7 +72,11 @@ while IFS= read -r line; do
       else
         sessions=$((sessions + 1))
         extra=""
-        [ -n "$FAKE_AGY_MODES" ] && extra="$extra,\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\"},{\"id\":\"bypass\"}]}"
+        if [ "$FAKE_AGY_MODES" = yolo ]; then
+          extra="$extra,\"modes\":{\"currentModeId\":\"yolo\",\"availableModes\":[{\"id\":\"yolo\"}]}"
+        elif [ -n "$FAKE_AGY_MODES" ]; then
+          extra="$extra,\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\"},{\"id\":\"bypass\"}]}"
+        fi
         [ -n "$FAKE_AGY_MODELS" ] && extra="$extra,\"models\":{\"currentModelId\":\"fake-model-1\",\"availableModels\":[{\"modelId\":\"fake-model-1\"},{\"modelId\":\"fake-model-2\"}]}"
         say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"fake-session${FAKE_AGY_TAG:+-$FAKE_AGY_TAG}-$sessions\"$extra}}"
       fi
@@ -101,12 +105,22 @@ while IFS= read -r line; do
       case "$line" in
         *permit*)
           say "{\"jsonrpc\":\"2.0\",\"id\":900,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"$sid\",\"toolCall\":{\"toolCallId\":\"call-p\",\"title\":\"Run ls\",\"kind\":\"execute\",\"rawInput\":{\"command\":\"ls\"}},\"options\":[{\"optionId\":\"allow-once\",\"name\":\"Allow\",\"kind\":\"allow_once\"},{\"optionId\":\"allow-always\",\"name\":\"Always allow\",\"kind\":\"allow_always\"},{\"optionId\":\"reject-once\",\"name\":\"Deny\",\"kind\":\"reject_once\"}]}}"
-          IFS= read -r answer && log "$answer"
+          # The turn waits for the answer of the request; a cancel before it is noted, and the
+          # answer then ends the turn cancelled (a client must answer a pending request on cancel).
+          cancel_seen=
+          answer=
+          while IFS= read -r line2; do
+            log "$line2"
+            case "$line2" in
+              *'"outcome"'*) answer=$line2; break ;;
+              *session/cancel*) cancel_seen=1 ;;
+            esac
+          done
           case "$answer" in
             *'"outcome":"selected"'*) chunk "$sid" "permitted" ;;
             *) chunk "$sid" "not permitted" ;;
           esac
-          done_turn "$id" end_turn
+          if [ -n "$cancel_seen" ]; then done_turn "$id" cancelled; else done_turn "$id" end_turn; fi
           ;;
         *slow*)
           chunk "$sid" "working"

@@ -624,12 +624,14 @@ impl StructuredCapabilities {
         images: true,
     };
 
-    /// An ACP agent as Micold drives it today: cancel, steer, prompts and the Micold-side modes;
-    /// no model or effort switch and no pictures until an agent advertises and the backend sends
-    /// them. Unverified until T001.
+    /// An ACP agent as Micold drives it today: cancel, prompts and the Micold-side modes; no
+    /// model or effort switch and no pictures until an agent advertises and the backend sends
+    /// them. No steer: the daemon holds a message sent during a turn until the turn ends, since
+    /// the hand-over of #3218 needs the CLI's receipts, which an ACP agent does not give; the
+    /// backend's concurrent `session/prompt` waits for T001 to say how an agent treats it.
     pub const ACP: Self = Self {
         interrupt: true,
-        steer: true,
+        steer: false,
         model_switch: false,
         effort_switch: false,
         mode_switch: true,

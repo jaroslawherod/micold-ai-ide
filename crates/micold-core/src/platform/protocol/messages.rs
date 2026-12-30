@@ -1850,6 +1850,8 @@ pub enum DaemonMsg {
         env: Option<SpawnEnv>,
         /// What each CLI's structured session can do, in `AiCli::ALL`'s order, offered or not
         /// (#2740 FR-006): the client hides a control its flag says the CLI cannot honour.
+        /// Empty from a daemon below protocol 143, which sends none: read it as "unknown".
+        #[serde(default)]
         capabilities: Vec<(AiCli, StructuredCapabilities)>,
     },
 

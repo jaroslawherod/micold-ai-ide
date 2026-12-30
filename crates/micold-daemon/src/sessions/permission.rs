@@ -21,8 +21,8 @@ use micold_core::platform::protocol::messages::{
 use micold_core::sessions::session::{PermissionMode, SessionId};
 use micold_core::sessions::structured::acp::PermissionVerdict;
 use micold_core::sessions::structured::permission::{
-    answer, classify, input_preview, parse_call, validate, AllowRule, DecisionRefusal, PromptCall,
-    RequestKind,
+    answer, classify, input_preview, parse_call, validate, AllowRule, AlwaysScope, DecisionRefusal,
+    PromptCall, RequestKind,
 };
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -41,6 +41,7 @@ const TURN_ENDED: &str = "The turn ended before you answered.";
 
 /// One request waiting for the user.
 struct Pending {
+    scope: AlwaysScope,
     request: PermissionRequest,
     call: PromptCall,
     /// The waiting tool call's half; dropped unanswered when the request is withdrawn.
@@ -109,6 +110,23 @@ impl PromptRegistry {
     /// Open a request of `session` for `call` of `kind`, unless one of the session's rules allows
     /// it.
     pub fn open(&mut self, session: SessionId, call: PromptCall, kind: RequestKind) -> Opened {
+        self.open_scoped(session, call, kind, false)
+    }
+
+    /// [`Self::open`], its Always allow matching the exact input when `exact_always_allow` (an ACP
+    /// agent's request, whose tool name is only a title).
+    pub fn open_scoped(
+        &mut self,
+        session: SessionId,
+        call: PromptCall,
+        kind: RequestKind,
+        exact_always_allow: bool,
+    ) -> Opened {
+        let scope = if exact_always_allow {
+            AlwaysScope::ExactInput
+        } else {
+            AlwaysScope::ByTool
+        };
         let rules = self.rules.get(&session).map(Vec::as_slice).unwrap_or(&[]);
         if matches!(kind, RequestKind::Tool) && rules.iter().any(|rule| rule.matches(&call)) {
             return Opened::Answered(answer(&call, &kind, &PromptChoice::Allow));
@@ -124,7 +142,7 @@ impl PromptRegistry {
             tool_name: call.tool_name.clone(),
             input_preview,
             input_bytes,
-            always_allow: AllowRule::offered(&call, &kind).map(|rule| rule.describe()),
+            always_allow: offered_rule(&call, &kind, scope).map(|rule| rule.describe()),
             kind,
         };
         let broadcast = Box::new(DaemonMsg::PermissionRequested {
@@ -134,6 +152,7 @@ impl PromptRegistry {
         self.pending.insert(
             id,
             Pending {
+                scope,
                 request,
                 call,
                 answer,
@@ -162,9 +181,9 @@ impl PromptRegistry {
         let kind = &entry.request.kind;
         validate(kind, choice)?;
         let rule = match choice {
-            PromptChoice::AlwaysAllow => {
-                Some(AllowRule::offered(&entry.call, kind).ok_or(DecisionRefusal::WrongKind)?)
-            }
+            PromptChoice::AlwaysAllow => Some(
+                offered_rule(&entry.call, kind, entry.scope).ok_or(DecisionRefusal::WrongKind)?,
+            ),
             _ => None,
         };
         // A call that hung up is withdrawn by its own handler; until then it is not answerable.
@@ -172,7 +191,12 @@ impl PromptRegistry {
             return Err(DecisionRefusal::NotPending);
         }
         let entry = self.pending.remove(&id).expect("looked up above");
-        let reply = answer(&entry.call, &entry.request.kind, choice);
+        let mut reply = answer(&entry.call, &entry.request.kind, choice);
+        if rule.is_some() && entry.scope == AlwaysScope::ExactInput {
+            // The agent's own rule syntax is not ours: say only that this was an always-allow,
+            // which [`verdict_of`] reads as the agent's allow-always option.
+            reply["updatedPermissions"] = json!([]);
+        }
         let (resolution, mode_change) = resolution_of(choice);
         let plan = match mode_change {
             Some(mode) => Some(PlanApproved {
@@ -260,6 +284,16 @@ impl PromptRegistry {
     }
 }
 
+/// The Always allow rule `call` offers, as wide as `scope`; only a tool request has one.
+fn offered_rule(call: &PromptCall, kind: &RequestKind, scope: AlwaysScope) -> Option<AllowRule> {
+    match scope {
+        AlwaysScope::ByTool => AllowRule::offered(call, kind),
+        AlwaysScope::ExactInput => {
+            matches!(kind, RequestKind::Tool).then(|| AllowRule::exact(call))
+        }
+    }
+}
+
 fn resolved(request: &PermissionRequest, resolution: Resolution) -> DaemonMsg {
     DaemonMsg::PermissionResolved {
         session: request.session,
@@ -326,7 +360,7 @@ pub async fn serve_prompt(
     let kind = classify(&call);
     // Watched before the request opens, so an end of the turn after that is not missed.
     let ending = state.prompt_endings().watch(caller);
-    let (id, mut receiver) = match state.open_prompt(caller, call, kind) {
+    let (id, mut receiver) = match state.open_prompt(caller, call, kind, false) {
         Opened::Answered(answer) => return prompt_result(&answer),
         Opened::Pending { id, receiver, .. } => (id, receiver),
     };
@@ -348,20 +382,20 @@ pub async fn serve_prompt(
 /// Serve one permission request of an ACP agent (#2740 FR-007), as [`serve_prompt`] serves
 /// Claude's: Bypass allows once and shows nothing; otherwise the request opens in the registry (a
 /// rule of the session may answer it), waits for a client's decision, and is withdrawn, the agent
-/// told `cancelled`, when the turn or the process ends first. Auto prompts as Default does: the
+/// told `cancelled`, when the turn or the process ends first (`ending`, watched by the caller before
+/// it queued this call, so an end between the two is not lost). Auto prompts as Default does: the
 /// agent's own auto policy runs first, and what still reaches here is asked.
 pub async fn serve_acp(
     state: &DaemonState,
     session: SessionId,
     call: PromptCall,
+    ending: Ending,
     reply: Box<dyn FnOnce(PermissionVerdict) + Send>,
 ) {
     if state.session_permission_mode(session) == Some(PermissionMode::Bypass) {
         return reply(PermissionVerdict::Allow);
     }
-    // Watched before the request opens, so an end after that is not missed.
-    let ending = state.prompt_endings().watch(session);
-    let (id, mut receiver) = match state.open_prompt(session, call, RequestKind::Tool) {
+    let (id, mut receiver) = match state.open_prompt(session, call, RequestKind::Tool, true) {
         Opened::Answered(_) => return reply(PermissionVerdict::Allow),
         Opened::Pending { id, receiver, .. } => (id, receiver),
     };
@@ -371,14 +405,13 @@ pub async fn serve_acp(
             Err(_) => PermissionVerdict::Cancelled,
         }),
         reason = ending.ended() => {
-            // A decision that came first stands.
-            match receiver.try_recv() {
-                Ok(answer) => reply(verdict_of(&answer)),
-                Err(_) => {
-                    state.withdraw_prompt(id, reason);
-                    reply(PermissionVerdict::Cancelled);
-                }
-            }
+            // Withdrawn first, then read: a decision that came first stands, and one that comes
+            // after finds nothing, so what clients were shown is what the agent is told.
+            state.withdraw_prompt(id, reason);
+            reply(match receiver.try_recv() {
+                Ok(answer) => verdict_of(&answer),
+                Err(_) => PermissionVerdict::Cancelled,
+            });
         }
     }
 }

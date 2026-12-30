@@ -617,6 +617,10 @@ pub struct StructuredSession {
     /// Set before the daemon kills the process: its exit was asked for, so an idle exit adds no
     /// note (#2232 R1 b).
     stop_asked: Arc<AtomicBool>,
+    /// Where an interrupt ends the session's pending permission requests, for a backend whose
+    /// protocol makes the client answer them on cancel (#2740 M2a review M1): set once by
+    /// [`Self::spawn_serving`].
+    cancel_endings: std::sync::OnceLock<Arc<crate::sessions::permission::Endings>>,
 }
 
 /// How many of a session's two readers have not yet seen end-of-file.
@@ -667,25 +671,32 @@ impl StructuredSession {
 
     /// [`Self::spawn`] for the daemon: an ACP agent's permission requests become tasks on `tasks`
     /// (see [`crate::sessions::permission::serve_acp`]), served by the service with the state.
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn_serving(
         id: SessionId,
         spec: &LaunchSpec,
         extra_args: &[OsString],
         tasks: tokio::sync::mpsc::UnboundedSender<crate::platform::state::AcpTask>,
+        endings: Arc<crate::sessions::permission::Endings>,
         on_event: impl FnMut(StructuredEvent) + Send + 'static,
         on_report: impl FnMut(InputReport) + Send + 'static,
         on_end: impl FnOnce() + Send + 'static,
     ) -> io::Result<Self> {
+        let watching = Arc::clone(&endings);
         let handler: PermissionHandler = Arc::new(move |call, reply| {
+            // Watched here, on the reader thread, before the request is queued: the turn's or the
+            // process's end is signalled from this same thread, after the line that asked, so an
+            // end can never fall between the ask and the task that serves it (review M2).
+            let ending = watching.watch(id);
             // A send fails only once the service is stopping: the agent is told nothing, and its
             // process ends with the service.
             let _ = tasks.send(Box::new(move |state| {
                 Box::pin(async move {
-                    crate::sessions::permission::serve_acp(&state, id, call, reply).await;
+                    crate::sessions::permission::serve_acp(&state, id, call, ending, reply).await;
                 })
             }));
         });
-        Self::spawn_resuming(
+        let session = Self::spawn_resuming(
             id,
             spec,
             extra_args,
@@ -694,7 +705,9 @@ impl StructuredSession {
             on_event,
             on_report,
             on_end,
-        )
+        )?;
+        let _ = session.cancel_endings.set(endings);
+        Ok(session)
     }
 
     /// [`Self::spawn`] that resumes the provider's own conversation `resume` (an ACP `sessionId`,
@@ -989,6 +1002,7 @@ impl StructuredSession {
             output_ended,
             torn_down: AtomicBool::new(false),
             stop_asked,
+            cancel_endings: std::sync::OnceLock::new(),
         };
         // #943 R1: ask for the commands and models before anything else reaches stdin; the
         // answer is not waited for. A CLI that cannot take it leaves the list unknown.
@@ -1163,11 +1177,22 @@ impl StructuredSession {
                 }
                 emit.emit(StructuredEvent::InterruptAsked);
             }
-            return write_whole(
+            write_whole(
                 &mut stdin,
                 &self.backend.encode_interrupt(&next_request_id()),
-            )
-            .map(|()| true);
+            )?;
+            drop(stdin);
+            // The agent waits for the answer of each request it asked, and the user can no longer
+            // give one: withdraw them, which answers each `cancelled` (review M1).
+            if self.backend.answers_prompts_on_cancel() {
+                if let Some(endings) = self.cancel_endings.get() {
+                    endings.end(
+                        self.id,
+                        micold_core::platform::protocol::messages::WithdrawReason::TurnEnded,
+                    );
+                }
+            }
+            return Ok(true);
         }
     }
 
@@ -1191,7 +1216,10 @@ impl StructuredSession {
             .name(format!("stream-stall-{}", self.id))
             .spawn(move || {
                 std::thread::sleep(grace);
-                if lock(&session.turn).is_open(turn) && !session.output_ended() {
+                if lock(&session.turn).is_open(turn)
+                    && session.handshake_open()
+                    && !session.output_ended()
+                {
                     tracing::warn!(session = %session.id.0, "the agent never answered its handshake; ending it for the interrupt");
                     let _ = session.kill();
                 }
@@ -1474,6 +1502,9 @@ impl StructuredSession {
     /// not touched. The write may block briefly on the pipe, as a user message's does.
     pub async fn set_permission_mode(&self, mode: PermissionMode) -> Result<(), ModeChangeFailed> {
         let request_id = next_request_id();
+        if let Some(why) = self.backend.mode_refusal(mode) {
+            return Err(ModeChangeFailed::Refused(why));
+        }
         // A CLI with no mode to switch (or none advertised): the mode is Micold's alone.
         let Some(line) = self.backend.encode_set_mode(&request_id, mode) else {
             return Ok(());

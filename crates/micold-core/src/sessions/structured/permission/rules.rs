@@ -5,6 +5,15 @@
 use super::request::{PromptCall, RequestKind};
 use serde_json::{json, Map, Value};
 
+/// How wide an Always allow on a request is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlwaysScope {
+    /// By the tool's rule (Claude's tool names, [`AllowRule::for_call`]).
+    ByTool,
+    /// The exact title and input ([`AllowRule::exact`]): an ACP agent's tool name is only a title.
+    ExactInput,
+}
+
 /// A session's always-allow rule: a later call of the same tool with the same matched input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AllowRule {
@@ -29,6 +38,9 @@ enum Matcher {
     Url(String),
     /// Any input of the tool (MCP tools and every tool not named here).
     AnyInput,
+    /// Exactly this input: for a tool whose name is only a title and whose input is not known to
+    /// have a field to narrow on (an ACP agent's request).
+    Exact(Map<String, Value>),
 }
 
 /// The fields of a shell tool's input that change nothing it is allowed to do.
@@ -71,6 +83,15 @@ impl AllowRule {
         Some(AllowRule { tool, matcher })
     }
 
+    /// The rule Always allow adds for a call whose tool name is only a title (an ACP agent's
+    /// request): the same title and exactly the same input, never more than the user saw.
+    pub fn exact(call: &PromptCall) -> AllowRule {
+        AllowRule {
+            tool: call.tool_name.clone(),
+            matcher: Matcher::Exact(call.input.clone()),
+        }
+    }
+
     /// The rule Always allow offers on a request: only a tool request has one, never a plan
     /// approval or a question (research R9).
     pub fn offered(call: &PromptCall, kind: &RequestKind) -> Option<AllowRule> {
@@ -93,6 +114,7 @@ impl AllowRule {
             Matcher::Host(host) => text("url").and_then(host_of).as_deref() == Some(host.as_str()),
             Matcher::Url(url) => text("url") == Some(url.as_str()),
             Matcher::AnyInput => true,
+            Matcher::Exact(input) => &call.input == input,
         }
     }
 
@@ -104,6 +126,7 @@ impl AllowRule {
             | Matcher::Url(value) => format!("{}: \"{value}\"", self.tool),
             Matcher::Host(host) => format!("{}: any address on {host}", self.tool),
             Matcher::AnyInput => format!("{}: any input", self.tool),
+            Matcher::Exact(_) => format!("{}: this exact request", self.tool),
         }
     }
 
@@ -123,7 +146,10 @@ impl AllowRule {
                 Some(json!({"toolName": self.tool, "ruleContent": format!("domain:{host}")}))
             }
             Matcher::AnyInput => Some(json!({"toolName": self.tool})),
-            Matcher::Command { .. } | Matcher::Field { .. } | Matcher::Url(_) => None,
+            Matcher::Command { .. }
+            | Matcher::Field { .. }
+            | Matcher::Url(_)
+            | Matcher::Exact(_) => None,
         }
     }
 }
