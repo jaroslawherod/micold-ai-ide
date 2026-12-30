@@ -111,6 +111,18 @@ for (const width of [1280, 390]) {
       await expect(waiting(page)).toHaveText([/second/]);
     });
 
+    test("the focus stays with a message that is not removed after all", async ({ page }) => {
+      await open(page);
+      await push(page, BUSY, THREE);
+      const control = await queueControl(page, "Remove message: second");
+      await control.focus();
+      await page.keyboard.press("Enter");
+      await expect(button(page, "Remove")).toBeVisible();
+      await byKeyboard(page, "Cancel");
+      await expect(button(page, "Remove")).toHaveCount(0);
+      await expect(button(page, width < 600 ? "More actions: second" : "Remove message: second")).toBeFocused();
+    });
+
     test("US4.5: after a stop the handed-over message says that it comes next", async ({ page }) => {
       await open(page);
       await mock(page, "ignoreStops");
@@ -158,6 +170,30 @@ test("US4.4: a message that another window sent or removed is not sent, and the 
   });
   await expect(page.getByTestId("queue-notice")).toContainText("That message was already sent or removed.");
   await expect(waiting(page)).toHaveText([/second/]);
+  await expect(button(page, "Send now: second")).toBeFocused();
+});
+
+test("a refused Send now or Send all now keeps the focus on its button", async ({ page }) => {
+  await open(page);
+  // What the page shows is from before the turn: the service refuses commands that need its end.
+  const shown = [waits(1, "/compact"), waits(2, "/clear")];
+  const commands = shown.map((q) => ({ ...q, between_turns: true }));
+  for (const name of ["Send now: /compact", "Send all now"]) {
+    await push(page, BUSY, shown);
+    await button(page, name).focus();
+    await button(page, name).evaluate(
+      (n, [input, after]) => {
+        const control = (globalThis as unknown as { __micoldMock: { setSessionInput(s: string, i: unknown): void } }).__micoldMock;
+        control.setSessionInput("d1-p1-l1-s1", input);
+        (n as HTMLElement).click();
+        // The page hears of it only after the refusal: the button is back by then.
+        setTimeout(() => control.setSessionInput("d1-p1-l1-s1", after));
+      },
+      [commands, shown].map((queue) => ({ turn: BUSY, hold: false, queue, handed: [] })),
+    );
+    await expect(page.getByTestId("queue-notice")).toContainText("The worker can take this command only between turns.");
+    await expect(button(page, name)).toBeFocused();
+  }
 });
 
 test("a daemon that does not know Send now offers none of it", async ({ page }) => {

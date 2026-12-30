@@ -102,10 +102,21 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
     if (node) controls.current[control].set(id, node);
     else controls.current[control].delete(id);
   };
-  const focusNext = useRef<{ entry: number; at: number; when: "listed" | "removed" | "sent" } | null>(null);
+  const sendAll = useRef<React.ComponentRef<typeof View>>(null);
+  const focusOn = (node: Focusable | null | undefined) => {
+    // On the web the node is the button's surface, and the button is in it.
+    if (node) (node.querySelector?.("button, [tabindex]") ?? node).focus?.();
+    else focusComposer();
+  };
+  const focusNext = useRef<{ entry: number; at: number; when: "listed" | "removed" | "sent" } | { stays: () => Focusable | null | undefined } | null>(null);
   useEffect(() => {
     const next = focusNext.current;
     if (!next) return;
+    if ("stays" in next) {
+      focusNext.current = null;
+      focusOn(next.stays());
+      return;
+    }
     const listed = queue.some((q) => q.id === next.entry);
     // Not on screen yet: the row still is, or the form is still in the row's place.
     if (next.when === "listed" ? edit !== null : listed) return;
@@ -113,9 +124,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
     const target = next.when === "listed" ? (listed ? next.entry : undefined) : queue[next.when === "sent" ? next.at : Math.min(next.at, queue.length - 1)]?.id;
     const { send, edit: edits } = controls.current;
     const to = target === undefined ? undefined : ((next.when === "sent" ? send.get(target) : undefined) ?? edits.get(target));
-    // On the web the node is the button's surface, and the button is in it.
-    if (to) (to.querySelector?.("button, [tabindex]") ?? to).focus?.();
-    else focusComposer();
+    focusOn(to);
   });
 
   // A take-back without an answer: the next open of the transcript shows where the message is (data-model.md
@@ -132,6 +141,10 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
     setTake(null);
     if (where === "queued") {
       setNotice({ tone: "error", id: "queue.takeFailed", reason: take.lost.reason });
+      return;
+    }
+    if (where === "handed") {
+      setNotice({ tone: "info", id: "queue.gone" });
       return;
     }
     putBack(draft, { text: take.text, images: [] });
@@ -210,6 +223,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
         answered();
       },
       (err: unknown) => {
+        focusNext.current = isGone(err) ? { entry: q.id, at, when: "sent" } : { stays: () => controls.current.send.get(q.id) };
         answered();
         sendRefused(err);
       },
@@ -224,6 +238,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
         focusComposer();
       },
       (err: unknown) => {
+        focusNext.current = { stays: () => sendAll.current as Focusable | null };
         setSendingAll(false);
         sendRefused(err);
       },
@@ -265,6 +280,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
         mayChange={mayChange}
         enabled={enabled && !sending.includes(q.id)}
         sends={offersSendNow(q, input)}
+        beingTaken={take?.entry === q.id}
         betweenTurns={waitsForTurnEnd(q, input)}
         editBusy={edit !== null}
         takeBlocked={blocked}
@@ -340,7 +356,11 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
                       <AppPill tone="warning" icon="pause" label={t("queue.onHold")} />
                     </View>
                   )}
-                  {sendsAll && open ? <AppButton testID="queue-send-all" emphasis={releases ? "text" : "tonal"} compact label={t("queue.sendAll")} disabled={!enabled || sendingAll || editing} onPress={sendAllNow} /> : null}
+                  {sendsAll && open ? (
+                    <View ref={sendAll}>
+                      <AppButton testID="queue-send-all" emphasis={releases ? "text" : "tonal"} compact label={t("queue.sendAll")} disabled={!enabled || sendingAll || editing} onPress={sendAllNow} />
+                    </View>
+                  ) : null}
                   {releases ? <AppButton testID="queue-send" emphasis="tonal" compact label={t("queue.send")} disabled={!enabled || releasing} onPress={release} /> : null}
                 </View>
                 {!tight || foldedReason ? holdHint : null}
@@ -375,7 +395,11 @@ export function QueueCard({ daemon, sessionId, input, enabled, commandRuns, open
           busy={removing.busy}
           failure={removing.failure ? `${t("queue.removeFailed")} ${t(removing.failure)}` : null}
           onConfirm={remove}
-          onDismiss={() => setRemoving(null)}
+          onDismiss={() => {
+            // The menu item that opened the dialog is gone with its menu.
+            if (narrow) focusNext.current = { stays: () => controls.current.edit.get(removing.id) };
+            setRemoving(null);
+          }}
         />
       ) : null}
     </>

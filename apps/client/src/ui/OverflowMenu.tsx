@@ -56,7 +56,7 @@ export interface OverflowMenuProps {
 
 export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = true, plain = false, compact, disabled = false, testID, menu }: OverflowMenuProps) {
   // The ref is Paper's button container; on the web the focusable pressable is inside it.
-  const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>();
+  const { open, setOpen, anchorRef: button } = useMenuOverlay<React.ComponentRef<typeof View>>(disabled);
   const anchor = <IconAction ref={button} icon={icon} label={label} onPress={() => setOpen(true)} expanded={open} tabbable={tabbable} plain={plain} compact={compact} disabled={disabled} testID={testID} />;
   const [choosing, setChoosing] = useState<string | null>(null);
   useImperativeHandle(
@@ -73,6 +73,10 @@ export function OverflowMenu({ label, items, icon = "dots-vertical", tabbable = 
   useEffect(() => {
     if (!open) setChoosing(null);
   }, [open]);
+  // Not only hidden: it would keep Escape, and come back by itself.
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled, setOpen]);
   // Mounted only while open, as ChoiceChip's: Paper's Menu shows and hides on animation frames.
   if (!open || disabled) return anchor;
   const close = () => setOpen(false);

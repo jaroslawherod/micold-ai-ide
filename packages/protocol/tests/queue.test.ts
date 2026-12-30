@@ -154,6 +154,7 @@ describe("a session's messages sent now (#3218)", () => {
   it("refuses one slash command during a turn, and skips it among several", async () => {
     const s = start({ turn: busy, hold: false, queue: [waits(1, { between_turns: true }), waits(2)], handed: [] });
     await expect(s.api.sendNow(ref, [1])).rejects.toMatchObject({ reason: "needs_turn_end" });
+    await expect(s.api.sendNow(ref, [1, 9])).rejects.toMatchObject({ reason: "needs_turn_end" });
     await s.api.sendNow(ref, [1, 2]);
     expect(s.now()).toMatchObject({ queue: [waits(1, { between_turns: true })], handed: [handed(2)] });
   });

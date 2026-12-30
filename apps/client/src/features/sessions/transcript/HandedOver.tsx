@@ -9,14 +9,18 @@ import { oneLine } from "./toolCards";
 
 export function HandedOver({ groups }: { groups: readonly HandedGroup[] }) {
   const t = useT();
-  return groups.map(({ says, messages }) => (
-    <View key={messages[0]!.id} testID="handed-group">
-      <View testID="handed-says" accessibilityLiveRegion="polite">
-        <AppText role="caption" tone="muted">
-          {t(says)}
-        </AppText>
+  // The first live region is there before it has something to say, and outlives the messages it speaks of: a
+  // screen reader tells only what changes in one.
+  return (groups.length > 0 ? groups : [null]).map((group, i) => (
+    <View key={i} {...(group ? { testID: "handed-group" } : { style: { position: "absolute" as const } })}>
+      <View {...(group ? { testID: "handed-says" } : {})} accessibilityLiveRegion="polite">
+        {group ? (
+          <AppText role="caption" tone="muted">
+            {t(group.says)}
+          </AppText>
+        ) : null}
       </View>
-      {messages.map((m) => (
+      {group?.messages.map((m) => (
         <AppListRow key={m.id} testID="handed-row" title={oneLine(m.text) || t("queue.pictureOnly")} {...(m.pictures.length > 0 ? { subtitle: m.pictures.map((p) => p.name).join(", ") } : {})} />
       ))}
     </View>

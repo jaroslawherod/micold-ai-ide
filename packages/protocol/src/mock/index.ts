@@ -1167,12 +1167,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const { queue, handed } = input;
         const busy = input.turn.phase === "busy";
         const named = queue.filter((q) => entries.includes(q.id));
-        if (named.length === 0) {
-          if (handed.some((h) => entries.includes(h.id))) return;
-          throw new ApiError("refused", "queue_gone");
-        }
         const goes = named.filter((q) => !busy || !q.between_turns);
-        if (goes.length === 0 && entries.length === 1) throw new ApiError("refused", "needs_turn_end");
+        if (goes.length === 0) {
+          if (handed.some((h) => entries.includes(h.id))) return;
+          throw new ApiError("refused", named.length > 0 ? "needs_turn_end" : "queue_gone");
+        }
         const left = queue.filter((q) => !goes.includes(q));
         // With no turn open they start one, which the mock ends at once.
         const now = busy ? goes.map(({ between_turns: _, unsure: __, ...q }) => ({ ...q, when: "next_pause" as const })) : [];

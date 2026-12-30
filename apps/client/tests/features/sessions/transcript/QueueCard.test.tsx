@@ -321,6 +321,18 @@ describe("QueueCard: Send now (#3218)", () => {
     expect(screen.queryByTestId("queue-divider")).toBeNull();
   });
 
+  it("does not put a message back that was sent now while its take-back got no answer", async () => {
+    const s = await open(handing(input(busy(), false, waits(1, "first"), waits(2, "second"))));
+    await press("Take back into the prompt: first");
+    // Not from here: it is on its way to the prompt.
+    expect(disabled("Send now: first")).toBe(true);
+    expect(disabled("Send now: second")).toBe(false);
+    await s.pending[0]!.reject(new ApiError("timeout"));
+    await s.opened(handing(input(busy(), false, waits(2, "second")), goes(1, "first")));
+    expect(screen.getByTestId("queue-notice")).toHaveTextContent(/That message was already sent or removed\./);
+    expect(composer().props.value).toBe("");
+  });
+
   it("says that the message is received after the command that runs, and follows it", async () => {
     const s = scriptedQueue();
     await s.show();

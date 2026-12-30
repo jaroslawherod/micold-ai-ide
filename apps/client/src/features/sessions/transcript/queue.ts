@@ -138,9 +138,12 @@ export function stillQueued(take: QueueTake, queue: readonly QueuedView[]): bool
 /** Whether a live transcript has to be opened again to tell where the message is. */
 export const needsReopen = (take: QueueTake | null, live: boolean, opened: number): boolean => live && take?.lost != null && opened <= take.lost.opened;
 
-/** Where a message whose take-back got no answer is: still in the queue, out of it, or not known yet. */
-export function settled(take: QueueTake, input: SessionInputView | null, live: boolean, opened: number): "wait" | "queued" | "taken" {
+/** Where a message whose take-back got no answer is: still in the queue, sent now and on its way to the agent (#3218),
+ * out of both, or not known yet. */
+export function settled(take: QueueTake, input: SessionInputView | null, live: boolean, opened: number): "wait" | "queued" | "handed" | "taken" {
   if (!take.lost || !input || !live || opened <= take.lost.opened) return "wait";
+  // By its id alone: a daemon that started again hands nothing over, and another message may read the same.
+  if (input.handed?.some((h) => h.id === take.entry)) return "handed";
   return stillQueued(take, input.queue) ? "queued" : "taken";
 }
 

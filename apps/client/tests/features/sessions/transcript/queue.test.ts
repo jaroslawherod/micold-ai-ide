@@ -71,6 +71,9 @@ describe("take-back of a waiting message", () => {
     expect(settled(lost, null, true, 2)).toBe("wait");
     expect(settled(lost, input(IDLE), true, 2)).toBe("taken");
     expect(settled(lost, input(IDLE, true, a), true, 2)).toBe("queued");
+    // It was sent now meanwhile (#3218): the agent gets it, so it is not put back too.
+    expect(settled(lost, handing(input(IDLE), goes(a.id, a.text)), true, 2)).toBe("handed");
+    expect(settled(lost, handing(input(IDLE), goes(99, a.text)), true, 2)).toBe("taken");
     // While the answer may still come nothing is settled.
     expect(settled(startTake(a, [a]), input(IDLE), true, 2)).toBe("wait");
     // An open that came before the answer was lost says nothing of it.

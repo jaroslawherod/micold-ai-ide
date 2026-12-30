@@ -8,6 +8,7 @@ import { IntlProvider } from "../../src/i18n/IntlProvider";
 import { buildTheme, type Scheme } from "../../src/theme/buildTheme";
 import { colors, shape, spacing, typeScale } from "../../src/theme/tokens.generated";
 import { ChoiceGroup } from "../../src/ui/ChoiceGroup";
+import { depth } from "../../src/platform/dialogStack";
 import { OverflowMenu } from "../../src/ui/OverflowMenu";
 import { AppBanner, AppButton, AppCard, AppChip, AppDialog, AppListRow, AppLoading, AppPill, AppPopover, AppSpan, SwitchRow, AppTabPanel, AppTable, AppTabs, AppText, AppTextField, ReadNote, ShareBar } from "../../src/ui";
 
@@ -573,6 +574,25 @@ describe("OverflowMenu's states (#3218)", () => {
     await show(<OverflowMenu label="More" items={[item]} disabled />);
     expect(screen.getByRole("button", { name: "More" })).toBeDisabled();
     await open();
+    expect(screen.queryByTestId("one")).toBeNull();
+  });
+
+  it("closes when it is disabled, and stays closed when it is enabled again", async () => {
+    const menu = (disabled: boolean) => (
+      <IntlProvider>
+        <PaperProvider theme={buildTheme("light")}>
+          <OverflowMenu label="More" items={[item]} disabled={disabled} />
+        </PaperProvider>
+      </IntlProvider>
+    );
+    const before = depth();
+    const shown = await render(menu(false));
+    await open();
+    expect(screen.getByTestId("one")).toBeTruthy();
+    expect(depth()).toBe(before + 1);
+    await act(async () => shown.rerender(menu(true)));
+    expect(depth()).toBe(before);
+    await act(async () => shown.rerender(menu(false)));
     expect(screen.queryByTestId("one")).toBeNull();
   });
 });

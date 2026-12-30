@@ -31,6 +31,8 @@ export interface QueueRowProps {
   enabled: boolean;
   /** Send now is offered. */
   sends: boolean;
+  /** It is on its way back to the prompt. */
+  beingTaken: boolean;
   /** It is a slash command while a turn is open. */
   betweenTurns: boolean;
   /** Another message is edited. */
@@ -44,7 +46,7 @@ export interface QueueRowProps {
   onRemove(): void;
 }
 
-export function QueueRow({ message, narrow, mayChange, enabled, sends, betweenTurns, editBusy, takeBlocked, register, onSend, onEdit, onTakeBack, onRemove }: QueueRowProps) {
+export function QueueRow({ message, narrow, mayChange, enabled, sends, beingTaken, betweenTurns, editBusy, takeBlocked, register, onSend, onEdit, onTakeBack, onRemove }: QueueRowProps) {
   const t = useT();
   const { extraColors } = useTheme<AppTheme>();
   const text = oneLine(message.text) || t("queue.pictureOnly");
@@ -82,7 +84,7 @@ export function QueueRow({ message, narrow, mayChange, enabled, sends, betweenTu
       trailing={
         mayChange ? (
           <View style={{ flexDirection: "row" }}>
-            {sends ? <IconAction ref={at("send")} testID="queue-send-now" icon="send-outline" label={t("queue.sendNow", { text: name })} disabled={!enabled} onPress={onSend} /> : null}
+            {sends ? <IconAction ref={at("send")} testID="queue-send-now" icon="send-outline" label={t("queue.sendNow", { text: name })} disabled={!enabled || beingTaken} onPress={onSend} /> : null}
             {narrow ? (
               <View ref={at("edit")}>
                 <OverflowMenu
