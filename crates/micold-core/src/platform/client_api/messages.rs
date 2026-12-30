@@ -6866,7 +6866,8 @@ mod coordinator_wire_tests {
             set.body,
             RequestBody::SetCoordinatorProjects {
                 coordinator: "c1".into(),
-                projects: vec!["a".into()]
+                projects: vec!["a".into()],
+                confirm: None
             }
         );
         assert_eq!(set.body.daemon(), None);

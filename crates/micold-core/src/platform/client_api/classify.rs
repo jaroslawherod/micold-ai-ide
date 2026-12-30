@@ -867,6 +867,8 @@ mod tests {
             "worker_settings",
         ];
         const SETTINGS: &[&str] = &[
+            // #3247: the preview of an approval change is the owner's read.
+            "preview_approval",
             "add_github_token",
             "replace_github_token",
             "remove_github_token",
