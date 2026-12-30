@@ -11,7 +11,7 @@ model: opus
 supervised: false
 worktree_branch: task-3cb0808e
 started: 2026-12-30
-phase: spec
+phase: clarify
 next_step: "clarify unit"
 prs: []
 milestones: []
@@ -21,7 +21,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -45,8 +45,160 @@ decisions:
     answer: "on uses the default threshold; a threshold alone counts as on, because no mode is on for a coordinator"
     by: agent-resolved
     evidence: "spec.md FR-004; follows from D2, documented as a difference from the workers' setting"
-reviews: []
+  - id: D4
+    phase: spec
+    question: "What happens when the user already sets a compaction variable, also one of another kind (a percentage)?"
+    answer: "Any compaction variable of the user's puts the coordinator setting aside whole; one in the CLI's own settings is not seen and is documented"
+    by: agent-resolved
+    evidence: "spec.md FR-010; a percentage and a token window multiply in Claude Code, so the present equal-key check in AutoCompact::apply is not enough for coordinators"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "335662dc25e5d74e2aeb6def7c604ea55fcbcfa4:12b9ee69dd1abef6a80d1ef8168dce509685323c"
+    head: 0cb6e322c4005641b63836480d72e333e55ec995
+    verdict: "CHANGES: 3 MAJOR, 2 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "10fc31ed028017e5eefcd1c65fd6b4c7416115c3:0cb6e322c4005641b63836480d72e333e55ec995"
+    head: 7197090597471a3a09447140bd4ed69dbb4c3c8d
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR, all fixed"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "f2b4c481dd35ab43f710508eb48ea2df2d6466d9:7197090597471a3a09447140bd4ed69dbb4c3c8d"
+    head: b246fe869c16a546a4aa35c05e4464a7986b2f94
+    verdict: "MINOR-ONLY: 2 MINOR, fixed"
 declined: []
 handover: None.
 escalation: None.
 followups:
+  - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"
+phase_times:
+  - phase: spec
+    kind: work
+    started_at: "2026-12-30T00:00:00Z"
+    ended_at: "2026-12-30T00:36:03Z"
+    wall_seconds: 2163
+tokens:
+  - phase: spec
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 48
+    cache_read: 1699911
+    cache_write: 216806
+    output: 15367
+    cost_eq: 680486
+    wall_s: 5828
+    tool_calls: 28
+    rebuilds: 1
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3229 round 3 [a047d9]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 12
+    cache_read: 175315
+    cache_write: 40416
+    output: 8273
+    cost_eq: 109428
+    wall_s: 59
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Review spec 3229 [a29d8a]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 16
+    cache_read: 201353
+    cache_write: 66557
+    output: 7065
+    cost_eq: 138673
+    wall_s: 190
+    tool_calls: 13
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Spec 3229 [a596d3]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 38
+    cache_read: 906322
+    cache_write: 92452
+    output: 23402
+    cost_eq: 323245
+    wall_s: 6285
+    tool_calls: 29
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: unit
+    unit: "Re-review spec 3229 round 2 [a8234b]"
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: unit
+    input: 10
+    cache_read: 109095
+    cache_write: 40622
+    output: 6975
+    cost_eq: 96572
+    wall_s: 49
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 124
+    cache_read: 3091996
+    cache_write: 456853
+    output: 61082
+    cost_eq: 1348404
+    wall_s: 12411
+    tool_calls: 86
+    rebuilds: 1
+    review_rounds: "3"
+  - phase: spec
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 54
+    cache_read: 1107675
+    cache_write: 159009
+    output: 30467
+    cost_eq: 461918
+    wall_s: 6475
+    tool_calls: 42
+    rebuilds: 0
+    review_rounds: -
+  - phase: spec
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 70
+    cache_read: 1984321
+    cache_write: 297844
+    output: 30615
+    cost_eq: 886486
+    wall_s: 5936
+    tool_calls: 44
+    rebuilds: 1
+    review_rounds: -
