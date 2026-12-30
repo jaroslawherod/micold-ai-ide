@@ -60,12 +60,12 @@ see it back with the last size and the project's value unchanged; on kind, `t10`
 **Independent Test**: after the choice nothing restarts the worker; its next pod has the value in force, or waits again.
 
 - [X] T018 [US2] Extend `t10` in `crates/micold-e2e/tests/workers/tuning.rs` with quickstart.md A step 4: make room, delete the pod, the next one has the value in force
-- [ ] T019 [US2] Write failing tests in `core/coordination/last_size.rs` and `crates/micold-core/tests/worker_resize.rs` for `spares` (FR-013): a kill at or before the choice's time with a limit at most the limit at the choice is spared, also after the value was lowered; a limit above it or a later kill counts; a `NotStored` choice spares nothing; over a restart after the worker is back; the next pod with room has the value in force, without room waits again and offers a new choice
-- [ ] T020 [US2] Implement `spares` in `core/coordination/last_size.rs` and use it in `wants_restart` in `core/coordination/worker_resize.rs`
-- [ ] T021 [US2] Write failing tests in `orch-tests/last_size.rs`: the count of workers that a proposal starts again, at and above the limit of the choice; after *back* the flag is gone and a new pod has the value in force; the orchestrator restarted after the worker is back
-- [ ] T022 [US2] Use `spares` in `affected` in `orch/coordination/worker_proposals.rs` with the proposed limit
-- [ ] T023 [P] [US2] Describe what a coordinator is told in `docs/user-guide/agent-tools.md` and `crates/micold-core/prompts/coordinator.md` (`worker_back`, the diagnostics)
-- [ ] T024 [P] [US2] Add the line at FR-030 of `specs/2996-coordinator-worker-tuning/spec.md` naming specs/3079-last-size-fallback/spec.md, *What changes from earlier specs*
+- [X] T019 [US2] Write failing tests in `core/coordination/last_size.rs` and `crates/micold-core/tests/worker_resize.rs` for `spares` (FR-013): a kill at or before the choice's time with a limit at most the limit at the choice is spared, also after the value was lowered; a limit above it or a later kill counts; a `NotStored` choice spares nothing; over a restart after the worker is back; the next pod with room has the value in force, without room waits again and offers a new choice
+- [X] T020 [US2] Implement `spares` in `core/coordination/last_size.rs` and use it in `wants_restart` in `core/coordination/worker_resize.rs`
+- [X] T021 [US2] Write failing tests in `orch-tests/last_size.rs`: the count of workers that a proposal starts again, at and above the limit of the choice; after *back* the flag is gone and a new pod has the value in force; the orchestrator restarted after the worker is back
+- [X] T022 [US2] Use `spares` in `affected` in `orch/coordination/worker_proposals.rs` with the proposed limit
+- [X] T023 [P] [US2] Describe what a coordinator is told in `docs/user-guide/agent-tools.md` and `crates/micold-core/prompts/coordinator.md` (`worker_back`, the diagnostics)
+- [X] T024 [P] [US2] Add the line at FR-030 of `specs/2996-coordinator-worker-tuning/spec.md` naming specs/3079-last-size-fallback/spec.md, *What changes from earlier specs*
 
 **Checkpoint**: the behaviour of US1 and US2 is complete in the orchestrator.
 

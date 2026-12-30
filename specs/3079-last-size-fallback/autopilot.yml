@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: task-1f5e7c99
 started: 2026-12-30
 phase: milestones
-next_step: "M1: verify T021, tick T019-T024, verify.md, PR"
+next_step: "M1: verify.md, reviews, PR"
 prs:
   - pr: 3265
     purpose: design
@@ -225,15 +225,9 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M1 in progress. T001-T018 ticked, pushed; origin/main merged (our migration is now 0053).
-  T019, T020, T022 committed and pushed (core `spares`, `Seen.killed_at`, proposals `affected`; core
-  `--test main worker_resize` 37 green); not yet ticked. T021: test `an_earlier_kill_counts_only_above...` in
-  orch worker_pods/last_size.rs, never compiled since its helper was inlined. Check red with the
-  `spares_kill` filter in worker_proposals.rs replaced by `|_| true`, then green on `--test orchestrator
-  last_size`. A proposal may need evidence or a larger template maximum: see worker_tuning_proposals.rs.
-  T023 (coordinator.md, agent-tools.md) and T024 (2996 spec) are written; run `-p micold-core
-  role_prompt` (--test main role_prompt_contract), then tick T019-T024. Then verify.md (scoped gate,
-  reviews, PR). Orchestrator was not yet run after the T019-T022 changes.
+  M1 code done: T001-T024 ticked and pushed; origin/main merged earlier (our migration is 0053).
+  Last local runs green: orchestrator `--test orchestrator worker_`, core role_prompt, cargo fmt.
+  next: verify.md (scoped gate), reviews, PR. Set tasks row M1 to done with its gate results then.
   Builds: CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0, one at a time, detached + scripts/autopilot/hold.sh.
 escalation: None.
 followups: []
