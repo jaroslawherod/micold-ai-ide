@@ -188,8 +188,12 @@ reviews:
     snapshot: "8b40dfedfa1b7d307804834f30e87524aed612a2:53981092efa3951f01ff41f2ab1151160c00991e"
     head: 8fabaeb56cbec996bc1c6b513a3bdc1206ea6dbb
     verdict: "CLEAN: 1 MINOR, fixed in tasks.md (test-proof wording)"
-declined: []
-handover: None.
+declined:
+  - "Review A candidate: [session.env] rows of the guide say the variables reach every session. Older defect, follow-up (research R5); the new section states what holds today"
+  - "Review A candidate: after a compaction the coordinator should also read ledger.md and call list_queue. FR-014 names memory.md, decisions.md and notes/ only"
+  - "Review A candidate: the refusal says 'a threshold', not `window_tokens`. The wording is the one of contracts/daemon-toml.md"
+  - "Review A candidate: the printout of the resolved configuration lacks the setting. It lacks worker_auto_compact too; no requirement asks for it"
+handover: "Review A round 1 done (code-review high, snapshot e48878f9f5d740145b612d77205f4401d6a7dca7:9a4ea53a849c8d7356707489b9ed9ede271e096b, no important findings; 4 small candidates from it fixed). Next: gate of micold-core, micold-daemon and the orchestrator test ws_coordinator_runtime (CARGO_BUILD_JOBS=2, RUST_TEST_THREADS=4), record verdict A, review B, then the draft PR. No PR open yet."
 escalation: None.
 followups:
   - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"

@@ -25,18 +25,11 @@ use mcp_support::*;
 use micold_core::platform::mcp::binding::BindingNotice;
 use micold_core::platform::mcp::command::{AGENT_TEXT, BINDING_VAR};
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::auto_compact::COMPACTION_VARS;
 use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLifecycle, TerminalMode};
 use micold_core::sessions::terminal::LaunchMode;
 use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
-
-/// The variables of Claude Code that say whether and when it compacts by itself (#3229).
-const COMPACTION: [&str; 4] = [
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
-    "DISABLE_AUTO_COMPACT",
-    "DISABLE_COMPACT",
-];
 
 /// The tests change process-wide variables (`PATH`, `HOME`, …); one at a time.
 static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -115,7 +108,7 @@ impl Sandbox {
             (BINDING_VAR, None),
             ("PI_CODING_AGENT_DIR", Some(home.path().join(".pi").into())),
         ];
-        vars.extend(COMPACTION.map(|name| (name, None)));
+        vars.extend(COMPACTION_VARS.map(|name| (name, None)));
         Self {
             _env: Env::set(&vars),
             bin,
@@ -205,7 +198,7 @@ impl Sandbox {
 fn install_recording_cli(bin: &Path, command: &str) {
     let path = bin.join(command);
     // `NAME=value` when it is set, also to nothing; else empty.
-    let compaction = COMPACTION.map(|name| format!("\"${{{name}+{name}=${name}}}\""));
+    let compaction = COMPACTION_VARS.map(|name| format!("\"${{{name}+{name}=${name}}}\""));
     std::fs::write(
         &path,
         format!(

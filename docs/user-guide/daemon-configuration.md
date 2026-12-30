@@ -597,7 +597,8 @@ These names are reserved and refused in `session.env`, `session.secret_env` and 
 
 A worker whose context fills compacts and goes on instead of stalling. The setting is the daemon's
 default for every worker session: a session in the folder of a coordinator's task, also one that you open
-there yourself. A coordinator session has [a setting of its own](#auto-compact-of-coordinator-sessions).
+there yourself. A session that the daemon starts again after a crash of its CLI does not get it until its
+next start or resume. A coordinator session has [a setting of its own](#auto-compact-of-coordinator-sessions).
 Sessions elsewhere get neither.
 
 ```toml
@@ -651,13 +652,16 @@ value the next time it starts or resumes.
 **What wins over it.** When the coordinator already gets one of `CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT` from you, whatever its value,
 this setting adds nothing. That is a variable in `[[ai.cli]].env`, one of the daemon's that
-`session.env_allowlist` names, or one that the environment-include script exports.
+`session.env_allowlist` or a project's own allowlist names, one that the environment-include script exports,
+or a [variable of the project's workers](coordinators.md#a-start-up-script-and-variables) that you confirmed.
 A variable in `[session.env]` or `[session.secret_env]` does not reach a session today, so it does not count.
 
 **Claude Code's own settings.** Micold does not read them. A window size set there with Claude Code's own
 option (`autoCompactWindow`) loses to this setting while it is `on`, and applies again with
 `mode = "default"`. A compaction variable set there is combined with this setting by Claude Code, so the
 coordinator can compact earlier or later than you wrote, or not at all; `mode = "default"` is the way out.
+When automatic compaction is switched off there (`autoCompactEnabled`), a coordinator does not compact by
+itself with `on` or `default` either: switch it on again in Claude Code.
 
 #### What a session and a setup script inherit
 

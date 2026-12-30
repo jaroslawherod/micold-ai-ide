@@ -13,17 +13,13 @@ pub mod stand_in_build;
 #[allow(unused_imports)]
 pub use stand_in_build::scratch_home;
 
+use micold_core::sessions::auto_compact::COMPACTION_VARS;
 use micold_core::sessions::session::AiCli;
 
 const STAND_IN: &str = "claude";
 
 /// The variables of Claude Code that say whether and when it compacts by itself (#3229).
-pub const COMPACTION: &[&str] = &[
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
-    "DISABLE_AUTO_COMPACT",
-    "DISABLE_COMPACT",
-];
+pub const COMPACTION: &[&str] = &COMPACTION_VARS;
 
 /// The stand-in `claude`. At start it writes, in its cwd, its arguments to `argv-record` (one per
 /// line), its cwd to `cwd-record` and `TERM`, `PATH`, the four variables of auto-compact ([`COMPACTION`],

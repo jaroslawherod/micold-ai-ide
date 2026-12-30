@@ -29,7 +29,7 @@ pub enum Threshold {
 }
 
 /// Every variable that says whether and when Claude Code compacts by itself.
-const COMPACTION_VARS: [&str; 4] = [
+pub const COMPACTION_VARS: [&str; 4] = [
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
     "DISABLE_AUTO_COMPACT",
