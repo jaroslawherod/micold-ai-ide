@@ -80,7 +80,7 @@ Two more readers take `Item.max_ci_bounces`: what a returned worker is told (`bo
 
 ## R13 Where the controls are
 
-**Decision**: a desk view `settings`, opened from the coordinator's overflow menu in every layout, for the coordinator; a dialog opened from the card for a task. Both use one component per setting with `ChoiceGroup`, which shows all choices at once.
+**Decision**: a desk view `settings`, opened from the coordinator's overflow menu in every layout, for the coordinator; a dialog opened by a *Settings* button on the card for a task. Both use one component per setting with `ChoiceGroup`, which shows all choices at once.
 **Why**: "What has no column or tab in a layout is a view from the overflow menu" (`docs/development/ui-design-rules.md`, *Coordinator desk*), so no new tab is needed. `ChoiceGroup` takes one press less than `SelectField` (SC-004).
 **Rejected**: a fourth desk tab (changes the approved layout); all controls on the card (up to six per card, against R-PRIN-1 and R-CARD-1).
-**Open**: how the dialog is opened, see plan.md, *Question for the user*.
+**Decided** (user, 2026-12-30): the button on the card, not an item in the card's menu (one press more everywhere) and not the controls on the card. It deviates from `R-CARD-1`; SC-004 allows four presses on a phone.

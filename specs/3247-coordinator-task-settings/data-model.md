@@ -86,4 +86,4 @@ The choice shown: `required` when the value comes from a task (a `required` of t
 | `coordinator.auto_fix_set`, `task.auto_fix_set`, `coordinator.choices_set` | as today | as today |
 | `item.merged` without an approval | task id | today's text, then `source=coordinator` (or `task`, `project:<identity>`, `installation`), as stored with the decision |
 
-Written in the transaction of the change; none for a refusal or an unchanged value (FR-009).
+Written in the transaction of the change (`coordinator.choices_set` as today, after it); none for a refusal or an unchanged value (FR-009).

@@ -18,7 +18,7 @@ Decisions: [research.md](research.md). State and rules: [data-model.md](data-mod
 **Project Type**: Cargo workspace and web client
 **Performance Goals**: a changed value acts on waiting tasks within one minute (SC-006): the board runs right after the change
 **Constraints**: no new GitHub request; no data migration of values; older clients, daemons and operators keep working
-**Scale/Scope**: three milestones, one pull request each
+**Scale/Scope**: the issue's three milestones, cut into five pull requests (tasks.md)
 
 ## Constitution Check
 
@@ -59,6 +59,7 @@ crates/micold-orchestrator/
   tests/orchestrator/settings.rs, tests/hold_and_first/settings_e2e.rs    # NEW
 apps/client/src/features/coordination/
   settings/{SettingControl,ApprovalConfirm,CoordinatorSettings,TaskSettings}.tsx   # NEW
+  NewCoordinatorDialog.tsx                              # confirmation of added projects
   TaskAutoFix.tsx (removed), CoordinatorModels.tsx, BoardItem.tsx, BoardPane.tsx, ProjectKanbanGroup.tsx
   desk/{Desk,DeskHeader,NeedsYou}.tsx, desk/useDeskAddress.ts
 apps/client/src/features/workspaces/WorkerSettingsGroup.tsx
@@ -121,7 +122,7 @@ Rules of `docs/development/ui-design-rules.md`, from the `ui-design` skill:
 | Coordinator settings: view `settings` from the overflow menu in every layout, named in the address, text button back | `DeskView`, `SettingsCard level="section"` for Approval, Pace, Workers; one column | `R-PRIN-2` (#principles), `R-TOOL-1`, #coordinator-desk, `R-CARD-1` (#cards), `R-SPACE-1..3` (#spacing-scale) |
 | One setting, both levels: `SettingControl` | `ChoiceGroup` with "Default (…)" first; numbers `AppTextField` with range as helper, saved with Enter or its button, and "Default" | `R-INPUT-1` (#inputs), `R-TYPE-1`, `R-TYPE-2`, `R-TYPE-4` (#type-scale-and-roles), `R-DENS-1` (#density) |
 | Source, reason, "holds for the next worker" | wrapped `caption`, never cut (SC-005) | `R-TYPE-4`, `R-COLOR-2` (#colour-roles) |
-| Task settings | `AppDialog size="large"` with `AppDialogScroll`; a value that differs from the board's shows on the card as `Mark` with its source | `R-DIALOG-1` (#dialogs), `R-PRIN-1`, `R-CARD-1` |
+| Task settings | `AppDialog size="large"` with `AppDialogScroll`; opened by a *Settings* button on the card; a value that differs from the board's shows on the card as `Mark` with its source | `R-DIALOG-1` (#dialogs), `R-PRIN-1`, `R-CARD-1` (deviation: the button, see below) |
 | Confirmation | `ConfirmDialog`, Cancel then the confirm button; lists from the preview; `notice` when what it reaches changed | `R-DIALOG-1`, `R-BTN-1`, `R-BTN-2` (#buttons) |
 | Cut or not applied | `AppPill` warning, icon and words | `R-COLOR-2`, `R-COLOR-4` |
 | Saving, failing, loading | `useSavedValue`, `AppBanner` above the setting, `AppLoading` | `R-STATE-2`, `R-STATE-3`, `R-BANNER-1` |
@@ -133,7 +134,7 @@ Rules of `docs/development/ui-design-rules.md`, from the `ui-design` skill:
 - A mockup of the view, the dialog and the confirmation (wide, 390 px, owner, operator) comes before their code; it is the first client task of milestone 1.
 - New strings go in every locale file under `coordinator.settings.*` and `task.settings.*`.
 
-**Question for the user**: how the task's settings are opened. R-CARD-1 puts a card's actions into one menu; then a change takes Board, menu, *Settings*, choice: four presses on a wide screen, five on a phone, against three in SC-004. This plan assumes a *Settings* button on the card: three presses on a wide screen, four on a phone. It deviates from R-CARD-1 and needs SC-004 relaxed on a phone, so the user decides.
+**How the task's settings are opened** (answer of the user, 2026-12-30): a *Settings* button on the task card, which opens the dialog. Three presses from the coordinator's page on a wide screen, four on a phone. This is a recorded deviation from `R-CARD-1` (a card's actions go into one menu), with its reason: from the menu a change takes four presses wide and five on a phone. SC-004 is relaxed to four presses on a phone. The pull request of milestone 1 names the deviation.
 
 ## Requirements to design
 
@@ -184,6 +185,8 @@ One pull request each, with its end-to-end test and its part of the user guide.
 3. **M3**: model and effort in the new order; memory and processor per task (US6, US7).
 
 Until its milestone a setting has no variant in the API and no control.
+
+These are the issue's milestones. tasks.md cuts 1 into M1 (coordinator level) and M2 (task level and linked tasks), 2 is M3, and 3 into M4 (model, effort) and M5 (memory, processor), by the size cap.
 
 ## Risks
 

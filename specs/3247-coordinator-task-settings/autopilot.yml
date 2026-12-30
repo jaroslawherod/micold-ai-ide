@@ -12,10 +12,35 @@ model: opus
 supervised: false
 worktree_branch: task-4388f0b7
 started: 2026-12-30
-phase: plan
-next_step: "plan unit: review round 3, then the UI question (see handover)"
+phase: tasks
+next_step: "design PR open; after the merge: milestone M1"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T015
+    tier: full
+    deliverable: "An owner sets on a coordinator's settings view whether its merges need approval, and merge, board and agents follow it"
+    state: queued
+  - id: M2
+    tasks: T016-T025
+    tier: full
+    deliverable: "An owner sets one task's approval from a button on its card, and required holds for linked tasks"
+    state: queued
+  - id: M3
+    tasks: T026-T031
+    tier: full
+    deliverable: "Two coordinators in one project differ in automatic starts, waiting tasks, reminders and failed attempts"
+    state: queued
+  - id: M4
+    tasks: T032-T037
+    tier: full
+    deliverable: "A worker starts on its task's model and effort, else the coordinator's, else the project's"
+    state: queued
+  - id: M5
+    tasks: T038-T044
+    tier: full
+    deliverable: "A task's memory and processor limit reach its worker's pod"
+    state: queued
 tasks:
   - id: spec
     unit: Spec 3247
@@ -92,6 +117,18 @@ decisions:
     answer: "Option A: yes. The round ran and was accepted: the fix held. Three wording additions (FR-038, FR-014, edge case An ended task) were given with it and are applied; no further spec review round."
     by: agent-resolved
     evidence: "relayed by the coordinator with the dispatch of the clarify unit"
+  - id: D10
+    phase: plan
+    question: "How are a task's settings opened (R-CARD-1 puts a card's actions into one menu)?"
+    answer: "Option A: a Settings button on the task card. A recorded deviation from R-CARD-1; SC-004 is relaxed to four presses on a phone."
+    by: user
+    evidence: "answer of the user, relayed by the coordinator with the dispatch of the tasks unit"
+  - id: D11
+    phase: tasks
+    question: Do the milestone rules require a split of the issue's three milestones?
+    answer: "Yes. The issue's M1 and M3 exceed the feature cap (about 15 tasks or 800 changed lines): M1 is cut into M1 (coordinator level) and M2 (task level, linked tasks), M3 into M4 (model, effort) and M5 (memory, processor). M1 and M5 stay at or above the size: no further cut along scenarios leaves a safe state, and a cut by layer is not allowed."
+    by: agent-resolved
+    evidence: ".claude/skills/speckit-autopilot/tasks/milestones.md rules 2, 3, 6, 9; flows/switch.md Effort caps"
 reviews:
   - review: Spec
     round: 1
@@ -135,16 +172,15 @@ reviews:
     snapshot: "60329004e33079053f0e83e0cc8e4045a01c059f:f690cf4b5fd0d53099246ea3902a3965939de596"
     head: 9694659b047e62038da5d3bf09fec4da9c97b28f
     verdict: "CHANGES: 1 MAJOR, 1 MINOR (both fixed)"
+  - review: Plan
+    round: 3
+    scope: design
+    snapshot: "76c728ae6c52b23637ba94b9bb80d00d76f8577f:dc0ee1761eb03e653647ed6af90f66763db7339a"
+    head: dc0ee1761eb03e653647ed6af90f66763db7339a
+    verdict: "CLEAN: scoped round 3 (sonnet), no findings"
 declined: []
 handover: |
-  Done: plan.md, research.md, data-model.md, contracts/, quickstart.md written and committed (ui-design ran, its rules are in plan.md, Design 6).
-  Review round 1 ran and its five findings are fixed (R4, R5, R8, R9, data-model Approval); both open assumptions of R11 are checked and written there.
-  Next: scoped review round 3 of the fix diff (model sonnet; snapshot of round 2 in reviews; the last counted round), fix, record the verdict.
-  Then escalate the open UI question (category 1; plan.md, "Question for the user"; not asked yet): how the settings of a task are opened.
-  Options: A (Recommended) a Settings button on the card, 3 presses wide and 4 on a phone, deviates from R-CARD-1 and relaxes SC-004 on a phone;
-  B an item in the card's menu, no deviation from R-CARD-1, 4 presses wide and 5 on a phone, relaxes SC-004 everywhere;
-  C all controls on the card, meets SC-004, up to six controls per card, against R-PRIN-1 and R-CARD-1.
-  After the answer: adjust plan.md, R13 and SC-004, set next_step to "tasks unit", return DONE with PR none.
+  None.
 escalation: None.
 followups: []
 phase_times:
