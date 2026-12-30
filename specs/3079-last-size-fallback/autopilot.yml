@@ -250,10 +250,10 @@ handover: |
   M1: T001-T024 ticked. Review A done (round 2 CLEAN, verdict recorded). Review B round 1 CHANGES, open. No PR yet.
   Next: fix B's findings below, re-review B (sonnet, scoped), open the PR (title ends "(#3079)", body "Refs #3079").
   B-F1 fixed (drift-M1.md, 8a54057d1; main merged, migration now 0055). B-F3 fixed (three tests, 07da32ead).
-  B-F2 MAJOR open: red before green not shown; seed one fault per behaviour (T001-T005, T008-T011, T013-T016, T019,
-    T020, T022 and the three B-F3 tests), record each first failing line in <feature>/tdd-evidence.md, restore.
-  B-F4 MINOR open: scripts/ci/ci-kind-checks.txt:251 records one twin's failure only; seed "the orchestrator never sets
-    the flag", run the_choice_brings_the_worker_back_once_and_says_so, add its first failure to the row.
+  B-F2 and B-F4 fixed (tdd-evidence.md, ci-kind-checks row, a9284b439). Re-review B round 2 dispatched at snapshot
+    cbccfe81a961f03b979d4dcd1c4154020c6e829e:a9284b4390b5ba3a168830bf8e4f79c884760a35.
+  Since then green: protocol typecheck and jest (539), e2e-inventory suite, api-types --check, cargo fmt --check,
+    CRD freshness (daemon_instance_crd in core `--test main`).
   Local checks at 90c87f614: fmt and clippy green; micold-core --all-targets: only terminal_history_store
     the_directory_is_0700_and_the_file_0600 fails (setgid temp dir here, unrelated); micold-orchestrator --all-targets:
     only orchestrator coordinator_area_backup::a_real_daemons_commit_is_backed_up_and_survives_a_restart (timeout,
