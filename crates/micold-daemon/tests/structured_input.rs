@@ -2501,6 +2501,37 @@ async fn an_overdue_interrupt_keeps_the_message_to_be_sent() {
     state.stop_session(id);
 }
 
+/// FR-011: the message the open turn was started for is received next anyway, so a request to
+/// interrupt and send it succeeds and interrupts and holds nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupt_and_send_of_the_message_that_opened_the_turn_interrupts_nothing() {
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let (state, id) = started(dir, &gated());
+    let (mut window, waiting) = waiting_behind_m1(&state, dir, id, &["q1", "q2"]).await;
+    assert_ack(
+        &window.request(send_now(1, id, &waiting[1..]), 1).await,
+        "q2",
+    );
+    end_turn(dir, 1);
+    delivered_is(dir, &["m1", "q2"]).await;
+    let next = |s: &Seen| handed(s) == [("q2", HandOverTime::Next)];
+    window.sees(id, "next", next).await;
+    let turn = open_turn_of(&window, id);
+    assert_ack(
+        &window
+            .request(interrupt_and_send(2, id, turn, waiting[1]), 2)
+            .await,
+        "q2",
+    );
+    let seen = window.last(id).expect("seen");
+    assert!(seen.busy() && !seen.hold);
+    assert!(interrupts(dir).is_empty());
+    end_turn(dir, 2);
+    delivered_is(dir, &["m1", "q2", "q1"]).await;
+    state.stop_session(id);
+}
+
 fn events_of(window: &Window) -> Vec<SequencedEvent> {
     window.events.iter().map(|(e, _)| e.clone()).collect()
 }

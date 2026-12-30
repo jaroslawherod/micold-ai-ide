@@ -430,11 +430,17 @@ impl SessionInput {
         if !turn.is_open(named) {
             return Err(QueueRefusal::TurnEnded);
         }
-        if !self.handed.iter().any(|h| h.id == entry) {
-            let at = self.position(entry)?;
-            let queued = self.queue.remove(at).expect("found");
-            self.keep_to_hand_over(queued);
-            self.hold &= !self.queue.is_empty();
+        match self.handed.iter().find(|h| h.id == entry) {
+            // The open turn was started for it: the agent receives it next without an interrupt,
+            // which would cancel the very turn that answers it (FR-011).
+            Some(handed) if handed.at == HandedAt::Written(named) => return Ok(None),
+            Some(_) => {}
+            None => {
+                let at = self.position(entry)?;
+                let queued = self.queue.remove(at).expect("found");
+                self.keep_to_hand_over(queued);
+                self.hold &= !self.queue.is_empty();
+            }
         }
         Ok(match turn.ask_interrupt(named) {
             InterruptOutcome::Write { ask } => {

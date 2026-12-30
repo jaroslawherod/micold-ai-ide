@@ -195,6 +195,11 @@ describe("Interrupt and send now (#3218)", () => {
     expect(offersInterrupt(interrupting(input(busy("asked"), false, q)), q)).toBe(true);
   });
 
+  it("is not offered on the message the turn was started for, which the worker receives next", () => {
+    const opener = goes(1, "b", "next");
+    expect(offersInterrupt(interrupting(input(busy(), false, q), opener), opener)).toBe(false);
+  });
+
   it("is not offered without a turn, by a daemon that does not know it, or of an unknown input", () => {
     for (const view of [interrupting(input(IDLE, true, q)), interrupting(input({ phase: "not_running" }, true, q)), handing(input(busy(), false, q)), input(busy(), false, q), null]) expect(offersInterrupt(view, q)).toBe(false);
   });
