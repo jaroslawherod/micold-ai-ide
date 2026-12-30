@@ -2289,16 +2289,25 @@ async fn a_turn_end_handled_late_leaves_the_next_turns_request_waiting() {
     activity_is(&state, id, ActivitySignal::AwaitingInput, "it asks").await;
     let closed = TurnClosed {
         session: id,
-        process: 0,
+        process: state.structured_serial(id).expect("it runs"),
         turn: None,
         by: ClosedBy::Result,
         interrupted: false,
         closing_text: None,
     };
     let late = Arc::clone(&state);
-    tokio::task::spawn_blocking(move || late.turn_closed(closed, None))
+    tokio::task::spawn_blocking(move || late.turn_closed(closed, Some("Which way?".into())))
         .await
         .unwrap();
     assert_eq!(activity(&state, id), ActivitySignal::AwaitingInput);
+    assert_eq!(asked_of(&state, id), None, "the ended turn's question");
+    // The request was the ended turn's: the open one does not wait for it.
+    let late = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || {
+        late.withdraw_session_prompts(id, WithdrawReason::TurnEnded);
+        assert_eq!(activity(&late, id), ActivitySignal::Working);
+    })
+    .await
+    .unwrap();
     state.stop_session(id);
 }

@@ -546,7 +546,10 @@ impl SessionInput {
             return Err(QueueRefusal::Blank);
         }
         self.queue[at].message = edited;
-        self.queue[at].unsure = false;
+        // An edited message is no longer the one that returned: only the user sends it.
+        if std::mem::take(&mut self.queue[at].unsure) {
+            self.hold_by_return = false;
+        }
         self.revision += 1;
         Ok(())
     }
@@ -1052,6 +1055,22 @@ mod tests {
             let next = if stopped { vec![] } else { opens("b") };
             assert_eq!(session.step(), next);
         }
+    }
+
+    /// Its text is new, so only the user sends it.
+    #[test]
+    fn an_edited_message_that_returned_stays_on_hold_when_another_was_received() {
+        let mut session = Session::idle(&["a", "b"]).with_receipts();
+        session.send_now(&["a", "b"]).expect("sent now");
+        session.step();
+        session.result();
+        session.result();
+        assert_eq!(session.waiting(), [("a", true), ("b", true)]);
+        let b = session.id("b");
+        session.input.edit(b, "b2".into(), &[], None).expect("edit");
+        session.receipt(ReceiptState::Started);
+        assert_eq!(session.waiting(), [("b2", false)]);
+        assert!(session.input.is_held());
     }
 
     #[test]

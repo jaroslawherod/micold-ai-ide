@@ -39,7 +39,7 @@ fn ends_mid_turn(events: &[StructuredEvent]) -> bool {
     let mut open = events.iter().rev().take_while(|e| !ended(e));
     let stopped = open.any(|e| matches!(e, StructuredEvent::InterruptAsked));
     match last {
-        Some(StructuredEvent::Assistant { .. }) if stopped => true,
+        _ if stopped => true,
         Some(StructuredEvent::User { .. } | StructuredEvent::UserSent { .. }) => true,
         Some(StructuredEvent::Assistant { blocks, .. }) => {
             matches!(blocks.last(), Some(ContentBlock::ToolUse { .. }))
@@ -323,9 +323,8 @@ mod tests {
             .collect()
     }
 
-    /// 2487: a restored history ends with the turn its process died in: an unanswered call shows
-    /// as running forever, with no prompt to answer, unless the history says the turn ended.
-    /// The mark of a stop ends with its turn, also when the agent's text came last (#3218).
+    /// The mark of a stop ends with its turn, also when the agent's text came last, or when the
+    /// turn was opened for a message sent now that nothing says was received (#3218).
     #[test]
     fn a_restored_history_cut_off_after_a_stop_ends_its_turn() {
         let text = super::super::parse_line(
@@ -339,6 +338,7 @@ mod tests {
         for events in [
             vec![text.clone(), asked.clone()],
             vec![asked.clone(), text.clone()],
+            vec![StructuredEvent::TurnEndedWithoutResult, asked.clone()],
         ] {
             assert_eq!(last(events), StructuredEvent::TurnEndedWithoutResult);
         }
@@ -346,6 +346,8 @@ mod tests {
         assert_eq!(last(vec![asked, ended, text.clone()]), text);
     }
 
+    /// 2487: a restored history ends with the turn its process died in: an unanswered call shows
+    /// as running forever, with no prompt to answer, unless the history says the turn ended.
     #[test]
     fn a_restored_history_cut_off_at_a_call_ends_its_turn() {
         let history = EventHistory::restored(0, vec![user_sent(), ask_call()]);

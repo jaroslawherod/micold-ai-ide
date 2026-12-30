@@ -6775,9 +6775,18 @@ impl DaemonState {
         session: SessionId,
         reason: micold_core::platform::protocol::messages::WithdrawReason,
     ) {
-        let inner = self.lock();
+        use micold_core::platform::protocol::messages::WithdrawReason;
+        let mut guard = self.lock();
+        let inner = &mut *guard;
         let withdrawn = inner.prompts.lock().withdraw_session(session, reason);
-        Self::broadcast_locked(&inner, withdrawn);
+        // The turn after the ended one waits for none of these: a message sent now opened it (#3218).
+        let goes_on = reason == WithdrawReason::TurnEnded
+            && !withdrawn.is_empty()
+            && Self::turn_is_idle(inner, session) == Some(false);
+        let changed = goes_on && Self::apply_activity(inner, session, ActivityEvent::TurnBegan);
+        Self::broadcast_locked(inner, withdrawn);
+        drop(guard);
+        self.after_turn_activity(changed);
     }
 
     /// Apply `hook` to `session`'s activity as the hook receiver does, and push the catalog when
@@ -11544,14 +11553,25 @@ impl DaemonState {
         (!delivery.writes.is_empty()).then_some(delivery)
     }
 
+    /// The serial of `session`'s structured process, for the tests that report a turn end of it.
+    #[doc(hidden)]
+    pub fn structured_serial(&self, session: SessionId) -> Option<u64> {
+        Self::structured_child(&self.lock(), session).map(|child| child.serial())
+    }
+
+    /// Whether no turn of `session` is open; `None` while no structured process of it runs.
+    fn turn_is_idle(inner: &Inner, session: SessionId) -> Option<bool> {
+        Self::structured_child(inner, session)
+            .filter(|child| child.is_running())
+            .map(|child| child.turn().is_idle())
+    }
+
     /// Follow `session`'s turn in its activity, in the lock section that read it (#941 FR-011):
     /// `TurnBegan` when this section opened a turn or the ended one was followed by that of a message
     /// sent now (#3218), `TurnEnded` when `ended` and the turn is idle now. Returns whether the
     /// catalog must be broadcast.
     fn follow_turn(inner: &mut Inner, session: SessionId, opened: bool, ended: bool) -> bool {
-        let idle = Self::structured_child(inner, session)
-            .filter(|child| child.is_running())
-            .map(|child| child.turn().is_idle());
+        let idle = Self::turn_is_idle(inner, session);
         // An open turn that asks the user something already waits for the answer.
         let asks = || inner.prompts.lock().has_pending(session);
         if opened || ended && idle == Some(false) && !asks() {
@@ -11813,11 +11833,13 @@ impl DaemonState {
             let flush = Self::structured_child(inner, session)
                 .filter(|child| ended && child.serial() == closed.process);
             // Also when the activity stayed: a turn that the CLI began itself may not move it.
+            // An open turn is not the one that asked (#3218).
+            let idle = Self::turn_is_idle(inner, session) != Some(false);
             let asks = flush.is_some() && {
                 let mut sessions = inner.live.lock();
                 sessions.get_mut(&session).is_some_and(|live| {
                     let waits = live.activity.signal() == &ActivitySignal::AwaitingInput;
-                    let question = question.filter(|_| waits && delivery.is_none());
+                    let question = question.filter(|_| waits && idle && delivery.is_none());
                     let question = question.map(|text| ClosingQuestion {
                         text,
                         ended_at: unix_secs(),
