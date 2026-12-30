@@ -26,6 +26,9 @@ pub struct SessionInputView {
     /// from a daemon that does not know `send_now`, which is then not offered (#3218).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handed: Option<Vec<HandedView>>,
+    /// The daemon knows **Interrupt and send now** (#3218), which is offered only then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interrupt_and_send: bool,
 }
 
 /// One change of a session's waiting messages (#3001).
@@ -214,12 +217,14 @@ impl SessionInputView {
         hold: bool,
         queue: &[QueuedSummary],
         handed: Option<&[HandedSummary]>,
+        _interrupt_and_send: bool,
     ) -> Self {
         Self {
             turn: phase.into(),
             hold,
             queue: queue.iter().map(QueuedView::from).collect(),
             handed: handed.map(|handed| handed.iter().map(HandedView::from).collect()),
+            interrupt_and_send: false,
         }
     }
 }
@@ -290,7 +295,7 @@ mod tests {
             turn: TurnId(3),
             interrupt: InterruptAsk::Overdue,
         };
-        SessionInputView::new(phase, true, &[queued], None)
+        SessionInputView::new(phase, true, &[queued], None, false)
     }
 
     #[test]
@@ -347,6 +352,7 @@ mod tests {
                     }],
                     when,
                 }]),
+                false,
             );
             assert_eq!(
                 serde_json::to_value(&view).unwrap(),
@@ -370,8 +376,20 @@ mod tests {
             assert!(!printed.contains("private"), "{printed}");
             assert!(printed.contains("text_len: 11"), "{printed}");
         }
-        let none = SessionInputView::new(TurnPhase::Idle, false, &[], Some(&[]));
+        let none = SessionInputView::new(TurnPhase::Idle, false, &[], Some(&[]), false);
         assert_eq!(serde_json::to_value(none).unwrap()["handed"], json!([]));
+    }
+
+    /// #3218: what the daemon can do is passed on, and left out when it cannot.
+    #[test]
+    fn whether_a_message_can_be_sent_with_an_interrupt_is_passed_on() {
+        let view = |can| SessionInputView::new(TurnPhase::Idle, false, &[], Some(&[]), can);
+        assert_eq!(
+            serde_json::to_value(view(true)).unwrap()["interrupt_and_send"],
+            json!(true)
+        );
+        let without = serde_json::to_value(view(false)).unwrap();
+        assert_eq!(without.get("interrupt_and_send"), None);
     }
 
     #[test]
@@ -379,7 +397,7 @@ mod tests {
         let push = ServerBody::SessionInput {
             session: "s".into(),
             stream: 4,
-            input: SessionInputView::new(TurnPhase::Idle, false, &[], None),
+            input: SessionInputView::new(TurnPhase::Idle, false, &[], None, false),
         };
         assert_eq!(
             serde_json::to_value(push).unwrap(),

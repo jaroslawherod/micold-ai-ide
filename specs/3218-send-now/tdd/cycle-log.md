@@ -108,3 +108,6 @@ T030 ran for the first time after its code (T025 to T029) and passed: it is the 
 - **T032** red (tests that compile before the types): `cargo test -p micold-core --test main -- schema_hash protocol_roundtrip`:
   76 passed, 3 failed (`the_protocol_version_is_the_one_the_schema_hash_pins`,
   `the_wire_changes_for_this_feature_cost_exactly_one_version_bump`, `the_interrupt_and_send_messages_are_in_the_hashed_source`).
+- **T032** red with inert stubs: `cargo test -p micold-core --lib -- platform::client_api coordination::work_order sessions::structured::input`:
+  167 passed, 5 failed (the empty `CAP_INTERRUPT_AND_SEND`, `interrupt_and_send` not a request kind, its JSON not read, the view
+  field always false, `TurnEnded` without a wire name).

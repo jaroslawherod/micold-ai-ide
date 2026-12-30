@@ -1022,6 +1022,21 @@ pub enum ClientMsg {
         /// The entries, at least one.
         entries: Vec<QueueEntryId>,
     },
+    /// **Interrupt and send now** (#3218): interrupt turn `turn` and have the agent answer `entry`,
+    /// which waits or was sent now, next. Answered `OperationOk(Ack)`, also without interrupting
+    /// when `turn` was opened for `entry` and it is not received yet; else `OperationError` with the
+    /// `detail` `held`, `turn_ended`, `gone` or `not_running`, and nothing changes. Sent only to a
+    /// daemon announcing `send-now/2`.
+    InterruptAndSend {
+        /// Correlation id.
+        req: u64,
+        /// Target session.
+        session: SessionId,
+        /// The turn the window saw busy.
+        turn: TurnId,
+        /// The message.
+        entry: QueueEntryId,
+    },
 
     // --- Setup (feature 1289, contract C1) ---
     /// Replace this daemon's in-memory setup command for `project` (`None` clears it). `project`
@@ -1971,6 +1986,9 @@ pub enum DaemonMsg {
         /// (#3218). `None` from a daemon that does not know **Send now**.
         #[serde(default)]
         handed: Option<Vec<HandedSummary>>,
+        /// The daemon knows **Interrupt and send now** (#3218): a client offers it only then.
+        #[serde(default)]
+        interrupt_and_send: bool,
     },
     // --- Setup (feature 1289, contract C2) ---
     /// A location's setup run changed state, to every client. `run: None` when the record went away.

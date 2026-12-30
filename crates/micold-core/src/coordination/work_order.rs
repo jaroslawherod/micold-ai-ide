@@ -147,6 +147,11 @@ pub const CAP_TASK_FLOW: &str = "task-flow/1";
 /// [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_SEND_NOW: &str = "send-now/1";
 
+/// A daemon that interrupts a turn and sends a message now (#3218): the orchestrator sends
+/// `InterruptAndSend` only to one that announced it. Daemon-announced only: not in
+/// [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_INTERRUPT_AND_SEND: &str = "";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,
@@ -688,6 +693,12 @@ fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> Wor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupt_and_send_is_a_capability_only_a_daemon_announces() {
+        assert_eq!(CAP_INTERRUPT_AND_SEND, "send-now/2");
+        assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_INTERRUPT_AND_SEND));
+    }
     use crate::sessions::session::AiCli;
     use crate::workspaces::project_identity::ProjectIdentity;
 

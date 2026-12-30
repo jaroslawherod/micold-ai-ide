@@ -11578,6 +11578,7 @@ impl DaemonState {
             hold,
             queue,
             handed: Some(handed),
+            interrupt_and_send: false,
         })
     }
 

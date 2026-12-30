@@ -142,6 +142,8 @@ pub enum QueueRefusal {
     NeedsTurnEnd,
     /// The service keeps the sessions from working (#3218).
     Held,
+    /// The turn an interrupt and send names is not open (#3218 FR-014).
+    TurnEnded,
 }
 
 impl QueueRefusal {
@@ -154,6 +156,7 @@ impl QueueRefusal {
             Self::Refused(why) => why.code(),
             Self::NeedsTurnEnd => "needs_turn_end",
             Self::Held => "held",
+            Self::TurnEnded => "",
         }
     }
 }
@@ -167,6 +170,7 @@ impl fmt::Display for QueueRefusal {
             Self::Refused(why) => why.fmt(f),
             Self::NeedsTurnEnd => f.write_str("The agent can take this command only between turns"),
             Self::Held => f.write_str("The session is kept from working right now"),
+            Self::TurnEnded => f.write_str("The turn had already ended"),
         }
     }
 }
@@ -792,6 +796,11 @@ mod tests {
             text: text.into(),
             attachments: Vec::new(),
         })
+    }
+
+    #[test]
+    fn a_turn_that_ended_is_named_on_the_wire() {
+        assert_eq!(QueueRefusal::TurnEnded.name(), "turn_ended");
     }
 
     #[test]
