@@ -139,9 +139,10 @@ The user gives one task a stronger or cheaper model or another effort. For the r
 
 1. **Given** a project with a confirmed model and a coordinator with another worker model, **When** a worker of it starts without naming a model, **Then** it runs on the coordinator's.
 2. **Given** a task with a model of its own, **When** its worker starts by hand, by the coordinator, automatically or as the first task, **Then** it runs on the task's model.
-3. **Given** a value in force from the task, the coordinator or the project, **When** a coordinator starts a worker and names another model, **Then** the start is refused with the value in force and its source, and nothing is started.
-4. **Given** a task has a model but no effort of its own, **When** its worker starts, **Then** the effort is resolved on its own, from the next level that has one.
-5. **Given** a worker runs, **When** the task's model changes, **Then** the worker keeps what it runs on, and the control says that the change holds for the next worker of the task.
+3. **Given** a task with a model of its own, or a project with a confirmed one, **When** a coordinator starts a worker and names another model than the value in force, **Then** the start is refused with the value in force and its source, and nothing is started. Where the coordinator has a worker model too and the task has none, the value in force is the coordinator's.
+4. **Given** only the coordinator has a worker model, neither the task nor the project, **When** a start names another model, **Then** the worker runs on the named one, as today.
+5. **Given** a task has a model but no effort of its own, **When** its worker starts, **Then** the effort is resolved on its own, from the next level that has one.
+6. **Given** a worker runs, **When** the task's model changes, **Then** the worker keeps what it runs on, and the control says that the change holds for the next worker of the task.
 
 ---
 
@@ -236,7 +237,7 @@ For a task that needs a large build, the user sets the memory limit or the proce
 **Model and effort (milestone 3)**
 
 - **FR-027**: The model of a new worker MUST be resolved by FR-002, and so MUST the effort, each on its own. So a coordinator's worker value now goes before a value confirmed for the project; until now the project's went first.
-- **FR-028**: A start that names another model or effort than the value in force MUST be refused, naming the value and its source, when that value comes from the task, the coordinator or the project. When only the installation default is left, the named value holds, as today. [NEEDS CLARIFICATION: Is a start also refused when the value in force is the coordinator's and neither the task nor the project has one? Today such a start runs on the named value, because the coordinator's worker value is only a default there (#2811 FR-004). "The refusal binds to the value in force" says refused; "a setup that never touches the new settings behaves as before" says it runs.]
+- **FR-028**: A start that names another model than the value in force MUST be refused, naming the value and its source, when the task has an override of the model, or the project has a confirmed one. The same holds for the effort, on its own. The value in force is the one of FR-002, so where both the coordinator and the project have a value, the start is compared with the coordinator's, and one that names the project's is refused. When neither the task nor the project has a value, the named value holds, as today, also where the coordinator has a worker value: that value alone is a default.
 - **FR-029**: The task's and the coordinator's values MUST offer the same choices of model and effort. A change MUST hold for sessions of workers started afterwards. A worker that runs or is resumed MUST keep what it has, and the app MUST say so at the control.
 - **FR-030**: A proposal to change the project's model or effort, its confirmation, and the project's worker settings that people and agents read MUST name the coordinators whose workers have another value in force. A refusal under FR-028 MUST NOT suggest a proposal for the project when that would not change the value in force.
 
@@ -258,8 +259,8 @@ For a task that needs a large build, the user sets the memory limit or the proce
 | Earlier rule | Now |
 |---|---|
 | #2814 FR-012, FR-049 and #2910 FR-001, FR-002: these values belong to the project | The project's value is the fallback for coordinators and tasks without one (FR-002). |
-| #2996 FR-020: a confirmed model or effort of the project goes before the coordinator's worker default | Reversed (FR-027). The refusal of another named value binds to the value in force (FR-028). |
-| #2811 FR-004, #2992 FR-005: a worker takes what its start names, then the coordinator's value, then the default of Settings | The task's value is new and goes first; see FR-028 for what a start may name. |
+| #2996 FR-020: a confirmed model or effort of the project goes before the coordinator's worker default | Reversed (FR-027). A confirmed value of the project still makes a start that names another value refused, now compared with the value in force (FR-028). |
+| #2811 FR-004, #2992 FR-005: a worker takes what its start names, then the coordinator's value, then the default of Settings | Unchanged where neither the task nor the project has a value. The task's value is new and goes first, and a start that names another is refused (FR-028). |
 | #2996: a value above the administrator's limit can be confirmed | Still so for a project, never for a task (FR-031). |
 | #3072 FR-001 to FR-006 | Unchanged; the values are resolved by the common rule (FR-002). |
 

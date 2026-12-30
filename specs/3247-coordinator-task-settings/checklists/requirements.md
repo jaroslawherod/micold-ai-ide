@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,7 +31,7 @@
 
 ## Notes
 
-- One marker is open, in FR-028: whether the coordinator's worker value alone refuses a start that
-  names another. The clarify unit closes it.
+- The one marker, in FR-028, is closed: the coordinator's worker value alone refuses no start that
+  names another (ledger, D5).
 - The names of the settings (`max_ci_bounces` and others) are those users read in the
   administrator's file and the user guide; they are content, not implementation.

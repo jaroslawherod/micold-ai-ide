@@ -52,13 +52,14 @@ decisions:
     answer: Per queued task, by the value in force for its coordinator in its project; the order of the queue stays.
     by: agent-resolved
     evidence: "crates/micold-core/src/coordination/queue.rs#auto_start_target"
+  - id: D5
+    phase: spec
+    question: Is a start that names another model or effort refused when only the coordinator has a worker value?
+    answer: No, it runs as today. It is refused only when the task has an override or the project a confirmed value, and is then compared with the value in force (task, coordinator, project).
+    by: coordinator
+    evidence: "answer given with the dispatch of the spec unit, part 2; specs/2996-coordinator-worker-tuning/spec.md#FR-020"
 reviews: []
 declined: []
-handover: |
-  Done: spec.md, checklists/requirements.md and this ledger are written and committed, not pushed.
-  Not done: tasks/spec.md steps 3 and 4. No reviewer has read the spec yet.
-  Next: take a snapshot, dispatch spec review round 1 (autopilot-reviewer, model opus, rubrics/spec.md), fix, record the verdict, push, no PR.
-  Open: one marker in FR-028 for the clarify unit: is a start that names another model refused when only the coordinator has a worker value? Today it runs on the named one (specs/2996-coordinator-worker-tuning/spec.md FR-020, #2811 FR-004); the decision "the refusal binds to the value in force" reads as refused.
-  Read from the code, for the plan: coordinators.auto_fix is NOT NULL DEFAULT 1, so an explicit ON has no source of its own (FR-019); coordinator rows are never deleted, so removal loosens nothing (FR-013).
+handover: None.
 escalation: None.
 followups: []
