@@ -1055,8 +1055,13 @@ pub(crate) fn watch_worker_exits(
         PARKED_RETRY,
         directory(),
     );
+    let supervision = shared
+        .upgrade()
+        .map(|strong| std::sync::Arc::clone(&strong.unit_supervision))
+        .unwrap_or_default();
     let wakes = super::coordinator_wakes::watch(
         std::sync::Arc::clone(&coordination),
+        supervision,
         PARKED_RETRY,
         directory(),
     );

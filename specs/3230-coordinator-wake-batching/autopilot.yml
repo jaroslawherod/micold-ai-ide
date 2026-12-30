@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: milestones
-next_step: "merge M1 (draft PR open; wait-merge marks it ready), then milestone M2"
+next_step: "milestone M2 in progress"
 prs:
   - pr: 3242
     purpose: design
@@ -20,19 +20,20 @@ prs:
     sha: da6e95099fa12eafed1249292bcdf10b46386b6b
   - pr: 3258
     purpose: M1
-    state: open
+    state: merged
+    sha: c8af68176
 milestones:
   - id: M1
     tasks: "T001-T016"
     tier: full
     deliverable: "Coordinator woken at once for now events, once after a minute for grouped, after 30 minutes for quiet; guide lists classes (US1, US2, US3, US5)"
-    state: in-review
+    state: done
     pr: 3258
   - id: M2
     tasks: "T017-T026"
     tier: full
     deliverable: "Out-of-date stuck and capacity_free leave the inbox and are not repeated (US4)"
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: Spec 3230
@@ -79,6 +80,25 @@ tasks:
       - gate: "kind stack, quickstart B"
         status: excluded
         reason: "changes no code; the close unit takes it (tasks.md)"
+      - gate: full gate
+        status: excluded
+        reason: CI on the PR runs it
+  - id: M2
+    unit: Milestone M2 3230
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "scoped-gate.sh in parts: fmt, clippy of micold-core and micold-orchestrator, targeted tests (the pod does not survive whole crates)"
+        status: run
+        result: pending
+      - gate: "client e2e, ui-review, visual pass"
+        status: excluded
+        reason: no client change
+      - gate: "kind stack, quickstart B"
+        status: excluded
+        reason: "left to CI and the close unit"
       - gate: full gate
         status: excluded
         reason: CI on the PR runs it
@@ -291,7 +311,29 @@ declined:
     review: Review A
     finding: "F1 MINOR: record_parent_input stores its history row and acknowledges it in a second write, so a look between the two sees a due now event"
     why: "as on main in structure; the window is one write, the result one extra line, and the fix is a new method of the MessageStore trait; named in the PR"
-handover: None.
+handover: |
+  M2, T017 and T018 done and committed (nothing pushed, no PR). Seen green: orchestrator lib
+  coordination::unit_supervision and coordinator_wakes (83), e2e a_silence_that_is_over (1), fmt.
+  Not yet run: the core silence_over test, clippy. Red was not seen first for T017 (tests and code
+  written together).
+  Next: T019, then T020-T026. Design worked out, not yet written:
+  - C/queue.rs: enum Room {Free, Full, Unknown}; a task is startable (Yes(phase) | NoRoom for
+    NoCapacity/KeptForFirst | No for failed/auto/runs_first/any other refusal) from start_check with
+    start_phase(fast_path). Pure judge(board, tasks: &[Looked], open offers (message, coordinator,
+    task ids from the body), rows (message, coordinator, task, phase, held, acked), room: Fn(&Task)->Room)
+    -> {withdrawn messages, spent (message, task), held (message, bool)}; covered(rows, coordinator, list).
+    look() calls it; unread = coordinators with an open offer not withdrawn; forgotten under Unknown =
+    only told tasks that are No. Room with pods: !place_free -> Full, else quiet -> Unknown, else Free;
+    template NotRead or cluster error -> Unknown; Keep/Missing -> Full.
+  - store: O/capacity_offers_store.rs (table in migration 0054); Beside gets offers, spent, withdrawn
+    (patch withdrawn_at only where acked_at IS NULL), held, refused; withdrawal forgets told_at of the
+    offer's tasks; covered list goes to Beside.told without a message. CoordinationService field beside prs.
+  - without pods (queue.rs emit_capacity_free): store through board::change_beside like announce, so rows
+    are written with the message; request id gets :w<n>; Looked.failed = t.held, auto = false there;
+    board_tick judges before emitting; Room = slot_free && host_room_for -> Free, else Unknown while a
+    registry daemon was not online since start and younger than fleet::resume::RESUME_WINDOW, else Full.
+  - e2e tests for T023 go in tests/orchestrator/coordinator_wake.rs (a module of worker_pods.rs);
+    of_runtime and Stand::stores are there.
 escalation: None.
 followups: []
 phase_times:
