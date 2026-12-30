@@ -22,12 +22,14 @@ export const fitsBeside = (width: number) => width >= CHANGES_PANEL_WIDTH + BESI
 export interface ChangesPanelProps {
   project: Project;
   location: Location;
+  /** The board task whose changes are reviewed (#3178). */
+  task?: string;
   onClose: () => void;
   /** Set where the pane has no room for both: the view fills it, with its file levels (2174 FR-030). */
   full?: { width: number; padding: number; file: string | undefined; onFile: (path: string | undefined) => void; onScroll: ScrollViewProps["onScroll"] };
 }
 
-export function ChangesPanel({ project, location, onClose, full }: ChangesPanelProps) {
+export function ChangesPanel({ project, location, task, onClose, full }: ChangesPanelProps) {
   const t = useT();
   const theme = useTheme<AppTheme>();
   const beside = { width: CHANGES_PANEL_WIDTH, borderStartWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.extraColors.surfaceContainerLow };
@@ -40,6 +42,7 @@ export function ChangesPanel({ project, location, onClose, full }: ChangesPanelP
           <ChangesView
             project={project}
             location={location}
+            {...(task ? { task } : {})}
             onClose={onClose}
             panel={!full}
             width={full ? full.width : CHANGES_PANEL_WIDTH}

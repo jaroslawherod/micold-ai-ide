@@ -454,7 +454,11 @@
 /// And 142 → 143 for #3160's state area files: `ClientMsg::CoordinatorAreaFiles` (sent only to a
 /// daemon announcing `coordinator-area-files/1`) and `OperationResult::CoordinatorAreaFiles`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 143;
+///
+/// And 143 → 144 for #3178's feedback on a task's changes: `ClientMsg::{ReviewRender,
+/// ReviewMarkSent}` (sent only to a daemon announcing `review-render/1`) and
+/// `OperationResult::ReviewRendered` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 144;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;

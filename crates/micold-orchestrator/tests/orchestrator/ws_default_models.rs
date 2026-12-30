@@ -253,6 +253,13 @@ pub(crate) mod starts {
             answer
         }
 
+        /// As [`Self::ask`], for a request that may be refused.
+        pub(crate) async fn try_ask(&mut self, mut request: Value) -> Value {
+            self.id += 1;
+            request["id"] = json!(self.id);
+            self.ws.ask(request).await
+        }
+
         /// The session of the worker over several repositories, and the workspace it runs in.
         pub(crate) fn workspace_session(&self) -> (String, PathBuf) {
             let units = self.s.root.path().join("workspaces");

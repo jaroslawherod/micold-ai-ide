@@ -293,6 +293,7 @@ function Home() {
               key={changesOf.location.id}
               project={changesOf.project}
               location={changesOf.location}
+              {...(history.task ? { task: history.task } : {})}
               onClose={closeChanges}
               {...(full ? { full: { width: estimatedWidth, padding: pad, file: history.file, onFile: history.openFile, onScroll } } : {})}
             />

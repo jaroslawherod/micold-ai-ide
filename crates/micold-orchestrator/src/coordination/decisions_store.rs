@@ -145,7 +145,9 @@ impl Loaded {
     /// under way.
     pub fn decide(&mut self, id: &str, new: NewDecision, now: i64) -> Result<(), DecideRefusal> {
         let item = self.board.item(id).ok_or(DecideRefusal::NotFound)?;
-        if item.phase() != Some(Phase::ReviewShip) {
+        // Changes may be asked for while the checks still run (#3178).
+        let in_ci = item.phase() == Some(Phase::Ci) && new.kind == DecisionKind::Changes;
+        if item.phase() != Some(Phase::ReviewShip) && !in_ci {
             return Err(DecideRefusal::NotInReview);
         }
         let rejects = matches!(

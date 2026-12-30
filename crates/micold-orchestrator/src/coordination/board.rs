@@ -36,6 +36,8 @@ const MAX_REASON_BYTES: usize = 4 * 1024;
 pub const PHASE_OPEN_EVENT: &str = "phase_open";
 /// The event of a worker whose item came back to it (FR-033).
 pub const RETURNED_EVENT: &str = "returned";
+/// What the user wrote about the item's changes, asking for no other phase (#3178).
+pub const FEEDBACK_EVENT: &str = "feedback";
 /// The one event of a worker whose task goes on after a hold (#2956 FR-012).
 pub const RESUMED_EVENT: &str = "resumed";
 /// The `cause` of a [`RESUMED_EVENT`] when nothing happened during the hold.
@@ -829,6 +831,52 @@ fn worker_of(
         .into_iter()
         .find(|u| u.record.id.as_str() == unit)
         .and_then(|u| Some((unit.to_owned(), u.session_id?))))
+}
+
+/// The unit and session of the worker that feedback on `task` goes to (#3178): refused for one that
+/// is on hold, ended or has no worker.
+pub(super) fn feedback_worker(
+    env: &QueueEnv<'_>,
+    task: &str,
+) -> Result<(String, String, String), CoordinatorCallError> {
+    let units = env.units.units().map_err(internal)?;
+    let board = env.queue.board(&units).map_err(internal)?;
+    let found = board
+        .task(task)
+        .ok_or_else(|| refusal("not_found", "no such task"))?;
+    if found.on_hold() {
+        return Err(refusal("on_hold", "the task is on hold: resume it first"));
+    }
+    let worker = if found.is_open() {
+        worker_of(env, found)?
+    } else {
+        None
+    };
+    let (unit, session) =
+        worker.ok_or_else(|| refusal("no_worker", "the task has no worker to tell"))?;
+    Ok((found.task.coordinator.clone(), unit, session))
+}
+
+/// The `feedback` event (#3178): the user's words about the changes, for the worker of `task`. A
+/// parked worker is resumed for it.
+pub(super) fn tell_feedback(
+    env: &QueueEnv<'_>,
+    task: &str,
+    by: &str,
+    text: &str,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let (coordinator, unit, session) = feedback_worker(env, task)?;
+    let (_, pointer) = store_event_for(
+        &env.message_env(),
+        &coordinator,
+        Some(&session),
+        Some(&unit),
+        &uuid::Uuid::new_v4().to_string(),
+        FEEDBACK_EVENT,
+        &format!("feedback on your changes from {by}"),
+        text,
+    )?;
+    Ok(pointer)
 }
 
 /// Whether the coordinator was told that the worker of `task` is lost, when its mark was set.
