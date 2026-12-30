@@ -80,10 +80,10 @@ tasks:
     gates:
       - gate: scoped-gate
         status: run
-        result: "pending"
+        result: "run by hand for micold-core, micold-daemon and the orchestrator test ws_coordinator_runtime (pod memory limit; the script would test the workspace). fmt and clippy green. 5 tests of micold-core and micold-daemon failed in the pod, in files this branch does not touch: 3 pass without the pod's setgid /tmp, missing .bashrc or CLAUDE_CODE_FORWARD_SUBAGENT_TEXT, worktree_processes passes alone, the oom_score_adj one cannot pass at the pod's 1000. CI decides"
       - gate: check-doc-set-complete
         status: run
-        result: "pending"
+        result: "complete"
       - gate: client-e2e
         status: excluded
         reason: nothing visible changes
@@ -188,6 +188,12 @@ reviews:
     snapshot: "8b40dfedfa1b7d307804834f30e87524aed612a2:53981092efa3951f01ff41f2ab1151160c00991e"
     head: 8fabaeb56cbec996bc1c6b513a3bdc1206ea6dbb
     verdict: "CLEAN: 1 MINOR, fixed in tasks.md (test-proof wording)"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "e48878f9f5d740145b612d77205f4401d6a7dca7:9a4ea53a849c8d7356707489b9ed9ede271e096b"
+    head: 9a4ea53a849c8d7356707489b9ed9ede271e096b
+    verdict: "MINOR-ONLY: no important findings; 8 candidates in its working notes, 4 fixed, 4 declined"
 declined:
   - milestone: M1
     review: "Review A"
@@ -205,7 +211,7 @@ declined:
     review: "Review A"
     finding: "the printout of the resolved configuration lacks the setting"
     why: "It lacks worker_auto_compact too; no requirement asks for it. In followups"
-handover: "Review A round 1 done (code-review high, snapshot e48878f9f5d740145b612d77205f4401d6a7dca7:9a4ea53a849c8d7356707489b9ed9ede271e096b, no important findings; 4 small candidates from it fixed). Next: gate of micold-core, micold-daemon and the orchestrator test ws_coordinator_runtime (CARGO_BUILD_JOBS=2, RUST_TEST_THREADS=4), record verdict A, review B, then the draft PR. No PR open yet."
+handover: "Checks done. Review A round 1 done and its 4 fixes committed. Next: scoped re-review of those fixes (A round 2, sonnet), review B (sonnet), record the verdicts, then the draft PR. No PR open yet."
 escalation: None.
 followups:
   - "To file (from the recorded plan, not verified in this unit): the workers' threshold_pct on models with a 1M window probably compacts later than the CLI's default"
