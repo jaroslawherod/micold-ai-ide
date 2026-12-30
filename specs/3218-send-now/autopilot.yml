@@ -23,6 +23,7 @@ prs:
     state: open
 milestones:
   - id: M1
+    pr: 3241
     tasks: T001-T020
     tier: full
     deliverable: "send_now on /api/ws delivers waiting messages at the worker's next pause, once; an unconfirmed one comes back on hold and marked. Kept whole above the split threshold: the daemon announces send-now/1, so a part without US4 would let a later client lose messages"
