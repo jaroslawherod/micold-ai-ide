@@ -96,7 +96,7 @@ No setup tasks: no new crate, dependency or tool.
 
 ## Phase 6: Polish (close unit, no code)
 
-- [ ] T018 Run [quickstart.md](quickstart.md) B with the real Claude Code and record what it showed (SC-001, SC-002, SC-004), or record that it was not
+- [X] T018 Run [quickstart.md](quickstart.md) B with the real Claude Code and record what it showed (SC-001, SC-002, SC-004), or record that it was not
   run and why.
 
 ## Dependencies

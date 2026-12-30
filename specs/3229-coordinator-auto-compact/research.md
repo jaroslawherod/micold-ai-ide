@@ -9,7 +9,7 @@ Checked on 2026-12-30 against Claude Code 2.1.358 and the code at `origin/main`.
 
 | Seen (sonnet unless named) | Window | Autocompact buffer |
 |---|---|---|
-| nothing set | 1M | 33K |
+| nothing set, no credential | 1M | 33K |
 | `…WINDOW=180000`; also with haiku and opus | 180K | 33K |
 | `…WINDOW=400000` (haiku) | 400K | 33K |
 | `…WINDOW=90000` | 100K, with the warning "treats it as the 100k minimum" | 33K |
