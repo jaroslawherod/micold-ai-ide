@@ -22,6 +22,7 @@ sends the model and when; it does not show how a real model answers. No other CL
 | S-12 | `interrupt` while the model streams, and with a command that ignores INT and TERM | As S-8, at once in both cases |
 | S-13 | The same `uuid` written again, during the turn and after it | Dropped silently: the model got it once |
 | S-14 | The process killed with a message handed over | Only `queued` was seen for it; the model never got it |
+| S-15 | A message that opens a turn, twice in one process (with `--include-partial-messages`) | `queued`, then `started`, then the turn's `init` and the answer, then `result`, then `completed`: the receipt is there before any event of the answer, and the first `queued` line only after the first write |
 
 S-13's silent drop means a message sent again after FR-017 needs a **new** `uuid`.
 

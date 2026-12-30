@@ -29,11 +29,13 @@ All of it is per session. Types are in `crates/micold-core/src/sessions/structur
 | `Written`, opened a turn | the first event of the agent's answer (text, thinking, tool call, permission request) or the turn's `result`, no receipt seen yet in this process | leaves, received; `UserSent` in the history, before that event |
 | `Written` | receipt `cancelled`, its write failed, or, receipts known, the turn it opened ended without `started` | returns |
 | `Kept`, `Written` | process end or process start | returns |
-| waiting, `unsure` | a late `started` from the ended process | leaves, received; `UserSent` in the history |
+| waiting, `unsure` | a late `started`: from the ended process, or after a `result` of a turn the CLI began itself returned it | leaves, received; `UserSent` in the history |
 | waiting, `unsure` | edit | waiting, not `unsure`; `returned` stays |
 
 **Returns** means: waiting, `unsure`, `returned = number`, queue on hold, placed before the first entry whose `returned` is greater or
 absent. So entries that come back one by one keep their order and stay ahead of those never sent now.
+A hold that only a return made ends when the last returned entry turns out to be received; a stop, a process end, a failed
+delivery or an edit of a returned entry keeps the hold.
 
 A slash command is a text whose first character after white space is `/` (R6), with pictures or not.
 
@@ -47,7 +49,7 @@ the write.
 | `result`, `written` empty | the turn ends, idle (today) |
 | the first event of the open turn's answer, or its `result`, no receipt seen yet | the entry that opened that turn leaves `written`, received; this happens before the `result` rows |
 | `result`, `written` not empty | the turn ends; an entry that opened this very turn returns (receipts known, no `started`); the first other one's turn opens, not interrupted |
-| receipt `started` | the entry leaves `written`, whichever turn is open |
+| receipt `started` | the entry leaves `written`, whichever turn is open; one that a `result` returned before is received too, and opens its turn again when none is open |
 | receipt `cancelled`, or the write failed | the entry leaves; when the open turn is its own, the next entry's turn takes its place, else idle |
 | process end | cleared |
 
