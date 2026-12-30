@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 
 use micold_core::access::audit::MAX_DETAIL_BYTES;
 use micold_core::coordination::board::{observe, AutoFix, GoAhead, HoldEnd, HoldState};
-use micold_core::coordination::coordinator::CoordinatorError;
 use micold_core::coordination::settings::{resolve, CoordinatorSettings};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::CoordinatorStore as _;
@@ -302,22 +301,9 @@ impl CoordinationService {
         coordinator: &str,
         on: bool,
     ) -> Result<CoordinatorRow, TokenFailure> {
-        let id = CoordinatorId::new(coordinator);
-        if id == CoordinatorId::implicit() {
-            return Err(CoordinatorError::ReservedName.into());
-        }
-        if self.coordinators.get(&id)?.is_none() {
-            return Err(CoordinatorError::NotFound.into());
-        }
-        let env = self.queue_env();
-        let told = stored(&env, |b| {
-            b.set_coordinator_auto_fix(actor, coordinator, on, env.now);
-            Ok(())
-        });
-        self.messages_changed();
-        let told = told.map_err(|error| TokenFailure::Store(error.message))?;
-        self.outbox.park(self.now(), told);
-        self.coordinator_row(&id)
+        self.change_coordinator(coordinator, |b, now| {
+            b.set_coordinator_auto_fix(actor, coordinator, on, now);
+        })
     }
 
     /// A user sets the override of `task` (`set_task_auto_fix`), as [`Self::set_coordinator_auto_fix`]

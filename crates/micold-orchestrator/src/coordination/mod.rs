@@ -45,6 +45,7 @@ pub mod reservations_store;
 pub mod rules;
 pub mod rules_store;
 pub mod service;
+pub mod settings;
 pub mod settings_store;
 pub mod start_flow;
 pub mod task_book;

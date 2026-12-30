@@ -8,14 +8,21 @@ use micold_core::coordination::coordinator::{
     NewCoordinator, SessionPicks,
 };
 use micold_core::coordination::coordinator_pod::PodState;
+use micold_core::coordination::settings::approval::{
+    preview, ApprovalChange, ApprovalPreview, CoordinatorValues,
+};
+use micold_core::coordination::settings::Approval;
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::CoordinatorStore;
 use micold_core::platform::client_api::messages::{
-    CoordinatorChoicesWire, CoordinatorRow, DefaultModelRole, DefaultModelsWire,
+    ApprovalConfirmation, CoordinatorChoicesWire, CoordinatorRow, DefaultModelRole,
+    DefaultModelsWire,
 };
 use micold_core::sessions::structured::model::{ModelChoice, MODEL_SHORTCUTS};
 
+use crate::coordination::coordinator_runtime_store::RuntimeRow;
 use crate::coordination::service::CoordinationService;
+use crate::coordination::settings::{confirms, settings_row};
 use crate::trackers::tokens::TokenFailure;
 
 /// Audit actions of the coordinator requests (#2451, FR-007).
@@ -26,6 +33,21 @@ pub const COORDINATOR_PROJECTS_SET: &str = "coordinator.projects_set";
 pub const COORDINATOR_CHOICES_SET: &str = "coordinator.choices_set";
 /// The audit action of a changed default model of Settings (#2992 FR-011); its target is the role.
 pub const DEFAULT_MODEL_SET: &str = "default_model.set";
+
+/// What a user brings to a change that can let merges go without approval (#3247).
+#[derive(Debug, Clone, Default)]
+pub struct ApprovalConsent {
+    /// Whether the user may approve.
+    pub owner: bool,
+    /// What the user confirmed.
+    pub confirm: Option<ApprovalConfirmation>,
+}
+
+/// Why a selection was not written.
+enum Refusal {
+    OwnerOnly,
+    Outdated(ApprovalPreview),
+}
 
 impl CoordinationService {
     /// Create a coordinator named `name` selecting `projects` (#2451, FR-003, FR-005): the input
@@ -53,7 +75,9 @@ impl CoordinationService {
         if let Some(hooks) = self.coordinator_hooks.get() {
             hooks.created(record.id.as_str());
         }
-        Ok(record.into())
+        let id = record.id.clone();
+        // It is stored: a failed read of its settings does not turn the creation down.
+        Ok(self.coordinator_row(&id).unwrap_or_else(|_| record.into()))
     }
 
     /// Install what a created coordinator starts (#2460 M2); set once, at wiring.
@@ -89,16 +113,53 @@ impl CoordinationService {
 
     /// Replace coordinator `coordinator`'s selection with `projects` (#2451, FR-004, FR-005). A
     /// changed set appends one audit entry after the commit; the same set appends none.
+    /// Replace the projects coordinator `coordinator` may use. Where it merges without approval
+    /// and a project is added (#3247, FR-012), `consent` has to be an owner's that names the added
+    /// projects: refused `owner_only` for another user, else the inner error is what the change
+    /// reaches. **Blocking.**
     pub fn set_coordinator_projects(
         &self,
         actor: &str,
         coordinator: &str,
         projects: Vec<String>,
-    ) -> Result<CoordinatorRow, TokenFailure> {
+        consent: ApprovalConsent,
+    ) -> Result<Result<CoordinatorRow, ApprovalPreview>, TokenFailure> {
         let id = CoordinatorId::new(coordinator);
         let projects = validate_set(&id, projects)?;
         self.require_registered(&projects)?;
-        let change = self.coordinators.set_projects(&id, projects)?;
+        let mut values = self.loaded_values()?.approval;
+        let change = ApprovalChange::Projects {
+            coordinator: coordinator.to_owned(),
+            projects: projects.clone(),
+        };
+        // Judged against the row as it is read under the lock that the write holds.
+        let allow = |approval: Option<Approval>, before: &[String]| {
+            let own = CoordinatorValues {
+                approval,
+                projects: before.iter().cloned().collect(),
+            };
+            values.coordinators.insert(coordinator.to_owned(), own);
+            let shown = preview(&change, &[], &values);
+            if !shown.needs_confirm {
+                Ok(())
+            } else if !consent.owner {
+                Err(Refusal::OwnerOnly)
+            } else if confirms(consent.confirm.as_ref(), &shown) {
+                Ok(())
+            } else {
+                Err(Refusal::Outdated(shown))
+            }
+        };
+        let change = match self.coordinators.set_projects_if(&id, projects, allow)? {
+            Ok(change) => change,
+            Err(Refusal::Outdated(shown)) => return Ok(Err(shown)),
+            Err(Refusal::OwnerOnly) => {
+                return Err(TokenFailure::ProjectRefused {
+                    reason: "owner_only",
+                    names: Vec::new(),
+                })
+            }
+        };
         if change.changed() {
             self.audit(
                 actor,
@@ -114,7 +175,7 @@ impl CoordinationService {
             });
             self.coordinator_runtime.changes().notify_waiters();
         }
-        self.coordinator_row(&id)
+        self.coordinator_row(&id).map(Ok)
     }
 
     /// Replace what coordinator `coordinator`'s own session and its workers start on (#2811, FR-005,
@@ -200,7 +261,12 @@ impl CoordinationService {
         id: &CoordinatorId,
     ) -> Result<CoordinatorRow, TokenFailure> {
         let record = self.coordinators.get(id)?;
-        Ok(record.ok_or(CoordinatorError::NotFound)?.into())
+        let record = record.ok_or(CoordinatorError::NotFound)?;
+        let loaded = self.loaded_values()?;
+        let settings = settings_row(id.as_str(), &record.projects, &loaded);
+        let mut row = CoordinatorRow::from(record);
+        row.settings = Some(settings);
+        Ok(row)
     }
 
     /// Every coordinator but `implicit` and the removed ones, by name, with its runtime and no daemon
@@ -209,6 +275,31 @@ impl CoordinationService {
         &self,
     ) -> Result<Vec<micold_core::platform::client_api::messages::CoordinatorView>, TokenFailure>
     {
+        let loaded = self.loaded_values()?;
+        let mut out = Vec::new();
+        for (record, row) in self.live_coordinators()? {
+            let settings = settings_row(record.id.as_str(), &record.projects, &loaded);
+            out.push(
+                micold_core::platform::client_api::messages::CoordinatorView {
+                    id: record.id.to_string(),
+                    name: record.name.clone(),
+                    projects: record.projects.clone(),
+                    choices: (&record.choices).into(),
+                    auto_fix: record.auto_fix,
+                    settings: Some(settings),
+                    runtime: micold_core::platform::client_api::messages::CoordinatorRuntime::of(
+                        &crate::coordination::coordinator_runtime::view(&record, row.as_ref()),
+                    ),
+                },
+            );
+        }
+        Ok(out)
+    }
+
+    /// The records of [`Self::coordinator_views`], by name, each with its stored runtime.
+    pub(super) fn live_coordinators(
+        &self,
+    ) -> Result<Vec<(CoordinatorRecord, Option<RuntimeRow>)>, TokenFailure> {
         let implicit = CoordinatorId::implicit();
         let mut out = Vec::new();
         for record in self.coordinators.list()? {
@@ -223,21 +314,9 @@ impl CoordinationService {
             if row.as_ref().is_some_and(|r| r.state == PodState::Removed) {
                 continue;
             }
-            out.push(
-                micold_core::platform::client_api::messages::CoordinatorView {
-                    id: record.id.to_string(),
-                    name: record.name.clone(),
-                    projects: record.projects.clone(),
-                    choices: (&record.choices).into(),
-                    auto_fix: record.auto_fix,
-                    settings: None,
-                    runtime: micold_core::platform::client_api::messages::CoordinatorRuntime::of(
-                        &crate::coordination::coordinator_runtime::view(&record, row.as_ref()),
-                    ),
-                },
-            );
+            out.push((record, row));
         }
-        out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        out.sort_by(|(a, _), (b, _)| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
         Ok(out)
     }
 
@@ -490,13 +569,31 @@ mod tests {
             .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
             .unwrap();
         service
-            .set_coordinator_projects("client:operator", &made.id, strings(&[B, A]))
+            .set_coordinator_projects(
+                "client:operator",
+                &made.id,
+                strings(&[B, A]),
+                Default::default(),
+            )
+            .unwrap()
             .unwrap();
         service
-            .set_coordinator_projects("client:operator", &made.id, strings(&[A, B]))
+            .set_coordinator_projects(
+                "client:operator",
+                &made.id,
+                strings(&[A, B]),
+                Default::default(),
+            )
+            .unwrap()
             .unwrap();
         let swapped = service
-            .set_coordinator_projects("client:operator", &made.id, strings(&[C]))
+            .set_coordinator_projects(
+                "client:operator",
+                &made.id,
+                strings(&[C]),
+                Default::default(),
+            )
+            .unwrap()
             .unwrap();
         assert_eq!(swapped.projects, strings(&[C]));
         let trail_rows = actions(&trail);
@@ -517,7 +614,7 @@ mod tests {
         );
         assert_eq!(
             service
-                .set_coordinator_projects("client:owner", "ghost", vec![])
+                .set_coordinator_projects("client:owner", "ghost", vec![], Default::default())
                 .unwrap_err(),
             TokenFailure::UnknownCoordinator
         );
@@ -525,7 +622,8 @@ mod tests {
             service.set_coordinator_projects(
                 "client:owner",
                 &made.id,
-                strings(&["remote:github.com/acme/zz"])
+                strings(&["remote:github.com/acme/zz"]),
+                Default::default()
             ),
             Err(TokenFailure::ProjectRefused {
                 reason: "unknown_project",
@@ -622,7 +720,8 @@ mod tests {
             &db,
             "ALTER TABLE coordinator_projects RENAME TO coordinator_projects_gone",
         );
-        let failed = service.set_coordinator_projects("client:owner", &made.id, vec![]);
+        let failed =
+            service.set_coordinator_projects("client:owner", &made.id, vec![], Default::default());
         assert!(matches!(failed, Err(TokenFailure::Store(_))), "{failed:?}");
         let created =
             service.create_coordinator("client:owner", "two", strings(&[A]), &Default::default());

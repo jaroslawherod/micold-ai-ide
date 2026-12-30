@@ -10,6 +10,7 @@ use micold_core::coordination::board::{
     kept_pools, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState, Occupancy,
     Phase, Pool, Ready, Slot, WaitCause,
 };
+use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::message::{pointer_text, MessageKind, MessageStore};
 use micold_core::coordination::queue::{
     capacity_free_for, Candidate, StartRefusal, Task, CAPACITY_FREE_EVENT,
@@ -21,7 +22,9 @@ use micold_core::coordination::worker_pod::WorkerRecord;
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::flow_refusal::FlowUnread;
-use micold_core::platform::client_api::messages::{SettingInForce, TaskSettingsRow};
+use micold_core::platform::client_api::messages::{
+    OverriddenBy, SettingCoordinator, SettingInForce, TaskSettingsRow,
+};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_daemon::trackers::github_http::HttpGh;
 use serde_json::{json, Value};
@@ -38,6 +41,7 @@ use super::operations::{
     resume_task, run_task_first, set_task_after, Asker,
 };
 use crate::coordination::board_store::{Capacity, Loaded};
+use crate::coordination::coordinator_runtime_store::RuntimeRow;
 use crate::coordination::decisions_store::StoredDecision;
 use crate::coordination::queue_store::{SqlQueueStore, StoredTask};
 
@@ -255,6 +259,26 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
         "auto_fix": super::auto_fix::auto_fix_value(t, loaded),
         "settings": task_settings(t, loaded),
     })
+}
+
+/// Which of the `live` coordinators of `project` go before its values.
+fn overridden_by(
+    project: &str,
+    live: &[(CoordinatorRecord, Option<RuntimeRow>)],
+    loaded: &Loaded,
+) -> OverriddenBy {
+    let own_approval = live.iter().filter(|(c, _)| {
+        let own = loaded.settings.get(c.id.as_str());
+        own.is_some_and(|own| own.approval.is_some()) && c.projects.iter().any(|p| p == project)
+    });
+    OverriddenBy {
+        approval: own_approval
+            .map(|(c, _)| SettingCoordinator {
+                id: c.id.to_string(),
+                name: c.name.clone(),
+            })
+            .collect(),
+    }
 }
 
 /// `value` as the clients and the agents read it, with its source.
@@ -1379,6 +1403,7 @@ impl crate::coordination::service::CoordinationService {
         use micold_core::platform::client_api::messages::{BoardLimits, BoardRules, ProjectBoard};
         let rows = self.projects().rows.list().map_err(internal)?;
         let loaded = self.queue.board(&[]).map_err(internal)?;
+        let live = self.live_coordinators().map_err(internal)?;
         Ok(rows
             .into_iter()
             .map(|row| {
@@ -1411,7 +1436,7 @@ impl crate::coordination::service::CoordinationService {
                         .unwrap_or_default(),
                     global_cap: loaded.board.global_cap,
                     require_approval: !loaded.approval_off().contains(&row.identity),
-                    overridden_by: Default::default(),
+                    overridden_by: overridden_by(&row.identity, &live, &loaded),
                     project: row.identity,
                 }
             })
