@@ -178,6 +178,18 @@ reviews:
     snapshot: "76c728ae6c52b23637ba94b9bb80d00d76f8577f:dc0ee1761eb03e653647ed6af90f66763db7339a"
     head: dc0ee1761eb03e653647ed6af90f66763db7339a
     verdict: "CLEAN: scoped round 3 (sonnet), no findings"
+  - review: Tasks
+    round: 1
+    scope: design
+    snapshot: "c60f6fc92b150cd991cb27a80de5ee29def35b38:b1179b489367833816ee8afa2da7e08157dc5c6d"
+    head: 4ac3837f66ca60faa70fda0cf241e4de88e969e1
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR (all fixed)"
+  - review: Tasks
+    round: 2
+    scope: design
+    snapshot: "cbbbe4d8c86ec5ed6702c3b12ccb111ca961b57a:b1179b489367833816ee8afa2da7e08157dc5c6d"
+    head: 4ac3837f66ca60faa70fda0cf241e4de88e969e1
+    verdict: "CLEAN: 2 MINOR, both fixed in tasks.md only"
 declined: []
 handover: |
   None.
@@ -194,6 +206,11 @@ phase_times:
     started_at: "2026-12-30T10:46:48Z"
     ended_at: "2026-12-30T10:46:50Z"
     wall_seconds: 2
+  - phase: plan
+    kind: work
+    started_at: "2026-12-30T10:46:50Z"
+    ended_at: "2026-12-30T11:29:46Z"
+    wall_seconds: 2576
 tokens:
   - phase: spec
     kind: unit
@@ -389,4 +406,274 @@ tokens:
     wall_s: 31480
     tool_calls: 88
     rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: self
+    input: 24
+    cache_read: 872579
+    cache_write: 8937
+    output: 4130
+    cost_eq: 125806
+    wall_s: 2279
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [a0a2d7]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 787478
+    cache_write: 115954
+    output: 16493
+    cost_eq: 306177
+    wall_s: 12307
+    tool_calls: 19
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Map worker model, effort, memory code [a1d5e6]"
+    model_name: haiku-5-5
+    effort_level: high
+    executes: unit
+    input: 64
+    cache_read: 3004253
+    cache_write: 152056
+    output: 42448
+    cost_eq: 702799
+    wall_s: 12180
+    tool_calls: 41
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Map approval and pace settings code [a50ce6]"
+    model_name: haiku-5-5
+    effort_level: high
+    executes: unit
+    input: 68
+    cache_read: 3191499
+    cache_write: 150388
+    output: 36869
+    cost_eq: 691548
+    wall_s: 12167
+    tool_calls: 44
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3247 [a5e9b1]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 1281992
+    cache_write: 146809
+    output: 35073
+    cost_eq: 487103
+    wall_s: 12566
+    tool_calls: 29
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review plan 3247 round 2 [a700ef]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 564545
+    cache_write: 88314
+    output: 19516
+    cost_eq: 264449
+    wall_s: 502
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Tasks 3247 [a8d80f]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 38
+    cache_read: 1337198
+    cache_write: 117600
+    output: 27758
+    cost_eq: 419548
+    wall_s: 14485
+    tool_calls: 24
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review Tasks 3247 round 2 [ab595a]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 100222
+    cache_write: 40125
+    output: 4123
+    cost_eq: 80801
+    wall_s: 14472
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "general-purpose [abc78a]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 683321
+    cache_write: 95048
+    output: 17142
+    cost_eq: 272872
+    wall_s: 14314
+    tool_calls: 18
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan review round 3 [ac0004]"
+    model_name: sonnet-5-6
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 216723
+    cache_write: 53424
+    output: 4538
+    cost_eq: 111156
+    wall_s: 13155
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Plan 3247 part 2 [ac9ecc]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 36
+    cache_read: 1368855
+    cache_write: 141793
+    output: 27225
+    cost_eq: 450288
+    wall_s: 13105
+    tool_calls: 32
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Clarify 3247 [acb3c4]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 316960
+    cache_write: 4445
+    output: 1226
+    cost_eq: 43388
+    wall_s: 16
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review Tasks 3247 round 1 [acd243]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 310174
+    cache_write: 101971
+    output: 9728
+    cost_eq: 207133
+    wall_s: 14423
+    tool_calls: 15
+    rebuilds: 1
+    review_rounds: -
+  - phase: plan
+    kind: unit
+    unit: "Review plan 3247 round 1 [ae5523]"
+    model_name: opus-5-6
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 529458
+    cache_write: 139325
+    output: 16114
+    cost_eq: 307688
+    wall_s: 254
+    tool_calls: 19
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 644
+    cache_read: 21734730
+    cache_write: 2304831
+    output: 417038
+    cost_eq: 7298437
+    wall_s: 202274
+    tool_calls: 479
+    rebuilds: 10
+    review_rounds: "9"
+  - phase: plan
+    kind: model
+    unit: "model:haiku-5-5"
+    model_name: haiku-5-5
+    effort_level: -
+    executes: -
+    input: 132
+    cache_read: 6195752
+    cache_write: 302444
+    output: 79317
+    cost_eq: 1394347
+    wall_s: 24347
+    tool_calls: 85
+    rebuilds: 0
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 212
+    cache_read: 7104579
+    cache_write: 1065763
+    output: 186745
+    cost_eq: 2976598
+    wall_s: 74933
+    tool_calls: 203
+    rebuilds: 7
+    review_rounds: -
+  - phase: plan
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 300
+    cache_read: 8434399
+    cache_write: 936624
+    output: 150976
+    cost_eq: 2927492
+    wall_s: 102994
+    tool_calls: 191
+    rebuilds: 3
     review_rounds: -
