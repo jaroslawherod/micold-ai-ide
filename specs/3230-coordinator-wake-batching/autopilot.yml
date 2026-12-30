@@ -26,7 +26,8 @@ milestones:
     tasks: "T001-T016"
     tier: full
     deliverable: "Coordinator woken at once for now events, once after a minute for grouped, after 30 minutes for quiet; guide lists classes (US1, US2, US3, US5)"
-    state: running
+    state: in-review
+    pr: 3258
   - id: M2
     tasks: "T017-T026"
     tier: full
@@ -251,6 +252,12 @@ reviews:
     snapshot: "d72a0e77630d1d39c6e407c5ca94eaacc98d47de:17ee048ae7d1c907d68ef3491d114b00c187d6c8"
     head: 17ee048ae7d1c907d68ef3491d114b00c187d6c8
     verdict: "MINOR-ONLY: 1 MINOR (D10 one test short), fixed, prose only"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "973fa88a274d318ac2f00e551c001446fec1df9d:ca3a477f26f380dffcc26bd33ef53cf9a79a5516"
+    head: ca3a477f26f380dffcc26bd33ef53cf9a79a5516
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: speckit-analyze
