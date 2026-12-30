@@ -194,7 +194,12 @@ pub(super) fn waits(record: &WorkerRecord, seen: &Seen) -> Option<LastSize> {
     Some(LastSize {
         size,
         out_of_memory: matches!((killed, size), (Some(killed), Some(size)) if killed <= size.memory_mib),
-        waits_for: seen.sizes.as_ref().and_then(|sizes| sizes.in_force),
+        // What the next pod asks for; the value in force is not read for a row that already waits.
+        waits_for: seen
+            .sizes
+            .as_ref()
+            .and_then(|sizes| sizes.wanted.or(sizes.in_force))
+            .or_else(|| record.last_size.as_ref().and_then(|last| last.waits_for)),
         choice: record.last_size.as_ref().and_then(|l| l.choice.clone()),
     })
 }

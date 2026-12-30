@@ -27,6 +27,7 @@ pub mod hand_offs;
 pub mod hand_offs_store;
 pub mod holds;
 pub mod host_room;
+pub mod last_size;
 pub mod merge_gate;
 pub mod messages;
 pub mod messages_store;

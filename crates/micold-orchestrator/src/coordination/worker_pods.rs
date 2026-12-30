@@ -11,6 +11,7 @@ use micold_core::access::enroll::EnrollmentService;
 use micold_core::coordination::board::Pool;
 use micold_core::coordination::board::{Ending, MoveCause, Phase};
 use micold_core::coordination::coordinator_pod::{PodState, TemplateSeen};
+use micold_core::coordination::last_size::Stage;
 use micold_core::coordination::message::NewMessage;
 use micold_core::coordination::placement::{Candidate, PlacedRepository};
 use micold_core::coordination::unit::{
@@ -576,7 +577,7 @@ impl WorkerPods {
             }
         }
         let rests = row.pod == PodAt::Away && row.wanted_since.is_none();
-        if rests && row.state == WorkerState::Kept {
+        if rests && row.state == WorkerState::Kept && !row.flag_may_be_set() {
             return Looked::Rest;
         }
         Looked::Wait
@@ -948,8 +949,8 @@ impl WorkerPods {
             }
             Effect::Suspend => self.suspend(row, true).await,
             Effect::Unsuspend => self.suspend(row, false).await,
-            // #3079 T016: not driven yet; no request makes a choice before T014.
-            Effect::KeepLastSize | Effect::DropLastSize => {}
+            Effect::KeepLastSize => self.keep_last_size(row).await,
+            Effect::DropLastSize => self.drop_last_size(row).await,
             Effect::EndSession => {
                 if seen.task == Some(TaskSeen::OnHold) {
                     self.look_again(row, seen).await;
@@ -1830,6 +1831,7 @@ fn store_change(
                 "its session did not resume{why}: ask the user to start it again, or look at what \
                  was pushed and close its unit with close_unit"
             );
+            let chosen = chosen_back(old, &new);
             let (key, event, subject, cause, next) = if kind == Change::Unreachable {
                 (
                     absence,
@@ -1844,8 +1846,9 @@ fn store_change(
                     format!("{absence}:back"),
                     BACK_EVENT,
                     "a worker is back",
-                    match old.resize {
-                        Resize::Starting | Resize::WaitingForRoom => {
+                    match (&chosen, old.resize) {
+                        (Some(words), _) => words.as_str(),
+                        (None, Resize::Starting | Resize::WaitingForRoom) => {
                             "its workspace is up again, with the size it has now"
                         }
                         _ => "its workspace answers again",
@@ -1888,6 +1891,23 @@ fn store_change(
         pointers.extend(unread_of(coordination, &new));
     }
     Ok((true, pointers))
+}
+
+/// What its coordinator reads of a worker that is back at the last size that a user chose (#3079
+/// FR-015): the one that goes on at it, not one whose larger pod had room.
+fn chosen_back(old: &WorkerRecord, new: &WorkerRecord) -> Option<String> {
+    old.choosing()?;
+    let choice = new.last_size.as_ref()?.choice.as_ref()?;
+    (choice.stage == Stage::Back).then(|| {
+        format!(
+            "its workspace is up again at its last size ({} memory, {} CPU), which a user chose; \
+             the value in force ({} memory, {} CPU) waits for its next workspace",
+            choice.size.memory(),
+            choice.size.cpu_limit(),
+            choice.in_force.memory(),
+            choice.in_force.cpu_limit()
+        )
+    })
 }
 
 /// What the live session of `row` has to be told once it is back: a pointer that was stored while it

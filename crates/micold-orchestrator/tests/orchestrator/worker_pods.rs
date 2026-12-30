@@ -78,6 +78,7 @@ pub(crate) mod flow_start;
 #[path = "flow_worker.rs"]
 mod flow_worker;
 mod hold;
+mod last_size;
 mod merged;
 mod resize;
 mod room;

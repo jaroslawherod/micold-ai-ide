@@ -18,9 +18,11 @@ use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
 use micold_core::platform::protocol::messages::HoldAnswer;
 use serde_json::json;
 
+use super::last_size;
 use super::worker_diagnostics::Cluster;
 use super::worker_pods::{of_worker, ref_of, text, WorkerPods, WAITING_EVENT};
 use crate::coordination::service::CoordinationService;
+use crate::fleet::provisioning::crd::KeepLastSizeError;
 
 impl Cluster {
     /// The size that a worker's pod made now gets; `None` when one of both was not read.
@@ -81,11 +83,14 @@ impl WorkerPods {
         seen.held = holds.map(|facts| HeldSeen {
             starts: facts.measured.pod_starts,
         });
-        if !is_of_interest(row) {
+        // One whose instance may be told to keep its last size is read in every state (#3079).
+        let kept_size = row.flag_may_be_set();
+        if !kept_size && !is_of_interest(row) {
             return None;
         }
         seen.killed_mib = self.killed_under(row).await;
-        let is_due = row.resize != Resize::None
+        let is_due = kept_size
+            || row.resize != Resize::None
             || seen.held.is_some()
             || seen.linked == Some(false)
             || seen.killed_mib.is_some() && age == 0;
@@ -104,7 +109,10 @@ impl WorkerPods {
         let killed = seen.killed_mib.is_some() || sizes.end.is_some_and(|end| end.out_of_memory);
         // What waits for room already goes by what its next pod asks for.
         let no_room = sizes.no_room && row.resize != Resize::WaitingForRoom;
-        if killed || no_room || seen.held.is_some() {
+        sizes.keeps_last = Some(view.spec.keep_last_size);
+        // A choice ends once the value in force asks for no more than the last size.
+        let choosing = row.choosing().is_some();
+        if killed || no_room || choosing || seen.held.is_some() {
             let coordination = self.hands.coordination().ok()?;
             let cluster = Cluster::read(self, &coordination, &row.project).await;
             sizes.in_force = cluster.in_force();
@@ -160,6 +168,47 @@ impl WorkerPods {
         };
         if let Err(error) = directory.resume_worker(daemon).await {
             tracing::warn!(unit = row.unit, error = %error.message, "worker pod: it was not released");
+        }
+    }
+
+    /// Tell `row`'s instance to make its next pod at the last size. One that the cluster
+    /// definitely refuses takes the choice back (#3079 research R2); else it is asked again.
+    pub(super) async fn keep_last_size(&self, row: &WorkerRecord) {
+        let (Some(id), Some(choice)) = (row.instance.as_deref(), row.choosing()) else {
+            return;
+        };
+        let instances = &self.hands.template.instances;
+        match instances.set_keep_last_size(&instance_name(id), true).await {
+            Ok(()) => {}
+            Err(KeepLastSizeError::Unclear(error)) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: its last size was not asked for");
+            }
+            Err(KeepLastSizeError::Refused(error)) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: its last size was refused");
+                let Ok(coordination) = self.hands.coordination() else {
+                    return;
+                };
+                let taken = last_size::take_back(&coordination, &choice.by, &row.unit).await;
+                if let Err(error) = taken {
+                    tracing::warn!(unit = row.unit, error = %error.message, "worker pod: its choice stays");
+                }
+            }
+        }
+    }
+
+    /// Tell `row`'s instance to make its pods at the size in force again. It is asked until seen.
+    pub(super) async fn drop_last_size(&self, row: &WorkerRecord) {
+        let Some(id) = row.instance.as_deref() else {
+            return;
+        };
+        let instances = &self.hands.template.instances;
+        let name = instance_name(id);
+        if let Err(error) = instances.set_keep_last_size(&name, false).await {
+            tracing::warn!(
+                unit = row.unit,
+                ?error,
+                "worker pod: its last size is still kept"
+            );
         }
     }
 
