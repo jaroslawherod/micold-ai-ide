@@ -26,6 +26,7 @@ first paragraph names, so it finds neither side of such a path. These are the ch
 | `crates/micold-orchestrator/tests/support/linked_daemon.rs` | the relay can play a daemon without `task-steps/1` and hold a push back (T014) |
 | `flow/tests/runner/test_formats.py` | its stand is shared with `test_results.py` (T001) |
 | `packages/protocol/schema/client-api.schema.json`, `packages/protocol/src/generated/client-api.ts` | generated (T012, T027) |
+| `packages/protocol/tests/vectors/board-scenarios.json` | a started task has `steps` on the board, so the rows of the shared contract have it (T027) |
 | `packages/protocol/src/mock/index.ts`, `packages/protocol/tests/api.test.ts`, `packages/protocol/tests/real/taskSteps.test.ts` | the mock of T012 and T027, and the tests of the new request |
 
 ## Named in the short form, and changed
