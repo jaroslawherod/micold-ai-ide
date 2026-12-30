@@ -1438,6 +1438,17 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::SendNow {
+                daemon,
+                session,
+                entries,
+            } => {
+                self.directory
+                    .change_queue(&daemon, &session, QueueChange::SendNow(entries))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::TakeQueued {
                 daemon,
                 session,

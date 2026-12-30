@@ -147,6 +147,11 @@ pub const CAP_TASK_FLOW: &str = "task-flow/1";
 /// announced it.
 pub const CAP_TASK_STEPS: &str = "task-steps/1";
 
+/// A daemon that hands waiting messages to a busy agent at its next pause (#3218): the orchestrator
+/// sends `SendNow` only to one that announced it. Daemon-announced only: not in
+/// [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_SEND_NOW: &str = "send-now/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,

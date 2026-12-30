@@ -390,6 +390,19 @@ pub enum RequestBody {
         /// The session's id.
         session: String,
     },
+    /// Hand messages that wait to the agent at its next pause, in the queue's order; answered `ok`,
+    /// also for one that was sent now before. Refused `queue_gone`, `needs_turn_end`, `session_held`,
+    /// `not_running` or `send_now_outdated` (#3218).
+    SendNow {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The entries, from the session's input; at least one.
+        #[serde(deserialize_with = "at_least_one")]
+        #[schemars(length(min = 1))]
+        entries: Vec<u64>,
+    },
     /// The whole input of a pending permission prompt, whose preview may be cut; answered
     /// `permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).
     ReadPermissionInput {
@@ -2102,6 +2115,7 @@ impl RequestBody {
             | Self::RemoveQueued { daemon, .. }
             | Self::TakeQueued { daemon, .. }
             | Self::ReleaseQueue { daemon, .. }
+            | Self::SendNow { daemon, .. }
             | Self::ReadPermissionInput { daemon, .. }
             | Self::SetEffort { daemon, .. }
             | Self::SetModel { daemon, .. }
@@ -5526,6 +5540,14 @@ impl ContentEntry {
     }
 }
 
+fn at_least_one<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<u64>, D::Error> {
+    let entries = Vec::deserialize(from)?;
+    if entries.is_empty() {
+        return Err(serde::de::Error::invalid_length(0, &"at least one entry"));
+    }
+    Ok(entries)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5970,6 +5992,7 @@ mod tests {
             json!({"id":5,"type":"take_queued","daemon":"d1","session":"s9","entry":4}),
             json!({"id":6,"type":"release_queue","daemon":"d1","session":"s9"}),
             json!({"id":7,"type":"read_permission_input","daemon":"d1","session":"s9","prompt":7}),
+            json!({"id":8,"type":"send_now","daemon":"d1","session":"s9","entries":[4,2]}),
         ] {
             let request: ClientRequest =
                 serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
@@ -5991,6 +6014,13 @@ mod tests {
                 assert!(printed.contains(length), "{printed}");
             }
         }
+    }
+
+    /// #3218: a `send_now` of nothing is no request.
+    #[test]
+    fn send_now_names_at_least_one_message() {
+        let empty = json!({"id":8,"type":"send_now","daemon":"d1","session":"s9","entries":[]});
+        assert!(serde_json::from_value::<ClientRequest>(empty).is_err());
     }
 
     /// #2344 T001: `set_model` names a model, or none for the CLI's default (FR-009).

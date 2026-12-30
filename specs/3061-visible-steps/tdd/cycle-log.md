@@ -67,7 +67,7 @@ With `record_steps` storing nothing, on SQLite and PostgreSQL 16: `0 passed; 4 f
 ### T007, the messages
 
 The new round trips did not compile without the messages. With the new version `the_wire_changes_for_this_feature_cost_exactly_one_version_bump` and
-`the_protocol_version_is_the_one_the_schema_hash_pins` were moved to 142 by hand.
+`the_protocol_version_is_the_one_the_schema_hash_pins` were moved to 142 by hand. The second merge of `main` (#3218 took 142) made it 143.
 
 ### T008, `flow_steps.rs`
 

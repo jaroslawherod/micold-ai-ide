@@ -91,6 +91,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_WORKER_HOLD,
     // It hands its token use over before its instance is deleted (#3141).
     micold_core::coordination::work_order::CAP_TOKEN_USE_DRAIN,
+    // It hands a waiting message over during a turn, and tells when the agent has it (#3218).
+    micold_core::coordination::work_order::CAP_SEND_NOW,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
@@ -781,6 +783,12 @@ mod tests {
             CAPABILITIES.contains(&"permission-auto/1"),
             "{CAPABILITIES:?}"
         );
+    }
+
+    /// #3218 FR-022: the link announces `send-now/1`, without which the orchestrator offers nothing.
+    #[test]
+    fn the_announced_capabilities_include_send_now() {
+        assert!(CAPABILITIES.contains(&"send-now/1"), "{CAPABILITIES:?}");
     }
 
     /// #2460 M5: the link announces `coordinator-area-restore/1`, the one thing that lets the

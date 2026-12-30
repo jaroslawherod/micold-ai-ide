@@ -59,6 +59,42 @@ fn a_structured_session_waits_the_same_backoff_and_gives_up_the_third_time() {
     );
 }
 
+/// #3229, US1.1 and US1.3 (FR-007): a coordinator in the structured view has the default window of
+/// auto-compact at its start and at the respawn after a crash.
+#[test]
+fn a_structured_coordinator_has_the_default_window_at_its_start_and_its_respawn() {
+    structured::fake_stream_cli();
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let mut session =
+        structured::structured_session(micold_core::sessions::session::SessionLocation::Default);
+    session.standing = Some(micold_core::workspaces::depth::Standing::coordinator_area());
+    let id = session.id;
+    let state = service(dir, vec![session]);
+    structured::stream_script(dir, "exit 1\n");
+    let had = |launch: &str| {
+        let env = structured::record(dir, "env-record");
+        assert!(
+            env.lines()
+                .any(|var| var == "CLAUDE_CODE_AUTO_COMPACT_WINDOW=180000"),
+            "{launch}: {env}"
+        );
+    };
+
+    state.start_session(id, LaunchMode::Fresh).expect("starts");
+    starts_reach(dir, 1, "started");
+    had("the start");
+    structured::clear_records(dir);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while structured::starts(dir) == 1 {
+        assert!(std::time::Instant::now() < deadline, "never respawned");
+        std::thread::sleep(Duration::from_millis(50));
+        state.supervise_exited_sessions();
+    }
+    had("the respawn after a crash");
+    state.stop_session(id);
+}
+
 /// The stand-in records its start a moment after it is spawned.
 fn starts_reach(dir: &std::path::Path, n: usize, what: &str) {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);

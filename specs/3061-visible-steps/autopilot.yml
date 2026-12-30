@@ -211,6 +211,9 @@ tasks:
       - gate: "clippy of the workspace with all targets, fmt; check-doc-set-complete"
         status: run
         result: "clean; complete"
+      - gate: "after the second merge of main (#3218 took protocol 142, ours is 143): core's schema, protocol and client API tests, work_order and board; orchestrator: judge_report, flow_steps, ws_send_now, ws_board_contract, worker_pods, the lib tests of coordination; daemon: the orchestrator link and the task flows; clippy of the workspace"
+        status: run
+        result: "121, 281, 341, 254 and 54 passed; 2 failed that fail here without this change too: a_discard_whose_pod_is_given_back_under_it, a_kept_pod_whose_volume_goes_under_a_read"
       - gate: "Playwright and the pictures"
         status: excluded
         reason: "the fix changes nothing that is seen; main touched the page Token use only"
