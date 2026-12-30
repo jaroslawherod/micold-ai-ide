@@ -68,3 +68,7 @@ tests were run, and the code was restored. The one test seen red before its code
 
 Two passed in the orchestrator's tests only: the next turn open at a `result`, and the hold on a return. The core's tests
 above catch both; over the wire the first is a state of milliseconds, and N6's restart sets the hold again by itself. No test is missing.
+
+**After review A.** Each fix came with its test, written together with it and green; not yet seen red without the fix:
+`a_hold_made_by_a_return_ends_when_the_message_was_received_after_all`, `a_restored_history_cut_off_after_a_stop_ends_its_turn`,
+`a_turn_end_handled_late_leaves_the_next_turns_request_waiting`.
