@@ -65,7 +65,7 @@ tasks:
     gates:
       - gate: "scoped-gate.sh in parts: fmt, clippy of micold-core and micold-orchestrator, their tests by filter (this pod does not survive whole crates)"
         status: run
-        result: "fmt and clippy clean; orchestrator lib coordination:: 268 passed; orchestrator tests: coordinator_wake board::an_order_is messages::service worker_news and others 36 passed; worker_pod worker_tuning 337 passed, 1 failed (an_issue_that_cannot_be_read_is_told_after_ten_minutes: nothing within 20s), passed on the next run; that test with pr_ merge token_use 124 passed; hand_off flow_ 30 passed. PostgreSQL and the rest: CI"
+        result: "fmt and clippy clean; core lib coordination::wake coordination::message 22 passed, core lib filter of core2.log (briefing, mcp tools, token_use) 142 passed, core tests coordinator_event_guide every_test_file_is_wired 2 passed; orchestrator lib coordination:: 268 passed; orchestrator tests: coordinator_wake board::an_order_is messages::service worker_news and others 36 passed; worker_pod worker_tuning 337 passed, 1 failed (an_issue_that_cannot_be_read_is_told_after_ten_minutes: nothing within 20s), passed on the next run; that test with pr_ merge token_use 124 passed; hand_off flow_ 30 passed. PostgreSQL and the rest: CI"
       - gate: "scripts/tests/documentation-set.test.sh (T015)"
         status: run
         result: passed
@@ -136,7 +136,7 @@ decisions:
   - id: D10
     phase: milestones
     question: "The mandatory tdd.run hook needs tdd/test-list.md, which the tasks unit did not make. Run it?"
-    answer: "No: the test tasks of tasks.md drive the work. The red was seen first for T001 and T002 only; T011 and T013 were committed after the code. For T003 to T016 the tests were shown red afterwards, against the code without the behaviour (commit 'show the tests of M1 red')"
+    answer: "No: the test tasks of tasks.md drive the work. The red was seen first for T001 and T002 only; T011 and T013 were committed after the code. Most tests of T005 to T015 were shown red afterwards, against the code without the behaviour (the two commits 'show … red'). Not shown red: T003 (a refactoring), the store tests of T004, and the ten new tests that the second commit names"
     by: agent-resolved
     evidence: "tasks.md header: tests mandatory and test-first; speckit-tdd-run stops without a list"
 reviews:
