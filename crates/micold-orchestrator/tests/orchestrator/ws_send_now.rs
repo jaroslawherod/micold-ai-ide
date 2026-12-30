@@ -388,10 +388,15 @@ async fn n9_interrupt_and_send_stops_the_turn_and_the_message_is_answered_next()
     let mut one = rig.window().await;
     let waiting = waiting_behind_m1(dir, &mut one, &["q1", "/context"]).await;
     let turn = one.busy().await;
-    let input = one.sees("offered", |i| i["interrupt_and_send"] == true).await;
-    assert_eq!(texts(&input), ["q1", "/context"]);
-    one.does("interrupt_and_send", json!({"turn":turn,"entry":waiting[1]}))
+    let input = one
+        .sees("offered", |i| i["interrupt_and_send"] == true)
         .await;
+    assert_eq!(texts(&input), ["q1", "/context"]);
+    one.does(
+        "interrupt_and_send",
+        json!({"turn":turn,"entry":waiting[1]}),
+    )
+    .await;
     received_is(dir, &["m1", "/context"]).await;
     let input = one
         .sees("received", |i| handed(i).is_empty() && texts(i) == ["q1"])

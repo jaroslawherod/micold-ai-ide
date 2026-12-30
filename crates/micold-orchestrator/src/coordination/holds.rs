@@ -744,6 +744,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         // They put waiting messages, or a new text for one, into the session (#3001).
         | RequestBody::ReleaseQueue { session, .. }
         | RequestBody::SendNow { session, .. }
+        | RequestBody::InterruptAndSend { session, .. }
         | RequestBody::EditQueued { session, .. }
         | RequestBody::AnswerPermission { session, .. } => Some(Named::Session(session)),
         RequestBody::StartWorkerSession { unit } => Some(Named::Unit(unit)),
@@ -753,7 +754,6 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ListDaemons
         | RequestBody::ListDaemonDetails
         | RequestBody::ForgetDaemon { .. }
-        | RequestBody::InterruptAndSend { .. }
         | RequestBody::ReconnectDaemon { .. }
         | RequestBody::CreateEnrollmentToken { .. }
         | RequestBody::ListEnrollmentTokens
