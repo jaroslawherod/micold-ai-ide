@@ -66,6 +66,8 @@ use crate::ws_coordinators::register;
 use crate::ws_support::{fast, Api};
 
 mod away;
+#[path = "coordinator_wake.rs"]
+mod coordinator_wake;
 #[path = "dead_worker_e2e.rs"]
 mod dead_worker_e2e;
 mod done;
