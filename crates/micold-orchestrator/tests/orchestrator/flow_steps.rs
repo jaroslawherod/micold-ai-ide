@@ -629,7 +629,7 @@ async fn a_report_asks_for_the_steps_that_nobody_told_yet() {
     stand.worker_says(&row, "report_done", done).await.unwrap();
     stand.is_asked(&row, 1).await;
     Launched::last_in(&stand.worktree(&row)).walks(&["at", "done"]);
-    let report = json!({"outcome": "finished", "body": "done"});
+    let report = json!({"prs_merged": true, "issue": "none", "body": "done"});
     let said = stand.worker_says(&row, "report_hand_off", report).await;
     said.unwrap();
     let known = asked(&mut ws, &task).await.unwrap();
@@ -764,7 +764,7 @@ async fn a_success_waits_for_the_refused_pull_requests_that_it_names() {
             assert!(last.get("missing").is_none(), "{said}");
         }
         if ends == "at once" {
-            stand.comes_to(&office, &row, "done").await;
+            stand.comes_to(&office, &row, "handoff").await;
             continue;
         }
         let refused = &said["prs"][0];
@@ -785,7 +785,7 @@ async fn a_success_waits_for_the_refused_pull_requests_that_it_names() {
             }
             state => {
                 pull(&state.to_uppercase());
-                stand.comes_by_github(&office, &row, "done").await;
+                stand.comes_by_github(&office, &row, "handoff").await;
             }
         }
         assert!(stand.standing(&office, &row).await.is_empty());
@@ -822,7 +822,7 @@ async fn a_worker_whose_steps_nobody_can_tell_reports_as_before() {
 /// closing of the refused one too, also when the accepted one was merged on GitHub meanwhile.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_waits_for_the_refused_pull_request_of_its_other_repository() {
-    for (closed, ends_in) in [(false, "ci"), (true, "ci"), (true, "done")] {
+    for (closed, ends_in) in [(false, "ci"), (true, "ci"), (true, "handoff")] {
         let mut rig = Rig::start().await;
         let repos = rig.s._dir.path().join("repos");
         fake_github::seed_repo(&repos, "max-speed/web");
@@ -875,7 +875,7 @@ async fn a_task_waits_for_the_refused_pull_request_of_its_other_repository() {
             let tasks = listed["tasks"].as_array().unwrap();
             tasks.iter().find(|t| t["id"] == task).unwrap().clone()
         };
-        if ends_in == "done" {
+        if ends_in == "handoff" {
             script("app", 790, "MERGED");
         }
         tokio::time::sleep(Duration::from_secs(3)).await;

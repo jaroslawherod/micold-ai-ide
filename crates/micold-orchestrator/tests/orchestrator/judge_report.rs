@@ -449,7 +449,7 @@ fn an_accepted_report_waits_for_the_refused_one_of_the_other_repository() {
         one.polled(5, PrState::Merged);
         assert_eq!(one.phase(), "implement");
         one.polled(7, PrState::Closed);
-        assert_eq!((one.phase().as_str(), one.standing()), ("done", vec![]));
+        assert_eq!((one.phase().as_str(), one.standing()), ("handoff", vec![]));
     });
 }
 
@@ -672,7 +672,7 @@ fn a_success_counts_once_its_refused_pull_requests_are_over() {
                 ("implement".to_owned(), vec![7])
             );
             one.polled(7, state);
-            assert_eq!(one.phase(), "done");
+            assert_eq!(one.phase(), "handoff");
         });
     }
 }
@@ -697,7 +697,7 @@ fn a_success_counts_when_its_pull_request_was_closed_before() {
             "the other one may still be linked"
         );
         one.w.now += 60;
-        assert_eq!(one.phase(), "done");
+        assert_eq!(one.phase(), "handoff");
     });
 }
 
@@ -705,7 +705,7 @@ fn a_success_counts_when_its_pull_request_was_closed_before() {
 /// has the time of a call to report the right one.
 #[test]
 fn a_success_that_names_only_another_branch_counts_too() {
-    for (right, ends) in [(false, "done"), (true, "ci")] {
+    for (right, ends) in [(false, "handoff"), (true, "ci")] {
         each(|w| {
             let mut one = Reporter::new(w);
             one.is(&site(8), OLD, PrState::Open, Some("another"));
