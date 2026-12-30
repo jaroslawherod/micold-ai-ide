@@ -9,6 +9,7 @@ use micold_core::coordination::board::Phase;
 use micold_core::coordination::board::Pool;
 use micold_core::coordination::coordinator::NewCoordinator;
 use micold_core::coordination::coordinator_pod::{PodRecord, PodState};
+use micold_core::coordination::last_size::{Choice, LastSize, Stage};
 use micold_core::coordination::message::{MessageKind, MessageStore as _, NewMessage};
 use micold_core::coordination::places::Refused;
 use micold_core::coordination::queue::Enqueue;
@@ -17,7 +18,7 @@ use micold_core::coordination::worker_place::PodAt;
 use micold_core::coordination::worker_pod::{
     Accepted, Ended, Over, StartStep, WorkerRecord, WorkerState,
 };
-use micold_core::coordination::worker_resize::Resize;
+use micold_core::coordination::worker_resize::{Counted, Resize, Size};
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{CoordinatorStore as _, UnitStore as _};
 use micold_orchestrator::access::audit_store::SqlAuditStore;
@@ -47,6 +48,32 @@ struct Rig {
     queue: SqlQueueStore,
     runtime: SqlCoordinatorRuntimeStore,
     projects: SqlProjectStore,
+}
+
+/// A last size with a choice, as a row holds it (#3079).
+fn last_size() -> LastSize {
+    let size = Size {
+        memory_mib: 2048,
+        request_mib: 1024,
+        cpu_milli: 2000,
+        cpu_request_milli: 500,
+    };
+    LastSize {
+        size: Some(size),
+        out_of_memory: true,
+        choice: Some(Choice {
+            by: "ada".into(),
+            at: 219,
+            size,
+            in_force: size,
+            counted: Counted {
+                memory: true,
+                cpu: false,
+            },
+            stage: Stage::HadRoom,
+            flag_may_be_set: true,
+        }),
+    }
 }
 
 fn each(check: impl Fn(&Rig)) {
@@ -254,6 +281,7 @@ fn a_row_reads_back_as_it_was_written() {
             wanted_since: Some(218),
             by_hand: true,
             received: Some(vec!["api".into(), "web".into()]),
+            last_size: Some(last_size()),
             updated_at: 215,
             ..rig.row("u1", None)
         };
