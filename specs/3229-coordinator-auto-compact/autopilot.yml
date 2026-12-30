@@ -216,6 +216,11 @@ phase_times:
     started_at: "2026-12-30T00:48:35Z"
     ended_at: "2026-12-30T01:31:35Z"
     wall_seconds: 2580
+  - phase: implement
+    kind: work
+    started_at: "2026-12-30T01:31:35Z"
+    ended_at: "2026-12-30T01:46:10Z"
+    wall_seconds: 875
 tokens:
   - phase: spec
     kind: unit
@@ -710,5 +715,95 @@ tokens:
     cost_eq: 2266108
     wall_s: 23734
     tool_calls: 138
+    rebuilds: 3
+    review_rounds: -
+  - phase: implement
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-6
+    effort_level: default
+    executes: self
+    input: 6
+    cache_read: 455567
+    cache_write: 2685
+    output: 740
+    cost_eq: 54633
+    wall_s: 1831
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: implement
+    kind: unit
+    unit: "Milestone M1 3229 [a537dd]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 4
+    cache_read: 360939
+    cache_write: 2313
+    output: 955
+    cost_eq: 43764
+    wall_s: 17
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: implement
+    kind: unit
+    unit: "Milestone M1 3229 part 2 [ac79a2]"
+    model_name: opus-5-6
+    effort_level: default
+    executes: unit
+    input: 36
+    cache_read: 1421160
+    cache_write: 133734
+    output: 31048
+    cost_eq: 464560
+    wall_s: 10496
+    tool_calls: 39
+    rebuilds: 1
+    review_rounds: -
+  - phase: implement
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 484
+    cache_read: 18471422
+    cache_write: 1902007
+    output: 258339
+    cost_eq: 5699203
+    wall_s: 72819
+    tool_calls: 410
+    rebuilds: 9
+    review_rounds: "7"
+  - phase: implement
+    kind: model
+    unit: "model:opus-5-6"
+    model_name: opus-5-6
+    effort_level: -
+    executes: -
+    input: 258
+    cache_read: 9737623
+    cache_write: 1248352
+    output: 168800
+    cost_eq: 3378462
+    wall_s: 47254
+    tool_calls: 270
+    rebuilds: 6
+    review_rounds: -
+  - phase: implement
+    kind: model
+    unit: "model:sonnet-5-6"
+    model_name: sonnet-5-6
+    effort_level: -
+    executes: -
+    input: 226
+    cache_read: 8733799
+    cache_write: 653655
+    output: 89539
+    cost_eq: 2320741
+    wall_s: 25565
+    tool_calls: 140
     rebuilds: 3
     review_rounds: -
