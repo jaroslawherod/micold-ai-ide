@@ -414,7 +414,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `DaemonMsg::TokenUseStored`, `OperationResult::TokenUseDrained`).
 /// 141 → 142 for #3218's send now (`ClientMsg::SendNow`, `StructuredInput.handed`,
 /// `QueuedSummary.unsure`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 142;
+/// 142 → 143 for #3160's state area files (`ClientMsg::CoordinatorAreaFiles`,
+/// `OperationResult::CoordinatorAreaFiles`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 143;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

@@ -23,6 +23,8 @@ pub struct FlowLaunch<'a> {
     pub project: Option<&'a str>,
     /// Whether the worker fixes failed checks and conflicts without asking (#3072); none is yes.
     pub auto_fix: Option<bool>,
+    /// The implementation rules of its project (#3160).
+    pub rules: Option<&'a str>,
 }
 
 /// What a flow adds to a launch.

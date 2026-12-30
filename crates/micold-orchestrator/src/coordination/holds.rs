@@ -865,6 +865,11 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::AnswerWorkerProposal { .. }
         | RequestBody::WorkerSettings { .. }
         | RequestBody::RevertWorkerChange { .. }
+        | RequestBody::ListStateFiles { .. }
+        | RequestBody::ReadStateFile { .. }
+        | RequestBody::WriteStateFile { .. }
+        | RequestBody::GetImplementationRules { .. }
+        | RequestBody::SetImplementationRules { .. }
         | RequestBody::DismissQuestion { .. }
         | RequestBody::UpdateProject { .. }
         | RequestBody::DeleteProject { .. }

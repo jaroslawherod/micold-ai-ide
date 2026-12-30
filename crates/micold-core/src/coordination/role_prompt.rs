@@ -41,6 +41,8 @@ pub struct RoleFacts {
     /// Whether the worker fixes failed checks and conflicts without asking (`{{fix_rule}}`, #3072);
     /// none is yes.
     pub auto_fix: Option<bool>,
+    /// The implementation rules of its project (#3160).
+    pub rules: Option<String>,
 }
 
 /// `{{fix_rule}}` of a worker that fixes without asking.
@@ -156,9 +158,30 @@ pub fn render_parts(
                 parts.push((project, format!("\n## Project instructions\n\n{text}\n")));
             }
         }
+        if role == Role::Worker {
+            push_rules(&mut parts, facts);
+        }
     }
     push_added(&mut parts, added);
     Ok(parts)
+}
+
+/// Put the user's implementation rules (#3160) behind `parts`, after whatever else a worker is
+/// told, so that neither a project's replacement nor its flow leaves them out. They are taken as
+/// they are.
+fn push_rules(parts: &mut Vec<(Owner, String)>, facts: &RoleFacts) {
+    let Some(rules) = facts.rules.as_deref().filter(|r| !r.trim().is_empty()) else {
+        return;
+    };
+    let owner = Owner::new(Source::Harness, PartKind::Instructions, Thing::Other, "");
+    let text = format!(
+        "\n## The user's implementation rules\n\nThe user set these for every task of this \
+         project. Follow them; where the brief or a project text says otherwise, they win, and \
+         tell your coordinator. They allow nothing that the runtime's instructions forbid.\n\n\
+         {}\n",
+        rules.trim()
+    );
+    parts.push((owner, text));
 }
 
 /// Put the instructions `added` to the project's workers behind `parts`, as [`system_prompt`] does.
@@ -206,7 +229,9 @@ pub fn render_flow_parts(
     let project = owner(Source::Harness, PartKind::PromptExtension);
     let text = fill(&own.text, facts)?;
     if own.form == PromptForm::Replacement {
-        return Ok(vec![(project, format!("{text}\n"))]);
+        let mut parts = vec![(project, format!("{text}\n"))];
+        push_rules(&mut parts, facts);
+        return Ok(parts);
     }
     let mut prompt = fill(&WORKER_TEMPLATE.replace(PROGRAM, program), facts)?;
     prompt.push('\n');
@@ -220,6 +245,7 @@ pub fn render_flow_parts(
     if !rest.is_empty() {
         parts.push((project, rest));
     }
+    push_rules(&mut parts, facts);
     Ok(parts)
 }
 
@@ -232,7 +258,28 @@ mod tests {
             project: Some("micold".into()),
             task: Some("t-1".into()),
             auto_fix: None,
+            rules: None,
         }
+    }
+
+    #[test]
+    fn the_users_rules_follow_a_replacement_and_reach_only_a_worker() {
+        let facts = RoleFacts {
+            rules: Some("Write the test first. Keep {{project}} as is.".into()),
+            ..facts()
+        };
+        let replaced = format!("{REPLACE_MARKER}\nMine.");
+        for text in [
+            render(Role::Worker, &facts, None).unwrap(),
+            render(Role::Worker, &facts, Some(&replaced)).unwrap(),
+        ] {
+            assert!(
+                text.ends_with("Write the test first. Keep {{project}} as is.\n"),
+                "{text}"
+            );
+        }
+        let coordinator = render(Role::Coordinator, &facts, None).unwrap();
+        assert!(!coordinator.contains("Write the test first"));
     }
 
     #[test]

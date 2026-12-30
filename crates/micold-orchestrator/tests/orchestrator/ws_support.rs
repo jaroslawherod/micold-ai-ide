@@ -88,6 +88,21 @@ pub struct Api {
 }
 
 impl Api {
+    /// Playwright on the case of `spec` for a real orchestrator, which is this one. Needs Node, Chromium and
+    /// the export `apps/client/dist-e2e`.
+    pub fn browser(&self, spec: &str) -> tokio::process::Command {
+        let client = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client");
+        let mut browser = tokio::process::Command::new("npx");
+        browser
+            .args(["playwright", "test", "-c", "playwright.real.config.ts"])
+            .arg(spec)
+            .current_dir(client)
+            .env("MICOLD_REAL_ORCHESTRATOR", self.addr.to_string())
+            .env("MICOLD_REAL_TOKEN", STATIC_TOKEN)
+            .kill_on_drop(true);
+        browser
+    }
+
     /// An orchestrator allowing [`ALLOWED`], with `options`.
     pub async fn start_with(options: ApiOptions) -> Self {
         let dir = Arc::new(tempfile::tempdir().expect("temp dir"));

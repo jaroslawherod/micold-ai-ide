@@ -40,6 +40,11 @@ export function errorMessageId(code: ApiErrorCode): MessageId {
 // A refusal's `reason` (#2061 contracts/terminal-ws.md): the daemon's `ErrorKind`, snake_case, or one
 // of the orchestrator's own. The client shows its own text for it, never the server's `message`.
 const REFUSALS: Readonly<Record<string, MessageId>> = {
+  area_missing: "refusal.areaMissing",
+  file_missing: "refusal.fileMissing",
+  invalid_area_path: "refusal.invalidAreaPath",
+  daemon_offline: "refusal.daemonOffline",
+  daemon_too_old: "refusal.daemonTooOld",
   not_found: "refusal.notFound",
   already_exists: "refusal.alreadyExists",
   invalid_input: "refusal.invalidInput",
@@ -176,6 +181,10 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   queue_gone: "queue.gone",
   queue_pictures_changed: "refusal.queue.picturesChanged",
   queue_edit_outdated: "refusal.queue.editOutdated",
+  // Send now (#3218).
+  needs_turn_end: "refusal.queue.needsTurnEnd",
+  session_held: "refusal.queue.sessionHeld",
+  send_now_outdated: "refusal.queue.sendNowOutdated",
   prompt_closed: "permission.closed",
   // Tasks on hold and first tasks (#2956).
   on_hold: "refusal.hold.onHold",
