@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-62c77695
 started: 2026-12-30
 phase: milestones
-next_step: "milestone M1: verify, review B, draft PR (see handover)"
+next_step: "milestone M1: review B round 2, draft PR (see handover)"
 prs:
   - pr: 3242
     purpose: design
@@ -63,9 +63,9 @@ tasks:
     executes: unit
     state: handover
     gates:
-      - gate: "scoped-gate.sh (fmt, clippy, tests of micold-core and micold-orchestrator)"
+      - gate: "scoped-gate.sh in parts: fmt, clippy of micold-core and micold-orchestrator, their tests by filter (this pod does not survive whole crates)"
         status: run
-        result: "pending; so far: micold-core --lib coordination::wake 5 passed, micold-orchestrator --lib coordination:: 268 passed"
+        result: "fmt and clippy clean; orchestrator lib coordination:: 268 passed; orchestrator tests: coordinator_wake board::an_order_is messages::service worker_news and others 36 passed; worker_pod worker_tuning 337 passed, 1 failed (an_issue_that_cannot_be_read_is_told_after_ten_minutes: nothing within 20s), passed on the next run; that test with pr_ merge token_use 124 passed; hand_off flow_ 30 passed. PostgreSQL and the rest: CI"
       - gate: "scripts/tests/documentation-set.test.sh (T015)"
         status: run
         result: passed
@@ -136,7 +136,7 @@ decisions:
   - id: D10
     phase: milestones
     question: "The mandatory tdd.run hook needs tdd/test-list.md, which the tasks unit did not make. Run it?"
-    answer: "No: the test tasks of tasks.md drive red, green, refactor; the red of each is recorded in the commit message"
+    answer: "No: the test tasks of tasks.md drive the work. The red was seen first for T001 and T002 only; T011 and T013 were committed after the code. For T003 to T016 the tests were shown red afterwards, against the code without the behaviour (commit 'show the tests of M1 red')"
     by: agent-resolved
     evidence: "tasks.md header: tests mandatory and test-first; speckit-tdd-run stops without a list"
 reviews:
@@ -231,8 +231,9 @@ handover: |
   Milestone M1, part 7. All of T001 to T016 are done; coordinator_wake (five tests) and the nine corrected tests are green (orch-e2e3.log,
   36 passed). Review A (code-review, high): CLEAN with 2 MINOR: F2 fixed (messages_store.rs mark sorts its ids), F1 declined.
   .autopilot/t.sh <log> <cargo test args> runs one targeted test with its log in .autopilot/logs/.
-  Next: the filters that never ran (orch-m1-f1.log: worker_pod worker_tuning; then pr_ merge hand_off flow_ token_use), clippy of
-  micold-core and micold-orchestrator, review B (sonnet), then the draft PR: no merge, no auto-merge.
+  All filters and clippy ran (see gates). Review B round 1: CHANGES, 2 MAJOR (no red recorded for T003 to T016; gate result open) and
+  3 MINOR, all fixed. Next: a scoped round 2 of B, which also covers the fix for review A's F2, then the draft PR: no merge, no
+  auto-merge.
   To name in the PR as changed tests: board an_order_is_stored; messages::service ask_answer_and_read_once, workers_on_a_shared_daemon,
   one_worker_that_cannot_be_told_of, a_worker_told_as_unreachable_without_a_pointer_gets_one (REMOVED with its code, POINT_AGAIN_SECS);
   worker_news woken_once; worker_pods/room.rs typed_when_it_links (three); worker_tuning_evidence two_failures_of_one_look;
