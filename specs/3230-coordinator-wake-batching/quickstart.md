@@ -8,7 +8,7 @@ Rules: [contracts/inbox-wake.md](contracts/inbox-wake.md), [data-model.md](data-
 export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"
 scripts/dev/build-lock.sh cargo test -p micold-core coordination::wake
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator coordination::
-scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test main coordinator_wake
+scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator coordinator_wake
 ```
 
 Expected: all pass. The last one runs a real orchestrator with a real daemon over sockets. It moves `created_at` in the store back instead of waiting.

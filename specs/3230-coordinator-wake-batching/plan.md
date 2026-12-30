@@ -89,7 +89,7 @@ The table and text in `docs/user-guide/agent-tools.md`; the sentence in the brie
 
 ## Test strategy
 
-FR-021 asks for these. "core" = unit tests in `micold-core`; "orch" = unit and store tests in `micold-orchestrator`; "e2e" = `crates/micold-orchestrator/tests/orchestrator/coordinator_wake.rs` (new), real orchestrator and daemon over sockets. There is no client or geometry test and no visual pass, as nothing in the client changes.
+FR-021 asks for these. "core" = unit tests in `micold-core`; "orch" = unit and store tests in `micold-orchestrator`; "e2e" = `crates/micold-orchestrator/tests/orchestrator/coordinator_wake.rs` (new, a module of the `orchestrator` test binary), real orchestrator and daemon over sockets. There is no client or geometry test and no visual pass, as nothing in the client changes.
 
 | Requirement | Layer |
 |---|---|
