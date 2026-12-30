@@ -26,7 +26,7 @@ tasks:
     gates:
       - gate: none
         status: excluded
-        result: spec only, no code changed
+        reason: spec only, no code changed
 decisions:
   - id: D1
     phase: spec
