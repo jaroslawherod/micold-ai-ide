@@ -145,8 +145,10 @@ what it says.
 - **The cluster refuses to store the choice**: the user is told so, the worker goes on waiting, and the user can choose
   again. When it is not clear whether the cluster stored it, the choice stays and is carried out once the cluster takes it.
 - **The orchestrator or the listener restarts after the choice**: the choice is not lost, and it is carried out once.
-- **A part of the installation is older and does not know the choice**: the user is told that it did not work. The worker
-  goes on waiting and does not lose anything.
+- **A part of the installation is older and does not know the choice**: where the choice cannot be stored, the user is told
+  that it did not work, and the worker goes on waiting. Where it can be stored but is not yet carried out, during an update,
+  the worker is shown as starting, and after the relink bound as #2915 FR-034 has it, until the update is complete. In
+  neither case does it lose anything.
 
 **Concurrency (Principle II)**
 
@@ -208,6 +210,8 @@ what it says.
 
 - **FR-012**: Once the worker is back, each later pod of it MUST ask for the value in force at that moment. When that
   one finds no room, #2996 FR-030 holds again, with a new choice; for a worker that is brought back, #2968 holds (FR-005).
+  A pod that replaces the worker's pod in the moment between its being back and the removal of the choice from the cluster
+  may still have the last size.
 - **FR-013**: A kill for want of memory from before the choice MUST NOT start the worker again while the memory limit in force
   is at most the one that was in force at the choice, also when it was lowered since and is still above the last size. It MUST count again,
   as #2996 FR-028 says, once a memory limit above the one at the choice is confirmed. A kill after the choice MUST count as FR-028 says.
