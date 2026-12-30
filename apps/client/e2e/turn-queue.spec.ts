@@ -3,7 +3,7 @@
 // both the same push; crates/micold-orchestrator/tests/orchestrator/ws_turn_queue.rs proves that a change
 // in one window reaches the other.
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { queueControl, signIn } from "./helpers";
 
 const SESSION = "d1-p1-l1-s1";
 const mock = (page: Page, fn: string, ...args: unknown[]) =>
@@ -27,6 +27,11 @@ async function byKeyboard(page: Page, name: string | RegExp): Promise<void> {
   await button(page, name).focus();
   await page.keyboard.press("Enter");
 }
+/** The same for a control of a waiting message, which a narrow card has in the row's menu. */
+async function onRow(page: Page, name: string): Promise<void> {
+  await (await queueControl(page, name)).focus();
+  await page.keyboard.press("Enter");
+}
 
 for (const width of [1280, 390]) {
   test.describe(`at ${width} px`, () => {
@@ -43,10 +48,13 @@ for (const width of [1280, 390]) {
       await expect(prompt(page)).toBeInViewport({ ratio: 1 });
     });
 
+    // Where the focus goes back to: the edit, or the menu that has it.
+    const edits = (text: string) => `${width < 600 ? "More actions" : "Edit message"}: ${text}`;
+
     test("edits, removes and takes back by keyboard, the focus staying where the user was", async ({ page }) => {
       await open(page);
       await push(page, busy(), false, waits(1, "first", "a.png", "b.png"), waits(2, "second"), waits(3, "third"));
-      await byKeyboard(page, "Edit message: first");
+      await onRow(page, "Edit message: first");
       const field = page.getByLabel("Waiting message");
       await expect(field).toBeFocused();
       await expect(button(page, "Save")).toBeInViewport({ ratio: 1 });
@@ -55,22 +63,22 @@ for (const width of [1280, 390]) {
       await byKeyboard(page, "Save");
       await expect(page.getByTestId("queue-row").first()).toContainText("better");
       await expect(page.getByTestId("queue-row").first()).not.toContainText("a.png");
-      await expect(button(page, "Edit message: better")).toBeFocused();
-      await byKeyboard(page, "Remove message: second");
+      await expect(button(page, edits("better"))).toBeFocused();
+      await onRow(page, "Remove message: second");
       await button(page, "Remove").click();
       await expect(page.getByTestId("queue-row")).toHaveCount(2);
-      await expect(button(page, "Edit message: third")).toBeFocused();
-      await byKeyboard(page, "Take back into the prompt: better");
+      await expect(button(page, edits("third"))).toBeFocused();
+      await onRow(page, "Take back into the prompt: better");
       await expect(prompt(page)).toHaveValue("better");
       await expect(prompt(page)).toBeFocused();
       await expect(page.getByTestId("composer-picture")).toHaveText(/b\.png/);
-      await expect(button(page, "Take back into the prompt: third")).toBeDisabled();
+      await expect(await queueControl(page, "Take back into the prompt: third")).toBeDisabled();
     });
 
     test("brings the form of a message below the first one into view, with its Save", async ({ page }) => {
       await open(page);
       await push(page, busy(), false, waits(1, "first", "a.png"), waits(2, "second", "b.png"), waits(3, "third"));
-      await byKeyboard(page, "Edit message: second");
+      await onRow(page, "Edit message: second");
       await expect(button(page, "Save")).toBeInViewport({ ratio: 1 });
     });
 
@@ -145,7 +153,7 @@ test("a stop, a changed queue and its release show in both windows within a seco
 test("an edit of a message that was sent meanwhile is refused and keeps its text", async ({ page }) => {
   await open(page);
   await push(page, busy(), false, waits(1, "first"));
-  await button(page, "Edit message: first").click();
+  await (await queueControl(page, "Edit message: first")).click();
   await page.getByLabel("Waiting message").fill("mine");
   await push(page, busy());
   await expect(page.getByText(/can no longer be edited/)).toBeVisible();
@@ -170,7 +178,7 @@ test("a reader sees the turn, the queue and a cut input, and can change none of 
   await expect(page.getByText("The turn has not stopped yet.")).toBeVisible();
   await expect(page.getByTestId("queue-row")).toContainText("a.png");
   await expect(page.getByText("On hold")).toBeVisible();
-  for (const name of [/^Stop/, /^Edit message/, /^Take back/, /^Remove message/, "Send queued"]) await expect(page.getByRole("button", { name })).toHaveCount(0);
+  for (const name of [/^Stop/, /^Edit message/, /^Take back/, /^Remove message/, /^More actions/, /^Send now/, "Send all now", "Send queued"]) await expect(page.getByRole("button", { name })).toHaveCount(0);
   await mock(page, "askPermission", SESSION, { tool: "Write", input: "abcdef".repeat(50), cutAt: 20 });
   await button(page, "Show all of it").click();
   await expect(page.getByTestId("permission-full-input")).toHaveValue("abcdef".repeat(50));
