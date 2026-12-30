@@ -1,6 +1,6 @@
 //! The pull request switch on the service (feature 040, contracts/reading-and-wire.md §4):
 //! `SettingsSet { pr_status_enabled }` is stored in the settings file, reported in `Welcome`, and
-//! pushed to every connected client, as `tool_server_enabled` is. Off until the user turns it on.
+//! pushed to every connected client, as `tool_server_enabled` is. On until the user turns it off.
 //!
 //! Drives `server::serve_connection` over an in-memory duplex against a settings file in a
 //! temporary directory, so "persisted" is checked by starting a second service over that file.
@@ -83,38 +83,38 @@ async fn both_registered(state: &Arc<DaemonState>) {
         .expect("two clients are registered");
 }
 
-/// U67 (FR-030). The switch is off until the user turns it on; once on, the service holds it — a
+/// U67 (FR-030). The switch is on until the user turns it off; once off, the service holds it — a
 /// client that connects next is told so — and it is in the settings file, so the service still
 /// holds it after a restart.
 #[tokio::test]
-async fn turning_pull_request_status_on_is_persisted_and_reported_in_the_next_welcome() {
+async fn turning_pull_request_status_off_is_persisted_and_reported_in_the_next_welcome() {
     let store = tempfile::tempdir().unwrap();
     let state = service(store.path());
     let (mut client, welcomed) = connect_with_settings(&state).await;
     assert!(
-        !welcomed.pr_status_enabled,
-        "pull request status is off until the user turns it on"
+        welcomed.pr_status_enabled,
+        "pull request status is on until the user turns it off"
     );
 
-    set(&mut client, 1, Some(true), None).await;
+    set(&mut client, 1, Some(false), None).await;
 
     let (_next, welcomed) = connect_with_settings(&state).await;
     assert!(
-        welcomed.pr_status_enabled,
-        "the next client to connect is told the switch is on"
+        !welcomed.pr_status_enabled,
+        "the next client to connect is told the switch is off"
     );
     let restarted = service(store.path());
     let (_after_restart, welcomed) = connect_with_settings(&restarted).await;
     assert!(
-        welcomed.pr_status_enabled,
-        "the switch is in the settings file: a restarted service still has it on"
+        !welcomed.pr_status_enabled,
+        "the switch is in the settings file: a restarted service still has it off"
     );
 }
 
-/// U68 (FR-029, FR-030). Every open window follows the switch: the client that turned it on and
-/// a second one that did nothing are both pushed the settings with the switch on.
+/// U68 (FR-029, FR-030). Every open window follows the switch: the client that turned it off and
+/// a second one that did nothing are both pushed the settings with the switch off.
 #[tokio::test]
-async fn turning_pull_request_status_on_is_broadcast_to_two_connected_clients() {
+async fn turning_pull_request_status_off_is_broadcast_to_two_connected_clients() {
     let store = tempfile::tempdir().unwrap();
     let state = service(store.path());
     let (mut a, _) = connect_with_settings(&state).await;
@@ -124,7 +124,7 @@ async fn turning_pull_request_status_on_is_broadcast_to_two_connected_clients() 
     a.send(Frame::Control(settings_set(
         1,
         SettingsPatch {
-            pr_status_enabled: Some(true),
+            pr_status_enabled: Some(false),
             ..Default::default()
         },
     )))
@@ -132,17 +132,17 @@ async fn turning_pull_request_status_on_is_broadcast_to_two_connected_clients() 
     .unwrap();
 
     assert!(
-        next_settings_changed(&mut b).await.pr_status_enabled,
-        "the window that did nothing is told the switch is on"
+        !next_settings_changed(&mut b).await.pr_status_enabled,
+        "the window that did nothing is told the switch is off"
     );
     assert!(
-        next_settings_changed(&mut a).await.pr_status_enabled,
-        "the window that turned it on is told too"
+        !next_settings_changed(&mut a).await.pr_status_enabled,
+        "the window that turned it off is told too"
     );
 }
 
 /// U69 (contracts/reading-and-wire.md §4). A save about something else does not name the switch,
-/// and leaves it as it is: on stays on, in what the windows are pushed and in the settings file.
+/// and leaves it as it is: off stays off, in what the windows are pushed and in the settings file.
 #[tokio::test]
 async fn a_settings_change_that_does_not_name_the_switch_leaves_it_as_it_is() {
     let store = tempfile::tempdir().unwrap();
@@ -150,21 +150,21 @@ async fn a_settings_change_that_does_not_name_the_switch_leaves_it_as_it_is() {
     let (mut a, _) = connect_with_settings(&state).await;
     let (mut b, _) = connect_with_settings(&state).await;
     both_registered(&state).await;
-    set(&mut a, 1, Some(true), None).await;
-    assert!(next_settings_changed(&mut b).await.pr_status_enabled);
+    set(&mut a, 1, Some(false), None).await;
+    assert!(!next_settings_changed(&mut b).await.pr_status_enabled);
 
     set(&mut a, 2, None, Some(false)).await;
 
     let pushed = next_settings_changed(&mut b).await;
     assert!(!pushed.save_terminal_history, "the other change was made");
     assert!(
-        pushed.pr_status_enabled,
-        "a change that does not name the switch must not turn it off"
+        !pushed.pr_status_enabled,
+        "a change that does not name the switch must not turn it on"
     );
     let restarted = service(store.path());
     let (_after_restart, welcomed) = connect_with_settings(&restarted).await;
     assert!(
-        welcomed.pr_status_enabled,
-        "nor in the settings file: a restarted service still has it on"
+        !welcomed.pr_status_enabled,
+        "nor in the settings file: a restarted service still has it off"
     );
 }
