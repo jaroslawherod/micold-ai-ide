@@ -5,7 +5,8 @@ what and because of whose text. The orchestrator records it for every Claude Cod
 subagents, and keeps it after the worker, its pod and its files are gone. Other AI CLIs are not
 recorded.
 
-Every user may read it, a viewer too.
+Every user may read it, a viewer too. It also suggests [changes that would have saved
+tokens](#suggested-changes).
 
 ## Opening it
 
@@ -44,6 +45,50 @@ out are listed apart from its sessions, and their total stands beside its own, n
 In **Tasks and sessions** (a coordinator's: **Sessions**) every row shows when it started, its total
 and its tokens by part. Choose a column's head to sort by it, or **Sort by** on a narrow screen; the
 largest or latest stands first. A row opens its page.
+
+## Suggested changes
+
+**Suggested changes** names what would have saved tokens in the work the page shows. Each suggestion
+says what was found, what to change, who can make the change, what it would have saved and, under
+**Show the evidence**, where its largest case stands on the page. The savings are estimates about the
+past, not a forecast. They can overlap, so the page shows no sum of them. The page shows 5, then
+**Show all**; with nothing to suggest it says *Nothing stands out*.
+
+| Found | Suggested only from | Change | Owner |
+|---|---|---|---|
+| A tool output over 8,000 tokens | one output | Limit or filter it, or read a part | Micold for its own tools, else the project |
+| A file read again unchanged | 3 reads in one context | Say in the instructions what the file is for, or keep it in context | Project |
+| A tool, MCP server, skill or agent never used | 1,000 tokens, in 5 sessions of the period and used in none; a coordinator: on 5 days | Remove or disable it, or load it on demand | Micold for its own, else the project |
+| The cache written again after a pause, or after a changed model or effort | 2 times in one session | Wait outside the session or compact first; change the model only at the start | Micold where its own message ended the pause, else the project |
+| A subagent that returns over 4,000 tokens | one return | Ask it for a summary or a file | Project |
+| Repeated CI fixes (not for a coordinator) | 2 rounds in one task | Run the failed check before the pull request is reported | Project |
+
+For a coordinator, *Coordinator* (its own state area) stands where the table says *project*. Your own
+Claude Code configuration is marked *not used* under **Measurements** but never suggested. A
+suggestion worth under 1% of the page's weighted total is left out. A cache rebuild saves weighted
+tokens only: the plain count stays the same.
+
+### Marking a suggestion
+
+On a project's or a coordinator's page, an owner or operator can open a suggestion's menu and choose
+**Mark as done…**, with the day of the change (today or earlier, in UTC), or **Not useful**. It leaves
+the open suggestions for the folded list **Done** or **Not useful**, and stays there until
+**Open again** in its menu. A viewer sees both lists and cannot change them. A mark is kept like the
+rest of the record; Micold changes nothing by itself. On a task's or a session's page nothing can be
+marked.
+
+### Before and after
+
+A suggestion under **Done** compares the medians before and after its day: of the saving it names, of
+the total tokens and of the weighted tokens, and their difference.
+
+- A **project** compares its ended tasks, by the day they started: the 20 nearest before the day, and
+  the 20 nearest from that day on. Values are per task.
+- A **coordinator** compares the days it had turns on, without the day itself. Values are per turn.
+
+Each side needs at least 3; until then the page says how many are missing. A task or day without the
+finding counts as zero. One where it is recorded only among *other names* is left out, and the page
+says how many. *Still occurs* means the finding began again after the day.
 
 ## Measurements
 

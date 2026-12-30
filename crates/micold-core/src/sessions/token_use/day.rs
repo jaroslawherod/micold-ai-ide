@@ -145,7 +145,12 @@ impl DayUse {
             weighted: saving.weighted,
             id: saving.id.clone(),
             // A case carried on says nothing of its size.
-            largest: if saving.cases > 0 { saving.tokens } else { 0 },
+            // A rebuild saves no plain tokens: its size is what it weighs.
+            largest: match saving {
+                Saving { cases: 0, .. } => 0,
+                Saving { tokens: 0, .. } => saving.weighted,
+                _ => saving.tokens,
+            },
         };
         let key = SavingKey {
             rule: saving.rule,

@@ -906,6 +906,25 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The suggestion's key.
+       */
+      key: string;
+      /**
+       * The rule's name, as in a view's suggestions.
+       */
+      rule: string;
+      /**
+       * What it is now.
+       */
+      state: MarkState;
+      /**
+       * The project or coordinator.
+       */
+      subject: Subject;
+      type: "mark_suggestion";
+    }
+  | {
+      /**
        * The daemon's id.
        */
       daemon: string;
@@ -1929,6 +1948,15 @@ export type Period = "d7" | "d30" | "d90" | "all";
  */
 export type SubjectKind = "task" | "session" | "project" | "coordinator";
 /**
+ * What `mark_suggestion` sets.
+ */
+export type MarkState =
+  | {
+      done: number;
+    }
+  | "not_useful"
+  | "open";
+/**
  * See [`StartupScriptForm::on_failure`].
  */
 export type StartupOnFailure = "refuse" | "warn";
@@ -2660,6 +2688,9 @@ export type ServerMessage1 =
        * What was asked for.
        */
       view: TokenUseView;
+    }
+  | {
+      type: "suggestion_marked";
     }
   | {
       /**
@@ -3744,6 +3775,15 @@ export type ChangedFileStatus = "added" | "modified" | "deleted" | "renamed" | "
  * What a review comment's state means to the user (#2061 M5e2).
  */
 export type CommentStatus = "draft" | "sent" | "applied" | "answered";
+/**
+ * A rule of the suggested changes (FR-021).
+ */
+export type TokenRule =
+  "oversized_output" | "read_again" | "never_used" | "cache_rebuilt" | "subagent_return" | "ci_fixes";
+/**
+ * Whose change a suggestion is.
+ */
+export type SuggestionOwner = "micold" | "project" | "coordinator";
 /**
  * Why there is nothing to show.
  */
@@ -6992,6 +7032,10 @@ export interface TokenUseView {
    */
   coordinators: CoordinatorLink[];
   /**
+   * Those marked done.
+   */
+  done: DoneRow[];
+  /**
    * Sessions that lack something.
    */
   incomplete: IncompleteNote[];
@@ -7015,6 +7059,10 @@ export interface TokenUseView {
    * Its name.
    */
   name?: string | null;
+  /**
+   * Those marked not useful.
+   */
+  not_useful: SuggestionRow[];
   /**
    * Why there is nothing to show.
    */
@@ -7056,6 +7104,10 @@ export interface TokenUseView {
    * What it is of.
    */
   subject: Subject;
+  /**
+   * The open suggestions, the largest weighted saving first. Savings can overlap.
+   */
+  suggestions: SuggestionRow[];
   /**
    * By tool, largest first.
    */
@@ -7110,6 +7162,144 @@ export interface CoordinatorLink {
    * Its name; `None` once it was removed.
    */
   name?: string | null;
+}
+/**
+ * A suggestion marked done.
+ */
+export interface DoneRow {
+  /**
+   * Before and after.
+   */
+  compare: Comparison;
+  /**
+   * The day it was done, since 1970-01-01 UTC.
+   */
+  done_on: number;
+  /**
+   * As in [`SuggestionRow`].
+   */
+  key: string;
+  /**
+   * As in [`SuggestionRow`].
+   */
+  rule: TokenRule;
+  /**
+   * It was found again in work that began after that day.
+   */
+  still_occurs: boolean;
+  /**
+   * What is found of it in the period.
+   */
+  suggestion?: SuggestionRow | null;
+}
+/**
+ * Before and after the day a suggestion was done. `before` and `after` are both there, or
+ * neither while a side has fewer than 3.
+ */
+export interface Comparison {
+  /**
+   * From that day on; a coordinator: after it.
+   */
+  after?: SideRow | null;
+  /**
+   * Before that day.
+   */
+  before?: SideRow | null;
+  /**
+   * Tasks or days whose record has the finding only within *other names*.
+   */
+  left_out: number;
+  /**
+   * The same of the second.
+   */
+  missing_after: number;
+  /**
+   * How many tasks or days the first side lacks.
+   */
+  missing_before: number;
+}
+/**
+ * The medians of one side of a comparison, per task or per turn.
+ */
+export interface SideRow {
+  /**
+   * The tasks or days.
+   */
+  n: number;
+  /**
+   * The finding's expected saving, price-weighted.
+   */
+  saving: number;
+  /**
+   * The total tokens.
+   */
+  total: number;
+  /**
+   * The total, price-weighted.
+   */
+  weighted: number;
+}
+/**
+ * One suggested change.
+ */
+export interface SuggestionRow {
+  /**
+   * How many cases.
+   */
+  cases: number;
+  /**
+   * The largest case; `None` for a part never used.
+   */
+  evidence?: Evidence | null;
+  /**
+   * The tool, file, part (`<thing>:<name>`), cause or agent type; `ci_fixes` for that rule.
+   */
+  key: string;
+  /**
+   * Who can make the change.
+   */
+  owner: SuggestionOwner;
+  /**
+   * The rule it comes from.
+   */
+  rule: TokenRule;
+  /**
+   * The sessions it was found in.
+   */
+  sessions: number;
+  /**
+   * The tasks it was found in.
+   */
+  tasks: number;
+  /**
+   * The tokens the change would have saved; 0 for a rebuild, which saves weighted only.
+   */
+  tokens: number;
+  /**
+   * The same, price-weighted.
+   */
+  weighted: number;
+}
+/**
+ * Where the largest case of a finding is.
+ */
+export interface Evidence {
+  /**
+   * When it began, in Unix milliseconds, where a list keeps it.
+   */
+  at?: number | null;
+  /**
+   * What it was called on; the task's title for CI fixes; empty where no list keeps it.
+   */
+  label: string;
+  /**
+   * The session.
+   */
+  session: string;
+  /**
+   * The task, for repeated CI fixes.
+   */
+  task?: string | null;
 }
 /**
  * A session whose figures lack something.

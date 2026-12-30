@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: task-9fd9bc69
 started: 2026-12-29
 phase: milestones
-next_step: "milestone M1: CI and merge of PR #3241, then M2"
+next_step: "milestone M2: implement T021-T031"
 prs:
   - pr: 3222
     purpose: design
@@ -20,19 +20,20 @@ prs:
     sha: 08c3b26e0
   - pr: 3241
     purpose: M1
-    state: open
+    state: merged
+    sha: bb5fde794
 milestones:
   - id: M1
     pr: 3241
     tasks: T001-T020
     tier: full
     deliverable: "send_now on /api/ws delivers waiting messages at the worker's next pause, once; an unconfirmed one comes back on hold and marked. Kept whole above the split threshold: the daemon announces send-now/1, so a part without US4 would let a later client lose messages"
-    state: handover
+    state: done
   - id: M2
     tasks: T021-T031
     tier: full
     deliverable: "Send now and Send all now on the queue card of the web client"
-    state: queued
+    state: running
   - id: M3
     tasks: T032-T039
     tier: full
@@ -251,11 +252,8 @@ declined:
     finding: "round 1 F2: a late started of a returned message while another turn is open does not take that turn over"
     why: "When both wait in the CLI it answers them in one turn with one result (research S-5, S-8), so ending the open turn there is right; taking it over would leave a turn open with no result to come. Only a message written in the instant between the CLI's result and its started differs, and then the session reads as in any turn that the CLI began itself (#2995)"
 handover: |
-  Part 7. Review B is done (2 rounds, CLEAN) and main is merged in. PR #3241 is open and ready;
-  the orchestrator waits on CI and merges. The user accepted the deviation of D10.
-  CI was red on the platform import check only (the other jobs were cancelled by it); the code it named
-  moved to the session domain, the baseline is unchanged.
-  Test runs here: TMPDIR in /dev/shm, `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
+  M2 started from main at bb5fde794. Test runs here: TMPDIR in /dev/shm,
+  `env -u CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`, cargo only through
   `mise exec -- scripts/dev/build-lock.sh cargo`, detached.
 escalation: None.
 followups: []

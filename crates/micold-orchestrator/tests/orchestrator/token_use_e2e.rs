@@ -8,7 +8,11 @@ use std::path::Path;
 
 use super::*;
 use crate::ws_support::Ws;
+use micold_core::sessions::token_use::day::{Cell, CellUse, DayUse};
+use micold_core::sessions::token_use::{Kinds, Owner, Part, PartKind, Rule, Saving, Source, Thing};
 use micold_daemon::coordination::state_area::StateArea;
+
+const DAY_MS: i64 = 86_400_000;
 
 /// Texts that stand in the prompts, files, outputs and commands of the turns, and in no record.
 const MARKERS: [&str; 4] = [
@@ -264,29 +268,28 @@ async fn a_released_workers_task_keeps_its_figures() {
     released_and_restarted(&turns).await;
 }
 
-/// The run of US1: plan, implementation, a failed check, fix, merge, the worker's release and a
-/// restart. The task's figures, the same before and after it.
-async fn released_and_restarted(turns: &Turns3) -> (Stand, String, Value) {
-    let (stand, office) = Stand::with_office_scripted(&turns.script()).await;
-    let (worker, task) = stand.briefed(&office).await;
-    view_of(&stand, &task, PLAN).await;
+/// A task's worker plans, implements, has a failed check, fixes it and is merged: the task and
+/// its figures.
+async fn merged(stand: &Stand, office: &Office) -> (String, Value) {
+    let (worker, task) = stand.briefed(office).await;
+    view_of(stand, &task, PLAN).await;
 
-    to_implementation(&stand, &office, &worker).await;
-    view_of(&stand, &task, PLAN + IMPLEMENTATION).await;
-    reads_inbox(&stand, &worker).await;
+    to_implementation(stand, office, &worker).await;
+    view_of(stand, &task, PLAN + IMPLEMENTATION).await;
+    reads_inbox(stand, &worker).await;
 
-    commit(&stand, &worker, "one");
+    commit(stand, &worker, "one");
     let red = json!({"checks": [{"name": "test", "conclusion": "FAILURE"}]});
     stand.reports(&worker, 7, red).await;
     let total = PLAN + IMPLEMENTATION + CI_FIXES;
-    view_of(&stand, &task, total).await;
+    view_of(stand, &task, total).await;
 
-    commit(&stand, &worker, "two");
+    commit(stand, &worker, "two");
     let green = json!({"checks": [{"name": "test", "conclusion": "SUCCESS"}]});
     stand.reports(&worker, 7, green).await;
-    stand.is_merged(&office, &worker, 7).await;
+    stand.is_merged(office, &worker, 7).await;
 
-    let view = view_of(&stand, &task, total).await;
+    let view = view_of(stand, &task, total).await;
     assert_eq!(sum(&view["parts"]), total, "{view}");
     assert_eq!(sum(&view["rows"]), total, "{view}");
     assert_eq!(view["rows"].as_array().unwrap().len(), 1, "{view}");
@@ -296,6 +299,14 @@ async fn released_and_restarted(turns: &Turns3) -> (Stand, String, Value) {
     assert_eq!(of("ci_fixes"), CI_FIXES);
     assert_eq!(row(&view, "parts", "part", "ci_fixes")["round"], 1);
     assert_eq!(view["incomplete"], json!([]), "{view}");
+    (task, view)
+}
+
+/// The run of US1: plan, implementation, a failed check, fix, merge, the worker's release and a
+/// restart. The task's figures, the same before and after it.
+async fn released_and_restarted(turns: &Turns3) -> (Stand, String, Value) {
+    let (stand, office) = Stand::with_office_scripted(&turns.script()).await;
+    let (task, view) = merged(&stand, &office).await;
 
     let stand = stand.restart().await;
     let mut ws = stand.api.client().await;
@@ -778,6 +789,213 @@ async fn a_project_is_the_sum_of_its_rows() {
     assert_eq!(view["coordinators"][0]["id"], office.coordinator.as_str());
 }
 
+/// The suggestions of a view as `(rule, key, owner)`.
+fn suggested<'a>(view: &'a Value) -> Vec<(&'a str, &'a str, &'a str)> {
+    let rows = view["suggestions"].as_array();
+    let rows = rows.unwrap_or_else(|| panic!("no suggestions: {view}"));
+    let text = |row: &'a Value, key: &str| row[key].as_str().unwrap_or_default();
+    rows.iter()
+        .map(|r| (text(r, "rule"), text(r, "key"), text(r, "owner")))
+        .collect()
+}
+
+/// A coordinator's session of one turn with a short output.
+fn quiet_script(turns: &Turns3) -> String {
+    let lines = [
+        user("q1", json!("__MESSAGE__")),
+        assistant(
+            "msg_q1",
+            json!([{"type": "tool_use", "id": "toolu_q", "name": "Read",
+                "input": {"file_path": "__CWD__/note.md"}}]),
+            TURN,
+        ),
+        user(
+            "q2",
+            json!([{"type": "tool_result", "tool_use_id": "toolu_q", "content": "short"}]),
+        ),
+        assistant("msg_q2", json!([{"type": "text", "text": "noted"}]), TURN),
+        result(TURN.map(|n| 2 * n)),
+    ];
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    std::fs::write(turns.dir.path().join("quiet"), text).unwrap();
+    format!("turn {}\n", turns.file("quiet"))
+}
+
+/// US7.1, US7.2 and US4.6: an output over the bound has one suggestion with its tool, owner and
+/// saving; a session with short outputs has none; a coordinator has its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_oversized_output_is_suggested_once() {
+    let turns = Turns3::new();
+    let (stand, office) = Stand::with_office_scripted(&turns.script()).await;
+    let quiet = next_session(&stand, &office, &quiet_script(&turns)).await;
+    session_total(&stand, &quiet.session, 2 * PLAIN).await;
+    let mut ws = stand.api.client().await;
+    let view = token_use(&mut ws, "session", &quiet.session).await;
+    assert_eq!(suggested(&view), [], "{view}");
+
+    let script = coordinator_script(&turns, "a", 4);
+    let office = next_session(&stand, &quiet, &script).await;
+    session_total(&stand, &office.session, READING).await;
+    let view = token_use(&mut ws, "coordinator", &office.coordinator).await;
+    let oversized = ("oversized_output", "Read", "coordinator");
+    assert_eq!(suggested(&view), [oversized], "{view}");
+
+    let (worker, task) = stand.briefed(&office).await;
+    view_of(&stand, &task, PLAN).await;
+    to_implementation(&stand, &office, &worker).await;
+    let view = view_of(&stand, &task, PLAN + IMPLEMENTATION).await;
+    let oversized = ("oversized_output", "Read", "project");
+    assert_eq!(suggested(&view), [oversized], "{view}");
+    let found = &view["suggestions"][0];
+    assert_eq!(found["evidence"]["label"], "big.txt", "{view}");
+    assert!(found["tokens"].as_u64().unwrap() > 6_000, "{view}");
+    assert!(found["weighted"].as_u64().unwrap() > 6_000, "{view}");
+    assert_eq!(found["cases"], 1, "{view}");
+    let view = token_use(&mut ws, "project", A).await;
+    assert_eq!(suggested(&view), [oversized], "{view}");
+    assert_eq!(view["suggestions"][0]["tasks"], 1, "{view}");
+}
+
+/// The statements that record session `id` with `days`, for a task of [`A`] (`Some`) or for
+/// coordinator `of`.
+fn recorded(id: &str, task: Option<&str>, of: &str, days: &[(i64, DayUse)]) -> String {
+    let (project, coordinator, task) = match task {
+        Some(task) => (format!("'{A}'"), "NULL".to_owned(), format!("'{task}'")),
+        None => ("NULL".to_owned(), format!("'{of}'"), "NULL".to_owned()),
+    };
+    let at = days[0].0 * DAY_MS;
+    let mut sql = format!(
+        "INSERT INTO token_use_sessions (tenant_id, session_id, daemon_id, project, \
+         coordinator_id, task_id, first_at, last_at) \
+         VALUES ('default','{id}','d-old',{project},{coordinator},{task},{at},{at});"
+    );
+    for (day, body) in days {
+        let body = body.to_json().unwrap().replace('\'', "''");
+        sql.push_str(&format!(
+            "INSERT INTO token_use_days (tenant_id, session_id, day, body) \
+             VALUES ('default','{id}',{day},'{body}');"
+        ));
+    }
+    sql
+}
+
+/// A day with `turns` turns, requests of `total` tokens and, unless `saving` is 0, an oversized
+/// output of `Read` that would have saved `saving` weighted tokens.
+fn a_day(turns: u64, total: u64, saving: u64) -> DayUse {
+    let mut day = DayUse::default();
+    let cell = Cell {
+        part: Part::Implementation,
+        model: "claude-sonnet-5".into(),
+        effort: None,
+    };
+    let kinds = Kinds {
+        input: total,
+        ..Kinds::default()
+    };
+    day.parts.insert(cell, CellUse { kinds, requests: 1 });
+    day.turns.insert(Part::Implementation, turns);
+    if saving > 0 {
+        day.add_saving(&Saving {
+            rule: Rule::OversizedOutput,
+            key: "Read".into(),
+            owner: Owner::new(Source::ClaudeCode, PartKind::Tool, Thing::Tool, "Read"),
+            id: "toolu_old".into(),
+            began_at: 0,
+            cases: 1,
+            tokens: saving,
+            weighted: saving * 1_000,
+        });
+    }
+    day
+}
+
+/// The statements that add an ended task of [`A`] that started on `day`, with its session.
+fn ended_task(n: u64, of: &str, day: i64, total: u64, saving: u64) -> String {
+    let (id, started) = (format!("old-{n}"), day * 86_400 + 60);
+    let task = format!(
+        "INSERT INTO queue_tasks (tenant_id, id, coordinator_id, project, title, brief, \
+         position, state, version, created_at, updated_at, phase, started_at) \
+         VALUES ('default','{id}','{of}','{A}','{id}','',{n},'done',1,{started},{started},\
+         'done',{started});"
+    );
+    let session = format!("s-{id}");
+    task + &recorded(&session, Some(&id), of, &[(day, a_day(1, total, saving))])
+}
+
+/// US8.1 and US8.3: a suggestion marked done shows the medians before and after its day, for a
+/// project over its tasks and for a coordinator over its days, also after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_done_suggestion_shows_before_and_after() {
+    let turns = Turns3::new();
+    let (stand, office) = Stand::with_office_scripted(&turns.script()).await;
+    let script = coordinator_script(&turns, "a", 8);
+    let office = next_session(&stand, &office, &script).await;
+    session_total(&stand, &office.session, READING).await;
+    coordinator_reads_inbox(&stand, &office).await;
+    merged(&stand, &office).await;
+
+    let today = i64::try_from(stand.clock.wall()).unwrap() / 86_400;
+    let of = office.coordinator.as_str();
+    let mut sql = String::new();
+    for (n, ago, total, saving) in [
+        (1, 2, 10_000, 4_000),
+        (2, 1, 20_000, 5_000),
+        (3, 1, 30_000, 6_000),
+        (4, 0, 1_000, 0),
+        (5, 0, 2_000, 0),
+    ] {
+        sql += &ended_task(n, of, today - ago, total, saving);
+    }
+    let days: Vec<(i64, DayUse)> = [
+        (7, a_day(1, 10_000, 4_000)),
+        (6, a_day(2, 40_000, 10_000)),
+        (5, a_day(1, 30_000, 6_000)),
+        (3, a_day(1, 100, 0)),
+        (2, a_day(1, 200, 0)),
+        (1, a_day(1, 300, 0)),
+    ]
+    .into_iter()
+    .map(|(ago, day)| (today - ago, day))
+    .collect();
+    sql += &recorded("s-old", None, of, &days);
+    let stand = stand.restart_after(sql).await;
+
+    let mut ws = stand.api.client().await;
+    for (kind, id, day) in [("project", A, today), ("coordinator", of, today - 4)] {
+        let mark = json!({"id": 2, "type": "mark_suggestion",
+            "subject": {"kind": kind, "id": id}, "rule": "oversized_output", "key": "Read",
+            "state": {"done": day}});
+        let said = ws.ask(mark).await;
+        assert_eq!(said["type"], "suggestion_marked", "{said}");
+    }
+
+    let stand = stand.restart().await;
+    let mut ws = stand.api.client().await;
+    let project = token_use(&mut ws, "project", A).await;
+    assert_eq!(suggested(&project), [], "{project}");
+    let done = &project["done"][0];
+    assert_eq!(done["done_on"], today, "{project}");
+    assert_eq!(done["still_occurs"], false, "{project}");
+    assert_eq!(
+        done["compare"],
+        json!({"before": {"n": 3, "saving": 5_000, "total": 20_000, "weighted": 20_000},
+            "after": {"n": 3, "saving": 0, "total": 2_000, "weighted": 2_000},
+            "missing_before": 0, "missing_after": 0, "left_out": 0}),
+        "{project}"
+    );
+    let coordinator = token_use(&mut ws, "coordinator", of).await;
+    assert_eq!(suggested(&coordinator), [], "{coordinator}");
+    let done = &coordinator["done"][0];
+    assert_eq!(done["still_occurs"], true, "{coordinator}");
+    assert_eq!(
+        done["compare"],
+        json!({"before": {"n": 3, "saving": 5_000, "total": 20_000, "weighted": 20_000},
+            "after": {"n": 4, "saving": 0, "total": 250, "weighted": 250},
+            "missing_before": 0, "missing_after": 0, "left_out": 0}),
+        "{coordinator}"
+    );
+}
+
 /// (a) to (c) of plan.md M1 read on the page in Chromium, after the release and the restart. It
 /// needs a browser and the web export `apps/client/dist-e2e`, so `mise run client-e2e-real` runs it.
 #[tokio::test(flavor = "multi_thread")]
@@ -785,10 +1003,16 @@ async fn a_project_is_the_sum_of_its_rows() {
 async fn token_use_in_the_browser() {
     let turns = Turns3::new();
     let (stand, task, view) = released_and_restarted(&turns).await;
+    let mut ws = stand.api.client().await;
+    let project = token_use(&mut ws, "project", A).await;
+    let oversized = ("oversized_output", "Read", "project");
+    assert_eq!(suggested(&project), [oversized], "{project}");
     let mut browser = stand.browser("token-use");
     browser
         .env("MICOLD_E2E_TASK", &task)
-        .env("MICOLD_E2E_VIEW", view.to_string());
+        .env("MICOLD_E2E_VIEW", view.to_string())
+        .env("MICOLD_E2E_PROJECT", A)
+        .env("MICOLD_E2E_PROJECT_VIEW", project.to_string());
     let ran = browser.status().await.expect("npx runs");
     assert!(ran.success(), "the browser's part failed: {ran}");
 }

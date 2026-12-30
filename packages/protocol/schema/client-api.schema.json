@@ -3237,6 +3237,47 @@
           "type": "object"
         },
         {
+          "description": "Mark a suggestion of a project or coordinator, or take the mark back; answered\n`suggestion_marked` (#3141). Refused `invalid` for another subject, an unknown rule or a\nday after today.",
+          "properties": {
+            "key": {
+              "description": "The suggestion's key.",
+              "type": "string"
+            },
+            "rule": {
+              "description": "The rule's name, as in a view's suggestions.",
+              "type": "string"
+            },
+            "state": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/MarkState"
+                }
+              ],
+              "description": "What it is now."
+            },
+            "subject": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Subject"
+                }
+              ],
+              "description": "The project or coordinator."
+            },
+            "type": {
+              "const": "mark_suggestion",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "subject",
+            "rule",
+            "key",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Run the daemon's Claude sign-in check now; answered `claude_state` with the new report\n(#1952, FR-011). Carries no credential (FR-010).",
           "properties": {
             "daemon": {
@@ -5391,6 +5432,57 @@
       ],
       "type": "object"
     },
+    "Comparison": {
+      "description": "Before and after the day a suggestion was done. `before` and `after` are both there, or\nneither while a side has fewer than 3.",
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "From that day on; a coordinator: after it."
+        },
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Before that day."
+        },
+        "left_out": {
+          "description": "Tasks or days whose record has the finding only within *other names*.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missing_after": {
+          "description": "The same of the second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missing_before": {
+          "description": "How many tasks or days the first side lacks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "missing_before",
+        "missing_after",
+        "left_out"
+      ],
+      "type": "object"
+    },
     "ConfirmationOperation": {
       "description": "The destructive operation an agent asked the user to confirm (#2284).",
       "oneOf": [
@@ -6328,6 +6420,59 @@
         }
       ]
     },
+    "DoneRow": {
+      "description": "A suggestion marked done.",
+      "properties": {
+        "compare": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Comparison"
+            }
+          ],
+          "description": "Before and after."
+        },
+        "done_on": {
+          "description": "The day it was done, since 1970-01-01 UTC.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "key": {
+          "description": "As in [`SuggestionRow`].",
+          "type": "string"
+        },
+        "rule": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TokenRule"
+            }
+          ],
+          "description": "As in [`SuggestionRow`]."
+        },
+        "still_occurs": {
+          "description": "It was found again in work that began after that day.",
+          "type": "boolean"
+        },
+        "suggestion": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SuggestionRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is found of it in the period."
+        }
+      },
+      "required": [
+        "rule",
+        "key",
+        "done_on",
+        "still_occurs",
+        "compare"
+      ],
+      "type": "object"
+    },
     "EnrollmentTokenRow": {
       "description": "An enrollment token as the list shows it: no secret, not even a hash (#1729 FR-019).",
       "properties": {
@@ -7061,6 +7206,39 @@
           "type": "string"
         }
       ]
+    },
+    "Evidence": {
+      "description": "Where the largest case of a finding is.",
+      "properties": {
+        "at": {
+          "description": "When it began, in Unix milliseconds, where a list keeps it.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "What it was called on; the task's title for CI fixes; empty where no list keeps it.",
+          "type": "string"
+        },
+        "session": {
+          "description": "The session.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The task, for repeated CI fixes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "session",
+        "label"
+      ],
+      "type": "object"
     },
     "EvidenceKind": {
       "description": "What a record is evidence of.",
@@ -8647,6 +8825,35 @@
         {
           "const": "not_in_effect",
           "description": "Not used, because of something that is said beside it.",
+          "type": "string"
+        }
+      ]
+    },
+    "MarkState": {
+      "description": "What `mark_suggestion` sets.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Done on this day, since 1970-01-01 UTC.",
+          "properties": {
+            "done": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "done"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "not_useful",
+          "description": "Not useful.",
+          "type": "string"
+        },
+        {
+          "const": "open",
+          "description": "No mark: open again.",
           "type": "string"
         }
       ]
@@ -13598,6 +13805,19 @@
           "type": "object"
         },
         {
+          "description": "The answer to `mark_suggestion` (#3141).",
+          "properties": {
+            "type": {
+              "const": "suggestion_marked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `get_startup` (#2061 M6a3).",
           "properties": {
             "startup": {
@@ -14919,6 +15139,42 @@
       ],
       "type": "object"
     },
+    "SideRow": {
+      "description": "The medians of one side of a comparison, per task or per turn.",
+      "properties": {
+        "n": {
+          "description": "The tasks or days.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "saving": {
+          "description": "The finding's expected saving, price-weighted.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "description": "The total tokens.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weighted": {
+          "description": "The total, price-weighted.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n",
+        "saving",
+        "total",
+        "weighted"
+      ],
+      "type": "object"
+    },
     "SignedInUser": {
       "description": "The user a socket signed in as, in its `auth_ok` (#1736).",
       "properties": {
@@ -15671,6 +15927,103 @@
           "type": "string"
         }
       ]
+    },
+    "SuggestionOwner": {
+      "description": "Whose change a suggestion is.",
+      "oneOf": [
+        {
+          "const": "micold",
+          "description": "Micold's own tools, skills, agents and messages.",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "The project's instructions and settings.",
+          "type": "string"
+        },
+        {
+          "const": "coordinator",
+          "description": "The coordinator's state area.",
+          "type": "string"
+        }
+      ]
+    },
+    "SuggestionRow": {
+      "description": "One suggested change.",
+      "properties": {
+        "cases": {
+          "description": "How many cases.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The largest case; `None` for a part never used."
+        },
+        "key": {
+          "description": "The tool, file, part (`<thing>:<name>`), cause or agent type; `ci_fixes` for that rule.",
+          "type": "string"
+        },
+        "owner": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SuggestionOwner"
+            }
+          ],
+          "description": "Who can make the change."
+        },
+        "rule": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TokenRule"
+            }
+          ],
+          "description": "The rule it comes from."
+        },
+        "sessions": {
+          "description": "The sessions it was found in.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tasks": {
+          "description": "The tasks it was found in.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "The tokens the change would have saved; 0 for a rebuild, which saves weighted only.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weighted": {
+          "description": "The same, price-weighted.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rule",
+        "key",
+        "owner",
+        "cases",
+        "tasks",
+        "sessions",
+        "tokens",
+        "weighted"
+      ],
+      "type": "object"
     },
     "TakenMessage": {
       "description": "A waiting message taken back into the prompt: its text and pictures, no longer in the queue.",
@@ -16432,6 +16785,41 @@
         }
       ]
     },
+    "TokenRule": {
+      "description": "A rule of the suggested changes (FR-021).",
+      "oneOf": [
+        {
+          "const": "oversized_output",
+          "description": "An oversized tool output.",
+          "type": "string"
+        },
+        {
+          "const": "read_again",
+          "description": "An unchanged file read again.",
+          "type": "string"
+        },
+        {
+          "const": "never_used",
+          "description": "A startup part never used.",
+          "type": "string"
+        },
+        {
+          "const": "cache_rebuilt",
+          "description": "The cache rebuilt after a pause, or after a changed model or effort.",
+          "type": "string"
+        },
+        {
+          "const": "subagent_return",
+          "description": "A subagent returned too much.",
+          "type": "string"
+        },
+        {
+          "const": "ci_fixes",
+          "description": "Repeated CI fixes.",
+          "type": "string"
+        }
+      ]
+    },
     "TokenUseView": {
       "description": "The token use of a task, a session, a project or a coordinator.",
       "properties": {
@@ -16454,6 +16842,13 @@
           "description": "The coordinators of a project, or the one that handed out a task.",
           "items": {
             "$ref": "#/definitions/CoordinatorLink"
+          },
+          "type": "array"
+        },
+        "done": {
+          "description": "Those marked done.",
+          "items": {
+            "$ref": "#/definitions/DoneRow"
           },
           "type": "array"
         },
@@ -16492,6 +16887,13 @@
             "string",
             "null"
           ]
+        },
+        "not_useful": {
+          "description": "Those marked not useful.",
+          "items": {
+            "$ref": "#/definitions/SuggestionRow"
+          },
+          "type": "array"
         },
         "nothing": {
           "anyOf": [
@@ -16565,6 +16967,13 @@
           ],
           "description": "What it is of."
         },
+        "suggestions": {
+          "description": "The open suggestions, the largest weighted saving first. Savings can overlap.",
+          "items": {
+            "$ref": "#/definitions/SuggestionRow"
+          },
+          "type": "array"
+        },
         "tools": {
           "description": "By tool, largest first.",
           "items": {
@@ -16597,6 +17006,9 @@
         "more_outputs",
         "more_reads",
         "measures",
+        "suggestions",
+        "done",
+        "not_useful",
         "rows",
         "rows_left",
         "coordinators"

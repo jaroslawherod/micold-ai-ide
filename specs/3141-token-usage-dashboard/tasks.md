@@ -130,22 +130,22 @@ Three milestones, one pull request each, as in plan.md; see [Milestones](#milest
 
 ## Phase 11: M3, suggestions (US7, US4.6; client-api.md §4)
 
-- [ ] T079 [US7] Failing e2e tests in `token_use_e2e.rs`, plan.md *M3*: `an_oversized_output_is_suggested_once` (US7.1, US7.2, and US4.6 for a coordinator) and `a_done_suggestion_shows_before_and_after` (US8.1, after a restart). Days: no clock is moved. The task and the session of the oversized output are real and of today; between stop and start the test writes into the store, as T040's helpers do, five more ended tasks with session and `DayUse` rows: three started on the two days before, two today (`restart_after` and `run_sql` take a `String` for it), and for the coordinator three days before the day of its mark and three after it. The project's suggestion is marked done with today, the coordinator's with the day four days ago. Expected medians are figures in the test. Verify: red.
-- [ ] T080 [US7] Failing tests in `TU/suggest.rs`: for each rule of FR-021 one just at and one just under its bound (SC-006), for a task, a session, a project and a coordinator where it applies; owners, a key with two owners, the 1% bound, no `*other*`, the largest case, the order; findings of several tasks are one (US7.3); marks move a suggestion to its list. Verify: red.
-- [ ] T081 [US7] `TU/suggest.rs` and `suggestions` in the view and its types. Verify: T080 green.
-- [ ] T082 [P] [US8] Failing tests in `TU/compare.rs`: the example of client-api.md §4; 2, 3 and 21 tasks on a side; an even number of values; a task of the mark's day; a task with the key only in `*other*`; a coordinator's days, the day itself, a day without a turn; `still_occurs`. Verify: red.
-- [ ] T083 [US8] `TU/compare.rs`, `done` and `not_useful` in the view. Verify: T082 green.
-- [ ] T084 [US7] Failing tests in `ws_token_use.rs`: `mark_suggestion` by owner, operator and viewer (`forbidden`), a day after today, an unknown rule, a task as subject, open again, two writers, the change to other clients, a mark after a restart. Verify: red.
-- [ ] T085 [US7] `crates/micold-orchestrator/src/sessions/token_use/marks.rs`, the request in `client_api/messages.rs` and `platform/ws.rs`, generated types. Verify: T084 and T079 green.
+- [x] T079 [US7] Failing e2e tests in `token_use_e2e.rs`, plan.md *M3*: `an_oversized_output_is_suggested_once` (US7.1, US7.2, and US4.6 for a coordinator) and `a_done_suggestion_shows_before_and_after` (US8.1, after a restart). Days: no clock is moved. The task and the session of the oversized output are real and of today; between stop and start the test writes into the store, as T040's helpers do, five more ended tasks with session and `DayUse` rows: three started on the two days before, two today (`restart_after` and `run_sql` take a `String` for it), and for the coordinator three days before the day of its mark and three after it. The project's suggestion is marked done with today, the coordinator's with the day four days ago. Expected medians are figures in the test. Verify: red.
+- [x] T080 [US7] Failing tests in `TU/suggest.rs`: for each rule of FR-021 one just at and one just under its bound (SC-006), for a task, a session, a project and a coordinator where it applies; owners, a key with two owners, the 1% bound, no `*other*`, the largest case, the order; findings of several tasks are one (US7.3); marks move a suggestion to its list. Verify: red.
+- [x] T081 [US7] `TU/suggest.rs` and `suggestions` in the view and its types. Verify: T080 green.
+- [x] T082 [P] [US8] Failing tests in `TU/compare.rs`: the example of client-api.md §4; 2, 3 and 21 tasks on a side; an even number of values; a task of the mark's day; a task with the key only in `*other*`; a coordinator's days, the day itself, a day without a turn; `still_occurs`. Verify: red.
+- [x] T083 [US8] `TU/compare.rs`, `done` and `not_useful` in the view. Verify: T082 green.
+- [x] T084 [US7] Failing tests in `ws_token_use.rs`: `mark_suggestion` by owner, operator and viewer (`forbidden`), a day after today, an unknown rule, a task as subject, open again, two writers, the change to other clients, a mark after a restart. Verify: red.
+- [x] T085 [US7] `crates/micold-orchestrator/src/sessions/token_use/marks.rs`, the request in `client_api/messages.rs` and `platform/ws.rs`, generated types. Verify: T084 and T079 green.
 
 ## Phase 12: M3, the page (contracts/ui.md 4)
 
-- [ ] T086 [US7] The mock's suggestions of every rule, with marks and both kinds of comparison; test first in `mockContract.test.ts`. Verify: green.
-- [ ] T087 [US7] Failing Jest in `tests/features/sessions/tokenUse/suggestions.test.tsx`: a sentence for each rule in both languages, owner, tokens and weighted, *weighted only* for a rebuild, evidence link, 5 then *Show all*, *Nothing stands out*, *savings overlap* and no sum, a viewer without actions, the dialog with today and no later day, the lists *Done* (medians, missing, still occurring, left out) and *Not useful*. Failing Playwright: mark, reload, take back; widths, axe. Verify: red.
-- [ ] T088 [US7] `tokenUse/SuggestionsCard.tsx`. Verify: the cases of US7 green.
-- [ ] T089 [US8] `tokenUse/{DoneDialog,DoneList}.tsx`. Verify: T087 green in three engines.
-- [ ] T090 [P] [US7] User guide: suggestions, owners, bounds, marks, before and after, in `docs/user-guide/token-use.md`. Verify: as T059.
-- [ ] T091 [US7] The case of `token_use_in_the_browser` reads a suggestion and marks it done. Verify: green, output in the ledger; then quickstart §A in full.
+- [x] T086 [US7] The mock's suggestions of every rule, with marks and both kinds of comparison; test first in `mockContract.test.ts`. Verify: green.
+- [x] T087 [US7] Failing Jest in `tests/features/sessions/tokenUse/suggestions.test.tsx`: a sentence for each rule in both languages, owner, tokens and weighted, *weighted only* for a rebuild, evidence link, 5 then *Show all*, *Nothing stands out*, *savings overlap* and no sum, a viewer without actions, the dialog with today and no later day, the lists *Done* (medians, missing, still occurring, left out) and *Not useful*. Failing Playwright: mark, reload, take back; widths, axe. Verify: red.
+- [x] T088 [US7] `tokenUse/SuggestionsCard.tsx`. Verify: the cases of US7 green.
+- [x] T089 [US8] `tokenUse/{DoneDialog,DoneList}.tsx`. Verify: T087 green in three engines.
+- [x] T090 [P] [US7] User guide: suggestions, owners, bounds, marks, before and after, in `docs/user-guide/token-use.md`. Verify: as T059.
+- [x] T091 [US7] The case of `token_use_in_the_browser` reads a suggestion and marks it done. Verify: green, output in the ledger; then quickstart §A in full.
 
 **Checkpoint M3**: the page names what to change and shows whether it helped.
 

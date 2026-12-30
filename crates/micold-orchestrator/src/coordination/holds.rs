@@ -848,6 +848,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::ListQueue { .. }
         | RequestBody::ReorderQueueTask { .. }
         | RequestBody::CancelQueueTask { .. }
+        | RequestBody::MarkSuggestion { .. }
         | RequestBody::HoldTask { .. }
         | RequestBody::SetTaskAutoFix { .. }
         | RequestBody::ResumeTask { .. }

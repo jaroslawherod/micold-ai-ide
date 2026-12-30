@@ -15,6 +15,7 @@ import { MeasuresCard } from "./MeasuresCard";
 import { PartsCard } from "./PartsCard";
 import { PeriodField } from "./PeriodField";
 import { SourcesCard } from "./SourcesCard";
+import { SuggestionsCard } from "./SuggestionsCard";
 import { ToolsCard } from "./ToolsCard";
 import { TotalCard } from "./TotalCard";
 import { UseList } from "./UseList";
@@ -58,20 +59,29 @@ export function TokenUsePage({ subject, period, onPeriod, sort, onSort, onBack, 
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: gutter, gap: spacing.lg }}>
         <ReadNote read={read} name={t("tokenUse.title")} testID="token-use" onRetry={read.reload} />
-        {view ? <Content view={view} periodic={periodic} sort={sort} onSort={onSort} onOpen={onOpen} /> : null}
+        {view ? <Content view={view} periodic={periodic} sort={sort} onSort={onSort} onOpen={onOpen} onMarked={read.reload} /> : null}
       </ScrollView>
     </View>
   );
 }
 
-function Content({ view, periodic, sort, onSort, onOpen }: { view: TokenUseView; periodic: boolean } & Pick<TokenUsePageProps, "sort" | "onSort" | "onOpen">) {
+function Content({ view, periodic, sort, onSort, onOpen, onMarked }: { view: TokenUseView; periodic: boolean; onMarked(): void } & Pick<TokenUsePageProps, "sort" | "onSort" | "onOpen">) {
   const t = useT();
   const handedOut = useRef<React.ComponentRef<typeof View>>(null);
   // The DOM's own, which React Native's types do not name.
   const showTasks = () => (handedOut.current as unknown as { scrollIntoView?(): void } | null)?.scrollIntoView?.();
   const { kind } = view.subject;
   const coordinator = kind === "coordinator" || view.parts.some((p) => COORDINATOR_PARTS.includes(p.part));
-  if (view.nothing) return <EmptyState testID={`token-use-empty-${view.nothing}`} icon="chart-box-outline" title={t(wireMessage("empty", view.nothing))} text={t(wireMessage("emptyText", view.nothing))} />;
+  if (view.nothing) {
+    // What was marked outlives the period: it stays where a mark is taken back.
+    const marked = view.nothing === "none_in_period" && view.done.length + view.not_useful.length > 0;
+    return (
+      <>
+        <EmptyState testID={`token-use-empty-${view.nothing}`} icon="chart-box-outline" title={t(wireMessage("empty", view.nothing))} text={t(wireMessage("emptyText", view.nothing))} />
+        {marked ? <SuggestionsCard view={view} onMarked={onMarked} /> : null}
+      </>
+    );
+  }
   return (
     <>
       {view.incomplete.map((i) => (
@@ -82,6 +92,7 @@ function Content({ view, periodic, sort, onSort, onOpen }: { view: TokenUseView;
       <TotalCard total={view.total} subagents={view.subagents}>
         <Beside view={view} onOpen={onOpen} onShowTasks={showTasks} />
       </TotalCard>
+      <SuggestionsCard view={view} onMarked={onMarked} />
       <PartsCard parts={view.parts} total={view.total.total} coordinator={coordinator} />
       <SourcesCard sources={view.sources} total={view.total.total} micoldOutputs={view.micold_tool_outputs} coordinator={coordinator} />
       <ToolsCard tools={view.tools} outputs={view.outputs} reads={view.reads} moreOutputs={view.more_outputs} moreReads={view.more_reads} periodic={periodic} />

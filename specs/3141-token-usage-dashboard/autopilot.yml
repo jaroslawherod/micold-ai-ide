@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-duu3a2
 started: 2026-12-28
 phase: milestones
-next_step: "M2: review round 1 findings fixed; round 2 on the fix diff, then the PR from /tmp/s/pr-title and pr-body.md. T064 waits for the owner's real-sizes.json; its constants and test follow in M3."
+next_step: "M3: verified and gated; next review A and B (prompts /tmp/s/m3-review{A,B}-prompt.txt), their fixes, then the PR. T064 waits for the owner's real-sizes.json."
 prs:
   - pr: 3148
     purpose: design
@@ -21,6 +21,9 @@ prs:
     purpose: M1
     state: merged
     sha: 007daa47
+  - pr: 3239
+    purpose: M2
+    state: merged
 milestones:
   - id: M1
     tasks: T001-T063
@@ -31,7 +34,7 @@ milestones:
     tasks: T064-T078
     tier: full
     deliverable: "A coordinator's page shows what woke it, whose text fills it and what its tasks cost; a project's page lists its tasks by cost; both have the measurements"
-    state: queued
+    state: merged
   - id: M3
     tasks: T079-T091
     tier: full
@@ -107,6 +110,40 @@ tasks:
       - gate: e2e-firefox-webkit
         status: excluded
         reason: "not installed here; the PR takes run-e2e"
+  - id: M3
+    unit: M3 3141
+    model: sonnet
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: scoped-clippy
+        status: run
+        result: "T086-T091: cargo fmt --all --check and clippy -p micold-orchestrator --all-targets green (the only Rust change after T085 is token_use_e2e.rs)"
+      - gate: crate-tests
+        status: run
+        result: "quickstart A: micold-core token_use 170, micold-daemon token_use 22, micold-orchestrator token_use 45 and --lib token_ 21 passed; token_use_e2e with --include-ignored 10 passed, among them token_use_in_the_browser (T091; chromium by executablePath). Its first run: a_released_workers_task_keeps_its_figures timed out once beside the others, then 3 of 3 alone and 10 of 10"
+      - gate: client
+        status: run
+        result: "tsc, eslint, protocol tsc green; jest 3642 passed; playwright token-use chromium against the mock 16 passed, 1 skipped (the real one). T087's browser cases were not run red first"
+      - gate: workspace-clippy
+        status: run
+        result: "fmt, clippy -p micold-core and --workspace --all-targets -D warnings green"
+      - gate: whole-crate-tests
+        status: run
+        result: "micold-core, -daemon, -orchestrator: 9526 passed, 9 failed; one was ours (documentation_is_not_read, a CLAUDE.md literal in a suggest.rs test) and is fixed; six need a permission refusal (we are root), two are worker_pods held-read tests that failed the same on origin/main at M2"
+      - gate: docs
+        status: run
+        result: "check-doc-set-complete.sh complete"
+      - gate: ui-review
+        status: run
+        result: "inline: screenshots of the card at 360px light and 1440px dark, axe and overflow in en and pl; no findings"
+      - gate: token-use-smoke
+        status: excluded
+        reason: "no docker daemon here; CI runs it on the image"
+      - gate: e2e-firefox-webkit
+        status: excluded
+        reason: "not installed here (so T089's three engines are CI's); the PR takes run-e2e"
 decisions:
   - id: D1
     phase: spec
@@ -348,6 +385,12 @@ decisions:
     answer: "New field `measures.causes_at_least`, said under the table; the day's savings hold no tokens and only two of the four causes"
     by: agent-resolved
     evidence: "contracts/analysis.md: CacheRebuilt savings, tokens 0, by pause or changed only"
+  - id: D65
+    phase: milestones
+    question: "M3 backend: what the contract leaves open for marks, rows and comparisons"
+    answer: "invalid is refused with reason invalid; a mark's change has an empty session; open deletes the mark's row; ended tasks without a record are not compared; client-api.md and data-model.md amended"
+    by: agent-resolved
+    evidence: "the API's ErrorCode has no invalid; ws_token_use.rs and compare.rs tests"
   - id: CI-3164-1
     phase: milestones
     question: "PR #3164 CI failed worker_pods::done::the_first_task_goes_before_a_come_back on afc608a7a: ours?"
@@ -396,6 +439,12 @@ decisions:
     answer: "The kit's AppTextField scrolls a focused multiline field into view: a browser scrolls only a textarea's caret into view"
     by: agent-resolved
     evidence: "focus-ring.spec.ts red before, 22 passed after"
+  - id: D66
+    phase: milestones
+    question: "M3 review round 1: what do a mark of an unknown subject, a period without requests and the largest rebuild say?"
+    answer: "A mark of a project or coordinator that get_token_use does not find is not_found (mock too); with none_in_period the marked lists stay under the empty state; a rebuild's case is sized by its weighted tokens in the day record (client-api.md §2, ui.md, data-model.md amended)"
+    by: agent-resolved
+    evidence: "ws_token_use, suggest.rs and suggestions.test.tsx cases, red before"
 reviews:
   - review: spec
     round: 1
@@ -567,7 +616,7 @@ reviews:
     verdict: pending
 declined: []
 handover: |
-  M2 verified and gated; waiting for reviews A, B and ui (see next_step). After them: fix findings test-first, record verdicts, commit, push.
+  M3: T079-T091 ticked, pushed, no PR. Gate green but for failures not from this diff. Next: review A and B, fixes, PR (/tmp/s/pr-title, pr-body.md; fill the review lines). T064 still waits for real-sizes.json.
 escalation: None.
 followups:
   - "Possible coordination bug, seen in T065, not ours: after answer_question of a question the coordinator never acknowledged, later coordinator events type no pointer (messages.rs pointer_of / core needs_pointer: the answered question keeps pointer_pending with acked_at null, and read_inbox no longer lists it). The e2e reads and acknowledges before answering."

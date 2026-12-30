@@ -22,7 +22,8 @@ When: the bug flow starts. The scope is the issue's text. No spec, plan, tasks o
    timeout) and note the rate.
 5. **Fix** the root cause. The red test passes; a flaky one passes the same number of runs.
 6. **Checks, with review A in their shadow.** Run the cheap checks that fit the diff ([gate.md](gate.md)).
-   Meanwhile run the `code-review` skill at `medium` on `origin/main...HEAD` in a fresh subagent.
+   Meanwhile run the `code-review` skill at `medium` on `origin/main...HEAD` in a fresh subagent
+   (`model: "sonnet"`).
    Fix real findings and a red gate, and repeat. A second round of fixes that still leaves a real
    finding: escalate (category 5). No review B.
 7. Open the PR per [pr.md](pr.md). The body says how the fix was proven ("failed on main at
