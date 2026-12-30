@@ -39,6 +39,8 @@ This feature departs from two earlier requirements, and only for the coordinator
 
 - Q: Does a question that was answered or closed before the coordinator acknowledged it still count as a message in the inbox, and can the line typed for it hold back a later wake-up? → A: No to both. It left the inbox, and a line typed for it holds nothing back, as with a withdrawn event _(agent-resolved: specs/2778-coordinator-web/spec.md#FR-036, crates/micold-core/src/coordination/message.rs#inbox)_
 - Q: Does the bound of 60 seconds from a worker's change to the coordinator's turn (specs/2814-kanban-phase-capacity SC-013) still hold for grouped events? → A: No. It stays for the class *now*; a grouped event may take its window and the 10 seconds of FR-006 longer; a quiet one has no such bound _(agent-resolved: specs/3230-coordinator-wake-batching/spec.md#FR-004, the decided window of 60 seconds)_
+- Q: What if the orchestrator stops after it typed a line and before it recorded that? → A: That one line may be typed once more after the start. Typing and recording cannot be made one step, and a line too many is better than a lost one (FR-011, SC-005) _(agent-resolved: plan review round 1, F5)_
+- Q: By what does the runtime know whether an offered task can be started at the moment of an acknowledgement? → A: By its last look, which is at most 10 seconds old. When that look could not tell, the offer does not count as acknowledged while it held (FR-015, FR-017) _(agent-resolved: plan review round 1, F3 and F6)_
 
 ## Terms
 
@@ -213,16 +215,16 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 
 **Nothing is lost**
 
-- **FR-011**: A waiting event and the moment at which it is due MUST survive a restart of the orchestrator and a restart of the coordinator's session. Neither restart may lose an event, make it due earlier or later, or cause more than one line for what is due.
+- **FR-011**: A waiting event and the moment at which it is due MUST survive a restart of the orchestrator and a restart of the coordinator's session. Neither restart may lose an event, make it due earlier or later, or cause more than one line for what is due. The only exception: when the orchestrator stops after it typed a line and before it recorded that, this line MAY be typed once more.
 - **FR-012**: An unacknowledged message that `read_inbox` returned MUST NOT keep a later event from waking the coordinator. Neither a withdrawn event nor a closed question MUST keep any event from it, also when a line was typed for it that the coordinator did not act on.
 
 **No repeats, nothing out of date**
 
 - **FR-013**: A coordinator MUST get at most one `stuck` for one silence of one worker. A silence is the same one as long as the worker did nothing since it began, also over a restart of the orchestrator.
 - **FR-014**: An unacknowledged `stuck` MUST be withdrawn once the runtime learns that the worker did something after the silence began, that its session ended or was started again, or that its unit is closed.
-- **FR-015**: A coordinator MUST NOT get a `capacity_free` that offers nothing new. It offers nothing new when all of these hold: it names only tasks, each with the same phase, that one earlier `capacity_free` to this coordinator named; the coordinator acknowledged that one while at least one of its tasks could be started; and since then the coordinator started no task and was refused no start, and the named tasks became startable again only because room went away and came back.
+- **FR-015**: A coordinator MUST NOT get a `capacity_free` that offers nothing new. It offers nothing new when all of these hold: it names only tasks, each with the same phase, that one earlier `capacity_free` to this coordinator named; the coordinator acknowledged that one while at least one of its tasks could be started, as the runtime's last look at the room found it, at most 10 seconds earlier; and since then the coordinator started no task and was refused no start, and the named tasks became startable again only because room went away and came back.
 - **FR-016**: Every `capacity_free` that offers something new MUST still be sent, under the conditions of today.
-- **FR-017**: An unacknowledged `capacity_free` MUST be withdrawn once none of the tasks it names can be started. For FR-015 a withdrawn one counts as never sent.
+- **FR-017**: An unacknowledged `capacity_free` MUST be withdrawn once the runtime sees that none of the tasks it names can be started, at most 10 seconds after that is so while it can read the room. For FR-015 a withdrawn one counts as never sent.
 - **FR-018**: A withdrawn event MUST NOT be returned by `read_inbox`, MUST NOT be counted by a line and MUST NOT cause one. The history MUST still hold it, with the time at which it was withdrawn. Its acknowledgement MUST succeed without effect.
 
 **What stays, and what is written down**
@@ -246,7 +248,7 @@ Someone wonders why a coordinator did not react to an event yet, and finds the e
 - **SC-002**: Ten grouped events that arrive within 60 seconds cause exactly 1 wake-up, 60 to 70 seconds after the first, and the coordinator reads all ten in it.
 - **SC-003**: However many grouped events arrive, they cause at most 1 wake-up a minute, and quiet events at most 1 in 30 minutes, for each coordinator that reads its inbox and acknowledges what it read when it is woken.
 - **SC-004**: Quiet events alone cause 0 wake-ups in the first 30 minutes and exactly 1 at most 10 seconds later.
-- **SC-005**: After a restart of the orchestrator or of the coordinator at any moment while events wait, 100% of them are read, and each group causes at most 1 wake-up.
+- **SC-005**: After a restart of the orchestrator or of the coordinator at any moment while events wait, 100% of them are read, and each group causes at most 1 wake-up, apart from the exception of FR-011.
 - **SC-006**: The same silence of a worker, or the same unused offer that the coordinator acknowledged while it held, seen 10 times in a row, causes at most 1 wake-up for a coordinator that acknowledges what it read.
 - **SC-007**: A silent worker that goes on before its coordinator is woken causes 0 wake-ups.
 - **SC-008**: The guide names 100% of the messages that can enter a coordinator's inbox, each with its class.

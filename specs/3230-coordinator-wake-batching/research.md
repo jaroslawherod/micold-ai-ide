@@ -45,19 +45,19 @@ Paths are below `crates/`. `C` = `micold-core/src/coordination`, `O` = `micold-o
 
 ## R5: Who types a coordinator's line, and when it is marked
 
-**Decision**: one function, `coordinator_wakes::type_line`, types every line of a coordinator. It reads the inbox again, asks the pure `wake::line`, types, and marks **after** the line was typed. It is called right after a message is stored (through `deliver_or_park`) and by the look. A coordinator's pointer is never parked: what is due stays due, and the next look tries again. A set of coordinators "being typed for" lets a second caller step back instead of typing twice.
+**Decision**: one function, `coordinator_wakes::type_line`, types every line of a coordinator. It reads the inbox again, asks the pure `wake::line`, types, and marks **after** the line was typed. It is called right after a message is stored (through `deliver_or_park`) and by the loop of R6. A coordinator's pointer is never parked: `Outbox::park` only notes its coordinator as *asked*, and R6 tries an asked one each second. The note stays until a line was typed or nothing is due. A set of coordinators "being typed for" lets a second caller step back instead of typing twice; it notes the coordinator as asked, so that nothing is lost when the typing under way fails.
 
-**Rationale**: today the mark is set first, so a parked line has an old count and tells of messages that came later without marking them. Marking after typing makes the spec's *Told of* literally true. After a stop between the two, the line is typed once more after the start, which today's boot does for every outstanding line anyway; the boot then needs no line for coordinators (`untyped` keeps the workers).
+**Rationale**: today the mark is set first, so a parked line has an old count and tells of messages that came later without marking them. Marking after typing makes the spec's *Told of* literally true. After a stop between the two, that one line is typed once more after the start: no order of typing and marking can exclude both a lost and a double line, and the double one is harmless. Today's boot types every outstanding line again anyway. FR-011 and SC-005 name this exception. The boot then needs no line for coordinators (`untyped` keeps the workers).
 
 **Rejected**: mark first and park (today): needs a kind of line in `Pointer`, a refresh of the count and a rule for when a parked line is still wanted. A claim in a database transaction: the orchestrator is one process (`Outbox` and `Wakes` depend on that already), and a claim cannot span the typing.
 
 ## R6: Where the look runs
 
-**Decision**: `coordinator_wakes::look` moves from `board_tick` into the loop of `retry_parked`, on every second tick (2 seconds, as today).
+**Decision**: a loop of its own, `coordinator_wakes::watch`, spawned beside `retry_parked`, with a tick each second (`PARKED_RETRY`). Each tick handles the asked coordinators (R5). The first tick and then every second one (2 seconds, as today) also run `coordinator_wakes::look` over all live coordinators; it leaves `board_tick`. The loop only reads and judges. Each `type_line` runs as a blocking task of its own, and the loop does not wait for it.
 
-**Rationale**: the capacity watch waits for worker starts and slow daemons, which can take longer than the 10 seconds of FR-006.
+**Rationale**: many *now* events reach their coordinator through `Outbox::park` alone (`worker_idle` and `worker_question` in `unit_supervision.rs`, for example) and are typed by the retry of 1 second today; FR-003 lets that not become slower. `send_prompt` can wait for a session to start or for a slow daemon, so typing inside the loop, or in one loop with the workers' pointers and `go_on::look`, would let one daemon delay every other coordinator past the 10 seconds of FR-006. The capacity watch waits for worker starts and slow daemons too.
 
-**Rejected**: staying in `board_tick` (no bound). A timer for each event (nothing is saved: the look is needed for the repetitions).
+**Rejected**: staying in `board_tick`, or moving into `retry_parked` (no bound). Looking at all coordinators each second (twice today's reads, for nothing). A time limit on each typing (a line that was cut off may have been typed). A timer for each event (nothing is saved: the look is needed for the repetitions).
 
 ## R7: The repetitions of FR-009
 
@@ -79,13 +79,13 @@ A first line (R4) wins over a repetition in the same look, and is the only one t
 
 ## R9: When a `capacity_free` offers nothing new
 
-**Decision**: a table `capacity_offers` with one row for each task of an offer that still counts: message, coordinator, task, phase. An offer "covers" a list when it is acknowledged, not withdrawn, and has every task of the list with its phase. Rows go away when
+**Decision**: a table `capacity_offers` with one row for each task of an offer that still counts: message, coordinator, task, phase, and `held` (R10). An offer "covers" a list when it is acknowledged, not withdrawn, `held`, and has every task of the list with its phase. Rows go away when
 
 - the coordinator starts a task or is refused a start: all of its rows;
 - a look finds the task not startable for another reason than room: the rows of that task. Room is `StartRefusal::NoCapacity`, `KeptForFirst` and no place for a pod; every other refusal, a failed start, a task that starts by itself and a changed phase are other reasons;
 - the offer is withdrawn, or the coordinator is removed.
 
-Both senders keep their conditions of today and skip a list that is covered. `announce` then sets `told_at` as if it had told.
+Both senders keep their conditions of today and skip a list that is covered. One condition is read anew: "no `capacity_free` is unacknowledged" (`unread` in `announce`, `untold` in `emit_capacity_free`) now leaves out withdrawn ones. Nobody acknowledges those, so they would block every later offer. `announce` then sets `told_at` as if it had told.
 
 **Rationale**: the rows are written in the transaction of the message and survive a restart. An offer is compared as a whole, so the union of two offers covers nothing, as FR-015 says. Setting `told_at` keeps today's rule that lasting room is not told twice.
 
@@ -93,11 +93,20 @@ Both senders keep their conditions of today and skip a list that is covered. `an
 
 ## R10: When a `capacity_free` is out of date
 
-**Decision**: `announce` (every 10 seconds) and, without pods of their own, `board_tick` withdraw an unacknowledged offer when none of its tasks passes `start_check` with the room of that look. While nothing is known (template or cluster not read, quiet time after a start without room) nothing is withdrawn. Without pods of their own the coordinator is marked as refused for capacity again in the same step, and the request id gets the number of withdrawn offers, so that the next room is told.
+**Decision**: `announce` (every 10 seconds) and, without pods of their own, `board_tick` judge each unacknowledged offer by the tasks in its body, as its rows may be gone:
 
-"Acknowledged while it could be started" is judged by the last look: an offer that is acknowledged before a look withdrew it counts as acknowledged while it held. The runtime knows room only from its looks, and an acknowledgement cannot wait for the cluster.
+| What the look finds | Offer | `held` |
+|---|---|---|
+| no task passes `start_check`, whatever is known of room | withdrawn | - |
+| there is no room: `place_free` is false, or no `slot_free` or host room without pods of their own | withdrawn | - |
+| a task passes, but room is not known: template or cluster not read, or the quiet time after a start without room | stays | false |
+| a task passes and there is room | stays | true |
 
-**Rejected**: judging room inside `read_inbox`: it would read the cluster on each call.
+The quiet time lasts 5 to 60 minutes, so it does not switch the judgement off; it only makes "there is room" unknown. For this `Looks::look` no longer returns early when the template or the cluster was not read, but calls `announce` with room unknown, which tells and forgets nothing. `held` is written only when it changes, and never for an acknowledged offer: it keeps what the last look before the acknowledgement found. Without pods of their own the coordinator is marked as refused for capacity again in the same step, and the request id gets the number of withdrawn offers, so that the next room is told.
+
+"Acknowledged while it could be started" is judged by `held`, so by the last look. FR-015 and FR-017 say so. The runtime knows room only from its looks, at most 10 seconds apart, and an acknowledgement cannot wait for the cluster. An offer acknowledged while room is unknown covers nothing: one more offer is cheaper than one that never comes.
+
+**Rejected**: judging room inside `read_inbox`: it would read the cluster on each call. Withdrawing nothing in the quiet time: an offer whose tasks were all cancelled would still type its line. Deleting the rows of an offer while room is unknown: a cluster that could not be read once would make an offer count as new that the coordinator acknowledges later while it holds.
 
 ## R11: The guide and the instructions
 

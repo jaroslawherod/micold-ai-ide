@@ -48,10 +48,11 @@ An acknowledgement of a withdrawn message changes nothing and succeeds.
 | `tenant_id TEXT`, `message_id TEXT`, `task_id TEXT` | primary key together |
 | `coordinator_id TEXT` | whose offer it is; index with `tenant_id` |
 | `phase TEXT` | the phase the task would enter |
+| `held` (boolean as in the other tables) | whether the last look before the acknowledgement knew that a task of the offer could be started; true when written, the same in all rows of an offer (research R10) |
 
 One row for each task of a `capacity_free` that still counts for FR-015. Written with the message, deleted as research R9 says. An offer from before the update has no rows, so its tasks can be told once more.
 
-**Covered**: a list of (task, phase) for a coordinator is covered when one `message_id` has all of them and its message is acknowledged and not withdrawn.
+**Covered**: a list of (task, phase) for a coordinator is covered when one `message_id` has all of them they are `held`, and its message is acknowledged and not withdrawn.
 
 ## In memory
 
@@ -59,4 +60,5 @@ One row for each task of a `capacity_free` that still counts for FR-015. Written
 |---|---|---|
 | `Wakes` row for each coordinator | `owed`; the last typing: session, time, number | a line that is due is found by the stored state; a repetition is found again after 30 seconds at rest |
 | `Wakes` | the coordinators a line is being typed for | empty |
+| `Outbox` | the coordinators that were asked for (research R5) | empty; the first tick looks at all |
 | `UnitSupervisor` row for each unit | `active_at`, `ended_at` | filled by the daemon's next report |
