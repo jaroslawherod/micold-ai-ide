@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-y3p1tt
 started: 2026-12-29
 phase: milestones
-next_step: "M2: review A round 2 on the fixes of M2-R1, then the orchestrator opens its PR; after the merge, the close unit"
+next_step: "M2: PR open, merge on green; then the close unit"
 prs:
   - pr: 3246
     purpose: "M1 a report without its steps is refused, and the card shows them"
@@ -711,13 +711,19 @@ reviews:
     scope: M2
     snapshot: "1ac1c9c1eaa5c451dc59dab7753bf2fbfda115c6:1b10290844c624b4ef8b67da513af410a318e009"
     head: 1b10290844c624b4ef8b67da513af410a318e009
-    verdict: "CHANGES: A-F1 MAJOR and A-F2 MINOR, both fixed in M2-R1; round 2 pending"
+    verdict: "CHANGES: A-F1 MAJOR and A-F2 MINOR, both fixed in M2-R1"
   - review: Review B M2
     round: 1
     scope: M2
     snapshot: "1ac1c9c1eaa5c451dc59dab7753bf2fbfda115c6:1b10290844c624b4ef8b67da513af410a318e009"
     head: 1b10290844c624b4ef8b67da513af410a318e009
     verdict: "MINOR: B-F1 and B-F3, fixed in M2-R1"
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "4f62a98"
+    head: 2942208b14bd73226025472f51e8f70a7484e211
+    verdict: "CLEAN: 2 MINOR declined, each costs one extra read request only"
 declined: []
 handover: None.
 escalation: None.
